@@ -181,13 +181,14 @@ def _look_only_as(look: Look) -> dict[str, str]:
 
 
 # Computed member access, `base[index]`: a number, or one of these (the last name before the
-# bracket, and the index as the code has it, strings blanked).
+# bracket, and the index as the code has it, strings blanked). `[key]` is named by the whole
+# table before it (:data:`TABLES`), never by a bracket alone.
 INDEXED: dict[str, frozenset[tuple[str, str]]] = {
-    PLAN_LOOK: frozenset({("PLAN_WORDS", "this._lang"), ("]", "key")}),
+    PLAN_LOOK: frozenset({("PLAN_WORDS", "this._lang"), ("PLAN_WORDS[this._lang]", "key")}),
     LOOK: frozenset(
         {
             ("WORDS", "this._lang"),
-            ("]", "key"),
+            ("WORDS[this._lang]", "key"),
             ("_hist", "id"),
             ("d", "2 * i"),
             ("d", "2 * i + 1"),
@@ -200,11 +201,11 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("CARRIERS", "next.carrier"),
             ("TEXT", "this._lang"),
             ("WEATHER", "w.state"),
-            ("]", "key"),
+            ("TEXT[this._lang]", "key"),
             ("_hist", "id"),
             ("_may", "`${domain} ${service}`"),
             ("cnt", "k"),
-            ("en", "key"),
+            ("TEXT.en", "key"),
             ("end_", "k"),
             ("may", "key"),
             ("res", "id"),
@@ -220,10 +221,10 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
         {
             ("TEXT", "this._lang"),
             ("WEATHER", "w.state"),
-            ("]", "key"),
+            ("TEXT[this._lang]", "key"),
             ("_may", "`${domain} ${service}`"),
             ("_sig", "key"),
-            ("en", "key"),
+            ("TEXT.en", "key"),
             ("polygon", "i"),
             ("polygon", "j"),
             ("states", "e"),
@@ -231,6 +232,10 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
         }
     ),
 }
+#: The cards' tables of words. Each is declared once, at the start of a line, and otherwise only
+#: read as a word, after ``return`` or ``??``: a name of this kind declared anew, or a language
+#: of it written to, could hold any object.
+TABLES = ("TEXT", "WORDS", "PLAN_WORDS")
 # In strings and templates: no address, no resource, no markup that runs or loads.
 FORBIDDEN_TEXT = (
     r"\bhttps?:",
@@ -380,7 +385,11 @@ def _computed(name: str, code: str) -> list[tuple[int, str]]:
         opening = match.start()
         closing = _closing(code, opening)
         before = code[:opening].rstrip().removesuffix("?.").rstrip()
-        base = re.search(r"([\w$]+|[\)\]\}\"'`/])$", before)
+        base = re.search(
+            rf"(?<![.\w$])(?:(?:{'|'.join(TABLES)})(?:\[this\._lang\]|\.en))$"
+            r"|([\w$]+|[\)\]\}\"'`/])$",
+            before,
+        )
         if base is None or base.group() in ("const", "let", "of", "return", "in"):
             # An array, or a pattern; as a key of an object it would be a computed name.
             if before.endswith(("{", ",")) and code[closing + 1 :].lstrip().startswith(":"):
@@ -389,6 +398,23 @@ def _computed(name: str, code: str) -> list[tuple[int, str]]:
         index = code[opening + 1 : closing]
         if not re.fullmatch(r"\s*\d+\s*", index) and (base.group(), index) not in INDEXED[name]:
             found.append((opening, f"the computed member `{base.group()}[...]`"))
+    return found
+
+
+def _tables(name: str, code: str) -> list[tuple[int, str]]:
+    """Every use of a table's name that is not one of its forms, with its position."""
+    found: list[tuple[int, str]] = []
+    for table in TABLES:
+        form = (
+            rf"(?m)^const {table} = \{{"
+            rf"|(?:return|\?\?) {table}(?:\[this\._lang\]|\.en)\[key\](?!\s*=(?!=))"
+        )
+        allowed = {m.start() + m.group().find(table) for m in re.finditer(form, code)}
+        declared = 0
+        for m in re.finditer(rf"(?<![\w$]){table}(?![\w$])", code):
+            declared += code[: m.start()].endswith("const ")
+            if m.start() not in allowed or declared > 1:
+                found.append((m.start(), f"this use of `{table}`"))
     return found
 
 
@@ -409,7 +435,7 @@ def _general(name: str, text: str, source: Source) -> list[str]:
             if match := re.search(pattern, string, re.IGNORECASE):
                 found.append(f"{name}:{line}: `{match.group().strip()}` in a string is not allowed")
 
-    for position, what in _computed(name, source.code):
+    for position, what in [*_computed(name, source.code), *_tables(name, source.code)]:
         found.append(f"{at(position)}: {what} is not allowed")
     forms = ONLY_AS | (_look_only_as(LOOKS[name]) if name in LOOKS else {})
     for word, form in forms.items():

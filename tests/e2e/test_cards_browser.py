@@ -1796,10 +1796,11 @@ def test_where_the_neon_card_does_not_fit_it_scrolls_and_elsewhere_not(browser: 
 
 
 @AT_THE_WALLS_SIZES
+@pytest.mark.parametrize("name", ["neon", "neon-plan"])
 def test_every_button_of_the_neon_card_shows_its_focus(
-    browser: Browser, size: tuple[int, int]
+    browser: Browser, size: tuple[int, int], name: str
 ) -> None:
-    card = three(browser, size=size)
+    card = three(browser, size=size) if name == "neon" else neon_plan(browser, size=size)
     count = card.js(
         "all('button').filter(b => !b.disabled && b.getBoundingClientRect().width).length"
     )
@@ -2161,3 +2162,61 @@ def test_every_tab_is_a_fingers_size_on_the_screen(
         )
         == []
     )
+
+
+#: The colour in the middle of small patches of a picture: the median of each channel.
+JS_COLOURS = """async ([png, patches]) => {
+  const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+  const canvas = new OffscreenCanvas(image.width, image.height), c = canvas.getContext('2d');
+  c.drawImage(image, 0, 0);
+  return patches.map(([x, y, w, h]) => { const d = c.getImageData(x, y, w, h).data;
+    return [0, 1, 2].map(k => { const v = []; for (let i = k; i < d.length; i += 4) v.push(d[i]);
+      return v.sort((a, b) => a - b)[Math.floor(v.length / 2)]; }); }); }"""
+
+#: Every room of the plan at the same temperature, no lamp on.
+AT = """t => { for (const id of Object.keys(states)) if (id.startsWith('sensor.')
+  && id.endsWith('_temperature') && !id.includes('outdoor')) S(id, t); push(); }"""
+
+
+def colours(card: cards.Card, patches: list[list[int]]) -> list[list[int]]:
+    png = base64.b64encode(card.page.screenshot()).decode()
+    other = card.page.context.browser.new_page()
+    found: list[list[int]] = other.evaluate(JS_COLOURS, [png, patches])
+    other.close()
+    return found
+
+
+@pytest.mark.parametrize("size", [TABLET, (1280, 800)], ids=lambda s: f"{s[0]}x{s[1]}")
+@pytest.mark.parametrize(("temperature", "end"), [("12", 0), ("24", 1)])
+def test_a_rooms_colour_is_the_legends_colour_for_its_temperature(
+    browser: Browser, temperature: str, end: int, size: tuple[int, int]
+) -> None:
+    """The key from 12 to 24 degrees can be read against the rooms (D11)."""
+    card = neon_plan(browser, size=size)
+    card.js(AT, temperature)
+    card.wait(500)
+    key, room = card.js(
+        """(() => [sr('.scale i'), sr('[data-tint="0-1"]')].map(e => {
+          const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))()"""
+    )
+    ends = [
+        [round(key[0]) + 2, round(key[1]) + 2, 3, round(key[3]) - 4],
+        [round(key[0] + key[2]) - 4, round(key[1]) + 2, 3, round(key[3]) - 4],
+    ]
+    inside = [round(room[0] + room[2] * 0.85), round(room[1] + room[3] * 0.2), 9, 9]
+    *legend, drawn = colours(card, [*ends, inside])
+    assert max(abs(a - b) for a, b in zip(drawn, legend[end], strict=True)) <= 8, (drawn, legend)
+    assert max(abs(a - b) for a, b in zip(legend[0], legend[1], strict=True)) > 50
+
+
+@pytest.mark.parametrize("size", [PHONE, TABLET, DESKTOP], ids=lambda s: f"{s[0]}x{s[1]}")
+@pytest.mark.parametrize("temperature", ["12", "16", "20", "24"])
+def test_every_text_in_a_room_of_every_warmth_is_readable(
+    browser: Browser, temperature: str, size: tuple[int, int]
+) -> None:
+    card = neon_plan(browser, size=size, touch=size[0] < 1000)
+    for lamp in ("off", "on"):
+        card.js("s => { S('switch.lamp_1', s); push(); }", lamp)
+        card.js(AT, temperature)
+        card.wait(400)
+        assert faint(card, ".p", 10) == []

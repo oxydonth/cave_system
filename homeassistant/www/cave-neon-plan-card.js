@@ -37,17 +37,17 @@ const PLAN_LOOK = `
 .bar{grid-area:2/1/3/3;position:relative;display:flex;align-items:center;height:2.7em;min-width:0;border-bottom:1px solid var(--tl);background:rgba(88,220,217,.07)}
 .brand{display:flex;align-items:center;gap:.5em;height:100%;padding:0 .9em;font-size:1.35em;font-weight:700;letter-spacing:.2em;color:var(--ink);border-right:1px solid var(--tl);box-sizing:border-box}.brand ha-icon{--mdc-icon-size:1.1em;color:var(--tl)}
 .addr{flex:1;min-width:0;margin:0 .7em;padding:.22em .9em;background:linear-gradient(90deg,rgba(88,220,217,.26),rgba(88,220,217,.05));color:var(--ink);font-weight:600;font-size:.98em;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* the floors */
+/* the floors; the key has a room's two ends (the tint's opacity, .07 to .38) under the same teal film */
 .grid{grid-area:3/1/4/3;position:relative;padding:.8em;gap:.8em;align-content:start}.side{gap:.8em}
 .fl{border-radius:0;box-shadow:none;background:rgba(3,18,18,.55);border:1px solid var(--tl2);padding:.6em .7em .7em}
 .fl h2{justify-content:flex-start;font-size:1.1em;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--tl);border-bottom:1px solid var(--tl2);padding-bottom:.25em}
 .fl h2::before{content:"";width:.45em;height:1.05em;margin-right:-.3em;background:var(--red);flex:none}.fl h2 .scale{margin-left:auto}
-.scale{font-size:.78em;font-weight:600;letter-spacing:.04em;color:var(--ink2)}.scale i{width:5.5em;height:.6em;border-radius:0;border:1px solid var(--tl2);background:repeating-linear-gradient(90deg,transparent 0 .5em,rgba(2,10,10,.9) .5em .65em),linear-gradient(90deg,rgba(255,86,71,.06),rgba(255,86,71,.34))}
-.w{fill:rgba(88,220,217,.045);stroke:var(--tl);stroke-width:3;stroke-linejoin:miter}.tint{fill:#ff5647;fill-opacity:.55;transition:none}
+.scale{font-size:.78em;font-weight:600;letter-spacing:.04em;color:var(--ink2)}.scale i{width:5.5em;height:.6em;border-radius:0;border:1px solid var(--tl2);background:repeating-linear-gradient(90deg,transparent 0 .5em,rgba(2,10,10,.9) .5em .65em),linear-gradient(rgba(88,220,217,.045),rgba(88,220,217,.045)),linear-gradient(90deg,rgba(255,86,71,.07),rgba(255,86,71,.38))}
+.w{fill:rgba(88,220,217,.045);stroke:var(--tl);stroke-width:3;stroke-linejoin:miter}.tint{fill:#ff5647;transition:none}
 .x{stroke:rgba(88,220,217,.45);stroke-dasharray:8 8}
 .mk{stroke:var(--red)}.gap{stroke:#041513}.cur{stroke:var(--tl);stroke-width:4;stroke-dasharray:6 8}
-[data-glow]{fill-opacity:.75}
-.r{--ink2:#d3f1ee;--cool:#9af0ee;font-size:clamp(11.5px,2cqw,18px)}
+[data-glow]{fill-opacity:.65}
+.r{--ink2:#e4f8f6;--cool:#9af0ee;font-size:clamp(11.5px,2cqw,18px)}
 .r .n{font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:1.02em;color:var(--ink)}.r.other .n{color:var(--ink2);font-weight:600}
 .r .t{font-weight:600}.r .s{font-weight:600}
 .r.slim .n{font-size:.86em;letter-spacing:0}.r.narrow .n{font-size:.94em;letter-spacing:0}

@@ -452,6 +452,36 @@ def test_the_neon_plan_card_may_draw_its_own_frame(member: str) -> None:
     assert card_check.problems(PLAN_NEON, _in_the_neon_plan_cards_class(member)) == []
 
 
+#: A member named by a composed name, taken through something that only looks like a table of
+#: words: the review's line first.
+COMPOSED = [
+    "x(o, key) { return [o][0][key]; }",
+    "x(o, key) { return o[this._lang][key]; }",
+    "x(o, key) { return {en: o}.en[key]; }",
+    "x(o, key) { return this.WORDS[this._lang][key]; }",
+    "x(o, key) { const WORDS = {en: o, de: o}; return WORDS[this._lang][key]; }",
+    "x(o, key) { const TEXT = {en: o}; return TEXT.en[key]; }",
+    "x(o, key, PLAN_WORDS) { return PLAN_WORDS[this._lang][key]; }",
+    "x(o, key) { const {a: TEXT} = {a: {en: o}}; return TEXT.en[key]; }",
+    "x(o, key) { TEXT.en = o; return TEXT.en[key]; }",
+    "x(o, key) { TEXT[this._lang] = o; return TEXT[this._lang][key]; }",
+    "x(o, key) { [TEXT.en] = [o]; return TEXT.en[key]; }",
+    "x(o, key) {\nconst TEXT = {en: o, de: o};\nreturn TEXT[this._lang][key]; }",
+]
+
+
+@pytest.mark.parametrize("member", COMPOSED)
+@pytest.mark.parametrize("name", CARDS)
+def test_a_member_by_a_composed_name_is_refused(name: str, member: str) -> None:
+    if name in LOOKS:
+        text = source(name).replace("  _build() {", f"  {member}\n  _build() {{")
+    else:
+        text = source(name).replace("  getCardSize() {", f"  {member}\n  getCardSize() {{")
+    assert text != source(name)
+    found = card_check.problems(name, text)
+    assert any("is not allowed" in problem for problem in found), found
+
+
 def test_every_look_is_one_of_a_card_that_is_checked() -> None:
     for name, look in card_check.LOOKS.items():
         assert card_check.SERVICES[name] == frozenset()
