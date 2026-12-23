@@ -956,6 +956,31 @@ def test_every_chip_that_opens_something_is_high_enough_for_a_finger(
 # ----------------------------------------------------------------- the plan
 
 
+# What a machine's symbol and words cover of a room's temperature and target.
+HIDDEN_BY_A_MACHINE = """() => all('.r:not(.other) .v span').flatMap(t => all('.dev i, .dev span')
+  .filter(x => { const a = t.getBoundingClientRect(), b = x.getBoundingClientRect();
+    return a.width && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+      && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1; }).map(() => t.textContent))"""
+
+
+@pytest.mark.parametrize("height", [370, 90], ids=["low in the room", "high in the room"])
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_a_machine_covers_no_rooms_target_on_a_narrow_phone(
+    browser: Browser, name: str, height: int
+) -> None:
+    config = config_of(name)
+    config["floors"][0]["machines"][0]["at"] = [820, height]
+    card = cards.open_card(
+        browser,
+        name,
+        config,
+        size=(360, 640),
+        before="S('sensor.cave_laundry_dryer', 'running', {started: new Date().toISOString()})",
+    )
+    assert "Target 18°" in card.texts(".r .v .s span")
+    assert card.js(HIDDEN_BY_A_MACHINE) == []
+
+
 @pytest.mark.parametrize("name", ["plan", "neon-plan"])
 def test_a_tap_on_a_room_of_the_plan_opens_its_page(browser: Browser, name: str) -> None:
     card = made(browser, name)

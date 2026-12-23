@@ -63,6 +63,7 @@ button.r{pointer-events:auto}
 .sw ha-icon{--mdc-icon-size:max(24px,3cqw);color:var(--ink2)}.sw.on{background:#ffc44d;border-color:#ffe2a0;box-shadow:0 0 22px rgba(255,196,77,.75)}.sw.on ha-icon{color:#241600}
 .sw.pill{width:auto;min-width:44px;height:44px;border-radius:22px;padding:0 14px;display:flex;align-items:center;gap:7px;font-size:13px;font-weight:500;white-space:nowrap}.sw.pill.on{color:#241600}.sw.na{opacity:.5}
 @container (max-width:350px){.r{font-size:9.2px;padding-top:.35em}.sw.pill{width:44px;padding:0;justify-content:center}.sw.pill span{display:none}}
+@container (max-width:520px){.r.up .v{justify-content:flex-start}.r.down .v{justify-content:flex-end}}   /* clear of a machine in the room */
 @media (max-width:600px){.sw.pill{padding:0 10px;gap:5px;font-size:12px}.sw.pill ha-icon{--mdc-icon-size:20px}}
 .dev{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:4px;min-width:44px;font-size:clamp(11px,2cqw,15px);line-height:1.2;color:var(--ink2);white-space:nowrap;text-align:center}
 .dev i{width:max(48px,7cqw);height:max(48px,7cqw);border-radius:50%;display:grid;place-items:center;background:rgba(20,16,38,.75);border:1px solid rgba(255,255,255,.22)}.dev ha-icon{--mdc-icon-size:max(28px,4cqw)}
@@ -124,7 +125,8 @@ class CavePlanCard extends HTMLElement {
         (f.curtains || []).map(l => `<path class="gap" d="${seg(l)}"/><path class="cur" d="${seg(l)}"/>`).join("") +
         (f.arrows || []).map(a => `<path class="mk" d="${arrow(a.points)}"/>`).join("");
       const tile = (box, name, extra, cls, attrs, tag) => `<${tag} class="r ${cls} ${box[2] / vw < .15 ? "narrow slim" : box[2] / vw < .2 ? "narrow" : ""}" style="${pos(box[0], box[1])};width:${box[2] / vw * 100}%;height:${box[3] / vh * 100}%" ${attrs}><span class="n">${esc(name).replace(/\|/g, "&shy;")}</span>${extra}</${tag}>`;
-      const html = rooms.map((r, j) => tile(r.label_box || boxOf(r.shape), r.name, r.temperature ? `<span class="v" data-room="${id(j)}"></span>` : "", "", tap(r), tap(r) ? "button" : "div")).join("") +
+      const aside = (r, b) => { const m = (f.machines || []).find(x => inside(r.shape, [+x.at[0], +x.at[1]])); return !m ? "" : +m.at[1] > b[1] + b[3] / 2 ? "up" : "down"; };
+      const html = rooms.map((r, j) => tile(r.label_box || boxOf(r.shape), r.name, r.temperature ? `<span class="v" data-room="${id(j)}"></span>` : "", aside(r, r.label_box || boxOf(r.shape)), tap(r), tap(r) ? "button" : "div")).join("") +
         outside.filter(o => o.label).map(o => tile(boxOf(o.shape), o.label, "", "other", "", "div")).join("") +
         rooms.filter(r => r.switch).map(r => { const b = r.label_box || boxOf(r.shape), at = r.switch.at || [b[0] + b[2] / 2, b[1] + b[3] - 30];
           return `<button class="sw pill" style="${pos(at[0], at[1])}" data-switch="${esc(r.switch.entity)}"><ha-icon icon="mdi:account-group"></ha-icon><span></span></button>`; }).join("") +
