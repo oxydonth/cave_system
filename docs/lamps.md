@@ -564,6 +564,9 @@ until you switch it back, also across restarts.
   start. Switched on again, it stays on.
 - During a holiday, a lamp goes off every minute from `off_at` to 06:00 while the only phone at
   home is not recognised.
+- With a holiday in effect the look also runs in front of somebody who is home but not
+  recognised (a phone that is not recognised, or somebody without a phone in `presence`); switch
+  **Holiday lamps paused** on.
 - If the phone's tracker fails during the warm-up for longer than its grace time and the plug
   drops out the same evening, a lamp can stay on until the tracker is back.
 
@@ -586,6 +589,10 @@ With `dusk`, a lamp's automation of rule B9 is there too, **Cave: <name> on at d
 is home, off at <time>** (part 6). Its trace shows which moment started it (`dusk`, `arrival` or
 `off_at`) and, for the dusk moment and an arrival, which condition kept the lamp off: someone home,
 the home mode, the holiday, the evening, or the lamp not off.
+
+With `lived_in`, a lamp has two more there (part 8): **Cave: <name> on and off during a holiday,
+until <time>**, whose trace is gone after five minutes, and **Cave: <name> off when the holiday
+look ends**.
 
 Their description ends "Made from cave/lamps.yaml.": they are generated, and read-only in Home
 Assistant. Change `cave/lamps.yaml` and apply instead
