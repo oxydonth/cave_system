@@ -21,18 +21,18 @@ const TEXT = {
     allOff: "Everything off", goodNight: "Good night", lampsOn: "On", noLamp: "No lamp is on.", noneReached: "No reachable lamp is on.",
     stays: "stays on", lampsLost: "Not reachable", winOpen: "Window open", winMaybe: "Maybe open", winNone: "No open window known.", winSeen: "Watched: {n} of {m} rooms.",
     watching: "watching", notWatching: "not watching", paused: "paused"},
-  de: {comfort: "Komfort", eco: "Eco", boost: "Boost", override: "Von Hand", away: "Abwesend", window: "Fenster offen",
+  de: {comfort: "Komfort", eco: "Absenkung", boost: "Boost", override: "Manuell", away: "Abwesend", window: "Fenster offen",
     room_off: "Aus", summer: "Sommer", mould: "Schimmelschutz", holiday: "Urlaub", warmup: "Aufheizen", preheat: "Vorheizen",
     running: "läuft", done: "fertig", stopped: "unterbrochen", idle: "aus",
     "clear-night": "Klar", cloudy: "Bewölkt", fog: "Nebel", hail: "Hagel", lightning: "Gewitter", "lightning-rainy": "Gewitter",
     partlycloudy: "Leicht bewölkt", pouring: "Starkregen", rainy: "Regen", snowy: "Schnee", "snowy-rainy": "Schneeregen", sunny: "Sonnig",
     windy: "Windig", "windy-variant": "Windig", exceptional: "Unwetter",
-    problems: "Störung", windows: "Fenster offen", humidity: "Zu feucht", battery: "Batterie leer", unavailable: "Nicht erreichbar",
+    problems: "Problem", windows: "Fenster offen", humidity: "Zu feucht", battery: "Batterie schwach", unavailable: "Nicht erreichbar",
     home: "da", out: "weg", unknown: "?", outside: "Außen", target: "Ziel", to: "bis", now: "Raum", unreachable: "Nicht erreichbar",
-    thermostat: "Thermostat nicht erreichbar", roomOff: "Raum ist ausgeschaltet", setting: "wird eingestellt", highRisk: "Schimmelrisiko hoch",
+    thermostat: "Thermostat nicht erreichbar", roomOff: "Raum ausgeschaltet", setting: "wird eingestellt", highRisk: "Hohe Schimmelgefahr",
     temperature: "Temperatur", airHumidity: "Luftfeuchte", dayAgo: "vor 24 Std.", nowShort: "jetzt", colder: "Kälter", warmer: "Wärmer",
     resume: "Zurück zum Zeitplan", on: "An", off: "Aus", heating: "Heizung", heatingOff: "Heizung aus", leaving: "Wir gehen",
-    back: "Wieder da", lowered: "Heizung ist abgesenkt", lower: "Heizung absenken", settings: "Einstellungen", cancel: "Abbrechen",
+    back: "Wieder da", lowered: "Heizung abgesenkt", lower: "Heizung absenken", settings: "Einstellungen", cancel: "Abbrechen",
     confirm: "Bitte bestätigen", ok: "OK", askAway: "Heizung absenken? Sie bleibt niedrig, bis jemand „Wieder da“ drückt.",
     askBack: "Heizung wieder nach Zeitplan laufen lassen?", failed: "Hat nicht geklappt", minutes: "Min.", hours: "Std.",
     unit: "°C", page: "Seite des Raums öffnen",
@@ -76,7 +76,7 @@ button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .clock{font-size:2.5em;font-weight:300;line-height:1;font-variant-numeric:tabular-nums}.clock small{font-size:.38em;color:var(--ink2);margin-left:.7em;font-weight:400}
 .chips{display:flex;flex-wrap:wrap;gap:.6em;align-items:center}.chips.r{justify-content:flex-end}
 .chip{display:inline-flex;align-items:center;gap:.45em;height:2.5em;padding:0 1em;border-radius:1.3em;white-space:nowrap;font-weight:500}
-.chip.wrap{white-space:normal;height:auto;min-height:2.5em;text-align:left;max-width:100%}.chip.wrap ha-icon{flex:none}.chip ha-icon{--mdc-icon-size:1.3em;color:var(--ink2)}.chip.on ha-icon{color:#5fe3a1}.chip.off{color:var(--ink2)}.chip.wx ha-icon{color:var(--cool)}
+.chip.wrap{white-space:normal;height:auto;min-height:max(44px,2.5em);text-align:left;max-width:100%}.chip.wrap ha-icon{flex:none}.chip ha-icon{--mdc-icon-size:1.3em;color:var(--ink2)}.chip.on ha-icon{color:#5fe3a1}.chip.off{color:var(--ink2)}.chip.wx ha-icon{color:var(--cool)}
 .people .chip{padding:0 .75em}.chip.run{border-color:#ffb45c}.chip.run ha-icon{color:#ffb45c;animation:turn 3s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.chip.run ha-icon{animation:none}}
 .chip.warn{background:#6d1f2c;border-color:#ff7b86}.chip.warn ha-icon{color:#ffb3ba}
 .main{display:grid;grid-template-columns:1fr 30em 1fr;grid-template-rows:minmax(0,1fr) auto;gap:0 1.1em;min-height:0}
@@ -146,7 +146,7 @@ class CaveWallCard extends HTMLElement {
   getCardSize() { return 12; }
   set hass(h) { const first = !this._h; this._h = h; if (first) this._load();
     if (!this._down || Date.now() - this._down > 5000) this._draw(); } // nothing is redrawn under a finger
-  get _lang() { return String(this._h?.locale?.language || "en").startsWith("de") ? "de" : "en"; }
+  get _lang() { return /^de/.test(this._c?.language || this._h?.locale?.language) ? "de" : "en"; }
   get _locale() { return this._lang === "de" ? "de-DE" : "en-GB"; }
   _day(at) { return at === day(0) ? this._t("today") : at === day(1) ? this._t("tomorrow") : new Date(`${at}T12:00`).toLocaleDateString(this._locale, {weekday: "short", day: "numeric", month: "numeric"}); }
   _t(key) { return TEXT[this._lang][key] ?? this._words.get(`${this._lang}.${key}`) ?? TEXT.en[key] ?? key; }
@@ -284,7 +284,7 @@ class CaveWallCard extends HTMLElement {
     }
     return text ? [goChip("bins", this._c.bins.path, "mdi:trash-can-outline", text)] : [];
   }
-  // Weather warnings (concept 22): chips, the windows once.
+  // Weather warnings (concept 22): the windows once.
   _warnings() {
     const c = this._c.warnings, s = c && this._st(c.entity); if (!s) return "";
     const lines = s.attributes.lines || [], asOf = new Date(s.attributes.as_of || NaN);

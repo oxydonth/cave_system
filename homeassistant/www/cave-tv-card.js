@@ -16,7 +16,7 @@
       if (!t || !/^media_player\.[a-z0-9_]+$/.test(t.entity) || t.off !== "input_button.cave_tv_off") return;
       const may = {"media_player.volume_down": [t.entity], "media_player.media_play": [t.entity], "media_player.media_pause": [t.entity], "media_player.volume_up": [t.entity], "input_button.press": [t.off]};
       this._may = may; this._tv = t;
-      const lang = String(this._h?.locale?.language || "en").startsWith("de") ? "de" : "en", words = new Map(c.words || []);
+      const lang = /^de/.test(c.language || this._h?.locale?.language) ? "de" : "en", words = new Map(c.words || []);
       this._t = key => words.get(`${lang}.${key}`) ?? words.get(`en.${key}`) ?? key;
       const s = this._st(t.entity), state = s?.state, cast = this._st(t.cast), playing = ["playing", "paused", "buffering"].includes(cast?.state) ? cast.attributes : {};
       const app = t.apps.find(a => a[0] === s?.attributes.app_id);

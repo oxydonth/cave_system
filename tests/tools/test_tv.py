@@ -214,15 +214,16 @@ def test_the_dashboards_check_refuses_to_switch_a_media_player_on(service: str) 
     assert any(service in problem for problem in check_dashboard(dashboard))
 
 
-def test_switch_off_is_there_in_both_languages_only_while_the_tv_is_on() -> None:
-    found = [
-        c for c in _cards(render_file(HEATING, tv=TV_FILE)) if c.get("entity") == tv.OFF_BUTTON
-    ]
+@pytest.mark.parametrize(("language", "name"), [("en", "Switch off"), ("de", "Ausschalten")])
+def test_switch_off_is_there_in_the_files_language_only_while_the_tv_is_on(
+    language: str, name: str
+) -> None:
+    dashboard = render_file(HEATING, tv=TV_FILE, language=language)
+    found = [c for c in _cards(dashboard) if c.get("entity") == tv.OFF_BUTTON]
 
-    assert [card["name"] for card in found] == ["Switch off", "Ausschalten"]
-    for card in found:
-        assert card["visibility"][0] == {"condition": "state", "entity": TV, "state": "on"}
-        assert card["tap_action"]["perform_action"] == "input_button.press"
+    assert [card["name"] for card in found] == [name]
+    assert found[0]["visibility"][0] == {"condition": "state", "entity": TV, "state": "on"}
+    assert found[0]["tap_action"]["perform_action"] == "input_button.press"
 
 
 def test_the_wall_card_gets_the_tv_and_nothing_to_switch_it_on_with() -> None:

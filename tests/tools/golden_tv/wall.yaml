@@ -7,6 +7,7 @@ views:
   type: panel
   cards:
   - type: custom:cave-wall-card
+    language: en
     settings_path: /cave-heating/rooms
     maintenance_path: /cave-heating/maintenance
     rooms:
@@ -59,37 +60,19 @@ views:
     words:
     - - en.tvOn
       - 'On'
-    - - de.tvOn
-      - An
     - - en.tvOff
       - 'Off'
-    - - de.tvOff
-      - Aus
     - - en.tvLost
       - Not reachable. Switch it on with its own remote control.
-    - - de.tvLost
-      - Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein.
     - - en.tvDown
       - Quieter
-    - - de.tvDown
-      - Leiser
     - - en.tvPlay
       - Play
-    - - de.tvPlay
-      - Abspielen
     - - en.tvPause
-      - Pause
-    - - de.tvPause
       - Pause
     - - en.tvUp
       - Louder
-    - - de.tvUp
-      - Lauter
     - - en.tvStop
       - Switch off
-    - - de.tvStop
-      - Ausschalten
     - - en.tvFailed
       - That did not work
-    - - de.tvFailed
-      - Hat nicht geklappt

@@ -1,5 +1,5 @@
 """The lines of rule F3 and F4 on the heating dashboard (concept section 23.2), rendered by Home
-Assistant's own template engine, in both message languages.
+Assistant's own template engine, as a file of each language holds them.
 """
 
 from __future__ import annotations
@@ -25,13 +25,14 @@ CAST = "media_player.cast"
 TV = "media_player.tv"
 NAME = r"**Living \[room\] TV**"
 UNREACHABLE = {
-    "English": "Off\n\nNot reachable. Switch it on with its own remote control.",
-    "Deutsch": "Aus\n\nNicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein.",
+    "en": "Off\n\nNot reachable. Switch it on with its own remote control.",
+    "de": "Aus\n\nNicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein.",
 }
 
 
-def shown(hass: HomeAssistant, source: dict[str, Any] | None = None) -> str:
-    template = render_dashboard.tv_template(tv.parse(source or FILE))
+def shown(hass: HomeAssistant, source: dict[str, Any] | None = None, language: str = "en") -> str:
+    with render_dashboard.speaking(language):
+        template = render_dashboard.tv_template(tv.parse(source or FILE))
     return str(Template(template, hass).async_render(parse_result=False)).strip()
 
 
@@ -40,31 +41,25 @@ def playing(hass: HomeAssistant, state: str = "playing", **attributes: Any) -> N
     hass.states.async_set(CAST, state, attributes)
 
 
-def language(hass: HomeAssistant, option: str) -> None:
-    hass.states.async_set("input_select.cave_message_language", option)
-
-
-@pytest.mark.parametrize("option", ["English", "Deutsch"])
+@pytest.mark.parametrize("language", ["en", "de"])
 @pytest.mark.parametrize("state", ["unavailable", "unknown", None])
 async def test_a_tv_that_cannot_be_reached_says_off_and_how_to_switch_it_on(
-    hass: HomeAssistant, state: str | None, option: str
+    hass: HomeAssistant, state: str | None, language: str
 ) -> None:
-    language(hass, option)
     if state is not None:
         hass.states.async_set(TV, state)
 
-    assert shown(hass) == f"{NAME}\n\n{UNREACHABLE[option]}"
+    assert shown(hass, language=language) == f"{NAME}\n\n{UNREACHABLE[language]}"
 
 
-@pytest.mark.parametrize(("option", "off"), [("English", "Off"), ("Deutsch", "Aus")])
+@pytest.mark.parametrize(("language", "off"), [("en", "Off"), ("de", "Aus")])
 async def test_a_tv_that_is_off_says_off_whatever_cast_says(
-    hass: HomeAssistant, option: str, off: str
+    hass: HomeAssistant, language: str, off: str
 ) -> None:
-    language(hass, option)
     playing(hass, media_title="Film")
     hass.states.async_set(TV, "off")
 
-    assert shown(hass) == f"{NAME}\n\n{off}"
+    assert shown(hass, language=language) == f"{NAME}\n\n{off}"
 
 
 @pytest.mark.parametrize("state", ["playing", "paused", "buffering"])
@@ -81,8 +76,7 @@ async def test_otherwise_the_app_in_front_or_on(hass: HomeAssistant, state: str)
 
     hass.states.async_set(TV, "on", {"app_id": "com.example.unknown"})
     assert shown(hass) == f"{NAME}\n\nOn"
-    language(hass, "Deutsch")
-    assert shown(hass) == f"{NAME}\n\nAn"
+    assert shown(hass, language="de") == f"{NAME}\n\nAn"
 
 
 async def test_without_cast_and_without_a_title_it_is_the_app(hass: HomeAssistant) -> None:

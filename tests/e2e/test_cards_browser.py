@@ -534,6 +534,22 @@ def test_the_language_follows_home_assistants(browser: Browser, name: str) -> No
 
 
 @pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
+@pytest.mark.parametrize("profile", ["en", "de", "fr"])
+@pytest.mark.parametrize(
+    ("key", "outside", "six"), [("en", "Outside", "6.4"), ("de", "Außen", "6,4")]
+)
+def test_the_cards_language_key_wins_over_the_profile(
+    browser: Browser, name: str, profile: str, key: str, outside: str, six: str
+) -> None:
+    """Work package 79: the generator writes the file's language into the card."""
+    config = cards.plan_config() if name.endswith("plan") else cards.wall_config()
+    card = cards.open_card(
+        browser, name, config | {"language": key}, before=f"language = '{profile}'"
+    )
+    assert f"{outside} {six} °C · 80 %" in card.text(".chip.out")
+
+
+@pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
 @pytest.mark.parametrize("state", ["unknown", "unavailable", "", "abc", None])
 def test_a_value_that_is_none_is_a_dash(browser: Browser, name: str, state: str | None) -> None:
     card = made(browser, name)
@@ -917,6 +933,24 @@ def test_every_button_of_the_neon_card_has_a_name(
         "de": ["Räume", "Einstellungen", "Wartung"],
     }
     assert names == words[language]
+
+
+@pytest.mark.parametrize("size", [(1280, 800), (1024, 640), (1920, 1080), PHONE, (360, 740)])
+@LOOKS
+def test_every_chip_that_opens_something_is_high_enough_for_a_finger(
+    browser: Browser, look: str, size: tuple[int, int]
+) -> None:
+    card = looked(browser, look, size=size, touch=size[0] < 1000)
+    _show(card, 1, FIVE[:1])
+    _bins(card, 1, ("Paper", 1))
+    _warned(card, [_line("storm", 3)], rooms=[])
+    chips = "all('button.chip.pk, button.chip.bins, button.chip.dwd').length"
+    assert card.js(chips) >= 3
+    assert card.js("all('button.chip.dwd').length") >= 1
+    low = card.js("""all('button.chip').filter(e => e.getBoundingClientRect().height < 43.5)
+      .map(e => `${e.textContent}: ${e.getBoundingClientRect().height}`)""")
+    assert low == []
+    quiet(card)
 
 
 # ----------------------------------------------------------------- the plan
@@ -1849,7 +1883,10 @@ def with_tv(browser: Browser, **options: Any) -> cards.Card:
         "cast": CAST,
         "apps": [["com.netflix.ninja", "Netflix"]],
     }
-    config["words"] = config["words"] + render_dashboard._wall_words(["tv"])
+    with render_dashboard.speaking("de"):
+        german = render_dashboard._wall_words(["tv"])
+    config["words"] = config["words"] + render_dashboard._wall_words(["tv"]) + german
+    config.update(options.pop("config", {}))
     return cards.open_card(browser, options.pop("name", "wall"), config, **options)
 
 
@@ -1937,6 +1974,14 @@ def test_the_neon_card_shows_the_tv_too_and_speaks_german(browser: Browser) -> N
     tv_is(card, "on")
 
     assert "Netflix" in card.text(".tvline")
+    labels = card.js("() => all('.tvkey').map(b => b.getAttribute('aria-label'))")
+    assert labels == ["Leiser", "Abspielen", "Pause", "Lauter", "Ausschalten"]
+
+
+def test_the_tv_card_speaks_the_files_language_before_the_browsers(browser: Browser) -> None:
+    card = with_tv(browser, config={"language": "de"})
+    tv_is(card, "on")
+
     labels = card.js("() => all('.tvkey').map(b => b.getAttribute('aria-label'))")
     assert labels == ["Leiser", "Abspielen", "Pause", "Lauter", "Ausschalten"]
 

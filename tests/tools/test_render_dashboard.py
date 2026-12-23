@@ -126,7 +126,7 @@ def _optional(home: str, name: str) -> Path | None:
     return path if path.is_file() else None
 
 
-def rendered(home: str) -> str:
+def rendered(home: str, language: str = "en") -> str:
     """The golden home's dashboard, with each optional file it has beside its heating.yaml: the
     costs, the garage door, the cooling, the lamps, the laundry and the plan."""
     return render_file(
@@ -137,6 +137,7 @@ def rendered(home: str) -> str:
         lamps=_optional(home, "lamps.yaml"),
         laundry=_optional(home, "laundry.yaml"),
         plan=_optional(home, "plan.yaml"),
+        language=language,
     )
 
 
@@ -166,6 +167,17 @@ def test_the_wall_dashboard_matches_the_golden_file(home: str, look: Look) -> No
     if os.environ.get("UPDATE_GOLDEN"):
         golden.write_text(actual, encoding="utf-8")
     assert actual == golden.read_text(encoding="utf-8")
+
+
+def test_the_german_dashboard_matches_the_golden_file() -> None:
+    """One home in German (work package 79): what the English golden file does not show."""
+    actual = rendered("every_feature", "de")
+    golden = GOLDEN / "every_feature" / "dashboard_de.yaml"
+    if os.environ.get("UPDATE_GOLDEN"):
+        golden.write_text(actual, encoding="utf-8")
+    expected = golden.read_text(encoding="utf-8")
+
+    assert actual == expected, "\n" + _golden_diff(expected, actual, "every_feature")
 
 
 #: The golden homes that have a floor plan of the current version.

@@ -4,16 +4,16 @@ the integrations' ``texts.py``.
 
 A key is a whole sentence or a complete label, never a scrap of one; singular and plural, and each
 form of a sentence that depends on a state, are keys of their own. A new card brings its texts
-here. The generator puts a text into the file with a helper that escapes it for its place (a plain
-YAML value, a template's raw text or a string of a Jinja expression), never by hand. An owner's
-name is a value of a placeholder: ``split`` cuts the text at its placeholders first, so that a
-value is never read as one.
+here, in both languages. The generator puts a text into the file with a helper that escapes it for
+its place (a plain YAML value, a template's raw text or a string of a Jinja expression), never by
+hand. An owner's name is a value of a placeholder: ``split`` cuts the text at its placeholders
+first, so that a value is never read as one.
 
-``en`` is the English text. A language that a key does not have yet (German, until step 2) is
-written in English. This module imports nothing.
+``en`` is the English text, ``de`` the German one, written to a household that says "du". This
+module imports nothing.
 
 To add a text:
-1. a key here with the whole sentence, ``_en("... {name} ...")``;
+1. a key here with the whole sentence, ``_("... {name} ...", "... {name} ...")``;
 2. in the generator ``_t`` (plain value), ``_raw``, ``_expr``, ``@key@`` or ``@=key@`` (template),
    and every other printed value through a helper (``cave_word``, ``cave_number``, ``cave_date``);
 3. its card's input in ``tests/tools/dashboard_inputs.py`` (a golden home counts by itself).
@@ -31,528 +31,862 @@ LANGUAGES: Final = (ENGLISH, GERMAN)
 _PLACEHOLDER: Final = re.compile(r"\{([a-z_]+)\}")
 
 
-def _en(english: str) -> dict[str, str]:
+def _(english: str, german: str) -> dict[str, str]:
     """One entry of the table."""
-    return {ENGLISH: english}
-
-
-def _both(english: str, german: str) -> dict[str, str]:
-    """An entry of a card that shows both languages already."""
     return {ENGLISH: english, GERMAN: german}
 
 
 TEXTS: Final[dict[str, dict[str, str]]] = {
     # --- the dashboards' and their views' titles ---
-    "title_heating": _en("Heating"),
-    "title_wall": _en("Wall"),
-    "title_neon": _en("Neon"),
-    "title_home": _en("Home"),
-    "title_costs": _en("Costs"),
-    "title_plan": _en("Plan"),
-    "title_more": _en("More"),
-    "title_maintenance": _en("Maintenance"),
-    "title_insights": _en("Insights"),
+    "title_heating": _("Heating", "Heizung"),
+    "title_wall": _("Wall", "Wandanzeige"),
+    "title_neon": _("Neon", "Neon"),
+    "title_home": _("Home", "Zuhause"),
+    "title_costs": _("Costs", "Kosten"),
+    "title_plan": _("Plan", "Grundriss"),
+    "title_more": _("More", "Mehr"),
+    "title_maintenance": _("Maintenance", "Wartung"),
+    "title_insights": _("Insights", "Auswertung"),
     # --- lists ---
-    "list_and": _en("{items} and {last}"),
+    "list_and": _("{items} and {last}", "{items} und {last}"),
     # --- a room's card ---
-    "window_contact": _en("Window contact"),
-    "window_contact_number": _en("Window contact {number}"),
-    "humidity": _en("Humidity"),
-    "warm_up_now": _en("Warm up now"),
-    "warm_up_30_min": _en("30 min"),
-    "warm_up_1_h": _en("1 h"),
-    "warm_up_2_h": _en("2 h"),
+    "window_contact": _("Window contact", "Fensterkontakt"),
+    "window_contact_number": _("Window contact {number}", "Fensterkontakt {number}"),
+    "humidity": _("Humidity", "Luftfeuchte"),
+    "warm_up_now": _("Warm up now", "Jetzt aufheizen"),
+    "warm_up_30_min": _("30 min", "30 Min."),
+    "warm_up_1_h": _("1 h", "1 Std."),
+    "warm_up_2_h": _("2 h", "2 Std."),
     # --- the start view ---
-    "who_is_home": _en("Who is home"),
-    "home_mode": _en("Home mode"),
-    "leaving_now": _en("Leaving now"),
-    "back_home": _en("Back home"),
-    "leaving_confirmation": _en(
-        "Set the home to away? Every room heats to the away temperature until you choose Back home."
+    "who_is_home": _("Who is home", "Wer ist zu Hause"),
+    "home_mode": _("Home mode", "Modus"),
+    "leaving_now": _("Leaving now", "Wir gehen"),
+    "back_home": _("Back home", "Wieder da"),
+    "leaving_confirmation": _(
+        "Set the home to away? Every room heats to the away temperature until you choose Back "
+        "home.",
+        "Auf „Abwesend“ stellen? Alle Räume heizen auf Abwesenheitstemperatur, bis du "
+        "„Wieder da“ wählst.",
     ),
-    "leaving_all_keep_one": _en(
-        "Set the home to away? {names} keeps its schedule: no room heats to the away temperature."
+    "leaving_all_keep_one": _(
+        "Set the home to away? {names} keeps its schedule: no room heats to the away temperature.",
+        "Auf „Abwesend“ stellen? {names} bleibt beim Zeitplan: Kein Raum wird abgesenkt.",
     ),
-    "leaving_all_keep_many": _en(
-        "Set the home to away? {names} keep their schedule: no room heats to the away temperature."
+    "leaving_all_keep_many": _(
+        "Set the home to away? {names} keep their schedule: no room heats to the away temperature.",
+        "Auf „Abwesend“ stellen? {names} bleiben beim Zeitplan: Kein Raum wird abgesenkt.",
     ),
-    "leaving_some_keep_one": _en(
+    "leaving_some_keep_one": _(
         "Set the home to away? Every room but {names} heats to the away temperature until you "
-        "choose Back home; {names} keeps its schedule."
+        "choose Back home; {names} keeps its schedule.",
+        "Auf „Abwesend“ stellen? Alle Räume außer {names} heizen nur noch auf "
+        "Abwesenheitstemperatur, bis du „Wieder da“ wählst; {names} bleibt beim Zeitplan.",
     ),
-    "leaving_some_keep_many": _en(
+    "leaving_some_keep_many": _(
         "Set the home to away? Every room but {names} heats to the away temperature until you "
-        "choose Back home; {names} keep their schedule."
+        "choose Back home; {names} keep their schedule.",
+        "Auf „Abwesend“ stellen? Alle Räume außer {names} heizen nur noch auf "
+        "Abwesenheitstemperatur, bis du „Wieder da“ wählst; {names} bleiben beim Zeitplan.",
     ),
-    "back_confirmation": _en("Set the home to auto? Every room follows its schedule again."),
-    "rooms": _en("Rooms"),
-    "no_rooms_start": _en(
+    "back_confirmation": _(
+        "Set the home to auto? Every room follows its schedule again.",
+        "Auf „Automatik“ stellen? Alle Räume folgen wieder ihrem Zeitplan.",
+    ),
+    "rooms": _("Rooms", "Räume"),
+    "no_rooms_start": _(
         "No rooms are configured yet. Describe them in `cave/heating.yaml` and run\n"
-        "`./cave apply`; this dashboard is generated again from that file.\n"
+        "`./cave apply`; this dashboard is generated again from that file.\n",
+        "Noch keine Räume eingerichtet. Beschreibe sie in `cave/heating.yaml` und führe\n"
+        "`./cave apply` aus; aus dieser Datei wird das Dashboard neu erzeugt.\n",
     ),
-    "no_rooms_wall": _en(
-        "No rooms yet. Describe them in `cave/heating.yaml` and run `./cave apply`."
+    "no_rooms_wall": _(
+        "No rooms yet. Describe them in `cave/heating.yaml` and run `./cave apply`.",
+        "Noch keine Räume. Beschreibe sie in `cave/heating.yaml` und führe `./cave apply` aus.",
     ),
-    "lamps": _en("Lamps"),
-    "cooling_room": _en("Cooling: {room}"),
-    "garage_door": _en("Garage door"),
+    "lamps": _("Lamps", "Lampen"),
+    "cooling_room": _("Cooling: {room}", "Kühlung: {room}"),
+    "garage_door": _("Garage door", "Garagentor"),
     # --- the entry to More and the views it opens ---
-    "more_settings": _en("settings"),
-    "more_mould_risk": _en("mould risk"),
-    "more_week_plan": _en("week plan"),
-    "more_garage_door": _en("garage door"),
-    "more_cooling": _en("cooling"),
-    "more_laundry": _en("laundry"),
-    "more_parcels": _en("parcels"),
-    "more_cameras": _en("cameras"),
-    "more_bins": _en("bins"),
-    "more_warnings": _en("weather warnings"),
-    "more_temperatures": _en("temperatures"),
-    "more_maintenance": _en("maintenance"),
-    "more_insights": _en("insights"),
-    "more_sentence": _en("{parts}."),
-    "maintenance_link": _en(
-        "Batteries, unavailable devices, the rooms that need attention and the thermostats' link "
-        "losses."
+    "more_settings": _("settings", "Einstellungen"),
+    "more_mould_risk": _(
+        "mould risk",
+        "Schimmelgefahr",
     ),
-    "insights_link": _en("The hours each room called for heat and had its windows open, per day."),
-    "graph_title": _en("Temperatures, 24 hours"),
+    "more_week_plan": _("week plan", "Wochenplan"),
+    "more_garage_door": _("garage door", "Garagentor"),
+    "more_cooling": _("cooling", "Kühlung"),
+    "more_laundry": _("laundry", "Wäsche"),
+    "more_parcels": _("parcels", "Pakete"),
+    "more_cameras": _("cameras", "Kameras"),
+    "more_bins": _("bins", "Müll"),
+    "more_warnings": _("weather warnings", "Wetterwarnungen"),
+    "more_temperatures": _("temperatures", "Temperaturen"),
+    "more_maintenance": _("maintenance", "Wartung"),
+    "more_insights": _("insights", "Auswertung"),
+    "more_sentence": _("{parts}.", "{parts}."),
+    "maintenance_link": _(
+        "Batteries, unavailable devices, the rooms that need attention and the thermostats' "
+        "link losses.",
+        "Batterien, nicht erreichbare Geräte, Räume mit Problemen und Verbindungsabbrüche der "
+        "Thermostate.",
+    ),
+    "insights_link": _(
+        "The hours each room called for heat and had its windows open, per day.",
+        "Pro Tag und Raum: Stunden mit Wärmeanforderung und Stunden mit offenem Fenster.",
+    ),
+    "graph_title": _("Temperatures, 24 hours", "Temperaturen, 24 Stunden"),
     # --- the season ---
-    "season_since": _en("Since {since}."),
-    "season_not_judged": _en("Not judged yet."),
-    "season_changes_nothing": _en("Without a season the summer mode changes nothing."),
-    "season_off_by_hand": _en(
-        "**The home mode off was set by hand**: the summer mode never switches it to auto."
+    "season_since": _("Since {since}.", "Seit {since}."),
+    "season_not_judged": _("Not judged yet.", "Noch nicht beurteilt."),
+    "season_changes_nothing": _(
+        "Without a season the summer mode changes nothing.",
+        "Solange die Jahreszeit unbekannt ist, ändert der Sommermodus nichts.",
     ),
-    "season_away": _en("**The home mode is away**: the summer mode never changes it."),
-    "season_held": _en(
-        "**A hand change holds**: the summer mode leaves the home mode as it is until the season "
-        "changes."
+    "season_off_by_hand": _(
+        "**The home mode off was set by hand**: the summer mode never switches it to auto.",
+        "**Von Hand ausgeschaltet**: Der Sommermodus ändert das nie.",
     ),
-    "season_nothing_held": _en("No hand change holds."),
-    "season_not_available": _en("The season is not available."),
+    "season_away": _(
+        "**The home mode is away**: the summer mode never changes it.",
+        "**Der Modus ist „Abwesend“**: Der Sommermodus ändert ihn nie.",
+    ),
+    "season_held": _(
+        "**A hand change holds**: the summer mode leaves the home mode as it is until the "
+        "season changes.",
+        "**Von Hand eingestellt**: Der Sommermodus ändert den Modus nicht, bis die Jahreszeit "
+        "wechselt.",
+    ),
+    "season_nothing_held": _(
+        "No hand change holds.",
+        "Nichts von Hand eingestellt.",
+    ),
+    "season_not_available": _(
+        "The season is not available.",
+        "Keine Angabe zur Jahreszeit.",
+    ),
     # --- the holiday ---
-    "holiday": _en("Holiday"),
-    "holiday_time_on_day": _en("{time} on {day}"),
-    "holiday_unknown_time": _en("an unknown time"),
-    "holiday_none": _en("No holiday is set or planned."),
-    "holiday_planned": _en("**Planned** from {start} to {end}."),
-    "holiday_on": _en("**On holiday** until {end}."),
-    "holiday_warming_presence": _en(
-        "**Warming up for the return** until someone is home, at the latest until {until}."
+    "holiday": _("Holiday", "Urlaub"),
+    "holiday_time_on_day": _(
+        "{time} on {day}",
+        "{day}, {time} Uhr",
     ),
-    "holiday_warming": _en("**Warming up for the return** until {until}."),
-    "holiday_warmup_from": _en("The warm-up for the return begins at {begins}."),
-    "holiday_no_warmup": _en("No warm-up: the holiday temperature holds until the end."),
-    "holiday_from_calendar": _en("From the calendar."),
-    "holiday_from_dashboard": _en("Set on this dashboard."),
-    "holiday_not_available": _en("The holiday is not available."),
+    "holiday_unknown_time": _("an unknown time", "unbekannt"),
+    "holiday_none": _("No holiday is set or planned.", "Kein Urlaub eingestellt oder geplant."),
+    "holiday_planned": _("**Planned** from {start} to {end}.", "**Geplant**: {start} bis {end}."),
+    "holiday_on": _("**On holiday** until {end}.", "**Im Urlaub** bis {end}."),
+    "holiday_warming_presence": _(
+        "**Warming up for the return** until someone is home, at the latest until {until}.",
+        "**Aufheizen für die Rückkehr**, bis jemand zu Hause ist, spätestens bis {until}.",
+    ),
+    "holiday_warming": _(
+        "**Warming up for the return** until {until}.",
+        "**Aufheizen für die Rückkehr** bis {until}.",
+    ),
+    "holiday_warmup_from": _(
+        "The warm-up for the return begins at {begins}.",
+        "Beginn des Aufheizens für die Rückkehr: {begins}.",
+    ),
+    "holiday_no_warmup": _(
+        "No warm-up: the holiday temperature holds until the end.",
+        "Kein Aufheizen: Die Urlaubstemperatur gilt bis zum Ende.",
+    ),
+    "holiday_from_calendar": _("From the calendar.", "Aus dem Kalender."),
+    "holiday_from_dashboard": _("Set on this dashboard.", "In diesem Dashboard eingestellt."),
+    "holiday_not_available": _("The holiday is not available.", "Keine Angabe zum Urlaub."),
     # --- the week plan ---
-    "week_plan": _en("Week plan"),
-    "day_monday": _en("Mon"),
-    "day_tuesday": _en("Tue"),
-    "day_wednesday": _en("Wed"),
-    "day_thursday": _en("Thu"),
-    "day_friday": _en("Fri"),
-    "day_saturday": _en("Sat"),
-    "day_sunday": _en("Sun"),
-    "week_eco_all_day": _en("eco all day"),
-    "week_not_known": _en("Not known: the schedule helper cannot be read."),
-    "week_text": _en(
+    "week_plan": _("Week plan", "Wochenplan"),
+    "day_monday": _("Mon", "Mo"),
+    "day_tuesday": _("Tue", "Di"),
+    "day_wednesday": _("Wed", "Mi"),
+    "day_thursday": _("Thu", "Do"),
+    "day_friday": _("Fri", "Fr"),
+    "day_saturday": _("Sat", "Sa"),
+    "day_sunday": _("Sun", "So"),
+    "week_eco_all_day": _("eco all day", "ganztags Absenkung"),
+    "week_not_known": _(
+        "Not known: the schedule helper cannot be read.",
+        "Unbekannt: Der Zeitplan lässt sich nicht lesen.",
+    ),
+    "week_text": _(
         "Comfort in these times, eco outside them.\n\n"
         "Change them in the room's schedule helper: [Settings → Devices & services → Helpers]"
-        "(/config/helpers)."
+        "(/config/helpers).",
+        "Komfort zu diesen Zeiten, sonst Absenkung.\n\nÄndern kannst du sie im Zeitplan-Helfer "
+        "des Raums: [Einstellungen → Geräte & Dienste → Helfer](/config/helpers).",
     ),
-    "week_preheat_text": _en("With pre-heat on, a room may start to warm up earlier."),
+    "week_preheat_text": _(
+        "With pre-heat on, a room may start to warm up earlier.",
+        "Mit Vorheizen kann ein Raum früher anfangen aufzuheizen.",
+    ),
     # --- the mould guard ---
-    "mould_risk": _en("Mould risk"),
-    "mould_wall_humidity": _en("Humidity at the coldest wall"),
-    "mould_dew_point": _en("Dew point"),
+    "mould_risk": _(
+        "Mould risk",
+        "Schimmelgefahr",
+    ),
+    "mould_wall_humidity": _(
+        "Humidity at the coldest wall",
+        "Luftfeuchte an der kältesten Wand",
+    ),
+    "mould_dew_point": _("Dew point", "Taupunkt"),
     # --- the banner and the maintenance view ---
-    "needs_attention_title": _en("Needs attention"),
-    "needs_attention": _en("needs attention"),
-    "room_line": _en("**{room}**: {what}"),
-    "banner_tap": _en("Tap here for the maintenance view."),
-    "rooms_needing_attention": _en("Rooms needing attention"),
-    "no_room_with_thermostat": _en("No room with a thermostat is configured yet.\n"),
-    "no_rooms": _en("No rooms are configured yet.\n"),
-    "problem_room": _en("**{room}**: needs attention"),
-    "all_rooms_ok": _en("All rooms are ok."),
-    "batteries": _en("Batteries"),
-    "battery_low": _en("low"),
-    "battery_ok": _en("ok"),
-    "no_battery_sensors": _en("No battery sensors known to Home Assistant."),
-    "unavailable_devices": _en("Unavailable devices"),
-    "all_devices_available": _en("All devices are available."),
-    "link_losses": _en("Thermostat link losses, 7 days"),
+    "needs_attention_title": _(
+        "Needs attention",
+        "Bitte nachsehen",
+    ),
+    "needs_attention": _("needs attention", "bitte nachsehen"),
+    "room_line": _("**{room}**: {what}", "**{room}**: {what}"),
+    "banner_tap": _("Tap here for the maintenance view.", "Tippe hier für die Wartung."),
+    "rooms_needing_attention": _("Rooms needing attention", "Räume mit Problemen"),
+    "no_room_with_thermostat": _(
+        "No room with a thermostat is configured yet.\n",
+        "Noch kein Raum mit Thermostat eingerichtet.\n",
+    ),
+    "no_rooms": _("No rooms are configured yet.\n", "Noch keine Räume eingerichtet.\n"),
+    "problem_room": _("**{room}**: needs attention", "**{room}**: bitte nachsehen"),
+    "all_rooms_ok": _("All rooms are ok.", "Alle Räume sind in Ordnung."),
+    "batteries": _("Batteries", "Batterien"),
+    "battery_low": _("low", "schwach"),
+    "battery_ok": _("ok", "in Ordnung"),
+    "no_battery_sensors": _(
+        "No battery sensors known to Home Assistant.",
+        "Home Assistant kennt keine Batteriesensoren.",
+    ),
+    "unavailable_devices": _("Unavailable devices", "Nicht erreichbare Geräte"),
+    "all_devices_available": _("All devices are available.", "Alle Geräte sind erreichbar."),
+    "link_losses": _(
+        "Thermostat link losses, 7 days", "Verbindungsabbrüche der Thermostate, 7 Tage"
+    ),
     # --- words of states and attributes (rule N5); an unknown one is shown as it comes ---
-    "state_unknown": _en("unknown"),
-    "state_unavailable": _en("unavailable"),
-    "thermostat_ok": _en("ok"),
-    "thermostat_pending": _en("pending"),
-    "thermostat_unresponsive": _en("unresponsive"),
-    "thermostat_blocked": _en("blocked"),
-    "thermostat_held": _en("held"),
-    "thermostat_unavailable": _en("unavailable"),
-    "thermostat_missing": _en("missing"),
+    "state_unknown": _("unknown", "unbekannt"),
+    "state_unavailable": _(
+        "unavailable",
+        "nicht erreichbar",
+    ),
+    "thermostat_ok": _("ok", "in Ordnung"),
+    "thermostat_pending": _(
+        "pending",
+        "wartet auf Bestätigung",
+    ),
+    "thermostat_unresponsive": _("unresponsive", "antwortet nicht"),
+    "thermostat_blocked": _(
+        "blocked",
+        "lehnt Befehle ab",
+    ),
+    "thermostat_held": _(
+        "held",
+        "angehalten (Geräteprüfung)",
+    ),
+    "thermostat_unavailable": _("unavailable", "nicht erreichbar"),
+    "thermostat_missing": _("missing", "fehlt"),
     # --- the garage door ---
-    "garage_sight": _en(
-        "Opening is for a person who sees the door: nothing but the opener's force limit stops it."
+    "garage_sight": _(
+        "Opening is for a person who sees the door: nothing but the opener's force limit stops it.",
+        "Öffne das Tor nur, wenn du es siehst: Nur die Kraftbegrenzung des Antriebs kann es "
+        "anhalten.",
     ),
-    "open_confirmation": _en("Open the garage door? Only if you see it and nothing is in its way."),
-    "close_confirmation": _en(
-        "Close the garage door? Only if you see it and nothing is in its way."
+    "open_confirmation": _(
+        "Open the garage door? Only if you see it and nothing is in its way.",
+        "Garagentor öffnen? Nur, wenn du es siehst und nichts im Weg ist.",
     ),
-    "clear_confirmation": _en("Clear the problem? Only after you have looked at the door."),
-    "switch_confirmation": _en(
-        "Switch arrival opening? When on, the door opens by itself on arrival."
+    "close_confirmation": _(
+        "Close the garage door? Only if you see it and nothing is in its way.",
+        "Garagentor schließen? Nur, wenn du es siehst und nichts im Weg ist.",
     ),
-    "garage_open": _en("Open"),
-    "garage_close": _en("Close"),
-    "problem": _en("**Problem:**"),
-    "garage_how_to_clear": _en("Look at the door, then press “Clear problem”."),
-    "no_problem": _en("No problem."),
-    "garage_refused": _en("**Last refused**: {why}"),
+    "clear_confirmation": _(
+        "Clear the problem? Only after you have looked at the door.",
+        "Problem quittieren? Erst, wenn du nach dem Tor gesehen hast.",
+    ),
+    "switch_confirmation": _(
+        "Switch arrival opening? When on, the door opens by itself on arrival.",
+        "Öffnen bei Ankunft umschalten? Wenn es an ist, öffnet sich das Tor bei der Ankunft "
+        "von selbst.",
+    ),
+    "garage_open": _("Open", "Öffnen"),
+    "garage_close": _("Close", "Schließen"),
+    "problem": _(
+        "**Problem:**",
+        "**Problem:**",
+    ),
+    "garage_how_to_clear": _(
+        "Look at the door, then press “Clear problem”.",
+        "Sieh nach dem Tor und drücke dann „Problem quittieren“.",
+    ),
+    "no_problem": _(
+        "No problem.",
+        "Keine Probleme.",
+    ),
+    "garage_refused": _("**Last refused**: {why}", "**Zuletzt abgelehnt**: {why}"),
     # --- the laundry ---
-    "laundry": _en("Laundry"),
-    "laundry_idle": _en("idle"),
-    "laundry_running": _en("running"),
-    "laundry_done": _en("done"),
-    "laundry_stopped": _en("stopped"),
-    "laundry_not_loaded": _en("not loaded"),
-    "laundry_line": _en("**{machine}**: {state}"),
-    "laundry_since": _en("since {time}"),
-    "laundry_minutes": _en("{minutes} min"),
+    "laundry": _("Laundry", "Wäsche"),
+    "laundry_idle": _("idle", "bereit"),
+    "laundry_running": _("running", "läuft"),
+    "laundry_done": _("done", "fertig"),
+    "laundry_stopped": _("stopped", "unterbrochen"),
+    "laundry_not_loaded": _("not loaded", "nicht geladen"),
+    "laundry_line": _("**{machine}**: {state}", "**{machine}**: {state}"),
+    "laundry_since": _("since {time}", "seit {time} Uhr"),
     # --- the parcels ---
-    "parcels": _en("Parcels"),
-    "parcel_ready": _en("ready for pickup"),
-    "parcel_not_delivered": _en("could not be delivered"),
-    "parcel_delivered": _en("delivered"),
-    "parcel_overdue": _en("overdue"),
-    "parcel_on_its_way": _en("on its way"),
-    "parcel_today": _en("today"),
-    "parcel_tomorrow": _en("tomorrow"),
-    "parcel_by_today": _en("by today"),
-    "parcel_by_tomorrow": _en("by tomorrow"),
-    "parcel_by_date": _en("by {date}"),
-    "parcel_between": _en("{day} {start}–{end}"),  # noqa: RUF001 (a range of times)
-    "parcel_until": _en("{day} by {end}"),
-    "parcels_one": _en("{number} parcel"),
-    "parcels_many": _en("{number} parcels"),
-    "parcels_delivered_title": _en("Parcel delivered"),
-    "parcels_none_next": _en("On its way"),
-    "parcels_none": _en("No parcel is expected."),
-    "parcels_mailbox": _en(
-        "The mailbox has not been reachable for more than a day, so the list may be out of date."
+    "parcels": _("Parcels", "Pakete"),
+    "parcel_ready": _("ready for pickup", "abholbereit"),
+    "parcel_not_delivered": _("could not be delivered", "nicht zugestellt"),
+    "parcel_delivered": _("delivered", "zugestellt"),
+    "parcel_overdue": _("overdue", "überfällig"),
+    "parcel_on_its_way": _("on its way", "unterwegs"),
+    "parcel_today": _("today", "heute"),
+    "parcel_tomorrow": _("tomorrow", "morgen"),
+    "parcel_by_today": _("by today", "bis heute"),
+    "parcel_by_tomorrow": _("by tomorrow", "bis morgen"),
+    "parcel_by_date": _("by {date}", "bis {date}"),
+    "parcel_between": _("{day} {start}–{end}", "{day} {start}–{end} Uhr"),  # noqa: RUF001 (a range of times)
+    "parcel_until": _("{day} by {end}", "{day} bis {end} Uhr"),
+    "parcels_one": _("{number} parcel", "{number} Paket"),
+    "parcels_many": _("{number} parcels", "{number} Pakete"),
+    "parcels_delivered_title": _("Parcel delivered", "Paket zugestellt"),
+    "parcels_none_next": _("On its way", "Unterwegs"),
+    "parcels_none": _("No parcel is expected.", "Kein Paket erwartet."),
+    "parcels_mailbox": _(
+        "The mailbox has not been reachable for more than a day, so the list may be out of date.",
+        "Das Postfach ist seit über einem Tag nicht erreichbar, die Liste ist vielleicht veraltet.",
     ),
     # --- the cameras ---
-    "cameras": _en("Cameras"),
-    "cameras_note": _en(
+    "cameras": _("Cameras", "Kameras"),
+    "cameras_note": _(
         "Not an alarm system: without power, internet or the camera maker's servers it sees "
-        "nothing and says nothing."
+        "nothing and says nothing.",
+        "Keine Alarmanlage: Ohne Strom, Internet oder die Server des Herstellers sieht und "
+        "meldet die Kamera nichts.",
     ),
-    "camera_paused": _en("Camera paused"),
+    "camera_paused": _("Camera paused", "Kamera pausiert"),
     # --- the remote ---
-    "remote": _en("**Remote**"),
-    "remote_button": _en("Button {number}"),
-    "remote_line": _en("{button}: {lamp}"),
-    "remote_line_press": _en("{button}, {press}: {lamp}"),
-    "press_double_press": _en("double press"),
-    "press_triple_press": _en("triple press"),
-    "press_long_press": _en("long press"),
-    "press_long_double_press": _en("long double press"),
-    "press_long_triple_press": _en("long triple press"),
-    "press_hold_press": _en("hold press"),
+    "remote": _("**Remote**", "**Fernbedienung**"),
+    "remote_button": _("Button {number}", "Taste {number}"),
+    "remote_line": _("{button}: {lamp}", "{button}: {lamp}"),
+    "remote_line_press": _("{button}, {press}: {lamp}", "{button}, {press}: {lamp}"),
+    "press_double_press": _("double press", "doppelt drücken"),
+    "press_triple_press": _("triple press", "dreimal drücken"),
+    "press_long_press": _("long press", "lang drücken"),
+    "press_long_double_press": _("long double press", "lang und doppelt drücken"),
+    "press_long_triple_press": _("long triple press", "lang und dreimal drücken"),
+    "press_hold_press": _("hold press", "gedrückt halten"),
     # --- cooling ---
-    "cooling_not_known": _en("Not known yet."),
-    "cooling_temperature": _en("- **Deciding temperature**: {temperature}"),
-    "cooling_no_temperature": _en("none"),
-    "cooling_own_reading": _en("the air conditioner's own reading"),
-    "cooling_cools": _en("- **The air conditioner cools**"),
-    "cooling_cools_at": _en("- **The air conditioner cools** at {target} °C"),
-    "cooling_cools_shows": _en("- **The air conditioner cools** (it shows {shown} °C)"),
-    "cooling_cools_at_shows": _en(
-        "- **The air conditioner cools** at {target} °C (it shows {shown} °C)"
+    "cooling_not_known": _("Not known yet.", "Noch unbekannt."),
+    "cooling_temperature": _(
+        "- **Deciding temperature**: {temperature}", "- **Maßgebliche Temperatur**: {temperature}"
     ),
-    "cooling_does_not_cool": _en("- **The air conditioner does not cool**"),
-    "cooling_holds": _en("- A change at the air conditioner holds until {time}"),
-    "cooling_rests": _en("- The compressor rests until {time}"),
+    "cooling_no_temperature": _("none", "keine"),
+    "cooling_own_reading": _(
+        "the air conditioner's own reading",
+        "Messwert der Klimaanlage",
+    ),
+    "cooling_cools": _(
+        "- **The air conditioner cools**",
+        "- **Die Klimaanlage kühlt**",
+    ),
+    "cooling_cools_at": _(
+        "- **The air conditioner cools** at {target} °C",
+        "- **Die Klimaanlage kühlt** auf {target} °C",
+    ),
+    "cooling_cools_shows": _(
+        "- **The air conditioner cools** (it shows {shown} °C)",
+        "- **Die Klimaanlage kühlt** (sie zeigt {shown} °C)",
+    ),
+    "cooling_cools_at_shows": _(
+        "- **The air conditioner cools** at {target} °C (it shows {shown} °C)",
+        "- **Die Klimaanlage kühlt** auf {target} °C (sie zeigt {shown} °C)",
+    ),
+    "cooling_does_not_cool": _(
+        "- **The air conditioner does not cool**",
+        "- **Die Klimaanlage kühlt nicht**",
+    ),
+    "cooling_holds": _(
+        "- A change at the air conditioner holds until {time}",
+        "- Eine Änderung an der Klimaanlage gilt bis {time} Uhr",
+    ),
+    "cooling_rests": _(
+        "- The compressor rests until {time}", "- Der Kompressor macht Pause bis {time} Uhr"
+    ),
     # --- the plan ---
-    "plan_missing": _en(
-        "No floor plan yet. Describe it in `cave/plan.yaml` (version 2) and run `./cave apply`."
+    "plan_missing": _(
+        "No floor plan yet. Describe it in `cave/plan.yaml` (version 2) and run `./cave apply`.",
+        "Noch kein Grundriss. Beschreibe ihn in `cave/plan.yaml` (Version 2) und führe "
+        "`./cave apply` aus.",
     ),
-    "plan_outdated": _en(
+    "plan_outdated": _(
         "**The floor plan is not shown.** `cave/plan.yaml` is version 1 (a picture with "
-        "positions in percent), which this release does not draw any more. Rewrite it as version "
-        '2 (the guide, "The plan view"), or move it away, and run `./cave apply`.'
+        "positions in percent), which this release does not draw any more. Rewrite it as "
+        'version 2 (the guide, "The plan view"), or move it away, and run `./cave apply`.',
+        "**Der Grundriss wird nicht angezeigt.** `cave/plan.yaml` hat Version 1 (ein Bild mit "
+        "Positionen in Prozent), die diese Ausgabe nicht mehr zeichnet. Schreibe die Datei als "
+        "Version 2 neu (Anleitung: „The plan view“) oder verschiebe sie und führe `./cave "
+        "apply` aus.",
     ),
     # --- costs: the form and the allocators ---
-    "enter_reading": _en("Enter a reading"),
-    "form_text": _en(
+    "enter_reading": _("Enter a reading", "Ablesung eintragen"),
+    "form_text": _(
         "Stand at the radiator and note the allocator's **current value**: on the QUNDIS Q "
         "caloric 5.5 the number shown for two seconds without a letter before it, not the one "
         "after **MD** (the reference date) or **M** (its value), not the checksum (**c**) and not "
         "**k**. Choose the radiator, type the value, then *Record the reading*. The first reading "
-        "after the reference date also needs the reference-date value, the one after **M**."
+        "after the reference date also needs the reference-date value, the one after **M**.",
+        "Stell dich an den Heizkörper und notiere den **aktuellen Wert** des Verteilers: "
+        "beim QUNDIS Q caloric 5.5 die Zahl, die zwei Sekunden lang ohne Buchstaben davor "
+        "erscheint, nicht die nach **MD** (Stichtag) oder **M** (Stichtagswert), nicht die "
+        "Prüfsumme (**c**) und nicht **k**. Wähle den Heizkörper, gib den Wert ein und tippe "
+        "auf *Ablesung speichern*. Die erste Ablesung nach dem Stichtag braucht auch den "
+        "Stichtagswert, die Zahl nach **M**.",
     ),
-    "allocators": _en("Allocators"),
-    "exchanges": _en("**Exchanges**"),
-    "no_exchanges": _en("No allocator has been exchanged."),
-    "exchange_line": _en("{radiator}: allocator {serial} since {day}"),
-    "head_radiator": _en("Radiator"),
-    "head_last_reading": _en("Last reading"),
-    "head_read_on": _en("Read on"),
-    "head_units_this_period": _en("Units this period"),
-    "reading_held": _en(
-        "- **{name}**: {value} is held as implausible: confirm or correct it above."
+    "allocators": _("Allocators", "Heizkostenverteiler"),
+    "exchanges": _("**Exchanges**", "**Gerätetausch**"),
+    "no_exchanges": _("No allocator has been exchanged.", "Kein Verteiler wurde getauscht."),
+    "exchange_line": _(
+        "{radiator}: allocator {serial} since {day}", "{radiator}: Verteiler {serial} seit {day}"
     ),
-    "reading_reference": _en("- **{name}**: enter the reference-date value of {days}."),
-    "reading_age": _en("- **{name}**: last read {days} days ago."),
+    "head_radiator": _("Radiator", "Heizkörper"),
+    "head_last_reading": _("Last reading", "Letzter Wert"),
+    "head_read_on": _("Read on", "Abgelesen am"),
+    "head_units_this_period": _(
+        "Units this period",
+        "Einheiten, laufender Zeitraum",
+    ),
+    "reading_held": _(
+        "- **{name}**: {value} is held as implausible: confirm or correct it above.",
+        "- **{name}**: Der Wert {value} ist unplausibel und wird zurückgehalten. Bestätige "
+        "oder korrigiere ihn oben.",
+    ),
+    "reading_reference": _(
+        "- **{name}**: enter the reference-date value of {days}.",
+        "- **{name}**: Trage den Stichtagswert vom {days} ein.",
+    ),
+    "reading_age": _(
+        "- **{name}**: last read {days} days ago.",
+        "- **{name}**: zuletzt vor {days} Tagen abgelesen.",
+    ),
     # --- costs: units and euros ---
-    "units": _en("Units"),
-    "units_per_month": _en("Units read per month"),
-    "statistic_last_month": _en("{radiator}: units read last calendar month"),
-    "units_intro": _en(
-        "**{period}**, units between the readings that open the month and the next one."
+    "units": _("Units", "Einheiten"),
+    "units_per_month": _("Units read per month", "Abgelesene Einheiten pro Monat"),
+    "statistic_last_month": _(
+        "{radiator}: units read last calendar month",
+        "{radiator}: abgelesene Einheiten im letzten Monat",
     ),
-    "units_intro_none": _en(
-        "**No month read at both edges yet**, units between the readings that open the month and "
-        "the next one."
+    "units_intro": _(
+        "**{period}**, units between the readings that open the month and the next one.",
+        "**{period}**: Einheiten von der Ablesung am Monatsanfang bis zur Ablesung am Anfang "
+        "des nächsten Monats.",
     ),
-    "flat": _en("Flat"),
-    "head_room": _en("Room"),
-    "head_units": _en("Units"),
-    "head_share": _en("Share"),
-    "head_month_before": _en("Month before"),
-    "head_change": _en("Change"),
-    "euros": _en("Euros"),
-    "head_last_month": _en("Last month"),
-    "head_this_period": _en("This period"),
-    "head_previous_period": _en("Previous period"),
-    "base_share_flat_only": _en("Base share, flat only"),
-    "flat_last_month": _en("**Last month** for the flat:"),
-    "flat_this_period": _en("**This period** for the flat:"),
-    "flat_previous_period": _en("**Previous period** for the flat:"),
-    "legend_billed_read": _en(
-        "*Billed*: from the bill. *Read*: readings priced at the bill of their period."
+    "units_intro_none": _(
+        "**No month read at both edges yet**, units between the readings that open the month "
+        "and the next one.",
+        "**Noch kein Monat vollständig abgelesen.** Gezählt wird von der Ablesung am "
+        "Monatsanfang bis zur Ablesung am Anfang des nächsten Monats.",
     ),
-    "legend_provisional": _en(
-        "*Provisional*: readings priced at a price that is not their period's bill."
+    "flat": _("Flat", "Wohnung"),
+    "head_room": _("Room", "Raum"),
+    "head_units": _("Units", "Einheiten"),
+    "head_share": _("Share", "Anteil"),
+    "head_month_before": _("Month before", "Vormonat"),
+    "head_change": _("Change", "Änderung"),
+    "euros": _("Euros", "Euro"),
+    "head_last_month": _("Last month", "Letzter Monat"),
+    "head_this_period": _("This period", "Laufender Zeitraum"),
+    "head_previous_period": _("Previous period", "Voriger Zeitraum"),
+    "base_share_flat_only": _("Base share, flat only", "Grundkosten, nur Wohnung"),
+    "flat_last_month": _("**Last month** for the flat:", "**Letzter Monat** für die Wohnung:"),
+    "flat_this_period": _(
+        "**This period** for the flat:", "**Laufender Zeitraum** für die Wohnung:"
     ),
-    "legend_rough": _en("*Rough*: spread from the advance payment."),
-    "legend_not_priced": _en(
-        "*Not priced*: no price, or a scale or rating factor is not known yet."
+    "flat_previous_period": _(
+        "**Previous period** for the flat:", "**Voriger Zeitraum** für die Wohnung:"
     ),
-    "kind_billed": _en("billed"),
-    "kind_read": _en("read"),
-    "kind_provisional": _en("provisional"),
-    "kind_estimated": _en("estimated"),
-    "kind_rough": _en("rough"),
-    "kind_unverified": _en("unverified"),
-    "kind_not_priced": _en("not priced"),
+    "legend_billed_read": _(
+        "*Billed*: from the bill. *Read*: readings priced at the bill of their period.",
+        "*Abgerechnet*: steht so in der Abrechnung. *Abgelesen*: Ablesungen, berechnet mit dem "
+        "Preis aus der Abrechnung desselben Zeitraums.",
+    ),
+    "legend_provisional": _(
+        "*Provisional*: readings priced at a price that is not their period's bill.",
+        "*Vorläufig*: Ablesungen, berechnet mit einem Preis, der nicht aus der Abrechnung "
+        "ihres Zeitraums stammt.",
+    ),
+    "legend_rough": _(
+        "*Rough*: spread from the advance payment.", "*Grob*: aus der Vorauszahlung verteilt."
+    ),
+    "legend_not_priced": _(
+        "*Not priced*: no price, or a scale or rating factor is not known yet.",
+        "*Ohne Preis*: Es fehlt ein Preis, oder ein Skalen- oder Bewertungsfaktor ist noch "
+        "unbekannt.",
+    ),
+    "kind_billed": _("billed", "abgerechnet"),
+    "kind_read": _("read", "abgelesen"),
+    "kind_provisional": _("provisional", "vorläufig"),
+    "kind_estimated": _("estimated", "geschätzt"),
+    "kind_rough": _("rough", "grob"),
+    "kind_unverified": _("unverified", "ungeprüft"),
+    "kind_not_priced": _("not priced", "ohne Preis"),
     # --- costs: two weeks ---
-    "two_weeks": _en("Two weeks"),
-    "week_a": _en("Week A from {day}: **{units}** units."),
-    "week_b": _en("Week B from {day}: **{units}** units."),
-    "week_b_against_a": _en("Week B against week A: **{percent} %**."),
-    "week_a_missing": _en("Missing a reading at an edge of week A: {names}."),
-    "week_b_missing": _en("Missing a reading at an edge of week B: {names}."),
-    "week_choose": _en(
+    "two_weeks": _("Two weeks", "Zwei Wochen"),
+    "week_a": _(
+        "Week A from {day}: **{units}** units.",
+        "Woche A ab {day}: **{units}** Einheiten.",
+    ),
+    "week_b": _(
+        "Week B from {day}: **{units}** units.",
+        "Woche B ab {day}: **{units}** Einheiten.",
+    ),
+    "week_b_against_a": _(
+        "Week B against week A: **{percent} %**.", "Woche B gegenüber Woche A: **{percent} %**."
+    ),
+    "week_a_missing": _(
+        "Missing a reading at an edge of week A: {names}.",
+        "Für Woche A fehlt die Ablesung am Anfang oder am Ende: {names}.",
+    ),
+    "week_b_missing": _(
+        "Missing a reading at an edge of week B: {names}.",
+        "Für Woche B fehlt die Ablesung am Anfang oder am Ende: {names}.",
+    ),
+    "week_choose": _(
         "Choose the first day of each week. The comparison uses the readings taken on that day "
-        "and seven days later, entered with the form above."
+        "and seven days later, entered with the form above.",
+        "Wähle den ersten Tag jeder Woche. Verglichen werden die Ablesungen an diesem Tag "
+        "und sieben Tage später, eingetragen mit dem Formular oben.",
     ),
     # --- costs: bills and the monthly information ---
-    "bills": _en("Bills"),
-    "no_bill": _en("No bill is entered yet."),
-    "bill_line": _en("**{period}**: heating {total} €, from the readings {readings}."),
-    "bill_line_difference": _en(
-        "**{period}**: heating {total} €, from the readings {readings}, difference {difference} €."
+    "bills": _("Bills", "Abrechnungen"),
+    "no_bill": _("No bill is entered yet.", "Noch keine Abrechnung eingetragen."),
+    "bill_line": _(
+        "**{period}**: heating {total} €, from the readings {readings}.",
+        "**{period}**: Heizung {total} €, nach den Ablesungen {readings}.",
     ),
-    "not_known": _en("not known"),
-    "allocator_line": _en("- {radiator} ({serial}): billed {billed}, read {read}"),
-    "allocator_line_differs": _en(
-        "- {radiator} ({serial}): billed {billed}, read {read} — differs"
+    "bill_line_difference": _(
+        "**{period}**: heating {total} €, from the readings {readings}, difference {difference} €.",
+        "**{period}**: Heizung {total} €, nach den Ablesungen {readings}, Differenz "
+        "{difference} €.",
     ),
-    "monthly_information": _en("**Monthly information**"),
-    "head_month": _en("Month"),
-    "head_provider": _en("Provider"),
-    "head_radiators_rated": _en("Radiators (rated)"),
-    "head_difference": _en("Difference"),
-    "number_of_units": _en("{number} units"),
+    "not_known": _("not known", "unbekannt"),
+    "allocator_line": _(
+        "- {radiator} ({serial}): billed {billed}, read {read}",
+        "- {radiator} ({serial}): abgerechnet {billed}, abgelesen {read}",
+    ),
+    "allocator_line_differs": _(
+        "- {radiator} ({serial}): billed {billed}, read {read} — differs",
+        "- {radiator} ({serial}): abgerechnet {billed}, abgelesen {read} — weicht ab",
+    ),
+    "monthly_information": _("**Monthly information**", "**Monatliche Verbrauchsinformation**"),
+    "head_month": _("Month", "Monat"),
+    "head_provider": _("Provider", "Anbieter"),
+    "head_radiators_rated": _("Radiators (rated)", "Heizkörper (bewertet)"),
+    "head_difference": _("Difference", "Differenz"),
+    "number_of_units": _("{number} units", "{number} Einheiten"),
     # --- costs: days and weeks ---
-    "days_and_weeks": _en("Days and weeks"),
-    "head_today": _en("Today"),
-    "head_yesterday": _en("Yesterday"),
-    "head_this_week": _en("This week"),
-    "head_last_week": _en("Last week"),
-    "flat_day_by_day": _en("**The flat, day by day:**"),
-    "not_estimated": _en("Not estimated: {what}."),
+    "days_and_weeks": _("Days and weeks", "Tage und Wochen"),
+    "head_today": _("Today", "Heute"),
+    "head_yesterday": _("Yesterday", "Gestern"),
+    "head_this_week": _("This week", "Diese Woche"),
+    "head_last_week": _("Last week", "Letzte Woche"),
+    "flat_day_by_day": _("**The flat, day by day:**", "**Die Wohnung, Tag für Tag:**"),
+    "not_estimated": _("Not estimated: {what}.", "Nicht geschätzt: {what}."),
     # --- costs: the calculator ---
-    "calculator": _en("Calculator"),
-    "calculator_text": _en(
+    "calculator": _("Calculator", "Rechner"),
+    "calculator_text": _(
         "**What if** the heating had been set differently over a past period? Choose the room "
-        "(or all), what changes and by how much (kelvin, hours a day or days; negative is less), "
-        "and the period (left empty: the last complete heating season with readings), then "
-        "*Calculate*. It changes nothing in the heating."
+        "(or all), what changes and by how much (kelvin, hours a day or days; negative is "
+        "less), and the period (left empty: the last complete heating season with readings), "
+        "then *Calculate*. It changes nothing in the heating.",
+        "**Was wäre gewesen**, wenn du in einem vergangenen Zeitraum anders geheizt hättest? "
+        "Wähle den Raum (oder alle), was sich ändert und um wie viel (Kelvin, Stunden am Tag "
+        "oder Tage; negativ heißt weniger) und den Zeitraum (leer: die letzte vollständige "
+        "Heizperiode mit Ablesungen). Tippe dann auf *Berechnen*. An der Heizung ändert sich "
+        "dadurch nichts.",
     ),
-    "calculator_cooling_text": _en(
+    "calculator_cooling_text": _(
         "For the cooling, choose *cooling target* and a cooled room (or all): +2 is cooling to "
         "two degrees warmer. It answers in kWh, coarser than for the heating, and only from 30 "
-        "days of the counter compared with a meter (`cooling.verified`)."
+        "days of the counter compared with a meter (`cooling.verified`).",
+        "Für die Kühlung wählst du *Kühlziel* und einen gekühlten Raum (oder alle): +2 heißt "
+        "zwei Grad wärmer kühlen. Die Antwort kommt in kWh, gröber als beim Heizen, und "
+        "erst, wenn der Zähler 30 Tage lang mit einem Messgerät verglichen wurde "
+        "(`cooling.verified`).",
     ),
-    "change_comfort_temperature": _en("comfort temperature"),
-    "change_eco_temperature": _en("eco temperature"),
-    "change_away_temperature": _en("away temperature"),
-    "change_comfort_hours": _en("comfort hours"),
-    "change_away_days": _en("away days"),
-    "change_cooling_target": _en("cooling target"),
-    "unit_kelvin": _en("K"),
-    "unit_hours_a_day": _en("h a day"),
-    "unit_days": _en("days"),
-    "calculator_all_rooms": _en("all rooms or room"),
-    "calculator_one_room": _en("{room} rooms or room"),
-    "calculator_period": _en("{start} to {end}"),
-    "calculator_change": _en("**{change} {amount} {unit}**, {rooms}, {period}:"),
-    "units_kwh": _en("kWh"),
-    "units_raw": _en("raw units"),
-    "units_rated": _en("rated units"),
-    "calculator_result": _en("**{units}** {basis} (from {low} to {high}) against {read} read."),
-    "calculator_result_percent": _en(
-        "**{units}** {basis} (from {low} to {high}) against {read} read, **{percent} %** "
-        "(from {low_percent} to {high_percent} %)."
+    "change_comfort_temperature": _("comfort temperature", "Komforttemperatur"),
+    "change_eco_temperature": _("eco temperature", "Absenktemperatur"),
+    "change_away_temperature": _("away temperature", "Abwesenheitstemperatur"),
+    "change_comfort_hours": _("comfort hours", "Komfortstunden"),
+    "change_away_days": _("away days", "Tage abwesend"),
+    "change_cooling_target": _("cooling target", "Kühlziel"),
+    "unit_kelvin": _("K", "K"),
+    "unit_hours_a_day": _("h a day", "Std. am Tag"),
+    "unit_days": _("days", "Tage"),
+    "calculator_all_rooms": _(
+        "all rooms",
+        "alle Räume",
     ),
-    "calculator_euros": _en("In euros: **{euros} €** {kind} (from {low} to {high} €)."),
-    "no_euros": _en("No euros: {why}."),
-    "calculator_range": _en(
-        "The range covers only the spread of the fit. What the model leaves out:"
+    "calculator_one_room": _(
+        "room {room}",
+        "Raum {room}",
     ),
-    "calculator_no_answer_counter": _en(
-        "**No answer yet**: not enough of the verified counter for this period."
+    "period_from_to": _("{start} to {end}", "{start} bis {end}"),
+    "calculator_change": _(
+        "**{change} {amount} {unit}**, {rooms}, {period}:",
+        "**{change} {amount} {unit}**, {rooms}, {period}:",
     ),
-    "calculator_no_answer_readings": _en("**No answer yet**: not enough readings for this period."),
-    "calculator_none": _en("No calculation yet."),
+    "units_kwh": _("kWh", "kWh"),
+    "units_raw": _("raw units", "Roheinheiten"),
+    "units_rated": _("rated units", "bewertete Einheiten"),
+    "calculator_result": _(
+        "**{units}** {basis} (from {low} to {high}) against {read} read.",
+        "**{units}** {basis} (von {low} bis {high}), abgelesen: {read}.",
+    ),
+    "calculator_result_percent": _(
+        "**{units}** {basis} (from {low} to {high}) against {read} read, **{percent} %** (from "
+        "{low_percent} to {high_percent} %).",
+        "**{units}** {basis} (von {low} bis {high}), abgelesen: {read}. Das sind **{percent} "
+        "%** (von {low_percent} bis {high_percent} %).",
+    ),
+    "calculator_euros": _(
+        "In euros: **{euros} €** {kind} (from {low} to {high} €).",
+        "In Euro: **{euros} €** {kind} (von {low} bis {high} €).",
+    ),
+    "no_euros": _("No euros: {why}.", "Keine Euro-Beträge: {why}."),
+    "calculator_range": _(
+        "The range covers only the spread of the fit. What the model leaves out:",
+        "Die Spanne zeigt nur die Streuung der Schätzung. Was das Modell außer Acht lässt:",
+    ),
+    "calculator_no_answer_counter": _(
+        "**No answer yet**: not enough of the verified counter for this period.",
+        "**Noch keine Antwort**: Für diesen Zeitraum gibt es zu wenige geprüfte Zählerwerte.",
+    ),
+    "calculator_no_answer_readings": _(
+        "**No answer yet**: not enough readings for this period.",
+        "**Noch keine Antwort**: Für diesen Zeitraum reichen die Ablesungen nicht.",
+    ),
+    "calculator_none": _("No calculation yet.", "Noch nichts berechnet."),
     # --- costs: the cooling's and the devices' electricity ---
-    "cooling_electricity": _en("Cooling electricity"),
-    "cooling_per_day": _en("Cooling electricity per day (kWh)"),
-    "head_this_month": _en("This month"),
-    "head_this_year": _en("This year"),
-    "head_last_year": _en("Last year"),
-    "held_hours": _en("**Held** (not counted, see the problem): {hours}."),
-    "held_hours_listed": _en("**Held** (not counted, see the problem): {hours}"),
-    "electricity": _en("Electricity"),
-    "measured_devices": _en("Measured devices"),
-    "electricity_footer": _en(
-        "*Read* from each plug's counter. Only the devices measured by a plug, dearest first this "
-        "year. Left out: the basic charge of the electricity contract, and the cooling, which is "
-        "counted on its own. So this is not the flat's electricity."
+    "cooling_electricity": _("Cooling electricity", "Kühlstrom"),
+    "cooling_per_day": _("Cooling electricity per day (kWh)", "Kühlstrom pro Tag (kWh)"),
+    "head_this_month": _("This month", "Dieser Monat"),
+    "head_this_year": _("This year", "Dieses Jahr"),
+    "head_last_year": _("Last year", "Letztes Jahr"),
+    "held_hours": _(
+        "**Held** (not counted, see the problem): {hours}.",
+        "**Zurückgehalten** (nicht gezählt, siehe Problem): {hours}.",
+    ),
+    "held_hours_listed": _(
+        "**Held** (not counted, see the problem): {hours}",
+        "**Zurückgehalten** (nicht gezählt, siehe Problem): {hours}",
+    ),
+    "electricity": _("Electricity", "Strom"),
+    "measured_devices": _("Measured devices", "Gemessene Geräte"),
+    "electricity_footer": _(
+        "*Read* from each plug's counter. Only the devices measured by a plug, dearest first "
+        "this year. Left out: the basic charge of the electricity contract, and the cooling, "
+        "which is counted on its own. So this is not the flat's electricity.",
+        "*Abgelesen* vom Zähler jeder Steckdose. Nur die Geräte mit Messsteckdose, die "
+        "teuersten dieses Jahres zuerst. Nicht enthalten: der Grundpreis des Stromvertrags und "
+        "die Kühlung, die getrennt gezählt wird. Das ist also nicht der Strom der Wohnung.",
     ),
     # --- the insights ---
-    "called_for_heat": _en("Called for heat"),
-    "windows_open": _en("Windows open"),
-    "last_days": _en("Last days"),
-    "hours_per_day": _en("Hours per day and room"),
-    "insights_text": _en(
-        "These are **durations, not energy**: how much heat a radiator gave is not known.\n"
-        "A room calls for heat while one of its thermostats says it heats, or, where none says\n"
-        "what it does (a FRITZ! thermostat), while the room's temperature is below its target;\n"
-        "a thermostat's own reading sits next to the radiator. Windows are open while a window\n"
-        "contact, or a thermostat's own window detection, says so; a detection lasts as long as\n"
-        "the thermostat's window mode, not as long as the window was open.\n\n"
-        "\\* means that some hours of the day or week were not known.\n"
+    "called_for_heat": _("Called for heat", "Wärme angefordert"),
+    "windows_open": _("Windows open", "Fenster offen"),
+    "last_days": _("Last days", "Letzte Tage"),
+    "hours_per_day": _("Hours per day and room", "Stunden pro Tag und Raum"),
+    "insights_text": _(
+        "These are **durations, not energy**: how much heat a radiator gave is not known.\nA "
+        "room calls for heat while one of its thermostats says it heats, or, where none "
+        "says\nwhat it does (a FRITZ! thermostat), while the room's temperature is below its "
+        "target;\na thermostat's own reading sits next to the radiator. Windows are open while "
+        "a window\ncontact, or a thermostat's own window detection, says so; a detection lasts "
+        "as long as\nthe thermostat's window mode, not as long as the window was open.\n\n\\* "
+        "means that some hours of the day or week were not known.\n",
+        "Das sind **Zeiten, kein Verbrauch**: Wie viel Wärme ein Heizkörper abgegeben hat, ist "
+        "nicht bekannt.\nEin Raum fordert Wärme an, solange eines seiner Thermostate meldet, "
+        "dass es heizt. Meldet keines,\nwas es tut (FRITZ!-Thermostate), zählt die Zeit, in der "
+        "der Raum kälter ist als seine Zieltemperatur;\nder Wert eines Thermostats wird direkt "
+        "am Heizkörper gemessen. Fenster sind offen, solange ein\nFensterkontakt oder die "
+        "Fenstererkennung eines Thermostats es meldet; eine Erkennung dauert so lange\nwie der "
+        "Fenstermodus des Thermostats, nicht so lange, wie das Fenster offen war.\n\n\\* heißt, "
+        "dass einige Stunden des Tages oder der Woche unbekannt waren.\n",
     ),
-    "head_last_7_days": _en("Last 7 days"),
-    "head_windows_7_days": _en("Windows, last 7 days"),
-    "hours_value": _en("{hours} h"),
-    "hours_not_known": _en("not known"),
-    "no_source": _en("no source"),
-    # --- the official weather warnings (concept section 22.6), by the message language ---
-    "warnings_heading": _both("Weather warnings", "Wetterwarnungen"),
-    "warnings_storm": _both("Storm", "Sturm"),
-    "warnings_thunderstorm": _both("Thunderstorm", "Gewitter"),
-    "warnings_rain": _both("Heavy rain", "Starkregen"),
-    "warnings_ice": _both("Slippery ice", "Glatteis"),
-    "warnings_frost": _both("Severe frost", "Strenger Frost"),
-    "warnings_heat": _both("Heat", "Hitze"),
-    "warnings_snow": _both("Snow", "Schneefall"),
-    "warnings_thaw": _both("Thaw", "Tauwetter"),
-    "warnings_other": _both("Weather", "Wetter"),
-    "warnings_level": _both("level", "Stufe"),
-    "warnings_advance": _both("advance information", "Vorabinformation"),
-    "warnings_today": _both("today", "heute"),
-    "warnings_tomorrow": _both("tomorrow", "morgen"),
-    "warnings_to": _both("to", "bis"),
-    "warnings_none": _both("No warnings.", "Keine Warnungen."),
-    "warnings_none_at": _both("No warnings as of", "Keine Warnungen, Stand"),
-    "warnings_since": _both(
-        "No news from the weather service since",
-        "Keine Nachricht vom Wetterdienst seit",
+    "head_last_7_days": _("Last 7 days", "Letzte 7 Tage"),
+    "head_windows_7_days": _("Windows, last 7 days", "Fenster, letzte 7 Tage"),
+    "hours_value": _("{hours} h", "{hours} Std."),
+    "hours_not_known": _("not known", "unbekannt"),
+    "no_source": _("no source", "keine Quelle"),
+    # --- the cameras' cards ---
+    "camera_watching": _("watching", "beobachtet"),
+    "camera_paused_state": _("paused", "pausiert"),
+    "camera_not_watching": _("not watching", "beobachtet nicht"),
+    "camera_not_reachable": _("not reachable", "nicht erreichbar"),
+    "camera_tap_line": _("Tap for the live picture.", "Tippe für das Live-Bild."),
+    # --- "Everything off", "Good night" and the lines under them ---
+    "everything_off": _("Everything off", "Alles aus"),
+    "good_night": _("Good night", "Gute Nacht"),
+    "lamp_stays_on": _("{name} (stays on)", "{name} (bleibt an)"),
+    "lamps_on": _("On: {names}.", "An: {names}."),
+    "lamps_none_reachable": _("No reachable lamp is on.", "Keine erreichbare Lampe ist an."),
+    "lamps_none": _("No lamp is on.", "Keine Lampe ist an."),
+    "lamps_lost": _("Not reachable: {names}.", "Nicht erreichbar: {names}."),
+    "windows_open_line": _("Window open: {names}.", "Fenster offen: {names}."),
+    "windows_maybe": _("Maybe open: {names}.", "Vielleicht offen: {names}."),
+    "windows_none": _("No open window known.", "Kein offenes Fenster bekannt."),
+    "windows_watched": _(
+        "Watched: {watched} of {rooms} rooms.", "Überwacht: {watched} von {rooms} Räumen."
     ),
-    "warnings_unknown": _both(
+    # --- the lamps during a holiday ---
+    "lived_title": _("**Lamps during a holiday**", "**Lampen im Urlaub**"),
+    "lived_at_sunset": _(
+        "from sunset, off by {off_at} at the latest",
+        "ab Sonnenuntergang, spätestens um {off_at} Uhr aus",
+    ),
+    "lived_after_one": _(
+        "from {number} minute after sunset, off by {off_at} at the latest",
+        "ab {number} Minute nach Sonnenuntergang, spätestens um {off_at} Uhr aus",
+    ),
+    "lived_after_many": _(
+        "from {number} minutes after sunset, off by {off_at} at the latest",
+        "ab {number} Minuten nach Sonnenuntergang, spätestens um {off_at} Uhr aus",
+    ),
+    "lived_before_one": _(
+        "from {number} minute before sunset, off by {off_at} at the latest",
+        "ab {number} Minute vor Sonnenuntergang, spätestens um {off_at} Uhr aus",
+    ),
+    "lived_before_many": _(
+        "from {number} minutes before sunset, off by {off_at} at the latest",
+        "ab {number} Minuten vor Sonnenuntergang, spätestens um {off_at} Uhr aus",
+    ),
+    "lived_pause": _("Holiday lamps paused", "Urlaubslampen pausiert"),
+    # --- the bin days ---
+    "bins": _("Bins", "Müll"),
+    "bins_today": _("Today", "Heute"),
+    "bins_tomorrow": _("Tomorrow", "Morgen"),
+    "bins_none_left": _("No bin dates left", "Keine Abholtermine mehr"),
+    "bins_no_date": _("no date", "kein Termin"),
+    "bins_until": _("The dates reach until {date}.", "Die Termine reichen bis {date}."),
+    "bins_form": _("City form: {problem}.", "Formular der Stadt: {problem}."),
+    "bins_problem_unreachable": _("it could not be reached", "nicht erreichbar"),
+    "bins_problem_refused": _("it refused to answer", "Antwort verweigert"),
+    "bins_problem_form_changed": _("it is not as expected", "anders als erwartet"),
+    "bins_problem_street_unknown": _(
+        "the street is not in its list", "die Straße steht nicht in seiner Liste"
+    ),
+    "bins_problem_not_a_calendar": _("it gave out no calendar", "es kam kein Kalender"),
+    "bins_problem_bin_missing": _(
+        "its calendar lacks a bin", "in seinem Kalender fehlt eine Tonne"
+    ),
+    "bins_problem_ends_earlier": _(
+        "a calendar ends earlier than the dates before it, not taken",
+        "ein Kalender endet früher als die bisherigen Termine, nicht übernommen",
+    ),
+    "bins_unknown_entries": _(
+        "Entries ahead that fit no bin: {number}.",
+        "Kommende Einträge ohne passende Tonne: {number}.",
+    ),
+    # --- dates and durations ---
+    "month_1": _("January", "Januar"),
+    "month_2": _("February", "Februar"),
+    "month_3": _("March", "März"),
+    "month_4": _("April", "April"),
+    "month_5": _("May", "Mai"),
+    "month_6": _("June", "Juni"),
+    "month_7": _("July", "Juli"),
+    "month_8": _("August", "August"),
+    "month_9": _("September", "September"),
+    "month_10": _("October", "Oktober"),
+    "month_11": _("November", "November"),
+    "month_12": _("December", "Dezember"),
+    "duration_full_hours": _(
+        "{hours} h",
+        "{hours} Std.",
+    ),
+    "duration_minutes": _("{minutes} min", "{minutes} Min."),
+    "duration_hours": _("{hours} h {minutes} min", "{hours} Std. {minutes} Min."),
+    # --- the official weather warnings (concept section 22.6), in the file's language ---
+    "warnings_heading": _("Weather warnings", "Wetterwarnungen"),
+    "warnings_storm": _("Storm", "Sturm"),
+    "warnings_thunderstorm": _("Thunderstorm", "Gewitter"),
+    "warnings_rain": _("Heavy rain", "Starkregen"),
+    "warnings_ice": _("Slippery ice", "Glatteis"),
+    "warnings_frost": _("Severe frost", "Strenger Frost"),
+    "warnings_heat": _("Heat", "Hitze"),
+    "warnings_snow": _("Snow", "Schneefall"),
+    "warnings_thaw": _("Thaw", "Tauwetter"),
+    "warnings_other": _("Weather", "Wetter"),
+    "warnings_level": _("level {level}", "Stufe {level}"),
+    "warnings_advance": _("advance information", "Vorabinformation"),
+    "warnings_today": _("today", "heute"),
+    "warnings_tomorrow": _("tomorrow", "morgen"),
+    "warnings_same_day": _("{day} {start} to {end}", "{day} {start} bis {end} Uhr"),
+    "warnings_over_days": _("{first} to {last}", "{first} bis {last}"),
+    "warnings_moment": _("{day} {time}", "{day} {time} Uhr"),
+    "warnings_none": _("No warnings.", "Keine Warnungen."),
+    "warnings_none_at": _("No warnings as of {when}.", "Keine Warnungen, Stand {when}."),
+    "warnings_since": _(
+        "No news from the weather service since {when}.",
+        "Keine Nachricht vom Wetterdienst seit {when}.",
+    ),
+    "warnings_unknown": _(
         "No news from the weather service yet.",
         "Noch keine Nachricht vom Wetterdienst.",
     ),
-    "warnings_missing": _both(
+    "warnings_missing": _(
         "Weather warnings are not set up: see Settings, Repairs.",
         "Wetterwarnungen sind nicht eingerichtet: siehe Einstellungen, Reparaturen.",
     ),
-    "warnings_check": _both("Check the windows.", "Prüfe die Fenster."),
-    "warnings_german": _both("From the weather service, in German", "Vom Wetterdienst"),
-    "warnings_source": _both("Source: Deutscher Wetterdienst", "Quelle: Deutscher Wetterdienst"),
-    # --- the wall card's chips and the TV card, by the browser's language ---
-    "wall_parcel": _both("parcel", "Paket"),
-    "wall_parcels": _both("parcels", "Pakete"),
-    "wall_parcelDone": _both("Parcel delivered", "Paket zugestellt"),
-    "wall_onWay": _both("on the way", "unterwegs"),
-    "wall_today": _both("today", "heute"),
-    "wall_tomorrow": _both("tomorrow", "morgen"),
-    "wall_by": _both("by", "bis"),
-    "wall_pickup": _both("ready for pickup", "abholbereit"),
-    "wall_dhl": _both("DHL", "DHL"),
-    "wall_hermes": _both("Hermes", "Hermes"),
-    "wall_dpd": _both("DPD", "DPD"),
-    "wall_ups": _both("UPS", "UPS"),
-    "wall_amazon": _both("Amazon", "Amazon"),
-    "wall_noBins": _both("No bin dates left", "Keine Abholtermine mehr"),
-    "wall_storm": _both("Storm", "Sturm"),
-    "wall_thunderstorm": _both("Thunderstorm", "Gewitter"),
-    "wall_rain": _both("Heavy rain", "Starkregen"),
-    "wall_ice": _both("Ice", "Glatteis"),
-    "wall_frost": _both("Frost", "Frost"),
-    "wall_heat": _both("Heat", "Hitze"),
-    "wall_snow": _both("Snow", "Schnee"),
-    "wall_thaw": _both("Thaw", "Tauwetter"),
-    "wall_other": _both("Weather", "Wetter"),
-    "wall_level": _both("level", "Stufe"),
-    "wall_advance": _both("advance", "Vorabinfo"),
-    "wall_stale": _both("No weather news", "Keine Wetterdaten"),
-    "wall_checkWindows": _both("Check the windows", "Fenster prüfen"),
-    "wall_tvOn": _both("On", "An"),
-    "wall_tvOff": _both("Off", "Aus"),
-    "wall_tvLost": _both(
+    "warnings_check": _("Check the windows.", "Prüfe die Fenster."),
+    "warnings_german": _("From the weather service, in German: {text}", "Vom Wetterdienst: {text}"),
+    "warnings_source": _("Source: Deutscher Wetterdienst", "Quelle: Deutscher Wetterdienst"),
+    # --- the wall card's chips of parcels, bins and warnings, by the card's language ---
+    "wall_parcel": _("parcel", "Paket"),
+    "wall_parcels": _("parcels", "Pakete"),
+    "wall_parcelDone": _("Parcel delivered", "Paket zugestellt"),
+    "wall_onWay": _("on the way", "unterwegs"),
+    "wall_today": _("today", "heute"),
+    "wall_tomorrow": _("tomorrow", "morgen"),
+    "wall_by": _("by", "bis"),
+    "wall_pickup": _("ready for pickup", "abholbereit"),
+    "wall_dhl": _("DHL", "DHL"),
+    "wall_hermes": _("Hermes", "Hermes"),
+    "wall_dpd": _("DPD", "DPD"),
+    "wall_ups": _("UPS", "UPS"),
+    "wall_amazon": _("Amazon", "Amazon"),
+    "wall_noBins": _("No bin dates left", "Keine Abholtermine mehr"),
+    "wall_storm": _("Storm", "Sturm"),
+    "wall_thunderstorm": _("Thunderstorm", "Gewitter"),
+    "wall_rain": _("Heavy rain", "Starkregen"),
+    "wall_ice": _("Ice", "Glatteis"),
+    "wall_frost": _("Frost", "Frost"),
+    "wall_heat": _("Heat", "Hitze"),
+    "wall_snow": _("Snow", "Schnee"),
+    "wall_thaw": _("Thaw", "Tauwetter"),
+    "wall_other": _("Weather", "Wetter"),
+    "wall_level": _("level", "Stufe"),
+    "wall_advance": _("advance", "Vorabinfo"),
+    "wall_stale": _("No weather news", "Keine Wetterdaten"),
+    "wall_checkWindows": _("Check the windows", "Fenster prüfen"),
+    "wall_tvOn": _("On", "An"),
+    "wall_tvOff": _("Off", "Aus"),
+    "wall_tvLost": _(
         "Not reachable. Switch it on with its own remote control.",
         "Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein.",
     ),
-    "wall_tvDown": _both("Quieter", "Leiser"),
-    "wall_tvPlay": _both("Play", "Abspielen"),
-    "wall_tvPause": _both("Pause", "Pause"),
-    "wall_tvUp": _both("Louder", "Lauter"),
-    "wall_tvStop": _both("Switch off", "Ausschalten"),
-    "wall_tvFailed": _both("That did not work", "Hat nicht geklappt"),
-    # --- the TV (concept section 23), by the message language ---
-    "tv_on": _both("On", "An"),
-    "tv_off": _both("Off", "Aus"),
-    "tv_unreachable": _both(
+    "wall_tvDown": _("Quieter", "Leiser"),
+    "wall_tvPlay": _("Play", "Abspielen"),
+    "wall_tvPause": _("Pause", "Pause"),
+    "wall_tvUp": _("Louder", "Lauter"),
+    "wall_tvStop": _("Switch off", "Ausschalten"),
+    "wall_tvFailed": _("That did not work", "Hat nicht geklappt"),
+    # --- the TV (concept section 23), by the file's language ---
+    "tv_on": _("On", "An"),
+    "tv_off": _("Off", "Aus"),
+    "tv_unreachable": _(
         "Not reachable. Switch it on with its own remote control.",
         "Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein.",
     ),
-    "tv_switch_off": _both("Switch off", "Ausschalten"),
+    "tv_switch_off": _("Switch off", "Ausschalten"),
 }
 
 
 def text(key: str, language: str) -> str:
-    """The text of ``key`` in ``language``, English where the key does not have it."""
-    entry = TEXTS[key]
-    return entry.get(language, entry[ENGLISH])
+    """The text of ``key`` in ``language``."""
+    return TEXTS[key][language]
 
 
 def split(key: str, language: str, names: set[str]) -> list[tuple[bool, str]]:

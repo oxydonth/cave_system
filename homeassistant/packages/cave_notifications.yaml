@@ -577,7 +577,7 @@ input_select:
   # integrations and this package read it when a message is made, so a change needs no restart.
   # English the first time, the first option; without `initial`, the choice outlasts restarts.
   cave_message_language:
-    name: "Notify: message language"
+    name: "Language of messages and dashboard"
     icon: mdi:translate
     options:
       - English

@@ -411,7 +411,16 @@ def test_the_checks_include_the_local_override_and_a_misfit_stops_nothing(
     assert "does not accept this server's .env and compose.override.yaml" in notifications()[-1]
 
 
-def test_ctrl_c_during_the_way_back_is_ignored(server, run_cave):
+@pytest.fixture
+def interruptible():
+    """Python's own handler for SIGINT, whatever the run was started with: a shell without job
+    control starts a background command with the signal ignored, and then nothing interrupts."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+def test_ctrl_c_during_the_way_back_is_ignored(server, run_cave, interruptible):
     server.release(NEW)
     server.stack.unhealthy.add(NEW)
 

@@ -106,7 +106,7 @@ a readable date: `apply` counts it and it is no reminder. All-day entries, the u
 ## What you get
 
 - The message at `time` on the evening before, to the phone of the helper **Notify: notify action**, and as a
-  persistent notification, in the language of the helper **Notify: message language**. If Home Assistant was down or
+  persistent notification, in the language of the helper **Language of messages and dashboard**. If Home Assistant was down or
   still starting at `time`, it is sent as soon as it can be, until 22:00. During a holiday nothing is sent.
 - On the start view and on the wall a line while a collection is today or tomorrow, and on "More" every bin's next
   date and until when the dates reach.

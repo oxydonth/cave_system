@@ -836,17 +836,17 @@ async def test_the_pause_is_off_the_first_time_and_outlives_a_restart(
 @pytest.mark.parametrize(
     ("language", "line"),
     [
-        ("English", "- Desk \\& Co: from 30 minutes before sunset, off by 22:30 at the latest"),
-        ("Deutsch", "- Desk \\& Co: ab 30 Minuten vor Sonnenuntergang, spätestens um 22:30 aus"),
+        ("en", "- Desk \\& Co: from 30 minutes before sunset, off by 22:30 at the latest"),
+        ("de", "- Desk \\& Co: ab 30 Minuten vor Sonnenuntergang, spätestens um 22:30 Uhr aus"),
     ],
 )
-async def test_the_dashboards_line_is_in_the_language_of_the_messages(
+async def test_the_dashboards_line_is_in_the_language_of_the_file(
     hass: HomeAssistant, language: str, line: str
 ) -> None:
     lived_in = {"off_at": OFF_AT, "minutes_from_sunset": -30}
     parsed = lamps.parse(lamp_file(name="Desk & Co", lived_in=lived_in), lamps.heating_of(HEATING))
-    [card, *_] = render_dashboard._lived_in_cards(parsed)
-    hass.states.async_set("input_select.cave_message_language", language)
+    with render_dashboard.speaking(language):
+        [card, *_] = render_dashboard._lived_in_cards(parsed)
 
     shown = Template(card["content"], hass).async_render()
 

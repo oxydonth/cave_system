@@ -4024,7 +4024,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP79 — The dashboard in the household's language
 
-**State:** planned on 22 December 2026 and revised the same day after its review; step 1 built, in review. Three pull requests, one after the other. A builder reads this head and the block of his step.
+**State:** planned on 22 December 2026 and revised the same day after its review; step 1 built, in review; step 2 built, in review (the integrations' own entity names and states, such as "Saison", "Sommerbetrieb" and "Schimmelrisiko", stay as they are until step 3). Three pull requests, one after the other. A builder reads this head and the block of his step.
 
 **Goal.** The heating dashboard and the wall dashboard are in the language the household chose for its messages, English or German.
 

@@ -16,6 +16,7 @@ from types import ModuleType
 import yaml
 
 from tools.cameras import TEXTS as CAMERA_TEXTS
+from tools.dashboard_texts import TEXTS as DASHBOARD_TEXTS
 from tools.tv import TEXTS as TV_TEXTS
 
 ROOT = Path(__file__).parents[2]
@@ -33,13 +34,17 @@ SECTIONS = (
 )
 HEAD = """# Every message, in English and German
 
-Which one is used is set by the helper **Notify: message language**
+Which one is used is set by the helper **Language of messages and dashboard**
 (`input_select.cave_message_language`): `English` or `Deutsch`. A name in braces, or `%(name)s`, is
 replaced by a value when the message is made. Some entries are pieces of other sentences.
 
+The last part lists the words of the dashboards (the heating's, the wall's, the neon look's and
+the floor plan's); the same setting decides them.
+
 This page is written from the tables the system reads (`texts.py` of each integration and of the
-`cave` command, the notification package, `tools/cameras.py` and `tools/tv.py`) and checked
-against them by `tests/docs/test_messages.py`: change a table, then this page.
+`cave` command, the notification package, `tools/cameras.py`, `tools/tv.py` and
+`tools/dashboard_texts.py`) and checked against them by `tests/docs/test_messages.py`: change a
+table, then this page.
 """
 
 
@@ -83,6 +88,7 @@ def page() -> str:
     parts += [section(title, tables_of(ROOT / folder)) for folder, title in SECTIONS]
     parts.append(section("Indoor camera", CAMERA_TEXTS))
     parts.append(section("The TV (on its screen)", TV_TEXTS))
+    parts.append(section("Dashboards", DASHBOARD_TEXTS))
     return "".join(parts)
 
 
