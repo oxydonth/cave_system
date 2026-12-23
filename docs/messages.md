@@ -291,6 +291,9 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | Bins | Müll |
 | Tomorrow: {names}. | Morgen: {names}. |
 | The bin calendar reaches until {date}. Fetch the new one from the city's page, put it on the server as cave/bins.ics and run ./cave apply. | Der Abfallkalender reicht bis zum {date}. Lade den neuen von der Seite der Stadt, lege ihn auf dem Server als cave/bins.ics ab und führe ./cave apply aus. |
+| The city's calendar has entries that fit no bin, on {dates}. Add them to match or ignore in cave/bins.yaml and run ./cave apply. | Der Kalender der Stadt hat Einträge, die zu keiner Tonne passen, am {dates}. Ergänze sie in cave/bins.yaml bei match oder ignore und führe ./cave apply aus. |
+| {count} more days | {count} weiteren Tagen |
+| and | und |
 | The bin calendar ends today. Fetch the new one from the city's page, put it on the server as cave/bins.ics and run ./cave apply. | Der Abfallkalender endet heute. Lade den neuen von der Seite der Stadt, lege ihn auf dem Server als cave/bins.ics ab und führe ./cave apply aus. |
 
 ## Costs

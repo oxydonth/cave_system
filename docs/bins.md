@@ -2,7 +2,8 @@
 
 The evening before a collection, one message names the bins that go out ("Tomorrow: paper, organic."), and the
 dashboard shows the next collection (concept section 21). The dates come from the calendar file that your city
-offers for your address. A home without `cave/bins.yaml` has none of this.
+offers for your address, by hand or, where the city has the right web form, fetched by the server itself
+([The city's form](#the-citys-form)). A home without `cave/bins.yaml` has none of this.
 
 ## Set it up
 
@@ -45,6 +46,45 @@ its text, which could hold the address). Open the file to see what that entry is
 After a change of `match`, `seasonal` or the bins, keep the calendar there and run `./cave apply`: without
 `cave/bins.ics` the new setting has no dates until you fetch it again.
 
+## The city's form
+
+Optional. The server then fetches the calendar by itself. Only one kind of form is read: the servlet
+`WasteManagementServlet` of "Athos", which several cities use (its address ends in that name). Before you add it,
+read on the city's page whether a program may use its form. Without `form` nothing is fetched.
+
+```yaml
+form:
+  kind: athos
+  url: https://waste.example.org/WasteManagementExample/WasteManagementServlet   # without "?" and "#"
+  street: Example Street       # as in the city's list; case does not matter
+  house_number: 1
+  addition: b                  # optional
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | Required, `athos`. |
+| `url` | Required: the form's `https` address, without a user, a query or a fragment. |
+| `street`, `house_number` | Required. The street has to be in the city's list. |
+| `addition` | Optional. |
+
+Run `./cave apply`. The server asks at once, and then about once a month between 09:00 and 17:00; with 14 days of
+dates left or less, once a day. It sends your street and house number to the host of `url` and nowhere else. With
+`form`, `cave/bins.yaml` holds your address: `apply` gives it, and its applied copy, mode 0600, and it is in the
+backups.
+
+- **What it says.** A success says nothing. A problem shows on "More" and in `./cave status`: the form could not be
+  reached, it refused, it is not as expected, the street is not in its list, it gave out no calendar, its calendar
+  lacks a bin, or a calendar ends more than a week earlier than the dates before it (then it is not taken). After a
+  refusal it is not asked again for a week.
+- **Unknown entries.** When a fetched calendar has new entries that fit no bin, one message names their dates. Add
+  them to `match` or `ignore` and run `./cave apply`.
+- **Running out.** The message about dates running out then comes at 10 days, not 14.
+- **A shift can be missed:** one that the city publishes after the last monthly fetch is not seen until the next.
+- **After a move** the old address's dates give reminders until the first calendar for the new one is taken.
+- **A calendar by hand** still works beside the form. One that ends more than a week earlier than the dates the
+  server has is not taken; to force it, take `form` out and run `./cave apply`.
+
 You may delete `cave/bins.ics` once `./cave status` shows until when its dates reach (the line `bins.yaml`).
 
 ## When a calendar is not taken
@@ -66,7 +106,8 @@ a readable date: `apply` counts it and it is no reminder. All-day entries, the u
 - On the start view and on the wall a line while a collection is today or tomorrow, and on "More" every bin's next
   date and until when the dates reach.
 - A message when the dates run out: on the first evening with 14 days or fewer left, and on the last evening.
-- `sensor.cave_bins`: the date of the next collection, unknown when none is left.
+- `sensor.cave_bins`: the date of the next collection, unknown when none is left. With `form` also the attributes
+  `fetched`, `problem` and `unknown_entries`.
 
 A message is lost when the server, or the internet at the moment of sending, is down; the dashboard still shows the
 date. Only one message is sent an evening, to one phone, so take it as a reminder, not as a guarantee.

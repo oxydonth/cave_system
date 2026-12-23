@@ -3175,7 +3175,7 @@ The recorder at the pinned version (2026.12.2), read in its source; the builder 
 
 ### WP81 — A reminder of the bin day
 
-**State:** planned on 22 December 2026 and revised the same day after two reviews; not started. Two pull requests; the builder of step 1 need not read step 2.
+**State:** planned on 22 December 2026 and revised the same day after two reviews. Step 1 built, in review; step 2 built, in review. Two pull requests; the builder of step 1 need not read step 2.
 
 **Waits for:** work package 72 (branch `wp/72-parcels`: the pattern of the integration, and the wall card's chips) and both steps of work package 73 (the messages' language).
 
