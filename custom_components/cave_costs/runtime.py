@@ -347,7 +347,15 @@ class CostsRuntime:
             self.report = None
         else:
             now = dt_util.utcnow()
-            self._day = now.astimezone(self.tz).date()
+            today = now.astimezone(self.tz).date()
+            if self._day not in (None, today):
+                # The cooling's and the devices' figures are per day too. Their own pass is at a
+                # time of day, which waits after the clock was put back (issue #255).
+                if self.cooling is not None:
+                    self.cooling.compute()
+                if self.devices is not None:
+                    self.devices.compute()
+            self._day = today
             problems: list[str] = [
                 say("answer_refused", name=self._name(radiator), reason=reason)
                 for radiator, reason in self.memory.refused.items()

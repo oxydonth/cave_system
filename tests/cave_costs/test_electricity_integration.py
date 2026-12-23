@@ -334,3 +334,23 @@ async def test_a_counter_that_appears_or_changes_its_unit_is_seen_at_once(
     counter_state(hass, energy=DRYER, unit="m³")
     await hass.async_block_till_done()
     assert "m³" in told()
+
+
+async def test_the_figures_follow_a_clock_put_back_over_a_day(
+    hass: HomeAssistant, clock: FrozenDateTimeFactory
+) -> None:
+    """A day ahead at the start: "today" has nothing. The pass at five past waits after the
+    correction (issue #255), so the check every five minutes computes the day that it is."""
+    clock.move_to(at(2026, 8, 3, 12, 30))
+    await plant(hass, TODAY)
+    await start(hass, costs(cooling=True, prices=RANGES))
+    devices = "sensor.cave_costs_dryer_electricity_today"
+    cooled = "sensor.cave_costs_bedroom_cooling_today"
+    assert state(hass, devices) != "2.7"
+    assert state(hass, cooled) != "2.7"
+
+    clock.move_to(at(2026, 8, 2, 12, 30))
+    async_fire_time_changed(hass, fire_all=True)
+    await settle(hass)
+    assert float(state(hass, devices)) == pytest.approx(2.7)
+    assert float(state(hass, cooled)) == pytest.approx(2.7)
