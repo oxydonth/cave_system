@@ -22,6 +22,7 @@ from custom_components.cave_costs.ledger import Ledger
 from tests.cave_costs import seasons, test_calculator, test_cooling, test_electricity
 from tests.cave_costs.synthetic import (
     BILL_2025,
+    REPLACEMENT,
     TZ,
     at,
     config_data,
@@ -77,7 +78,18 @@ def reports() -> Iterator[Mapping[str, Any]]:
     # Bills whose periods the readings do not reach, or begin within.
     ahead = load(with_factors(config_data(bills=[dict(BILL_2025, to="2026-12-31")])))
     within = load(with_factors(config_data(bills=[dict(BILL_2025, **{"from": "2025-01-15"})])))
+    # Only the advance payment, and an allocator exchanged whose old device has no factor.
+    data = with_factors(config_data(advance_payment={"monthly": 85}))
+    data["radiators"][0]["exchanges"] = [
+        {"date": "2024-11-15", "final_value": 1300, "serial": REPLACEMENT, "start_value": 0}
+    ]
+    data["radiators"][0]["ratings"] = [
+        {"from": "2020-10-01", "to": "2024-11-14", "scale": "unit"},
+        {"from": "2024-11-15", "scale": "unit", "factor": "1.2"},
+    ]
+    exchanged = load(data)
     for config, ledger, now in (
+        (exchanged, year_of_readings(exchanged), at(2025, 12, 20)),
         (billed, year_of_readings(billed), NOW),
         (billed, year_of_readings(billed), at(2026, 2, 3, 12)),
         (early, few, at(2026, 2, 3)),
@@ -284,8 +296,8 @@ def test_every_sentence_a_card_prints_is_one_of_the_table_in_both_languages() ->
         )
 
 
-# Fallbacks behind another reason: no configuration and no readings are known to reach them.
-UNREACHED = {"bill_nothing_read", "factor_unknown_short", "no_estimate_for", "units_unknown"}
+# Fallbacks behind another reason: no case here reaches them.
+UNREACHED = {"bill_nothing_read", "no_estimate_for", "units_unknown"}
 
 
 def test_the_sentences_reach_every_key_of_their_part_of_the_table() -> None:
