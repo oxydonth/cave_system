@@ -1022,3 +1022,30 @@ def test_g7_at_most_one_corrective_off_between_two_clearings() -> None:
     rig.relay(Relay.ON)
     assert rig.relay_offs() == 2
     assert rig.impulses == []
+
+
+# --- A clock that was ahead when the state was stored (issue #255) ----------------------------
+
+AHEAD = 5 * 3600
+
+
+def test_g8_an_open_door_stored_by_a_clock_ahead_is_alerted_from_the_start() -> None:
+    rig = Rig(stored=Stored(left_closed_at=T0 + AHEAD), door="open")
+    rig.ready()
+    rig.advance(10 * 60 - TRAVEL - 5)
+    assert rig.notified(NOTIFY_OPEN) == []
+    rig.advance(TRAVEL + 5)
+    assert len(rig.notified(NOTIFY_OPEN)) == 1
+    assert rig.impulses == []
+    assert rig.relay_offs() == 0
+    assert rig.relay_ons == 0
+
+
+def test_g2_a_check_stored_by_a_clock_ahead_is_decided_after_the_start() -> None:
+    rig = Rig(stored=Stored(check=("open", T0 + AHEAD, T0 + AHEAD + 10)))
+    rig.ready()
+    rig.advance(TRAVEL)
+    assert "was interrupted by a stop" in rig.logic.problem[0]
+    assert rig.impulses == []
+    assert rig.relay_offs() == 0
+    assert rig.relay_ons == 0

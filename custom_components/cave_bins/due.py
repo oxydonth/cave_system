@@ -20,6 +20,9 @@ WARN_DAYS: Final = 14
 
 # The messages, each with an id of its own.
 COLLECTION: Final = "collection"
+# With the city's form the first message about dates that run out comes later (T11).
+FORM_WARN_DAYS: Final = 10
+UNKNOWN: Final = "unknown"
 RUNNING_OUT: Final = "running_out"
 LAST_DAY: Final = "last_day"
 
@@ -87,13 +90,19 @@ class Message:
     sent: Sent
     names: tuple[str, ...] = ()
     last: date | None = None
+    days: tuple[date, ...] = ()
 
 
 def due(
-    config: BinsConfig, dates: Mapping[str, Sequence[date]], now: datetime, sent: Sent
+    config: BinsConfig,
+    dates: Mapping[str, Sequence[date]],
+    now: datetime,
+    sent: Sent,
+    unnamed: Sequence[date] = (),
 ) -> list[Message]:
     """The messages due at ``now`` (local time), in T3's hours, that were not sent (T3, T6).
-    Each message's ``sent`` includes those before it in the list."""
+    Each message's ``sent`` includes those before it in the list. ``unnamed`` are the dates of
+    new unknown entries of the city's form (T11); who sends their message forgets them."""
     if not config.time <= now.time() < END:
         return []
     today = now.date()
@@ -106,8 +115,11 @@ def due(
         sent = replace(sent, evening=today)
         messages.append(Message(COLLECTION, sent, names=names))
     last = last_date(dates)
-    if last is None or not 0 <= (last - today).days <= WARN_DAYS:
-        return messages
+    ahead = tuple(sorted({day for day in unnamed if day >= today}))
+    named = [Message(UNKNOWN, sent, days=ahead)] if ahead else []
+    warn = WARN_DAYS if config.form is None else FORM_WARN_DAYS
+    if last is None or not 0 <= (last - today).days <= warn:
+        return messages + [replace(message, sent=sent) for message in named]
     if last == today:
         if sent.last_day != last:
             sent = replace(
@@ -117,4 +129,4 @@ def due(
     elif sent.running_out != last:
         sent = replace(sent, running_out=last, running_out_on=today)
         messages.append(Message(RUNNING_OUT, sent, last=last))
-    return messages
+    return messages + [replace(message, sent=sent) for message in named]

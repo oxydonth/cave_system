@@ -47,7 +47,7 @@ rooms view before:
 | Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
 | Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17): a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy (and euros, with `price_entity`). Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
 | Parcels | Only with parcels (`cave/parcels.yaml`, concept section 19, [parcels.md](parcels.md)): the heading "Parcels" and a line per parcel with its carrier and its day and time window, or its status, and a note when the mailbox has been unreachable for more than a day |
-| Bins | Only with bin days (`cave/bins.yaml`, concept section 21, [bins.md](bins.md)): the heading "Bins" ("Müll" with the message language Deutsch), every bin's next date and until when the dates reach, or that no date is left |
+| Bins | Only with bin days (`cave/bins.yaml`, concept section 21, [bins.md](bins.md)): the heading "Bins" ("Müll" with the message language Deutsch), every bin's next date and until when the dates reach, or that no date is left; with the city's form also what asking it came to and the number of unknown entries, when there is something |
 | Temperatures, 24 hours | The flat's temperatures over the last 24 hours (below) |
 
 **Where each thing went.** Work package 68 moved, and removed, these parts of the rooms view;
@@ -939,6 +939,15 @@ is dismissed again when the condition ends, and does not return while Home Assis
 running once you have dismissed it, unless the condition ends and starts again. A restart is
 different: see "Restarts" below, where what you dismissed comes back.
 
+**After the server's clock was put back** while Home Assistant ran, the check of every minute waits
+until the clock has caught up with the time it had reached (issue #255). Until then these five kinds
+of notification do not appear and do not end. Home Assistant has no trigger that repeats at an
+interval without following the clock, so this is accepted. **Restart Home Assistant after a large
+correction**; the checks then run again at once. The heating tells you when to: a repair notice and
+one notification ("Server clock changed", id `cave_heating_clock_step`) after a step of more than
+five minutes, also after the server slept. Check that the server's clock is right before the
+restart.
+
 **A first install pushes nothing** for conditions that already exist when the package starts
 for the first time: a battery that is already low, a device that is already gone. They have
 nothing to be compared with, so they appear in the bell only, and the phone hears of what
@@ -1030,6 +1039,13 @@ not through these sensors (concept section 5.7, rule S9):
 
 A change of the home mode by hand is not notified. While `script.cave_notify` does not exist, each
 appears as a persistent notification in the UI only.
+
+**A changed server clock** (issue #259) is told by `cave_heating` itself, with the title "Server
+clock changed" (concept section 5.4):
+
+| Notification id | When |
+|---|---|
+| `cave_heating_clock_step` | The server's clock was changed by more than five minutes, or the server slept. Once until Home Assistant starts again |
 
 **The learning pre-heat** (only with `preheat:` in `heating.yaml`) notifies through the same
 script, titled "Heating pre-heat", with the id `cave_heating_preheat`, from `cave_heating` itself

@@ -28,7 +28,11 @@ _RECURS: Final = frozenset({"RRULE", "RDATE", "RECURRENCE-ID"})
 
 class CalendarError(Exception):
     """The calendar is not taken (T5); the message says which condition failed and quotes
-    nothing of the file."""
+    nothing of the file. ``missing``: it can be read, but lacks dates."""
+
+    def __init__(self, message: str, *, missing: bool = False) -> None:
+        super().__init__(message)
+        self.missing = missing
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,9 +186,9 @@ def read(content: bytes, config: BinsConfig, today: date, zone: tzinfo) -> Calen
         if not item.seasonal and not any(day >= today for day in dates.get(item.id, ()))
     ]
     if missing:
-        raise CalendarError(f"it has no date from today on for: {', '.join(missing)}")
+        raise CalendarError(f"it has no date from today on for: {', '.join(missing)}", missing=True)
     if not any(day >= today for days in dates.values() for day in days):
-        raise CalendarError("it has no collection from today on")
+        raise CalendarError("it has no collection from today on", missing=True)
     return Calendar(
         {bin_id: tuple(sorted(days)) for bin_id, days in dates.items()},
         tuple(sorted(unknown)),

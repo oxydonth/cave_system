@@ -73,6 +73,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveBinsConfigEntry) -> 
     stored = await async_load_stored(hass)
     runtime = BinsRuntime(hass, result.config, result.dates, stored)
     release(hass, DOMAIN)
+    await runtime.async_take(result.dates, result.mark)
     entry.runtime_data = runtime
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     runtime.async_start()

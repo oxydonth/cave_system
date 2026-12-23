@@ -1,6 +1,7 @@
 """The dates of the collections, ``cave/.applied/bins-dates.json`` (concept section 21.3).
 
-The file holds bin ids and dates and nothing else (rule T7). No import of Home Assistant.
+The file holds bin ids, dates and, in a home with ``form``, the change mark, a random value
+that ``cave apply`` makes; nothing else (rule T7). No import of Home Assistant.
 """
 
 from __future__ import annotations
@@ -34,6 +35,13 @@ def loads(text: str) -> Dates:
         }
     except (KeyError, TypeError, AttributeError, RecursionError) as err:
         raise ValueError("not a file of dates") from err
+
+
+def read_mark(text: str) -> str | None:
+    """The change mark of a file, or ``None``; raises ValueError like ``loads``."""
+    loads(text)
+    mark = json.loads(text).get("mark")
+    return mark if isinstance(mark, str) else None
 
 
 def merge(

@@ -42,6 +42,8 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | {n} days | {n} Tagen |
 | 0 minutes | 0 Min. |
 | and |  |
+| Server clock changed | Uhr des Servers verstellt |
+| The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant. | Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu. |
 | Window open | Fenster offen |
 | It cannot tell whether the window has been closed since: if it is still open, close it. | Ob es inzwischen zu ist, weiß das System nicht. Schließe es, falls es noch offen ist. |
 | Close it once the room is aired. | Schließe es, wenn du fertig gelüftet hast. |
@@ -291,6 +293,9 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | Bins | Müll |
 | Tomorrow: {names}. | Morgen: {names}. |
 | The bin calendar reaches until {date}. Fetch the new one from the city's page, put it on the server as cave/bins.ics and run ./cave apply. | Der Abfallkalender reicht bis zum {date}. Lade den neuen von der Seite der Stadt, lege ihn auf dem Server als cave/bins.ics ab und führe ./cave apply aus. |
+| The city's calendar has entries that fit no bin, on {dates}. Add them to match or ignore in cave/bins.yaml and run ./cave apply. | Der Kalender der Stadt hat Einträge, die zu keiner Tonne passen, am {dates}. Ergänze sie in cave/bins.yaml bei match oder ignore und führe ./cave apply aus. |
+| {count} more days | {count} weiteren Tagen |
+| and | und |
 | The bin calendar ends today. Fetch the new one from the city's page, put it on the server as cave/bins.ics and run ./cave apply. | Der Abfallkalender endet heute. Lade den neuen von der Seite der Stadt, lege ihn auf dem Server als cave/bins.ics ab und führe ./cave apply aus. |
 
 ## Costs

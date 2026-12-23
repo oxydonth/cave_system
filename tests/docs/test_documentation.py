@@ -1227,7 +1227,11 @@ def test_the_bins_guides_file_is_valid() -> None:
     from custom_components.cave_bins import schema
 
     guide = (ROOT / "docs" / "bins.md").read_text(encoding="utf-8")
-    (block,) = yaml_blocks(guide)
+    block, form = yaml_blocks(guide)
     found = schema.load_text(block)
     assert [item.id for item in found.bins] == ["paper", "organic", "garden"]
     assert found.bins[-1].seasonal
+    assert found.form is None
+    with_form = schema.load_text(block + form).form
+    assert with_form is not None
+    assert with_form.addition == "b"

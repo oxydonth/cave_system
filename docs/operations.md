@@ -1087,7 +1087,9 @@ with its reason; `homeassistant/packages/cave_history.yaml` thins it.
 | Cameras, trackers (`device_tracker`), radio quality, the router's throughput, "Last seen" sensors | not recorded |
 
 The automation "Cave: thin the history" runs at 04:05 every night, before Home Assistant's own
-purge. A night missed is made up the next. Switched off, everything stays 90 days. The database
+purge. A night missed is made up the next. After the server's clock was put back, both wait until
+the clock has caught up with the time it had reached (issue #255), and the nights until then are
+made up the same way. Switched off, everything stays 90 days. The database
 file itself shrinks only when Home Assistant repacks it, after the purge of the second Sunday of
 each month.
 
@@ -1514,10 +1516,14 @@ rollback or a restore changes nothing in it.
 Only in a home with `cave/bins.yaml` ([bins.md](bins.md)).
 
 - **What the backup contains.** `cave/bins.yaml`, its applied copy, `cave/.applied/bins-dates.json`,
-  `.storage/cave_bins` (what was sent) and, while you keep it there, `cave/bins.ics`, which holds
-  your address.
-- **The calendar is read by `./cave apply` only.** An update and a restore leave the dates as they
-  are; after a restore they are the archive's.
+  `.storage/cave_bins` (what was sent and, with the city's form, its dates and how asking went)
+  and, while you keep it there, `cave/bins.ics`, which holds your address. With `form`,
+  `cave/bins.yaml` and its applied copy hold the address too.
+- **The calendar file is read by `./cave apply` only.** An update and a restore leave the dates as
+  they are; after a restore they are the archive's. With the city's form, a restored server may
+  ask it again, by the rules of concept section 21.
+- **A release before the city's form** refuses a `bins.yaml` with `form`: take the field out
+  before you go back to one.
 - **A refused update** for the bins' configuration says `it does not accept the applied bins.yaml`:
   fix the named field in `/var/lib/cave/homeassistant/cave/bins.yaml`, run
   `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
