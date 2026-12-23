@@ -643,6 +643,18 @@ The problem sensor is reported by the notifications package like a room's
 the package's problem delay. That keeps one tested path for every problem sensor; the reminders
 need actions, which `script.cave_notify` does not carry, so the integration sends them itself.
 
+## After the server's clock was put back
+
+A timer at a time of day does not fire until the clock has caught up with the time it had already
+reached (issue #255). Three timers here are of that kind.
+
+- **The counters' full hour.** Nothing is lost by the wait. The counters never count a moment
+  twice, so they count nothing until the clock is past where they were. Then they count every hour.
+- **The pass at five past** of the cooling and of the devices. It reads all the statistics anew, so
+  the first pass after the wait misses nothing. Home Assistant compiles no statistics meanwhile.
+- **The figures of a day** ("today", "this month") do not wait when the date changes with the
+  correction. The check every five minutes computes them for the day the clock shows.
+
 ## Not yet
 
 The calculator's period helpers cannot be emptied on the view once set; they return to the

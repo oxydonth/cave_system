@@ -96,6 +96,10 @@ After the first apply the integration reads at most the newest 30 messages of th
 | Amazon | an order number | "today", "tomorrow" (also "Zustellung heute") | on the day |
 | GLS | not read yet: there is no example of a current message | | |
 
+The list changes at midnight. After the server's clock was put back, the timer at midnight waits
+until the clock has caught up (issue #255). The hourly reading of the mailbox then shows the list
+anew, at most an hour late.
+
 ## What it does not do
 
 - **A parcel in the list is a hint, never a fact to act on.** A sender address can be forged and

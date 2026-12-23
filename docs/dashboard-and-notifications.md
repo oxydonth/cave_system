@@ -939,6 +939,12 @@ is dismissed again when the condition ends, and does not return while Home Assis
 running once you have dismissed it, unless the condition ends and starts again. A restart is
 different: see "Restarts" below, where what you dismissed comes back.
 
+**After the server's clock was put back** while Home Assistant ran, the check of every minute waits
+until the clock has caught up with the time it had reached (issue #255). Until then these five
+kinds of notification do not appear and do not end. Home Assistant has no timer in YAML that does
+not follow the clock, so this is accepted. **Restart Home Assistant after a large correction**; the
+checks then run again at once.
+
 **A first install pushes nothing** for conditions that already exist when the package starts
 for the first time: a battery that is already low, a device that is already gone. They have
 nothing to be compared with, so they appear in the bell only, and the phone hears of what

@@ -1301,3 +1301,10 @@ forgotten. The window-open reminder and the mould guard bound their kept moments
 (below).
 Nothing is sent to the thermostats until Home Assistant has finished starting, so a restart sends
 nothing to a thermostat that is where it should be.
+
+**A clock put back while Home Assistant runs** (issue #255). A timer waits for the moment it was
+set to. A moment reckoned from the clock that was ahead therefore comes later by the step. Home
+Assistant's own `schedule` helpers wait the same way, so a room can stay on the period of the wrong
+time until then. This is accepted: a shorter timer alone would not help, since the rules compare
+their moments with the same clock. Restart Home Assistant after a large correction. The restart
+sets every timer anew and cuts the kept moments as above.

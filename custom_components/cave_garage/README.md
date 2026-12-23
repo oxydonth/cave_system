@@ -257,6 +257,12 @@ the notifications package then show the other. `cave_garage` raises a repair not
 its entities did not get its ID; give the heating room another id. Nothing refuses such a room
 id yet; it is an open point for `cave_heating`'s validator.
 
+**A clock put back while Home Assistant runs** (issue #255). A moment reckoned from the clock that
+was ahead comes later by the step, for example the alert about a door left open. This is accepted:
+a shorter timer alone would not help, since the rules compare their moments with the same clock.
+Restart Home Assistant after a large correction. The Shelly's own auto-off does not depend on the
+server's clock.
+
 ## Files
 
 | File | |

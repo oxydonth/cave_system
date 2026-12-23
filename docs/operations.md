@@ -1087,7 +1087,9 @@ with its reason; `homeassistant/packages/cave_history.yaml` thins it.
 | Cameras, trackers (`device_tracker`), radio quality, the router's throughput, "Last seen" sensors | not recorded |
 
 The automation "Cave: thin the history" runs at 04:05 every night, before Home Assistant's own
-purge. A night missed is made up the next. Switched off, everything stays 90 days. The database
+purge. A night missed is made up the next. After the server's clock was put back, both wait until
+the clock has caught up with the time it had reached (issue #255), and the nights until then are
+made up the same way. Switched off, everything stays 90 days. The database
 file itself shrinks only when Home Assistant repacks it, after the purge of the second Sunday of
 each month.
 

@@ -226,6 +226,10 @@ program's end, seen up to a refresh late; the checklist compares it with the rea
 - "carries more than its limit": the machine draws more than the plug is made for. Replace the
   plug by one that carries it; the system does not switch it off.
 
+**After the server's clock was put back** while Home Assistant ran, a step that waits for a time,
+such as the end of a cycle or a reminder, can come later by the step (issue #255). Restart Home
+Assistant after a large correction.
+
 ## 6. Taking it out
 
 Remove `cave/laundry.yaml` and run `sudo -u cave ./cave apply`: every entity of the laundry goes,
