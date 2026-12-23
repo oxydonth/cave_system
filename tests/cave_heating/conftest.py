@@ -7,8 +7,10 @@ the same two:
   fixture runs, even in test modules that never import it themselves. Otherwise Home
   Assistant's loader resolves ``custom_components`` to the test library's own directory and
   reports "Integration not found".
-* ``enable_custom_integrations`` must be active for every test, so the loader looks in this
-  repository's ``custom_components`` directory.
+* ``enable_custom_integrations`` must be active for every test that uses ``hass``, so the loader
+  looks in this repository's ``custom_components`` directory. The tests of the pure modules (most
+  of this directory) do not use Home Assistant, and it sets one up, so it is enabled only where
+  ``hass`` is used.
 
 Each test also gets its own configuration directory, so the applied ``heating.yaml`` a test
 writes never leaks into another test.
@@ -30,8 +32,10 @@ from tests.from_tables import watch, watch_german, watch_problems, watch_renderi
 
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
-    """Let every test in this directory load the integrations in this repository."""
+def auto_enable_custom_integrations(request: pytest.FixtureRequest) -> None:
+    """Let every test that uses Home Assistant load the integrations in this repository."""
+    if "hass" in request.fixturenames:
+        request.getfixturevalue("enable_custom_integrations")
 
 
 @pytest.fixture

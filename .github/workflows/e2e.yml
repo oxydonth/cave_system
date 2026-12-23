@@ -15,6 +15,8 @@ name: End-to-end
 #   outside them all, against the pinned Mosquitto image (work package 62).
 # - Back to a clean checkout: the stack check's state is removed, and the checkout must then be as
 #   clean as a fresh one, so that the first-run setup below starts from nothing.
+# - The system's own cards in a real browser against a stub of Home Assistant
+#   (tests/e2e/test_cards_browser.py and test_month_card_browser.py), while no container runs.
 # - First-run setup on the home's stack (concept section 8, end-to-end level): `./cave init`,
 #   `./cave up`, then tests/e2e/test_first_run.py runs `./cave bootstrap`, checks the result
 #   through Home Assistant's API with the stored script token, runs it again and proves that
@@ -108,6 +110,28 @@ jobs:
 
       - run: make setup
 
+      # --- the browser for the cards, installed while the stack and the simulator are checked
+      - name: Which Playwright the tests use
+        id: playwright
+        run: |
+          version=$(uv run --locked python -c 'from importlib.metadata import version; print(version("playwright"))')
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: The browser from the cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ steps.playwright.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install the browser, in the background
+        # As in the job demo, where the comments say why each step is as it is.
+        run: |
+          (
+            status=0
+            uv run --locked playwright install --with-deps --only-shell chromium || status=$?
+            echo "${status}" > "${RUNNER_TEMP}/browser.status"
+          ) > "${RUNNER_TEMP}/browser.log" 2>&1 < /dev/null &
+
       # --- the stack check and the simulator check
       - name: The runtime stack
         uses: ./.github/actions/stack
@@ -141,6 +165,35 @@ jobs:
             docker ps --all
             exit 1
           fi
+
+      # --- the system's own cards in a browser, while no container runs
+      - name: Wait for the browser
+        run: |
+          for _ in $(seq 600); do
+            [ -s "${RUNNER_TEMP}/browser.status" ] && break
+            sleep 1
+          done
+          echo "::group::Installing the browser"
+          cat "${RUNNER_TEMP}/browser.log" || true
+          echo "::endgroup::"
+          status=$(cat "${RUNNER_TEMP}/browser.status" 2> /dev/null || echo "none: it did not finish in ten minutes")
+          if [ "${status}" != 0 ]; then
+            echo "::error::installing the browser failed, exit status ${status}"
+            exit 1
+          fi
+
+      - name: The cards in a browser
+        # The cards alone against a stub of Home Assistant (tests/e2e/cards_browser.py): no stack,
+        # so not on the demo, whose last part they made six to nine minutes longer than the
+        # others until 23 December 2026. Two at a time, each with a browser of its own, on a runner
+        # of four processors: the tests press and wait in real time, so they are not to compete for
+        # one. CAVE_E2E, whatever its value, makes a missing browser a failure, not a skip.
+        env:
+          CAVE_E2E: cards
+        run: |
+          uv run --locked pytest tests/e2e/test_cards_browser.py \
+            tests/e2e/test_month_card_browser.py -v -p no:cacheprovider \
+            -n 2 --dist worksteal --durations=10
 
       # --- first-run setup on the home's stack
       - name: Initialise
@@ -362,8 +415,7 @@ jobs:
         # dashboard from a working one, and that the screenshots survive the job log.
         run: |
           uv run --locked pytest tests/e2e/test_dashboard_browser.py \
-            tests/e2e/test_cards_browser.py tests/e2e/test_month_card_browser.py \
-            tests/e2e/test_extract_screenshots.py -v -s -p no:cacheprovider
+            tests/e2e/test_extract_screenshots.py -v -s -p no:cacheprovider --durations=3
 
       - name: Upload the screenshots
         id: upload_screenshots

@@ -8,9 +8,9 @@ name: CI
 #          provision-host dry run, and which kind of change this is (below)
 #   test   the test suite on Python 3.14 and 3.11, the device matrix, hassfest
 #   e2e    e2e.yml, everything with containers, in four jobs side by side: the stack check
-#          (.github/actions/stack), the simulator check (.github/actions/sim) and first-run setup
-#          in one; the scenarios on the demo in three parts, one of them with the dashboard in a
-#          browser
+#          (.github/actions/stack), the simulator check (.github/actions/sim), the cards alone in
+#          a browser and first-run setup in one; the scenarios on the demo in three parts, one of
+#          them with the dashboard in a browser
 #
 # and, for a push to main only, the two runs the release waits for besides `ci-ok`, and the
 # release itself:
@@ -172,7 +172,9 @@ jobs:
     # The job took 15 to 19 minutes on a standard runner on 22 December 2026 (the suite, the
     # Python 3.11 tests, the device matrix and hassfest); the synthetic day of tests/packages
     # comes on top. 15 cut a green run off in hassfest on 11 December 2026, and 25 two of them on
-    # 23 December 2026, when `make test` alone took 22 minutes on a slow runner.
+    # 23 December 2026, when `make test` alone took 22 minutes on a slow runner. The same day the
+    # suite came to need about 30 % less of the processor (tests/conftest.py); how long it takes
+    # still differs by more than half from one runner to the next, so the limit stays.
     timeout-minutes: 35
     # Runs the official hassfest image directly instead of through home-assistant/actions,
     # whose action.yml uses the untagged :latest image: a new Home Assistant release could
@@ -227,10 +229,11 @@ jobs:
         run: |
           .github/actions/retry.sh sudo apt-get update
           .github/actions/retry.sh sudo apt-get install -y --no-install-recommends age rclone
-      # In parallel, one worker per CPU of the runner (PYTEST_WORKERS in the Makefile).
+      # In parallel, one worker per CPU of the runner (PYTEST_WORKERS in the Makefile). The log
+      # ends with the slowest tests, for whoever looks for where the time goes.
       - run: make test
         env:
-          PYTEST_ADDOPTS: --junitxml=test-results.xml
+          PYTEST_ADDOPTS: --junitxml=test-results.xml --durations=30
           CAVE_REQUIRE_OFFSITE_TOOLS: "1"
       # The `cave` command must also run on the oldest Python it supports, without Home Assistant.
       - run: make test-py311
