@@ -12,8 +12,12 @@ views:
     - type: markdown
       content: |
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_room_a_problem", "Room A"],
           ["binary_sensor.cave_hallway_problem", "Hallway"],
@@ -281,7 +285,9 @@ views:
           'unavailable': 'unavailable'}.get(value | string, value) }}
         {%- endif -%}
         {%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set names = {'monday': 'Mon',
           'tuesday': 'Tue',
           'wednesday': 'Wed',
@@ -349,7 +355,9 @@ views:
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
         {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
           'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set ns = namespace(rows=[]) %}
         {% for s in states.sensor
            | selectattr('attributes.device_class', 'defined')
@@ -386,7 +394,9 @@ views:
       icon: mdi:lan-disconnect
     - type: markdown
       content: |
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set ns = namespace(names=[]) %}
         {% for s in states | selectattr('state', 'eq', 'unavailable') %}
         {% set d = device_id(s.entity_id) %}
@@ -414,8 +424,12 @@ views:
     - type: markdown
       content: |
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_room_a_problem", "Room A"],
           ["binary_sensor.cave_hallway_problem", "Hallway"],
@@ -580,7 +594,9 @@ views:
           'unavailable': 'unavailable'}.get(value | string, value) }}
         {%- endif -%}
         {%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set names = {'monday': 'Mon',
           'tuesday': 'Tue',
           'wednesday': 'Wed',

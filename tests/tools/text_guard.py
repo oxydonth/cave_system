@@ -18,13 +18,15 @@ import yaml
 from jinja2 import Environment, nodes
 
 from tools import dashboard_texts
-from tools.render_dashboard import markdown_text
+from tools.render_dashboard import _PUNCTUATION, markdown_text
 
 LANGUAGE = "xx"
 # The signs the mark holds in its middle, where each place has to escape them.
 HARD = "'\"\\{%ü"
 _MARKED = re.compile(r"⟦[^⟦⟧]*⟧")
-HELPERS = ("cave_word", "cave_number", "cave_date", "cave_name", "cave_sentence")
+# The helpers that print what they are given; ``PRINTED`` those that print it without a word.
+PRINTED = ("cave_name", "cave_sentence", "cave_escaped")
+HELPERS = ("cave_word", "cave_number", "cave_date", *PRINTED)
 DATE_STYLES = ("clock", "long", "day_month", "weekday", "duration", "as_is")
 
 # What the sentence helper may print: an attribute that a test knows to be written from a table
@@ -147,6 +149,29 @@ def mark_table(monkeypatch: Any) -> dict[str, str]:
     return numbers
 
 
+def _escaped_already(node: nodes.Node) -> bool:
+    """Whether ``node`` is one of the uses of ``cave_escaped``: the TV's title or app with every
+    punctuation mark escaped in place, the weather service's text (escaped by its reader, U9), and
+    the electricity table's name, escaped for HTML."""
+    if isinstance(node, nodes.Filter) and node.name == "regex_replace":
+        # The template's string as Jinja reads it: one backslash for the two of the source.
+        signs = nodes.Const(_PUNCTUATION.replace("\\\\", "\\"))
+        return bool(node.args) and node.args[0] == signs
+    if isinstance(node, nodes.Filter) and node.name == "e":
+        return node.node is not None and _name_of(node.node) == "row[1]"
+    return isinstance(node, nodes.Getattr) and _name_of(node) == "w.text"
+
+
+def _name_of(node: nodes.Node) -> str:
+    if isinstance(node, nodes.Name):
+        return str(node.name)
+    if isinstance(node, nodes.Getattr):
+        return f"{_name_of(node.node)}.{node.attr}"
+    if isinstance(node, nodes.Getitem) and isinstance(node.arg, nodes.Const):
+        return f"{_name_of(node.node)}[{node.arg.value}]"
+    return "?"
+
+
 class Guard:
     """One home's files against the guard."""
 
@@ -256,6 +281,10 @@ class _Template:
             style = arguments.pop()
             if not (isinstance(style, nodes.Const) and style.value in DATE_STYLES):
                 self._fail(f"a style of date that is none: {_name(style)}")
+        if call.node.name == "cave_escaped" and not (
+            len(arguments) == 1 and not call.kwargs and _escaped_already(arguments[0])
+        ):
+            self._fail(f"cave_escaped of what nobody has escaped: {_name(call)}")
         if call.node.name == "cave_sentence":
             if call.kwargs or call.dyn_args or call.dyn_kwargs:
                 self._fail("cave_sentence takes its sentence by position")
@@ -266,7 +295,7 @@ class _Template:
         for argument in arguments:
             for text in _fixed(argument):
                 self.guard._check(f"{self.where} argument of {call.node.name}", text)
-            if call.node.name in ("cave_name", "cave_sentence") and _reads_state(argument):
+            if call.node.name in PRINTED and _reads_state(argument):
                 self._fail(f"a state in {call.node.name}, which shows it without a word")
 
     def _strings(self, node: nodes.Node, skip: set[int]) -> None:

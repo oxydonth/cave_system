@@ -358,7 +358,9 @@ Assistant refused; the rules apply again, with the compressor's rest (C5, C9).
 
 **Why the room does not cool.** The card's reason says it
 ([README](../custom_components/cave_cooling/README.md#the-entities)). `heating` means a radiator
-that could warm the room is not confirmed off (C1). A FRITZ! thermostat can take 20 minutes and
+that could warm the room is not confirmed off (C1). For that, the heating's home mode has to be `off`
+(the tile under "Who is home" on the dashboard), or, with `heating_room`, that room's reason
+`summer` or `room_off` (the list on the room's page). A FRITZ! thermostat can take 20 minutes and
 more to confirm ([concept 5.5](concept.md#55-how-thermostats-are-driven)); until
 then the room waits. A thermostat with flat batteries, or one the FRITZ!Box's own summer mode or
 key lock refuses, keeps the room from cooling for as long as that lasts, and the notification

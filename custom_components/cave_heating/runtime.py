@@ -1070,7 +1070,6 @@ class HeatingRuntime:
         """A message of the radiator check, to each of ``recipients`` or as every other goes."""
         if message.message is None:
             return
-        self._tagged.add(message.key)
         actions = [
             {"action": button.action, "title": button.title}
             | ({"uri": button.uri} if button.uri is not None else {})
@@ -1210,7 +1209,7 @@ class HeatingRuntime:
                     entities.async_remove(entity_id)
         self.radiator_rooms &= radiators
         mould_rooms = self.wanted_mould_sensors()
-        for room_id in self.rooms.keys() - mould_rooms:
+        for room_id in {*self.rooms, *self.watched} - mould_rooms:
             entity_id = entities.async_get_entity_id("sensor", DOMAIN, f"{room_id}_{MOULD_RISK}")
             if entity_id is not None:
                 entities.async_remove(entity_id)
@@ -2212,14 +2211,20 @@ class HeatingRuntime:
             room_id for room_id, room in self.rooms.items() if room.state.mode is RoomMode.OFF
         )
 
+    def sent_before(self, key: str) -> None:
+        """A message of ``key`` went to the phone before this controller began (W8)."""
+        self._tagged.add(key)
+
     def send_reminder(self, message: Message) -> None:
         """A reminder or a guess through ``script.cave_notify``, with its buttons for the phone
         (W12) and its id as the phone app's tag, or its removal (W8).
 
         A removal clears the phone app's copy only when one may be there: a notification of the
         key was sent since this controller began (also one shown again in the UI only, W7, whose
-        reminder reached the phone before the restart). Otherwise it is removed from the UI alone,
-        so that a window closed before its first reminder sends nothing to the phone.
+        reminder reached the phone before the restart), or ``sent_before`` named the key (an
+        opening kept with a reminder sent, whose window may have closed while stopped).
+        Otherwise it is removed from the UI alone, so that a window closed before its first
+        reminder sends nothing to the phone.
         """
         if message.message is None:
             if message.key in self._tagged:
@@ -2348,7 +2353,8 @@ class HeatingRuntime:
         self._send_stored(message, recipients, "summer hints")
 
     def clear_hint(self, key: str, recipients: Sequence[str]) -> None:
-        """Remove a message of the summer hints from the UI and each recipient's phone (E15)."""
+        """Remove a message sent to ``recipients`` (the summer hints', E15; the radiator
+        check's, 5.16) from the UI and each one's phone, or the helper's when there are none."""
         for service in recipients or (None,):
             self._clear(key, notify_service=service)
 

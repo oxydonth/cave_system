@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from custom_components.cave_cooling.language import written
 from custom_components.cave_cooling.logic import (
     RESTORED_TOLERANCE,
     Heating,
@@ -28,6 +29,8 @@ from custom_components.cave_cooling.logic import (
     unit_target,
 )
 from custom_components.cave_cooling.schema import Timing
+from custom_components.cave_heating.logic import HomeMode
+from custom_components.cave_heating.logic import Reason as HeatingReason
 from tests.cave_cooling.rig import (
     START,
     SWITCH,
@@ -38,6 +41,7 @@ from tests.cave_cooling.rig import (
     cooling_room,
     minutes,
 )
+from tests.empty_home import says_empty_home
 
 # --- C1: never against the radiators --------------------------------------------------------
 
@@ -1101,6 +1105,47 @@ def test_c12_a_room_kept_from_cooling_by_c1_is_notified_once_a_day() -> None:
     assert rig.note_keys() == ["heating"]
     rig.advance(minutes(60 * 2))
     assert rig.note_keys() == ["heating", "heating"]
+
+
+@pytest.mark.parametrize(
+    ("heating_room", "home_mode", "reason"),
+    [(None, mode, None) for mode in (*(m.value for m in HomeMode if m != "off"), None)]
+    + [
+        ("bedroom", "auto", reason)
+        for reason in (*(r.value for r in HeatingReason if r not in ("summer", "room_off")), None)
+    ],
+)
+def test_c12_no_message_tells_the_heatings_mode_or_reason(
+    heating_room: str | None, home_mode: str | None, reason: str | None
+) -> None:
+    rig = Rig(heating_room=heating_room)
+    rig.home_mode = home_mode
+    rig.heating_reason = reason
+    rig.unit.current = 28.0
+    rig.start()
+    rig.advance(minutes(10))
+    rig.person(mode="cool")
+    assert rig.note_keys() == ["heating", "hand_cooling"]
+    # What decides is the room's reason with ``heating_room``, else the home mode.
+    unknown = (reason if heating_room else home_mode) is None
+    for note in rig.notes:
+        for language, neutral in (
+            (
+                "en",
+                "(it is not known whether the heating is switched off)"
+                if unknown
+                else "(the heating is not switched off)",
+            ),
+            (
+                "de",
+                "(ob die Heizung ausgeschaltet ist, ist nicht bekannt)"
+                if unknown
+                else "(die Heizung ist nicht ausgeschaltet)",
+            ),
+        ):
+            said = written(note.message, language)
+            assert neutral in said
+            assert not says_empty_home(said)
 
 
 def test_c12_a_blocked_thermostat_is_named_with_what_to_check() -> None:

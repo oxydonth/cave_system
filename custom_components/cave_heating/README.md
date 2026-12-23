@@ -783,7 +783,7 @@ the phone. The texts, with ", and it is
 | The last | The same, ending `This is the last reminder until it has been closed.` |
 | An opening begun at a start | `Bad: a window has been open since at least 07:12, when Home Assistant started, and it is 3 °C outside. Close it once the room is aired.` |
 | From the detection | `Bad: the thermostat noticed an open window at 07:12, 20 minutes ago, and it is 3 °C outside. It cannot tell whether the window has been closed since: if it is still open, close it.` |
-| On leaving | `Nobody is home, and a window is open: Badezimmer since 07:12, Bad since 09:40.` |
+| On leaving | `A window is still open: Badezimmer since 07:12, Bad since 09:40.` |
 
 The buttons (W12) reach the script in its field `actions`, which sends them to the phone app only
 (`homeassistant/packages/cave_notifications.yaml`): "Remind me in 15 min" as
@@ -977,7 +977,7 @@ calendar, as it redacts presence: they say when the home is empty ([Diagnostics]
 
 ## The mould guard
 
-Concept section 5.12 has the rules M1 to M12, the physics and its sources; in short:
+Concept section 5.12 has the rules M1 to M13, the physics and its sources; in short:
 
 - **Which rooms** (M1): each room with a `temperature_sensor` and a `humidity_sensor`, unless it
   says `mould: false`. The thermostats' own readings are never used.
@@ -1021,6 +1021,12 @@ Concept section 5.12 has the rules M1 to M12, the physics and its sources; in sh
   reading or of since when it is `high` more than a minute ahead (stored by a clock that was
   ahead) counts as the start, with a warning in the log, so it neither keeps a level for days nor
   holds the notification and the protection back.
+- **A weather warning** (M13): while a warning of storm, thunderstorm or rain of level 2 or above
+  is in force, no new "Mould risk" or "High humidity" is sent; they come afterwards if their reason
+  still holds, at the latest 24 hours after they were first due. One that stands stays. Levels,
+  sensors and the protection are untouched. While
+  `sensor.cave_weather_warnings` is unreadable (after a start, or while `cave_dwd` reloads) they
+  wait up to 5 minutes for it, if it exists.
 - **"High humidity"** (M11): the notification package leaves out the rooms of the switch's
   attribute `rooms` while the switch is on or off; every other room, and every room while the
   switch is unavailable or missing, is told as before.
@@ -1081,7 +1087,7 @@ direction. A watched room's device exists only while it has its mould risk.
 
 ## The airing reminder
 
-Concept section 5.14 has the rules A1 to A9; in short. It tells you, once on a morning, which rooms
+Concept section 5.14 has the rules A1 to A10; in short. It tells you, once on a morning, which rooms
 to air, and says nothing on a morning when airing would bring moisture in.
 
 - **When** (A3): at `time`, in local time. If nobody is home then, or the outdoor humidity or
@@ -1127,6 +1133,9 @@ to air, and says nothing on a morning when airing would bring moisture in.
   the switch off ends a wait, and on again the same morning makes nothing up. The judged day is
   saved before the message is sent: a stop between the two loses that morning's message, and a
   stop never sends it twice.
+- **A weather warning** (A10): while a warning of storm, thunderstorm or rain is in force, the day
+  waits (`waiting_warning`). The message goes when the warning ends before `catch_up_until`, and
+  otherwise not that day (`warning`). Every level counts. A message already sent stays.
 - **Why a quiet morning** is on the switch: its attribute `last` says whether the reminder sent,
   found no room, or waited and why, and the dew points it compared.
 - **It changes nothing else**: no room's target, mode or schedule and no mould level; an error in
@@ -1152,13 +1161,18 @@ or cooled.
   window is open while it is damp (once a day), between 07:00 and 21:00.
 - **A message that is no longer true is removed**, from the interface and the phone.
 - **Silent** when nobody is home or in a holiday, while a cooling unit cools and 30 minutes after,
-  with a storm, thunderstorm or rain warning until 07:00, and while the window reminder would ask to
+  with a storm, thunderstorm or rain warning until 07:00 (an evening hint already sent is removed
+  when such a warning comes or a cooling unit starts), and while the window reminder would ask to
   close again.
 - **Where the outdoor sensor hangs matters:** north side, shade, free air. In the sun it reads
   several degrees high, which shows in its graph as a sharp rise on sunny mornings.
   **If your sensor gets any sun, set `weather`** (such as `weather.cave_outdoor`). Both sources
   must then agree, so the sun delays a hint but does not cause a wrong one. Without it a sensor in
   the sun tells you early in the morning to close the windows while it is still cool outside.
+
+**Before going back by hand to a release without the summer hints**, remove `summer_hints` and every
+`damp_in_summer` from `heating.yaml` and run `./cave apply`. Such a release refuses the whole file,
+and then no room is controlled.
 
 ## Thermostat link losses
 
@@ -1226,6 +1240,10 @@ The lines per warm-up are kept in `.storage/cave_heating.days` for two years. A 
 check that writes that file drops them; they are then refilled from the pre-heat's last warm-ups, as
 comparison only. They are not in the diagnostics download. What to do about a weak radiator:
 `docs/dashboard-and-notifications.md`.
+
+**Before going back by hand to a release without this check**, remove `radiator_check` from
+`heating.yaml` and run `./cave apply`. Such a release refuses the whole file, and then no room is
+controlled.
 
 ## The room-sensor correction
 

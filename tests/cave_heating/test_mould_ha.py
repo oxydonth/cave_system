@@ -17,10 +17,19 @@ from zoneinfo import ZoneInfo
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
-from homeassistant.core import CoreState, HomeAssistant, ServiceCall
+from homeassistant.core import (
+    CoreState,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    ServiceCall,
+    callback,
+)
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from tests.cave_dwd import rig as dwd
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 
 MIN = timedelta(minutes=1)
@@ -713,3 +722,199 @@ async def test_a_level_stored_as_high_since_days_ahead_protects_after_two_hours(
     await keep(home, freezer, 20 * MIN)
     assert notes.pushed() == [PROTECTED]
     assert home.state(REASON).state == "mould"
+
+
+# --- M13: a weather warning --------------------------------------------------------------------
+
+WARNINGS = "sensor.cave_weather_warnings"
+
+
+def storm(home: FakeHome, start: datetime, end: datetime, level: int = 2) -> None:
+    warning = {"kind": "storm", "level": level, "start": start.isoformat(), "end": end.isoformat()}
+    home.set(WARNINGS, str(level), warnings=[warning])
+
+
+async def test_a_warning_holds_the_mould_message_back_until_it_ends(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    trv = await started(home)
+    await switch(home.hass, True)
+    end = START + 4 * HOUR
+    storm(home, START, end)
+    await keep(home, freezer, 3 * HOUR)
+    assert notes.pushed() == []
+    # The judgement, the sensor and the protection are untouched.
+    assert home.state(RISK).state == "high"
+    assert home.state(RISK).attributes["protection"] is True
+    assert targets(trv)[-1] == 16.0
+    await keep(home, freezer, HOUR - MIN)
+    assert notes.pushed() == []
+    await keep(home, freezer, MIN)
+    assert len(notes.pushed()) == 1
+    assert "risk of mould for 4 hours" in notes.pushed()[0]
+
+
+async def test_after_a_warning_nothing_is_said_of_a_risk_that_is_gone(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    storm(home, START, START + 4 * HOUR)
+    await keep(home, freezer, 3 * HOUR)
+    await keep(home, freezer, 2 * HOUR, humidity="40")
+    assert notes.pushed() == []
+
+
+async def test_a_mould_message_that_stands_stays_when_a_warning_begins(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    await keep(home, freezer, 3 * HOUR)
+    assert notes.pushed() == [HIGH]
+    storm(home, home.now(), home.now() + HOUR)
+    await keep(home, freezer, 2 * HOUR)
+    assert notes.pushed() == [HIGH]
+    assert notes.dismissed() == []
+
+
+async def test_an_unavailable_warning_sensor_does_not_silence_the_mould_message(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    warning = {
+        "kind": "storm",
+        "level": 3,
+        "start": START.isoformat(),
+        "end": (START + 9 * HOUR).isoformat(),
+    }
+    await keep(home, freezer, HOUR)
+    home.set(WARNINGS, "unavailable", warnings=[warning])
+    await keep(home, freezer, 2 * HOUR)
+    assert notes.pushed() == [HIGH]
+
+
+@pytest.mark.parametrize(("level", "due"), [(1, 2), (2, 26)])
+async def test_four_warnings_in_a_row_hold_the_mould_message_a_day_at_most(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    level: int,
+    due: int,
+) -> None:
+    await started(home)
+    warnings = [
+        {
+            "kind": "storm",
+            "level": level,
+            "start": (START + day * 24 * HOUR).isoformat(),
+            "end": (START + (day + 1) * 24 * HOUR).isoformat(),
+        }
+        for day in range(4)
+    ]
+    home.set(WARNINGS, str(level), warnings=warnings)
+    await keep(home, freezer, (due - 1) * HOUR)
+    await restart(hass, freezer, MIN)  # the count survives it
+    await keep(home, freezer, HOUR - 2 * MIN)
+    assert notes.pushed() == []
+    await keep(home, freezer, 2 * MIN)
+    assert len(notes.pushed()) == 1
+
+
+@pytest.mark.parametrize("returns", [True, False])
+async def test_after_a_restart_the_mould_message_waits_up_to_5_minutes_for_the_warnings(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    returns: bool,
+) -> None:
+    await started(home)
+    storm(home, START, START + 9 * HOUR)
+    await keep(home, freezer, 3 * HOUR)
+    home.set(WARNINGS, "unknown")
+    await restart(hass, freezer, MIN)
+    await keep(home, freezer, 3 * MIN)
+    assert notes.pushed() == []
+    if returns:
+        storm(home, START, START + 9 * HOUR)
+    await keep(home, freezer, 2 * MIN)
+    assert len(notes.pushed()) == (0 if returns else 1)
+
+
+async def test_after_a_slow_start_the_wait_counts_from_the_start(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The sensor stands ``unknown`` while Home Assistant starts, and is read only after it."""
+    await started(home)
+    storm(home, START, START + 9 * HOUR)
+    await keep(home, freezer, 3 * HOUR)
+    home.set(WARNINGS, "unknown")
+    await restart(hass, freezer, 6 * MIN)
+    await keep(home, freezer, 4 * MIN)
+    assert notes.pushed() == []
+    await keep(home, freezer, 2 * MIN)
+    assert len(notes.pushed()) == 1
+
+
+async def test_a_reload_of_cave_dwd_during_a_warning_sends_nothing(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """``cave_dwd.reload`` with a changed file leaves the sensor unreadable for a moment."""
+    await started(home)
+    await keep(home, freezer, HOUR)
+    with dwd.service() as service:
+        warnings = dwd.Home(hass, freezer, service)
+        await warnings.start(home.now(), stub=False)
+        await warnings.poll(dwd.warning(52, 2, START, START + 9 * HOUR))
+        await keep(home, freezer, 2 * HOUR)
+        assert warnings.state == "2"
+        assert [text for text in notes.pushed() if "mould" in text] == []
+        seen: list[str] = []
+        controller = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+
+        @callback
+        def evaluate_at_once(event: Event[EventStateChangedData]) -> None:
+            """An evaluation may fall into any moment of the reload: force one into each."""
+            assert event.data["new_state"] is not None
+            seen.append(event.data["new_state"].state)
+            controller.evaluate()
+
+        async_track_state_change_event(hass, WARNINGS, evaluate_at_once)
+        warnings.write("version: 1\nrecipients: [notify.mobile_app_phone_a]\n")
+        await hass.services.async_call("cave_dwd", "reload", {}, blocking=True)
+        await home.settle()
+        await keep(home, freezer, 10 * MIN)
+        assert "unavailable" in seen, "the reload was a real one"
+        assert warnings.state == "2"
+    assert [text for text in notes.pushed() if "mould" in text] == []
+
+
+@pytest.mark.parametrize("state", ["unknown", "unavailable"])
+async def test_a_warnings_sensor_that_turns_unreadable_is_waited_for_5_minutes_in_all(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes, state: str
+) -> None:
+    await started(home)
+    storm(home, START, START + 9 * HOUR)
+    await keep(home, freezer, 3 * HOUR)
+    home.set(WARNINGS, state)
+    for flip in ("unavailable", "unknown", "unavailable", "unknown"):
+        await home.advance(freezer, MIN)
+        home.set(WARNINGS, flip)
+        await home.settle()
+    assert notes.pushed() == []
+    await keep(home, freezer, 2 * MIN)
+    assert len(notes.pushed()) == 1
+
+
+async def test_a_clock_set_back_does_not_lengthen_the_wait_after_a_start(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    storm(home, START, START + 9 * HOUR)
+    await keep(home, freezer, 3 * HOUR)
+    home.set(WARNINGS, "unknown")
+    await restart(hass, freezer, MIN)
+    freezer.tick(-HOUR)
+    for _ in range(7):
+        await keep(home, freezer, MIN)
+    assert len(notes.pushed()) == 1

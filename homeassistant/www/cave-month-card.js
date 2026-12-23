@@ -232,9 +232,9 @@ class CaveMonthCard extends HTMLElement {
     const w = a.weather, r = a.ranges, t = {unit: "°C", change: "°C"};
     return w ? this._section(this._t("weather"), this._figure(this._t("mean"), w.mean, r, t) + this._figure(this._t("low"), w.low, r, t) + this._figure(this._t("high"), w.high, r, t) + this._figure(this._t("degree_days"), w.degree_days, r, {digits: 0})) : "";
   }
-  _heating(a, costs) {
+  _heating(a, costs, state = "") {      // state: why the heat demand is not there
     const h = a?.heat, c = costs?.heating;
-    let out = "";
+    let out = state;
     if (h) {
       out += this._figure(this._t("heatTotal"), h.total, a.ranges, {unit: this._t("hours")});
       if (h.days.length) out += this._chart(h.days, a.month);
@@ -282,13 +282,14 @@ class CaveMonthCard extends HTMLElement {
   }
 
   // What stands in a part's place while it has no answer to draw.
-  _state(part, title) {
+  _why(part) {
     const d = this._data[part];
-    if (!d) return `<section><h2>${esc(title)}</h2><p class="note">${esc(this._t("loading"))}</p></section>`;
-    if (d.none) return `<section><h2>${esc(title)}</h2><p class="note">${esc(this._t("noData"))}</p></section>`;
-    if (d.failed) return `<section><h2>${esc(title)}</h2><p class="note">${esc(this._t(d.busy ? "busy" : "failed"))}</p><button class="link" data-retry>${esc(this._t("retry"))}</button></section>`;
+    if (!d) return `<p class="note">${esc(this._t("loading"))}</p>`;
+    if (d.none) return `<p class="note">${esc(this._t("noData"))}</p>`;
+    if (d.failed) return `<p class="note">${esc(this._t(d.busy ? "busy" : "failed"))}</p><button class="link" data-retry>${esc(this._t("retry"))}</button>`;
     return "";
   }
+  _state(part, title) { return this._section(title, this._why(part)); }
   _header(answers) {
     const month = this._month, ranges = answers[0]?.ranges;
     const firsts = this._wanted().map(part => this._first[part]).filter(Boolean).sort();
@@ -316,9 +317,8 @@ class CaveMonthCard extends HTMLElement {
     let out = "";
     try {
       const left = [], right = [];
-      left.push(this._state("cave_heating", this._t("heat")));
       if (heating) left.push(this._weather(heating));
-      left.push(this._heating(heating, costs));
+      left.push(this._heating(heating, costs, this._why("cave_heating")));
       if (this._c.costs) right.push(this._state("cave_costs", this._t("devices")));
       if (heating) right.push(this._climate(heating), this._openings(heating));
       if (costs) right.push(this._devices(costs));

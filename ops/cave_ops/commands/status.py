@@ -9,7 +9,8 @@ than the installed one among the releases the last ``update`` fetched. Exit stat
 stack is healthy and no update was interrupted, else 1.
 
 ``Last backup`` is the newest archive that is not dated ahead of the server's clock; those that are
-(``records.ahead_of_clock``) are counted apart, as ``cave watch`` does not count them either.
+(``records.ahead_of_clock``), or that ``cave watch`` saw dated so, are counted apart, as ``cave
+watch`` does not count them either.
 
 Three lines are about the update in Home Assistant (concept section 4.6): ``Available`` (what the
 release file offers and when it was checked), ``Install button`` (whether the server can take a
@@ -35,7 +36,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .. import integrations, nofollow, offsite, retention
+from .. import alert, integrations, nofollow, offsite, retention
 from ..context import Context
 from ..errors import CaveError
 from ..health import check_health
@@ -307,6 +308,7 @@ def _last_backup(ctx: Context) -> str:
         return f"none in {directory}"
     now = ctx.wall()
     ahead = 0
+    seen = alert.load_memory(ctx.paths, now).ahead
     # Oldest first: what is dated ahead of the clock is at the end, and is no backup of today.
     for name in reversed(names):
         newest = Path(directory) / name
@@ -315,7 +317,7 @@ def _last_backup(ctx: Context) -> str:
         except OSError:
             size = ""
             break
-        if ahead_of_clock(info.st_mtime, now):
+        if ahead_of_clock(info.st_mtime, now) or name in seen:
             ahead += 1
             continue
         size = f", {info.st_size / 2**20:.1f} MiB, {_archives.age(now - info.st_mtime)}"

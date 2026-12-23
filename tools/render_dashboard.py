@@ -63,10 +63,12 @@ sentence, in the language of ``--language`` (English without it). A file that is
 says its language in a header line of its own, ``# Language: de``, which ``cave`` reads back, and
 the two cards of the system's own get it as their ``language``. Numbers, dates and durations in the
 templates are written in that language too. In a template, whatever is
-printed and is not a text of the table goes through one of five helpers, Jinja macros that the
+printed and is not a text of the table goes through one of six helpers, Jinja macros that the
 generator puts in front of the templates that use them: ``cave_word`` (a word for a state),
-``cave_number``, ``cave_date``, ``cave_name`` (a name or identifier, as it is) and
-``cave_sentence`` (a sentence from an integration's attribute).
+``cave_number``, ``cave_date``, ``cave_name`` (a name or identifier), ``cave_sentence`` (a
+sentence from an integration's attribute), both escaped for Markdown as ``markdown_text`` does,
+and ``cave_escaped`` (a text its maker has escaped already: the TV's title, the weather service's
+text). So a list in a template holds the names as they are.
 ``tests/tools/test_dashboard_texts.py`` finds a text that gets past the table.
 
 Built-in cards, and the system's own three (concept sections 6 and 10).
@@ -791,15 +793,29 @@ def _date_bodies() -> tuple[str, str]:
     return number, date
 
 
+def _plain_body() -> str:
+    """The body of ``cave_name`` and ``cave_sentence``: what ``markdown_text`` does, in the
+    template, for what is only known there."""
+    special = _quoted(f"([{re.escape(_MARKDOWN_SPECIAL)}])")
+    escaped = _quoted(r"\\\1")
+    return (
+        "{{ (value | string).split() | join(' ')\n"
+        f"  | regex_replace({special},\n  {escaped}) }}}}"
+    )
+
+
 def _macros() -> dict[str, str]:
-    """The five helpers by name. ``cave_word`` shows a word it does not have as it comes."""
+    """The six helpers by name. ``cave_word`` shows a word it does not have as it comes;
+    ``cave_escaped`` prints what its maker has escaped already."""
     number, date = _date_bodies()
+    plain = _plain_body()
     bodies = {
         "cave_word": ("value, words", "{{ words.get(value | string, value) }}"),
         "cave_number": ("value", number),
         "cave_date": ("value, style='as_is'", date),
-        "cave_name": ("value", "{{ value }}"),
-        "cave_sentence": ("value", "{{ value }}"),
+        "cave_name": ("value", plain),
+        "cave_sentence": ("value", plain),
+        "cave_escaped": ("value", "{{ value }}"),
     }
     return {
         name: f"{{%- macro {name}({arguments}) -%}}{body}{{%- endmacro -%}}\n"
@@ -1266,7 +1282,7 @@ def banner_template(rooms: Sequence[Room]) -> str:
     lines = ["{% set rooms = ["]
     for room in rooms:
         entity = json.dumps(f"binary_sensor.cave_{room.id}_problem")
-        name = json.dumps(markdown_text(room.name), ensure_ascii=False)
+        name = json.dumps(room.name, ensure_ascii=False)
         lines.append(f"  [{entity}, {name}],")
     attention = json.dumps([ATTENTION_BATTERY, ATTENTION_UNAVAILABLE])
     lines += [
@@ -1625,14 +1641,14 @@ def _press_tile(button: str, name: str, icon: str, *, full: bool) -> Card:
 
 def lamps_line_template(lamps: lamp_file.Lamps) -> str:
     """The lamps that are on, those of ``stays_on`` marked, and those that cannot be reached
-    (B13). Each name is a Jinja string literal of the text escaped for Markdown."""
+    (B13). Each name is a Jinja string literal, escaped where it is printed."""
     stays = lamps.stays_on or frozenset()
     rows = ",\n  ".join(
         "["
         + ", ".join(
             (
                 json.dumps(lamp.entity),
-                json.dumps(markdown_text(lamp.name), ensure_ascii=False),
+                json.dumps(lamp.name, ensure_ascii=False),
                 "true" if lamp.id in stays else "false",
             )
         )
@@ -1652,7 +1668,7 @@ def windows_line_template(home: Home) -> str:
     """The open windows as known (B14): by contact "open", else "maybe open", and how many of the
     home's rooms are watched when not every one is. It never says that all are closed. The names
     are the file's, not the sensor's."""
-    names = {room_id: markdown_text(name) for room_id, name in home.room_names.items()}
+    names = home.room_names
     rows = ",\n  ".join(
         f"{json.dumps(room_id)}: {json.dumps(name, ensure_ascii=False)}"
         for room_id, name in names.items()
@@ -2538,7 +2554,7 @@ def tv_template(tv: tv_file.Tv) -> str:
         "{%- set text = (value | string).split() | join(' ') -%}\n"
         f"{{%- if text | length > {TV_TITLE_LIMIT} %}}"
         f"{{% set text = text[:{TV_TITLE_LIMIT - 1}] ~ '\u2026' %}}{{% endif -%}}\n"
-        f"{{{{ cave_name(text | regex_replace('{_PUNCTUATION}', '{_ESCAPED}')) }}}}\n"
+        f"{{{{ cave_escaped(text | regex_replace('{_PUNCTUATION}', '{_ESCAPED}')) }}}}\n"
         "{%- endmacro -%}\n"
         "{%- set ns = namespace(said='') -%}\n"
         f"{{%- if is_state('{tv.tv}', 'on') -%}}\n" + playing + "{%- if not ns.said -%}\n"
@@ -2842,7 +2858,7 @@ def warnings_summary_template(home: Home) -> str:
 
 def warnings_list_template() -> str:
     """The list on "More": every warning with the weather service's text, and the source."""
-    german_text = _expr("warnings_german", text="cave_name(w.text)")
+    german_text = _expr("warnings_german", text="cave_escaped(w.text)")
     return _with_helpers(
         _warning_head() + "{%- for w in all if as_datetime(w.end) > now() -%}\n"
         f"{{%- set line = {_warning_line('w')} -%}}\n"
@@ -3109,12 +3125,12 @@ def problem_template(rooms: Sequence[Room]) -> str:
     """The template that lists the rooms that need attention, with their two attributes.
 
     A room whose problem sensor is off is left out, so with twenty rooms the person reads the
-    one that matters. Names are escaped for Markdown here and passed as Jinja string literals.
+    one that matters. Names are Jinja string literals, escaped where they are printed.
     """
     lines = ["{% set rooms = ["]
     for room in rooms:
         entity = json.dumps(f"binary_sensor.cave_{room.id}_problem")
-        name = json.dumps(markdown_text(room.name), ensure_ascii=False)
+        name = json.dumps(room.name, ensure_ascii=False)
         lines.append(f"  [{entity}, {name}],")
     lines += [
         "] -%}",
@@ -3358,9 +3374,10 @@ def load_costs(path: Path, home: Home) -> Costs:
 
 
 def _jinja_rows(rows: Sequence[tuple[str, str]]) -> str:
-    """A Jinja list of ``[id, name]`` pairs, one per line, names escaped for Markdown."""
+    """A Jinja list of ``[id, name]`` pairs, one per line. The names are as the file has them,
+    white space folded; what prints them escapes them for its place."""
     items = ",\n".join(
-        f"  [{json.dumps(key)}, {json.dumps(markdown_text(name), ensure_ascii=False)}]"
+        f"  [{json.dumps(key)}, {json.dumps(' '.join(name.split()), ensure_ascii=False)}]"
         for key, name in rows
     )
     return f"[\n{items}\n]"
@@ -3441,8 +3458,8 @@ EUROS_TEMPLATE = """\
 {%- for period in ['last_month', 'this_period', 'previous_period'] %} {#
 #}{% set s = 'sensor.cave_costs_' ~ id ~ '_cost_' ~ period -%}
 {% set kind = state_attr(s, 'kind') -%}
-{{ (cave_number(states(s)) ~ ' € ' ~ cave_word(kind, kinds)) if is_number(states(s))
-  else (cave_word(kind, kinds) if kind else '-') }} |
+{{ (cave_number('%.2f' | format(states(s) | float)) ~ ' € ' ~ cave_word(kind, kinds))
+  if is_number(states(s)) else (cave_word(kind, kinds) if kind else '-') }} |
 {%- endfor %}
 {% endfor %}
 {% set periods = ['last_month', 'this_period', 'previous_period'] -%}
@@ -3456,7 +3473,7 @@ EUROS_TEMPLATE = """\
 | @base_share_flat_only@ |
 {%- for period in periods %} {#
 #}{% set b = state_attr(home ~ period, 'base_share_euros') -%}
-{{ (cave_number(b) ~ ' €') if b is not none else '-' }} |
+{{ (cave_number('%.2f' | format(b | float)) ~ ' €') if b is not none else '-' }} |
 {%- endfor %}
 {% endif %}
 
@@ -3465,7 +3482,8 @@ EUROS_TEMPLATE = """\
 {% set parts = state_attr(home ~ period, 'parts') or [] -%}
 {% if parts and is_number(states(home ~ period)) -%}
 {{ cave_word(period, titles) }} {% for p in parts -%}
-{{ cave_number(p.euros) }} € {{ cave_word(p.kind, kinds) }} ({{ cave_sentence(p.source) }}){#
+{{ cave_number('%.2f' | format(p.euros | float)) }} € {{ cave_word(p.kind, kinds) }} {#
+#}({{ cave_sentence(p.source) }}){#
 #}{{ '; ' if not loop.last else '.' }}
 {%- endfor %}
 {% endif -%}
@@ -3550,7 +3568,8 @@ ESTIMATE_TEMPLATE = """\
 #}{% set u = 'sensor.cave_costs_' ~ id ~ '_units_' ~ period -%}
 {% set c = 'sensor.cave_costs_' ~ id ~ '_cost_' ~ period -%}
 {{ (@UNITS@) if is_number(states(u)) else '-' }}{#
-#}{{ (', ' ~ cave_number(states(c)) ~ ' € ' ~ cave_word(state_attr(c, 'kind'), kinds))
+#}{{ (', ' ~ cave_number('%.2f' | format(states(c) | float)) ~ ' € '
+    ~ cave_word(state_attr(c, 'kind'), kinds))
   if is_number(states(c)) else '' }} |
 {%- endfor %}
 {% endfor %}
@@ -3669,7 +3688,7 @@ ELECTRICITY_TEMPLATE = """\
 <tr>{% for period in periods %}{#
 #}<th width="33%" align="right">{{ cave_word(period, titles) }}</th>{% endfor %}</tr>
 {%- for row in scopes %}
-<tr><th colspan="3" align="left">{{ cave_name(row[1]) | e }}</th></tr>
+<tr><th colspan="3" align="left">{{ cave_escaped(row[1] | e) }}</th></tr>
 <tr>{% for period in periods %}{#
 #}{% set s = 'sensor.cave_costs_' ~ row[0] ~ '_electricity_' ~ period -%}
 <td align="right">{{ (cave_number(states(s)) ~ '\u00a0kWh') if is_number(states(s)) else '-' }}{#
@@ -3827,7 +3846,7 @@ def calculator_template(rooms: Sequence[tuple[str, str]] = ()) -> str:
     """The calculator's answer; ``rooms`` is ``(id, name)``, a room without a name is shown by
     its ID."""
     names = ",\n  ".join(
-        f"{json.dumps(room_id)}: {json.dumps(markdown_text(name), ensure_ascii=False)}"
+        f"{json.dumps(room_id)}: {json.dumps(name, ensure_ascii=False)}"
         for room_id, name in dict(rooms).items()
         if name != room_id
     )
@@ -3871,10 +3890,10 @@ def calculator_template(rooms: Sequence[tuple[str, str]] = ()) -> str:
         EUROS=_raw(
             "calculator_euros",
             wrap=True,
-            euros="{{ cave_number(state_attr(s, 'euros')) }}",
+            euros="{{ cave_number('%.2f' | format(state_attr(s, 'euros') | float)) }}",
             kind="{{ cave_word(state_attr(s, 'euros_kind'), kinds) }}",
-            low="{{ cave_number(e[0]) }}",
-            high="{{ cave_number(e[1]) }}",
+            low="{{ cave_number('%.2f' | format(e[0] | float)) }}",
+            high="{{ cave_number('%.2f' | format(e[1] | float)) }}",
         ),
         NO_EUROS=_raw(
             "no_euros",
@@ -3971,16 +3990,6 @@ def _cooling_costs_section(cooled: Sequence[tuple[str, str]]) -> dict[str, Any]:
     )
 
 
-def _html_rows(rows: Sequence[tuple[str, str]]) -> str:
-    """A Jinja list of ``[id, name]`` pairs, names as they are: for a template that writes HTML
-    and escapes them there (Markdown is not read inside an HTML block)."""
-    items = ",\n".join(
-        f"  [{json.dumps(key)}, {json.dumps(' '.join(name.split()), ensure_ascii=False)}]"
-        for key, name in rows
-    )
-    return f"[\n{items}\n]"
-
-
 def _electricity_section(devices: Sequence[tuple[str, str]]) -> dict[str, Any]:
     """What each measured device used and cost (rules K12 to K16): a line per device, dearest
     first, and their sum, for the cooling's periods."""
@@ -3991,7 +4000,7 @@ def _electricity_section(devices: Sequence[tuple[str, str]]) -> dict[str, Any]:
             {"type": "heading", "heading": _t("electricity"), "icon": "mdi:flash"},
             {
                 "type": "markdown",
-                "content": electricity_template(_html_rows(devices)),
+                "content": electricity_template(_jinja_rows(devices)),
                 "entity_id": [
                     f"sensor.cave_costs_{scope}_electricity_{period}"
                     for scope in ["home", *(device for device, _name in devices)]
@@ -4253,7 +4262,7 @@ def insights_template(rooms: Sequence[Room]) -> str:
     lines = [macros.rstrip("\n"), "{% set rooms = ["]
     for room in rooms:
         windows = "true" if room.window_sources else "false"
-        name = json.dumps(markdown_text(room.name), ensure_ascii=False)
+        name = json.dumps(room.name, ensure_ascii=False)
         lines.append(f"  [{json.dumps(room.id)}, {windows}, {name}],")
     lines += [
         "] -%}",

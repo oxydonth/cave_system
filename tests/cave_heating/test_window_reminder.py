@@ -640,7 +640,7 @@ def test_the_leaving_message_names_the_rooms_with_a_contact_on_once_per_time_awa
         Message(
             AWAY_KEY,
             TITLE,
-            "Nobody is home, and a window is open: Badezimmer since 07:12, Bad since 09:40.",
+            "A window is still open: Badezimmer since 07:12, Bad since 09:40.",
         )
     ]
     home.to(170)
@@ -688,7 +688,7 @@ def test_the_leaving_message_says_since_at_least_for_an_opening_begun_at_a_start
     home.change(away=False)
     home.change(away=True)
     ((_minutes, text),) = home.pushed(AWAY_KEY)
-    assert text == "Nobody is home, and a window is open: Bad since at least 07:12."
+    assert text == "A window is still open: Bad since at least 07:12."
 
 
 # --- W8: ids --------------------------------------------------------------------------------------
@@ -700,9 +700,7 @@ def test_a_room_with_the_id_away_does_not_replace_the_leaving_message() -> None:
     home.to(20)
     assert home.minutes("window_away") == [20]
     assert room_key("away") == "window_away" != AWAY_KEY
-    assert home.pushed(AWAY_KEY)[0][1] == (
-        "Nobody is home, and a window is open: Abstellraum since 07:12."
-    )
+    assert home.pushed(AWAY_KEY)[0][1] == "A window is still open: Abstellraum since 07:12."
 
 
 @pytest.mark.parametrize("room_id", ["s_away", "away", "windows_away", "s"])
@@ -967,7 +965,7 @@ def test_a_home_that_became_away_while_stopped_gets_the_leaving_message_at_the_s
     home.to(25)
     home.conditions = replace(home.conditions, away=True)
     home.restart(timedelta(minutes=5), {BAD: "on"})
-    assert home.pushed(AWAY_KEY) == [(30, "Nobody is home, and a window is open: Bad since 07:12.")]
+    assert home.pushed(AWAY_KEY) == [(30, "A window is still open: Bad since 07:12.")]
 
 
 def test_a_reload_keeps_a_staying_rooms_opening_and_removes_the_others() -> None:
@@ -1193,7 +1191,7 @@ def test_a_stopped_opening_is_still_named_when_leaving() -> None:
     home.press(STOP)
     home.change(away=True)
     assert [text for _minutes, text in home.pushed(AWAY_KEY)] == [
-        "Nobody is home, and a window is open: Bad since 07:12."
+        "A window is still open: Bad since 07:12."
     ]
 
 

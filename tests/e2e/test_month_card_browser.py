@@ -149,6 +149,32 @@ def test_a_failing_service_leaves_the_other_parts_and_offers_another_try(
     assert [call[0] for call in card.calls()] == ["cave_heating", "cave_costs", "cave_laundry"]
 
 
+@pytest.mark.parametrize(
+    ("reply", "said"),
+    [
+        ({"error": "unknown"}, "These figures could not be read."),
+        ({"error": "month_before"}, "No data for this month."),
+        ("never", "Loading"),
+    ],
+    ids=["failed", "no data", "loading"],
+)
+def test_the_heating_has_one_section_when_only_the_costs_have_answered(
+    browser: Browser, reply: Any, said: str
+) -> None:
+    replies = month.answers()
+    replies["cave_heating"] = reply
+
+    card = opened(browser, replies)
+
+    sections = card.js(
+        "all('section').filter(s => s.querySelector('h2')?.textContent === 'Heating')"
+        ".map(s => s.textContent)"
+    )
+    assert len(sections) == 1
+    assert said in sections[0]
+    assert "Units" in sections[0]
+
+
 def test_a_service_that_never_answers_ends_in_a_sentence_and_not_in_loading(
     browser: Browser,
 ) -> None:

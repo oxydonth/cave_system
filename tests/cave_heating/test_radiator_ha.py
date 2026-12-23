@@ -495,3 +495,93 @@ async def test_a_room_taken_out_of_the_file_leaves_the_store(
     await home.advance(freezer, timedelta(minutes=2))
     assert "cellar" not in hass_storage[BOOK_KEY]["data"]["radiator"]
     assert "den" in hass_storage[BOOK_KEY]["data"]["radiator"]
+
+
+APPS = ["notify.mobile_app_a", "notify.mobile_app_b"]
+
+
+def removals(recipients: list[str]) -> list[dict[str, Any]]:
+    """The clear of the room's message for each phone."""
+    clear = {"notification_id": ID, "tag": ID}
+    if not recipients:
+        return [clear]
+    return [{**clear, "notify_service": service} for service in recipients]
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+@pytest.mark.parametrize("recipients", [[], APPS], ids=["helper", "recipients"])
+@pytest.mark.parametrize("removed_by", ["the button", "the block", "the room"])
+async def test_the_message_is_removed_from_every_phone_that_got_it(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    removed_by: str,
+    recipients: list[str],
+    restarted: bool,
+) -> None:
+    """Also after an unload and reload, which forget what was sent in memory."""
+    slow_book(hass_storage)
+    block = {"recipients": recipients} if recipients else {}
+    await started(hass, home, heating(block))
+    assert len(told(calls)) == max(1, len(recipients))
+    if restarted:
+        entry = hass.config_entries.async_entries(DOMAIN)[0]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+        freezer.tick(timedelta(minutes=5))
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    calls.clear()
+    if removed_by == "the button":
+        await hass.services.async_call("button", "press", {"entity_id": BUTTON}, blocking=True)
+    elif removed_by == "the block":
+        await home.reload(heating())
+    else:
+        without = heating(block)
+        without["rooms"] = without["rooms"][1:]
+        await home.reload(without)
+    await home.settle()
+    assert told(calls) == removals(recipients)
+
+
+async def test_a_room_removed_while_stopped_loses_its_message_at_the_next_start(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    slow_book(hass_storage)
+    await started(hass, home, heating({"recipients": APPS}))
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    without = heating({"recipients": APPS})
+    without["rooms"] = without["rooms"][1:]
+    await hass.async_add_executor_job(home.write_applied, without)
+    calls.clear()
+    freezer.tick(timedelta(minutes=5))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await home.settle()
+    assert told(calls) == removals(APPS)
+
+
+@pytest.mark.parametrize("room_id", ["building", "no_heat"])
+async def test_a_room_named_like_a_message_of_the_home_has_an_id_of_its_own(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+    room_id: str,
+) -> None:
+    """Such a room id is valid; its message must not replace or remove the home's."""
+    slow_book(hass_storage)
+    stored = hass_storage[BOOK_KEY]["data"]["radiator"]
+    stored[room_id] = stored.pop("den")
+    cfg = heating({})
+    cfg["rooms"][0]["id"] = room_id
+    await started(hass, home, cfg)
+    sent = [data["notification_id"] for data in calls]
+    assert sent == [f"cave_heating_radiator__{room_id}"]

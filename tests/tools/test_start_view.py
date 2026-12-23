@@ -50,10 +50,31 @@ REMOVED = {
 }
 #: Cards of before whose words changed on purpose: the card as it was, and as it is now.
 REWRITTEN = {
-    # The calculator names the room and says "all rooms" (work package 79).
-    "markdown: 397d88ed4cd3bb42": "markdown: 5ce323d2511451c5",
-    # The estimate's card writes only the first letter of "how" large (work package 79).
-    "markdown: eb598a4e49c50269": "markdown: a5b7d33437845973",
+    # Each card that prints a name or a sentence does it through helpers that escape for Markdown.
+    # Among them the calculator, which names the room and says "all rooms" (work package 79), and
+    # the estimate, which writes only the first letter of "how" large (work package 79).
+    # The costs table, the estimate and the calculator print money with two decimals.
+    "markdown: 397d88ed4cd3bb42": "markdown: 3a1e01a6182f8d06",
+    "markdown: eb598a4e49c50269": "markdown: 7d0de37a2140600e",
+    "markdown: a6be166d5d042f07": "markdown: acbcd6a7d4fa7f0c",
+    "markdown: 6c71df57eb12f804": "markdown: 3e656f1ef4139ba1",
+    "markdown: ab218dc0d67ad655": "markdown: 30d460236cbbb4a6",
+    "markdown: 1c2a236f20d732ce": "markdown: 6291a1010c4310ed",
+    "markdown: 872ff8252c04aa6f": "markdown: 6af690e3e720dc77",
+    "markdown: 0432093aeb846dc6": "markdown: 7e365f3f79062897",
+    "markdown: 1adbdec91b8c794e": "markdown: 5f221c79eeca9bf7",
+    "markdown: 8e8c8c739063fe97": "markdown: 7c590abcd98008a5",
+    "markdown: 1cadee42c0e77841": "markdown: a7ddf3fc8c2fab15",
+    "markdown: e4c4a51e1ab0235f": "markdown: d2b7259333803e89",
+    "markdown: 609b7942ce175ba6": "markdown: a3d510ceee26fa27",
+    "markdown: 4dc30590d4296570": "markdown: 3e7d1f31e0524221",
+    "markdown: 2d72991631c930a3": "markdown: d43756dd519f3e31",
+    "markdown: 0c9ae33dba616bc2": "markdown: ae3598e794a42eb3",
+    "markdown: 9ce5c8022d8d7e6d": "markdown: 048f44002c001afd",
+    "markdown: 60da961b4348bb82": "markdown: e85080c9a41983c2",
+    "markdown: 74e5e8ac51d56d99": "markdown: 43b48332a836dd9b",
+    "markdown: 8cdcaf7e97f93fbc": "markdown: 240ae9a09fa9df81",
+    "markdown: 37afebe43d8d8dfb": "markdown: c8174e001fe1580b",
 }
 #: Cards of before whose entities are chips of who is home now: whether the home is occupied, and
 #: the list of who is home.

@@ -12,8 +12,12 @@ views:
     - type: markdown
       content: |
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_office_problem", "Office"],
         ] -%}
@@ -179,11 +183,14 @@ views:
     cards:
     - type: markdown
       content: |
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_escaped(value) -%}{{ value }}{%- endmacro -%}
         {%- macro said(value) -%}
         {%- set text = (value | string).split() | join(' ') -%}
         {%- if text | length > 80 %}{% set text = text[:79] ~ '…' %}{% endif -%}
-        {{ cave_name(text | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1')) }}
+        {{ cave_escaped(text | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1')) }}
         {%- endmacro -%}
         {%- set ns = namespace(said='') -%}
         {%- if is_state('media_player.living_room_tv', 'on') -%}
@@ -328,7 +335,9 @@ views:
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
         {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
           'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set ns = namespace(rows=[]) %}
         {% for s in states.sensor
            | selectattr('attributes.device_class', 'defined')
@@ -365,7 +374,9 @@ views:
       icon: mdi:lan-disconnect
     - type: markdown
       content: |
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set ns = namespace(names=[]) %}
         {% for s in states | selectattr('state', 'eq', 'unavailable') %}
         {% set d = device_id(s.entity_id) %}
@@ -393,8 +404,12 @@ views:
     - type: markdown
       content: |
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_office_problem", "Office"],
         ] -%}

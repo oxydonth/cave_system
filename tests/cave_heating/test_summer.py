@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from custom_components.cave_heating.language import written
 from custom_components.cave_heating.logic import HomeMode
 from custom_components.cave_heating.summer import (
     DAYS_SHOWN,
@@ -30,6 +31,7 @@ from custom_components.cave_heating.summer import (
     SummerConfig,
     SummerMode,
 )
+from tests.empty_home import says_empty_home
 
 ZONE = ZoneInfo("Europe/Berlin")
 MAY = datetime(2026, 5, 4, 0, 0, tzinfo=ZONE)  # a Monday, local midnight
@@ -894,7 +896,17 @@ def test_the_season_unknown_is_told_with_whether_the_heating_went_back_to_auto()
     home = heating_home()
     home.spell(None, None, None)
     (message,) = home.notes_of("season_unknown")
-    assert "stays auto" in message
+    assert "stays as it is" in message
+
+
+@pytest.mark.parametrize("mode", list(HomeMode))
+def test_the_unknown_season_is_told_without_naming_the_home_mode(mode: HomeMode) -> None:
+    home = summer_home()
+    home.hand(mode)
+    home.spell(None, None, None)
+    (note,) = [note for note in home.notes if note.key == "season_unknown"]
+    for language in ("en", "de"):
+        assert not says_empty_home(written(note.message, language))
 
 
 # --- the attributes -------------------------------------------------------------------------------

@@ -433,6 +433,80 @@ template:
       # failed to load), every room is checked as before. An entry of a covered room
       # disappears, and is dismissed. A watched room (watched_humidity) is covered as a heated
       # one is, by its id.
+      # Since when the warnings sensor has been unknown or unavailable, kept in the sensor's
+      # attribute `warnings_unread_since`, so that a change between the two does not begin the
+      # wait below anew. A value restored from before this start does not count, and one ahead of
+      # the clock counts as now.
+      warnings_unread_since: >-
+        {% set sensor = states.sensor.cave_weather_warnings %}
+        {% if sensor is not none and sensor.state in ['unknown', 'unavailable'] %}
+        {% set armed = states.automation.cave_notify_about_what_needs_attention %}
+        {% set known = as_datetime(
+             state_attr('sensor.cave_attention_humidity', 'warnings_unread_since'), none) %}
+        {% if not (known and known.tzinfo and armed is not none
+                   and (known >= armed.last_changed or armed.last_changed > now())) %}
+        {% set known = sensor.last_changed %}
+        {% endif %}
+        {{ min(known, now()).isoformat() }}
+        {% else %}
+        {{ none }}
+        {% endif %}
+      # A weather warning of storm, thunderstorm or rain of level 2 or above that has begun and
+      # not ended (concept section 5.12, M13): the humidity message asks to open a window, so a
+      # new one waits. One already reported stays. An entry that cannot be read is none. While
+      # the warnings sensor says nothing, it counts as one for 5 minutes from when it became so;
+      # while it is registered and has no state yet, for 5 minutes from the start, which is told
+      # by since when this automation of the package has been on. A home without the sensor has
+      # no warning.
+      weather_warned: >-
+        {% set id = 'sensor.cave_weather_warnings' %}
+        {% set sensor = states.sensor.cave_weather_warnings %}
+        {% set armed = states.automation.cave_notify_about_what_needs_attention %}
+        {% set ns = namespace(found=false) %}
+        {% if sensor is none %}
+        {% set ns.found = config_entry_id(id) is not none and armed is not none
+           and 0 <= (now() - armed.last_changed).total_seconds() < 300 %}
+        {% elif sensor.state in ['unknown', 'unavailable'] %}
+        {% set since = as_datetime(warnings_unread_since, none) %}
+        {% set ns.found = since is not none and (now() - since).total_seconds() < 300 %}
+        {% else %}
+        {% set listed = sensor.attributes.get('warnings') %}
+        {% for item in (listed[:100] if listed is list else [])
+           if item is mapping and item.get('kind') in ['storm', 'thunderstorm', 'rain']
+           and item.get('level') is integer and item.get('level') >= 2 %}
+        {% set start = as_datetime(item.get('start'), none) %}
+        {% set end = as_datetime(item.get('end'), none) %}
+        {% if start and start.tzinfo and end and end.tzinfo and start <= now() < end %}
+        {% set ns.found = true %}
+        {% endif %}
+        {% endfor %}
+        {% endif %}
+        {{ ns.found }}
+      # Since when each room's humidity message has been due and held back by a warning, kept in
+      # the sensor's attribute `held_since`, which is restored across a restart like `entries`:
+      # after 24 hours the message is sent, warning or not. It is due above the limit, and stays
+      # due while the reading is at or above the clearing limit or is missing; once no warning
+      # holds it is forgotten. A time ahead of the clock counts as now.
+      humidity_held: >-
+        {% set before = state_attr('sensor.cave_attention_humidity', 'entries') %}
+        {% set before = before if before is mapping else {} %}
+        {% set known = state_attr('sensor.cave_attention_humidity', 'held_since') %}
+        {% set known = known if known is mapping else {} %}
+        {% set ns = namespace(found={}) %}
+        {% if weather_warned %}
+        {% for key, room in humidity_readings.items() if key not in before %}
+        {% set stored = as_datetime(known.get(key), none) %}
+        {% set since = min(stored, now()) if stored and stored.tzinfo else none %}
+        {% if room.reading is not number %}
+        {% if since %}
+        {% set ns.found = dict(ns.found, **{key: since.isoformat()}) %}
+        {% endif %}
+        {% elif room.reading > humidity_above or (since and room.reading >= humidity_clear) %}
+        {% set ns.found = dict(ns.found, **{key: (since or now()).isoformat()}) %}
+        {% endif %}
+        {% endfor %}
+        {% endif %}
+        {{ ns.found }}
       humidity_entries: >-
         {% set before = state_attr('sensor.cave_attention_humidity', 'entries') %}
         {% set before = before if before is mapping else {} %}
@@ -444,7 +518,10 @@ template:
         {% for key, room in humidity_readings.items()
            if room.room is none or room.room not in covered %}
         {% if room.reading is number %}
-        {% if room.reading > humidity_above
+        {% set held = as_datetime(humidity_held.get(key), none) %}
+        {% if (room.reading > humidity_above
+               and (not weather_warned
+                    or (held and (now() - held).total_seconds() >= 86400)))
            or (key in before and room.reading >= humidity_clear) %}
         {% set value = '%g' | format(room.reading) %}
         {% set damp = room.room is not none
@@ -568,6 +645,8 @@ template:
           sent: "{{ humidity_sent }}"
           group_limit: "{{ group_limit }}"
           missing_since: "{{ humidity_missing }}"
+          held_since: "{{ humidity_held }}"
+          warnings_unread_since: "{{ warnings_unread_since }}"
 
       - name: Cave attention problems
         unique_id: cave_attention_problems
@@ -817,8 +896,14 @@ automation:
   - id: cave_notify_copy
     alias: "Cave: send a notification copy"
     description: Internal. Started by script.cave_notify; use that script instead.
+    # One at a time, so that a clear never overtakes its copy; while a phone is slow, the others
+    # wait here, and what does not fit is dropped although the message counts as told. 100 is 10
+    # recipients (the longest list a validator allows, cave_dwd's; the others set no limit)
+    # times 10 messages or clears at once, an assumption. The cost: a push may take up to 10 s, so
+    # with phones that do not answer a full queue takes up to about 17 minutes (3 with 20); a late
+    # message is better than a lost one.
     mode: queued
-    max: 20
+    max: 100
     triggers:
       - trigger: event
         event_type: cave_notify_copy

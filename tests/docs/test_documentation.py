@@ -924,7 +924,7 @@ def window_reminder_texts() -> list[str]:
         f"Bad: a window has been open since at least 07:12, when Home Assistant started{outside}. "
         f"{CLOSE}",
         f"Bad: the thermostat noticed an open window at 07:12, 20 minutes ago{outside}. {ASK}",
-        "Nobody is home, and a window is open: Badezimmer since 07:12, Bad since 09:40.",
+        "A window is still open: Badezimmer since 07:12, Bad since 09:40.",
         SNOOZE_TITLE,  # the buttons (work package 41)
         STOP_TITLE,
     ]

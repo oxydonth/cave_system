@@ -157,7 +157,7 @@ async def test_each_entity_in_a_message_is_shown_by_its_name(hass: HomeAssistant
 
     assert lines[1] == (
         "- **Wohnzimmer**: Heizung is unavailable; Heizung Fenster is unavailable; "
-        "sensor.no_name and switch.gone are late; Heizung again; 18.5 °C stays"
+        "sensor.no\\_name and switch.gone are late; Heizung again; 18.5 °C stays"
     )
 
 

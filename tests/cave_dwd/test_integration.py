@@ -19,7 +19,7 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from pytest_homeassistant.common import MockUser, async_mock_service
+from pytest_homeassistant.common import MockUser, async_fire_time_changed, async_mock_service
 
 from custom_components.cave_dwd.reader import KIND_OF_CODE, KINDS
 
@@ -778,6 +778,22 @@ async def test_a_clock_put_back_takes_the_next_answer(home: Home, weather: Servi
     await home.poll(storm(3, 9, 20), now=at(1, 8, 1))
     assert (home.state, home.attribute("service")) == ("3", "ok")
     assert len(home.calls) == 1
+
+
+async def test_a_clock_put_back_leaves_the_minute_running(home: Home, weather: Service) -> None:
+    """Issue #255: the timer of the clock's minutes waits for the minute the wrong clock expected;
+    the timer of every 60 seconds runs on and shows what holds now."""
+    await home.start(at(1, 14))
+    await home.poll()
+    assert home.attribute("service") == "ok"
+    # Every timer is run below, the DWD integration's own poll with it: the service answers with
+    # the answer it gave before, so only the controller's clock can notice the correction.
+    weather.stamp = at(1, 14, 0) + timedelta(seconds=1)
+    home.freezer.move_to(at(1, 8))
+    async_fire_time_changed(home.hass, at(1, 8), fire_all=True)
+    await home.hass.async_block_till_done(wait_background_tasks=True)
+    assert home.attribute("service") == "unreachable"
+    assert home.state == "unknown"
 
 
 async def test_one_empty_answer_is_one_with_the_clock_slow(home: Home, weather: Service) -> None:

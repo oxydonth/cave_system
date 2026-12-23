@@ -382,9 +382,7 @@ async def test_leaving_names_the_rooms_with_a_window_open(
     await home.advance(freezer, 2 * MIN)
     (sent,) = notes.sent("cave_heating_windows_away")
     assert sent["title"] == "Window open"
-    assert sent["message"] == (
-        "Nobody is home, and a window is open: Badezimmer since 07:12, Bad since 09:40."
-    )
+    assert sent["message"] == "A window is still open: Badezimmer since 07:12, Bad since 09:40."
     await home.advance(freezer, 60 * MIN)
     assert len(notes.sent("cave_heating_windows_away")) == 1
 
@@ -870,5 +868,22 @@ async def test_after_a_restart_the_closing_clears_the_reminder_sent_before_it(
     await restart(hass, freezer, 5 * MIN)
     assert notes.sent()[-1]["copy"] is False
     home.set(CONTACT, "off")
+    await home.settle()
+    assert notes.cleared() == [{"notification_id": KEY, "tag": KEY}]
+
+
+@pytest.mark.usefixtures("clear_script")
+async def test_a_window_closed_while_stopped_clears_the_reminder_sent_before(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The opening ends with the first reading after the restart, before W7 shows anything."""
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 25 * MIN)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    home.set(CONTACT, "off")
+    freezer.tick(5 * MIN)
+    assert await hass.config_entries.async_setup(entry.entry_id)
     await home.settle()
     assert notes.cleared() == [{"notification_id": KEY, "tag": KEY}]

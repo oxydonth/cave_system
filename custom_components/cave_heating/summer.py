@@ -725,14 +725,11 @@ class SummerMode:
                     days=days("warm", config.summer_days),
                 ),
             )
+        # The mode is not named: a locked phone shows the message.
         return None, Notification(
             "season_unknown",
             TITLE,
-            say(
-                "unknown_stays",
-                missing=days("past", self.missing),
-                mode=say(f"mode_{mode.value}"),
-            ),
+            say("unknown_stays", missing=days("past", self.missing)),
         )
 
     def _missing_note(self, items: Sequence[Day | Gap]) -> Notification:

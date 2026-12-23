@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import redacted
@@ -825,3 +826,77 @@ async def test_the_hints_own_second_source_counts_for_the_window_reminder(
     await cool_evening(simulated)
     assert notes.of(HINT_ID) == []
     assert home.state(SWITCH).attributes["last"]["evening"]["result"] == "cold_outside"
+
+
+# --- E15: what takes the evening hint back ------------------------------------------------------
+
+
+@pytest.mark.parametrize("cause", ["thunderstorm", "cooling"])
+async def test_the_evening_hint_is_taken_back_once_and_not_sent_again(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes, cause: str
+) -> None:
+    simulated = await started(home, freezer)
+    await cool_evening(simulated)
+    assert len(notes.of(HINT_ID)) == 1
+    assert notes.cleared == []
+    if cause == "cooling":
+        await simulated.set(UNIT, "cool", hvac_action="cooling")
+    else:
+        night = warning(cause, "2027-07-13T01:00+02:00", "2027-07-13T03:00+02:00")
+        await simulated.set(WARNINGS, "2", **night)
+    assert [c["notification_id"] for c in notes.cleared] == [HINT_ID]
+    if cause == "cooling":
+        await simulated.set(UNIT, "off", hvac_action="off")
+    else:
+        await simulated.set(WARNINGS, "0", warnings=[])
+    await simulated.to(12, 22, 30)
+    assert len(notes.of(HINT_ID)) == 1
+    assert len(notes.cleared) == 1
+
+
+@pytest.mark.parametrize(
+    ("start", "taken_back"),
+    [("2027-07-13T07:00+02:00", False), ("2027-07-13T06:59+02:00", True)],
+)
+async def test_only_a_warning_that_would_have_held_it_back_takes_it_back(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes, start: str, taken_back: bool
+) -> None:
+    simulated = await started(home, freezer)
+    await cool_evening(simulated)
+    await simulated.set(WARNINGS, "2", **warning("storm", start, "2027-07-13T09:00+02:00"))
+    assert bool(notes.cleared) is taken_back
+
+
+async def test_in_the_morning_a_warning_takes_the_hint_back_once_it_is_in_force(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    simulated = await started(home, freezer, heating(hints={"morning": "06:30-12:00"}))
+    await cool_evening(simulated)
+    later = warning("storm", "2027-07-13T09:00+02:00", "2027-07-13T11:00+02:00")
+    await simulated.set(WARNINGS, "2", **later)
+    await simulated.to(13, 8, 59)
+    assert notes.cleared == []
+    await simulated.to(13, 9, 1)
+    assert [c["notification_id"] for c in notes.cleared] == [HINT_ID]
+
+
+async def test_a_watched_room_taken_out_of_the_guard_loses_its_mould_sensor_and_gets_it_again(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Its device stays for the damp sensor, so the mould sensor is removed by itself."""
+    risk = "sensor.cave_cellar_mould_risk"
+    await started(home, freezer, heating(mould={}), warm_day=False)
+    assert hass.states.get(risk) is not None
+    left_out = heating(mould={})
+    left_out["watched_rooms"][0]["mould"] = False
+    await home.reload(left_out)
+    assert er.async_get(hass).async_get(risk) is None
+    assert hass.states.get(risk) is None
+    assert hass.states.get(DAMP) is not None, "the room's device stays"
+    await home.reload(heating(mould={}))
+    assert hass.states.get(risk) is not None
+    assert "does not generate unique IDs" not in caplog.text

@@ -1,4 +1,4 @@
-"""The airing reminder: rules A1 to A9 of concept section 5.14.
+"""The airing reminder: rules A1 to A10 of concept section 5.14.
 
 Pure logic without Home Assistant, as ``mould.py`` and ``window_reminder.py``: every function takes
 the time as an argument, so the tests drive simulated time, clock changes included. The feature in
@@ -10,8 +10,8 @@ message it gets back through ``script.cave_notify`` once for each recipient.
 * :func:`judge` says which rooms qualify and in which order (A4, A5) and :func:`message` words the
   notification (A7).
 * :class:`Airing` follows the day: one judgement at ``time``, the day that waits for someone to
-  come home or for a reading until ``catch_up_until``, and what a restart and a reload keep (A3,
-  A6, A8).
+  come home, for a weather warning to end or for a reading until ``catch_up_until``, and what a
+  restart and a reload keep (A3, A6, A8, A10).
 
 It sends no command and changes no room, mode or schedule (A9): all it returns is a message.
 """
@@ -48,6 +48,7 @@ NO_OUTDOOR_READING: Final = "no_outdoor_reading"
 NO_ROOM_READING: Final = "no_room_reading"
 FAILED: Final = "failed"
 WARM_OUTSIDE: Final = "warm_outside"
+WARNING: Final = "warning"
 WAITING: Final = "waiting_"
 ADVICE: Final = say("airing_advice")
 
@@ -327,12 +328,14 @@ class Airing:
         *,
         home: bool,
         holiday: bool,
+        warning: bool = False,
         read: Callable[[], Inputs],
     ) -> Message | None:
         """An evaluation at ``now``: the message to send, or None.
 
         ``home`` is whether someone is home by row 5's test of section 5.3 (A1); ``holiday``
-        whether a holiday is in effect. ``read`` gives the readings of the moment and is called
+        whether a holiday is in effect, ``warning`` whether a weather warning is in force, which
+        the day waits for (A10). ``read`` gives the readings of the moment and is called
         only when a judgement is made; an exception from it leaves the day waiting (A2): the
         wait is set before it is called.
         """
@@ -371,6 +374,9 @@ class Airing:
             return None
         if not home:
             self._wait(today, NOBODY_HOME, can_wait)
+            return None
+        if warning:
+            self._wait(today, WARNING, can_wait)
             return None
         self.last = Last(today, f"{WAITING}{FAILED}")
         inputs = read()

@@ -7,6 +7,7 @@ the clock forward shows which notifications appear and which do not.
 """
 
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -17,6 +18,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml_dict
 from pytest_homeassistant.common import (
     MockConfigEntry,
@@ -562,6 +564,220 @@ async def test_high_humidity_prompts_once_and_clears_with_a_margin(
     await advance(hass, freezer, 1)
     assert shown.titles == ["High humidity"]
     assert len(phone) == 2
+
+
+def _warning(kind: str = "storm", level: int = 2, hours: float = 1 / 3, after: int = 0) -> Any:
+    """A warning as cave_dwd shows it, in force from ``after`` hours from now for ``hours``."""
+    start = dt_util.utcnow() + timedelta(hours=after)
+    return {
+        "kind": kind,
+        "level": level,
+        "start": start.isoformat(),
+        "end": (start + timedelta(hours=hours)).isoformat(),
+    }
+
+
+def _warn(hass: HomeAssistant, state: str, *warnings: Any) -> None:
+    hass.states.async_set(
+        "sensor.cave_weather_warnings", state, {"warnings": list(warnings) or [_warning()]}
+    )
+
+
+@pytest.mark.parametrize("kind", ["storm", "thunderstorm", "rain"])
+async def test_high_humidity_waits_for_the_end_of_a_weather_warning(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory, kind: str
+) -> None:
+    _warn(hass, "2", _warning(kind))
+    room(hass, "Bad", "bathroom", humidity=80)
+    await advance(hass, freezer, 19)
+    assert shown.current == {}
+    await advance(hass, freezer, 2)
+    assert shown.titles == ["High humidity"]
+
+
+@pytest.mark.parametrize(("state", "kind"), [("unavailable", "storm"), ("2", "heat")])
+async def test_high_humidity_is_told_without_a_warning_in_force(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory, state: str, kind: str
+) -> None:
+    await advance(hass, freezer, 5)  # past the minutes after a start
+    _warn(hass, state, _warning(kind))
+    await advance(hass, freezer, 5)  # an unreadable sensor is waited for that long
+    room(hass, "Bad", "bathroom", humidity=80)
+    await advance(hass, freezer, 1)
+    assert shown.titles == ["High humidity"]
+
+
+async def test_high_humidity_that_stands_stays_when_a_warning_begins(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory
+) -> None:
+    room(hass, "Bad", "bathroom", humidity=80)
+    await advance(hass, freezer, 1)
+    _warn(hass, "2")
+    set_humidity(hass, "bathroom", 67)  # in the band that keeps a standing message
+    await advance(hass, freezer, 2)
+    assert shown.titles == ["High humidity"]
+
+
+@pytest.mark.parametrize(("level", "held"), [(1, False), (2, True)])
+async def test_four_warnings_in_a_row_hold_high_humidity_a_day_at_most(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory, level: int, held: bool
+) -> None:
+    _warn(hass, str(level), *(_warning(level=level, hours=24, after=24 * day) for day in range(4)))
+    room(hass, "Bad", "bathroom", humidity=80)
+    await advance(hass, freezer, 1)
+    assert shown.titles == ([] if held else ["High humidity"])
+    freezer.tick(timedelta(hours=23, minutes=57))
+    await advance(hass, freezer, 1)
+    assert shown.titles == ([] if held else ["High humidity"])
+    await advance(hass, freezer, 3)
+    assert shown.titles == ["High humidity"]
+
+
+async def test_how_long_high_humidity_has_been_held_survives_a_restart(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    since = (dt_util.utcnow() - timedelta(hours=23, minutes=55)).isoformat()
+    attributes = {"entries": {}, "held_since": {"climate.cave_bathroom": since}}
+    state = State("sensor.cave_attention_humidity", "0", attributes)
+    extra = {"native_value": "0", "native_unit_of_measurement": None}
+    mock_restore_cache_with_extra_data(hass, [(state, extra)])
+    _warn(hass, "2", _warning(hours=24))
+    room(hass, "Bad", "bathroom", humidity=80)
+    shown = await load_package(hass, freezer)
+    await advance(hass, freezer, 2)
+    assert shown.titles == []
+    await advance(hass, freezer, 5)
+    assert shown.titles == ["High humidity"]
+
+
+@pytest.mark.parametrize("state", ["unknown", "unavailable", "registered"])
+async def test_after_a_start_high_humidity_waits_up_to_5_minutes_for_the_warnings(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, state: str
+) -> None:
+    if state == "registered":
+        entry = MockConfigEntry(domain="cave_dwd")
+        entry.add_to_hass(hass)
+        er.async_get(hass).async_get_or_create(
+            "sensor",
+            "cave_dwd",
+            "weather_warnings",
+            suggested_object_id="cave_weather_warnings",
+            config_entry=entry,
+        )
+    else:
+        hass.states.async_set("sensor.cave_weather_warnings", state)
+    room(hass, "Bad", "bathroom", humidity=80)
+    shown = await load_package(hass, freezer)
+    await advance(hass, freezer, 3)
+    assert shown.current == {}
+    await advance(hass, freezer, 2)
+    assert shown.titles == ["High humidity"]
+
+
+async def test_a_warning_entry_that_cannot_be_read_holds_nothing_back(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory
+) -> None:
+    bad = _warning()
+    _warn(
+        hass,
+        "2",
+        bad | {"kind": ["storm"]},
+        bad | {"start": "2026-13-45T00:00:00+01:00"},
+        bad | {"level": "3"},
+        "storm",
+    )
+    room(hass, "Bad", "bathroom", humidity=80)
+    await advance(hass, freezer, 1)
+    assert shown.titles == ["High humidity"]
+
+
+async def _later(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, delta: timedelta, minutes: int = 1
+) -> None:
+    freezer.tick(delta - timedelta(minutes=minutes))
+    await advance(hass, freezer, minutes)
+
+
+async def test_a_dip_below_the_limit_does_not_begin_the_day_of_waiting_anew(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory
+) -> None:
+    _warn(hass, "2", _warning(hours=100))
+    room(hass, "Bad", "bathroom", humidity=72)
+    await advance(hass, freezer, 1)
+    await _later(hass, freezer, timedelta(hours=12))
+    set_humidity(hass, "bathroom", 69)
+    await advance(hass, freezer, 2)
+    set_humidity(hass, "bathroom", 72)
+    await advance(hass, freezer, 2)
+    set_humidity(hass, "bathroom", 69)
+    await _later(hass, freezer, timedelta(hours=13))
+    assert shown.current == {}  # between the two limits nothing is said, however long
+    set_humidity(hass, "bathroom", 72)
+    await advance(hass, freezer, 2)
+    assert shown.titles == ["High humidity"]
+
+
+async def test_a_reading_missing_across_the_24th_hour_does_not_begin_it_anew(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory
+) -> None:
+    _warn(hass, "2", _warning(hours=100))
+    room(hass, "Bad", "bathroom", humidity=80)
+    await advance(hass, freezer, 1)
+    await _later(hass, freezer, timedelta(hours=23, minutes=56))
+    set_humidity(hass, "bathroom", None)
+    await advance(hass, freezer, 2)
+    await _later(hass, freezer, timedelta(minutes=10), 2)
+    set_humidity(hass, "bathroom", 80)
+    await advance(hass, freezer, 2)
+    assert shown.titles == ["High humidity"]
+
+
+async def test_a_held_since_of_a_clock_that_was_ahead_counts_as_now(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    since = (dt_util.utcnow() + timedelta(days=5)).isoformat()
+    attributes = {"entries": {}, "held_since": {"climate.cave_bathroom": since}}
+    state = State("sensor.cave_attention_humidity", "0", attributes)
+    extra = {"native_value": "0", "native_unit_of_measurement": None}
+    mock_restore_cache_with_extra_data(hass, [(state, extra)])
+    _warn(hass, "2", _warning(hours=100))
+    room(hass, "Bad", "bathroom", humidity=80)
+    shown = await load_package(hass, freezer)
+    await advance(hass, freezer, 2)
+    await _later(hass, freezer, timedelta(hours=24), 3)
+    assert shown.titles == ["High humidity"]
+
+
+async def test_a_clock_set_back_does_not_lengthen_the_wait_after_a_start(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    hass.states.async_set("sensor.cave_weather_warnings", "unknown")
+    room(hass, "Bad", "bathroom", humidity=80)
+    shown = await load_package(hass, freezer)
+    freezer.tick(timedelta(hours=-1))
+    for _ in range(7):  # the package's own clock does not tick into the past: ask it
+        freezer.tick(timedelta(minutes=1))
+        hass.bus.async_fire("cave_attention_check")
+        await idle(hass)
+    assert shown.titles == ["High humidity"]
+
+
+async def test_a_reload_of_the_warnings_later_on_is_waited_for_too_but_not_for_ever(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory
+) -> None:
+    await advance(hass, freezer, 10)
+    _warn(hass, "2", _warning(hours=24))
+    hass.states.async_set("sensor.cave_weather_warnings", "unavailable")
+    room(hass, "Bad", "bathroom", humidity=80)
+    await advance(hass, freezer, 1)
+    assert shown.current == {}
+    for state in ("unknown", "unavailable", "unknown"):
+        hass.states.async_set("sensor.cave_weather_warnings", state)
+        await advance(hass, freezer, 1)
+        assert shown.current == {}
+    hass.states.async_set("sensor.cave_weather_warnings", "unavailable")
+    await advance(hass, freezer, 2)  # 5 minutes after it became unreadable
+    assert shown.titles == ["High humidity"]
 
 
 async def test_humidity_needs_no_area_on_the_sensor_and_is_named_by_the_room(

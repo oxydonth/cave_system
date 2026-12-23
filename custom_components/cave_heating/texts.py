@@ -67,8 +67,8 @@ TEXTS: Final = {
         "{name} since at least {time}", "{name} mindestens seit {time} Uhr"
     ),
     "leaving": both(
-        "Nobody is home, and a window is open: {rooms}.",
-        "Niemand ist zu Hause und ein Fenster ist offen: {rooms}.",
+        "A window is still open: {rooms}.",
+        "Ein Fenster ist noch offen: {rooms}.",
     ),
     # --- the guess from the room sensor (5.10, W16) ---
     "guess_title": both("Window may be open", "Fenster vielleicht offen"),
@@ -390,14 +390,11 @@ TEXTS: Final = {
         "erst wieder ab, wenn an {days} Werte da waren.",
     ),
     "unknown_stays": both(
-        "No outdoor temperature for {missing}: the season is unknown. The home mode stays "
-        "{mode}; the summer mode sets nothing until the outdoor temperature is back.",
-        "Seit {missing} keine Außentemperatur: Die Jahreszeit ist unbekannt. Der Modus bleibt "
-        "„{mode}“; der Sommermodus stellt nichts um, bis die Außentemperatur wieder da ist.",
+        "No outdoor temperature for {missing}: the season is unknown. The home mode stays as "
+        "it is; the summer mode sets nothing until the outdoor temperature is back.",
+        "Seit {missing} keine Außentemperatur: Die Jahreszeit ist unbekannt. Der Modus bleibt, "
+        "wie er ist; der Sommermodus stellt nichts um, bis die Außentemperatur wieder da ist.",
     ),
-    "mode_auto": both("auto", "Automatik"),
-    "mode_away": both("away", "Abwesend"),
-    "mode_off": both("off", "Aus (Sommer)"),
     "gap": both(
         "Whole days passed without an outdoor temperature",
         "Ganze Tage sind ohne Außentemperatur vergangen",

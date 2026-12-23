@@ -188,6 +188,25 @@ BRANCH = "{% if season == 'frozen' %}It is frozen.{% endif %}\n{{ ns.lines"
             id="a state as a name",
         ),
         pytest.param(
+            _added_to("SEASON_TEMPLATE", "{{ ns.lines", "{{ cave_escaped(s) }}\n{{ ns.lines"),
+            "cave_escaped of what nobody has escaped",
+            id="raw text as escaped",
+        ),
+        pytest.param(
+            _added_to("SEASON_TEMPLATE", "{{ ns.lines", "{{ cave_escaped(s | e) }}\n{{ ns.lines"),
+            "cave_escaped of what nobody has escaped",
+            id="text escaped for HTML alone",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                "{{ cave_escaped(s | regex_replace('(a)', 'b')) }}\n{{ ns.lines",
+            ),
+            "cave_escaped of what nobody has escaped",
+            id="another replacement as escaping",
+        ),
+        pytest.param(
             _added_to(
                 "SEASON_TEMPLATE",
                 "{{ ns.lines",
