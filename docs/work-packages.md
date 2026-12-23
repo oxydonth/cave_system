@@ -102,6 +102,20 @@ flowchart LR
   wp76 --> wp84["WP84 The month in numbers"]
   wp77 --> wp84
   wp79 --> wp84
+  wp70 --> wp85["WP85 The neon look of the wall dashboard"]
+  wp72 --> wp85
+  wp74 --> wp85
+  wp76 --> wp85
+  wp85 --> wp86["WP86 The floor plan in the neon look"]
+  wp71 --> wp87["WP87 Summer heat"]
+  wp73 --> wp87
+  wp76 --> wp87
+  wp25["WP25 cave_cooling"] -.-> wp87
+  wp83 -.-> wp87
+  wp38 --> wp88["WP88 Weak radiator check"]
+  wp73 --> wp88
+  wp76 --> wp88
+  wp84 --> wp88
 ```
 
 | # | Work package | Depends on | Implementer | Reviewer | Why this level |
@@ -185,6 +199,10 @@ flowchart LR
 | 82 | The TV | 70, 72, 73, 76, 79, 81 | Sonnet 5.6, medium | Opus 5.6, medium | A tile and an off that is one toggle key, so a second press would switch the TV on; a TV that is off looks like one that is gone and must raise nothing, and a title from outside reaches a card, and a closed list of messages the screen. On and the playlist wait for a measurement. Planned |
 | 83 | Official weather warnings | 72, 73, 76 | Sonnet 5.6, medium | Opus 5.6, medium | Warnings without an identity that are changed, split and extended: one message per event, none missed at night and none twice, and the region they are asked for must stay on the server. Planned |
 | 84 | The month in numbers | 76, 77, 79 | Sonnet 5.6, medium | Opus 5.6, medium | Comparing two months honestly: days missing, a month not over, an outage that the statistics show as a steady value, and costs that must equal the costs view to the cent. Its first step keeps what is lost every day today. Planned |
+| 85 | The neon look of the wall dashboard | 70, 72, 74, 76 | Sonnet 5.6, medium | Opus 5.6, medium | A second look that may only draw: it lives in the owner's browser and session, so a check has to prove that it calls, switches and loads nothing of its own. In work |
+| 86 | The floor plan in the neon look | 85; issue #253 | Sonnet 5.6, medium | Opus 5.6, medium | A style again, but the two base cards learn two more addresses to go to, and a drawing in few colours must still tell every state. Planned |
+| 87 | Summer heat | 71, 73, 76 | Sonnet 5.6, medium | Opus 5.6, medium | Few rules, but each compares two readings of which one may be old or in the sun, beside a cooling unit, a window reminder and an airing reminder that must not say the opposite; and the guard's wall is wrong for a basement in summer. Planned |
+| 88 | Weak radiator check | 38, 73, 76, 84 (step 1) | Sonnet 5.6, medium | Opus 5.6, medium | The warm-ups exist, but the weather, a window, a late boiler and a cold building all look like a weak radiator: a healthy room must never be told, and nothing may be claimed that no device measures. Planned |
 
 Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work packages 18 and 20 run in parallel, next to a tidy-up of the operations commands (branch `tidy/operations-leftovers`, issues #35 and #27). 20 changes workflows, which the other two do not. The three overlap in documents: 18 and 20 both edit `docs/hardware.md`, `docs/install.md` and `docs/hardware-acceptance.md` (18 for a home without Zigbee, 20 for the server's processor), and the tidy-up and 20 both edit `docs/operations.md`. 18 and 20 may both touch `tests/e2e/`; 20 changes a test there only where the test assumes x86-64. Each edits only its own sentences, and whichever merges second rebases. Work packages 21, 22 and 23 run one after the other: 22 builds on the simulated device of 21, and 23 describes what 22 built. Work packages 24, 25 and 26 run one after the other in the same way. The two series are independent of each other and may run side by side, but they touch the same places: the version check, the first-run tool and `cave demo` (21 and 24), the demo home, `sim/README.md`, `docs/devices.md`, `docs/demo.md` and `docs/hardware-acceptance.md`, and, for 22 and 25, what a second custom integration needs from `apply`, `update`, the pipeline and the `Makefile`. Whichever of 22 and 25 comes first makes that general, and updates the contract sections it touches in the same pull request: concept section 4.2 (a second home description and its applied copy in the state directory), 4.4 (`apply` validating and reloading more than `cave_heating`) and 4.5 ("Home description", "Validator" and "Healthy"). The other uses it and adds its own file to the same sentences. Whichever merges second rebases. Cooling does not need work package 19: a room sensor from it can be named later. It does gain from work package 15, because Home Assistant's Midea integration is changing fast (concept section 14.1); if the test library pins a newer Home Assistant when work package 24 starts, 15 goes first. Work packages 27, 28 and 29 run one after the other. The heating's part, 27 and 28, needs neither cooling nor the garage door and may start before them; 29 waits for 25 and 26 (it adds a point to the cooling's checklist that 26 creates), and for 15, because Home Assistant 2026.11.0 changed how the PortaSplit's power is decoded and the energy counter is to be checked against the version that will run (concept section 15.5). 27 is a third custom integration with a file of its own, so it meets 22 and 25 in the same places: whichever of the three comes first makes `apply`, `update`, "Healthy" and the pipeline general, and the others add their file to the same sentences of concept sections 4.2, 4.4 and 4.5. All three add a view or card to the generated dashboard and a notification; each edits only its own part, and whichever merges second rebases. Work package 14 also plans a view of the heating dashboard: the costs view is a view of its own, and whichever of the two comes second places its view after the other. 28 counts, per room, the hours its radiators were wanted on, which is part of what work package 14 plans; whichever comes second uses the other's sensors instead of adding its own. 30 is optional: it starts after 27 only when the owner has answered question 4 of concept section 15.11, and may run beside 28 and 29; it adds a service to the Compose file and a source to the simulator, which 29 also touches (`sim/`), so whichever merges second rebases. 31 waits for the first monthly information by e-mail and the owner's answer to question 5 of concept section 15.11. Work package 32 needs 18 (its tests run on the FRITZ! home) and, only for the costs' part, 28, which adds the key `outdoor_temperatures.entity` that 32 feeds: whichever of 28 and 32 is merged second names `sensor.cave_outdoor_temperature` there in the demo's cost configuration and adds the test of the counters with it. The plan of 32 (pull request #67) is merged after 28's pull request (#66) and rebased onto it, and then brings the sentence of concept section 15.9 about an outdoor entity in line with question 6, answered. It is the first package since 10 to change the behaviour and contract of `cave_heating` (15 changed its code, not its behaviour; #55 changed only what a room shows when its thermostats report no action), and it meets 13 and 14, which are later work packages that change it too, in `logic.py`, `runtime.py`, `sensor.py`, the schema and concept sections 5.1 and 5.2; whichever comes second rebases and adds its keys and entities beside the others. It adds a variable to `.env.example` and `init`, as 11 did, and changes the first-run tool and the demo home, which 21, 22, 24 and 25 also touch, and a line to the dashboard's header, which the cards and views of 22, 25, 27 and 28 do not touch. The cooling (25) reads `select.cave_home_mode` and is not changed by its new attribute: if 25 is merged first, 32 shows with a test that C1 holds when the summer mode sets `off`; if 32 is merged first, 25 adds that test. Whichever merges second rebases. Work package 34 depends on neither 23 nor 32, which are under way, but it edits what both edit, `docs/operations.md` (23: what an update does to the door; 34: the button, the check and the request), `ops/cave_ops/commands/init.py` (32: a variable; 34: two directories) and, with 32, concept section 4.2; whichever merges second rebases. It changes `ops/cave_ops/commands/update.py` and `status.py`, which 25 also changes (the cooling's validator), and `compose.yaml` and `homeassistant/configuration.yaml`, which 25 and 30 also change, each in lines of its own; whichever merges second rebases. In the server rehearsal it adds a part of its own, between `power-cut` and `down-up`, and three releases to `releases.sh`; the part `down-up` checks every alert of the run so far, in order (work package 33), so 34 adds its part's alerts at the end of that list; whether the part `watch` runs on its pull request is for `tests/server/scope.py` to decide, from the imports, with no list to edit. The rehearsal does not start today for a change under `custom_components/`, so 34 adds its integration's directory to the rehearsal's paths and to the sentence of `CLAUDE.md` that lists them. Work package 35 comes after 34, whose units it installs beside its own in the same step of `scripts/provision-host.sh`; it adds checks to the rehearsal's parts `provision` and `reboot` and no part of its own, and it edits `docs/operations.md` and `docs/install.md` only in sections of its own and in the lines that list what provisioning installs. Work package 14 was built beside 19, which added FRITZ! window contacts. 19 changes neither `cave_heating` nor the keys of `heating.yaml`: a contact of 19 goes under `windows:` and is counted by the insights as every contact is, while 14's `window_detection` takes the thermostat's own detection, which pauses nothing. Both edit `docs/pairing.md`, `docs/dashboard-and-notifications.md`, the FRITZ! home's tests (`tests/fritz_home/`) and the concept, each in sentences and tests of its own; 14 also edits `schema.py` and `runtime.py` of `cave_heating`, beside 32's keys and entities, and 19 changes the fake FRITZ!Box and `sim/README.md`, which 24 and 30 also touch, in its own parts. Whichever merges second rebases. Work package 36 comes after 35 and adds a step of its own to `scripts/provision-host.sh`, after 35's; it was built beside 19, which also writes about the FRITZ! thermostat's offset (19: the automatic offset from a FRITZ!Smart Control 440; 36: the offset set by hand with a Bluetooth sensor) and edits `README.md`, `docs/hardware.md`, `docs/hardware-acceptance.md`, `docs/concept.md` and `tests/docs/test_documentation.py`, each in parts of its own; 19 merged first, and 36 was rebased onto it. Work package 38 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, `sensor.py`, the schema and concept sections 5.1, 5.2 and 5.3, which work package 13 would change too if it is ever built, and the costs' counters and calculator, which the follow-ups of work package 29 may touch; each edits only its own lines, and whichever merges second rebases. Its line on each room's card and its switch in the header of the generated dashboard sit beside the lines of 14 and 32 and change none of them. Work package 39 changes `cave_heating`'s `runtime.py`, the schema, `const.py`, the translations and concept sections 5.1 and 5.2, as 38 does, and adds a switch as 38 adds one: whichever comes first adds the switch platform, and the other adds its switch to it; its switch in the dashboard's header sits beside 38's. It also changes the notification package's window check, which nothing else under way touches. Whichever merges second rebases. Work package 40 changes `tools/render_dashboard.py`, which every package that adds a card or a line to the dashboard also changes; the home's section stays built from small functions (`_weather_cards`, `_reminder_cards`), so that a card added to it later is one more such function. It adds an attribute to `sensor.cave_<room>_reason` in `sensor.py` and concept section 5.2 and touches nothing of the controller, beside the pre-heat's follow-ups in `runtime.py`. Whichever merges second rebases. Work package 41 changes `script.cave_notify` and the automation that sends the copy, which every message goes through, and the window-open reminder of 39 in `window_reminder.py` and `runtime.py`, in functions of its own beside the pre-heat's follow-ups; its link points at the maintenance view that 40 generates, and a test fails if that path changes. The holiday mode and the mould guard planned beside it send messages through the same script and may offer buttons through its new field; whichever merges second rebases. Work package 45 changes the templates `battery_entries` and `unavailable_entries` of `homeassistant/packages/cave_notifications.yaml` and adds the block of variables before them, which work package 41 also edits for its buttons; each keeps to its own part, and whichever merges second rebases. It adds an attribute to `binary_sensor.cave_home_occupied` in `binary_sensor.py` and touches nothing of the controller, and the attributes `phones` and `arrival_entity` to `cover.cave_garage_door` in `cave_garage`'s `cover.py`, which change nothing the door does. Work package 43 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, the schema, the entity platforms and translations, the notification package's humidity check and the dashboard generator, beside the holiday mode (42), which changes the same files for its own rows: each keeps its row and its code in functions of its own. 43 was rebased onto 42 and orders the two rows in concept section 5.3: the mould protection first (4a), since it raises the holiday's temperature, then the holiday (4b) and its warm-up (4c). 43 also adds the reason `mould` to the costs' counters, beside 42's reasons. Its humidity check in `homeassistant/packages/cave_notifications.yaml` is apart from the parts that 41 and 45 edit. Work package 44 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `docs/operations.md` and concept section 4.6, which the fix that makes `cave update` regenerate the heating dashboard (pull request #116) also touches, in `update.py`, `docs/operations.md` and concept sections 4.4 and 4.5; each edits only its own lines, and whichever merges second rebases. Work package 47 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `_update_state.py` and `custom_components/cave_update/model.py`, which work package 44 also changes (the release notes and the latest release offered), and concept section 4.6 and `docs/operations.md`; it waits for 44 and rebases onto it. In the server rehearsal it adds two releases to `releases.sh` and changes the parts `update`, `update-broken`, `power-cut` and `update-button` only in their checks of what an update restarts and of the snapshots' names. Work package 50 changes `tools/render_dashboard.py`, its golden files and tests and `docs/dashboard-and-notifications.md`, which work package 49 also changes for the maintenance view; 50 adds a function of its own (`_glance_cards`) to the top of the rooms view and touches nothing of the maintenance view. Since its review it also changes, as 49 does, `custom_components/cave_heating/sensor.py` (one more sensor per room), the translations, the heating README, concept section 5.2, `tests/cave_heating/test_setup.py` (the entity list) and `tests/packages/test_real_integration.py` (the dashboard's entities), and besides `custom_components/cave_heating/schema.py` and concept section 5.1. Whichever merges second rebases. Work packages 52 and 53 run side by side: 52 writes one document, a script in `tests/docs/` and outlines under the later work packages; 53 adds a workflow and changes the pipeline's `lint` job, `.github/dependabot.yml`, `compose.yaml`, the version check, `pyproject.toml`, `uv.lock`, the `Makefile`, the rehearsal's checks, `docs/operations.md`, `SECURITY.md` and `CLAUDE.md`. Both edit this file, each in its own section, and whichever merges second rebases. Work package 54 starts once both are merged.
 
@@ -3760,6 +3778,242 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 **Paths:**
 - **Own:** `cave-month-card.js` in `homeassistant/www/`, a pure module for the month in each of `cave_heating`, `cave_costs` and `cave_laundry` below `custom_components/`, their tests.
 - **Shared:** `services.py`, `services.yaml` and `runtime.py` of the three integrations; the heating's `manifest.json` (`recorder` in `after_dependencies`); `homeassistant/configuration.yaml` (the card and the dashboard); `tools/render_dashboard.py`, its table of texts and golden files; in `ops/cave_ops/` what #253 touches (`dashboard.py`, `paths.py`, `state.py`, and in `commands/` `_update_dashboard.py`, `init.py`, `apply.py`, `demo.py`), with its tests; `tests/tools/test_cards.py`, `tests/e2e/`, `tests/server/`; `sim/demo/`; `docs/concept.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, the READMEs and this file.
+
+### WP85 — The neon look of the wall dashboard
+
+**State:** in work since 23 December 2026, on `wp/85-neon-look`. The owner approved the design that day. One pull request.
+
+**Waits for:** work package 70 (the wall card), and what its branch is built on (72, 74 and 76, which changed the wall card).
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a security read of the card and its check.
+
+**Goal.** A second wall dashboard that shows and switches exactly what the first one does, drawn like the screen of a terminal: dark, red, yellow and cyan, cut corners, a narrow font. The first one does not change.
+
+**Deliverables**
+
+- **The card** `cave-neon-card.js` in `homeassistant/www/`: a subclass of the wall card, which it takes from the page's registry of custom elements.
+- **The font** Rajdhani in three weights (Medium, SemiBold, Bold) in a directory `fonts/` beside it, with its licence (SIL Open Font License 1.1, `OFL.txt`).
+- **The dashboard** `cave-neon`, title "Neon", with an entry in the sidebar, its file `neon.yaml` generated beside `wall.yaml` (`Look` in `tools/render_dashboard.py`). `init` and the demo write a placeholder; `apply` and the update make it, and the record in `dashboard.json` gets the key `neon`.
+- **The documents:** concept sections 4.5 (contract: the address and the file), 4.2, 6 and 10; `docs/dashboard-and-notifications.md` with how a tablet opens it; `ops/README.md`.
+
+**Rules**
+
+- **D1 It draws, it does not act.** What may be switched, the service call, the taps, the dial's knob and the navigation stay the wall card's. The neon card neither names, overrides nor calls them, and `tests/tools/card_check.py` refuses it if it does.
+- **D2 One configuration.** `neon.yaml` is `wall.yaml` but for the card's type, the title and the path. A later change of the wall card's content reaches both.
+- **D3 Nothing from outside.** The font comes from Home Assistant itself (`/local/cave/fonts/`). If it does not load, the usual font is used and all still works.
+- **D4 Calm.** Nothing moves for good: only short changes under half a second, and none for a user who asked his device for less motion. A state is never told by colour alone.
+- **D5 The first look stays as it is.** `cave-wall`, its file and its place outside the sidebar do not change. If the wall card has to be split so that the look can take over a part of it, it draws the same as before.
+
+**Acceptance**
+
+- For every golden home the two dashboards differ only as in D2.
+- The check refuses a neon card with a service call, a changed list, an own tap, a method with a computed name, an address outside `/local/cave/fonts/` or a second use of `document`, each tried.
+- In a real browser, in both languages, at the tablet's size and on a phone: every room, lamp, dial and banner that the wall shows; no word cut off; the same calls for the same taps; a font that fails to load. Pictures of the invented home are in the pull request.
+- An update from the release before, a rollback and a restore have the page or its placeholder, never an error, and Home Assistant serves the card and the fonts with the checkout's bytes (`tests/server/cards.sh`).
+- `make check`, the pipeline and the server rehearsal are green, and the ARM64 run where it starts.
+
+**Paths:**
+- **Own:** `cave-neon-card.js` and `fonts/` in `homeassistant/www/`, the golden files `neon.yaml`.
+- **Shared:** `homeassistant/configuration.yaml`, `tools/render_dashboard.py`; in `ops/cave_ops/` `dashboard.py`, `paths.py`, `state.py` and in `commands/` `_update_dashboard.py`, `apply.py`, `init.py`, `demo.py`; `tests/tools/`, `tests/ops/`, `tests/e2e/`, `tests/server/`; the comment in `compose.yaml`; the documents above and this file.
+
+**Open questions for the owner:** none.
+
+### WP86 — The floor plan in the neon look
+
+**State:** planned on 23 December 2026; not started. One pull request.
+
+**Waits for:** work package 85 and issue #253, which generates the plan as a dashboard of its own.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a security read of the two cards and their check.
+
+**Goal.** The floor plan in the same terminal style, one tap away from the rooms: the neon dashboard gets two tabs, "Rooms" and "Plan".
+
+**Background.** The plan card (`cave-plan-card.js`) draws the floors from its configuration, which `plan_card` in `tools/render_dashboard.py` makes from the applied `plan.yaml`. On a touch screen the wall card covers Home Assistant's header (`_full`), so the header's own tabs cannot be seen there and the cards have to show the tabs themselves. Both cards go only to paths below `/cave-heating` (`_go` and its pattern `PATH`).
+
+**Deliverables**
+
+- **The card** `cave-neon-plan-card.js`, a subclass of the plan card in a file of its own. It uses the font that the neon card registers; every resource is loaded on every dashboard.
+- **A second view** in `neon.yaml`, path `plan`, a panel with that card and the configuration of `plan_card`. The first view keeps its path `neon`.
+- **The tabs** in both neon cards, in the user's language, with the present one marked.
+- **The documents:** concept sections 4.5 (the new path), 6 and 10 (where the cards may go); `docs/dashboard-and-notifications.md`.
+
+**Rules**
+
+- **D6 D1 to D4 hold for this card too.** Its closed list stays the plan card's: `homeassistant.toggle` on the plan's lamps and guest-mode switches, nothing else. The check gets a list of what is the plan card's alone (`_may`, `_call`, `_go`, `_listen`, `_more`, `setConfig`, `hass`).
+- **D7 A tab is a button with `data-go`,** as the gear on the wall is, so the base cards' own tap handlers and `_go` do the navigation and the neon cards still do not act.
+- **D8 `PATH` takes two more addresses,** written out: `/cave-neon/neon` and `/cave-neon/plan`, beside everything below `/cave-heating`. The pattern changes in both base cards, and `card_check.py`, which holds it to the letter, with them. It opens nothing new: both are pages of the system that every user may open, and no configuration of the plain dashboards names them.
+- **D9 The same screen.** On a touch device the plan covers the header as the rooms do, beside a docked sidebar, and scrolls inside if it is higher than the screen. In a browser with a mouse the header stays.
+- **D10 No plan, no tab.** Without a `plan.yaml`, or with one of version 1, `neon.yaml` is as work package 85 makes it and no tab is shown. The note about a missing or old file stays on the plain dashboards.
+- **D11 The plan must stay readable.** Rooms are lines and faint fills; the warmth of a room keeps its scale and its number. A lamp that is on, a machine that runs and an entity that cannot be reached differ by more than colour.
+
+**Acceptance**
+
+- The plan's configuration in `neon.yaml` equals the one on the heating dashboard but for the type and `grid_options`, in every golden home with a plan.
+- In a real browser on a touch tablet and with a mouse: from "Rooms" to "Plan" and back; no other address is reached, tried with a changed configuration; a tap on a room opens its page; a lamp and the guest mode switch with the plain card's calls; a long press opens the details. A person, a machine in each state, a room without values and an unavailable lamp are shown.
+- The checks of D1 fail for this card too when one of its names is used. The plain wall and plan look and act as before; only their `PATH` line and their hashes in `configuration.yaml` changed.
+- One, two and six floors, and a phone 360 pixels wide: no word cut off, no scrolling sideways. Pictures of the invented plan are in the pull request.
+- A home without a plan has the `neon.yaml` of before, byte for byte.
+- `make check`, the pipeline and the server rehearsal are green.
+
+**Paths:**
+- **Own:** `cave-neon-plan-card.js` in `homeassistant/www/`.
+- **Shared:** the three other cards there (the tabs, `PATH`); `homeassistant/configuration.yaml` (the resource, the hashes); `tools/render_dashboard.py` with its golden files; `tests/tools/card_check.py`, `tests/tools/test_cards.py`, `tests/e2e/`; the documents above and this file.
+
+**Decided in this plan:** the tab is a view of the same dashboard, not a dashboard of its own, so the sidebar gets no further entry and one address stays on the tablet.
+
+**Open question for the owner:** does the tablet go back to "Rooms" by itself after a while? *Default: no, it stays where it was left.* A return needs a timer that navigates, which D1 keeps out of the look.
+
+### WP87 — Summer heat
+
+**State:** planned on 23 December 2026; not started. No hurry: it is useful from about May. One pull request.
+
+**Waits for:** work packages 71 (the pattern: one module and one entry in the list of features), 73 (the messages' language) and 76 (`sensor.cave_open_windows`). It takes account of the cooling (25) and the weather warnings (83) where a home has them, and needs neither.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, who asks of every sentence what happens to it when a reading is missing, old or taken in the sun.
+
+**Goal.** On warm days two hints: in the evening "open the windows" once it is cooler outside than in the warm rooms, in the morning "close them" once it gets warmer outside than inside. And for a cool basement a warning when airing would bring damp in.
+
+**Background, read in the code**
+
+- `cave_heating` has the outdoor temperature and humidity (concept section 5.7), each room's sensors with their age (`fresh_reading`, `sensor_last_report`), who is home, and the days' measured means (`DayMeans` in `summer.py`, S1). The dew point is `dew_point` in `mould.py`, the outdoor one `outdoor_dew_point` in `airing.py`; both are imported, not copied.
+- **The guard's surface temperature is wrong for a basement in summer.** M4 puts the wall between the room's and the outdoor temperature, so on a hot day it makes it *warmer* than the room. A basement's walls take the ground's temperature and are colder. This package therefore has its own assumption (E9) and does not use the guard's surface. The guard is not changed here; that it may call a damp basement harmless in summer is worth an issue of its own.
+
+**Deliverables**
+
+- **A pure module** `summer_hints.py` and its feature in the controller's list.
+- **The configuration,** an optional block `summer_hints:` in `heating.yaml`, which needs `outdoor_temperature`: `room_from` (25.0 °C), `cooler_by` (2.0 K), `day_from` (18.0 °C), `evening` (`"18:00-22:30"`), `morning` (`"06:30-12:00"`), `weather` (none: a second source, E5), `wall_below` (2.0 K, from 0 to 6, E9), `recipients` (as the airing reminder's). And per room, also in `watched_rooms`, `damp_in_summer: true`, which needs both room sensors and `outdoor_humidity`.
+- **The entities:** `switch.cave_summer_hints` (on at first; it governs messages only) with the attribute `last`, what each hint found, as the airing reminder's switch has it; and per marked room `binary_sensor.cave_<room>_airing_damp`, on while airing would bring damp in, unavailable while a reading is missing.
+- **The dashboard:** the switch beside the other reminders on "More"; on a marked room's page and tile "Airing brings damp in now" or "Airing does no harm now", or that it is not known.
+- **The documents:** concept sections 5.1, 5.2 (contracts), 6 and a new subsection at the end of 5; one sentence in 14.4 (E6); the READMEs, the page of all messages, `docs/dashboard-and-notifications.md` with where to hang the outdoor sensor.
+
+**Rules: the two hints**
+
+- **E1 Which rooms.** Every room of `rooms` and `watched_rooms` with a `temperature_sensor`, but for those marked `damp_in_summer`. A thermostat's own reading is never used.
+- **E2 Warm days** are told by what was measured, not by the calendar: the last completed day has a valid mean (S1) of at least `day_from`. Without a valid mean of yesterday there is no hint that day. So the first warm day of a spell has none; that is accepted.
+- **E3 The evening hint** is due within `evening` when it is at least `cooler_by` cooler outside than in a room that is at `room_from` or above. It names those rooms, warmest first, at most five and the number of the others, without those where a contact says the window is open: "It is cooler outside (21.5 °C) than in Room A (26.4 °C) and Room B (25.2 °C). Open the windows to let the warmth out." Cooler only after 22:30, nothing is sent: no message at night.
+- **E4 The morning hint** is due within `morning` when it is warmer outside than in the coolest room concerned, and that room is at 22 °C or above; below that the warmth is welcome. Concerned are the rooms of `sensor.cave_open_windows`, and those named the evening before whose window no source watches. None concerned, no hint. "It is now warmer outside (24.6 °C) than in Room A (24.1 °C). Close the windows: Room A. Perhaps still open: Room B." An open window is stated only from a contact; a guess, a detection and a room without a source are "perhaps".
+- **E5 A sensor in the sun reads high,** by several kelvin. Three things are done:
+  - the guide says where it belongs (north side, shade, free air) and how a sunny hour shows in its graph;
+  - with `weather` set, such as `weather.cave_outdoor`, the hint to open needs *both* sources to be cooler, and the hint to close *both* to be warmer. So sun on the sensor can delay a hint but not cause a wrong one. If one of the two has no fresh value, the other decides alone. Where only the sensor decides, the text says what the outdoor sensor reads, not how warm it is;
+  - the comparison must hold for 15 minutes without a break, which keeps a short gleam out.
+
+  The dew point (E8) hardly suffers: temperature and humidity are measured in the same warmed air.
+- **E6 When it stays silent.** The hint to open is not sent while a cooling unit cools or did in the last 30 minutes (`hvac_action` of `climate.cave_cooling_<room>`), for any room, since the cooled air would leave; while an official warning of storm, thunderstorm or rain holds or begins before 07:00 (`sensor.cave_weather_warnings`, if it exists); and while the window reminder would soon ask to close again (W5: below `colder_than` with the home mode not `off`). The morning hint leaves out a room whose unit cools, because its hose or line can keep the window ajar. A unit or a warning that is unavailable holds nothing back. No decision about heat depends on these states.
+- **E7 Beside the airing reminder.** Once the morning hint was sent, the airing reminder no longer judges that day (its `last` says `warm_outside`). If "Airing" was sent first, the morning hint waits until an hour after it.
+
+**Rules: the basement**
+
+- **E8 Airing brings damp in** while the outdoor dew point is at least 1.0 K above the room's dew point (the air outside holds more water) or at or above the assumed temperature of the coldest wall (water would settle on it). It ends when the outdoor dew point is at least 1.0 K below both limits.
+- **E9 The coldest wall is assumed** `wall_below` colder than the room's air. Nothing measures it: a message that rests on it says that water would "probably" settle on the walls.
+- **E10 When it tells.** The system cannot know that somebody is about to air. So it tells
+  - at the change to damp, between 07:00 and 21:00, at most once in 7 days: "Better not air the basement for now: the air outside is damper (dew point 17.2 °C) than the air in it (13.1 °C). The dashboard shows when airing does no harm again.";
+  - when the room's window is open while it is damp, once a day, stated or as "perhaps" by its source as in E4;
+  - nothing when it ends. The dashboard shows it.
+
+**Rules: for all three**
+
+- **E11 At most one message of each kind a day,** by the local date.
+- **E12 Fresh readings only.** A reading counts while its sensor was heard from in the last 90 minutes, less than `sensor_stale` and `outdoor_stale` allow. A room without one is not named, and no text says "all rooms" or "everywhere". Without a fresh outdoor temperature nothing is sent, without its humidity nothing about damp. Missing readings are no message of their own.
+- **E13 Somebody is home,** by the airing reminder's test (A1). Otherwise a hint waits for the first arrival within its hours and is judged anew then. A holiday sends nothing.
+- **E14 A restart sends nothing by itself.** The state file keeps the switch, the date of each kind's last message, the rooms of the last evening hint and the damp state. The date is stored before the message is sent. The 15 minutes of E5 begin anew.
+- **E15 It only tells.** Ids `cave_heating_summer_windows` for both hints, so the later one replaces the earlier, and `cave_heating_damp_<room id>`. None of them goes to the TV (F14 of work package 82). Nothing that heats, cools or switches changes.
+
+**Decided in this plan: the forecast does not decide.** A room that is warm now is worth airing whatever tomorrow brings; a forecast could save one needless hint before a cold front, and S10 reads it only where `outdoor_temperature` is a `weather` entity, not a sensor.
+
+**Acceptance**
+
+- A simulated week with invented figures: a cool day, five hot ones, a cold front. The hints come on the evenings and mornings worked out by hand and on no other, and in a week of winter with one overheated room there is none.
+- Each limit just below, at and above; a comparison that breaks after 14 minutes; an evening that cools only at 22:45.
+- An outdoor sensor 8 K too high from 07:00 to 10:00: with `weather` no wrong hint, without it the hint comes and its text names the reading. Either source missing.
+- A unit that cools, one that stopped 29 and 31 minutes ago, one unavailable, none configured. Each case of E6 and E7.
+- Every source of an open window, and none, gives its sentence in both languages; nothing says "open" of a room without a contact that says so.
+- The basement: the dew points against the guard's table; both limits of E8 and the way back; a dry hot day; a missing humidity on either side gives "not known" and no message. At 17 °C inside and 30 °C outside the wall is not taken as warmer than the room.
+- Somebody home ten minutes later; a holiday; a restart before, during and after each hint; the days of the clock change: at most one message of each kind a day. A sensor silent for 91 minutes takes its room out.
+- A home without the block has no entity, no text and unchanged golden files. `make check`, the pipeline and the server rehearsal are green.
+
+**Paths:**
+- **Own:** `summer_hints.py` in `custom_components/cave_heating/` and its tests.
+- **Shared:** there `builtin_features.py`, `runtime.py` (the list), `schema.py`, `switch.py`, `binary_sensor.py`, `airing.py` (E7), `texts.py`, `translations/` and the README, with their tests; `tools/render_dashboard.py`, its table of texts and golden files; `docs/concept.md`, `docs/messages.md`, `docs/dashboard-and-notifications.md`, this file.
+
+**Open questions for the owner**
+
+1. From which room temperature is a room too warm? *Default: 25 °C, and 2 K cooler outside.*
+2. How late may the evening hint come? *Default: until 22:30; on an evening that cools later there is none.*
+3. Is a message at the change to damp wanted, or only the dashboard and the warning at an open window? *Default: the message, at most once a week.*
+4. While the unit cools and it is cooler outside: silent, or "switch it off and open the windows"? *Default: silent.*
+
+### WP88 — Weak radiator check
+
+**State:** planned on 23 December 2026; not started. One pull request.
+
+**Waits for:** work packages 38 (the warm-ups), 73 (the messages' language), 76 (`sensor.cave_open_windows`) and step 1 of 84 (the store of the book of days).
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, who looks for the healthy room that gets an alarm.
+
+**Goal.** Tell when a room warms up clearly slower than it used to: air in the radiator, a stuck valve, a radiator that is covered or turned off. And tell it apart from a building whose heating is off, where every room is slow.
+
+**Background: what is measured already**
+
+- **The pre-heat records every warm-up** (`Warmup` in `preheat.py`, P4), also while it is switched off: the start, the temperature then, the comfort temperature, when each 0.1 K above the start was first reached, when the thermostats confirmed the target, the mean outdoor temperature, and what spoiled it (P5: an open window, an unreachable thermostat, a stop and more). That is all this check needs.
+- **Its own model hides a weak radiator.** It drops slow warm-ups as outliers (P7), its median follows a slow change, and the level it calls "warm" sinks with the room (P4). After a while it only says `doubtful`. It keeps the last 60 samples, and of the others only the last 14.
+- **The insights** (I1) count how long a room calls for heat, which a cold day raises as well: not used. **The book of days** has no warm-ups, but a store that is written once a day and kept for good.
+
+**Deliverables**
+
+- **A pure module** `radiator_check.py` and its feature in the controller's list. It reads the warm-ups that the pre-heat has completed; the pre-heat's rules do not change, but for one message (Q9).
+- **The memory:** in the book's store a list per room, one short line per warm-up that can be judged, kept for two years. At its first start it takes over the warm-ups that the pre-heat still has.
+- **The configuration,** an optional block `radiator_check:` in `heating.yaml` with `slower` (1.6, from 1.3 to 3) and `recipients`. It needs `preheat`, `insights` and `outdoor_temperature`, and the validator says so.
+- **The entities** per room that the pre-heat records: `sensor.cave_<room>_radiator` (`learning`, `ok`, `slow`, `unclear`) with the attributes `factor` (how many times as long as usual), `judged`, `compared_with`, `since` and `hint`; and `button.cave_<room>_radiator_reset`, "this is the new normal", for a room where the furniture was moved.
+- **The dashboard:** a line per room in the maintenance view, and on the room's page while it is `slow`, with the button. No banner on the wall.
+- **The documents:** concept sections 5.1, 5.2 (contracts), 5.8 (the store), 6 and a new subsection at the end of 5; the README, the page of all messages, and in `docs/dashboard-and-notifications.md` what to do about a weak radiator.
+
+**Rules**
+
+- **Q1 The figure** of a warm-up is the time from the thermostats' confirmation until the room is 1.0 K warmer than at its start. It does not depend on the target or on the level the room settles at. One that is cut off or gives up before that has the figure "at least" the time it ran.
+- **Q2 Which warm-ups count.** Not one that P5 discards for a window, a changed comfort temperature, a thermostat, a change of sensor, a stop, the home mode or the heating's hours. Nor one whose target the thermostats never confirmed. Nor one that started less than 1.5 K below the comfort temperature: near its target a thermostat closes and every room is slow. Nor one with an open window by any source, the guess too, from 30 minutes before its start (the pre-heat does not look at the guess, W19). Nor one in the home's no-heat time (P6).
+  - Two kinds that the pre-heat discards do count: one that came late although only this room was late (`no_heat` in the room's own no-heat time), and one that the end of the comfort period cut off (`reason`), if its "at least" is already slow.
+- **Q3 Like with like.** A warm-up is compared with the room's earlier ones on the same basis (room sensor or thermostat) whose outdoor mean lay within 5 K of its own and that started at most 1 K colder. (From further down a radiator warms a room faster, so an earlier one that started warmer is a fair measure.) At least 8 are needed, else it is not judged. So the first weeks and a first cold spell are not judged.
+- **Q4 Slow** is a warm-up that took at least `slower` times the median of its like ones and at least 15 minutes more. One in which the room did not rise by even 0.5 K in 4 hours is slow without like ones, once the room has 8 of any kind.
+- **Q5 The room is `slow`** when 4 of its last 5 judged warm-ups, all from the last 21 days, were slow. It is `ok` again after 3 in a row that were not. The five, and all while the room is `slow`, are not part of what it is compared with. `unclear` is a room whose like warm-ups scatter by more than half their median, by the pre-heat's measure (P8): it is never told.
+- **Q6 All rooms slow is the building.** On a day on which more than half of the rooms judged were slow, and at least two, the day counts for the building and for no room. After 3 such days within 7 the message is: "All rooms warm up more slowly than they used to. That points to the building's heating, not to your radiators."
+- **Q7 No heat at all** is told the same morning: at least two rooms, and every room that is warming up, have asked for heat for 2 hours and none has risen by 0.5 K, although at least 5 earlier warm-ups of each at this time of day had risen in half that time. "Nothing has warmed up since 06:10: Room A, Room B. The building's heating may be off. Feel a radiator; if it is cold, tell the building's management." So a boiler that always starts late raises nothing. When a room rises, the message is replaced by one that says so. At most once a day.
+- **Q8 A home where only one room warms up** cannot tell the two apart, and its message names both.
+- **Q9 How often it tells.** Once when a room becomes `slow`, once more after 4 weeks if it still is; it ends on the dashboard without a message. Between 08:00 and 21:00 only, except Q7, which may come from 07:00 on. While a room is `slow`, the pre-heat's "doubtful" for `not_reached`, `late` and `low_level` is not sent for it: one matter, one message.
+- **Q10 What it advises.** "Room A has taken about 2.1 times as long as usual to warm up, in 4 of its last 5 warm-ups. Feel the radiator while it heats: cold at the top means air in it; cold all over means a stuck valve or one that is turned off; hot means that something covers it or that cold air gets in." Then the way to the room's page.
+- **Q11 The thermostat's own reading helps** where the room has a sensor of its own. It is measured at the radiator, so its rise in the first hour tells whether the radiator gets warm. If it rises as it used to while the room does not, the hint is "covered, or cold air"; if neither does, "the radiator stays cold". Only in rooms whose earlier warm-ups show the two apart: a FRITZ!Box that corrects the thermostat from a FRITZ!Smart Control 440 may make them equal, and then there is no hint.
+- **Q12 It only tells.** It sends nothing to a thermostat and changes no target, lead or schedule.
+- **Q13 A new start.** Another room sensor or thermostat (the pre-heat's `identity`), and the button, begin the comparison anew; the old lines stay but are not used. A restart loses and repeats nothing: what was told, and when, is kept in the state file.
+
+**What stays uncertain, and the guide says so**
+
+- No device here measures the radiator. A FRITZ! thermostat reports neither its valve nor whether water flows. The system knows only: heat was asked for, the thermostat confirmed the target, and the room was slow.
+- Without a window contact a window left open looks like a weak radiator. So does a door that is now left open.
+- A room without a sensor of its own is judged by the thermostat's reading, in steps of 0.5 K at the radiator. That shows a cold radiator, but not a covered one, which makes the reading rise faster.
+- A radiator that was weak from the beginning is normal for this check, and so is one that weakens over a whole winter until it has become 1.6 times as slow.
+- A room that is never set back, one without a schedule helper and one with `preheat: false` have no warm-ups and no entity here. A heating that fails at noon is noticed at the next warm-up, not at once.
+
+**Acceptance**
+
+- In the simulator's winter (`tests/cave_heating/preheat_season.py`, `sim/cave_sim/season.py`), with several seeds, cold spells and a boiler with a night: no healthy room is told in a whole winter; a radiator that drops to half its power is told within 10 mornings that can be judged; one that gives nothing within 5; one that sinks slowly is told once it is past `slower`. If 1.6 does not hold that, the builder changes the default and says so.
+- All rooms at half power: the building's message and none for a room; one of two weak: that room's; the only room of a home: Q8. The boiler off one morning: Q7 after 2 hours, its end when heat comes, and nothing in a home whose comfort begins two hours before the boiler's day.
+- Each exclusion of Q2, and each of the two kinds that count, by a warm-up that would otherwise turn the result. A guessed window on five mornings gives no message.
+- Seven like warm-ups give no judgement, eight do; a colder start, a colder day and a change of basis are handled as in Q3.
+- The taking over of the pre-heat's warm-ups, once; the button; a changed sensor; a restart in each state; a store that cannot be read (set aside, the check learns again, the heating goes on).
+- The pre-heat's `doubtful` is held back only while the room is `slow`; its other tests and the book's pass unchanged. Two years of 15 rooms add at most 600 KB to the store.
+- Every text in both languages; no text claims a cause as known.
+- A home without the block has no entity and unchanged golden files. `make check`, the pipeline and the server rehearsal are green.
+
+**The owner's checklist** (results stay private): the factors of the healthy rooms after some weeks; one radiator turned down on purpose for a week.
+
+**Paths:**
+- **Own:** `radiator_check.py` in `custom_components/cave_heating/` and its tests.
+- **Shared:** there `builtin_features.py`, `runtime.py` (the list), the module of the book of days, `preheat.py` (Q9 only), `schema.py`, `sensor.py`, `button.py`, `texts.py`, `translations/`, `diagnostics.py` (the warm-ups tell when somebody was home, so the list stays out, Y7) and the README, with their tests; `tools/render_dashboard.py`, its table of texts and golden files; `docs/concept.md`, `docs/messages.md`, `docs/dashboard-and-notifications.md`, this file.
+
+**Open questions for the owner**
+
+1. How much slower before it tells? *Default: 1.6 times; lower tells earlier and is wrong more often.*
+2. Should a room with `preheat: false` be measured for this check alone? *Default: no, it stays out as P10 says.*
+3. Is "nothing warms up" wanted on the phone the same morning? *Default: yes; in winter it is the most urgent message of the package.*
 
 ### WP79 — The dashboard in the household's language
 
