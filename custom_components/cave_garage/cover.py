@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import COVER_ENTITY, DEVICE_ID
 from .entity import GarageEntity
+from .language import current, written
 
 if TYPE_CHECKING:
     from .runtime import CaveGarageConfigEntry, GarageRuntime
@@ -97,7 +98,7 @@ class GarageDoorCover(GarageEntity, CoverEntity):
             "last_command": command.kind if command else None,
             "last_command_by": command.by if command else None,
             "last_command_at": _iso(command.at) if command else None,
-            "last_refusal": refusal.message if refusal else None,
+            "last_refusal": (written(refusal.message, current(self.hass)) if refusal else None),
             "last_refusal_at": _iso(refusal.at) if refusal else None,
         }
 

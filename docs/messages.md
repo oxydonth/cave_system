@@ -328,6 +328,15 @@ table, then this page.
 | the system was waiting one travel time after a start or a reconnection | nach einem Start oder einer neuen Verbindung wartete das System noch eine Fahrzeit ab |
 | the contact says the door is not closed | der Kontakt meldet, dass das Tor nicht geschlossen ist |
 | the arrival rule opened the door less than {span} before (the repeat lock) | die Ankunftsregel hat das Tor vor weniger als {span} geöffnet (Wiederholsperre) |
+| The garage door has a problem that a person has to look at and clear first: {problems} | Das Garagentor hat ein Problem, das sich zuerst jemand ansehen und quittieren muss: {problems} |
+| Closing is not offered: the configuration names no light barrier (rule G9). | Schließen wird nicht angeboten: In der Konfiguration steht keine Lichtschranke (Regel G9). |
+| Home Assistant is still starting (rule G6). | Home Assistant startet noch (Regel G6). |
+| The Shelly cannot be reached or the door's contact has not reported, so the state of the door is not known (rule G5). | Der Shelly ist nicht erreichbar oder der Torkontakt hat sich nicht gemeldet, deshalb ist der Zustand des Tors unbekannt (Regel G5). |
+| An impulse was sent less than one travel time ago; the next one is possible from {until} (rule G1). | Der letzte Impuls ist weniger als eine Fahrzeit her. Der nächste ist ab {until} Uhr möglich (Regel G1). |
+| After a start, or after the Shelly was unreachable, no impulse is sent for one travel time, until {until} (rule G6). | Nach einem Start oder nachdem der Shelly nicht erreichbar war, wird eine Fahrzeit lang kein Impuls gesendet, bis {until} Uhr (Regel G6). |
+| The contact says the door is not closed, so opening is not carried out (rule G2). | Der Kontakt meldet, dass das Tor nicht geschlossen ist, deshalb wird nicht geöffnet (Regel G2). |
+| The contact says the door is closed, so closing is not carried out (rule G2). | Der Kontakt meldet, dass das Tor geschlossen ist, deshalb wird nicht geschlossen (Regel G2). |
+| No phone named in the configuration is at home, so the door is not opened or closed by command (rule G9). A phone whose state is unknown or unavailable counts as not at home. | Keines der Handys aus der Konfiguration ist zu Hause, deshalb wird das Tor nicht per Befehl geöffnet oder geschlossen (Regel G9). Ein Handy mit unbekanntem oder nicht erreichbarem Zustand gilt als nicht zu Hause. |
 
 ## Bins
 
@@ -455,7 +464,7 @@ table, then this page.
 | Rough euros: scaled from the advance payment, which also covers hot water. They cannot tell a refund or a back payment. | Grobe Euro: aus der Vorauszahlung hochgerechnet, die auch das Warmwasser enthält. Eine Rückzahlung oder Nachzahlung lässt sich daraus nicht ablesen. |
 | Provisional euros: priced with a price that is not the bill of their period. | Vorläufige Euro: mit einem Preis gerechnet, der nicht aus der Abrechnung dieses Zeitraums stammt. |
 | The cooling's energy is unverified until it has been compared with a meter. | Der Kühlstrom ist ungeprüft, bis er mit einem Zähler verglichen wurde. |
-| Raw units: a scale or rating factor is unknown, so they cannot be added to rated ones. | Rohe Einheiten: Ein Umrechnungsfaktor fehlt, sie lassen sich nicht mit bewerteten vergleichen. |
+| Raw units: a scale or rating factor is unknown, so they cannot be added to rated ones. | Roheinheiten: Ein Umrechnungsfaktor fehlt, sie lassen sich nicht mit bewerteten vergleichen. |
 | The base share is not known for every day, so these euros leave part of it out. | Der Grundkostenanteil ist nicht für jeden Tag bekannt, diese Euro enthalten ihn nur teilweise. |
 | Some euros are missing: not every day or hour with consumption has a price. | Manche Euro fehlen: Nicht jeder Tag und jede Stunde mit Verbrauch hat einen Preis. |
 | Some hours of a counter are held as implausible and are not in the figures. | Einige Stunden eines Zählers sind als unplausibel zurückgehalten und fehlen in den Zahlen. |
@@ -472,6 +481,80 @@ table, then this page.
 | {name}: the radio telegrams of the allocator {serial} cannot be decrypted: {reason} | {name}: Die Funktelegramme von Verteiler {serial} lassen sich nicht entschlüsseln: {reason} |
 | {name}: the radio telegrams of the allocator {serial} cannot be decoded: {reason} | {name}: Die Funktelegramme von Verteiler {serial} lassen sich nicht auslesen: {reason} |
 | {name}: a value received by radio could not be recorded: {reason} | {name}: Ein per Funk empfangener Wert wurde nicht gespeichert: {reason} |
+| {parts} | {parts} |
+| {parts} | nicht berechenbar ({parts}) |
+| {first} to {last} | {first} bis {last} |
+| the bill {start} to {end} | Abrechnung {start} bis {end} |
+| the price of the bill {start} to {end} | Preis der Abrechnung {start} bis {end} |
+| the price from the landlord | Preis vom Vermieter |
+| the price from the metering company | Preis vom Messdienstleister |
+| the advance payment | Vorauszahlung |
+| base share, {source} | Grundkosten, {source} |
+| Estimated: the units read between two readings spread over the days by the room's degree-hours, and after the last reading the allocator's factor times the degree-hours. The days add up to each reading exactly; a single day can be off by half or more when its weather differs from the month's mean. | Geschätzt: Die Einheiten zwischen zwei Ablesungen sind nach den Gradstunden des Raums auf die Tage verteilt, nach der letzten Ablesung gilt der Faktor des Verteilers mal die Gradstunden. Die Tage ergeben zusammen genau jede Ablesung. Ein einzelner Tag kann um die Hälfte oder mehr danebenliegen, wenn sein Wetter vom Monatsmittel abweicht. |
+| spread over the days by the room's degree-hours | nach den Gradstunden des Raums auf die Tage verteilt |
+| spread evenly: the radiators were off throughout and the allocator still counted | gleichmäßig verteilt: Die Heizkörper waren durchgehend aus und der Verteiler hat trotzdem gezählt |
+| spread by the table's degree-days: the heating's hours are not known for it | nach den Gradtagen der Tabelle verteilt: Die Heizstunden sind dafür nicht bekannt |
+| after the last reading: the allocator's factor times the degree-hours | nach der letzten Ablesung: Faktor des Verteilers mal Gradstunden |
+| no estimate after the last reading yet: it needs an interval between two readings with known degree-hours | nach der letzten Ablesung noch keine Schätzung, dafür braucht es einen Abschnitt zwischen zwei Ablesungen mit bekannten Gradstunden |
+| the units of this interval are not known | die Einheiten dieses Abschnitts sind nicht bekannt |
+| {name} has no readings at the edges of this period | {name}: keine Ablesungen an Anfang und Ende dieses Zeitraums |
+| {name}: no price for {first} to {last} | {name}: kein Preis für {first} bis {last} |
+| {name}: no price for {day} | {name}: kein Preis für den {day} |
+| {name}: scale or factor unknown | {name}: Skala oder Faktor unbekannt |
+| {name}: the scale or rating factor is unknown | {name}: Die Skala oder der Bewertungsfaktor ist unbekannt |
+| {name} has no estimate for {day} | {name}: keine Schätzung für den {day} |
+| {name} has no readings yet | {name}: noch keine Ablesungen |
+| {name} has no readings before {day} | {name}: keine Ablesungen vor dem {day} |
+| {name} has no estimate for all of {day} | {name}: keine Schätzung für den ganzen {day} |
+| {name} has no estimate for all of {day}: {why} | {name}: keine Schätzung für den ganzen {day}: {why} |
+| Rough euros spread the advance payment over the months, rooms and radiators by their units; they add up to the advance payments and cannot foretell a refund or a back payment. | Grobe Euro verteilen die Vorauszahlung nach den Einheiten auf Monate, Räume und Heizkörper. Sie ergeben zusammen die Vorauszahlungen und sagen keine Rückzahlung oder Nachzahlung voraus. |
+| The advance payment also covers hot water, so these rough euros are rougher still. | Die Vorauszahlung enthält auch das Warmwasser, deshalb sind diese groben Euro noch gröber. |
+| They spread euros over raw units, because a scale or factor is unknown. | Sie verteilen die Euro nach Roheinheiten, weil eine Skala oder ein Faktor unbekannt ist. |
+| Before a year of readings, the year is extrapolated by its degree-days. | Solange noch kein Jahr abgelesen ist, wird das Jahr nach seinen Gradtagen hochgerechnet. |
+| Shares of raw units: while a scale or rating factor is unknown, they may differ from what will be billed. | Anteile an Roheinheiten: Solange eine Skala oder ein Bewertungsfaktor unbekannt ist, können sie von der Abrechnung abweichen. |
+| Raw units of each radiator compared with itself: a real measurement in any scale. | Roheinheiten jedes Heizkörpers mit sich selbst verglichen: in jeder Skala eine echte Messung. |
+| no readings in this period | nichts in diesem Zeitraum |
+| no reading after the reference date yet | noch nichts nach dem Stichtag |
+| no reading at an edge of the period | unbekannt (am Anfang oder Ende des Zeitraums fehlt eine Ablesung) |
+| the scale or rating factor is unknown | unbekannt (Skala oder Bewertungsfaktor fehlt) |
+| {why} | nicht berechenbar ({why}) |
+| no readings in the period | nichts im Zeitraum |
+| no readings in this period: the bill gives its price to the periods after it | unbekannt (keine Ablesungen in diesem Zeitraum; die Abrechnung liefert ihren Preis für die Zeiträume danach) |
+| "{change}" is not a change the calculator knows | „{change}“ ist keine Änderung, die der Rechner kennt |
+| "{room}" is not a room of the cost configuration | „{room}“ ist kein Raum der Kostenkonfiguration |
+| the period ends on {end} but has no first day: give the first day (from) too, or neither for the default period | der Zeitraum endet am {end}, hat aber keinen ersten Tag: Gib auch den ersten Tag (ab) an, oder keinen der beiden für den Standardzeitraum |
+| the period's end {end} lies before its start {start} | das Ende des Zeitraums {end} liegt vor seinem Anfang {start} |
+| {room} ({radiators}): the system does not drive its radiators, so it has no degree-hours | {room} ({radiators}): Das System steuert die Heizkörper dort nicht, deshalb gibt es keine Gradstunden |
+| {name}: {count} reading interval(s) with positive degree-hours covering {days} days from {start} to {end}; the calculator needs at least {least} covering {span} days | {name}: zu wenige oder zu kurze Ableseabschnitte mit Gradstunden: {count} mit zusammen {days} Tagen ({start} bis {end}), der Rechner braucht mindestens {least} mit zusammen {span} Tagen |
+| no radiator in the chosen rooms has readings | kein Heizkörper in den gewählten Räumen hat Ablesungen |
+| {name} keeps its schedule while the home is away (follows_away: false in heating.yaml), so days away change nothing in it. | {name} behält bei Abwesenheit den Wochenplan (follows_away: false in heating.yaml), deshalb ändern Tage unterwegs dort nichts. |
+| The outdoor temperature is the table's long-term monthly mean for some of these months, not the real one: a month 2 K colder than its mean, at about 15 K between inside and outside, makes the factor and the stated saving about 13 % too large. Entering the real monthly values (outdoor_temperatures.months in costs.yaml) removes most of it. | Als Außentemperatur gilt für einige dieser Monate das langjährige Monatsmittel der Tabelle, nicht der echte Wert: Ein Monat, der 2 K kälter als sein Mittel war, macht bei etwa 15 K zwischen innen und außen den Faktor und die genannte Ersparnis um etwa 13 % zu groß. Mit den echten Monatswerten (outdoor_temperatures.months in costs.yaml) verschwindet das meiste davon. |
+| This is a longer or deeper setback: it saves less than its degree-hours say, because the room and its walls keep heat through the setback and are warmed again afterwards. | Das ist eine längere oder tiefere Absenkung: Sie spart weniger, als ihre Gradstunden sagen, weil Raum und Wände während der Absenkung Wärme halten und danach wieder aufgeheizt werden. |
+| Heat stored in the walls is not modelled: the room follows a changed target with a delay. | Die in den Wänden gespeicherte Wärme ist nicht berücksichtigt: Der Raum folgt einer geänderten Zieltemperatur mit Verzögerung. |
+| Heat from and to the neighbours' flats is not modelled. | Wärme aus den Nachbarwohnungen und dorthin ist nicht berücksichtigt. |
+| The sun, cooking and people are not modelled. | Sonne, Kochen und Personen sind nicht berücksichtigt. |
+| The allocators' start temperature is not modelled: a lukewarm radiator may count nothing. | Die Starttemperatur der Verteiler ist nicht berücksichtigt: An einem lauwarmen Heizkörper zählen sie womöglich nichts. |
+| The building's own regulation of the flow temperature is not modelled. | Die Regelung der Vorlauftemperatur durch das Haus ist nicht berücksichtigt. |
+| The price per unit depends on the whole building's consumption, so a saving of the flat changes the price only a little and the units a lot. | Der Preis je Einheit hängt vom Verbrauch des ganzen Hauses ab. Sparst du in der Wohnung, ändert sich der Preis nur wenig, die Einheiten aber deutlich. |
+| A saving reduces only the consumption share of the bill; the base share stays. | Sparen senkt nur den Verbrauchsanteil der Abrechnung, die Grundkosten bleiben. |
+| A widely repeated rule of thumb says each kelvin less saves about 6 % of the heating energy (BUND Naturschutz); the Umweltbundesamt says only that every degree less saves energy. The figure above is this flat's own. | Eine oft genannte Faustregel sagt, jedes Grad weniger spare etwa 6 % Heizenergie (BUND Naturschutz). Das Umweltbundesamt sagt nur, dass jedes Grad weniger Energie spart. Die Zahl oben ist die eigene dieser Wohnung. |
+| the scale or rating factor of an allocator is unknown | die Skala oder der Bewertungsfaktor eines Verteilers ist unbekannt |
+| no price covers {day} | für den {day} gilt kein Preis |
+| no price covers {first} to {last} ({count} days with a change) | für {first} bis {last} gilt kein Preis (Tage mit einer Änderung: {count}) |
+| Counted up to the last full hour, from Home Assistant's hourly statistics. | Gezählt bis zur letzten vollen Stunde, aus den Stundenstatistiken von Home Assistant. |
+| Unverified: the unit's own energy counter, not yet compared with a metering plug or the flat's meter (the hardware acceptance checklist; cooling.verified in costs.yaml). | Ungeprüft: der eigene Energiezähler des Geräts, noch nicht mit einer Messsteckdose oder dem Wohnungszähler verglichen (Hardware-Abnahmeliste; cooling.verified in costs.yaml). |
+| no electricity price is configured ({section}.prices or {section}.price_entity) | es ist kein Strompreis eingetragen ({section}.prices oder {section}.price_entity) |
+| no electricity price covers {count} hour(s) with energy, {span} | für Stunden mit Verbrauch gilt kein Strompreis ({span}, Anzahl: {count}) |
+| another room's hours have no price | Stunden eines anderen Raums haben keinen Preis |
+| Coarser than the heating's answer: the PortaSplit regulates on its own sensor near the floor, and the sun on the room, the window kept ajar for the refrigerant line and the hours it runs decide more of its electricity than the outdoor temperature does. | Gröber als die Antwort für die Heizung: Die PortaSplit regelt nach ihrem eigenen Fühler in Bodennähe, und die Sonne im Raum, das für die Kältemittelleitung gekippte Fenster und die Laufzeit bestimmen ihren Stromverbrauch stärker als die Außentemperatur. |
+| For some of the hours cooled the outdoor temperature is the table's long-term monthly mean, not a measured one: name the outdoor unit's temperature sensor (outdoor_temperature under cooling.rooms) for a better answer. | Für einige der gekühlten Stunden gilt als Außentemperatur das langjährige Monatsmittel der Tabelle, kein gemessener Wert: Trage den Temperaturfühler des Außengeräts ein (outdoor_temperature unter cooling.rooms), dann wird die Antwort besser. |
+| The same hours are recomputed with the changed target: a higher target would also have started the unit later and less often, which this does not model. | Es werden dieselben Stunden mit der geänderten Zieltemperatur neu berechnet: Bei höherer Zieltemperatur wäre das Gerät auch später und seltener angelaufen, das ist nicht berücksichtigt. |
+| The counter is the unit's own; it was compared with a meter on the checklist's day only. | Der Zähler ist der des Geräts. Er wurde nur am Tag der Abnahme mit einem Messgerät verglichen. |
+| no cooling costs are configured (cooling in costs.yaml) | es sind keine Kühlkosten eingerichtet (cooling in costs.yaml) |
+| "{room}" is not a cooled room of the cost configuration | „{room}“ ist kein gekühlter Raum der Kostenkonfiguration |
+| the energy counter has not been compared with a meter yet (the hardware acceptance checklist; cooling.verified in costs.yaml): the calculator needs {days} days of verified counter | der Energiezähler wurde noch nicht mit einem Messgerät verglichen (Hardware-Abnahmeliste; cooling.verified in costs.yaml): Der Rechner braucht {days} Tage mit geprüftem Zähler |
+| {name}: {count} day(s) of verified counter without a held hour from {first} to {end}; the calculator needs at least {least} | {name}: Tage mit geprüftem Zähler ohne zurückgehaltene Stunde von {first} bis {end}: {count}, der Rechner braucht mindestens {least} |
+| {name}: the unit cooled no hour with the outdoor temperature above the target from {first} to {end}, so the counter cannot be related to the weather | {name}: Von {first} bis {end} hat das Gerät in keiner Stunde gekühlt, in der es draußen wärmer als die Zieltemperatur war. Der Zähler lässt sich so nicht mit dem Wetter vergleichen |
 
 ## The `cave` command
 

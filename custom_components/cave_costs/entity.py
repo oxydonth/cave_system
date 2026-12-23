@@ -16,6 +16,7 @@ from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN, HOME
 from .cooling import COOLING_PERIODS
+from .language import Said
 from .report import ESTIMATE_PERIODS, PERIODS, scopes
 
 if TYPE_CHECKING:
@@ -176,6 +177,21 @@ def planned_for(runtime: CostsRuntime, platform: str) -> list[Planned]:
     ]
 
 
-def attributes(value: dict[str, Any]) -> dict[str, Any]:
-    """Attributes without the ones that are empty, so the state stays small."""
-    return {key: item for key, item in value.items() if item not in (None, [], {})}
+def said_in(value: Any, language: str) -> Any:
+    """``value`` with every sentence of a table in it written in ``language``, as plain text;
+    numbers and words stay as they are."""
+    if isinstance(value, Said):
+        return value.in_(language)
+    if isinstance(value, dict):
+        return {key: said_in(item, language) for key, item in value.items()}
+    if isinstance(value, list):
+        return [said_in(item, language) for item in value]
+    return value
+
+
+def attributes(value: dict[str, Any], language: str) -> dict[str, Any]:
+    """Attributes without the ones that are empty, so the state stays small, their sentences in
+    ``language``."""
+    return {
+        key: said_in(item, language) for key, item in value.items() if item not in (None, [], {})
+    }
