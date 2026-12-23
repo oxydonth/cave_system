@@ -279,8 +279,13 @@ def daily_kwh(first: datetime, days: int, kwh: float) -> list[tuple[datetime, fl
     return [(first + timedelta(days=n), kwh) for n in range(days)]
 
 
-def two_devices(**per_device: list[tuple[datetime, float]]) -> tuple[CostsConfig, Any]:
-    config = load(config_data(electricity={"devices": [DRYER, LAMP]}))
+def two_devices(
+    prices: list[dict[str, str]] | None = None, **per_device: list[tuple[datetime, float]]
+) -> tuple[CostsConfig, Any]:
+    section: dict[str, Any] = {"devices": [DRYER, LAMP]}
+    if prices:
+        section["prices"] = prices
+    config = load(config_data(electricity=section))
     settings = config.electricity
     assert settings is not None
     measured = electricity.figures(
@@ -334,6 +339,7 @@ def test_a_device_only_one_month_had_leaves_the_sum_without_a_change() -> None:
 
 def test_days_before_a_devices_first_hour_are_not_counted_and_dearest_stands_first() -> None:
     config, measured = two_devices(
+        prices=[{"from": "2025-01-01", "price_per_kwh": "0.34"}],
         dryer=daily_kwh(at(2026, 2, 1, 12), 28, 0.03),
         lamp=daily_kwh(at(2026, 2, 20, 12), 9, 0.02),
     )
@@ -343,6 +349,8 @@ def test_days_before_a_devices_first_hour_are_not_counted_and_dearest_stands_fir
         ("Trockner", 28),
         ("Leselampe", 9),
     ]
+    # 0.84 and 0.18 kWh at 0.34: by the euros, not only by the kWh.
+    assert [d["euros"]["now"]["value"] for d in found["devices"]] == [0.29, 0.06]
 
 
 def cooling_home(since: datetime) -> tuple[CostsConfig, Any]:

@@ -369,6 +369,20 @@ def demo_runs(today: dt.date) -> dict[str, Any]:
     return {"since": since.isoformat(), "runs": lines}
 
 
+def _write_whole_if_missing(path: Path, content: str) -> None:
+    """A store appears complete or not at all: what is there stays for good, so half of one (a
+    full disk) would never be replaced."""
+    if path.exists():
+        return
+    partial = path.with_name(f".{path.name}.new")
+    try:
+        partial.write_bytes(content.encode())
+        partial.chmod(0o600)
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
 def write_demo_history(paths: Paths, today: dt.date) -> str | None:
     """The two stores, written once: what is there stays. They are only there to have something
     to show: ``None``, or why they could not be written (``.storage`` belongs to Home Assistant's
@@ -381,7 +395,7 @@ def write_demo_history(paths: Paths, today: dt.date) -> str | None:
             ("cave_laundry.runs", demo_runs(today)),
         ):
             wrapped = {"version": 1, "minor_version": 1, "key": key, "data": data}
-            _write_if_missing(storage / key, json.dumps(wrapped), 0o600)
+            _write_whole_if_missing(storage / key, json.dumps(wrapped))
     except OSError as error:
         return str(error)
     return None

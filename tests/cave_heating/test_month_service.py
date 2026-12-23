@@ -323,3 +323,20 @@ async def test_the_heating_goes_on_while_a_month_is_worked_out(
 
     assert [name for name, _data in sent] == ["set_temperature"]
     assert released == [True]
+
+
+async def test_a_call_that_is_given_up_while_it_waits_gives_its_place_back() -> None:
+    turns = services.Turns()
+    await turns.__aenter__()  # one is answered
+    waiting = [asyncio.create_task(turns.__aenter__()) for _ in range(services.MONTH_WAITING)]
+    await asyncio.sleep(0)
+    waiting[0].cancel()
+    await asyncio.sleep(0)
+
+    late = asyncio.create_task(turns.__aenter__())
+    await asyncio.sleep(0)
+
+    assert not late.done()  # it waits, and is not refused
+    for task in (*waiting[1:], late):
+        task.cancel()
+    await asyncio.gather(*waiting, late, return_exceptions=True)

@@ -5,6 +5,7 @@ Docker and Home Assistant are faked. The demo running for real is the ``e2e`` jo
 
 from __future__ import annotations
 
+import errno
 import json
 import shutil
 import stat
@@ -178,6 +179,30 @@ def test_a_past_that_cannot_be_written_is_left_out_with_a_warning(
     assert result.code == 0, result.err
     assert "invented past could not be written and is left out" in result.out + result.err
     assert "The demo is running" in result.out
+
+
+def test_a_past_that_stops_halfway_leaves_nothing_and_is_written_next_time(
+    run_cave, docker_works, demo_data, monkeypatch
+):
+    real = Path.write_bytes
+
+    def full_disk(path, data):
+        if "cave_heating.days" not in path.name:
+            return real(path, data)
+        real(path, data[: len(data) // 2])
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    storage = demo_data / "homeassistant" / ".storage"
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "write_bytes", full_disk)
+        result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    assert "left out" in result.out + result.err
+    assert [path.name for path in storage.iterdir() if "cave_heating" in path.name] == []
+
+    assert run_cave("demo").code == 0
+    assert json.loads((storage / "cave_heating.days").read_text())["data"]["days"]
 
 
 def test_the_demos_floor_plan_dashboard_has_a_file_before_the_stack_starts(
