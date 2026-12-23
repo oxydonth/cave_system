@@ -628,6 +628,7 @@ def test_written_by_root_the_record_is_given_to_the_owner_of_its_directory(
         "notified": None,
         "automations": None,
         "wall": None,
+        "floor_plan": None,
     }
 
 
