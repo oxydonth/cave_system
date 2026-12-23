@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from collections.abc import Coroutine
 from datetime import timedelta
 from pathlib import Path
@@ -375,13 +376,19 @@ def numbered(count: int) -> list[bytes]:
     return [raw(m.DHL_TODAY.changed(m.DHL_NUMBER, f"JJD{n:018d}")) for n in range(count)]
 
 
-async def time_passing(freezer: FrozenDateTimeFactory, work: Coroutine[Any, Any, None]) -> None:
-    """Do ``work`` while the frozen clock, the event loop's included, moves."""
+async def time_passing(
+    home: Home, freezer: FrozenDateTimeFactory, work: Coroutine[Any, Any, None]
+) -> None:
+    """Do ``work``; the frozen clock, the event loop's included, moves only while the mailbox owes
+    an answer. Moving it while a thread works would bring the next retry on a slow machine."""
     task = asyncio.ensure_future(work)
     for _ in range(100_000):
         if task.done():
             break
-        freezer.tick(timedelta(seconds=1))
+        if home.server.at_once:
+            freezer.tick(timedelta(seconds=1))
+        else:
+            time.sleep(0.0005)  # noqa: ASYNC251 - a thread's turn; the loop's clock stands still
         await asyncio.sleep(0)
     assert task.done()
     await task
@@ -392,7 +399,7 @@ async def test_an_action_that_does_not_answer_is_the_mailbox_unreachable(
 ) -> None:
     home.server.folder = numbered(1)
     home.server.silent = {1}
-    await time_passing(freezer, home.start())
+    await time_passing(home, freezer, home.start())
     assert (home.state, home.attributes["mailbox"]) == ("0", "unreachable")
 
 
@@ -401,7 +408,7 @@ async def test_a_message_that_never_answers_is_left_out_after_three_steps(
 ) -> None:
     home.server.folder = numbered(3)
     home.server.silent = {2}
-    await time_passing(freezer, home.start())
+    await time_passing(home, freezer, home.start())
 
     async def retry() -> None:
         freezer.tick(timedelta(minutes=5, seconds=1))
@@ -410,8 +417,26 @@ async def test_a_message_that_never_answers_is_left_out_after_three_steps(
 
     for _ in range(3):
         assert home.state == "0"
-        await time_passing(freezer, retry())
+        await time_passing(home, freezer, retry())
     assert (home.state, home.attributes["mailbox"]) == ("2", "ok")
+
+
+async def test_the_next_try_comes_after_five_minutes_and_not_before(
+    home: Home, freezer: FrozenDateTimeFactory
+) -> None:
+    home.server.folder = numbered(1)
+    home.server.silent = {1}
+    await time_passing(home, freezer, home.start())
+    home.server.silent.clear()
+    tried = len(home.server.commands)
+    freezer.tick(timedelta(minutes=4))
+    async_fire_time_changed(home.hass)
+    await home.settle()
+    assert (len(home.server.commands), home.attributes["mailbox"]) == (tried, "unreachable")
+    freezer.tick(timedelta(minutes=1, seconds=1))
+    async_fire_time_changed(home.hass)
+    await home.settle()
+    assert (home.state, home.attributes["mailbox"]) == ("1", "ok")
 
 
 async def test_steps_never_overlap_and_a_request_during_one_is_not_lost(home: Home) -> None:
