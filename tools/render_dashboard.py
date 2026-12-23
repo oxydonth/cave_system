@@ -4684,8 +4684,8 @@ def _outdoor(home: Home) -> dict[str, str]:
     return found
 
 
-# The words of the wall card's chips for parcels, bins and weather warnings and of the TV card, by the browser's
-# language as the card's own words are: the keys of each chip, each in the table as
+# The words of the wall card's chips for parcels, bins and weather warnings and of the TV card, by
+# the browser's language as the card's own words are: the keys of each, each in the table as
 # ``wall_<key>``. Only what is configured is written.
 WALL_WORDS: dict[str, tuple[str, ...]] = {
     "parcels": (

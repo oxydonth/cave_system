@@ -423,7 +423,12 @@ def test_the_resources_are_the_cards_with_their_hashes() -> None:
             f"{hashlib.sha256((WWW / name).read_bytes()).hexdigest()[:12]}",
             "type": "module",
         }
-        for name in ("cave-wall-card.js", "cave-plan-card.js", "cave-neon-card.js", "cave-tv-card.js")
+        for name in (
+            "cave-wall-card.js",
+            "cave-plan-card.js",
+            "cave-neon-card.js",
+            "cave-tv-card.js",
+        )
     ]
     assert lovelace["resources"] == expected
 
@@ -529,7 +534,8 @@ def test_the_tv_card_is_refused_anything_more(old: str, new: str, said: str) -> 
 
 def test_the_tv_card_has_a_small_limit_of_its_own() -> None:
     lines, size = card_check.LIMITS[TV]
-    assert lines <= 60 and size <= 5_000
+    assert lines <= 60
+    assert size <= 5_000
     for over in (source(TV) + "\n" * lines, source(TV) + " " * size):
         assert any("larger than" in problem for problem in card_check.problems(TV, over))
 

@@ -157,7 +157,8 @@ ONLY_AS = {
 }
 #: The TV card's forms, in place of the ones above where it has less.
 TV_ONLY_AS = ONLY_AS | {
-    "_h": r"(this\._h\.(states\[|callService\()|this\._h\?\.locale\b|&& this\._h \? |this\._h = h;)",
+    "_h": r"(this\._h\.(states\[|callService\()|this\._h\?\.locale\b"
+    r"|&& this\._h \? |this\._h = h;)",
     "window": r"(?!)",
     "history": r"(?!)",
     "location": r"(?!)",

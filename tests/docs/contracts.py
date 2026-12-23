@@ -1,9 +1,9 @@
 """The contracts of the concept against the code, as a table (work package 52, area 2).
 
 The concept calls these sections contracts, which are read here: 4.1, 4.2, 4.4, 4.5, 5.1, 5.2,
-13.5, 14.5, 15.9, 19.4, 20.4, 21.3, 22.5 and 23.3. This script reads the names those sections give and the
-names the code has, and prints which are on both sides and which on one only. Run it from the
-repository root:
+13.5, 14.5, 15.9, 19.4, 20.4, 21.3, 22.5 and 23.3. This script reads the names those sections give
+and the names the code has, and prints which are on both sides and which on one only. Run it
+from the repository root:
 
     uv run python tests/docs/contracts.py            the counts, and the names on one side only
     uv run python tests/docs/contracts.py --all      every name

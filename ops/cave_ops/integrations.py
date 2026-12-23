@@ -2,8 +2,9 @@
 
 Beside ``heating.yaml`` a home may have ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
 ``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml``, ``bins.yaml``,
-``dwd.yaml``, ``tv.yaml`` and ``plan.yaml``. Each is one row of ``ROWS``: the file a person edits, its applied
-copy, the validator that judges both, what that validator reads beside the file, and, for the
+``dwd.yaml``, ``tv.yaml`` and ``plan.yaml``. Each is one row of ``ROWS``: the file a person edits,
+its applied copy, the validator that judges both, what that validator reads beside the file, and,
+for the
 seven that are Home Assistant integrations, the component and the repair issues by which it says
 that it refused its applied copy. The health check, ``update``'s check of a new release,
 ``restore``'s check of the applied copies, ``apply``, ``demo``, ``status`` and the dashboard's

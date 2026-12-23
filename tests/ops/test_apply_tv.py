@@ -163,4 +163,5 @@ def test_a_switched_off_tv_leaves_the_stack_healthy_and_holds_no_update_up(
     assert check_health(ctx).healthy
     assert wait_healthy(ctx, timeout=0).healthy
     asked = " ".join(path for _, path, _ in fake_ha.requests)
-    assert "androidtv_remote" not in asked and "nfandroidtv" not in asked
+    assert "androidtv_remote" not in asked
+    assert "nfandroidtv" not in asked
