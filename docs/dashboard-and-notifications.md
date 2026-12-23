@@ -265,6 +265,11 @@ the tile's dialog shows the attribute `last`, which says what each hint found. A
 in now", "Airing does no harm now" or that it is not known. Like the other words of the dashboard
 the line is in the language of the dashboard's file.
 
+**The "Dry air" hint's switch.** With `dry_air` in `heating.yaml` (concept section 5.17) the home's
+section has a tile of `switch.cave_dry_air` after the other reminders'. It governs the message only;
+the tile's dialog shows `rooms`, the rooms that take part, `dry`, those that are dry now, and
+`last`, the day and rooms of the last message.
+
 **The holiday's card.** With `holiday` in `heating.yaml` (also `holiday: {}`; concept section
 5.11) the home's section on "More" ends with a heading "Holiday" and:
 
@@ -1413,6 +1418,33 @@ would not have dried a room, or none was damp enough), `holiday`, `nobody_home` 
 before 11:00), `no_outdoor_reading` (the outdoor temperature or humidity was missing or stale and
 did not return before 11:00), `no_room_reading` (no room qualified and a room's sensors had no reading, until 11:00), `warning` (a weather warning was in force until 11:00), or the same behind `waiting_` while it still tries. To send it to a
 second phone, see "Sending a copy to a second phone" above.
+
+**The "Dry air" hint** (only with `dry_air:` in `heating.yaml`; concept section 5.17) comes from
+`cave_heating` through the same script, to `dry_air.recipients` or to the one phone of
+`input_text.cave_notify_service`. In cold weather (yesterday's mean outdoors below 10 °C), when a
+room's air has been below `below` (35 %) for `days` (3) days, one message names the dry rooms:
+
+| Notification id | When | Text |
+|---|---|---|
+| `cave_heating_dry_air` | From 08:00 to 21:00, somebody home; once in a dry spell, at least 14 days apart | `The air has been dry for days: Room A about 31 %, Room B about 33 %. When it is cold outside, air only briefly, with the window wide open: long airing makes the rooms drier. A degree cooler, or laundry drying in the room, raises the humidity a little.` |
+
+A room is not named while its mould risk is not `low` or not known, while "Mould risk" is told of it
+or when today's "Airing" names it. The message is removed, from the interface and each phone, when a
+named room is no longer dry, "Mould risk" or "Airing" tells of it, the home mode is `off`, a day was
+not cold, the switch is turned off, `dry_air` or a named room leaves the file, the recipients change,
+or after seven days.
+
+**What helps, and how little.** Short airing with the window wide open in place of a window left
+tilted, a degree less in the room, and laundry drying in a room that is named (the Umweltbundesamt
+advises against that in humid rooms in the cold season, and to air when it dries in a closed one).
+Each raises the humidity by a few points at most. Plants do little: a few grams of water an hour do
+not show in a room. The system moistens nothing.
+
+**The figures** (read on 23 December 2026): the Umweltbundesamt gives 30 to 60 % as the humidity of
+a home ([Lüftungskonzeptionen](https://www.umweltbundesamt.de/system/files/medien/1410/publikationen/fb_anforderungen_an_lueftungskonzeptionen_in_wohngebaeuden_bf.pdf)).
+No German authority sets a lower limit for a home; the default 35 % and the three days are this
+system's own choice, and `below: 30` is the figure with a source. If the message comes too often, set
+it. A sensor that reads low makes a room dry that is not: two sensors side by side for a day show it.
 
 **The summer hints** (only with `summer_hints:` in `heating.yaml`; concept section 5.15) come from
 `cave_heating` through the same script. They go to `summer_hints.recipients`, or to the one phone of

@@ -1,0 +1,19 @@
+# The "Dry air" hint (concept section 5.17): its switch stands on "More" beside the other
+# reminders'. The rooms show their humidity as they do without it.
+version: 1
+outdoor_temperature: sensor.outdoor_temperature
+mould: {}
+window_reminder: {}
+dry_air: {}
+rooms:
+  - id: room_a
+    name: Room A
+    trvs:
+      - entity: climate.room_a_heater
+    temperature_sensor: sensor.room_a_temperature
+    humidity_sensor: sensor.room_a_humidity
+watched_rooms:
+  - id: cellar
+    name: Cellar
+    temperature_sensor: sensor.cellar_temperature
+    humidity_sensor: sensor.cellar_humidity

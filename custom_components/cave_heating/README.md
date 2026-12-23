@@ -89,6 +89,7 @@ mould: {}                       # optional; see "The mould guard" below
 outdoor_humidity: sensor.balcony_humidity   # optional, the same place as the temperature; see "The airing reminder"
 airing_reminder: {}             # optional, needs outdoor_humidity and mould; see "The airing reminder"
 summer_hints: {}                # optional, needs outdoor_temperature; see "The summer hints"
+dry_air: {}                     # optional, needs outdoor_temperature and mould; see "The Dry air hint"
 timing: {}                      # optional; see below
 ```
 
@@ -174,6 +175,10 @@ timing: {}                      # optional; see below
 | `summer_hints.weather` | none | A second outdoor source (`weather` or `sensor`), not `outdoor_temperature`: with it both must agree. |
 | `summer_hints.wall_below` | 2.0 | How much colder than a marked room's air its coldest wall is assumed, in K; 0 to 6. |
 | `summer_hints.recipients` | none | As `airing_reminder.recipients`. |
+| `dry_air` | none | The "Dry air" hint (below): in cold weather, one message when rooms have been dry for days. Needs `outdoor_temperature` and `mould`. Without it none of its entity exists, nothing is stored and no message is sent. `{}` takes every default. |
+| `dry_air.below` | 35 | A day whose mean humidity is below this, in %, is a dry day; 20 to 40. |
+| `dry_air.days` | 3 | How many dry days make a room dry; a whole number from 2 to 7. |
+| `dry_air.recipients` | none | As `airing_reminder.recipients`. |
 | `damp_in_summer` (a room of `rooms` or `watched_rooms`) | false | A room where airing in summer can bring damp in, such as a basement. Needs `temperature_sensor`, `humidity_sensor`, `outdoor_humidity` and `summer_hints`. |
 | `rooms[].sensor_correction` | `false` | `true`: the target sent to the room's thermostats is corrected from its `temperature_sensor`, so that the room reaches its target where the sensor is (below). Needs `temperature_sensor`; refused where a thermostat of the room has an `external_temperature`. |
 | `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 5. It is sent in whole steps of the room's thermostats, so a maximum below their step, such as 0.5 for thermostats that take whole degrees, sends nothing; the correction reaches the maximum and holds there (`holding`). |
@@ -279,6 +284,7 @@ home). Each room is a device in the area named like the room.
 | `switch.cave_airing_reminder` | Only while `airing_reminder` is configured. On: the reminder judges each morning and notifies. Off: nothing is sent and no day is counted. On the first time it appears (it only governs messages); kept across restarts. Attributes `rooms`, the ids of the rooms that take part (those the mould guard covers), and `last`, what it judged last: `date`, `result` (`sent`, `no_room`, `holiday`, `nobody_home`, `no_outdoor_reading`, `no_room_reading`, `failed`, or one of the last four behind `waiting_` while the day waits for someone to come home or for a reading), `rooms`, `outdoor_dew_point` and `inside_dew_point`. Named "Airing reminder" ("Lüftungs-Erinnerung"). |
 | `switch.cave_summer_hints` | Only while `summer_hints` is configured. On: the summer hints and the messages about a damp room are sent. It governs messages only; on the first time it appears, kept across restarts. Attribute `last`: what each hint found. Named "Summer hints" ("Sommerhinweise"). |
 | `binary_sensor.cave_<room>_airing_damp` | Only for a room with `damp_in_summer: true`. On while airing would bring damp in; unavailable while a reading is missing. Named "Airing brings damp in" ("Lüften bringt Feuchte"). |
+| `switch.cave_dry_air` | Only while `dry_air` is configured. On: the "Dry air" message is sent. It governs messages only: off removes one that stands, and the days are still counted. On the first time it appears; kept across restarts. Attributes `rooms` (the rooms that take part), `dry` (those dry now) and `last` (`date` and `rooms` of the last message). Named "Dry air" ("Hinweis bei trockener Luft"). |
 | `number.cave_mould_protection_temperature` | Only while `mould` is configured. The protection temperature, within what the thermostats of the rooms the guard covers accept; 16 °C the first time it appears, kept across restarts. Named "Mould protection temperature" ("Schimmelschutz-Temperatur"). |
 | `sensor.cave_watched_rooms` | Only while `watched_rooms` lists a room: how many it lists. Attribute `rooms` (not recorded): each one's `id`, `name`, `temperature_sensor` and `humidity_sensor` (null without one), in the order of the file, for the notification package's "High humidity". Named "Rooms without a thermostat" ("Räume ohne Thermostat"). |
 | `sensor.cave_season` | Only while `summer` is configured. `heating`, `summer` or `unknown`; attributes `since`, `streak` (the days counted towards the next change), `held` (a hand change of the home mode holds) and `weather` (`ok`, or `missing` after a day without a valid mean). |
@@ -1174,6 +1180,26 @@ or cooled.
 `damp_in_summer` from `heating.yaml` and run `./cave apply`. Such a release refuses the whole file,
 and then no room is controlled.
 
+## The Dry air hint
+
+Concept section 5.17 has the rules DA1 to DA10 and the sources; in short. It only tells.
+
+- **A day** of a room is the mean of its humidity, weighted by time, from midnight to midnight; it
+  counts when the sensor had a fresh reading for three quarters of it.
+- **A room is dry** when its last `days` (3) valid days, yesterday among them, all among the last
+  `days` + 2, are below `below` (35 %); it stays dry until a day reaches `below` + 3. The rooms are
+  those of the mould guard, without the ones marked `damp_in_summer`.
+- **The message** ("Dry air", id `cave_heating_dry_air`): one a dry spell, at least 14 days apart,
+  from 08:00 to 21:00 with somebody home, only after a day colder than 10 °C (or `day_from` of the
+  summer hints, if lower). A room is not named while its mould risk is not `low` or not known, or
+  "Mould risk" or today's "Airing" speaks of it.
+- **It is removed** when a named room is no longer dry or is told of by "Mould risk" or "Airing",
+  after a mild day, with the home mode `off`, the switch off, the block removed or the recipients
+  changed, and after seven days.
+
+**Before going back by hand to a release without it**, remove `dry_air` from `heating.yaml` and run
+`./cave apply`.
+
 ## Thermostat link losses
 
 `sensor.cave_<room>_link_losses` (work package 49) counts how often each thermostat a room drives
@@ -1347,7 +1373,7 @@ leaves out what says whether anybody is home, so that it can be attached to an i
 entities' readings, since when nobody has been home and whether the home counts as occupied, the
 home's mode with who set it and its hold, each room's preset and reason, what holds its sensor
 correction, whether an override waits for someone to come home, whether the window reminder's
-leaving message was sent, whether a holiday is set and its dates, the airing reminder's days (the day it judged last, the day that waits and what it found), of each warm-up of the
+leaving message was sent, whether a holiday is set and its dates, the airing reminder's days (the day it judged last, the day that waits and what it found), of the "Dry air" hint its message, to whom and when it went, whether it stands and whether the spell was told, of each warm-up of the
 pre-heat whether someone came home, the comfort start it served and, for a discarded one, the
 cause it was discarded for, and of each room the time it has spent in settled comfort today.
 Each shows `**REDACTED**` whatever it holds, also when it holds nothing, so that these parts read

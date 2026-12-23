@@ -1231,10 +1231,10 @@ than twice the state's size and 1 GB for an hour.
 **Going back to an older release.** It keeps `CAVE_BACKUP_KEEP` archives by count (14), so its
 first backup deletes the weekly and monthly ones. Copy what you want to keep elsewhere first.
 Before you go back by hand, remove from `heating.yaml` the keys that the older release does not know
-and run `sudo -u cave ./cave apply`: `summer_hints`, `radiator_check` and `damp_in_summer` are such
-keys for a release without them. It refuses the whole file, and then no room is controlled.
-The same holds for `care` in `laundry.yaml` and `cooling.yaml`: a release without it refuses the
-whole file, and then there is no laundry or no cooling.
+and run `sudo -u cave ./cave apply`: `dry_air`, `summer_hints`, `radiator_check` and
+`damp_in_summer` are such keys for a release without them. It refuses the whole file, and then no
+room is controlled. The same holds for `care` in `laundry.yaml` and `cooling.yaml`: a release
+without it refuses the whole file, and then there is no laundry or no cooling.
 
 A backup is only useful somewhere else as well: set `CAVE_BACKUP_COPY_TO`, or copy the newest
 archive from time to time. Both stay in the home. [A backup outside the home](offsite.md) is the

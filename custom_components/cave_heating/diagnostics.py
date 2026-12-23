@@ -15,6 +15,8 @@ who is at home, and when the home is or was empty:
 * the airing reminder's days (concept section 5.14): the day it judged last, the day that waits
   and what it found, which says whether anybody was home on a morning, and the moment of its
   message; and the summer hints' dates, moments and ``last`` (concept section 5.15, E14);
+* of the "Dry air" hint its message, to whom and when it went, whether it stands and whether the
+  spell was told (concept section 5.17, DA9);
 * of each warm-up the pre-heat recorded, whether it began because someone came home, the
   comfort start it served, which it has none of then, and why a discarded one was discarded
   (concept section 5.9, P5); and of each room the time it has spent in settled comfort today
@@ -72,6 +74,9 @@ HINTS_REDACT = frozenset(
         "last",
     }
 )
+# The "Dry air" hint's message and spell (concept section 5.17, DA9): when one went, and whether
+# it still stands, says whether anybody was home.
+DRY_AIR_REDACT = frozenset({"last", "stands", "told", "sent_at", "sent_to"})
 # Left out of each warm-up the pre-heat recorded (concept section 5.9, P4).
 WARMUP_REDACT = frozenset({"came_home", "comfort_start"})
 # The causes of P5 left out of a warm-up's ``flags``: the home mode changed while it ran, and a
@@ -157,6 +162,8 @@ def redacted(data: Mapping[str, Any]) -> dict[str, Any]:
         result["airing_reminder"] = _only(result["airing_reminder"], AIRING_REDACT)
     if isinstance(result.get("summer_hints"), Mapping):
         result["summer_hints"] = _only(result["summer_hints"], HINTS_REDACT)
+    if isinstance(result.get("dry_air"), Mapping):
+        result["dry_air"] = _only(result["dry_air"], DRY_AIR_REDACT)
     if "preheat" in result:
         result["preheat"] = _preheat(result["preheat"])
     rooms = result.get("rooms")

@@ -2,7 +2,8 @@
 (concept section 5.9, P10), ``switch.cave_window_reminder`` (concept section 5.10), the
 holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11) and
 ``switch.cave_mould_protection`` (concept section 5.12, M9), ``switch.cave_airing_reminder``
-(concept section 5.14) and ``switch.cave_summer_hints`` (concept section 5.15)."""
+(concept section 5.14), ``switch.cave_summer_hints`` (concept section 5.15) and
+``switch.cave_dry_air`` (concept section 5.17)."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import AIRING_REMINDER, SUMMER_HINTS
+from .const import AIRING_REMINDER, DRY_AIR, SUMMER_HINTS
 from .entity import HomeEntity
 from .runtime import HOLIDAY, MOULD_PROTECTION, PREHEAT, WINDOW_REMINDER
 
@@ -44,6 +45,9 @@ async def async_setup_entry(
         if SUMMER_HINTS in keys:
             runtime.home_extras.add(SUMMER_HINTS)
             entities.append(SummerHintsSwitch(runtime))
+        if DRY_AIR in keys:
+            runtime.home_extras.add(DRY_AIR)
+            entities.append(DryAirSwitch(runtime))
         if HOLIDAY in keys:
             entities += [HolidaySwitch(runtime), HolidayWarmupSwitch(runtime)]
         if MOULD_PROTECTION in keys:
@@ -191,6 +195,46 @@ class SummerHintsSwitch(HomeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Send nothing."""
         self.runtime.set_summer_hints(False)
+
+
+class DryAirSwitch(HomeEntity, SwitchEntity):
+    """On: the "Dry air" message is sent (concept section 5.17). Off: nothing is sent and one
+    that stands is removed; the rooms' days are counted all the same.
+
+    The state is kept in the controller's state file, not restored by Home Assistant; it is on
+    the first time the switch appears. The attribute ``rooms`` names the rooms that take part,
+    ``dry`` the ones that are dry now and ``last`` the day and rooms of the last message.
+    """
+
+    _attr_translation_key = DRY_AIR
+
+    def __init__(self, runtime: HeatingRuntime) -> None:
+        """Set the entity ID ``switch.cave_dry_air``."""
+        super().__init__(runtime, "switch", DRY_AIR)
+
+    @property
+    def is_on(self) -> bool:
+        """Whether the message is sent."""
+        dry = self.runtime.dry_air
+        return dry is not None and dry.switch_on
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``rooms``, ``dry`` and ``last``."""
+        dry = self.runtime.dry_air
+        return {
+            "rooms": list(dry.rooms) if dry is not None else [],
+            "dry": dry.dry() if dry is not None else [],
+            "last": dry.shown() if dry is not None else None,
+        }
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Let the message be sent."""
+        self.runtime.set_dry_air(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Send nothing."""
+        self.runtime.set_dry_air(False)
 
 
 class _HolidaySwitch(HomeEntity, SwitchEntity):

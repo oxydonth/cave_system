@@ -480,6 +480,20 @@
             "name": "Letzte Hinweise"
           }
         }
+      },
+      "dry_air": {
+        "name": "Hinweis bei trockener Luft",
+        "state_attributes": {
+          "rooms": {
+            "name": "Räume"
+          },
+          "dry": {
+            "name": "Trockene Räume"
+          },
+          "last": {
+            "name": "Letzte Meldung"
+          }
+        }
       }
     },
     "datetime": {
