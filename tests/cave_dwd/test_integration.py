@@ -6,7 +6,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -295,10 +296,12 @@ async def test_after_a_restart_without_the_service_a_sent_message_still_ends(
                     "start": "2030-07-01T07:00:00+00:00",
                     "end": "2030-07-01T10:00:00+00:00",
                     "told_end": "2030-07-01T10:00:00+00:00",
-                    "told_at": "2030-07-01T06:00:00+00:00",
+                    "told_start": "2030-07-01T07:00:00+00:00",
+                    "severe_at": "2030-07-01T06:00:00+00:00",
                     "slot": 1,
-                    "shown": True,
+                    "gone": None,
                     "missing": 0,
+                    "unsure": False,
                 }
             ]
         },
@@ -625,30 +628,50 @@ async def test_the_warnings_are_not_recorded_and_a_removed_file_removes_the_enti
 # --- answers from the future (rule U7) --------------------------------------------------------
 
 
-async def test_an_answer_from_the_future_is_none_and_holds_back_nothing(
+async def test_a_stamp_far_ahead_is_taken_and_holds_back_nothing(
     home: Home, weather: Service
 ) -> None:
     await home.start(at(1, 8))
     await home.poll()
-    weather.skew = timedelta(days=30)
-    await home.poll(now=at(1, 8, 15))
-    weather.skew = timedelta()
-    await home.poll(storm(4, 9, 20), now=at(1, 8, 30))
+    weather.skew = timedelta(days=70 * 365)
+    await home.poll(storm(4, 9, 20), now=at(1, 8, 15))
     assert (home.state, home.attribute("service")) == ("4", "ok")
     assert len(home.calls) == 1
+    weather.skew = timedelta()
+    await home.poll(now=at(1, 8, 30))
+    assert (home.state, home.attribute("service")) == ("0", "ok")
 
 
-async def test_only_answers_from_the_future_are_not_news(home: Home, weather: Service) -> None:
+async def test_a_stamp_that_never_changes_is_no_news(home: Home, weather: Service) -> None:
     await home.start(at(1, 8))
+    weather.stamp = at(31, 8)
     await home.poll()
-    weather.skew = timedelta(minutes=30)
     for minute in (15, 30, 45):
-        await home.poll(storm(4, 9, 20), now=at(1, 8, minute))
+        await home.poll(now=at(1, 8, minute))
     await home.go(at(1, 8, 46))
     assert home.attribute("service") == "unreachable"
     await home.go(at(1, 11, 1))
     assert home.state == "unknown"
-    assert home.calls == []
+
+
+@pytest.mark.parametrize(
+    ("skew", "service"),
+    [
+        # The server's clock is an hour slow: every answer lies ahead of it.
+        (timedelta(hours=1), "ok"),
+        # An hour fast: every answer looks an hour old, and the warnings are taken all the same.
+        (timedelta(hours=-1), "unreachable"),
+    ],
+)
+async def test_a_server_clock_off_by_an_hour_still_warns(
+    home: Home, weather: Service, skew: timedelta, service: str
+) -> None:
+    weather.skew = skew
+    await home.start(at(1, 8))
+    await home.poll()
+    await home.poll(storm(3, 9, 20), now=at(1, 8, 15))
+    assert (home.state, home.attribute("service")) == ("3", service)
+    assert len(home.calls) == 1
 
 
 async def test_a_clock_put_back_takes_the_next_answer(home: Home, weather: Service) -> None:
@@ -710,20 +733,83 @@ async def test_a_reload_while_messages_are_sent_loses_none(home: Home) -> None:
     assert sorted(said) == ["cave_dwd_ice", "cave_dwd_storm"]
 
 
-async def test_a_severe_message_is_stored_only_once_it_was_sent(
+async def test_a_severe_message_counts_as_sent_only_once_it_was(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    """A stop between the two tells it again: better twice than not at all."""
+    """A stop between the two tells it again, under the same id: better twice than not at all."""
     await home.start(at(1, 8))
-    stored: list[bool] = []
+    stored: list[list[bool]] = []
+
+    def unsure() -> list[bool]:
+        return [e["unsure"] for e in hass_storage.get(STORE, {}).get("data", {}).get("events", [])]
 
     async def notify(call: Any) -> None:
-        stored.append(bool(hass_storage.get(STORE, {}).get("data", {}).get("events")))
+        stored.append(unsure())
 
     home.hass.services.async_register("script", "cave_notify", notify)
     await home.poll(storm(3, 9, 20))
-    assert stored == [False]
-    assert hass_storage[STORE]["data"]["events"][0]["sent"] == 4
+    assert stored == [[True]]
+    assert unsure() == [False]
+
+
+async def _seconds_pass(home: Home, done: Callable[[], bool]) -> None:
+    """The loop's clock is the frozen one, so seconds are made to pass, two minutes at most;
+    the real pauses are for the threads the DWD's integration asks in."""
+    for _ in range(1200):
+        if done():
+            return
+        time.sleep(0.001)  # noqa: ASYNC251
+        home.freezer.tick(timedelta(seconds=0.1))
+        await asyncio.sleep(0)
+
+
+async def test_a_script_that_hangs_holds_up_neither_the_others_nor_the_next_store(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    await home.start(at(1, 8))
+    hangs, said = asyncio.Event(), []
+
+    async def notify(call: Any) -> None:
+        if call.data["tag"] == "cave_dwd_storm":
+            await hangs.wait()
+        said.append(call.data["tag"])
+
+    home.hass.services.async_register("script", "cave_notify", notify)
+    home.freezer.move_to(at(1, 8, 1))
+    home.service.warnings = [storm(3, 9, 20), warning(84, 3, at(1, 9), at(1, 20))]
+    assert home.dwd is not None
+    poll = home.hass.async_create_task(home.dwd.runtime_data.async_refresh())
+    await _seconds_pass(home, lambda: said == ["cave_dwd_ice"])
+    await poll
+    assert said == ["cave_dwd_ice"]
+
+
+async def test_a_step_that_outlived_its_stop_writes_nothing(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    await home.start(at(1, 8))
+    sending, release = asyncio.Event(), asyncio.Event()
+
+    async def notify(call: Any) -> None:
+        sending.set()
+        await release.wait()
+
+    home.hass.services.async_register("script", "cave_notify", notify)
+    home.freezer.move_to(at(1, 8, 1))
+    home.service.warnings = [storm(3, 9, 20)]
+    assert home.dwd is not None
+    old = home.entry.runtime_data
+    poll = home.hass.async_create_task(home.dwd.runtime_data.async_refresh())
+    await asyncio.wait_for(sending.wait(), 5)
+    stop = home.hass.async_create_task(old.async_stop())
+    await _seconds_pass(home, stop.done)
+    assert stop.done(), "it gave up after STOP_WAIT"
+    # What the next controller stored meanwhile.
+    hass_storage[STORE]["data"] = {"events": []}
+    release.set()
+    await poll
+    await home.hass.async_block_till_done(wait_background_tasks=True)
+    assert hass_storage[STORE]["data"] == {"events": []}
 
 
 # --- the device's name (rule U10) -------------------------------------------------------------

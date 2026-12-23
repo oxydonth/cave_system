@@ -14,6 +14,7 @@ from custom_components.cave_dwd.events import (
     Message,
     Step,
     lines,
+    pending,
     rank,
     step,
 )
@@ -85,18 +86,21 @@ def test_only_a_higher_level_sends_again(levels: tuple[int, ...], sent: list[int
     assert [m.level for _, m in days.sent] == sent
 
 
-def test_a_split_into_two_and_back_and_a_cancellation_issued_again_say_nothing() -> None:
+@pytest.mark.parametrize(("level", "told"), [(2, 1), (3, 2)])
+def test_a_split_says_nothing_and_only_a_severe_one_taken_back_is_told_again(
+    level: int, told: int
+) -> None:
     days = Days()
-    days.read(at(1, 12), storm(3, at(1, 13), at(1, 22)))
-    days.read(at(1, 13), storm(3, at(1, 13), at(1, 16)), storm(3, at(1, 18), at(1, 22)))
-    days.read(at(1, 14), storm(3, at(1, 13), at(1, 22)))
+    days.read(at(1, 12), storm(level, at(1, 13), at(1, 22)))
+    days.read(at(1, 13), storm(level, at(1, 13), at(1, 16)), storm(level, at(1, 18), at(1, 22)))
+    days.read(at(1, 14), storm(level, at(1, 13), at(1, 22)))
     assert len(days.sent) == 1
     days.read(at(1, 15))  # the first good read without it
     assert days.cleared == []
     days.read(at(1, 15, 15))
     assert days.cleared == [at(1, 15, 15)]
-    days.read(at(1, 16), storm(3, at(1, 16), at(1, 22)))
-    assert len(days.sent) == 1
+    days.read(at(1, 16), storm(level, at(1, 16), at(1, 22)))
+    assert len(days.sent) == told
 
 
 def test_a_read_that_holds_it_again_starts_the_count_anew() -> None:
@@ -223,7 +227,7 @@ def test_the_end_follows_the_reads_and_the_event_is_kept_for_the_gap() -> None:
 
 
 def stored(sent: int, start: datetime, end: datetime, **more: object) -> Event:
-    return replace(Event("storm", sent, start, end, end, start), **more)
+    return replace(Event("storm", sent, start, end, start, end), **more)
 
 
 def test_without_known_warnings_only_the_ends_are_acted_on() -> None:
@@ -265,19 +269,21 @@ def test_the_days_of_the_clock_change(day: int, month: int, due_utc: datetime) -
 
 
 def test_an_event_reads_back_and_refuses_what_it_did_not_write() -> None:
-    event = stored(ADVANCE, at(1, 13), at(1, 16), slot=7, shown=False, missing=1)
+    event = stored(ADVANCE, at(1, 13), at(1, 16), slot=7, gone=at(1, 14), missing=1)
     assert Event.from_data(event.to_data()) == event
     for key, value in (
         ("kind", "comet"),
         ("sent", 0),
         ("sent", 9),
-        ("shown", "yes"),
+        ("unsure", "yes"),
+        ("gone", "2030-07-01T10:00:00"),
+        ("severe_at", "soon"),
         ("slot", 0),
         ("slot", 11),
-        ("told_at", "2030-07-01T10:00:00"),
+        ("told_start", "2030-07-01T10:00:00"),
         ("end", "2030-07-01T10:00:00"),
     ):
-        with pytest.raises(ValueError, match="stored event"):
+        with pytest.raises(ValueError, match=r"stored event|isoformat"):
             Event.from_data(event.to_data() | {key: value})
 
 
@@ -388,18 +394,27 @@ def test_it_is_told_again_at_most_once_in_six_hours() -> None:
     days.read(at(1, 9), *chain)
     chain.append(storm(3, at(1, 14), at(1, 20)))
     days.read(at(1, 9, 30), *chain)
-    days.tick(at(1, 14, 59))
+    days.tick(at(1, 13, 59))
     assert len(days.sent) == 1
-    days.tick(at(1, 15))
+    days.tick(at(1, 14))  # never later than it begins
     assert days.messages()[-1] == (3, at(1, 14), at(1, 20))
+    chain.append(storm(3, at(2, 1), at(2, 3)))
+    days.read(at(1, 19), *chain)
+    days.tick(at(1, 19, 59))
+    assert len(days.sent) == 2
+    days.tick(at(1, 20))  # six hours after the second
+    assert len(days.sent) == 3
 
 
-def test_a_further_period_that_would_be_over_by_then_is_told_at_once() -> None:
+def test_a_further_period_waits_at_most_until_it_begins() -> None:
     days = Days()
     first = storm(3, at(1, 10), at(1, 11))
     days.read(at(1, 9), first)
     days.read(at(1, 10, 30), first, storm(3, at(1, 12), at(1, 13)))
-    assert [(now, m.end) for now, m in days.sent][1:] == [(at(1, 10, 30), at(1, 13))]
+    days.tick(at(1, 11, 59))
+    assert len(days.sent) == 1
+    days.tick(at(1, 12))
+    assert [(now, m.end) for now, m in days.sent][1:] == [(at(1, 12), at(1, 13))]
 
 
 def test_a_higher_level_is_told_at_once_and_a_chain_of_level_two_is_not_told_again() -> None:
@@ -410,6 +425,176 @@ def test_a_higher_level_is_told_at_once_and_a_chain_of_level_two_is_not_told_aga
     assert len(days.sent) == 1
     days.read(at(1, 19, 15), storm(3, at(1, 19, 30), at(1, 21)))
     assert [m.level for _, m in days.sent] == [2, 3]
+
+
+# --- a further severe time is never hidden (rule U4) ------------------------------------------
+
+
+def covered(days: Days, now: datetime) -> bool:
+    """The last message of the storm names ``now``."""
+    message = days.sent[-1][1]
+    return message.start <= now <= message.end
+
+
+def test_a_new_severe_period_is_told_when_it_begins_at_the_latest() -> None:
+    days = Days()
+    first = storm(3, at(1, 13), at(1, 14))
+    days.read(at(1, 7), first)
+    days.read(at(1, 15), storm(3, at(1, 15, 30), at(1, 22)))
+    days.tick(at(1, 15, 30))
+    assert len(days.sent) == 2
+    assert covered(days, at(1, 15, 30))
+
+
+def test_advance_information_and_level_two_never_hold_a_severe_one_back() -> None:
+    days = Days()
+    days.read(at(1, 9), storm(2, at(1, 10), at(1, 14)))
+    days.read(at(1, 14, 1), storm(3, at(1, 15), at(1, 20), advance=True))
+    days.read(at(1, 14, 30), storm(3, at(1, 15, 30), at(1, 20)))
+    assert [m.level for _, m in days.sent] == [2, 3]
+    assert covered(days, at(1, 15, 30))
+
+
+def test_a_higher_level_is_not_held_back() -> None:
+    days = Days()
+    days.read(at(1, 12), storm(3, at(1, 13), at(1, 17)))
+    days.read(at(1, 14), storm(3, at(1, 13), at(1, 17)), storm(4, at(1, 17, 47), at(1, 20)))
+    assert [m.level for _, m in days.sent] == [3, 4]
+    assert covered(days, at(1, 17, 47))
+
+
+def test_an_extension_is_told_before_the_told_end_passes() -> None:
+    days = Days()
+    days.read(at(1, 11), storm(3, at(1, 12), at(1, 14)))
+    longer = storm(3, at(1, 12), at(1, 23))
+    days.read(at(1, 12, 30), longer)
+    hour = at(1, 12, 30)
+    while hour < at(1, 23):
+        days.tick(hour)
+        assert covered(days, hour), hour
+        hour += timedelta(minutes=15)
+    assert days.messages() == [(3, at(1, 12), at(1, 14)), (3, at(1, 12), at(1, 23))]
+    assert days.sent[-1][0] <= at(1, 14)
+    assert days.cleared == []
+
+
+@pytest.mark.parametrize(("lead", "most"), [(1, 25), (8, 5)])
+def test_an_end_that_moves_on_every_hour_is_told_a_bounded_number_of_times(
+    lead: int, most: int
+) -> None:
+    """Once in six hours, and else only when the told end is reached: with an end that stays an
+    hour ahead that is once an hour."""
+    days = Days()
+    first = at(1, 0)
+    for quarter in range(96):
+        now = first + timedelta(minutes=15 * quarter)
+        days.read(now, storm(3, first, first + timedelta(hours=quarter // 4 + lead)))
+        assert covered(days, now), now
+    assert len(days.sent) <= most
+
+
+def test_an_earlier_time_than_the_message_names_is_told() -> None:
+    days = Days()
+    days.read(at(1, 9), storm(3, at(1, 15), at(1, 20)))
+    days.read(at(1, 10), storm(3, at(1, 10), at(1, 12)), storm(3, at(1, 15), at(1, 20)))
+    assert covered(days, at(1, 10))
+
+
+def test_a_higher_level_later_still_names_the_severe_time_before_it() -> None:
+    days = Days()
+    days.read(at(1, 12), storm(3, at(1, 13), at(1, 22)))
+    days.read(at(1, 14), storm(3, at(1, 13), at(1, 22)), storm(4, at(1, 15), at(1, 16)))
+    assert days.messages()[-1] == (4, at(1, 13), at(1, 22))
+
+
+def test_a_stop_between_sending_and_storing_tells_it_again_under_its_id() -> None:
+    days = Days()
+    sent = days.read(at(1, 7), storm(3, at(1, 8), at(1, 14)))
+    days.events = tuple(Event.from_data(e.to_data()) for e in pending(sent.events, sent.send))
+    again = days.tick(at(1, 7, 1))
+    assert [m.tag for m in again.send] == [m.tag for m in sent.send]
+    assert days.tick(at(1, 7, 2)).send == ()
+
+
+# --- taken back, and issued again (rule U6) ---------------------------------------------------
+
+
+def test_a_warning_taken_back_silences_nothing_that_comes_later() -> None:
+    days = Days()
+    week = storm(3, at(1, 8), at(4, 8))
+    days.read(at(1, 7), week)
+    days.read(at(1, 12))
+    days.read(at(1, 12, 15))
+    assert days.tags == ["cave_dwd_storm"]
+    days.read(at(3, 12), storm(3, at(3, 13), at(3, 18)))
+    assert len(days.sent) == 2
+
+
+def test_a_warning_without_a_real_end_taken_back_is_forgotten() -> None:
+    days = Days()
+    days.read(at(1, 7), storm(4, at(1, 8), datetime(2099, 1, 1, tzinfo=UTC)))
+    days.read(at(1, 7, 30))
+    days.read(at(1, 7, 45))
+    days.read(at(20, 7), storm(4, at(20, 8), at(20, 12)))
+    assert len(days.sent) == 2
+    assert [e.end for e in days.events] == [at(20, 12)]
+
+
+@pytest.mark.parametrize(
+    ("again_at", "start", "due"),
+    [
+        # An hour after it was taken back.
+        (at(1, 12, 30), at(1, 17), at(1, 13, 15)),
+        # Never later than it begins.
+        (at(1, 12, 30), at(1, 12, 45), at(1, 12, 45)),
+        # At once when it has begun.
+        (at(1, 12, 30), at(1, 8), at(1, 12, 30)),
+    ],
+)
+def test_a_severe_warning_issued_again_is_told_again(
+    again_at: datetime, start: datetime, due: datetime
+) -> None:
+    days = Days()
+    days.read(at(1, 7), storm(3, at(1, 8), at(1, 22)))
+    days.read(at(1, 12))
+    days.read(at(1, 12, 15))
+    days.read(again_at, storm(3, start, at(1, 22)))
+    if due > again_at:
+        days.tick(due - timedelta(minutes=1))
+        assert len(days.sent) == 1
+        days.tick(due)
+    assert [now for now, _ in days.sent][1:] == [due]
+
+
+# --- two events that become one (rule U6) -----------------------------------------------------
+
+
+@pytest.mark.parametrize("levels", [(3, 3), (4, 3), (3, 4)])
+def test_joined_events_leave_one_message_that_names_every_severe_time(
+    levels: tuple[int, int],
+) -> None:
+    days = Days()
+    first = storm(levels[0], at(1, 21), at(1, 22))
+    second = storm(levels[1], at(2, 4, 30), at(2, 6))
+    days.read(at(1, 21), first, second)
+    assert [m.tag for _, m in days.sent] == ["cave_dwd_storm", "cave_dwd_storm_2"]
+    bridge = storm(2, at(1, 21, 30), at(2, 5))
+    days.read(at(1, 21, 15), first, bridge, second)
+    message = days.sent[-1][1]
+    assert days.tags == [t for t in ("cave_dwd_storm", "cave_dwd_storm_2") if t != message.tag]
+    assert (message.level, message.start, message.end) == (max(levels), at(1, 21), at(2, 6))
+    assert len(days.sent) == 3
+    assert [e.slot for e in days.events if e.shown] == [message.slot]
+
+
+def test_joined_events_without_their_warnings_keep_a_message() -> None:
+    days = Days()
+    days.read(at(1, 21), storm(3, at(1, 21), at(1, 22)), storm(3, at(2, 4, 30), at(2, 6)))
+    days.read(at(1, 21, 15), storm(2, at(1, 21, 30), at(2, 5)))
+    message = days.sent[-1][1]
+    assert (message.level, message.start, message.end) == (3, at(1, 21), at(2, 6))
+    assert [e.slot for e in days.events if e.shown] == [message.slot]
+    assert message.tag not in days.tags
 
 
 # --- the lines (22.6) -------------------------------------------------------------------------

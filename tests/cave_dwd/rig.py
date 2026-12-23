@@ -83,6 +83,8 @@ class Service:
         self.down = False
         # How far the answer's own time is off from the server's clock.
         self.skew = timedelta()
+        # An answer's time that stays as it is, whatever the clock.
+        self.stamp: datetime | None = None
         self.queries: list[str] = []
 
     def get(self, url: str, timeout: float) -> _Response:
@@ -95,7 +97,7 @@ class Service:
             found = [{"properties": item} for item in self.warnings]
         return _Response(
             {
-                "timeStamp": (dt_util.utcnow() + self.skew).isoformat(),
+                "timeStamp": (self.stamp or dt_util.utcnow() + self.skew).isoformat(),
                 "numberReturned": len(found),
                 "features": found,
             }

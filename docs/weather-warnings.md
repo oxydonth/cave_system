@@ -53,8 +53,12 @@ the dashboard may name an area.
 | Heat | 1 |
 | Snow, thaw, everything else (such as fog or UV) | 3 |
 
-- One event, one message. A new one comes for a higher level, and when a further level 3 or 4 period begins after
-  the end the message named (at most once in 6 hours).
+- One event, one message. A new one comes for a higher level. For level 3 and 4 also when a time the message does
+  not name is added (a further period or a longer end): 6 hours after the last such message, or when that time
+  begins, whichever is earlier. A warning whose end is moved on again and again is told each time the named end is
+  reached.
+- A level 3 or 4 warning that was taken back, or had ended, and comes again is told again, after an hour at the
+  latest. You may then get the same warning twice; that is meant.
 - Each event has a message of its own, at most 5 per kind side by side. Warnings of one kind that lie at most 6 hours
   apart (heat and severe frost: 24 hours) are one event.
 - From 22:00 to 07:00 only level 3 and 4 send. From 21:00 on, what would fall due in the night is sent early.

@@ -57,10 +57,11 @@ ISSUE_FILE_INVALID: Final = "applied_file_invalid"
 # second the state is unknown unless a known firm warning still holds.
 STALE_AFTER: Final = timedelta(minutes=45)
 UNKNOWN_AFTER: Final = timedelta(hours=3)
-# How far an answer's time may lie ahead of this clock.
+# How far the last good read may lie ahead of this clock before it counts as old.
 AHEAD_TOLERANCE: Final = timedelta(minutes=10)
-# How long a stop waits for the messages being sent.
+# How long a stop waits for the messages being sent, and one call of a script.
 STOP_WAIT: Final = 30.0
+CALL_WAIT: Final = 20.0
 
 OK: Final = "ok"
 UNREACHABLE: Final = "unreachable"
@@ -133,6 +134,8 @@ class DwdRuntime:
         self._unwatch: CALLBACK_TYPE | None = None
         self._lock = asyncio.Lock()
         self._started = False
+        # Stopped, and the store is the next controller's.
+        self._left = False
 
     # --- what is shown ------------------------------------------------------------------------
 
@@ -203,6 +206,7 @@ class DwdRuntime:
                 pass
         except TimeoutError:
             _LOGGER.warning("The messages were not all sent before the stop")
+        self._left = True
 
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
@@ -261,26 +265,29 @@ class DwdRuntime:
         )
         changed = done.events != self.events
         self.events = done.events
-        data = {"events": [e.to_data() for e in done.events]}
-        # Stored before it is sent, so that a stop between the two repeats nothing. With a severe
-        # message in the step, after: told twice is better than not at all.
-        late = any(message.severe for message in done.send)
-        if changed and not late:
-            await self._store.async_save(data)
         for listener in list(self._listeners):
             listener()
+        # Taken away before the store says so, so that a stop in between takes it away again.
         for tag in done.clear:
             await self._clear(tag)
+        # Stored before it is sent, so that a stop between the two repeats nothing; a severe
+        # message counts as sent only once it was: told twice is better than not at all.
+        if changed:
+            await self._save(rules.pending(done.events, done.send))
         for message in done.send:
             await self._send(message)
-        if changed and late:
-            await self._store.async_save(data)
+        if any(message.severe for message in done.send):
+            await self._save(done.events)
+
+    async def _save(self, events: tuple[rules.Event, ...]) -> None:
+        if not self._left:
+            await self._store.async_save({"events": [e.to_data() for e in events]})
 
     def _read(self, found: sources.Sources) -> bool:
         """Take the warnings if both sensors bring a newer answer than the last good read.
 
-        An answer that lay in the future when it came is none. A last good read that lies ahead
-        (the clock was put back, or the library took a wrong clock's time) holds back nothing."""
+        An answer's own time may lie ahead (this clock is slow, or the service's is wrong): the
+        answer counts, and ``as_of`` is when it came. A stored time ahead holds back nothing."""
         if found.problem is not None:
             # Nothing is read, and what was known may be of the wrong region.
             self.known = self._times = self._received = None
@@ -296,17 +303,15 @@ class DwdRuntime:
         newer = (reader.last_update(first), reader.last_update(second))
         if newer[0] is None or newer[1] is None:
             return False
-        # Judged against the moment the answer came, not against now: one stamped ahead would
-        # otherwise pass once the clock has caught up with it.
-        received = min(s.last_reported for s in states if s is not None)
-        if max(newer[0], newer[1]) > received + AHEAD_TOLERANCE or newer == self._times:
+        if newer == self._times:
             return False
         if (
             self._times is not None
-            and max(self._times) <= dt_util.utcnow() + AHEAD_TOLERANCE
+            and max(self._times) <= dt_util.utcnow()
             and (newer[0] <= self._times[0] or newer[1] <= self._times[1])
         ):
             return False
+        received = min(s.last_reported for s in states if s is not None)
         self._times = (newer[0], newer[1])
         self._received = received
         self.known = reader.read(first, advance=False) + reader.read(second, advance=True)
@@ -389,6 +394,7 @@ class DwdRuntime:
             if not self.hass.services.has_service("script", script):
                 _LOGGER.warning("script.%s does not exist: nothing is sent", script)
                 return
-            await self.hass.services.async_call("script", script, data, blocking=True)
+            async with asyncio.timeout(CALL_WAIT):
+                await self.hass.services.async_call("script", script, data, blocking=True)
         except Exception as err:  # a notification never stops the rules
             _LOGGER.warning("script.%s failed (%s)", script, type(err).__name__)
