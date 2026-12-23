@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
-from cave_ops.state import PLACEHOLDER_FLOOR_PLAN, PLACEHOLDER_WALL
+from cave_ops.state import PLACEHOLDER_FLOOR_PLAN, PLACEHOLDER_NEON, PLACEHOLDER_WALL
 from custom_components.cave_update import PLACEHOLDERS
 from tools import dashboard_texts as texts
 from tools.render_dashboard import (
@@ -102,6 +102,7 @@ def test_a_plan_of_version_1_says_what_to_do(tmp_path: Path) -> None:
     [
         ("dashboards/floor_plan.yaml", PLACEHOLDER_FLOOR_PLAN),
         ("dashboards/wall.yaml", PLACEHOLDER_WALL),
+        ("dashboards/neon.yaml", PLACEHOLDER_NEON),
     ],
 )
 def test_cave_updates_placeholders_are_those_of_init(name: str, constant: str) -> None:
@@ -109,7 +110,11 @@ def test_cave_updates_placeholders_are_those_of_init(name: str, constant: str) -
 
 
 def test_cave_update_has_no_placeholder_that_is_not_compared() -> None:
-    assert sorted(PLACEHOLDERS) == ["dashboards/floor_plan.yaml", "dashboards/wall.yaml"]
+    assert sorted(PLACEHOLDERS) == [
+        "dashboards/floor_plan.yaml",
+        "dashboards/neon.yaml",
+        "dashboards/wall.yaml",
+    ]
     assert {entry["filename"] for entry in _dashboards().values()} >= set(PLACEHOLDERS)
 
 

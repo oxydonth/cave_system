@@ -6,6 +6,7 @@ where ``CAVE_E2E`` is set: the end-to-end job runs them and must not pass by ski
 
 from __future__ import annotations
 
+import base64
 import math
 import os
 from collections.abc import Iterator
@@ -44,6 +45,15 @@ def wall(browser: Browser, lamps: int = 3, **options: Any) -> cards.Card:
 
 def plan(browser: Browser, **options: Any) -> cards.Card:
     return cards.open_card(browser, "plan", cards.plan_config(), **options)
+
+
+def neon(browser: Browser, lamps: int = 3, **options: Any) -> cards.Card:
+    return cards.open_card(browser, "neon", cards.wall_config(lamps), **options)
+
+
+def made(browser: Browser, name: str) -> cards.Card:
+    """The card ``name`` with its usual configuration."""
+    return {"wall": wall, "plan": plan, "neon": neon}[name](browser)
 
 
 def quiet(card: cards.Card) -> None:
@@ -235,10 +245,11 @@ def test_the_home_mode_changes_only_after_a_confirmation_on_the_screen(
     card = wall(browser, size=size, touch=size[0] < 1000)
     card.js("sr('[data-mode]').scrollIntoView(); sr('[data-mode]').click()")
     assert card.calls() == []
-    top, bottom, left, right, height, width = card.js(
+    top, bottom, left, right = card.js(
         "(() => { const b = sr('.ask div').getBoundingClientRect();"
-        " return [b.top, b.bottom, b.left, b.right, innerHeight, innerWidth]; })()"
+        " return [b.top, b.bottom, b.left, b.right]; })()"
     )
+    width, height = size
     assert top >= 0
     assert bottom <= height
     assert left >= 0
@@ -342,16 +353,16 @@ def test_a_room_shows_its_open_window(browser: Browser) -> None:
 # ----------------------------------------------------------------- what a card may do
 
 
-@pytest.mark.parametrize("name", ["wall", "plan"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
 def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name: str) -> None:
     """Every button and every switch is pressed; what arrives is on the configuration's own."""
-    card = wall(browser) if name == "wall" else plan(browser)
+    card = made(browser, name)
     card.js(
         """(() => { for (const b of all('button:not(.yes):not(.no):not([data-room])')) { b.click();
           if (card.shadowRoot.querySelector('.ask.open')) sr('.yes').click(); } })()"""
     )
     card.wait(1300)
-    config = cards.wall_config() if name == "wall" else cards.plan_config()
+    config = cards.plan_config() if name == "plan" else cards.wall_config()
     allowed = set()
     for room in config.get("rooms", []):
         allowed |= {room.get("climate"), room.get("resume")}
@@ -376,12 +387,15 @@ def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name:
         ("wall", "input_button", "press", "input_button.cave_good_night"),  # no good_night key
         ("plan", "homeassistant", "toggle", "input_boolean.other"),
         ("plan", "climate", "set_temperature", "climate.cave_living_room"),
+        ("neon", "lock", "unlock", "lock.front_door"),
+        ("neon", "homeassistant", "toggle", "switch.washer_plug"),
+        ("neon", "climate", "set_temperature", "climate.other"),
     ],
 )
 def test_a_call_outside_the_list_never_reaches_home_assistant(
     browser: Browser, name: str, domain: str, service: str, entity: str
 ) -> None:
-    card = wall(browser) if name == "wall" else plan(browser)
+    card = made(browser, name)
     card.js(
         "([d, s, e]) => card._call(d, s, {entity_id: e}).catch(() => 0)", [domain, service, entity]
     )
@@ -400,12 +414,14 @@ def test_a_call_outside_the_list_never_reaches_home_assistant(
         ("plan", "c.floors[0].lamps[0].entity = 'lock.front_door'"),
         ("plan", "c.floors[1].rooms[0].switch.entity = 'switch.guest'"),
         ("plan", "delete c.floors"),
+        ("neon", "c.lamps[0].entity = 'lock.front_door'"),
+        ("neon", "c.rooms[0].climate = 'climate.other'"),
     ],
 )
 def test_a_configuration_with_a_foreign_entity_is_refused(
     browser: Browser, name: str, change: str
 ) -> None:
-    config = cards.wall_config() if name == "wall" else cards.plan_config()
+    config = cards.plan_config() if name == "plan" else cards.wall_config()
     card = cards.open_card(browser, name, None)
     refused = card.js(
         f"""c => {{ {change}; const card = document.createElement('cave-{name}-card');
@@ -415,10 +431,12 @@ def test_a_configuration_with_a_foreign_entity_is_refused(
     assert refused
 
 
-@pytest.mark.parametrize("name", ["wall", "plan"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
 def test_text_with_markup_is_shown_as_text(browser: Browser, name: str) -> None:
-    config = cards.wall_config() if name == "wall" else cards.plan_config()
-    if name == "wall":
+    config = cards.plan_config() if name == "plan" else cards.wall_config()
+    if name == "neon":  # what stands in an attribute
+        config["rooms"][0]["page"] = config["settings_path"] = config["maintenance_path"] = MARKUP
+    if name != "plan":
         for item in [*config["rooms"], *config["lamps"], *config["machines"]]:
             item["name"] = MARKUP
             item["icon"] = MARKUP
@@ -446,17 +464,17 @@ def test_text_with_markup_is_shown_as_text(browser: Browser, name: str) -> None:
     quiet(card)
 
 
-@pytest.mark.parametrize("name", ["wall", "plan"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
 def test_no_timer_or_listener_is_left_over_however_often_the_card_returns(
     browser: Browser, name: str
 ) -> None:
-    card = wall(browser) if name == "wall" else plan(browser)
+    card = made(browser, name)
     once = card.js("[live.timers.size, live.listeners]")
     card.js(
         "(() => { for (let i = 0; i < 30; i++) { const p = card.parentNode; card.remove(); p.append(card); } })()"  # noqa: E501
     )
     card.js(
-        "c => card.setConfig(c)", cards.wall_config() if name == "wall" else cards.plan_config()
+        "c => card.setConfig(c)", cards.plan_config() if name == "plan" else cards.wall_config()
     )
     assert card.js("[live.timers.size, live.listeners]") == once
     card.js("card.remove()")
@@ -480,7 +498,7 @@ def test_every_word_is_in_both_languages(browser: Browser, name: str) -> None:
         assert set(card.js("REASONS")) <= set(english)
 
 
-@pytest.mark.parametrize("name", ["wall", "plan"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
 def test_the_language_follows_home_assistants(browser: Browser, name: str) -> None:
     for language, outside, six in (
         ("en", "Outside", "6.4"),
@@ -490,16 +508,16 @@ def test_the_language_follows_home_assistants(browser: Browser, name: str) -> No
         card = cards.open_card(
             browser,
             name,
-            cards.wall_config() if name == "wall" else cards.plan_config(),
+            cards.plan_config() if name == "plan" else cards.wall_config(),
             before=f"language = '{language}'",
         )
         assert f"{outside} {six} °C · 80 %" in card.text(".chip.out")
 
 
-@pytest.mark.parametrize("name", ["wall", "plan"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
 @pytest.mark.parametrize("state", ["unknown", "unavailable", "", "abc", None])
 def test_a_value_that_is_none_is_a_dash(browser: Browser, name: str, state: str | None) -> None:
-    card = wall(browser) if name == "wall" else plan(browser)
+    card = made(browser, name)
     card.js(
         """s => { for (const id of Object.keys(states)) { if (s === null) delete states[id];
           else S(id, s); } push(); }""",
@@ -526,11 +544,11 @@ def test_a_value_that_is_none_is_a_dash(browser: Browser, name: str, state: str 
         ("unavailable", {}, "Not reachable"),
     ],
 )
-@pytest.mark.parametrize("name", ["wall", "plan"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
 def test_a_machine_shows_its_state_and_a_tap_only_opens_it(
     browser: Browser, name: str, state: str, attributes: dict[str, int], words: str
 ) -> None:
-    card = wall(browser) if name == "wall" else plan(browser)
+    card = made(browser, name)
     card.js(
         """([s, a]) => { S('sensor.cave_laundry_dryer', s, a.ago ?
           {started: new Date(Date.now() - a.ago * 60000).toISOString()} : {}); push(); }""",
@@ -642,7 +660,7 @@ def test_the_parcel_chip_fits_every_screen(
           .map(e => e.textContent); })()"""
     )
     assert outside == []
-    assert card.js("document.documentElement.scrollWidth <= innerWidth")
+    assert card.js("w => document.documentElement.scrollWidth <= w", size[0])
     quiet(card)
 
 
@@ -729,6 +747,13 @@ def _bins(card: cards.Card, days: int | None, *bins: tuple[str, int | None]) -> 
 
 
 TWO = [("Paper", 1), ("Organic", 1), ("Residual waste", 8)]
+LOOKS = pytest.mark.parametrize("look", ["wall", "neon"])
+
+
+def looked(
+    browser: Browser, look: str, config: dict[str, Any] | None = None, **options: Any
+) -> cards.Card:
+    return cards.open_card(browser, look, config or cards.wall_config(), **options)
 
 
 @pytest.mark.parametrize(
@@ -739,14 +764,16 @@ TWO = [("Paper", 1), ("Organic", 1), ("Residual waste", 8)]
         (None, [("Paper", None)], "No bin dates left", "Keine Abholtermine mehr"),
     ],
 )
+@LOOKS
 def test_the_bins_chip(
     browser: Browser,
+    look: str,
     days: int | None,
     bins: list[tuple[str, int | None]],
     english: str,
     german: str,
 ) -> None:
-    card = wall(browser)
+    card = looked(browser, look)
     _bins(card, days, *bins)
     assert card.text(".chip.bins") == english
     card.js("language = 'de'")
@@ -758,8 +785,9 @@ def test_the_bins_chip(
     quiet(card)
 
 
-def test_no_collection_today_or_tomorrow_no_chip(browser: Browser) -> None:
-    card = wall(browser)
+@LOOKS
+def test_no_collection_today_or_tomorrow_no_chip(browser: Browser, look: str) -> None:
+    card = looked(browser, look)
     assert card.js("all('.chip.bins').length") == 0
     _bins(card, 2, ("Paper", 2))
     assert card.js("all('.chip.bins').length") == 0
@@ -768,10 +796,11 @@ def test_no_collection_today_or_tomorrow_no_chip(browser: Browser) -> None:
 
 
 @pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+@LOOKS
 def test_the_bins_chip_fits_every_screen_and_shows_markup_as_text(
-    browser: Browser, size: tuple[int, int]
+    browser: Browser, look: str, size: tuple[int, int]
 ) -> None:
-    card = wall(browser, size=size, touch=size[0] < 1000)
+    card = looked(browser, look, size=size, touch=size[0] < 1000)
     _bins(card, 1, (MARKUP, 1), ("Residual waste with a long name", 1))
     assert MARKUP in card.text(".chip.bins")
     assert card.js("all('img, b img, script').length") == 0
@@ -783,8 +812,92 @@ def test_the_bins_chip_fits_every_screen_and_shows_markup_as_text(
           .map(e => e.textContent); })()"""
     )
     assert outside == []
-    assert card.js("document.documentElement.scrollWidth <= innerWidth")
+    assert card.js("w => document.documentElement.scrollWidth <= w", size[0])
     quiet(card)
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+@pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+def test_bins_parcels_and_a_camera_share_the_neon_card(
+    browser: Browser, size: tuple[int, int], language: str
+) -> None:
+    card = looked(browser, "neon", every(browser), size=size, touch=size[0] < 1000)
+    card.js("l => { language = l; S('binary_sensor.cave_home_occupied', 'off'); }", language)
+    card.js("push()")
+    _bins(card, 1, ("Residual waste with a long name", 1), ("Organic", 1))
+    _show(card, 5, FIVE)
+    parts = [".chip.bins", ".chip.pk", ".acts [data-more='camera.hall']"]
+    card.wait(300)
+    boxes = card.js(
+        """q => q.map(s => { const e = sr(s), r = e.getBoundingClientRect();
+          return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+                  cut: e.scrollWidth > e.clientWidth + 1}; })""",
+        parts,
+    )
+    width = card.js("card.getBoundingClientRect().right")
+    for part, box in zip(parts, boxes, strict=True):
+        assert box["bottom"] - box["top"] >= 43.5, (part, box)
+        assert box["left"] >= -1, (part, box)
+        assert box["right"] <= width + 1, (part, box)
+        assert not box["cut"], (part, box)
+    for i, one in enumerate(boxes):
+        for other in boxes[i + 1 :]:
+            assert (
+                one["right"] <= other["left"] + 1
+                or other["right"] <= one["left"] + 1
+                or one["bottom"] <= other["top"] + 1
+                or other["bottom"] <= one["top"] + 1
+            ), (one, other)
+    small = card.js(
+        """all('.stat button').map(e => [e.textContent, e.getBoundingClientRect().height])
+          .filter(([_, height]) => height < 43.5)"""
+    )
+    assert small == []
+    assert faint(card, least=10) == []  # a low screen shows fewer texts
+    quiet(card)
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_the_chips_do_not_make_the_neon_card_scroll_on_a_small_tablet(
+    browser: Browser, language: str
+) -> None:
+    """1280 x 800, where the wall card fits too."""
+    card = looked(
+        browser,
+        "neon",
+        cards.wall_config(3, True),
+        size=(1280, 800),
+        before=f"language='{language}'",
+    )
+    _bins(card, 1, ("Paper", 1), ("Organic", 1))
+    _show(card, 5, FIVE)
+    card.wait(300)
+    assert card.js("sr('.w').scrollHeight <= sr('.w').clientHeight + 1")
+
+
+#: The buttons that are shown and have no name: neither a label nor text of their own.
+JS_UNNAMED = """all('button').filter(b => b.checkVisibility()
+    && !(b.getAttribute('aria-label') || b.innerText).trim()).map(b => b.outerHTML.slice(0, 90))"""
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+@pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+def test_every_button_of_the_neon_card_has_a_name(
+    browser: Browser, size: tuple[int, int], language: str
+) -> None:
+    """On a narrow screen only the present tab shows its word."""
+    card = three(
+        browser, every(browser), size=size, touch=size[0] < 1000, before=f"language='{language}'"
+    )
+    card.js("S('binary_sensor.cave_home_occupied', 'off'); push()")
+    card.wait(300)
+    assert card.js(JS_UNNAMED) == []
+    names = card.js("all('.tab').map(e => e.getAttribute('aria-label'))")
+    words = {
+        "en": ["Rooms", "Settings", "Maintenance"],
+        "de": ["Räume", "Einstellungen", "Wartung"],
+    }
+    assert names == words[language]
 
 
 # ----------------------------------------------------------------- the plan
@@ -834,13 +947,14 @@ def test_the_plan_draws_what_it_is_given(browser: Browser) -> None:
     quiet(card)
 
 
-@pytest.mark.parametrize("name", ["wall", "plan"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
 @pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
 def test_nothing_is_cut_off_and_every_target_is_large_enough(
     browser: Browser, name: str, size: tuple[int, int]
 ) -> None:
-    card = (wall if name == "wall" else plan)(browser, size=size, touch=size[0] < 1000)
-    assert card.js("document.documentElement.scrollWidth <= innerWidth")
+    make = {"wall": wall, "plan": plan, "neon": neon}[name]
+    card = make(browser, size=size, touch=size[0] < 1000)
+    assert card.js("w => document.documentElement.scrollWidth <= w", size[0])
     small = card.js(
         """all('button').filter(b => { const r = b.getBoundingClientRect(), s = getComputedStyle(b);
           return s.visibility !== 'hidden' && r.width && (r.width < 43.5 || r.height < 43.5); })
@@ -967,11 +1081,12 @@ def test_the_buttons_and_lines_fit_at_every_size(browser: Browser, size: tuple[i
           S('sensor.cave_open_windows', '1', {watched: [],
             rooms: [{id: 'a', name: 'Living room', source: 'contact'}]}); push(); }"""
     )
-    assert card.js("document.documentElement.scrollWidth <= innerWidth")
+    assert card.js("w => document.documentElement.scrollWidth <= w", size[0])
     assert card.js(
-        """all('[data-press], .lines').every(e => { const r = e.getBoundingClientRect();
+        """width => all('[data-press], .lines').every(e => { const r = e.getBoundingClientRect();
           return r.width && r.height >= 12 && e.scrollWidth <= e.clientWidth + 1 && r.left >= 0
-          && r.right <= innerWidth; })"""
+          && r.right <= width; })""",
+        size[0],
     )
 
 
@@ -1154,3 +1269,465 @@ def test_where_the_smallest_dial_does_not_fit_a_swipe_reaches_every_lamp_and_but
 def test_the_card_does_not_scroll_where_everything_fits(browser: Browser) -> None:
     card = by_hand(browser, 8, size=(1280, 800), touch=True)
     assert card.js("getComputedStyle(sr('.w')).overflowY") == "hidden"
+
+
+# ------------------------------------------------ the neon look (work package 85)
+
+#: Everything the wall card does with a service or a tap: the look takes none of it over.
+ACTING = ("_call", "_click", "_set", "_flush", "_ask", "_go", "setConfig", "_later", "_drag")
+
+
+def fonts_loaded(card: cards.Card) -> list[str]:
+    weights: list[str] = card.js(
+        """async () => { await document.fonts.ready;
+          return [...document.fonts].filter(f => f.family.includes('Rajdhani')
+            && f.status === 'loaded').map(f => f.weight).sort(); }"""
+    )
+    return weights
+
+
+def test_the_neon_card_registers_its_font_from_the_files_beside_it(browser: Browser) -> None:
+    card = neon(browser)
+    card.wait(300)
+    assert fonts_loaded(card) == ["500", "600", "700"]
+    assert sorted(card.fonts) == [
+        "rajdhani-Bold.woff2",
+        "rajdhani-Medium.woff2",
+        "rajdhani-SemiBold.woff2",
+    ]
+    assert card.js("getComputedStyle(sr('.w')).fontFamily").startswith("Rajdhani")
+    quiet(card)
+
+
+def test_without_its_font_the_neon_card_works_in_the_usual_one(browser: Browser) -> None:
+    card = neon(browser, fonts=False)
+    card.wait(300)
+    assert len(card.fonts) == 3
+    assert fonts_loaded(card) == []
+    assert "20.6" in card.text(".w")
+    quiet(card)
+
+
+def test_the_neon_card_waits_for_the_wall_card(browser: Browser) -> None:
+    """Its resource may be read first, or the wall card's never: nothing breaks."""
+    card = cards.open_card(browser, "neon", None, wall_card_first=False)
+    card.wait(200)
+    assert card.js("customElements.get('cave-neon-card') === undefined")
+    card.page.add_script_tag(content=(cards.WWW / "cave-wall-card.js").read_text("utf-8"))
+    card.page.wait_for_function("!!customElements.get('cave-neon-card')")
+    quiet(card)
+
+
+def test_the_neon_card_takes_over_nothing_that_acts(browser: Browser) -> None:
+    card = neon(browser)
+    own = card.js("Object.getOwnPropertyNames(customElements.get('cave-neon-card').prototype)")
+    assert "_build" in own
+    assert not set(own) & {*ACTING, "hass", "_may"}
+    assert card.js("card instanceof customElements.get('cave-wall-card')")
+
+
+#: Every visible text of the card with its colour and box.
+JS_TEXTS = r"""root => { const out = [], walk = document.createTreeWalker(sr(root), NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) { const node = walk.currentNode, el = node.parentElement;
+    if (!node.textContent.trim() || el.closest('style, :disabled')) continue;
+    const s = getComputedStyle(el); if (s.visibility === 'hidden') continue;
+    const range = document.createRange(); range.selectNodeContents(node);
+    for (const r of range.getClientRects()) if (r.width > 2 && r.height > 2
+        && r.right <= innerWidth && r.bottom <= innerHeight && r.left >= 0 && r.top >= 0)
+      out.push({text: node.textContent.trim(), colour: s.color.match(/[\d.]+/g).slice(0, 3).map(Number),
+        box: [r.left, r.top, r.width, r.height]}); }
+  return out; }"""  # noqa: E501
+#: The background under each box, from a picture taken without any text: the colour of the worst
+#: tenth of its points, so that a hairline of a grid or a graph does not decide.
+JS_CONTRAST = """async ([png, texts]) => {
+  const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+  const canvas = new OffscreenCanvas(image.width, image.height), c = canvas.getContext('2d');
+  c.drawImage(image, 0, 0);
+  const lum = rgb => { const [r, g, b] = rgb.map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+    return .2126 * r + .7152 * g + .0722 * b; };
+  return texts.map(t => { const [x, y, w, h] = t.box.map(Math.round), d = c.getImageData(x, y, w, h).data, found = [];
+    const own = lum(t.colour);
+    for (let i = 0; i < d.length; i += 4) { const under = lum([d[i], d[i + 1], d[i + 2]]);
+      found.push((Math.max(own, under) + .05) / (Math.min(own, under) + .05)); }
+    found.sort((a, b) => a - b);
+    return [t.text, found[Math.floor(found.length / 10)]]; }); }"""  # noqa: E501
+
+
+def faint(card: cards.Card, root: str = ".w", least: int = 20) -> list[tuple[str, float]]:
+    """The texts below 4.5:1 against what is drawn behind them."""
+    texts = card.js(JS_TEXTS, root)
+    assert len(texts) > least
+    hide = card.page.evaluate_handle(
+        """() => { const s = document.createElement('style');
+          s.textContent = '*{color:transparent!important;text-shadow:none!important;'
+            + 'transition:none!important;animation:none!important}';
+          card.shadowRoot.append(s); return s; }"""
+    )
+    png = base64.b64encode(card.page.screenshot()).decode()
+    hide.evaluate("s => s.remove()")
+    other = card.page.context.browser.new_page()  # the card's page refuses every request
+    found = other.evaluate(JS_CONTRAST, [png, texts])
+    other.close()
+    return [(text, round(ratio, 2)) for text, ratio in found if ratio < 4.5]
+
+
+NEON_STATES = """() => { S('switch.lamp_1', 'on'); S('switch.lamp_2', 'unavailable');
+  S('sensor.cave_attention_problems', '1'); S('binary_sensor.living_window', 'on');
+  S('sensor.cave_washing_machine_state', 'running'); push(); }"""
+
+
+@pytest.mark.parametrize("size", [PHONE, TABLET, DESKTOP], ids=lambda s: f"{s[0]}x{s[1]}")
+def test_every_text_of_the_neon_card_is_readable(browser: Browser, size: tuple[int, int]) -> None:
+    card = neon(browser, size=size, touch=size[0] < 1000)
+    card.js(NEON_STATES)
+    card.wait(500)
+    assert faint(card) == []
+    for room in ("1", "3"):  # another heated room, and a watched one with its graphs
+        card.js("r => sr(`[data-room='${r}']`).click()", room)
+        card.wait(500)
+        assert faint(card) == []
+    card.js("sr('[data-mode]').click()")  # the question before the heating is lowered
+    card.wait(200)
+    assert faint(card, ".ask", 2) == []
+
+
+def three(browser: Browser, config: dict[str, Any] | None = None, **options: Any) -> cards.Card:
+    return cards.open_card(browser, "neon", config or cards.wall_config(3, True), **options)
+
+
+def every(browser: Browser) -> dict[str, Any]:
+    return (
+        camera_config()
+        | cards.wall_config(3, True)
+        | {key: camera_config()[key] for key in ("occupied", "camera_pause", "cameras")}
+    )
+
+
+def tap(card: cards.Card, selector: str) -> None:
+    """A real press on the middle of the element, as a finger makes it."""
+    card.page.locator(f"cave-neon-card {selector}").click()
+    card.wait(150)  # nothing is redrawn under a finger: the card draws shortly after it left
+
+
+AT_THE_WALLS_SIZES = pytest.mark.parametrize(
+    "size", [PHONE, TABLET, DESKTOP], ids=lambda s: f"{s[0]}x{s[1]}"
+)
+
+
+@AT_THE_WALLS_SIZES
+def test_minus_and_plus_send_the_target_once_after_the_pause(
+    browser: Browser, size: tuple[int, int]
+) -> None:
+    card = three(browser, size=size, touch=size[0] < 1000)
+    for step in ("1", "1", "1", "-1"):
+        tap(card, f"[data-step='{step}']")
+    assert card.calls() == []
+    assert card.text(".b1") + card.text(".b2") == "19.0 °C"
+    assert card.text(".f1") == "setting"
+    card.wait(1300)
+    assert card.calls() == [
+        ("climate", "set_temperature", {"entity_id": "climate.cave_living_room", "temperature": 19})
+    ]
+    quiet(card)
+
+
+@AT_THE_WALLS_SIZES
+def test_every_control_of_the_neon_card_does_what_the_walls_does(
+    browser: Browser, size: tuple[int, int]
+) -> None:
+    card = three(browser, every(browser), size=size, touch=size[0] < 1000)
+    card.js(
+        "S('binary_sensor.cave_home_occupied', 'off'); S('sensor.cave_attention_battery', '2');"
+        " S('sensor.cave_parcels', '1', {parcels: [{carrier: 'dhl', status: 'in_transit'}]});"
+        " push()"
+    )
+    living = "climate.cave_living_room"
+    tap(card, "[data-room='1']")
+    assert card.text(".rec button.t") == "Bedroom"
+    assert card.text(".addr") == "home://rooms/Bedroom"
+    tap(card, "[data-room='0']")
+    for preset in ("comfort", "eco", "boost"):
+        tap(card, f"[data-preset='{preset}']")
+        assert card.calls() == [
+            ("climate", "set_preset_mode", {"entity_id": living, "preset_mode": preset})
+        ]
+    # The schedule button works only where there is something to go back from.
+    for reason, open_ in [("eco", False), ("override", True), ("away", False), ("boost", True)]:
+        card.js(
+            "([e, r]) => { S(e, 'heat', {temperature: 18, reason: r}); push(); }", [living, reason]
+        )
+        assert card.js("!sr('[data-resume]').disabled") is open_, reason
+    tap(card, "[data-resume]")
+    assert card.calls() == [
+        ("button", "press", {"entity_id": "button.cave_living_room_resume_schedule"})
+    ]
+    tap(card, "[data-lamp='switch.lamp_2']")
+    assert card.calls() == [("homeassistant", "toggle", {"entity_id": "switch.lamp_2"})]
+    tap(card, "[data-mode]")
+    assert card.calls() == []
+    tap(card, ".ask .no")
+    assert card.calls() == []
+    tap(card, "[data-mode]")
+    tap(card, ".ask .yes")
+    assert card.calls() == [
+        ("select", "select_option", {"entity_id": "select.cave_home_mode", "option": "away"})
+    ]
+    for button in ("cave_everything_off", "cave_good_night"):
+        tap(card, f"[data-press='input_button.{button}']")
+        assert card.calls() == [("input_button", "press", {"entity_id": f"input_button.{button}"})]
+    for selector, opened in [
+        (".acts [data-more='camera.hall']", "camera.hall"),
+        (".people [data-more='sensor.cave_laundry_dryer']", "sensor.cave_laundry_dryer"),
+        (".info [data-more='weather.cave_outdoor']", "weather.cave_outdoor"),
+        (".info .out", "sensor.cave_outdoor_temperature"),
+    ]:
+        card.js("events.length = 0")
+        tap(card, selector)
+        assert card.js("events") == [opened], selector
+    for selector, path in [
+        (".tab[data-go$='/more']", "/cave-heating/more"),
+        (".info .warn", "/cave-heating/maintenance"),
+        (".tab[data-go$='/maintenance']", "/cave-heating/maintenance"),
+        (".rec button.t", "/cave-heating/room-living_room"),
+        (".pk", "/cave-heating/more"),
+    ]:
+        card.js("locations.length = 0")
+        config = card.js("card._c.settings_path")
+        if selector == ".tab[data-go$='/more']":
+            selector, path = f".tab[data-go='{config}']", config
+        tap(card, selector)
+        assert card.js("locations") == [path], selector
+    assert card.calls() == []
+    quiet(card)
+
+
+@pytest.mark.parametrize(
+    "case", ["usual", "no lamps", "cameras", "mode off", "mode unknown", "no settings path"]
+)
+def test_the_settings_button_is_the_only_one_the_tabs_replace(browser: Browser, case: str) -> None:
+    config = every(browser) if case == "cameras" else cards.wall_config(3, True)
+    if case == "no lamps":
+        config = cards.wall_config(0)
+    if case == "no settings path":
+        del config["settings_path"]
+    card = three(browser, config)
+    card.js("S('binary_sensor.cave_home_occupied', 'off'); push()")
+    if case.startswith("mode"):
+        state = "off" if case == "mode off" else "unavailable"
+        card.js("s => { S('select.cave_home_mode', s); push(); }", state)
+    hidden = card.js(
+        """all('.acts .act, .night .act').filter(b => !b.getBoundingClientRect().width)
+          .map(b => [b.querySelector('ha-icon').getAttribute('icon'), b.parentElement.className])"""
+    )
+    assert hidden == [["mdi:cog", "acts"]]
+    assert card.js("all('.tab[data-go]').length") == (1 if case == "no settings path" else 2)
+
+
+def test_without_its_paths_the_neon_card_has_no_tab_to_them(browser: Browser) -> None:
+    config = cards.wall_config()
+    del config["settings_path"], config["maintenance_path"]
+    card = three(browser, config)
+    assert card.texts(".tab") == ["Rooms"]
+    card.js("S('sensor.cave_attention_battery', '2'); push()")
+    tap(card, ".info .warn")
+    assert card.js("locations") == []
+    quiet(card)
+
+
+@pytest.mark.parametrize(
+    ("state", "status", "note"),
+    [("off", "Off", "Room is switched off"), ("unavailable", "Not reachable", "Thermostat not")],
+)
+def test_a_room_that_cannot_be_set_offers_nothing_to_set(
+    browser: Browser, state: str, status: str, note: str
+) -> None:
+    card = three(browser)
+    card.js("s => { S('climate.cave_living_room', s); push(); }", state)
+    assert card.text(".f1") == ("Not reachable" if state == "unavailable" else status)
+    assert note in card.text(".pre")
+    assert card.js("all('[data-step], [data-preset], [data-resume], .knob').length") == 0
+    assert card.js("sr('.pre button').disabled")
+    assert card.js("sr('.gauge').hidden")
+    assert card.text(".why") == "Room"
+    assert faint(card) == []
+    quiet(card)
+
+
+@pytest.mark.parametrize(
+    ("temperature", "humidity", "status"),
+    [
+        ("20.6", "54", "OK"),
+        ("unavailable", "54", "Not reachable"),
+        ("20.6", "unavailable", "Not reachable"),
+    ],
+)
+def test_a_watched_room_is_ok_only_with_its_values(
+    browser: Browser, temperature: str, humidity: str, status: str
+) -> None:
+    card = three(browser)
+    tap(card, "[data-room='3']")
+    card.js(
+        "([t, h]) => { S('sensor.hall_temperature', t); S('sensor.hall_humidity', h); push(); }",
+        [temperature, humidity],
+    )
+    assert card.text(".f1") == status
+    assert card.text(".pre") == "Display only"
+    assert card.js("all('.f2, [data-step]').length") == 0
+    quiet(card)
+
+
+def test_before_there_is_a_history_the_neon_card_shows_none(browser: Browser) -> None:
+    card = three(
+        browser,
+        before="window.hass = (make => () => ({...make(), callWS: async () => ({})}))(hass)",
+    )
+    assert card.js("all('.g1 rect, .g2 path, .room svg path').length") == 0
+    assert card.text(".f4") == "–"  # noqa: RUF001
+    card.js("window.hass = () => null")
+    quiet(card)
+
+
+def test_the_neon_cards_day_is_drawn_as_bars(browser: Browser) -> None:
+    card = three(browser)
+    card.wait(300)
+    assert card.js("all('.g1 rect').length") > 30
+    assert card.js("all('.g2 path').length") == 2
+
+
+def test_the_neon_card_keeps_focus_and_a_press_through_updates(browser: Browser) -> None:
+    card = three(browser)
+    for selector in ("[data-preset='eco']", "[data-step='1']", ".rec button.t", ".tab.now"):
+        card.js("q => { window.held = sr(q); held.focus(); }", selector)
+        card.js("S('sensor.living_temperature', '22.1'); push(); card._load()")
+        card.wait(100)
+        assert card.js("card.shadowRoot.activeElement === held && held.isConnected"), selector
+    x, y = card.js("centre('[data-step=\"1\"]')")[:2]
+    card.page.mouse.move(x, y)
+    card.page.mouse.down()
+    card.js("S('sensor.living_temperature', '23.3'); push()")
+    card.page.mouse.up()
+    card.wait(1300)
+    assert len(temperatures(card)) == 1
+
+
+def test_nothing_watches_an_element_the_neon_frame_replaced(browser: Browser) -> None:
+    card = three(
+        browser,
+        before="""(() => { window.watched = []; const real = ResizeObserver.prototype.observe;
+          ResizeObserver.prototype.observe = function (element) {
+            watched.push(element); return real.call(this, element); }; })()""",
+    )
+    assert card.js("watched.length") >= 3
+    assert card.js("watched.every(e => e.isConnected)")
+    assert card.js("watched.includes(sr('.disc'))")
+    # A drag over the record moves nothing: there is no knob.
+    x, y = card.js("centre('.gauge')")[:2]
+    card.page.mouse.move(x, y)
+    card.page.mouse.down()
+    card.page.mouse.move(x + 100, y, steps=5)
+    card.page.mouse.up()
+    card.wait(1300)
+    assert card.calls() == []
+
+
+def many(count: int) -> dict[str, Any]:
+    config = cards.wall_config(3, True)
+    one = config["rooms"][0]
+    config["rooms"] = [{**one, "name": f"Room {n}"} if n else dict(one) for n in range(count)]
+    return config
+
+
+def long_names() -> dict[str, Any]:
+    config = cards.wall_config(3, True)
+    long = "Conservatory above the garden door with the long name"
+    for item in [*config["rooms"], *config["lamps"], *config["machines"]]:
+        item["name"] = f"{long} {item['name']}"
+    return config
+
+
+#: Buttons that cannot be hit in their middle once scrolled to, or are smaller than a finger.
+JS_UNREACHABLE = """width => all('button').filter(b => b.getBoundingClientRect().width && !b.disabled).filter(b => {
+    b.scrollIntoView({block: 'center', inline: 'nearest'}); const r = b.getBoundingClientRect();
+    const at = card.shadowRoot.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return !(at && (at === b || b.contains(at))) || r.width < 43.5 || r.height < 43.5
+      || r.left < -1 || r.right > width + 1; }).map(b => b.className + ' ' + b.textContent.trim())"""  # noqa: E501
+#: What is cut off: the record and the pane do not show more than they hold.
+JS_CUT = """all('.rec, .pane, .list').filter(e => [...e.querySelectorAll('dd, h4, .ax, .room, .gauge, .pm')]
+    .some(c => c.getBoundingClientRect().bottom > e.getBoundingClientRect().bottom + 1))
+    .map(e => e.className)"""  # noqa: E501
+
+
+@pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+@pytest.mark.parametrize("home", ["usual", "one room", "15 rooms", "long names", "German"])
+def test_everything_on_the_neon_card_can_be_reached(
+    browser: Browser, home: str, size: tuple[int, int]
+) -> None:
+    config = {"one room": many(1), "15 rooms": many(15), "long names": long_names()}.get(home)
+    card = three(
+        browser,
+        config,
+        size=size,
+        touch=size[0] < 1000,
+        before="language = 'de'" if home == "German" else "",
+    )
+    card.js("S('sensor.cave_attention_battery', '2'); push()")
+    card.wait(300)
+    assert card.js(JS_UNREACHABLE, size[0]) == []
+    assert card.js(JS_CUT) == []
+    assert card.js("w => document.documentElement.scrollWidth <= w", size[0])
+    left, right = card.js(
+        "(() => { const r = sr('.edge').getBoundingClientRect(); return [r.left, r.right]; })()"
+    )
+    assert left >= 0
+    assert right <= size[0]
+    heights = card.js("all('.list .room').map(e => e.getBoundingClientRect().height)")
+    assert min(heights) >= 43.5
+    assert max(heights) <= 110
+    quiet(card)
+
+
+def test_where_the_neon_card_does_not_fit_it_scrolls_and_elsewhere_not(browser: Browser) -> None:
+    card = three(browser, many(15), size=(1280, 800))
+    card.wait(300)
+    assert card.js("sr('.w').classList.contains('low')")
+    assert card.js("getComputedStyle(sr('.w')).overflowY") == "auto"
+    # The monitor's frame is as tall as what scrolls.
+    assert card.js(
+        "sr('.edge').getBoundingClientRect().height >= sr('.win').getBoundingClientRect().height"
+    )
+    for config, size in [(None, (1280, 800)), (many(10), (1280, 800)), (many(10), (1920, 1200))]:
+        card = three(browser, config, size=size)
+        card.wait(300)
+        assert not card.js("sr('.w').classList.contains('low')"), size
+
+
+@AT_THE_WALLS_SIZES
+def test_every_button_of_the_neon_card_shows_its_focus(
+    browser: Browser, size: tuple[int, int]
+) -> None:
+    card = three(browser, size=size)
+    count = card.js(
+        "all('button').filter(b => !b.disabled && b.getBoundingClientRect().width).length"
+    )
+    seen = []
+    for _ in range(count):
+        card.page.keyboard.press("Tab")
+        seen.append(
+            card.js(
+                """(() => { const b = card.shadowRoot.activeElement; if (!b) return null;
+                  const s = getComputedStyle(b);
+                  return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2; })()"""
+            )
+        )
+    assert seen == [True] * count
+
+
+def test_the_neon_cards_words_are_in_both_languages(browser: Browser) -> None:
+    card = cards.open_card(browser, "neon", None)
+    english, german = card.js("[WORDS.en, WORDS.de]")
+    assert set(english) == set(german)
+    card = three(browser, before="language = 'de'")
+    assert card.texts(".tab") == ["Räume", "Einstellungen", "Wartung"]
+    assert card.text(".addr") == "home://räume/Living room"
+    assert "Zeitplan" in card.text(".pre")
+    assert card.text(".why") == "Ziel"
