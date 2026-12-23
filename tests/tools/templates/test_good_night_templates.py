@@ -32,22 +32,21 @@ LAMPS = {
 }
 
 
-def content(data: dict[str, Any] = LAMPS) -> str:
+def content(data: dict[str, Any] = LAMPS, language: str = "en") -> str:
     home = render_dashboard.parse_home(HEATING)
     parsed = lamp_file.parse(data, lamp_file.heating_of(HEATING))
-    markdown = render_dashboard.good_night_cards(home, parsed)[-1]
+    with render_dashboard.speaking(language):
+        markdown = render_dashboard.good_night_cards(home, parsed)[-1]
     assert markdown["type"] == "markdown"
     # Through the YAML that the generator writes, as Home Assistant reads it.
     return str(yaml.safe_load(yaml.safe_dump(markdown))["content"])
 
 
-async def lines(hass: HomeAssistant, data: dict[str, Any] = LAMPS) -> list[str]:
-    rendered = Template(content(data), hass).async_render(parse_result=False)
+async def lines(
+    hass: HomeAssistant, data: dict[str, Any] = LAMPS, language: str = "en"
+) -> list[str]:
+    rendered = Template(content(data, language), hass).async_render(parse_result=False)
     return [line for line in rendered.split("\n") if line]
-
-
-def german(hass: HomeAssistant) -> None:
-    hass.states.async_set("input_select.cave_message_language", "Deutsch")
 
 
 def plugs(hass: HomeAssistant, desk: str, hall: str, garden: str) -> None:
@@ -95,8 +94,7 @@ async def test_the_lamps_line(
     windows(hass, [], 3)
 
     assert (await lines(hass))[0] == english
-    german(hass)
-    assert (await lines(hass))[0] == deutsch
+    assert (await lines(hass, language="de"))[0] == deutsch
 
 
 @pytest.mark.parametrize(
@@ -140,8 +138,7 @@ async def test_the_windows_line(
     windows(hass, opened, watched)
 
     assert (await lines(hass))[1].strip() == english
-    german(hass)
-    assert (await lines(hass))[1].strip() == deutsch
+    assert (await lines(hass, language="de"))[1].strip() == deutsch
 
 
 async def test_without_the_sensor_nothing_is_said_to_be_closed(hass: HomeAssistant) -> None:

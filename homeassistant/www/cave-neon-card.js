@@ -5,7 +5,7 @@
    pyftsubset --flavor=woff2 --unicodes=U+0020-007E,U+00A0-017F,U+2013-2014,U+2018-201E,U+2020-2022,U+2026,U+2212 */
 const WORDS = {
   en: {rooms: "Rooms", plan: "Plan", service: "Maintenance", room: "Room", state: "Status", humidity: "Humidity", span: "Last 24 h", schedule: "Schedule", watch: "Display only", path: "rooms"},
-  de: {rooms: "Räume", plan: "Plan", service: "Wartung", room: "Raum", state: "Status", humidity: "Luftfeuchte", span: "Letzte 24 h", schedule: "Zeitplan", watch: "Nur Anzeige", path: "räume"},
+  de: {rooms: "Räume", plan: "Plan", service: "Wartung", room: "Raum", state: "Status", humidity: "Luftfeuchte", span: "Letzte 24 Std.", schedule: "Zeitplan", watch: "Nur Anzeige", path: "räume"},
 };
 const NEON = `
 .w,.w.full{--ink:#cfeee8;--ink2:#6fb9b6;--tl:#58dcd9;--tl2:rgba(88,220,217,.42);--tl3:rgba(88,220,217,.1);--red:#ff5647;--cream:#f3e3b6;--dark:#031514;

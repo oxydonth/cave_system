@@ -255,55 +255,25 @@ views:
         data: {}
       hold_action:
         action: none
-      visibility:
-      - condition: state
-        entity: input_select.cave_message_language
-        state_not: Deutsch
-      grid_options:
-        columns: full
-    - type: tile
-      entity: input_button.cave_everything_off
-      name: Alles aus
-      icon: mdi:lightbulb-group-off
-      hide_state: true
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.cave_everything_off
-        data: {}
-      icon_tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.cave_everything_off
-        data: {}
-      hold_action:
-        action: none
-      visibility:
-      - condition: state
-        entity: input_select.cave_message_language
-        state: Deutsch
       grid_options:
         columns: full
     - type: markdown
       content: |
-        {% set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
-        {%- set ns = namespace(on=[], lost=[]) -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {% set ns = namespace(on=[], lost=[]) -%}
         {%- for entity, name, stays in [["switch.living_room_lamp", "Living room lamp", false],
           ["light.winter_garden_lamp", "Winter garden lamp", false]] -%}
         {%- if is_state(entity, 'on') -%}
-        {%- set mark = (' (bleibt an)' if de else ' (stays on)') if stays else '' -%}
-        {%- set ns.on = ns.on + [name ~ mark] -%}
+        {%- set ns.on = ns.on + [cave_name(name) ~ ' (stays on)' if stays else cave_name(name)] -%}
         {%- elif not is_state(entity, 'off') -%}
-        {%- set ns.lost = ns.lost + [name] -%}
+        {%- set ns.lost = ns.lost + [cave_name(name)] -%}
         {%- endif -%}
         {%- endfor -%}
-        {%- if ns.on %}{{ 'An' if de else 'On' }}: {{ ns.on | join(', ') }}.
+        {%- if ns.on %}On: {{ ns.on | join(', ') }}.
         {%- elif ns.lost -%}
-        {{ 'Keine erreichbare Lampe ist an.' if de else 'No reachable lamp is on.' }}
-        {%- else %}{{ 'Keine Lampe ist an.' if de else 'No lamp is on.' }}{% endif -%}
-        {%- if ns.lost %} {{ 'Nicht erreichbar' if de else 'Not reachable' }}: {{
+        No reachable lamp is on.
+        {%- else %}No lamp is on.{% endif -%}
+        {%- if ns.lost %} Not reachable: {{
           ns.lost | join(', ') }}.{% endif %}
       text_only: true
     - type: markdown

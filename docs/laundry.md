@@ -148,7 +148,7 @@ has.
 
 Without `recipients` the helper's phone keeps its copy until it is swiped away.
 
-The messages are in the language of the helper **Notify: message language** (English or Deutsch), see
+The messages are in the language of the helper **Language of messages and dashboard** (English or Deutsch), see
 [Heating dashboard and notifications](dashboard-and-notifications.md).
 
 ### What a run cost
