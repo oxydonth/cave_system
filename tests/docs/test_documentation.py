@@ -1235,3 +1235,18 @@ def test_the_bins_guides_file_is_valid() -> None:
     with_form = schema.load_text(block + form).form
     assert with_form is not None
     assert with_form.addition == "b"
+
+
+# --- The official weather warnings (work package 83) --------------------------------------------
+
+
+def test_the_weather_warnings_guides_file_is_valid() -> None:
+    """The dwd.yaml the guide shows passes the validator `./cave apply` runs."""
+    from custom_components.cave_dwd import schema
+
+    guide = (ROOT / "docs" / "weather-warnings.md").read_text(encoding="utf-8")
+    (block,) = yaml_blocks(guide)
+    assert schema.load_text(block).recipients == (
+        "notify.mobile_app_pixel_8",
+        "notify.mobile_app_sm_a556b",
+    )

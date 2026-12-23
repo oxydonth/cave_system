@@ -25,9 +25,8 @@ the integration starts. A stored part that cannot be read, the whole file or one
   place; the copy, and the backups, still hold what the file held.
 
 The same file is in ``cave_heating``, ``cave_costs``, ``cave_cooling``, ``cave_garage``,
-``cave_laundry``, ``cave_parcels`` and ``cave_bins``; a test holds the copies identical. Each
-copy reports under
-its own domain.
+``cave_laundry``, ``cave_parcels``, ``cave_bins`` and ``cave_dwd``; a test holds the copies
+identical. Each copy reports under its own domain.
 """
 
 from __future__ import annotations

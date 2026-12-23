@@ -90,6 +90,10 @@ recorder:
       # The router's throughput, several changing numbers every few seconds.
       - sensor.*_throughput
       - sensor.*_durchsatz*
+      # The DWD's two sensors (concept section 22.5), by the guide's names: they change at every
+      # poll, and their attributes name the region.
+      - sensor.dwd_current
+      - sensor.dwd_advance
     # The notifications package (packages/cave_notifications.yaml) checks once a minute through a
     # run of its automation "Cave: notify about what needs attention", which fires
     # `cave_attention_check`; recorded, each quiet minute would add four rows and a logbook line.
@@ -153,6 +157,11 @@ cave_parcels:
 # without that file has no entity or card of it.
 cave_bins:
 
+# The official weather warnings (concept section 22). Empty on purpose, like cave_heating: it reads
+# the applied copy of cave/dwd.yaml, and a home without that file has no entity or card of it. It
+# reads the two sensors of Home Assistant's DWD integration and only tells (rule U11).
+cave_dwd:
+
 # The update in Home Assistant (concept section 4.6): the entry under Settings › Updates and the
 # button that checks for a new release. Empty on purpose: it reads the files the server writes
 # into /cave/update/status and leaves its requests in /cave/update/request (compose.yaml).
@@ -171,7 +180,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=41011a56f69d
+    - url: /local/cave/cave-wall-card.js?v=1c6ff0ff8ffd
       type: module
     - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
       type: module
