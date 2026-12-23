@@ -935,13 +935,17 @@ def test_every_button_of_the_neon_card_has_a_name(
 
 
 @pytest.mark.parametrize("size", [(1280, 800), (1024, 640), (1920, 1080), PHONE, (360, 740)])
+@LOOKS
 def test_every_chip_that_opens_something_is_high_enough_for_a_finger(
-    browser: Browser, size: tuple[int, int]
+    browser: Browser, look: str, size: tuple[int, int]
 ) -> None:
-    card = wall(browser, size=size, touch=size[0] < 1000)
+    card = looked(browser, look, size=size, touch=size[0] < 1000)
     _show(card, 1, FIVE[:1])
     _bins(card, 1, ("Paper", 1))
-    assert card.js("all('button.chip.pk, button.chip.bins').length") == 2
+    _warned(card, [_line("storm", 3)], rooms=[])
+    chips = "all('button.chip.pk, button.chip.bins, button.chip.dwd').length"
+    assert card.js(chips) >= 3
+    assert card.js("all('button.chip.dwd').length") >= 1
     low = card.js("""all('button.chip').filter(e => e.getBoundingClientRect().height < 43.5)
       .map(e => `${e.textContent}: ${e.getBoundingClientRect().height}`)""")
     assert low == []
