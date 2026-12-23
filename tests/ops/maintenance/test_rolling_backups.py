@@ -854,6 +854,21 @@ def test_a_small_disk_is_alerted_only_when_fewer_archives_are_left(
         assert headlines(receiver) == ["archives deleted for room"]
 
 
+@pytest.mark.parametrize("counted", [0, 1, 3])
+def test_more_archives_than_the_last_run_counted_are_missed_too(
+    server, run_cave, disk, ctx, now, receiver, counted
+):
+    """The stick was missing last night and is back, for example."""
+    old = short_of_three(run_cave, disk, ctx, now)
+    last_left(ctx, directory=counted)
+
+    assert run_cave("backup").code == 0
+
+    assert len(names(disk)) < len(old)
+    assert len(names(disk)) >= 3
+    assert headlines(receiver) == ["archives deleted for room"]
+
+
 # ----------------------------------------- V9: a run killed leaves nothing that blocks for good
 class Killed(BaseException):
     """A power cut: nothing of the command catches it."""

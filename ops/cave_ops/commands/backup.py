@@ -268,8 +268,8 @@ class _Backup:
     def _room(self, key: str, directory: Path, size: int) -> _places.Room:
         place = self.record.places[key]
         good = _places.find_good(directory, place, self.now)
-        # Without a record of the last run, what is there now says what there was.
-        self.before[key] = self.before[key] or len(_places.scan(directory))
+        # More may be there than the last run counted: it had no record, or the stick was missing.
+        self.before[key] = max(self.before[key], len(_places.scan(directory)))
         room = _places.make_room(
             directory,
             size,
@@ -483,7 +483,7 @@ class _Backup:
                 except OSError:
                     continue
         # A disk that is simply small deletes one for each new one every night: the history gets
-        # shorter, and the owner is alerted, only where fewer are left than the last run left.
+        # shorter, and the owner is alerted, only where fewer are left than there were.
         if any(key not in left or left[key] < self.before[key] for key in self.lost):
             self.alerts.insert(0, "archives deleted for room")
         try:
