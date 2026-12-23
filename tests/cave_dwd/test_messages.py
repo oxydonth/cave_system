@@ -1,4 +1,4 @@
-"""The words of a message (rule W8), in both languages, without Home Assistant."""
+"""The words of a message (rule U8), in both languages, without Home Assistant."""
 
 from __future__ import annotations
 

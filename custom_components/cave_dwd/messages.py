@@ -1,4 +1,4 @@
-"""The words of one message (concept section 22.4, rule W8): kind, level, times in local time
+"""The words of one message (concept section 22.4, rule U8): kind, level, times in local time
 and one hint. It holds no text of the weather service and no place.
 
 Pure: no Home Assistant.
@@ -51,7 +51,7 @@ def _hint(kind: str, windows: Windows) -> object:
     return Joined(sentences, " ") if sentences else say("none_known")
 
 
-def _day(moment: datetime, now: datetime) -> Said | str:
+def _day(moment: datetime, now: datetime) -> Said | Joined:
     days = (moment.date() - now.date()).days
     if days == 0:
         return say("today")

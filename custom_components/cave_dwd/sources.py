@@ -1,5 +1,5 @@
 """The DWD's two sensors, found through the entity registry, and whether the set-up is right
-(concept section 22.2, rule W10). Nothing here is logged or shown with the region: the entry's
+(concept section 22.2, rule U10). Nothing here is logged or shown with the region: the entry's
 title, its data and, until the guide's names are used, the entity IDs hold it.
 """
 

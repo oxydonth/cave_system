@@ -28,7 +28,7 @@ from pytest_homeassistant.common import (
 
 ZONE = ZoneInfo("Europe/Berlin")
 ENTITY = "sensor.cave_weather_warnings"
-# Invented: the region's name and warn cell ID, which must show nowhere (W12).
+# Invented: the region's name and warn cell ID, which must show nowhere (U12).
 REGION = "Zzyzxingen"
 CELL = "999999999"
 SEVERITY = {1: "Minor", 2: "Moderate", 3: "Severe", 4: "Extreme"}

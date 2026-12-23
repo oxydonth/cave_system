@@ -1,4 +1,4 @@
-"""From warnings to messages (rules W3 to W6), without Home Assistant."""
+"""From warnings to messages (rules U3 to U6), without Home Assistant."""
 
 from __future__ import annotations
 

@@ -1,0 +1,82 @@
+# Official weather warnings
+
+Before severe weather, one message says what comes, when, and which window to close. The dashboard shows every
+warning of the German weather service (DWD) for your municipality (concept section 22). A home without
+`cave/dwd.yaml` has none of this.
+
+It does not replace a warning app. A warning arrives up to 15 minutes late, and the phone's silent mode still holds.
+
+## Set it up
+
+1. In Home Assistant, under **Settings → Devices & services**, add **Deutscher Wetterdienst (DWD) Weather
+   Warnings**. Enter the **warn cell ID** of your municipality, a number of nine digits (an invented example:
+   `808336044`). Do not choose a device tracker: it would send the phone's exact position. Every 15 minutes the DWD
+   learns the ID and your public IP address.
+2. The entry, its device and its two sensors are named after your place. Give them names without it: rename the
+   entry and the device, for example to "DWD", and the two entities to `sensor.dwd_current` and
+   `sensor.dwd_advance`.
+3. Write `cave/dwd.yaml` in the state directory:
+
+```yaml
+version: 1
+# Optional: without it, the one phone of the helper "Notify: notify action".
+recipients:
+  - notify.mobile_app_pixel_8
+  - notify.mobile_app_sm_a556b
+```
+
+4. Run `./cave apply`.
+5. Try it, with a window open: under **Developer tools → Actions** run `cave_dwd.test` with `kind: storm`.
+
+| Field | Meaning |
+|---|---|
+| `version` | Required, `1`. |
+| `recipients` | Optional: up to 10 notify actions, as the airing reminder's. |
+
+**Never share the DWD integration's diagnostics download** or a screenshot of its entry: they name your
+municipality. The system itself puts no place into its files, logs, messages or repair issues. The DWD's own text on
+the dashboard may name an area.
+
+## What you get
+
+- **A message** before severe weather, 6 hours ahead, with the kind, the level, the times and one hint. Before a
+  storm, a thunderstorm or heavy rain the hint names the open windows.
+- **On the start view and on the wall** one line per kind, for advance information, level 2 and above, and level 1
+  of slippery ice and heat.
+- **On "More"** every warning with the DWD's text (German) and "Source: Deutscher Wetterdienst".
+- `sensor.cave_weather_warnings`: the highest level of the firm warnings in force or ahead, 0 for none.
+
+| Kind | A message from level |
+|---|---|
+| Storm, thunderstorm, heavy rain, slippery ice | 2 |
+| Severe frost | 2 |
+| Heat | 1 |
+| Snow, thaw, everything else (such as fog or UV) | 3 |
+
+- One event, one message. A new one comes only for a higher level. Warnings of one kind that lie at most 6 hours
+  apart (heat and severe frost: 24 hours) are one event.
+- From 22:00 to 07:00 only level 3 and 4 send. From 21:00 on, what would fall due in the night is sent early.
+  Everything else waits until 07:00 and is sent if it has not ended.
+- When a warning has ended or the DWD takes it back, its message disappears from the phone. No new message comes.
+- A message of level 3 or 4 also asks for the TV.
+- Advance information sends nothing once a firm message of the same event was sent.
+
+## When the service cannot be reached
+
+The dashboard keeps showing what it knows. After 3 hours without a newer answer the state is unknown, unless a known
+firm warning still holds, and the dashboard says since when there is no news. It never says "no warnings" then. No
+message says so.
+
+## Repair issues
+
+| Issue | What to do |
+|---|---|
+| The DWD integration is not set up, or more than once | Keep exactly one entry. |
+| The DWD entry has a device tracker or a name | Set it up again with the warn cell ID. |
+| A DWD sensor is disabled | Enable it and its entry. |
+| The DWD sensors have other names | Rename them to `sensor.dwd_current` and `sensor.dwd_advance`. They are read all the same. |
+
+## Take it out
+
+Remove `cave/dwd.yaml` and run `./cave apply`. The DWD's own integration stays; delete its entry if you want the
+DWD to stop learning your warn cell ID.

@@ -1,4 +1,4 @@
-"""From warnings to messages (concept section 22.3, rules W3 to W6).
+"""From warnings to messages (concept section 22.3, rules U3 to U6).
 
 Pure: no Home Assistant. ``step`` takes the known warnings and the stored events and says what to
 send and what to take away. All moments are in UTC; the night is judged in the home's zone.
@@ -13,7 +13,7 @@ from typing import Any, Final
 
 from .reader import FROST, HEAT, ICE, KINDS, RAIN, SNOW, STORM, THAW, THUNDERSTORM, Warn
 
-# W1: the level from which a kind takes part in a message.
+# U1: the level from which a kind takes part in a message.
 MESSAGE_LEVEL: Final = {
     STORM: 2,
     THUNDERSTORM: 2,
@@ -25,10 +25,10 @@ MESSAGE_LEVEL: Final = {
     THAW: 3,
     "other": 3,
 }
-# W3: how far apart two warnings of one kind still make one event.
+# U3: how far apart two warnings of one kind still make one event.
 GAP: Final = timedelta(hours=6)
 LONG_GAP: Final = timedelta(hours=24)
-# W4: how long before its start a firm warning is sent.
+# U4: how long before its start a firm warning is sent.
 AHEAD: Final = timedelta(hours=6)
 
 NIGHT_FROM: Final = 22
@@ -106,7 +106,7 @@ class Message:
 
     @property
     def tv(self) -> bool:
-        """W8: a firm warning of level 3 or 4 also shows on the TV."""
+        """U8: a firm warning of level 3 or 4 also shows on the TV."""
         return self.level is not None and self.level >= NIGHT_LEVEL
 
 
@@ -131,7 +131,7 @@ def next_morning(local: datetime) -> datetime:
 
 
 def due(warnings: Sequence[Warn], sent: int, now: datetime, zone: tzinfo) -> Message | None:
-    """W4 and W5: the message that the warnings of one event call for at ``now``, if any."""
+    """U4 and U5: the message that the warnings of one event call for at ``now``, if any."""
     local = now.astimezone(zone)
     night = is_night(local)
     firm = [w for w in warnings if not w.advance and rank(w.level) > sent]
@@ -171,9 +171,10 @@ class _Cluster:
 def _clusters(
     warnings: Sequence[Warn], events: Sequence[Event], apart: timedelta
 ) -> list[_Cluster]:
-    """W3: what overlaps or lies at most ``apart`` from each other, stored events included."""
+    """U3: what overlaps or lies at most ``apart`` from each other, stored events included."""
     items: list[tuple[datetime, datetime, Warn | Event]] = [
-        (item.start, item.end, item) for item in (*warnings, *events)
+        *((w.start, w.end, w) for w in warnings),
+        *((e.start, e.end, e) for e in events),
     ]
     items.sort(key=lambda entry: entry[0])
     found: list[_Cluster] = []
@@ -212,7 +213,7 @@ def step(
     good_read: bool,
 ) -> Step:
     """What to do at ``now``. ``warnings``: those of the last good read, or ``None`` while
-    nothing is judged (W7), when only the ends of sent messages are acted on. ``good_read``:
+    nothing is judged (U7), when only the ends of sent messages are acted on. ``good_read``:
     this is the first step with these warnings."""
     kept: list[Event] = []
     send: list[Message] = []
@@ -243,7 +244,7 @@ def step(
                     )
                 elif good_read and warnings is not None:
                     event = replace(event, missing=event.missing + 1)
-                # W6: ended, or gone from two good reads in a row.
+                # U6: ended, or gone from two good reads in a row.
                 if event.shown and (event.end <= now or event.missing >= 2):
                     clear.append(kind)
                     event = replace(event, shown=False)

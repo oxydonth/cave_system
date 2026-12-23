@@ -58,7 +58,7 @@ async def test_every_code_is_read_with_its_kind(home: Home) -> None:
     assert home.state == "1"
 
 
-# Rule W1: the level from which each kind takes part in a message.
+# Rule U1: the level from which each kind takes part in a message.
 THRESHOLD = {
     "storm": 2,
     "thunderstorm": 2,
@@ -206,7 +206,7 @@ async def test_the_windows_are_named_and_one_opened_later_sends_nothing(home: Ho
     assert len(home.calls) == 1
 
 
-# --- without the service (rule W7) ------------------------------------------------------------
+# --- without the service (rule U7) ------------------------------------------------------------
 
 
 async def test_a_service_away_for_an_hour_and_a_day(home: Home, weather: Service) -> None:
@@ -361,7 +361,7 @@ async def test_the_end_clears_both_phones_also_when_one_fails(home: Home) -> Non
     assert cleared == ["notify.phone_one", "notify.phone_two"]
 
 
-# --- the set-up (rule W10) --------------------------------------------------------------------
+# --- the set-up (rule U10) --------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -521,7 +521,7 @@ async def test_without_the_script_nothing_else_is_called(home: Home) -> None:
     assert home.state == "3"
 
 
-# --- the region (rule W12) --------------------------------------------------------------------
+# --- the region (rule U12) --------------------------------------------------------------------
 
 
 async def test_the_region_is_nowhere_but_in_home_assistants_own_entry(

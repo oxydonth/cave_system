@@ -1,4 +1,4 @@
-"""What cave_dwd says (concept section 22.4, rule W8), in both languages. No place is in any."""
+"""What cave_dwd says (concept section 22.4, rule U8), in both languages. No place is in any."""
 
 from __future__ import annotations
 

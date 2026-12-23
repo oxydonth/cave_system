@@ -1,4 +1,4 @@
-"""What is read of the DWD's attributes (rules W1, W2, W9), without Home Assistant."""
+"""What is read of the DWD's attributes (rules U1, U2, U9), without Home Assistant."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from custom_components.cave_dwd.reader import KIND_OF_CODE, last_update, plain_t
 
 START = datetime(2030, 7, 1, 12, tzinfo=UTC)
 
-# Rule W1's table, written out.
+# Rule U1's table, written out.
 TABLE = {
     "storm": [51, 52, 53, 54, 55, 56],
     "thunderstorm": [*range(31, 50), 90, 91, 92, 93, 94, 95, 96],

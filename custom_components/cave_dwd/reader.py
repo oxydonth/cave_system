@@ -1,4 +1,4 @@
-"""What the DWD's two sensors say, as warnings (concept section 22.2, rules W1, W2 and W9).
+"""What the DWD's two sensors say, as warnings (concept section 22.2, rules U1, U2 and U9; 22.4).
 
 Pure: no Home Assistant. Every value comes from the weather service through Home Assistant's own
 integration and is untrusted: bounded, checked and, for the text, made plain.
@@ -15,7 +15,7 @@ from typing import Any, Final
 
 # The most warnings read from one sensor; a region has a handful.
 MAX_WARNINGS: Final = 100
-# The most characters of the DWD's text that are shown (W9), before the escapes are added.
+# The most characters of the DWD's text that are shown (U9), before the escapes are added.
 MAX_TEXT: Final = 500
 
 TEST_CODES: Final = frozenset({98, 99})
@@ -31,7 +31,7 @@ SNOW: Final = "snow"
 THAW: Final = "thaw"
 OTHER: Final = "other"
 
-# W1: the event codes of each kind; every code that is not listed is "other".
+# U1: the event codes of each kind; every code that is not listed is "other".
 _CODES: Final = {
     STORM: (*range(51, 57),),
     THUNDERSTORM: (*range(31, 50), *range(90, 97)),
@@ -74,7 +74,7 @@ def _moment(value: object) -> datetime | None:
 
 def plain_text(*parts: object) -> str:
     """The DWD's words as one line of plain text: folded, cut at ``MAX_TEXT`` characters, and
-    with every punctuation mark escaped, so that no Markdown, HTML, link or address works (W9).
+    with every punctuation mark escaped, so that no Markdown, HTML, link or address works (U9).
     """
     words = " ".join(part[: 4 * MAX_TEXT] for part in parts if isinstance(part, str) and part)
     # Control, format and unassigned characters, which could reorder or hide text.
@@ -84,7 +84,7 @@ def plain_text(*parts: object) -> str:
 
 
 def read(attributes: Mapping[str, Any], *, advance: bool) -> tuple[Warn, ...]:
-    """The warnings of one sensor's attributes; what is no warning is left out (W2)."""
+    """The warnings of one sensor's attributes; what is no warning is left out (U2)."""
     count = attributes.get("warning_count")
     if not isinstance(count, int) or isinstance(count, bool):
         return ()

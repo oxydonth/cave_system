@@ -90,6 +90,10 @@ recorder:
       # The router's throughput, several changing numbers every few seconds.
       - sensor.*_throughput
       - sensor.*_durchsatz*
+      # The DWD's two sensors (concept section 22.5), by the guide's names: they change at every
+      # poll, and their attributes name the region.
+      - sensor.dwd_current
+      - sensor.dwd_advance
     # The notifications package (packages/cave_notifications.yaml) checks once a minute through a
     # run of its automation "Cave: notify about what needs attention", which fires
     # `cave_attention_check`; recorded, each quiet minute would add four rows and a logbook line.
@@ -97,10 +101,6 @@ recorder:
     # attention sensors keep their history (tests/packages/test_recorder.py).
     entities:
       - automation.cave_notify_about_what_needs_attention
-      # The DWD's two sensors (concept section 22.2), by the guide's names: they change at every
-      # poll, and their attributes name the region.
-      - sensor.dwd_current
-      - sensor.dwd_advance
     event_types:
       - cave_attention_check
       # The parcels' mailbox (concept section 19): the event holds sender and subject, and a

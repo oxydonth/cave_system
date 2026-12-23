@@ -48,6 +48,7 @@ rooms view before:
 | Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17): a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy (and euros, with `price_entity`). Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
 | Parcels | Only with parcels (`cave/parcels.yaml`, concept section 19, [parcels.md](parcels.md)): the heading "Parcels" and a line per parcel with its carrier and its day and time window, or its status, and a note when the mailbox has been unreachable for more than a day |
 | Bins | Only with bin days (`cave/bins.yaml`, concept section 21, [bins.md](bins.md)): the heading "Bins" ("Müll" with the message language Deutsch), every bin's next date and until when the dates reach, or that no date is left; with the city's form also what asking it came to and the number of unknown entries, when there is something |
+| Weather warnings | Only with weather warnings (`cave/dwd.yaml`, concept section 22, [weather-warnings.md](weather-warnings.md)): the heading "Weather warnings" ("Wetterwarnungen" with the message language Deutsch), every warning with its kind, level and times, the weather service's text in German, and its source; or since when there is no news, or that the warnings are not set up |
 | Temperatures, 24 hours | The flat's temperatures over the last 24 hours (below) |
 
 **Where each thing went.** Work package 68 moved, and removed, these parts of the rooms view;
@@ -67,6 +68,7 @@ nothing else changed, and no entity, setting or notification:
 | Garage door, cooling, laundry | "More", complete; on the start view a line only while each has something to say |
 | Parcels (work package 72) | "More", complete; on the start view a card only while a parcel is expected or was delivered today |
 | Bin days (work package 81) | "More", complete; on the start view a line only while a collection is today or tomorrow, or no date is left |
+| Weather warnings (work package 83) | "More", complete; on the start view a card only while a line is due, or there is no news |
 | The Maintenance and Insights tabs | Subviews with the same addresses, reached from "More" (and maintenance from the banner) |
 | The rooms' pages | Unchanged |
 
@@ -140,6 +142,12 @@ start view, only while a collection is today or tomorrow, a line such as "Tomorr
 (a tap opens "More"), and "No bin dates left" once none is; on "More" every bin's next date and until
 when the dates reach. Unlike the other words of the dashboard, these follow the message language
 (**Notify: message language**): English or German. Built-in cards.
+
+**The weather warnings' cards.** Only with `cave/dwd.yaml` (concept section 22.6,
+[weather-warnings.md](weather-warnings.md)): on the start view one line per kind, such as "Storm, level 3,
+today 18:00 to 23:00", with the open windows under a storm, a thunderstorm or heavy rain (a tap opens "More");
+on "More" every warning with the weather service's text and "Source: Deutscher Wetterdienst". These words follow
+the message language too. Built-in cards.
 
 **Everything off and Good night.** With a lamp in `cave/lamps.yaml`, after the tiles: the button
 "Everything off" and, with the key `good_night`, "Good night"; a tap acts at once. Under them one
@@ -393,7 +401,7 @@ switch it off, and a home without rooms gets a note there instead.
 
 | Part | What it shows and does |
 |---|---|
-| Top left | A chip per `presence` entity (its friendly name and "home" or "out"), a chip per machine of `laundry.yaml` (off, running with the time since its start, done, interrupted or not reachable; a tap opens its details, nothing switches it), and, with `cave/parcels.yaml`, one chip for the parcels while one is expected or was delivered today, with the number and the next arrival ("2 Pakete · Hermes heute 14:00–16:00"; a tap opens "More"), and, with `cave/bins.yaml`, one chip while a collection is today or tomorrow ("Tomorrow: paper, organic") or no date is left (a tap opens "More") |
+| Top left | A chip per `presence` entity (its friendly name and "home" or "out"), a chip per machine of `laundry.yaml` (off, running with the time since its start, done, interrupted or not reachable; a tap opens its details, nothing switches it), and, with `cave/parcels.yaml`, one chip for the parcels while one is expected or was delivered today, with the number and the next arrival ("2 Pakete · Hermes heute 14:00–16:00"; a tap opens "More"), and, with `cave/bins.yaml`, one chip while a collection is today or tomorrow ("Tomorrow: paper, organic") or no date is left (a tap opens "More"), and, with `cave/dwd.yaml`, a chip per weather warning line as on the start view, or since when there is no news (a tap opens "More"; in the browser's language) |
 | Top middle | Time and date |
 | Top right | A chip per kind of attention that is not zero (`sensor.cave_attention_*`, a tap opens the maintenance view), the weather and the outdoor values (below) |
 | Room tiles | Per room, in the order of `heating.yaml` with the watched rooms last: temperature, humidity, the last 24 hours as a line, and the target with its reason, "Window open", "High mould risk" or "Not reachable". A tap puts the room into the dial |

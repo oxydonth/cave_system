@@ -3,9 +3,9 @@ section 22).
 
 The rules are in ``reader.py`` and ``events.py``. They are asked every minute, at the start of
 Home Assistant and when one of the DWD's sensors changes. It calls ``script.cave_notify`` and
-``script.cave_notify_clear`` and nothing else (W11).
+``script.cave_notify_clear`` and nothing else (U11).
 
-The region stays in Home Assistant's own entry (W12): nothing here logs an entity ID, a title, an
+The region stays in Home Assistant's own entry (U12): nothing here logs an entity ID, a title, an
 attribute or the text of an error, any of which can hold it.
 """
 
@@ -53,7 +53,7 @@ _LOGGER = logging.getLogger(__package__)
 # A contract: while it is open, `cave` counts the stack as not healthy (concept section 4.5).
 ISSUE_FILE_INVALID: Final = "applied_file_invalid"
 
-# W7: after this long without a newer answer the service counts as unreachable, and after the
+# U7: after this long without a newer answer the service counts as unreachable, and after the
 # second the state is unknown unless a known firm warning still holds.
 STALE_AFTER: Final = timedelta(minutes=45)
 UNKNOWN_AFTER: Final = timedelta(hours=3)
@@ -291,7 +291,7 @@ class DwdRuntime:
             )
 
     def _report(self, found: sources.Sources) -> None:
-        """The repair issues of W10, which name no region."""
+        """The repair issues of U10, which name no region."""
         if found.problem != self.problem and found.problem is not None:
             _LOGGER.warning("The DWD's integration is not set up as needed (%s)", found.problem)
         self.problem = found.problem
