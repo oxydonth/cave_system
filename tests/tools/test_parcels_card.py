@@ -8,6 +8,7 @@ and review the diff. The templates are rendered by Home Assistant's own engine.
 
 import os
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 
 from tools.render_dashboard import (
+    NEON,
     PARCELS,
     DashboardError,
     check_dashboard,
@@ -45,7 +47,11 @@ def view(dashboard: dict[str, Any], path: str) -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize(
     ("name", "render"),
-    [("dashboard.yaml", render_file), ("wall.yaml", render_wall_file)],
+    [
+        ("dashboard.yaml", render_file),
+        ("wall.yaml", render_wall_file),
+        ("neon.yaml", partial(render_wall_file, look=NEON)),
+    ],
 )
 def test_output_matches_the_golden_file(name: str, render: Any) -> None:
     actual = render(HEATING, parcels=PARCELS_FILE)
