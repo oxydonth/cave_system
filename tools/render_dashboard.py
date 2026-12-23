@@ -37,8 +37,10 @@ is the floor plan card with the geometry of the applied ``plan.yaml`` (work pack
 the output the generator writes ``wall.yaml``, the wall dashboard: one card that fills the
 screen, with the rooms, the lamps and the machines of the same files; ``neon.yaml``, the same
 card in the neon look, with ``--plan`` also a second view with the floor plan in that look and tabs
-between the two; and ``floor_plan.yaml``,
-the floor plan as a dashboard of its own in the sidebar: the plan card alone, or what is missing.
+between the two; ``floor_plan.yaml``,
+the floor plan as a dashboard of its own in the sidebar: the plan card alone, or what is missing;
+and ``month.yaml``, the month in numbers (work package 84): the month card alone, or what is
+missing.
 Maintenance and, while ``insights`` is configured, the insights view of concept section
 5.8 are subviews with their back arrow to "More"; each room has a page of its own (a subview whose
 back arrow leads to the start view) with its full card, its warm-up buttons, its week and the lamps
@@ -185,8 +187,11 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
         | {"icon_tap_action", "icon_hold_action", "icon_double_tap_action"}
         | {"visibility", "grid_options"}
     ),
-    # The system's own cards (work packages 70 and 85, concept sections 6 and 10): their
+    # The system's own cards (work packages 70, 84 and 85, concept sections 6 and 10): their
     # configuration as this generator writes it, homeassistant/www.
+    "custom:cave-month-card": frozenset(
+        {"type", "language", "rooms", "costs", "laundry", "costs_page", "grid_options"}
+    ),
     "custom:cave-wall-card": _WALL_OPTIONS,
     "custom:cave-neon-card": _WALL_OPTIONS | {"tabs"},
     "custom:cave-plan-card": _PLAN_OPTIONS,
@@ -4634,6 +4639,8 @@ def _more_view(
 
 WALL_URL = "/cave-wall"
 """The wall dashboard's address (``configuration.yaml``)."""
+MONTH_FILE = "month.yaml"
+"""The file of the month's dashboard (work package 84), written beside the others."""
 FLOOR_PLAN_FILE = "floor_plan.yaml"
 """The file of the floor plan's own dashboard, written beside the others. Not ``plan.yaml``, the
 name of the owner's file."""
@@ -5501,6 +5508,54 @@ def render_plan_file(
         return render(plan_dashboard(home, placed, lit, machines), WALL_HEADER)
 
 
+def month_dashboard(home: Home, costs: bool = False, laundry: bool = False) -> dict[str, Any]:
+    """The month in numbers (work package 84): the month card alone, filling the view, or without
+    ``insights:`` what is missing. The card asks the integrations for the figures; its
+    configuration holds only the rooms' pages and which parts exist."""
+    card: Card
+    if home.insights:
+        card = {
+            "type": "custom:cave-month-card",
+            "language": _LANGUAGE.get(),
+            "rooms": [
+                {"id": room.id, "page": f"{DASHBOARD_URL}/{room_path(room)}"} for room in home.rooms
+            ],
+            "costs": costs,
+            "laundry": laundry,
+            "costs_page": f"{DASHBOARD_URL}/costs",
+            "grid_options": {"columns": "full"},
+        }
+    else:
+        card = {"type": "markdown", "content": _as_is(_t("month_no_insights"))}
+    title = _t("title_month")
+    view = {"title": title, "path": "month", "type": "panel", "cards": [card]}
+    dashboard: dict[str, Any] = {"title": title, "views": [view]}
+    problems = check_dashboard(dashboard)
+    if problems:
+        raise DashboardError(
+            "the generator produced a card that is not allowed: " + "; ".join(problems)
+        )
+    return dashboard
+
+
+def render_month_file(
+    source: Path,
+    costs: Path | None = None,
+    laundry: Path | None = None,
+    language: str = texts.ENGLISH,
+) -> str:
+    """The text of ``dashboards/month.yaml`` for the same files."""
+    home = load_home(source)
+    # Read and checked as for the other dashboards, so that a file they refuse is refused here.
+    if costs is not None:
+        load_costs(costs, home)
+    if laundry is not None:
+        load_laundry(laundry)
+    with speaking(language):
+        dashboard = month_dashboard(home, costs is not None, laundry is not None)
+        return render(dashboard, WALL_HEADER)
+
+
 def automation_files(
     source: Path,
     lamps: Path | None,
@@ -5735,8 +5790,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.plan),
                 language,
             )
+            month = render_month_file(
+                source,
+                cast(Path | None, args.costs),
+                cast(Path | None, args.laundry),
+                language,
+            )
             for name, wall in walls.items():
                 _write_atomically(args.output.with_name(name), wall)
+            _write_atomically(args.output.with_name(MONTH_FILE), month)
             _write_atomically(args.output.with_name(FLOOR_PLAN_FILE), floor_plan)
             _write_atomically(args.output, text)
     except DashboardError as err:

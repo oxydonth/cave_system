@@ -71,6 +71,12 @@
     },
     "reload_failed": {
       "message": "The applied laundry.yaml is not valid, so the running configuration stays: {errors}"
+    },
+    "month_future": {
+      "message": "This month has not begun yet."
+    },
+    "month_before": {
+      "message": "There is no data for this month: the list of runs begins later."
     }
   },
   "issues": {
@@ -91,6 +97,16 @@
     "reload": {
       "name": "Reload",
       "description": "Reads the applied laundry.yaml again."
+    },
+    "month": {
+      "name": "Month in numbers",
+      "description": "Answers for a month and the two it is compared with: per machine the runs with their kWh and euros. It changes nothing.",
+      "fields": {
+        "month": {
+          "name": "Month",
+          "description": "As 2026-11. Default: the month of yesterday."
+        }
+      }
     }
   }
 }

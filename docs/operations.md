@@ -395,8 +395,9 @@ share (concept section 4.5):
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
    an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml`,
    `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml`, `laundry.yaml` and `tv.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
-   and applies nothing. The same run makes the wall's, the neon look's and the floor plan's files
-   beside it (`dashboards/wall.yaml`, `dashboards/neon.yaml`, `dashboards/floor_plan.yaml`). Each file is replaced in one step, and left untouched when it comes out
+   and applies nothing. The same run makes the wall's, the neon look's, the floor plan's and the month's files
+   beside it (`dashboards/wall.yaml`, `dashboards/neon.yaml`, `dashboards/floor_plan.yaml`,
+   `dashboards/month.yaml`). Each file is replaced in one step, and left untouched when it comes out
    the same. Nothing is reloaded, as after `./cave apply`: Home Assistant reads a changed
    dashboard file by itself the next time the page is opened. If the generator fails, the release
    stays installed (exit status 0), the dashboard stays as it was, and one notification says so

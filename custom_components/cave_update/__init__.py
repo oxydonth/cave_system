@@ -30,6 +30,16 @@ CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 PLATFORMS = [Platform.BUTTON, Platform.UPDATE]
 
 PLACEHOLDERS = {
+    "dashboards/month.yaml": """\
+# Placeholder until `./cave apply` generates the month's dashboard from cave/heating.yaml.
+title: Trends
+views:
+  - title: Trends
+    cards:
+      - type: markdown
+        content: >-
+          This page is not made yet. With rooms in `cave/heating.yaml`, `./cave apply` makes it.
+""",
     "dashboards/floor_plan.yaml": """\
 # Placeholder until `./cave apply` generates the floor plan's dashboard.
 title: Plan

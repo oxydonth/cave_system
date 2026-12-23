@@ -575,6 +575,44 @@ Version 1 (a picture and positions in percent) is not drawn any more.
   version 2, or move it away (the tab disappears), then `./cave apply`.
 - The picture in `www/` is no longer used and can be deleted. There is no converter.
 
+### The month in numbers
+
+**Trends** in the sidebar, at `/cave-month`, puts a month beside the month before or the same month a
+year earlier. The arrows go from the first month with data to the running one. A month that is still
+running counts up to yesterday and is compared with the same days; both ranges are named at the top.
+
+It needs `insights` in `heating.yaml` (without it the page says so). With costs it adds units, euros,
+measured devices and cooling; with a laundry the machines. It asks when you open it or change the
+month, not on a timer. A tap on a day of the chart, or the arrows under it, reads out that day's
+values.
+
+What a comparison can say, and what it cannot:
+
+- **A figure** is what was measured. Days of which less than three quarters are known are left out,
+  and the card says how many days count ("26 of 28 days"). Nothing is filled in or scaled up.
+- **A change** (▲ ▼ =) stands under its figure. A percentage is "per day": it compares the average
+  per counted day, so months of different length can be compared, and can say "= 0 % per day" beside
+  two different totals. Temperatures and humidity change by the difference of the two values shown.
+  A change is left out, with the reason, when a side has fewer than 7 days, too many gaps, a zero to
+  compare with, raw beside rated units, hours held back, other devices or rooms, or windows told by
+  another source. Lowest and highest, runs and days with a mould risk have no change.
+- **A sum** of all devices, of the cooling or of all rooms is compared only when the same ones,
+  counted for the same days, make up both months. So a new plug or room leaves the sum without a
+  change until both sides have it.
+- **It does not say why.** A colder month, a changed schedule, a holiday and a new radiator all
+  change the figures. The degree-days show how cold it was; nothing is corrected by them.
+- **Temperatures** of a room without a sensor are the thermostat's, which sits at the radiator; the
+  card says so.
+- **A new or renamed sensor** starts without a past. To keep it, give the new sensor the entity ID
+  of the old one; its statistics go on under that name.
+- **An outage** shows as missing days. Days older than the book of days cannot be checked for one,
+  and the card says when it used any.
+- **Euros** are those of the costs: a month that is over equals "last month" there; the running
+  month is estimated. The notes below the figures name what they cannot tell.
+
+**Who may see it:** everyone who can log in. A month's figures can tell when somebody was away. The
+page gives no time of day and no value per day except heat demand and outdoor temperature.
+
 ### Looking back
 
 Home Assistant keeps the exact course of measured numbers for 30 days, every state for 90 days
@@ -619,8 +657,9 @@ cards cannot be mounted on a file, so the new release would not start.
 The built-in cards cannot draw a dial that only its knob moves, or a floor plan from geometry, so
 the release carries cards of its own, `homeassistant/www/cave-wall-card.js`,
 `cave-plan-card.js`, `cave-neon-card.js` and `cave-neon-plan-card.js` (the wall card and the plan
-card drawn in [the neon look](#the-neon-look)) and `cave-tv-card.js` (the TV's part of the wall card
-and of the neon look).
+card drawn in [the neon look](#the-neon-look)), `cave-month-card.js`
+([the month in numbers](#the-month-in-numbers)) and `cave-tv-card.js` (the TV's part of the wall
+card and of the neon look).
 They are plain JavaScript without a dependency, served from the release (no
 internet, no HACS, no build step), and they run in your browser with your session, so what they may
 do is fixed and checked:
@@ -635,6 +674,8 @@ do is fixed and checked:
   `volume_up` on the TV's entity and `input_button.press` on "Switch off". The wall card hands it
   Home Assistant's object and its own configuration; without that file, or if it fails, the wall
   card is drawn without the TV;
+- on the month card only `cave_heating.month`, `cave_costs.month` and `cave_laundry.month`, which
+  change nothing;
 - one websocket call, the 24 hours of history of the wall's rooms;
 - navigation only to pages of `/cave-heating`, and to `/cave-neon/neon` and `/cave-neon/plan`;
 - no `fetch`, WebSocket, `eval`, storage or anything from another host, and every name and state is
@@ -684,7 +725,8 @@ the cameras' automations ([cameras.md](cameras.md#3-describe-it-and-apply)).
 With `cave/plan.yaml` it validates that file too, after the lamps' and the laundry's files, and
 adds the line `Applied plan:` ([the plan view](#the-plan-view)). The same run writes
 `dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)) and `dashboards/neon.yaml`
-([the neon look](#the-neon-look)) and `dashboards/floor_plan.yaml`
+([the neon look](#the-neon-look)), `dashboards/month.yaml` ([the month in numbers](#the-month-in-numbers))
+and `dashboards/floor_plan.yaml`
 ([the plan in the sidebar](#the-plan-in-the-sidebar)).
 
 Once the applied copy is stored, a later failure cannot undo it, so the command carries on and
@@ -767,11 +809,11 @@ A regeneration cut off by a power cut is made by the recovery at the next boot. 
 back the dashboard from before the update with the rest of the state.
 [How an update works](operations.md#how-an-update-works), step 5, has the details.
 
-### Built-in cards, and the release's own two
+### Built-in cards, and the release's own
 
 The heating dashboard uses Home Assistant's own cards (`heading`, `thermostat`, `tile`,
 `entities`, `history-graph`, `markdown`, the costs' `statistics-graph` and `statistic`, and `map`
-on the plan) and the release's two cards
+on the plan) and the release's own cards
 ([why](#why-a-custom-card-and-what-it-may-do)); no third-party frontend code is loaded. The generator checks
 what it produces against a list of card types, features, badge types and options
 (`ALLOWED_CARD_OPTIONS` and its companions in `tools/render_dashboard.py`), taken from the

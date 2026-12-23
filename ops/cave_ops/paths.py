@@ -247,6 +247,11 @@ class Paths:
         return self.ha_config / "dashboards" / "floor_plan.yaml"
 
     @property
+    def month_dashboard(self) -> Path:
+        """``dashboards/month.yaml``: the month in numbers, written beside them."""
+        return self.ha_config / "dashboards" / "month.yaml"
+
+    @property
     def neon_dashboard(self) -> Path:
         """``dashboards/neon.yaml``: the wall dashboard in the neon look, written beside it."""
         return self.ha_config / "dashboards" / "neon.yaml"

@@ -438,6 +438,14 @@ table, then this page.
 | {name}: the reading {value} of {day} is held as implausible until it is confirmed or corrected | {name}: Der Wert {value} vom {day} ist unplausibel und zurückgehalten, bis er bestätigt oder korrigiert ist |
 | bill {start} to {end}: allocator {serial} of {radiator} has {read} rated units by the readings and {billed} on the bill | Abrechnung {start} bis {end}: Verteiler {serial} von {radiator} hat nach den Ablesungen {read} bewertete Einheiten, laut Abrechnung {billed} |
 | bill {start} to {end}: the readings make the heating {read} €, the bill {billed} € | Abrechnung {start} bis {end}: nach den Ablesungen kostet die Heizung {read} €, laut Abrechnung {billed} € |
+| Estimated: a month without a reading at each end, and the running one, are spread over the days by the heating's hours. | Geschätzt: Monate ohne Ablesung an beiden Enden und der laufende Monat werden nach den Heizstunden auf die Tage verteilt. |
+| Rough euros: scaled from the advance payment, which also covers hot water. They cannot tell a refund or a back payment. | Grobe Euro: aus der Vorauszahlung hochgerechnet, die auch das Warmwasser enthält. Eine Rückzahlung oder Nachzahlung lässt sich daraus nicht ablesen. |
+| Provisional euros: priced with a price that is not the bill of their period. | Vorläufige Euro: mit einem Preis gerechnet, der nicht aus der Abrechnung dieses Zeitraums stammt. |
+| The cooling's energy is unverified until it has been compared with a meter. | Der Kühlstrom ist ungeprüft, bis er mit einem Zähler verglichen wurde. |
+| Raw units: a scale or rating factor is unknown, so they cannot be added to rated ones. | Rohe Einheiten: Ein Umrechnungsfaktor fehlt, sie lassen sich nicht mit bewerteten vergleichen. |
+| The base share is not known for every day, so these euros leave part of it out. | Der Grundkostenanteil ist nicht für jeden Tag bekannt, diese Euro enthalten ihn nur teilweise. |
+| Some euros are missing: not every day or hour with consumption has a price. | Manche Euro fehlen: Nicht jeder Tag und jede Stunde mit Verbrauch hat einen Preis. |
+| Some hours of a counter are held as implausible and are not in the figures. | Einige Stunden eines Zählers sind als unplausibel zurückgehalten und fehlen in den Zahlen. |
 | unknown | unbekannt |
 | phone | Handy |
 | dashboard | Dashboard |
@@ -782,6 +790,7 @@ table, then this page.
 |---|---|
 | Heating | Heizung |
 | Wall | Wandanzeige |
+| Trends | Trends |
 | Neon | Neon |
 | Home | Zuhause |
 | Costs | Kosten |
@@ -789,6 +798,7 @@ table, then this page.
 | More | Mehr |
 | Maintenance | Wartung |
 | Insights | Auswertung |
+| The month in numbers needs the heating insights. Add `insights: {}` to `cave/heating.yaml` and run `./cave apply`. | Für den Monat in Zahlen braucht es die Auswertung der Heizung. Ergänze `insights: {}` in `cave/heating.yaml` und führe `./cave apply` aus. |
 | {items} and {last} | {items} und {last} |
 | Window contact | Fensterkontakt |
 | Window contact {number} | Fensterkontakt {number} |

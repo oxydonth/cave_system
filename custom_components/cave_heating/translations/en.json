@@ -495,6 +495,18 @@
     "holiday_over": {
       "message": "This holiday is over: it ended at {end}. Set new dates first."
     },
+    "month_before": {
+      "message": "There is no data for this month: the book of days begins later."
+    },
+    "month_future": {
+      "message": "This month has not begun yet."
+    },
+    "month_busy": {
+      "message": "Too many questions about a month at once. Try again in a moment."
+    },
+    "month_off": {
+      "message": "The month needs the heating insights. Add insights to cave/heating.yaml and run ./cave apply."
+    },
     "no_room": {
       "message": "The target contains no room thermostat of Cave Heating. Choose a room thermostat (climate.cave_ followed by the room id), or the device or area of a room."
     },
@@ -608,6 +620,16 @@
     "resume_schedule": {
       "name": "Resume schedule",
       "description": "Ends a boost or override in the chosen rooms."
+    },
+    "month": {
+      "name": "Month in numbers",
+      "description": "Answers for a month and the two it is compared with: weather, heat demand, temperature, humidity, mould risk and open windows. It changes nothing.",
+      "fields": {
+        "month": {
+          "name": "Month",
+          "description": "As 2026-11. Default: the month of yesterday."
+        }
+      }
     }
   }
 }

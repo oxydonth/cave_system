@@ -11,7 +11,13 @@ from typing import Any
 
 import yaml
 
-from tools.render_dashboard import NEON, render_file, render_plan_file, render_wall_file
+from tools.render_dashboard import (
+    NEON,
+    render_file,
+    render_month_file,
+    render_plan_file,
+    render_wall_file,
+)
 
 TOOLS = Path(__file__).parent
 # Each file of a home, by the argument of the generator that takes it.
@@ -161,9 +167,9 @@ def inputs() -> dict[str, Home]:
     return found
 
 
-def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str, str]:
-    """The heating, the wall, the floor plan's and the neon dashboard of ``home``, its files
-    written into ``folder``."""
+def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str, str, str]:
+    """The heating, the wall, the floor plan's, the neon and the month's dashboard of ``home``, its
+    files written into ``folder``."""
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in home.items():
         (folder / f"{name}.yaml").write_text(
@@ -186,7 +192,10 @@ def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str,
         language=language,
         **{name: path for name, path in paths.items() if name in PLAN_FILES},
     )
-    return heating, wall, plan, neon
+    month = render_month_file(
+        source, costs=paths.get("costs"), laundry=paths.get("laundry"), language=language
+    )
+    return heating, wall, plan, neon, month
 
 
 def owner_strings(home: Home) -> set[str]:

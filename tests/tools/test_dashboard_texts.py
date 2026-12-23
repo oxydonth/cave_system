@@ -250,7 +250,7 @@ def test_a_name_appears_as_the_file_has_it(
         }
     }
 
-    heating, wall, _plan, neon = render_home(home, tmp_path, language)
+    heating, wall, _plan, neon, _month = render_home(home, tmp_path, language)
 
     dashboard = yaml.safe_load(heating)
     assert NAME in [view["title"] for view in dashboard["views"]]
@@ -271,7 +271,7 @@ def test_the_command_line_takes_the_language(tmp_path: Path) -> None:
     }.items():
         assert main([str(source), str(tmp_path / name / "heating.yaml"), *arguments]) == 0
 
-    for file in ("heating.yaml", "wall.yaml", "neon.yaml", "floor_plan.yaml"):
+    for file in ("heating.yaml", "wall.yaml", "neon.yaml", "floor_plan.yaml", "month.yaml"):
         assert (tmp_path / "en" / file).read_bytes() == (tmp_path / "none" / file).read_bytes()
         german = (tmp_path / "de" / file).read_text(encoding="utf-8").splitlines()
         assert german[2] == "# Language: de", file
@@ -302,6 +302,7 @@ SAME_IN_BOTH = {
     "remote_line",
     "remote_line_press",
     "room_line",
+    "title_month",
     "title_neon",
     "unit_kelvin",
     "units_kwh",
@@ -359,3 +360,12 @@ def test_the_command_line_refuses_another_language(
         main(["heating.yaml", str(tmp_path / "out.yaml"), "--language", LANGUAGE])
 
     assert "invalid choice" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("value", "found"), [("de", False), ("en", False), ("Deutsch", True)])
+def test_only_a_languages_code_passes_under_the_key_language(value: str, found: bool) -> None:
+    guard = Guard(set())
+
+    guard.file(yaml.safe_dump({"views": [{"cards": [{"type": "x", "language": value}]}]}))
+
+    assert bool(guard.problems) is found

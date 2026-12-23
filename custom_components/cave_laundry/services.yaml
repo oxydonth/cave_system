@@ -1,1 +1,8 @@
 reload:
+
+month:
+  fields:
+    month:
+      example: "2026-11"
+      selector:
+        text:

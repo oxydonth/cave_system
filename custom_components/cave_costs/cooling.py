@@ -467,13 +467,10 @@ def build(
         return shown
     rooms = [room.room for room in cooling.rooms if room.room in figures]
     for period, (first, last, label) in cooling_periods(now, tz).items():
-        begins, ends = day_start(first, tz), day_start(last + timedelta(days=1), tz)
-        counted = period_sums(figures, rooms, cooling.priced, begins, ends)
-        sums, total, priced = counted.sums, counted.total, counted.priced
-        home_cents, room_cents = counted.home_cents, counted.scope_cents
-        for scope, found in [(HOME, total), *sums.items()]:
-            amount = home_cents if scope == HOME else room_cents.get(scope)
-            kind = weakest(found.kinds)
+        counted, scopes = period_scopes(cooling, figures, first, last, tz)
+        total, priced = counted.total, counted.priced
+        for scope, found in [(HOME, total), *counted.sums.items()]:
+            amount, kind = scopes[scope].cents, scopes[scope].kind
             attributes: dict[str, Any] = {
                 "period": label,
                 "kind": kind.label if kind is not None else None,
@@ -499,8 +496,36 @@ def build(
                 attributes["room"] = names.get(scope, scope)
             if not priced and cooling.priced and found.unpriced == [] and total.unpriced:
                 attributes["not_priced"] = "another room's hours have no price"
-            shown[(scope, period)] = Shown(_kwh(found.kwh), attributes)
+            shown[(scope, period)] = Shown(scopes[scope].kwh, attributes)
     return shown
+
+
+@dataclass(frozen=True)
+class Scope:
+    """One cooled room's (or the flat's) figure over some days, as its entity shows it."""
+
+    sum: Sum
+    kwh: float
+    cents: int | None
+    kind: Kind | None
+
+
+def period_scopes(
+    cooling: Cooling,
+    figures: Mapping[str, RoomFigures],
+    first: date,
+    last: date,
+    tz: tzinfo,
+) -> tuple[PeriodSums, dict[str, Scope]]:
+    """The cooled rooms' and the flat's (``home``) figure from ``first`` to ``last``."""
+    rooms = [room.room for room in cooling.rooms if room.room in figures]
+    begins, ends = day_start(first, tz), day_start(last + timedelta(days=1), tz)
+    counted = period_sums(figures, rooms, cooling.priced, begins, ends)
+    scopes: dict[str, Scope] = {}
+    for scope, found in [(HOME, counted.total), *counted.sums.items()]:
+        amount = counted.home_cents if scope == HOME else counted.scope_cents.get(scope)
+        scopes[scope] = Scope(found, _kwh(found.kwh), amount, weakest(found.kinds))
+    return counted, scopes
 
 
 def problems(

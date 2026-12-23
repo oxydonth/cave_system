@@ -548,7 +548,7 @@ def estimate_periods(now: datetime, tz: tzinfo) -> dict[str, tuple[date, date, s
     }
 
 
-def _day_figure(
+def day_figure(
     config: CostsConfig,
     days: Mapping[str, Days],
     radiator_ids: list[str],
@@ -657,7 +657,7 @@ def _estimates(
     base_where = "per room by floor area" if config.areas_known else "for the flat only"
     today = now.astimezone(tz).date()
     for name, (first, last, label) in estimate_periods(now, tz).items():
-        flat, flat_how = _day_figure(
+        flat, flat_how = day_figure(
             config,
             report.days,
             [radiator.id for radiator in config.radiators],
@@ -668,7 +668,7 @@ def _estimates(
             names,
         )
         rooms = {
-            room.id: _day_figure(
+            room.id: day_figure(
                 config,
                 report.days,
                 model.room_radiators(config, room.id),

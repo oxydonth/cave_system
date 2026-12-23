@@ -20,6 +20,7 @@ WWW = REPO / "homeassistant" / "www"
 CARDS = sorted(card_check.SERVICES)
 WALL = "cave-wall-card.js"
 NEON = card_check.LOOK
+MONTH = card_check.MONTH_CARD
 PLAN_NEON = card_check.PLAN_LOOK
 LOOKS = sorted(card_check.LOOKS)
 FONTS = sorted(path.name for path in (WWW / "fonts").iterdir())
@@ -573,6 +574,7 @@ def test_the_resources_are_the_cards_with_their_hashes() -> None:
             "cave-plan-card.js",
             "cave-neon-card.js",
             "cave-neon-plan-card.js",
+            "cave-month-card.js",
             "cave-tv-card.js",
         )
     ]
@@ -611,7 +613,7 @@ def test_the_wall_cards_reasons_are_the_integrations() -> None:
     assert sorted(_list(WALL, "REASONS")) == sorted(reason.value for reason in Reason)
 
 
-@pytest.mark.parametrize("name", [n for n in CARDS if n not in (*LOOKS, card_check.TV)])
+@pytest.mark.parametrize("name", [n for n in CARDS if n not in (*LOOKS, card_check.TV, MONTH)])
 def test_the_weather_states_are_home_assistants(name: str) -> None:
     match = re.search(r"const WEATHER = \{(.*?)\};", source(name), re.DOTALL)
     assert match is not None
@@ -700,3 +702,36 @@ def test_the_wall_card_hands_hass_to_the_tv_card_and_to_nothing_else(added: str)
     for name in (NEON, "cave-plan-card.js"):
         handed = 'x() { this.$("cave-tv-card")?.show(this._h, this._c); }'
         assert card_check.problems(name, source(name) + f"\n{handed}\n")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "said"),
+    [
+        (
+            card_check.ASKED,
+            'const PARTS = ["cave_heating", "cave_costs", "cave_laundry", "lock"];',
+            "PARTS",
+        ),
+        ("if (!PARTS.includes(domain))", "if (false && !PARTS.includes(domain))", "`_ask`"),
+        ('callService(domain, "month"', 'callService(domain, "reload"', "`_ask`"),
+        ("  _wanted() {", "  _open() { this._h.callService('lock', 'unlock'); }\n  _wanted() {", "`callService`"),  # noqa: E501
+        ("  _wanted() {", "  _hook() { this._ask = x => x; }\n  _wanted() {", "replaced"),
+        (r"PATH = /^\/cave-heating(", r"PATH = /^\/(", "own pages"),
+        ("  _wanted() {", "  _more() { this._h.callWS({type: 'x'}); }\n  _wanted() {", "websocket"),
+    ],
+)  # fmt: skip
+def test_a_weakened_month_card_is_refused(old: str, new: str, said: str) -> None:
+    text = source(MONTH)
+    assert old in text
+    found = card_check.problems(MONTH, text.replace(old, new))
+    assert any(said in problem for problem in found), found
+
+
+def test_the_month_dashboard_is_declared_in_the_sidebar() -> None:
+    assert _configuration()["lovelace"]["dashboards"]["cave-month"] == {
+        "mode": "yaml",
+        "title": "Trends",
+        "icon": "mdi:chart-bar",
+        "show_in_sidebar": True,
+        "filename": "dashboards/month.yaml",
+    }

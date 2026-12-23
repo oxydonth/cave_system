@@ -288,6 +288,12 @@
     },
     "reload_failed": {
       "message": "The applied costs.yaml cannot be used, so the previous configuration stays in effect: {errors}"
+    },
+    "month_future": {
+      "message": "This month has not begun yet."
+    },
+    "month_before": {
+      "message": "There is no data for this month: the readings and counters begin later."
     }
   },
   "issues": {
@@ -404,6 +410,16 @@
         "to": {
           "name": "To",
           "description": "The period's last day. Default: today when only from is given."
+        }
+      }
+    },
+    "month": {
+      "name": "Month in numbers",
+      "description": "Answers for a month and the two it is compared with: heating units and euros, measured devices and cooling. It changes nothing.",
+      "fields": {
+        "month": {
+          "name": "Month",
+          "description": "As 2026-11. Default: the month of yesterday."
         }
       }
     }

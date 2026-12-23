@@ -51,6 +51,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .airing import Airing
+from .book import Book
 from .builtin_features import CALENDAR_TIMEOUT as CALENDAR_TIMEOUT
 from .builtin_features import (
     AiringFeature,
@@ -591,6 +592,11 @@ class HeatingRuntime:
     def preheat(self) -> Preheat | None:
         """The learning pre-heat while the applied file asks for it (concept section 5.9)."""
         return self._preheat.instance
+
+    @property
+    def book(self) -> Book | None:
+        """The book of days (work package 84)."""
+        return self._book.instance
 
     @property
     def insights(self) -> Insights | None:
