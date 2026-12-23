@@ -3,13 +3,14 @@ check of ``homeassistant/www``: what a card's JavaScript may not contain, and th
 Home Assistant it may use. The code runs in the owner's browser with his session, so a change that
 widens this list is a change of the contract.
 
-The neon card is a subclass of the wall card that only draws: it may name nothing by which a
-service is called, the list of what may be switched is changed, a tap is taken or made, markup is
-written, the page navigates or something runs later (:data:`WALL_ONLY`); it may define no accessor
-and no member by a quoted or computed name, write no string with a backslash, set no property of
-the card but its own, and name only its own and the wall card to the registry of elements. It alone
-may register the fonts beside it, in the one exact form of :data:`FONTS`, the only use of
-``document`` and of ``FontFace``.
+The two neon cards (:data:`LOOKS`) are subclasses of the wall and the plan card that only draw:
+each may name nothing by which a service is called, the list of what may be switched is changed, a
+tap is taken or made, markup is written, the page navigates or something runs later
+(:data:`NOT_A_LOOKS`), and nothing that is its base card's alone (:class:`Look`); it may define no
+accessor and no member by a quoted or computed name, write no string with a backslash, set no
+property of the card but its own, and name only its own and its base card to the registry of
+elements. The neon wall card alone may register the fonts beside it, in the one exact form of
+:data:`FONTS`, the only use of ``document`` and of ``FontFace``.
 
 It reads the source in three parts: the code with comments, strings and regular expressions
 blanked (the text of a template literal too, not the code inside ``${...}``), the strings, and the
@@ -27,8 +28,19 @@ from dataclasses import dataclass
 MAX_LINES = 450
 MAX_BYTES = 46_000
 
-#: The card that is the wall card drawn in another look: a subclass of it in one file.
+#: The card of the month (work package 84): it asks three services that change nothing, through
+#: one method in the one form of :data:`ASK`, and takes no list of entities.
+MONTH_CARD = "cave-month-card.js"
+ASK = """\
+  _ask(domain, month) {
+    if (!PARTS.includes(domain)) return Promise.reject(new Error(`not allowed: ${domain}`));
+    return this._h.callService(domain, "month", month ? {month} : {}, undefined, false, true);
+  }
+"""
+ASKED = 'const PARTS = ["cave_heating", "cave_costs", "cave_laundry"];'
+#: The wall card drawn in another look, and the plan card: each a subclass of it in one file.
 LOOK = "cave-neon-card.js"
+PLAN_LOOK = "cave-neon-plan-card.js"
 #: The one way a card uses ``document``: the fonts beside the card, from the same host. A font that
 #: does not load changes nothing.
 FONTS = """\
@@ -37,24 +49,14 @@ for (const [cut, weight] of [["Medium", "500"], ["SemiBold", "600"], ["Bold", "7
     .then(face => document.fonts.add(face), () => {});   // without it the look keeps the usual font
 }
 """
-#: What the look may not name, in code or in a string: the wall card's ways to a service and to
-#: the list of what may be switched, what takes a tap or a drag to them or makes one, and what Home
-#: Assistant gives the card; and what it has no use for, by which it could listen or press by
-#: itself, write markup, navigate, change the wall card for good or act later.
-WALL_ONLY = (
+#: What no look may name, in code or in a string: the ways to a service and to the list of what
+#: may be switched, what takes a tap or a drag to them or makes one, and what Home Assistant gives
+#: the card; and what a look has no use for, by which it could listen or press by itself, write
+#: markup, navigate, change its base card for good or act later.
+NOT_A_LOOKS = (
     "_may",
     "_call",
-    "_click",
-    "_set",
-    "_flush",
-    "_ask",
     "_go",
-    "_later",
-    "_pending",
-    "_yes",
-    "_drag",
-    "_endDrag",
-    "_send",
     "setConfig",
     "set hass",
     "callService",
@@ -71,8 +73,39 @@ WALL_ONLY = (
     "requestAnimationFrame",
     "MutationObserver",
     "ResizeObserver",
+    "connectedCallback",
+    "disconnectedCallback",
 )
-#: The one property of the card the look sets: its own escape of markup.
+
+
+@dataclass(frozen=True)
+class Look:
+    """A card that draws another one: its base card's element, its own, and the names that are the
+    base's alone."""
+
+    base: str
+    own: str
+    of_the_base: tuple[str, ...]
+
+
+LOOKS = {
+    LOOK: Look(
+        "cave-wall-card",
+        "cave-neon-card",
+        # What the wall card does with a tap, a drag or a value on its way to a service.
+        (
+            *("_click", "_set", "_flush", "_ask", "_later", "_pending", "_yes", "_drag"),
+            *("_endDrag", "_send", "_full", "_size"),
+        ),
+    ),
+    PLAN_LOOK: Look(
+        "cave-plan-card",
+        "cave-neon-plan-card",
+        # The listeners and their long press, the details dialog and the whole-screen rule.
+        ("_listen", "_more", "hass", "_hold", "_held", "_down", "_up", "_full", "_size", "_tm"),
+    ),
+}
+#: The one property of the card a look sets: its own escape of markup.
 OWN_PROPERTIES = ("_e",)
 
 # In the code: names that reach outside the card, the page or the list below.
@@ -139,7 +172,7 @@ ONLY_AS = {
     "window": r"(?<![.\w])window\.(addEventListener|removeEventListener|dispatchEvent)\(",
     "history": r"(?<![.\w])history\.pushState\(",
     "location": r"(?<![.\w])location\.search\b",
-    "customElements": r'(?<![.\w])customElements\.(get|define)\("cave-(wall|plan)-card"',
+    "customElements": r'(?<![.\w])customElements\.(get|define)\("cave-(wall|plan|month)-card"',
     "CustomEvent": r'new CustomEvent\("(hass-more-info|hass-notification|location-changed)",',
     "_call": r"(\.|\n\s*)_call\(",
     "_h": r"(!this\._h\b(?!\s*[.\[?(])|this\._h\.(states\[|callWS\(|callService\()"
@@ -147,18 +180,25 @@ ONLY_AS = {
     "_may": r"(this\._may\[`[^`]*`\]\?\.includes\(|this\._may = (may;|\{\s*\"[^\"]*\": may\};))",
     "innerHTML": r"(this\.shadowRoot\.innerHTML = |\bel\.innerHTML = html;)",
 }
-#: The look's one form of its own: it waits for the wall card and defines itself.
-LOOK_ONLY_AS = {
-    "customElements": r"customElements\."
-    r'(whenDefined\("cave-wall-card"\)|get\("cave-(wall|neon)-card"\)|define\("cave-neon-card",)'
-}
+
+
+def _look_only_as(look: Look) -> dict[str, str]:
+    """A look's one form of its own: it waits for its base card and defines itself."""
+    return {
+        "customElements": r"customElements\."
+        rf'(whenDefined\("{look.base}"\)|get\("({look.base}|{look.own})"\)|define\("{look.own}",)'
+    }
+
+
 # Computed member access, `base[index]`: a number, or one of these (the last name before the
-# bracket, and the index as the code has it, strings blanked).
+# bracket, and the index as the code has it, strings blanked). `[key]` is named by the whole
+# table before it (:data:`TABLES`), never by a bracket alone.
 INDEXED: dict[str, frozenset[tuple[str, str]]] = {
+    PLAN_LOOK: frozenset({("PLAN_WORDS", "this._lang"), ("PLAN_WORDS[this._lang]", "key")}),
     LOOK: frozenset(
         {
             ("WORDS", "this._lang"),
-            ("]", "key"),
+            ("WORDS[this._lang]", "key"),
             ("_hist", "id"),
             ("d", "2 * i"),
             ("d", "2 * i + 1"),
@@ -171,11 +211,11 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("CARRIERS", "next.carrier"),
             ("TEXT", "this._lang"),
             ("WEATHER", "w.state"),
-            ("]", "key"),
+            ("TEXT[this._lang]", "key"),
             ("_hist", "id"),
             ("_may", "`${domain} ${service}`"),
             ("cnt", "k"),
-            ("en", "key"),
+            ("TEXT.en", "key"),
             ("end_", "k"),
             ("may", "key"),
             ("res", "id"),
@@ -187,14 +227,29 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("}", "s.state"),
         }
     ),
+    MONTH_CARD: frozenset(
+        {
+            ("TEXT", "this._lang"),
+            ("TEXT[this._lang]", "key"),
+            ("TEXT.en", "key"),
+            ("}", "c"),
+            ("_data", "part"),
+            ("_first", "part"),
+            ("fig", "this._compare"),
+            ("count", "this._compare"),
+            ("ranges", "this._compare"),
+            ("low", "side"),
+            ("high", "side"),
+        }
+    ),
     "cave-plan-card.js": frozenset(
         {
             ("TEXT", "this._lang"),
             ("WEATHER", "w.state"),
-            ("]", "key"),
+            ("TEXT[this._lang]", "key"),
             ("_may", "`${domain} ${service}`"),
             ("_sig", "key"),
-            ("en", "key"),
+            ("TEXT.en", "key"),
             ("polygon", "i"),
             ("polygon", "j"),
             ("states", "e"),
@@ -202,6 +257,10 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
         }
     ),
 }
+#: The cards' tables of words. Each is declared once, at the start of a line, and otherwise only
+#: read as a word, after ``return`` or ``??``: a name of this kind declared anew, or a language
+#: of it written to, could hold any object.
+TABLES = ("TEXT", "WORDS", "PLAN_WORDS")
 # In strings and templates: no address, no resource, no markup that runs or loads.
 FORBIDDEN_TEXT = (
     r"\bhttps?:",
@@ -218,9 +277,11 @@ FORBIDDEN_TEXT = (
     r"\btype\s*=\s*[\"']?image\b",
     r"\bsrcset\b",
 )
-# Each card's services, all through its one `_call`.
+# Each card's services, all through its one `_call` (the month card's through `_ask`).
 SERVICES: dict[str, frozenset[str]] = {
     LOOK: frozenset(),
+    MONTH_CARD: frozenset({"cave_heating.month", "cave_costs.month", "cave_laundry.month"}),
+    PLAN_LOOK: frozenset(),
     "cave-wall-card.js": frozenset(
         {
             "climate.set_temperature",
@@ -234,6 +295,7 @@ SERVICES: dict[str, frozenset[str]] = {
     "cave-plan-card.js": frozenset({"homeassistant.toggle"}),
 }
 WEBSOCKET_CALLS = {
+    MONTH_CARD: (),
     "cave-wall-card.js": ("history/history_during_period",),
     "cave-plan-card.js": (),
 }
@@ -350,7 +412,11 @@ def _computed(name: str, code: str) -> list[tuple[int, str]]:
         opening = match.start()
         closing = _closing(code, opening)
         before = code[:opening].rstrip().removesuffix("?.").rstrip()
-        base = re.search(r"([\w$]+|[\)\]\}\"'`/])$", before)
+        base = re.search(
+            rf"(?<![.\w$])(?:(?:{'|'.join(TABLES)})(?:\[this\._lang\]|\.en))$"
+            r"|([\w$]+|[\)\]\}\"'`/])$",
+            before,
+        )
         if base is None or base.group() in ("const", "let", "of", "return", "in"):
             # An array, or a pattern; as a key of an object it would be a computed name.
             if before.endswith(("{", ",")) and code[closing + 1 :].lstrip().startswith(":"):
@@ -359,6 +425,23 @@ def _computed(name: str, code: str) -> list[tuple[int, str]]:
         index = code[opening + 1 : closing]
         if not re.fullmatch(r"\s*\d+\s*", index) and (base.group(), index) not in INDEXED[name]:
             found.append((opening, f"the computed member `{base.group()}[...]`"))
+    return found
+
+
+def _tables(name: str, code: str) -> list[tuple[int, str]]:
+    """Every use of a table's name that is not one of its forms, with its position."""
+    found: list[tuple[int, str]] = []
+    for table in TABLES:
+        form = (
+            rf"(?m)^const {table} = \{{"
+            rf"|(?:return|\?\?) {table}(?:\[this\._lang\]|\.en)\[key\](?!\s*=(?!=))"
+        )
+        allowed = {m.start() + m.group().find(table) for m in re.finditer(form, code)}
+        declared = 0
+        for m in re.finditer(rf"(?<![\w$]){table}(?![\w$])", code):
+            declared += code[: m.start()].endswith("const ")
+            if m.start() not in allowed or declared > 1:
+                found.append((m.start(), f"this use of `{table}`"))
     return found
 
 
@@ -379,9 +462,9 @@ def _general(name: str, text: str, source: Source) -> list[str]:
             if match := re.search(pattern, string, re.IGNORECASE):
                 found.append(f"{name}:{line}: `{match.group().strip()}` in a string is not allowed")
 
-    for position, what in _computed(name, source.code):
+    for position, what in [*_computed(name, source.code), *_tables(name, source.code)]:
         found.append(f"{at(position)}: {what} is not allowed")
-    forms = ONLY_AS | (LOOK_ONLY_AS if name == LOOK else {})
+    forms = ONLY_AS | (_look_only_as(LOOKS[name]) if name in LOOKS else {})
     for word, form in forms.items():
         # The form is read with its strings (the source as written has the same positions).
         allowed = [m.span() for m in re.finditer(form, text)]
@@ -412,7 +495,7 @@ def _general(name: str, text: str, source: Source) -> list[str]:
     return found
 
 
-# What the look may not write at all, in its code with the strings blanked.
+# What a look may not write at all, in its code with the strings blanked.
 NOT_IN_LOOK = (
     (
         r"(?:^|[{};])\s*(?:(?:static|async|get|set)\s+|\*)?\[[^\]\n]*\]\s*\(",
@@ -432,9 +515,10 @@ NOT_IN_LOOK = (
 
 
 def _look(name: str, text: str) -> list[str]:
-    """The neon card: every card's rules, with the fonts' registration allowed once, and nothing
-    of the wall card's own in the code or in a string."""
-    text = text.replace(FONTS, "\n" * FONTS.count("\n"), 1)
+    """A neon card: every card's rules, with the fonts' registration allowed once in the wall's,
+    and nothing that is its base card's in the code or in a string."""
+    if name == LOOK:
+        text = text.replace(FONTS, "\n" * FONTS.count("\n"), 1)
     source = split(text)
     found = _general(name, text, source)
     for pattern, what in NOT_IN_LOOK:
@@ -450,10 +534,52 @@ def _look(name: str, text: str) -> list[str]:
     code = source.code.split("\n")
     for number, line in enumerate(code, 1):
         written = " ".join([line, *(string for at, string in source.strings if at == number)])
-        for word in WALL_ONLY:
+        for word in (*NOT_A_LOOKS, *LOOKS[name].of_the_base):
             if re.search(rf"(?<![\w$-]){re.escape(word)}(?![\w$-])", written):
                 found.append(f"{name}:{number}: `{word}` is not the look's to use")
     return found
+
+
+def _navigation_and_markup(name: str, text: str, source: Source) -> list[str]:
+    """One way to another page, behind the check of the path, and the card's own markup."""
+    found: list[str] = []
+    lines = text.splitlines()
+
+    def literal(position: int) -> str:
+        return lines[source.code.count("\n", 0, position)]
+
+    # Navigation: one `pushState`, in `_go`, behind the check of the path.
+    pushes = [literal(m.start()) for m in re.finditer(r"\bhistory\s*\.", source.code)]
+    if len(pushes) != 1 or "history.pushState(" not in pushes[0]:
+        found.append(f"{name}: `history` may be used once, by `_go`'s `pushState`")
+    if not re.search(r"_go\(path\) \{[^\n]*\n\s*if \(!PATH\.test\(path\)\) return;", source.code):
+        found.append(f"{name}: `_go` must check the path first")
+    # Markup: only the card's own two places set it (ONLY_AS), once each.
+    markup = len(re.findall(r"\binnerHTML\b", source.code))
+    if markup > 2:
+        found.append(f"{name}: `innerHTML` occurs {markup} times; only `_build` and `_put` may")
+    return found
+
+
+def _month(name: str, text: str) -> list[str]:
+    """The month card: every card's rules, and its one way to the three services."""
+    source = split(text)
+    found = _general(name, text, source)
+    if len(re.findall(r"\bcallService\b", source.code)) != 1:
+        found.append(f"{name}: `callService` occurs more than once, or not at all; only `_ask` may")
+    if text.count(ASK) != 1 or len(re.findall(r"(?m)^\s*_ask\(", source.code)) != 1:
+        found.append(f"{name}: `_ask` must be the one form that asks for the month")
+    if re.search(r"(?<![\w$])_ask\s*=", source.code):
+        found.append(f"{name}: `_ask` may not be replaced")
+    uses = len(re.findall(r"\bPARTS\b", source.code))
+    allowed = sum(text.count(form) for form in (ASKED, "PARTS.includes(domain)", "PARTS.filter("))
+    if text.count(ASKED) != 1 or uses != allowed:
+        found.append(f"{name}: PARTS is the three services, written once and only read")
+    if re.search(r"\bcallWS\b", source.code):
+        found.append(f"{name}: no websocket call")
+    if r"const PATH = /^\/cave-heating(\/[a-z0-9_-]+)*$/" not in text:
+        found.append(f"{name}: PATH must allow only the heating dashboard's own pages")
+    return found + _navigation_and_markup(name, text, source)
 
 
 def problems(name: str, text: str) -> list[str]:
@@ -463,8 +589,10 @@ def problems(name: str, text: str) -> list[str]:
     found: list[str] = []
     if len(text.splitlines()) > MAX_LINES or len(text.encode()) > MAX_BYTES:
         found.append(f"{name}: larger than {MAX_LINES} lines or {MAX_BYTES} bytes")
-    if name == LOOK:
+    if name in LOOKS:
         return found + _look(name, text)
+    if name == MONTH_CARD:
+        return found + _month(name, text)
     source = split(text)
     found += _general(name, text, source)
 
@@ -520,19 +648,12 @@ def problems(name: str, text: str) -> list[str]:
     types = tuple(t for c in calls for t in re.findall(r'type: "([^"]+)"', c))
     if len(calls) != len(WEBSOCKET_CALLS[name]) or types != WEBSOCKET_CALLS[name]:
         found.append(f"{name}: the websocket calls are {types}, not {WEBSOCKET_CALLS[name]}")
-    # Navigation: one `pushState`, in `_go`, behind the check of the path.
-    pushes = [literal(m.start()) for m in re.finditer(r"\bhistory\s*\.", source.code)]
-    if len(pushes) != 1 or "history.pushState(" not in pushes[0]:
-        found.append(f"{name}: `history` may be used once, by `_go`'s `pushState`")
-    if not re.search(r"_go\(path\) \{[^\n]*\n\s*if \(!PATH\.test\(path\)\) return;", source.code):
-        found.append(f"{name}: `_go` must check the path first")
     if (
-        r"const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/, PATH = /^\/cave-heating(\/[a-z0-9_-]+)*$/"
-        not in text
+        r"const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/, "
+        r"PATH = /^(\/cave-heating(\/[a-z0-9_-]+)*|\/cave-neon\/(neon|plan))$/" not in text
     ):
-        found.append(f"{name}: PATH must allow only the heating dashboard's own pages")
-    # Markup: only the card's own two places set it (ONLY_AS), once each.
-    markup = len(re.findall(r"\binnerHTML\b", source.code))
-    if markup > 2:
-        found.append(f"{name}: `innerHTML` occurs {markup} times; only `_build` and `_put` may")
+        found.append(
+            f"{name}: PATH must allow only the heating dashboard's own pages and the neon two"
+        )
+    found += _navigation_and_markup(name, text, source)
     return found

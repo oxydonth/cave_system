@@ -221,7 +221,8 @@ def test_only_like_ones_are_compared_with(change: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize(
     ("others", "like"),
-    [(4.25, False), (4.5, True), (6.25, True), (6.5, False)],  # 90 earlier to 15 later
+    # begun 105 and 90 minutes earlier, 10 and 11 minutes later
+    [(4.25, False), (4.5, True), (6 + 10 / 60, True), (6 + 11 / 60, False)],
 )
 def test_an_earlier_one_that_began_much_later_in_the_day_is_not_like(
     others: float, like: bool
@@ -792,6 +793,104 @@ def test_the_buildings_message_goes_once_recovered_and_comes_back_after_four_wee
     assert len(home.messages(BUILDING_KEY)) == 2
 
 
+@pytest.mark.parametrize(
+    "later",
+    [
+        # one of the judged days in the last seven is still the building's
+        {12: "n", 13: "n", 14: "n", 15: "s"},
+        # only two days were judged
+        {12: "n", 13: "n"},
+    ],
+    ids=["a building day left", "two judged days"],
+)
+def test_the_buildings_message_stays_while_it_has_not_recovered(later: dict[int, str]) -> None:
+    home = Home("den", "study")
+    _building(home, range(0, 3))
+    for room in ("den", "study"):
+        _put(home, room, later)
+    assert home.morning(max(later) + 1) == []
+
+
+def test_the_button_ends_the_four_weeks() -> None:
+    home = weak(4)
+    home.morning(13)
+    home.check.reset("den", home.at(13, 12))
+    home.history(range(14, 22))
+    home.warmup(22, 30)
+    for day in range(23, 27):
+        home.warmup(day, 70)
+    home.morning(27)
+    assert len(home.messages(room_key("den"))) == 2
+
+
+def test_the_pre_heats_wait_goes_on_when_the_building_is_told_after_the_room() -> None:
+    """The room's own message is up: the building's later one does not add the pre-heat's."""
+    home = Home("den", "study")
+    home.history(8)
+    home.history(8, room="study")
+    for day in range(8, 13):
+        home.warmup(day, 70)
+        home.warmup(day, 30, "study")
+        home.morning(day + 1)
+    assert home.messages(room_key("den"))
+    for day in range(13, 17):
+        home.warmup(day, 70)
+        home.warmup(day, 70, "study")
+        home.morning(day + 1)
+    assert home.messages(BUILDING_KEY)
+    assert home.check.quiet("den", home.at(17, 12))
+
+
+def _after_the_building() -> Home:
+    """Two rooms, three days on which both are slow, and the building's message."""
+    home = Home("den", "study")
+    home.history(8)
+    home.history(8, room="study")
+    for day in range(8, 11):
+        home.warmup(day, 70)
+        home.warmup(day, 70, "study")
+    home.morning(11)
+    assert home.messages(BUILDING_KEY)
+    return home
+
+
+def _then(home: Home, den: int | None) -> None:
+    for day in range(11, 16):
+        home.warmup(day, den)
+        home.warmup(day, 30, "study")
+        home.morning(day + 1)
+    assert home.state(16) is State.SLOW
+
+
+def test_a_radiator_that_hardly_warms_is_told_in_spite_of_the_wait() -> None:
+    home = _after_the_building()
+    _then(home, None)
+    assert home.messages(room_key("den"))
+    assert home.check.quiet("den", home.at(16, 12))
+
+
+@pytest.mark.parametrize(("den", "quiet"), [(70, False), (None, True)])
+def test_the_pre_heat_says_its_own_while_the_rooms_message_waits(
+    den: int | None, quiet: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the real ``Preheat``: one matter gives one message, never none."""
+    home = _after_the_building()
+    _then(home, den)
+    preheat = home.preheat
+    monkeypatch.setattr(preheat, "_doubt", lambda room, now: Doubt.NOT_REACHED)
+
+    class Ready:
+        rate = 10.0
+
+    monkeypatch.setattr(preheat, "model", lambda room, now, comfort=None: Ready())
+    preheat.take_notifications()
+    preheat.quiet = lambda room_id: home.check.quiet(room_id, home.at(16, 12))
+    preheat.rooms = {"den": preheat.rooms["den"]}
+    preheat.judge(home.at(16, 12))
+    assert bool(preheat.take_notifications()) is not quiet
+    assert bool(home.messages(room_key("den"))) is quiet
+
+
 def test_no_room_is_told_for_four_weeks_after_the_buildings_message() -> None:
     home = Home("den", "study")
     home.history(8)
@@ -845,6 +944,7 @@ def test_a_room_that_turns_ok_and_slow_again_waits_the_four_weeks_out() -> None:
     home.morning(20)
     assert home.state(20) is State.SLOW
     assert len(home.messages(room_key("den"))) == 1
+    assert not home.check.quiet("den", home.at(20, 12))  # the pre-heat may say its own
     home.warmup(40, 90)
     home.morning(42)
     assert len(home.messages(room_key("den"))) == 2

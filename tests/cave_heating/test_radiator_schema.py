@@ -1,4 +1,4 @@
-"""The ``radiator_check:`` block of heating.yaml (work package 88, concept section 5.15)."""
+"""The ``radiator_check:`` block of heating.yaml (work package 88, concept section 5.16)."""
 
 from __future__ import annotations
 

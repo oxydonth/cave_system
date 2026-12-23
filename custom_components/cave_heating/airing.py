@@ -47,6 +47,7 @@ NOBODY_HOME: Final = "nobody_home"
 NO_OUTDOOR_READING: Final = "no_outdoor_reading"
 NO_ROOM_READING: Final = "no_room_reading"
 FAILED: Final = "failed"
+WARM_OUTSIDE: Final = "warm_outside"
 WAITING: Final = "waiting_"
 ADVICE: Final = say("airing_advice")
 
@@ -243,6 +244,8 @@ class Airing:
     judged: date | None = None
     waiting: date | None = None
     last: Last | None = None
+    #: When the last message was sent: the summer hints wait an hour after it (E7).
+    sent_at: datetime | None = None
     #: The time of the previous evaluation of this run; None until the first one after a start.
     _seen: datetime | None = field(default=None, repr=False)
     #: The rooms that take part, for the switch's attribute.
@@ -281,6 +284,7 @@ class Airing:
             "judged": self.judged.isoformat() if self.judged else None,
             "waiting": self.waiting.isoformat() if self.waiting else None,
             "last": self.last.to_dict() if self.last else None,
+            "sent_at": self.sent_at.isoformat() if self.sent_at else None,
         }
 
     def restore(self, data: object, now: datetime) -> None:
@@ -296,6 +300,13 @@ class Airing:
         self.judged = judged if judged is not None and judged <= today else None
         self.waiting = waiting if waiting is not None and waiting == today else None
         self.last = Last.from_dict(data.get("last"))
+        try:
+            sent_at = datetime.fromisoformat(data["sent_at"])
+        except KeyError, TypeError, ValueError:
+            sent_at = None
+        self.sent_at = (
+            sent_at if sent_at is not None and sent_at.tzinfo and sent_at <= now else None
+        )
 
     # --- The day (A3, A6) -----------------------------------------------------------------------
 
@@ -382,6 +393,7 @@ class Airing:
             outdoor=judgement.outdoor_dew_point,
             inside=judgement.inside_dew_point,
         )
+        self.sent_at = now
         return message(judgement)
 
     def _wait(self, day: date, why: str, can_wait: bool) -> None:
@@ -418,6 +430,13 @@ class Airing:
             self.waiting = None
             if self.last is not None and self.last.result.startswith(WAITING):
                 self.last = Last(self.last.day, self.last.result.removeprefix(WAITING))
+
+    def warm_outside(self, now: datetime) -> None:
+        """E7 of concept section 5.15: the morning hint to close the windows went out, so the
+        day is not judged any more."""
+        today = self._day(now)
+        if self.switch_on and self.judged != today:
+            self._end(today, WARM_OUTSIDE)
 
     def shown(self) -> dict[str, Any] | None:
         """The switch's attribute ``last``."""

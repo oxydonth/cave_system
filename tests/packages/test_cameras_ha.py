@@ -27,7 +27,7 @@ from pytest_homeassistant.common import async_fire_time_changed, mock_restore_ca
 
 from tests.packages.helpers import _fail
 from tools import cameras, lamps
-from tools.render_dashboard import camera_card
+from tools.render_dashboard import camera_card, speaking
 
 PACKAGE = Path(__file__).resolve().parents[2] / "homeassistant" / "packages" / "cave_cameras.yaml"
 OCCUPIED = "binary_sensor.cave_home_occupied"
@@ -587,17 +587,18 @@ async def test_another_event_type_is_no_movement(camera: Camera) -> None:
 async def test_the_card_says_what_the_detection_does(
     hass: HomeAssistant, switch: str, paused: str, english: str, german: str
 ) -> None:
-    card = camera_card(
-        cameras.Camera(id="hall", name="{{ 1 }} *Hall*", motion=MOTION, detection=SWITCH, live=LIVE)
+    camera = cameras.Camera(
+        id="hall", name="{{ 1 }} *Hall*", motion=MOTION, detection=SWITCH, live=LIVE
     )
     hass.states.async_set(SWITCH, switch)
     hass.states.async_set(PAUSE, paused)
 
     for language, words, tap in (
-        ("English", english, "Tap for the live picture."),
-        ("Deutsch", german, "Tippe für das Live-Bild."),
+        ("en", english, "Tap for the live picture."),
+        ("de", german, "Tippe für das Live-Bild."),
     ):
-        hass.states.async_set(LANGUAGE, language)
+        with speaking(language):
+            card = camera_card(camera)
         rendered = Template(card["content"], hass).async_render(parse_result=False)
         # The name is shown as written: neither a template nor Markdown.
         assert rendered.strip().splitlines() == [rf"**{{{{ 1 }}}} \*Hall\***: {words}", "", tap]

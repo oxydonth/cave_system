@@ -226,17 +226,9 @@ def test_the_lines_and_the_pause_are_with_the_holidays_card_and_nowhere_else(
 
     assert found == ["more"]
     assert cards.index(tiles[0]) > heading
-    assert [tile["name"] for tile in tiles] == ["Holiday lamps paused", "Urlaubslampen pausiert"]
-    assert [tile["visibility"][0] for tile in tiles] == [
-        {
-            "condition": "state",
-            "entity": "input_select.cave_message_language",
-            key: "Deutsch",
-        }
-        for key in ("state_not", "state")
-    ]
+    assert [tile["name"] for tile in tiles] == ["Holiday lamps paused"]
+    assert "visibility" not in tiles[0]
     [text] = [c["content"] for c in cards if "Lamps during a holiday" in c.get("content", "")]
-    assert "ab 1 Minute nach Sonnenuntergang, spätestens um 21:45 aus" in text
     assert "from 1 minute after sunset, off by 21:45 at the latest" in text
     assert r"A \\*lamp\\*" in text  # the name escaped for Markdown
 

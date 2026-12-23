@@ -249,6 +249,47 @@ TEXTS: Final = {
         "Abrechnung {start} bis {end}: nach den Ablesungen kostet die Heizung {read} €, laut "
         "Abrechnung {billed} €",
     ),
+    # --- the reservations of the month in numbers (rule K2, work package 84) ---
+    "month_estimated": both(
+        "Estimated: a month without a reading at each end, and the running one, are spread over "
+        "the days by the heating's hours.",
+        "Geschätzt: Monate ohne Ablesung an beiden Enden und der laufende Monat werden nach den "
+        "Heizstunden auf die Tage verteilt.",
+    ),
+    "month_rough": both(
+        "Rough euros: scaled from the advance payment, which also covers hot water. They cannot "
+        "tell a refund or a back payment.",
+        "Grobe Euro: aus der Vorauszahlung hochgerechnet, die auch das Warmwasser enthält. Eine "
+        "Rückzahlung oder Nachzahlung lässt sich daraus nicht ablesen.",
+    ),
+    "month_provisional": both(
+        "Provisional euros: priced with a price that is not the bill of their period.",
+        "Vorläufige Euro: mit einem Preis gerechnet, der nicht aus der Abrechnung dieses "
+        "Zeitraums stammt.",
+    ),
+    "month_unverified": both(
+        "The cooling's energy is unverified until it has been compared with a meter.",
+        "Der Kühlstrom ist ungeprüft, bis er mit einem Zähler verglichen wurde.",
+    ),
+    "month_raw": both(
+        "Raw units: a scale or rating factor is unknown, so they cannot be added to rated ones.",
+        "Rohe Einheiten: Ein Umrechnungsfaktor fehlt, sie lassen sich nicht mit bewerteten "
+        "vergleichen.",
+    ),
+    "month_base": both(
+        "The base share is not known for every day, so these euros leave part of it out.",
+        "Der Grundkostenanteil ist nicht für jeden Tag bekannt, diese Euro enthalten ihn nur "
+        "teilweise.",
+    ),
+    "month_unpriced": both(
+        "Some euros are missing: not every day or hour with consumption has a price.",
+        "Manche Euro fehlen: Nicht jeder Tag und jede Stunde mit Verbrauch hat einen Preis.",
+    ),
+    "month_held": both(
+        "Some hours of a counter are held as implausible and are not in the figures.",
+        "Einige Stunden eines Zählers sind als unplausibel zurückgehalten und fehlen in den "
+        "Zahlen.",
+    ),
     "unknown": both("unknown", "unbekannt"),
     # Where a reading came from, and a day of the year (the reference date).
     "source_phone": both("phone", "Handy"),

@@ -86,6 +86,7 @@ def main(
         return 2
     if ctx is None:
         ctx = Context.create(root or Path.cwd())
+    ctx.language_answers.clear()  # asked once per run (dashboard.asked_language)
     try:
         return commands[args.command].run(ctx, args)
     except CaveError as error:

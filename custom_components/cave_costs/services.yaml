@@ -114,3 +114,10 @@ calculate:
     to:
       selector:
         date:
+
+month:
+  fields:
+    month:
+      example: "2026-11"
+      selector:
+        text:

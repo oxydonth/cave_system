@@ -11,7 +11,13 @@ from typing import Any
 
 import yaml
 
-from tools.render_dashboard import NEON, render_file, render_plan_file, render_wall_file
+from tools.render_dashboard import (
+    NEON,
+    render_file,
+    render_month_file,
+    render_plan_file,
+    render_wall_file,
+)
 
 TOOLS = Path(__file__).parent
 # Each file of a home, by the argument of the generator that takes it.
@@ -35,7 +41,8 @@ def _files(folder: Path) -> Home:
 
 def _golden() -> dict[str, Home]:
     folders = [path for path in (TOOLS / "golden").iterdir() if (path / "heating.yaml").is_file()]
-    folders += [TOOLS / name for name in ("golden_airing", "golden_bins", "golden_parcels")]
+    more = ("golden_airing", "golden_bins", "golden_hints", "golden_parcels")
+    folders += [TOOLS / name for name in more]
     return {path.name: _files(path) for path in sorted(folders)}
 
 
@@ -77,6 +84,19 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["lamps"]["remote"] = [
         {"event": "event.remote_button_1", "press": press, "lamp": "hall_lamp"} for press in presses
     ] + [{"event": "event.renamed_key", "press": "press", "lamp": "kitchen_lamp"}]
+    # The lived-in look (B17) before, at and after sunset, one minute and more.
+    for number, minutes in enumerate((0, 1, -1, 30, -30)):
+        home["lamps"]["lamps"].append(
+            {
+                "id": f"lived_{number}",
+                "name": f"Evening lamp {number}",
+                "entity": f"switch.evening_lamp_{number}",
+                "lived_in": {
+                    "off_at": "23:00",
+                    **({"minutes_from_sunset": minutes} if minutes else {}),
+                },
+            }
+        )
     home["costs"] = copy.deepcopy(golden["measured_costs"]["costs"])
     home["costs"]["radiators"][0]["exchanges"] = [
         {"date": "2025-11-03", "serial": "90000099", "from": "2025-11-03"}
@@ -140,9 +160,9 @@ def inputs() -> dict[str, Home]:
     return found
 
 
-def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str, str]:
-    """The heating, the wall, the floor plan's and the neon dashboard of ``home``, its files
-    written into ``folder``."""
+def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str, str, str]:
+    """The heating, the wall, the floor plan's, the neon and the month's dashboard of ``home``, its
+    files written into ``folder``."""
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in home.items():
         (folder / f"{name}.yaml").write_text(
@@ -153,13 +173,22 @@ def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str,
     heating = render_file(source, language=language, **paths)
     wall_files = {name: path for name, path in paths.items() if name in WALL_FILES}
     wall = render_wall_file(source, language=language, **wall_files)
-    neon = render_wall_file(source, language=language, look=NEON, **wall_files)
+    neon = render_wall_file(
+        source,
+        language=language,
+        look=NEON,
+        **wall_files,
+        **({"plan": paths["plan"]} if "plan" in paths else {}),
+    )
     plan = render_plan_file(
         source,
         language=language,
         **{name: path for name, path in paths.items() if name in PLAN_FILES},
     )
-    return heating, wall, plan, neon
+    month = render_month_file(
+        source, costs=paths.get("costs"), laundry=paths.get("laundry"), language=language
+    )
+    return heating, wall, plan, neon, month
 
 
 def owner_strings(home: Home) -> set[str]:

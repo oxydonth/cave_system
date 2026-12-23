@@ -26,6 +26,7 @@ from .mould import MouldConfig
 from .preheat import PreheatConfig, parse_heat_hours
 from .radiator_check import SLOWER_RANGE, RadiatorConfig
 from .summer import DAYS_SHOWN, FORECAST_DAYS_MOST, SummerConfig
+from .summer_hints import SummerHintsConfig
 from .window_reminder import OtherRoom, WindowReminderConfig
 
 CURRENT_VERSION: Final = 1
@@ -122,6 +123,8 @@ class RoomConfig:
     # Concept section 5.1 and 5.3, row 5: false keeps the room on its schedule while the home is
     # away; the away temperature never applies to it.
     follows_away: bool = True
+    # Concept section 5.15, E8: a room where airing in summer can bring damp in.
+    damp_in_summer: bool = False
 
     @property
     def takes_part(self) -> bool:
@@ -169,6 +172,8 @@ class WatchedRoomConfig:
     mould: bool = True
     # Concept section 5.10, W13: false leaves the room out of the window guess.
     window_reminder: bool = True
+    # Concept section 5.15, E8: a room where airing in summer can bring damp in.
+    damp_in_summer: bool = False
 
     @property
     def mould_guarded(self) -> bool:
@@ -206,8 +211,16 @@ class HeatingConfig:
     watched_rooms: tuple[WatchedRoomConfig, ...] = ()
     # Concept section 5.14: the airing reminder.
     airing_reminder: AiringConfig | None = None
-    # Concept section 5.15: the weak radiator check.
+    # Concept section 5.16: the weak radiator check.
     radiator_check: RadiatorConfig | None = None
+
+    # Concept section 5.15: the summer hints.
+    summer_hints: SummerHintsConfig | None = None
+
+    @property
+    def all_rooms(self) -> tuple[RoomConfig | WatchedRoomConfig, ...]:
+        """The heated rooms, then the watched ones."""
+        return (*self.rooms, *self.watched_rooms)
 
 
 def _sentence(text: str) -> str:
@@ -573,6 +586,7 @@ _ROOM_KEYS: Final = _ROOM_DEFAULT_KEYS | {
     "sensor_correction",
     "sensor_correction_max",
     "follows_away",
+    "damp_in_summer",
 }
 _TRV_KEYS: Final = {"entity", "external_temperature", "settings", "slow"}
 _TOP_KEYS: Final = {
@@ -594,6 +608,7 @@ _TOP_KEYS: Final = {
     "watched_rooms",
     "airing_reminder",
     "radiator_check",
+    "summer_hints",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
 _WINDOW_DOMAINS: Final = ("binary_sensor", "input_boolean")
@@ -784,6 +799,8 @@ def _room(
                 optional["follows_away"] = data["follows_away"]
         if "mould" in data:
             _room_mould(err, data, optional)
+        if "damp_in_summer" in data:
+            _room_damp(err, data, optional)
         _room_correction(err, data, raw_trvs, optional)
         values = {**defaults, **_room_defaults(err, "", data)}
         if room_id is None or name is None or not trvs or len(trvs) != len(raw_trvs or []):
@@ -1184,6 +1201,25 @@ def _shared_groups(err: _Collector, raw: object) -> tuple[tuple[str, ...], ...] 
     return tuple(groups)
 
 
+def _check_damp(err: _Collector, data: Mapping[str, Any]) -> None:
+    """A marked room (``damp_in_summer: true``) needs the block that reads the mark, and the
+    outdoor humidity."""
+    for key in ("rooms", "watched_rooms"):
+        entries = data.get(key)
+        for index, room in enumerate(entries if isinstance(entries, list) else []):
+            if not isinstance(room, Mapping) or room.get("damp_in_summer") is not True:
+                continue
+            path = f"{key}[{index}].damp_in_summer"
+            if data.get("summer_hints") is None:
+                err.add(
+                    path,
+                    "is read by the summer hints, which are not configured: add "
+                    '"summer_hints: {}" or remove it',
+                )
+            if data.get("outdoor_humidity") is None:
+                err.add(path, "needs outdoor_humidity: name the outdoor humidity sensor there")
+
+
 def _check_shared(err: _Collector, data: Mapping[str, Any]) -> None:
     """Every id of ``guess_shared`` is the id of an entry of ``rooms`` or ``watched_rooms`` (W16a),
     read from the file as it is, so that the index in a message is the file's even where an
@@ -1408,12 +1444,12 @@ def _airing(err: _Collector, value: object) -> AiringConfig | None:
         else:
             values["max_rooms"] = raw
     if "recipients" in data:
-        values["recipients"] = _recipients(err, data["recipients"])
+        values["recipients"] = _recipients(err, data["recipients"], "airing_reminder")
     return AiringConfig(**values)
 
 
 def _radiator(err: _Collector, value: object) -> RadiatorConfig | None:
-    """The ``radiator_check:`` block (concept section 5.15); an empty mapping means every
+    """The ``radiator_check:`` block (concept section 5.16); an empty mapping means every
     default."""
     data = _mapping(err, "radiator_check", value)
     if data is None:
@@ -1429,7 +1465,7 @@ def _radiator(err: _Collector, value: object) -> RadiatorConfig | None:
     return RadiatorConfig(**values)
 
 
-def _recipients(err: _Collector, raw: object, block: str = "airing_reminder") -> tuple[str, ...]:
+def _recipients(err: _Collector, raw: object, block: str) -> tuple[str, ...]:
     """A list of Home Assistant notify actions such as ``notify.mobile_app_<phone>``."""
     if not isinstance(raw, list):
         err.add(
@@ -1449,6 +1485,73 @@ def _recipients(err: _Collector, raw: object, block: str = "airing_reminder") ->
         else:
             result.append(action)
     return tuple(result)
+
+
+# Concept section 5.15: what the summer hints' keys may be.
+_HINTS_KEYS: Final = {f.name for f in fields(SummerHintsConfig)}
+_HINTS_NUMBERS: Final = (
+    ("room_from", (15.0, 35.0), " °C"),
+    ("cooler_by", (0.5, 10.0), " K"),
+    ("day_from", (5.0, 30.0), " °C"),
+    ("wall_below", (0.0, 6.0), " K"),
+)
+
+
+def _hours(err: _Collector, path: str, raw: object) -> tuple[time, time] | None:
+    """ "HH:MM-HH:MM", the start before the end."""
+    parts = raw.split("-") if isinstance(raw, str) else []
+    matches = [_TIME_OF_DAY.fullmatch(part.strip()) for part in parts]
+    found = [time(int(m.group(1)), int(m.group(2))) for m in matches if m is not None]
+    if len(parts) != 2 or len(found) != 2 or found[0] >= found[1]:
+        err.add(
+            path,
+            f'must be two times of day such as "18:00-22:30", the first before the second, but '
+            f"is {_describe(raw)}",
+        )
+        return None
+    return found[0], found[1]
+
+
+def _summer_hints(err: _Collector, value: object) -> SummerHintsConfig | None:
+    """The ``summer_hints:`` block (concept section 5.15); an empty mapping means every
+    default."""
+    data = _mapping(err, "summer_hints", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "summer_hints.", data, _HINTS_KEYS)
+    values: dict[str, Any] = {}
+    for name, bounds, unit in _HINTS_NUMBERS:
+        if (
+            name in data
+            and (number := _number_in(err, f"summer_hints.{name}", data[name], bounds, unit))
+            is not None
+        ):
+            values[name] = number
+    for name in ("evening", "morning"):
+        if name in data and (hours := _hours(err, f"summer_hints.{name}", data[name])):
+            values[name] = hours
+    if data.get("weather") is not None:
+        values["weather"] = _entity(
+            err, "summer_hints.weather", data["weather"], ("weather", "sensor")
+        )
+    if "recipients" in data:
+        values["recipients"] = _recipients(err, data["recipients"], "summer_hints")
+    return SummerHintsConfig(**values)
+
+
+def _room_damp(err: _Collector, data: Mapping[str, Any], optional: dict[str, Any]) -> None:
+    """A room's ``damp_in_summer``: true needs both of its sensors (E8)."""
+    raw = data["damp_in_summer"]
+    if not isinstance(raw, bool):
+        err.add("damp_in_summer", f"must be true or false, but is {_describe(raw)}")
+        return
+    optional["damp_in_summer"] = raw
+    if raw and not (data.get("temperature_sensor") and data.get("humidity_sensor")):
+        err.add(
+            "damp_in_summer",
+            "true needs a temperature_sensor and a humidity_sensor: the dew point of the room is "
+            "compared with the outdoor air's",
+        )
 
 
 # Concept section 5.13: what sensor_correction_max may be, in K.
@@ -1632,6 +1735,8 @@ def _watched_room(
                 )
             else:
                 optional["window_reminder"] = data["window_reminder"]
+        if "damp_in_summer" in data:
+            _room_damp(err, data, optional)
         if room_id is None or name is None or temperature is None or humidity_refused:
             return None
         return WatchedRoomConfig(
@@ -1837,6 +1942,20 @@ def parse(data: object) -> HeatingConfig:
     if data.get("holiday") is not None:
         holiday = _holiday(err, data["holiday"])
 
+    hints: SummerHintsConfig | None = None
+    if data.get("summer_hints") is not None:
+        hints = _summer_hints(err, data["summer_hints"])
+        if data.get("outdoor_temperature") is None:
+            err.add(
+                "summer_hints",
+                "needs outdoor_temperature: the hints compare the rooms with it",
+            )
+        elif hints is not None and hints.weather == outdoor:
+            err.add(
+                "summer_hints.weather",
+                "must not be the outdoor_temperature: it is a second source",
+            )
+
     rooms: list[tuple[int, RoomConfig]] = []
     raw_rooms = data.get("rooms")
     if raw_rooms is not None and not isinstance(raw_rooms, list):
@@ -1889,6 +2008,7 @@ def parse(data: object) -> HeatingConfig:
             err, data["watched_rooms"], mould is not None, rooms, window_reminder is not None
         )
     _check_shared(err, data)
+    _check_damp(err, data)
 
     if err.errors:
         raise ConfigError(err.errors)
@@ -1908,5 +2028,6 @@ def parse(data: object) -> HeatingConfig:
         watched_rooms=watched,
         airing_reminder=airing,
         radiator_check=radiator_check,
+        summer_hints=hints,
         **{key: value for key, value in top.items() if value is not None},
     )

@@ -65,7 +65,7 @@ class ResumeScheduleButton(RoomEntity, ButtonEntity):
 
 
 class RadiatorResetButton(RoomEntity, ButtonEntity):
-    """ "This is the new normal": the radiator check compares anew from now (section 5.15)."""
+    """ "This is the new normal": the radiator check compares anew from now (section 5.16)."""
 
     _attr_translation_key = "radiator_reset"
 

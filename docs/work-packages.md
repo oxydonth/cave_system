@@ -3671,7 +3671,7 @@ A lamp that was off when the film began is never switched on. A restart or a rel
 
 ### WP84 — The month in numbers
 
-**State:** planned on 22 December 2026 and revised the same day after its review; not started. Two pull requests. Step 1 goes first: part of what it keeps is lost every day until it runs.
+**State:** planned on 22 December 2026 and revised the same day after its review; both steps built, in review. Two pull requests. Step 1 goes first: part of what it keeps is lost every day until it runs.
 
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, who reads every comparison of two periods.
 
@@ -3756,7 +3756,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 - **Y8 Which days.** Months and days are the home's local ones. A month that is over counts whole. The running month counts up to yesterday, and the others stop at the same day of the month, or at their last; the card names both ranges. On the 1st the card opens the month before.
 - **Y9 A day counts** for a figure when three quarters of it are known, as S1 has it. For temperature and humidity the system must have been running that long by the book, and the sensor have statistics for as many hours; the card says that before the book began an outage cannot be seen. An energy counter goes on during an outage and K8 books it afterwards, so all its days count, but a range with a held hour has no difference. Runs count from the day their store began. Heat demand comes from the book, not from the statistics, which do not know the hours missing.
 - **Y10 Nothing is filled in.** A sum holds what was measured and is never scaled up. Beside a figure with days missing stands "26 of 30 days". Missing days are counted from the calendar, not from the book's entries, which a day in which the system did not run does not have. A missing day is "not known", never "the system was off".
-- **Y11 Differences are per day.** Compared is the mean per counted day, so that a month of 28 days, or one with a gap, is not "less". There is a difference only when both sides have at least 7 counted days and three quarters of their range. Amounts differ in percent, but not against zero; temperature and humidity in °C and points.
+- **Y11 Differences are per day.** Compared is the mean per counted day, so that a month of 28 days, or one with a gap, is not "less". There is a difference only when both sides have at least 7 counted days and three quarters of their range. Amounts differ in percent, but not against zero, and the card says "per day" at each percentage; temperature and humidity in °C and points, as the difference of the two values shown. Runs and days with a mould risk show the numbers alone. A sum of several rooms or devices is compared only when the same ones, counted for the same days, make up both sides.
 - **Y12 Weather explains and corrects nothing.** Degree-days are the sum of 20 °C minus the day's mean over the days whose mean is below 15 °C (VDI 3807, as in 15.4). They stand beside the heating ("18 % more degree-days") and adjust none of its figures: hours of heat demand are no energy (I4), and estimated units are themselves made from the outdoor temperature.
 - **Y13 The costs view stays right.** `cave_costs.month` calls the functions behind the costs' entities (`figure`, the days of K7, `period_sums`), so a month that is over shows the figure of "last month" to the cent. A month without readings at its edges, and the running one, are the sum of K7's days, *estimated*. Every euro has its kind and its reservation (K2), a difference has the weaker kind, and raw units are never compared with rated ones.
 - **Y14 Windows say what their source can.** How often from every source, how long only from a contact. Rooms with different sources are not added up. A `guess_shared` group is one line with all its names, since the guess cannot tell whose window it was.
@@ -3823,7 +3823,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP86 — The floor plan in the neon look
 
-**State:** planned on 23 December 2026; not started. One pull request.
+**State:** built on 23 December 2026, in review. One pull request.
 
 **Waits for:** work package 85 and issue #253, which generates the plan as a dashboard of its own.
 
@@ -3868,7 +3868,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP87 — Summer heat
 
-**State:** planned on 23 December 2026; not started. No hurry: it is useful from about May. One pull request.
+**State:** built, in review. Planned on 23 December 2026. No hurry: it is useful from about May. One pull request.
 
 **Waits for:** work packages 71 (the pattern: one module and one entry in the list of features), 73 (the messages' language) and 76 (`sensor.cave_open_windows`). It takes account of the cooling (25) and the weather warnings (83) where a home has them, and needs neither.
 
@@ -3934,7 +3934,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 - A unit that cools, one that stopped 29 and 31 minutes ago, one unavailable, none configured. Each case of E6 and E7.
 - Every source of an open window, and none, gives its sentence in both languages; nothing says "open" of a room without a contact that says so.
 - The basement: the dew points against the guard's table; both limits of E8 and the way back; a dry hot day; a missing humidity on either side gives "not known" and no message. At 17 °C inside and 30 °C outside the wall is not taken as warmer than the room.
-- While a room's sensor of E16 is on, its "Mould risk" and "High humidity" messages give the sentence of E16 and no advice to air, in both languages; off or unavailable, they are as before, and levels and limits are the same in all three. A guarded room without the mark, on a humid summer day (19 °C and 81 % inside, 28 °C and 60 % outside), gets the sentence too, and on a cold day the advice to air.
+- The "Mould risk" and "High humidity" messages of a marked room give the one sentence of E16 (air briefly, but only while the dashboard shows that airing does no harm) in both languages, whether its sensor is on, off or unavailable, so no two messages of the room can advise the opposite; levels and limits are the same in all three. A guarded room without the mark, on a humid summer day (19 °C and 81 % inside, 28 °C and 60 % outside), gets its sentence of E16, and on a cold day the advice to air.
 - Somebody home ten minutes later; a holiday; a restart before, during and after each hint; the days of the clock change: at most one message of each kind a day. A sensor silent for 91 minutes takes its room out.
 - A home without the block has no entity, no text and unchanged golden files. `make check`, the pipeline and the server rehearsal are green.
 
@@ -3979,7 +3979,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 - **Q1 The figure** of a warm-up is the time from the thermostats' confirmation until the room is 1.0 K warmer than at its start. It does not depend on the target or on the level the room settles at. One that is cut off or gives up before that has the figure "at least" the time it ran. The figure is taken once the warm-up is no longer `tracking`; with a small `min_rise` it ends before +1.0 K.
 - **Q2 Which warm-ups count.** Not one whose `flags` hold any cause of P5 but `reason`: a window, a changed comfort temperature, a thermostat, a change of sensor, a stop, the home mode, the heating's hours, a no-heat time. The `flags` decide, not the `result`, which names only the first cause and so hides the others. The results `sample`, `outlier`, `not_reached` and `rate` count. Nor one whose target the thermostats never confirmed. Nor one that started less than 1.5 K below the comfort temperature: near its target a thermostat closes and every room is slow. Nor one for which the check noted an open window, the guess too, from 30 minutes before its start (the pre-heat does not look at the guess, W19). Nor one in the home's no-heat time (P6).
   - Two kinds that the pre-heat discards can count. One that came late (`no_heat`) counts only if another room's warm-up that overlapped it had its first rise in its usual time. One that ended because the room's reason changed (`reason`), and holds no other flag, counts if its "at least" is already slow: until then heat was asked for.
-- **Q3 Like with like.** A warm-up is compared with the room's earlier ones on the same basis (room sensor or thermostat) whose outdoor mean lay within 5 K of its own, that started at most 1 K colder and that began at most 90 minutes earlier or 15 minutes later in the day (many boilers run cooler at night, and one that began later had hot water sooner; changed by the review, since with 90 minutes on both sides healthy rooms were told). (From further down a radiator warms a room faster, so an earlier one that started warmer is a fair measure.) At least 8 are needed, else it is not judged. So the first weeks and a first cold spell are not judged. A warm-up without an outdoor mean (`outdoor()` is `None` below 3/4 coverage) is neither judged nor compared with.
+- **Q3 Like with like.** A warm-up is compared with the room's earlier ones on the same basis (room sensor or thermostat) whose outdoor mean lay within 5 K of its own, that started at most 1 K colder and that began at most 90 minutes earlier or 10 minutes later in the day (many boilers run cooler at night, and one that began later had hot water sooner; changed by the review, since with 90 minutes on both sides healthy rooms were told). (From further down a radiator warms a room faster, so an earlier one that started warmer is a fair measure.) At least 8 are needed, else it is not judged. So the first weeks and a first cold spell are not judged. A warm-up without an outdoor mean (`outdoor()` is `None` below 3/4 coverage) is neither judged nor compared with.
 - **Q4 Slow** is a warm-up that took at least `slower` times the median of its like ones and at least 15 minutes more. One in which the room did not rise by even 0.5 K in 4 hours is slow without like ones, once the room has 8 of any kind. An "at least" below the slow limit is not judged.
 - **Q5 The room is `slow`** when 4 of its last 5 judged warm-ups, all from the last 21 days, were slow. It is `ok` again after 3 in a row that were not. The five, and all while the room is `slow`, are not part of what it is compared with. The verdict on a warm-up is fixed when given and stored in its line. The room is `learning` until 5 warm-ups were judged since the last new start. `unclear` is decided by the like ones of the newest warm-up: they scatter by more than half their median, by the pre-heat's measure (P8). It is never told, and it never ends `slow`.
 - **Q6 All rooms slow is the building.** On a day on which more than half of the rooms judged were slow, and at least two, the day counts for the building and for no room. A day is judged when it is over. A building's day is taken out of every room's five and out of the comparison. So a room's message comes the next morning from 08:00. After 3 such days within 7 the message is: "All rooms warm up more slowly than they used to. That points to the building's heating, not to your radiators."
@@ -4024,7 +4024,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP79 — The dashboard in the household's language
 
-**State:** planned on 22 December 2026 and revised the same day after its review; step 1 built, in review. Three pull requests, one after the other. A builder reads this head and the block of his step.
+**State:** planned on 22 December 2026 and revised the same day after its review; step 1 built, in review; step 2 built, in review (the integrations' own entity names and states, such as "Saison", "Sommerbetrieb" and "Schimmelrisiko", stay as they are until step 3). Three pull requests, one after the other. A builder reads this head and the block of his step.
 
 **Goal.** The heating dashboard and the wall dashboard are in the language the household chose for its messages, English or German.
 

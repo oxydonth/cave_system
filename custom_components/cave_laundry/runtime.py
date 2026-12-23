@@ -33,6 +33,7 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_state_change_event,
@@ -41,6 +42,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from . import month
 from .const import (
     APPLIED_FILE_PARTS,
     CLEAR_SCRIPT,
@@ -55,6 +57,7 @@ from .const import (
 )
 from .language import SETTING, current, written
 from .logic import Action, Dismiss, MachineLogic, Notify, Phase, PriceNow, Save, StoredMachine
+from .month_days import default_month, month_of, ranges
 from .runs import Run, Runs
 from .schema import ConfigError, LaundryConfig, MachineConfig, load_file
 from .stored import async_load, read_part
@@ -273,6 +276,26 @@ class LaundryRuntime:
             self._unsub_timer()
             self._unsub_timer = None
         await self._store.async_save(self._data())
+
+    @callback
+    def async_month(self, asked: str | None) -> dict[str, Any]:
+        """The answer of ``cave_laundry.month`` (work package 84); changes nothing."""
+        today = dt_util.now().date()
+        asked = asked or default_month(today)
+        refuse = None
+        if asked > month_of(today):
+            refuse = "month_future"
+        elif asked < self.runs.since[:7]:
+            refuse = "month_before"
+        if refuse is not None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=refuse)
+        return month.answer(
+            {machine.id: machine.name for machine in self.config.machines},
+            self.runs.runs(),
+            self.runs.since,
+            ranges(asked, today),
+            dt_util.get_default_time_zone(),
+        )
 
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:

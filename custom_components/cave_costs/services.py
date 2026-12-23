@@ -25,11 +25,13 @@ from .const import (
     SERVICE_CALCULATE,
     SERVICE_CONFIRM_READING,
     SERVICE_CORRECT_READING,
+    SERVICE_MONTH,
     SERVICE_RECORD_MONTHLY_INFORMATION,
     SERVICE_RECORD_READING,
     SERVICE_RELOAD,
 )
 from .ledger import Outcome
+from .month_days import MONTH_PATTERN
 from .runtime import CostsRuntime, read_applied
 
 ATTR_RADIATOR = "radiator"
@@ -48,7 +50,7 @@ ATTR_FROM = "from"
 ATTR_TO = "to"
 
 _VALUE = vol.All(vol.Coerce(float), vol.Range(min=0))
-_MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])\Z")
+_MONTH = re.compile(MONTH_PATTERN)
 
 RECORD_SCHEMA = vol.Schema(
     {
@@ -76,6 +78,7 @@ CALCULATE_SCHEMA = vol.Schema(
         vol.Optional(ATTR_TO): cv.date,
     }
 )
+MONTH_SCHEMA = vol.Schema({vol.Optional(ATTR_MONTH): vol.Match(_MONTH)})
 CONFIRM_SCHEMA = vol.Schema({vol.Required(ATTR_RADIATOR): cv.string})
 MONTHLY_SCHEMA = vol.Schema(
     {
@@ -214,6 +217,16 @@ def async_setup_services(hass: HomeAssistant) -> None:
             )
         )
 
+    async def month(call: ServiceCall) -> ServiceResponse:
+        return _runtime(hass).async_month(call.data.get(ATTR_MONTH))
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_MONTH,
+        month,
+        MONTH_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
     hass.services.async_register(
         DOMAIN,
         SERVICE_CALCULATE,

@@ -1,4 +1,4 @@
-"""The weak radiator check in Home Assistant (work package 88, concept section 5.15). The rules
+"""The weak radiator check in Home Assistant (work package 88, concept section 5.16). The rules
 are tested in ``test_radiator_check.py``. All names, readings and dates here are invented."""
 
 from __future__ import annotations

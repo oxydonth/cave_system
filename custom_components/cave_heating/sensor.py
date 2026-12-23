@@ -559,7 +559,7 @@ class PreheatSensor(RoomEntity, SensorEntity):
 
 class RadiatorSensor(RoomEntity, SensorEntity):
     """``sensor.cave_<room>_radiator``: whether the room warms up clearly slower than it used to
-    (concept section 5.15)."""
+    (concept section 5.16)."""
 
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = [state.value for state in RadiatorState]

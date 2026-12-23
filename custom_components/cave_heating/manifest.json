@@ -1,7 +1,7 @@
 {
   "domain": "cave_heating",
   "name": "Cave Heating",
-  "after_dependencies": ["input_select"],
+  "after_dependencies": ["input_select", "recorder"],
   "codeowners": ["@oxydonth"],
   "config_flow": true,
   "dependencies": [],

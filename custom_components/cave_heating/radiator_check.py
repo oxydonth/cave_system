@@ -1,4 +1,4 @@
-"""The weak radiator check: rules Q1 to Q13 of work package 88 (concept section 5.15).
+"""The weak radiator check: rules Q1 to Q13 of work package 88 (concept section 5.16).
 
 Pure logic without Home Assistant, as ``preheat.py``: every function takes the time and what was
 read as arguments. ``RadiatorFeature`` in ``builtin_features.py`` reads the home, sends what
@@ -50,10 +50,11 @@ BEFORE: Final = timedelta(minutes=30)  # an open window this long before spoils 
 NOTED_WITHIN: Final = timedelta(minutes=5)  # a note begins within this of the warm-up's start
 LIKE_OUTDOOR: Final = 5.0  # Q3
 LIKE_COLDER: Final = 1.0
-# Q3: an earlier one that began up to 90 minutes earlier in the day, or at most 15 minutes later.
-# One that began later had hot water sooner after the boiler's day began, so it is no fair measure.
+# Q3: an earlier one that began up to 90 minutes earlier in the day, or at most 10 minutes later.
+# One that began later had hot water sooner after the boiler's day began, so it is no fair measure;
+# 15 minutes, the usual step of a schedule, told healthy homes.
 LIKE_EARLIER: Final = 90
-LIKE_LATER: Final = 15
+LIKE_LATER: Final = 10
 LIKE_MIN: Final = 8
 SLOW_MARGIN: Final = 15  # Q4: and at least this many minutes more
 STUCK_RISE: Final = 0.5
@@ -900,8 +901,23 @@ class RadiatorCheck:
             return Hint.COLD
         return None
 
-    def slow(self, room_id: str, now: datetime) -> bool:
-        return self.view(room_id, now).state is State.SLOW
+    def quiet(self, room_id: str, now: datetime) -> bool:
+        """Q9: whether the pre-heat's "doubtful" waits: the room is ``slow``, and its own message
+        was sent or is about to be. While that message is held back, the pre-heat says its own."""
+        view = self.view(room_id, now)
+        return view.state is State.SLOW and (
+            room_id in self.told or not self._held(room_id, view, now)
+        )
+
+    def _held(self, room_id: str, view: View, now: datetime) -> bool:
+        """Whether the message about a ``slow`` room has to wait: for 28 days after the building's
+        (Q6), unless the room hardly ever warms, and for four weeks after its own last one when it
+        was ``ok`` in between (Q9)."""
+        dead = sum(item.slow and item.censored for item in view.five) >= SLOW_OF_FIVE
+        if self._building_told(now) and not dead:
+            return True
+        last = None if room_id in self.told else self.told_at.get(room_id)
+        return last is not None and now - last < TELL_AGAIN
 
     # --- Telling (Q7 to Q10) -----------------------------------------------------------------
 
@@ -929,14 +945,10 @@ class RadiatorCheck:
             if view.state is not State.SLOW:
                 messages += self._forget(room_id)
                 continue
-            if not self._hours(now) or self._building_told(now):
+            if not self._hours(now) or self._held(room_id, view, now):
                 continue
             told = self.told.get(room_id)
-            if told is None:
-                last = self.told_at.get(room_id)
-                if last is not None and now - last < TELL_AGAIN:
-                    continue  # it was ok in between: the four weeks still run
-            else:
+            if told is not None:
                 at, again = told
                 recent = self._today(now - AGAIN_RECENT)
                 if (
@@ -954,7 +966,7 @@ class RadiatorCheck:
         return messages
 
     def _building_told(self, now: datetime) -> bool:
-        """Messages about a single room wait 28 days after the building's (Q6)."""
+        """Whether the building's message was sent in the last 28 days (Q6)."""
         return self.building_at is not None and now - self.building_at < TELL_AGAIN
 
     def _slow_message(self, room_id: str, name: str, view: View, preheat: Preheat) -> Message:

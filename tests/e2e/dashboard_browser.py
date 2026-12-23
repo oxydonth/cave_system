@@ -717,8 +717,10 @@ def run(
 CARD_PAGES = {
     "wall": ("cave-wall/wall", "cave-wall-card"),
     "neon": ("cave-neon/neon", "cave-neon-card"),
+    "neonplan": ("cave-neon/plan", "cave-neon-plan-card"),
     "plan": (f"{DASHBOARD}/plan", "cave-plan-card"),
     "floor": ("cave-plan/plan", "cave-plan-card"),
+    "month": ("cave-month/month", "cave-month-card"),
 }
 CARD_VIEWPORTS: dict[str, dict[str, Any]] = {
     "phone": VIEWPORTS["phone"],
@@ -743,7 +745,7 @@ JS_CARD = (
   const card = find(document, tag);
   if (!card || !card.shadowRoot) return null;
   const all = (q) => [...card.shadowRoot.querySelectorAll(q)];
-  if (!all('.tv, .r .t').some((e) => /[0-9]/.test(e.textContent))) return null;
+  if (!all('.tv, .r .t, section .v b').some((e) => /[0-9]/.test(e.textContent))) return null;
   const box = card.getBoundingClientRect();
   const shown = (e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden';
   return {
@@ -821,10 +823,10 @@ def card_pages(
     browser_channel: str | None = None,
     suffix: str = "",
 ) -> Report:
-    """The wall dashboard, its neon look and the Plan tab at a phone's, a tablet's and a desktop's
-    size, with every request to anything but Home Assistant itself refused and reported: the pages
-    have to work with the internet unplugged. ``expected`` names, per page, texts and switched
-    entities that must be there."""
+    """The wall dashboard, its neon look, the Plan tab and the month in numbers at a phone's, a
+    tablet's and a desktop's size, with every request to anything but Home Assistant itself refused
+    and reported: the pages have to work with the internet unplugged. ``expected`` names, per page,
+    texts and switched entities that must be there."""
     out.mkdir(parents=True, exist_ok=True)
     report = Report()
     origin = base_url.rstrip("/") + "/"

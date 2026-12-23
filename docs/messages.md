@@ -1,11 +1,15 @@
 # Every message, in English and German
 
-Which one is used is set by the helper **Notify: message language**
+Which one is used is set by the helper **Language of messages and dashboard**
 (`input_select.cave_message_language`): `English` or `Deutsch`. A name in braces, or `%(name)s`, is
 replaced by a value when the message is made. Some entries are pieces of other sentences.
 
+The last part lists the words of the dashboards (the heating's, the wall's, the neon look's and
+the floor plan's); the same setting decides them.
+
 This page is written from the tables the system reads (`texts.py` of each integration and of the
-`cave` command, the notification package and `tools/cameras.py`) and checked against them by
+`cave` command, the notification package, `tools/cameras.py` and `tools/dashboard_texts.py`) and
+checked against them by
 `tests/docs/test_messages.py`: change a table, then this page.
 
 ## Notification package
@@ -23,6 +27,7 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | %(name)s has been unavailable for more than %(minutes)s minutes | %(name)s ist seit mehr als %(minutes)s Min. nicht erreichbar |
 | %(name)s: the heating has been paused for more than %(minutes)s minutes because a window is open | %(name)s: Die Heizung pausiert seit mehr als %(minutes)s Min., weil ein Fenster offen ist |
 | %(name)s: humidity is %(number)s %%, time to air the room | %(name)s: %(number)s %% Luftfeuchte. Lüfte den Raum. |
+| %(name)s: humidity is %(number)s %%. Air briefly with the window wide open, but only while the dashboard shows that airing does no harm. | %(name)s: %(number)s %% Luftfeuchte. Lüfte kurz mit weit geöffnetem Fenster, aber nur, solange das Dashboard zeigt, dass Lüften nicht schadet. |
 | %(name)s: %(what)s | %(name)s: %(what)s |
 | something needs attention | etwas stimmt nicht, sieh nach |
 | %(count)s new: %(sentences)s | %(count)s neu: %(sentences)s |
@@ -70,8 +75,33 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | {advice}, and warm it to at least {warmth} by other means: the heating has no thermostat in it. | {advice} und wärme den Raum auf andere Weise auf mindestens {warmth}: Die Heizung hat dort kein Thermostat. |
 | {advice}; the mould protection heats it to at least {warmth} until the risk is low. | {advice}. Der Schimmelschutz heizt auf mindestens {warmth}, bis die Gefahr gering ist. |
 | {advice}, and heat it to at least {warmth}. | {advice} und heize auf mindestens {warmth}. |
+| Air it briefly with the window wide open, but only while the dashboard shows that airing does no harm. Warm it to at least {warmth} by other means: the heating has no thermostat in it. | Lüfte kurz mit weit geöffnetem Fenster, aber nur, solange das Dashboard zeigt, dass Lüften nicht schadet. Wärme den Raum auf andere Weise auf mindestens {warmth}: Die Heizung hat dort kein Thermostat. |
+| Air it when it is cooler and drier outside, such as early in the morning. Warm it to at least {warmth} by other means: the heating has no thermostat in it. | Lüfte, wenn es draußen kühler und trockener ist, etwa früh am Morgen. Wärme den Raum auf andere Weise auf mindestens {warmth}: Die Heizung hat dort kein Thermostat. |
+| Air it briefly with the window wide open, but only while the dashboard shows that airing does no harm. The mould protection heats it to at least {warmth} until the risk is low. | Lüfte kurz mit weit geöffnetem Fenster, aber nur, solange das Dashboard zeigt, dass Lüften nicht schadet. Der Schimmelschutz heizt auf mindestens {warmth}, bis die Gefahr gering ist. |
+| Air it when it is cooler and drier outside, such as early in the morning. The mould protection heats it to at least {warmth} until the risk is low. | Lüfte, wenn es draußen kühler und trockener ist, etwa früh am Morgen. Der Schimmelschutz heizt auf mindestens {warmth}, bis die Gefahr gering ist. |
+| Air it briefly with the window wide open, but only while the dashboard shows that airing does no harm. Heat it to at least {warmth}. | Lüfte kurz mit weit geöffnetem Fenster, aber nur, solange das Dashboard zeigt, dass Lüften nicht schadet. Heize auf mindestens {warmth}. |
+| Air it when it is cooler and drier outside, such as early in the morning. Heat it to at least {warmth}. | Lüfte, wenn es draußen kühler und trockener ist, etwa früh am Morgen. Heize auf mindestens {warmth}. |
 | {name}: risk of mould for {duration}. On the coldest spot of its outer walls the humidity is about {surface} ({temperature} and {humidity} in the room, dew point {dew_point}, {outside}). {what} | {name}: Seit {duration} besteht Schimmelgefahr. An der kältesten Stelle der Außenwände beträgt die Luftfeuchte etwa {surface} (im Raum {temperature} und {humidity}, Taupunkt {dew_point}, {outside}). {what} |
 | {name}: the risk of mould is over. On the coldest spot of its outer walls the humidity is about {surface} now. | {name}: Die Schimmelgefahr ist vorbei. An der kältesten Stelle der Außenwände beträgt die Luftfeuchte jetzt etwa {surface}. |
+| Summer heat | Sommerhitze |
+| {name} ({temperature}) | {name} ({temperature}) |
+| and | und |
+| {more} more room | {more} weiteren Raum |
+| {more} more rooms | {more} weiteren Räumen |
+| It is cooler outside ({outside}) than in {rooms}. Open the windows to let the warmth out. | Draußen ist es kühler ({outside}) als in {rooms}. Öffne die Fenster, damit die Wärme hinauszieht. |
+| The outdoor sensor reads {outside}, cooler than in {rooms}. Open the windows to let the warmth out. | Der Außenfühler zeigt {outside}, das ist kühler als in {rooms}. Öffne die Fenster, damit die Wärme hinauszieht. |
+| It is now warmer outside ({outside}) than in {room}.{close}{perhaps}{stay} | Draußen ist es jetzt wärmer ({outside}) als in {room}.{close}{perhaps}{stay} |
+| The outdoor sensor reads {outside}, now warmer than in {room}.{close}{perhaps}{stay} | Der Außenfühler zeigt {outside}, das ist jetzt wärmer als in {room}.{close}{perhaps}{stay} |
+| Close the windows: {rooms}. | Schließe die Fenster: {rooms}. |
+| Perhaps still open: {rooms}. | Vielleicht noch offen: {rooms}. |
+| Open windows in {rooms} can stay open until it is warmer outside than inside there. | Offene Fenster in {rooms} können offen bleiben, bis es draußen wärmer ist als dort drinnen. |
+| Airing brings damp in | Lüften bringt Feuchte |
+| Better not air {name} for now: the air outside is damper (dew point {outdoor}) than the air in it ({inside}). The dashboard shows when airing does no harm again. | {name}: Jetzt lieber nicht lüften. Die Luft draußen ist feuchter (Taupunkt {outdoor}) als drinnen ({inside}). Das Dashboard zeigt, wann Lüften nicht mehr schadet. |
+| Better not air {name} for now: water would probably settle on its walls (dew point outside {outdoor}). The dashboard shows when airing does no harm again. | {name}: Jetzt lieber nicht lüften. An den Wänden würde sich wahrscheinlich Wasser niederschlagen (Taupunkt draußen {outdoor}). Das Dashboard zeigt, wann Lüften nicht mehr schadet. |
+| A window in {name} is open and airing brings damp in: the air outside is damper (dew point {outdoor}) than the air in it ({inside}). Close the window. | {name}: Ein Fenster ist offen, und Lüften bringt Feuchte hinein: Die Luft draußen ist feuchter (Taupunkt {outdoor}) als drinnen ({inside}). Schließe das Fenster. |
+| A window in {name} is open: water would probably settle on the walls (dew point outside {outdoor}). Close the window. | {name}: Ein Fenster ist offen. An den Wänden würde sich wahrscheinlich Wasser niederschlagen (Taupunkt draußen {outdoor}). Schließe das Fenster. |
+| A window in {name} may be open, and airing brings damp in: the air outside is damper (dew point {outdoor}) than the air in it ({inside}). Close it if it is open. | {name}: Vielleicht ist ein Fenster offen, und Lüften bringt Feuchte hinein: Die Luft draußen ist feuchter (Taupunkt {outdoor}) als drinnen ({inside}). Schließe es, falls es offen ist. |
+| A window in {name} may be open: water would probably settle on the walls (dew point outside {outdoor}). Close it if it is open. | {name}: Vielleicht ist ein Fenster offen. An den Wänden würde sich wahrscheinlich Wasser niederschlagen (Taupunkt draußen {outdoor}). Schließe es, falls es offen ist. |
 | Airing | Lüften |
 | Open the windows wide for a few minutes. | Öffne die Fenster für ein paar Minuten weit. |
 | {name} about {surface} | {name} etwa {surface} |
@@ -199,10 +229,10 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | unknown | unbekannt |
 | unavailable | nicht erreichbar |
 | missing | nicht vorhanden |
-| pending | noch nicht bestätigt |
+| pending | wartet auf Bestätigung |
 | unresponsive | antwortet nicht |
-| blocked | verweigert Befehle |
-| held | von Hand verstellt |
+| blocked | lehnt Befehle ab |
+| held | angehalten (Geräteprüfung) |
 | auto | Automatik |
 | away | Abwesend |
 | window | Fenster offen |
@@ -421,6 +451,14 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | {name}: the reading {value} of {day} is held as implausible until it is confirmed or corrected | {name}: Der Wert {value} vom {day} ist unplausibel und zurückgehalten, bis er bestätigt oder korrigiert ist |
 | bill {start} to {end}: allocator {serial} of {radiator} has {read} rated units by the readings and {billed} on the bill | Abrechnung {start} bis {end}: Verteiler {serial} von {radiator} hat nach den Ablesungen {read} bewertete Einheiten, laut Abrechnung {billed} |
 | bill {start} to {end}: the readings make the heating {read} €, the bill {billed} € | Abrechnung {start} bis {end}: nach den Ablesungen kostet die Heizung {read} €, laut Abrechnung {billed} € |
+| Estimated: a month without a reading at each end, and the running one, are spread over the days by the heating's hours. | Geschätzt: Monate ohne Ablesung an beiden Enden und der laufende Monat werden nach den Heizstunden auf die Tage verteilt. |
+| Rough euros: scaled from the advance payment, which also covers hot water. They cannot tell a refund or a back payment. | Grobe Euro: aus der Vorauszahlung hochgerechnet, die auch das Warmwasser enthält. Eine Rückzahlung oder Nachzahlung lässt sich daraus nicht ablesen. |
+| Provisional euros: priced with a price that is not the bill of their period. | Vorläufige Euro: mit einem Preis gerechnet, der nicht aus der Abrechnung dieses Zeitraums stammt. |
+| The cooling's energy is unverified until it has been compared with a meter. | Der Kühlstrom ist ungeprüft, bis er mit einem Zähler verglichen wurde. |
+| Raw units: a scale or rating factor is unknown, so they cannot be added to rated ones. | Rohe Einheiten: Ein Umrechnungsfaktor fehlt, sie lassen sich nicht mit bewerteten vergleichen. |
+| The base share is not known for every day, so these euros leave part of it out. | Der Grundkostenanteil ist nicht für jeden Tag bekannt, diese Euro enthalten ihn nur teilweise. |
+| Some euros are missing: not every day or hour with consumption has a price. | Manche Euro fehlen: Nicht jeder Tag und jede Stunde mit Verbrauch hat einen Preis. |
+| Some hours of a counter are held as implausible and are not in the figures. | Einige Stunden eines Zählers sind als unplausibel zurückgehalten und fehlen in den Zahlen. |
 | unknown | unbekannt |
 | phone | Handy |
 | dashboard | Dashboard |
@@ -747,3 +785,412 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | %(name)s saw a movement at %(time)s. | %(name)s: Bewegung um %(time)s Uhr. |
 | %(name)s: its motion detection could not be set. Look in the camera maker's app. | %(name)s: Die Bewegungserkennung ließ sich nicht einstellen. Sieh in der App des Kameraherstellers nach. |
 | Open live picture | Live-Bild öffnen |
+
+## Dashboards
+
+| English | Deutsch |
+|---|---|
+| Radiators | Heizkörper |
+| Take the way the room warms up now as the new normal? | Das jetzige Aufwärmen als neuen Normalzustand nehmen? |
+| Heating | Heizung |
+| Wall | Wandanzeige |
+| Trends | Trends |
+| Neon | Neon |
+| Home | Zuhause |
+| Costs | Kosten |
+| Plan | Grundriss |
+| More | Mehr |
+| Maintenance | Wartung |
+| Insights | Auswertung |
+| The month in numbers needs the heating insights. Add `insights: {}` to `cave/heating.yaml` and run `./cave apply`. | Für den Monat in Zahlen braucht es die Auswertung der Heizung. Ergänze `insights: {}` in `cave/heating.yaml` und führe `./cave apply` aus. |
+| {items} and {last} | {items} und {last} |
+| Window contact | Fensterkontakt |
+| Window contact {number} | Fensterkontakt {number} |
+| Humidity | Luftfeuchte |
+| Warm up now | Jetzt aufheizen |
+| 30 min | 30 Min. |
+| 1 h | 1 Std. |
+| 2 h | 2 Std. |
+| Who is home | Wer ist zu Hause |
+| Home mode | Modus |
+| Leaving now | Wir gehen |
+| Back home | Wieder da |
+| Set the home to away? Every room heats to the away temperature until you choose Back home. | Auf „Abwesend“ stellen? Alle Räume heizen auf Abwesenheitstemperatur, bis du „Wieder da“ wählst. |
+| Set the home to away? {names} keeps its schedule: no room heats to the away temperature. | Auf „Abwesend“ stellen? {names} bleibt beim Zeitplan: Kein Raum wird abgesenkt. |
+| Set the home to away? {names} keep their schedule: no room heats to the away temperature. | Auf „Abwesend“ stellen? {names} bleiben beim Zeitplan: Kein Raum wird abgesenkt. |
+| Set the home to away? Every room but {names} heats to the away temperature until you choose Back home; {names} keeps its schedule. | Auf „Abwesend“ stellen? Alle Räume außer {names} heizen nur noch auf Abwesenheitstemperatur, bis du „Wieder da“ wählst; {names} bleibt beim Zeitplan. |
+| Set the home to away? Every room but {names} heats to the away temperature until you choose Back home; {names} keep their schedule. | Auf „Abwesend“ stellen? Alle Räume außer {names} heizen nur noch auf Abwesenheitstemperatur, bis du „Wieder da“ wählst; {names} bleiben beim Zeitplan. |
+| Set the home to auto? Every room follows its schedule again. | Auf „Automatik“ stellen? Alle Räume folgen wieder ihrem Zeitplan. |
+| Rooms | Räume |
+| No rooms are configured yet. Describe them in `cave/heating.yaml` and run `./cave apply`; this dashboard is generated again from that file. | Noch keine Räume eingerichtet. Beschreibe sie in `cave/heating.yaml` und führe `./cave apply` aus; aus dieser Datei wird das Dashboard neu erzeugt. |
+| No rooms yet. Describe them in `cave/heating.yaml` and run `./cave apply`. | Noch keine Räume. Beschreibe sie in `cave/heating.yaml` und führe `./cave apply` aus. |
+| Lamps | Lampen |
+| Cooling: {room} | Kühlung: {room} |
+| Garage door | Garagentor |
+| settings | Einstellungen |
+| mould risk | Schimmelgefahr |
+| week plan | Wochenplan |
+| garage door | Garagentor |
+| cooling | Kühlung |
+| laundry | Wäsche |
+| parcels | Pakete |
+| cameras | Kameras |
+| bins | Müll |
+| weather warnings | Wetterwarnungen |
+| temperatures | Temperaturen |
+| maintenance | Wartung |
+| insights | Auswertung |
+| {parts}. | {parts}. |
+| Batteries, unavailable devices, the rooms that need attention and the thermostats' link losses. | Batterien, nicht erreichbare Geräte, Räume mit Problemen und Verbindungsabbrüche der Thermostate. |
+| The hours each room called for heat and had its windows open, per day. | Pro Tag und Raum: Stunden mit Wärmeanforderung und Stunden mit offenem Fenster. |
+| Temperatures, 24 hours | Temperaturen, 24 Stunden |
+| Airing brings damp in now | Lüften bringt jetzt Feuchte hinein |
+| Airing does no harm now | Lüften schadet jetzt nicht |
+| Whether airing does harm is not known | Ob Lüften schadet, ist nicht bekannt |
+| Since {since}. | Seit {since}. |
+| Not judged yet. | Noch nicht beurteilt. |
+| Without a season the summer mode changes nothing. | Solange die Jahreszeit unbekannt ist, ändert der Sommermodus nichts. |
+| **The home mode off was set by hand**: the summer mode never switches it to auto. | **Von Hand ausgeschaltet**: Der Sommermodus ändert das nie. |
+| **The home mode is away**: the summer mode never changes it. | **Der Modus ist „Abwesend“**: Der Sommermodus ändert ihn nie. |
+| **A hand change holds**: the summer mode leaves the home mode as it is until the season changes. | **Von Hand eingestellt**: Der Sommermodus ändert den Modus nicht, bis die Jahreszeit wechselt. |
+| No hand change holds. | Nichts von Hand eingestellt. |
+| The season is not available. | Keine Angabe zur Jahreszeit. |
+| Holiday | Urlaub |
+| {time} on {day} | {day}, {time} Uhr |
+| an unknown time | unbekannt |
+| No holiday is set or planned. | Kein Urlaub eingestellt oder geplant. |
+| **Planned** from {start} to {end}. | **Geplant**: {start} bis {end}. |
+| **On holiday** until {end}. | **Im Urlaub** bis {end}. |
+| **Warming up for the return** until someone is home, at the latest until {until}. | **Aufheizen für die Rückkehr**, bis jemand zu Hause ist, spätestens bis {until}. |
+| **Warming up for the return** until {until}. | **Aufheizen für die Rückkehr** bis {until}. |
+| The warm-up for the return begins at {begins}. | Beginn des Aufheizens für die Rückkehr: {begins}. |
+| No warm-up: the holiday temperature holds until the end. | Kein Aufheizen: Die Urlaubstemperatur gilt bis zum Ende. |
+| From the calendar. | Aus dem Kalender. |
+| Set on this dashboard. | In diesem Dashboard eingestellt. |
+| The holiday is not available. | Keine Angabe zum Urlaub. |
+| Week plan | Wochenplan |
+| Mon | Mo |
+| Tue | Di |
+| Wed | Mi |
+| Thu | Do |
+| Fri | Fr |
+| Sat | Sa |
+| Sun | So |
+| eco all day | ganztags Absenkung |
+| Not known: the schedule helper cannot be read. | Unbekannt: Der Zeitplan lässt sich nicht lesen. |
+| Comfort in these times, eco outside them. Change them in the room's schedule helper: [Settings → Devices & services → Helpers]\(/config/helpers). | Komfort zu diesen Zeiten, sonst Absenkung. Ändern kannst du sie im Zeitplan-Helfer des Raums: [Einstellungen → Geräte & Dienste → Helfer]\(/config/helpers). |
+| With pre-heat on, a room may start to warm up earlier. | Mit Vorheizen kann ein Raum früher anfangen aufzuheizen. |
+| Mould risk | Schimmelgefahr |
+| Humidity at the coldest wall | Luftfeuchte an der kältesten Wand |
+| Dew point | Taupunkt |
+| Needs attention | Bitte nachsehen |
+| needs attention | bitte nachsehen |
+| **{room}**: {what} | **{room}**: {what} |
+| Tap here for the maintenance view. | Tippe hier für die Wartung. |
+| Rooms needing attention | Räume mit Problemen |
+| No room with a thermostat is configured yet. | Noch kein Raum mit Thermostat eingerichtet. |
+| No rooms are configured yet. | Noch keine Räume eingerichtet. |
+| **{room}**: needs attention | **{room}**: bitte nachsehen |
+| All rooms are ok. | Alle Räume sind in Ordnung. |
+| Batteries | Batterien |
+| low | schwach |
+| ok | in Ordnung |
+| No battery sensors known to Home Assistant. | Home Assistant kennt keine Batteriesensoren. |
+| Unavailable devices | Nicht erreichbare Geräte |
+| All devices are available. | Alle Geräte sind erreichbar. |
+| Thermostat link losses, 7 days | Verbindungsabbrüche der Thermostate, 7 Tage |
+| unknown | unbekannt |
+| unavailable | nicht erreichbar |
+| ok | in Ordnung |
+| pending | wartet auf Bestätigung |
+| unresponsive | antwortet nicht |
+| blocked | lehnt Befehle ab |
+| held | angehalten (Geräteprüfung) |
+| unavailable | nicht erreichbar |
+| missing | fehlt |
+| Opening is for a person who sees the door: nothing but the opener's force limit stops it. | Öffne das Tor nur, wenn du es siehst: Nur die Kraftbegrenzung des Antriebs kann es anhalten. |
+| Open the garage door? Only if you see it and nothing is in its way. | Garagentor öffnen? Nur, wenn du es siehst und nichts im Weg ist. |
+| Close the garage door? Only if you see it and nothing is in its way. | Garagentor schließen? Nur, wenn du es siehst und nichts im Weg ist. |
+| Clear the problem? Only after you have looked at the door. | Problem quittieren? Erst, wenn du nach dem Tor gesehen hast. |
+| Switch arrival opening? When on, the door opens by itself on arrival. | Öffnen bei Ankunft umschalten? Wenn es an ist, öffnet sich das Tor bei der Ankunft von selbst. |
+| Open | Öffnen |
+| Close | Schließen |
+| **Problem:** | **Problem:** |
+| Look at the door, then press “Clear problem”. | Sieh nach dem Tor und drücke dann „Problem quittieren“. |
+| No problem. | Keine Probleme. |
+| **Last refused**: {why} | **Zuletzt abgelehnt**: {why} |
+| Laundry | Wäsche |
+| idle | bereit |
+| running | läuft |
+| done | fertig |
+| stopped | unterbrochen |
+| not loaded | nicht geladen |
+| **{machine}**: {state} | **{machine}**: {state} |
+| since {time} | seit {time} Uhr |
+| Parcels | Pakete |
+| ready for pickup | abholbereit |
+| could not be delivered | nicht zugestellt |
+| delivered | zugestellt |
+| overdue | überfällig |
+| on its way | unterwegs |
+| today | heute |
+| tomorrow | morgen |
+| by today | bis heute |
+| by tomorrow | bis morgen |
+| by {date} | bis {date} |
+| {day} {start}–{end} | {day} {start}–{end} Uhr |
+| {day} by {end} | {day} bis {end} Uhr |
+| {number} parcel | {number} Paket |
+| {number} parcels | {number} Pakete |
+| Parcel delivered | Paket zugestellt |
+| On its way | Unterwegs |
+| No parcel is expected. | Kein Paket erwartet. |
+| The mailbox has not been reachable for more than a day, so the list may be out of date. | Das Postfach ist seit über einem Tag nicht erreichbar, die Liste ist vielleicht veraltet. |
+| Cameras | Kameras |
+| Not an alarm system: without power, internet or the camera maker's servers it sees nothing and says nothing. | Keine Alarmanlage: Ohne Strom, Internet oder die Server des Herstellers sieht und meldet die Kamera nichts. |
+| Camera paused | Kamera pausiert |
+| **Remote** | **Fernbedienung** |
+| Button {number} | Taste {number} |
+| {button}: {lamp} | {button}: {lamp} |
+| {button}, {press}: {lamp} | {button}, {press}: {lamp} |
+| double press | doppelt drücken |
+| triple press | dreimal drücken |
+| long press | lang drücken |
+| long double press | lang und doppelt drücken |
+| long triple press | lang und dreimal drücken |
+| hold press | gedrückt halten |
+| Not known yet. | Noch unbekannt. |
+| - **Deciding temperature**: {temperature} | - **Maßgebliche Temperatur**: {temperature} |
+| none | keine |
+| the air conditioner's own reading | Messwert der Klimaanlage |
+| - **The air conditioner cools** | - **Die Klimaanlage kühlt** |
+| - **The air conditioner cools** at {target} °C | - **Die Klimaanlage kühlt** auf {target} °C |
+| - **The air conditioner cools** (it shows {shown} °C) | - **Die Klimaanlage kühlt** (sie zeigt {shown} °C) |
+| - **The air conditioner cools** at {target} °C (it shows {shown} °C) | - **Die Klimaanlage kühlt** auf {target} °C (sie zeigt {shown} °C) |
+| - **The air conditioner does not cool** | - **Die Klimaanlage kühlt nicht** |
+| - A change at the air conditioner holds until {time} | - Eine Änderung an der Klimaanlage gilt bis {time} Uhr |
+| - The compressor rests until {time} | - Der Kompressor macht Pause bis {time} Uhr |
+| No floor plan yet. Describe it in `cave/plan.yaml` (version 2) and run `./cave apply`. | Noch kein Grundriss. Beschreibe ihn in `cave/plan.yaml` (Version 2) und führe `./cave apply` aus. |
+| **The floor plan is not shown.** `cave/plan.yaml` is version 1 (a picture with positions in percent), which this release does not draw any more. Rewrite it as version 2 (the guide, "The plan view"), or move it away, and run `./cave apply`. | **Der Grundriss wird nicht angezeigt.** `cave/plan.yaml` hat Version 1 (ein Bild mit Positionen in Prozent), die diese Ausgabe nicht mehr zeichnet. Schreibe die Datei als Version 2 neu (Anleitung: „The plan view“) oder verschiebe sie und führe `./cave apply` aus. |
+| Enter a reading | Ablesung eintragen |
+| Stand at the radiator and note the allocator's **current value**: on the QUNDIS Q caloric 5.5 the number shown for two seconds without a letter before it, not the one after **MD** (the reference date) or **M** (its value), not the checksum (**c**) and not **k**. Choose the radiator, type the value, then *Record the reading*. The first reading after the reference date also needs the reference-date value, the one after **M**. | Stell dich an den Heizkörper und notiere den **aktuellen Wert** des Verteilers: beim QUNDIS Q caloric 5.5 die Zahl, die zwei Sekunden lang ohne Buchstaben davor erscheint, nicht die nach **MD** (Stichtag) oder **M** (Stichtagswert), nicht die Prüfsumme (**c**) und nicht **k**. Wähle den Heizkörper, gib den Wert ein und tippe auf *Ablesung speichern*. Die erste Ablesung nach dem Stichtag braucht auch den Stichtagswert, die Zahl nach **M**. |
+| Allocators | Heizkostenverteiler |
+| **Exchanges** | **Gerätetausch** |
+| No allocator has been exchanged. | Kein Verteiler wurde getauscht. |
+| {radiator}: allocator {serial} since {day} | {radiator}: Verteiler {serial} seit {day} |
+| Radiator | Heizkörper |
+| Last reading | Letzter Wert |
+| Read on | Abgelesen am |
+| Units this period | Einheiten, laufender Zeitraum |
+| - **{name}**: {value} is held as implausible: confirm or correct it above. | - **{name}**: Der Wert {value} ist unplausibel und wird zurückgehalten. Bestätige oder korrigiere ihn oben. |
+| - **{name}**: enter the reference-date value of {days}. | - **{name}**: Trage den Stichtagswert vom {days} ein. |
+| - **{name}**: last read {days} days ago. | - **{name}**: zuletzt vor {days} Tagen abgelesen. |
+| Units | Einheiten |
+| Units read per month | Abgelesene Einheiten pro Monat |
+| {radiator}: units read last calendar month | {radiator}: abgelesene Einheiten im letzten Monat |
+| **{period}**, units between the readings that open the month and the next one. | **{period}**: Einheiten von der Ablesung am Monatsanfang bis zur Ablesung am Anfang des nächsten Monats. |
+| **No month read at both edges yet**, units between the readings that open the month and the next one. | **Noch kein Monat vollständig abgelesen.** Gezählt wird von der Ablesung am Monatsanfang bis zur Ablesung am Anfang des nächsten Monats. |
+| Flat | Wohnung |
+| Room | Raum |
+| Units | Einheiten |
+| Share | Anteil |
+| Month before | Vormonat |
+| Change | Änderung |
+| Euros | Euro |
+| Last month | Letzter Monat |
+| This period | Laufender Zeitraum |
+| Previous period | Voriger Zeitraum |
+| Base share, flat only | Grundkosten, nur Wohnung |
+| **Last month** for the flat: | **Letzter Monat** für die Wohnung: |
+| **This period** for the flat: | **Laufender Zeitraum** für die Wohnung: |
+| **Previous period** for the flat: | **Voriger Zeitraum** für die Wohnung: |
+| *Billed*: from the bill. *Read*: readings priced at the bill of their period. | *Abgerechnet*: steht so in der Abrechnung. *Abgelesen*: Ablesungen, berechnet mit dem Preis aus der Abrechnung desselben Zeitraums. |
+| *Provisional*: readings priced at a price that is not their period's bill. | *Vorläufig*: Ablesungen, berechnet mit einem Preis, der nicht aus der Abrechnung ihres Zeitraums stammt. |
+| *Rough*: spread from the advance payment. | *Grob*: aus der Vorauszahlung verteilt. |
+| *Not priced*: no price, or a scale or rating factor is not known yet. | *Ohne Preis*: Es fehlt ein Preis, oder ein Skalen- oder Bewertungsfaktor ist noch unbekannt. |
+| billed | abgerechnet |
+| read | abgelesen |
+| provisional | vorläufig |
+| estimated | geschätzt |
+| rough | grob |
+| unverified | ungeprüft |
+| not priced | ohne Preis |
+| Two weeks | Zwei Wochen |
+| Week A from {day}: **{units}** units. | Woche A ab {day}: **{units}** Einheiten. |
+| Week B from {day}: **{units}** units. | Woche B ab {day}: **{units}** Einheiten. |
+| Week B against week A: **{percent} %**. | Woche B gegenüber Woche A: **{percent} %**. |
+| Missing a reading at an edge of week A: {names}. | Für Woche A fehlt die Ablesung am Anfang oder am Ende: {names}. |
+| Missing a reading at an edge of week B: {names}. | Für Woche B fehlt die Ablesung am Anfang oder am Ende: {names}. |
+| Choose the first day of each week. The comparison uses the readings taken on that day and seven days later, entered with the form above. | Wähle den ersten Tag jeder Woche. Verglichen werden die Ablesungen an diesem Tag und sieben Tage später, eingetragen mit dem Formular oben. |
+| Bills | Abrechnungen |
+| No bill is entered yet. | Noch keine Abrechnung eingetragen. |
+| **{period}**: heating {total} €, from the readings {readings}. | **{period}**: Heizung {total} €, nach den Ablesungen {readings}. |
+| **{period}**: heating {total} €, from the readings {readings}, difference {difference} €. | **{period}**: Heizung {total} €, nach den Ablesungen {readings}, Differenz {difference} €. |
+| not known | unbekannt |
+| - {radiator} ({serial}): billed {billed}, read {read} | - {radiator} ({serial}): abgerechnet {billed}, abgelesen {read} |
+| - {radiator} ({serial}): billed {billed}, read {read} — differs | - {radiator} ({serial}): abgerechnet {billed}, abgelesen {read} — weicht ab |
+| **Monthly information** | **Monatliche Verbrauchsinformation** |
+| Month | Monat |
+| Provider | Anbieter |
+| Radiators (rated) | Heizkörper (bewertet) |
+| Difference | Differenz |
+| {number} units | {number} Einheiten |
+| Days and weeks | Tage und Wochen |
+| Today | Heute |
+| Yesterday | Gestern |
+| This week | Diese Woche |
+| Last week | Letzte Woche |
+| **The flat, day by day:** | **Die Wohnung, Tag für Tag:** |
+| Not estimated: {what}. | Nicht geschätzt: {what}. |
+| Calculator | Rechner |
+| **What if** the heating had been set differently over a past period? Choose the room (or all), what changes and by how much (kelvin, hours a day or days; negative is less), and the period (left empty: the last complete heating season with readings), then *Calculate*. It changes nothing in the heating. | **Was wäre gewesen**, wenn du in einem vergangenen Zeitraum anders geheizt hättest? Wähle den Raum (oder alle), was sich ändert und um wie viel (Kelvin, Stunden am Tag oder Tage; negativ heißt weniger) und den Zeitraum (leer: die letzte vollständige Heizperiode mit Ablesungen). Tippe dann auf *Berechnen*. An der Heizung ändert sich dadurch nichts. |
+| For the cooling, choose *cooling target* and a cooled room (or all): +2 is cooling to two degrees warmer. It answers in kWh, coarser than for the heating, and only from 30 days of the counter compared with a meter (`cooling.verified`). | Für die Kühlung wählst du *Kühlziel* und einen gekühlten Raum (oder alle): +2 heißt zwei Grad wärmer kühlen. Die Antwort kommt in kWh, gröber als beim Heizen, und erst, wenn der Zähler 30 Tage lang mit einem Messgerät verglichen wurde (`cooling.verified`). |
+| comfort temperature | Komforttemperatur |
+| eco temperature | Absenktemperatur |
+| away temperature | Abwesenheitstemperatur |
+| comfort hours | Komfortstunden |
+| away days | Tage abwesend |
+| cooling target | Kühlziel |
+| K | K |
+| h a day | Std. am Tag |
+| days | Tage |
+| all rooms | alle Räume |
+| room {room} | Raum {room} |
+| {start} to {end} | {start} bis {end} |
+| **{change} {amount} {unit}**, {rooms}, {period}: | **{change} {amount} {unit}**, {rooms}, {period}: |
+| kWh | kWh |
+| raw units | Roheinheiten |
+| rated units | bewertete Einheiten |
+| **{units}** {basis} (from {low} to {high}) against {read} read. | **{units}** {basis} (von {low} bis {high}), abgelesen: {read}. |
+| **{units}** {basis} (from {low} to {high}) against {read} read, **{percent} %** (from {low_percent} to {high_percent} %). | **{units}** {basis} (von {low} bis {high}), abgelesen: {read}. Das sind **{percent} %** (von {low_percent} bis {high_percent} %). |
+| In euros: **{euros} €** {kind} (from {low} to {high} €). | In Euro: **{euros} €** {kind} (von {low} bis {high} €). |
+| No euros: {why}. | Keine Euro-Beträge: {why}. |
+| The range covers only the spread of the fit. What the model leaves out: | Die Spanne zeigt nur die Streuung der Schätzung. Was das Modell außer Acht lässt: |
+| **No answer yet**: not enough of the verified counter for this period. | **Noch keine Antwort**: Für diesen Zeitraum gibt es zu wenige geprüfte Zählerwerte. |
+| **No answer yet**: not enough readings for this period. | **Noch keine Antwort**: Für diesen Zeitraum reichen die Ablesungen nicht. |
+| No calculation yet. | Noch nichts berechnet. |
+| Cooling electricity | Kühlstrom |
+| Cooling electricity per day (kWh) | Kühlstrom pro Tag (kWh) |
+| This month | Dieser Monat |
+| This year | Dieses Jahr |
+| Last year | Letztes Jahr |
+| **Held** (not counted, see the problem): {hours}. | **Zurückgehalten** (nicht gezählt, siehe Problem): {hours}. |
+| **Held** (not counted, see the problem): {hours} | **Zurückgehalten** (nicht gezählt, siehe Problem): {hours} |
+| Electricity | Strom |
+| Measured devices | Gemessene Geräte |
+| *Read* from each plug's counter. Only the devices measured by a plug, dearest first this year. Left out: the basic charge of the electricity contract, and the cooling, which is counted on its own. So this is not the flat's electricity. | *Abgelesen* vom Zähler jeder Steckdose. Nur die Geräte mit Messsteckdose, die teuersten dieses Jahres zuerst. Nicht enthalten: der Grundpreis des Stromvertrags und die Kühlung, die getrennt gezählt wird. Das ist also nicht der Strom der Wohnung. |
+| Called for heat | Wärme angefordert |
+| Windows open | Fenster offen |
+| Last days | Letzte Tage |
+| Hours per day and room | Stunden pro Tag und Raum |
+| These are **durations, not energy**: how much heat a radiator gave is not known. A room calls for heat while one of its thermostats says it heats, or, where none says what it does (a FRITZ! thermostat), while the room's temperature is below its target; a thermostat's own reading sits next to the radiator. Windows are open while a window contact, or a thermostat's own window detection, says so; a detection lasts as long as the thermostat's window mode, not as long as the window was open. \* means that some hours of the day or week were not known. | Das sind **Zeiten, kein Verbrauch**: Wie viel Wärme ein Heizkörper abgegeben hat, ist nicht bekannt. Ein Raum fordert Wärme an, solange eines seiner Thermostate meldet, dass es heizt. Meldet keines, was es tut (FRITZ!-Thermostate), zählt die Zeit, in der der Raum kälter ist als seine Zieltemperatur; der Wert eines Thermostats wird direkt am Heizkörper gemessen. Fenster sind offen, solange ein Fensterkontakt oder die Fenstererkennung eines Thermostats es meldet; eine Erkennung dauert so lange wie der Fenstermodus des Thermostats, nicht so lange, wie das Fenster offen war. \* heißt, dass einige Stunden des Tages oder der Woche unbekannt waren. |
+| Last 7 days | Letzte 7 Tage |
+| Windows, last 7 days | Fenster, letzte 7 Tage |
+| {hours} h | {hours} Std. |
+| not known | unbekannt |
+| no source | keine Quelle |
+| watching | beobachtet |
+| paused | pausiert |
+| not watching | beobachtet nicht |
+| not reachable | nicht erreichbar |
+| Tap for the live picture. | Tippe für das Live-Bild. |
+| Everything off | Alles aus |
+| Good night | Gute Nacht |
+| {name} (stays on) | {name} (bleibt an) |
+| On: {names}. | An: {names}. |
+| No reachable lamp is on. | Keine erreichbare Lampe ist an. |
+| No lamp is on. | Keine Lampe ist an. |
+| Not reachable: {names}. | Nicht erreichbar: {names}. |
+| Window open: {names}. | Fenster offen: {names}. |
+| Maybe open: {names}. | Vielleicht offen: {names}. |
+| No open window known. | Kein offenes Fenster bekannt. |
+| Watched: {watched} of {rooms} rooms. | Überwacht: {watched} von {rooms} Räumen. |
+| **Lamps during a holiday** | **Lampen im Urlaub** |
+| from sunset, off by {off_at} at the latest | ab Sonnenuntergang, spätestens um {off_at} Uhr aus |
+| from {number} minute after sunset, off by {off_at} at the latest | ab {number} Minute nach Sonnenuntergang, spätestens um {off_at} Uhr aus |
+| from {number} minutes after sunset, off by {off_at} at the latest | ab {number} Minuten nach Sonnenuntergang, spätestens um {off_at} Uhr aus |
+| from {number} minute before sunset, off by {off_at} at the latest | ab {number} Minute vor Sonnenuntergang, spätestens um {off_at} Uhr aus |
+| from {number} minutes before sunset, off by {off_at} at the latest | ab {number} Minuten vor Sonnenuntergang, spätestens um {off_at} Uhr aus |
+| Holiday lamps paused | Urlaubslampen pausiert |
+| Bins | Müll |
+| Today | Heute |
+| Tomorrow | Morgen |
+| No bin dates left | Keine Abholtermine mehr |
+| no date | kein Termin |
+| The dates reach until {date}. | Die Termine reichen bis {date}. |
+| City form: {problem}. | Formular der Stadt: {problem}. |
+| it could not be reached | nicht erreichbar |
+| it refused to answer | Antwort verweigert |
+| it is not as expected | anders als erwartet |
+| the street is not in its list | die Straße steht nicht in seiner Liste |
+| it gave out no calendar | es kam kein Kalender |
+| its calendar lacks a bin | in seinem Kalender fehlt eine Tonne |
+| a calendar ends earlier than the dates before it, not taken | ein Kalender endet früher als die bisherigen Termine, nicht übernommen |
+| Entries ahead that fit no bin: {number}. | Kommende Einträge ohne passende Tonne: {number}. |
+| January | Januar |
+| February | Februar |
+| March | März |
+| April | April |
+| May | Mai |
+| June | Juni |
+| July | Juli |
+| August | August |
+| September | September |
+| October | Oktober |
+| November | November |
+| December | Dezember |
+| {hours} h | {hours} Std. |
+| {minutes} min | {minutes} Min. |
+| {hours} h {minutes} min | {hours} Std. {minutes} Min. |
+| Weather warnings | Wetterwarnungen |
+| Storm | Sturm |
+| Thunderstorm | Gewitter |
+| Heavy rain | Starkregen |
+| Slippery ice | Glatteis |
+| Severe frost | Strenger Frost |
+| Heat | Hitze |
+| Snow | Schneefall |
+| Thaw | Tauwetter |
+| Weather | Wetter |
+| level {level} | Stufe {level} |
+| advance information | Vorabinformation |
+| today | heute |
+| tomorrow | morgen |
+| {day} {start} to {end} | {day} {start} bis {end} Uhr |
+| {first} to {last} | {first} bis {last} |
+| {day} {time} | {day} {time} Uhr |
+| No warnings. | Keine Warnungen. |
+| No warnings as of {when}. | Keine Warnungen, Stand {when}. |
+| No news from the weather service since {when}. | Keine Nachricht vom Wetterdienst seit {when}. |
+| No news from the weather service yet. | Noch keine Nachricht vom Wetterdienst. |
+| Weather warnings are not set up: see Settings, Repairs. | Wetterwarnungen sind nicht eingerichtet: siehe Einstellungen, Reparaturen. |
+| Check the windows. | Prüfe die Fenster. |
+| From the weather service, in German: {text} | Vom Wetterdienst: {text} |
+| Source: Deutscher Wetterdienst | Quelle: Deutscher Wetterdienst |
+| parcel | Paket |
+| parcels | Pakete |
+| Parcel delivered | Paket zugestellt |
+| on the way | unterwegs |
+| today | heute |
+| tomorrow | morgen |
+| by | bis |
+| ready for pickup | abholbereit |
+| DHL | DHL |
+| Hermes | Hermes |
+| DPD | DPD |
+| UPS | UPS |
+| Amazon | Amazon |
+| No bin dates left | Keine Abholtermine mehr |
+| Storm | Sturm |
+| Thunderstorm | Gewitter |
+| Heavy rain | Starkregen |
+| Ice | Glatteis |
+| Frost | Frost |
+| Heat | Hitze |
+| Snow | Schnee |
+| Thaw | Tauwetter |
+| Weather | Wetter |
+| level | Stufe |
+| advance | Vorabinfo |
+| No weather news | Keine Wetterdaten |
+| Check the windows | Fenster prüfen |

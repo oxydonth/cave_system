@@ -288,6 +288,12 @@
     },
     "reload_failed": {
       "message": "Die angewendete costs.yaml kann nicht verwendet werden, daher bleibt die vorige Konfiguration in Kraft: {errors}"
+    },
+    "month_future": {
+      "message": "Dieser Monat hat noch nicht begonnen."
+    },
+    "month_before": {
+      "message": "Für diesen Monat gibt es keine Daten: Ablesungen und Zähler beginnen später."
     }
   },
   "issues": {
@@ -404,6 +410,16 @@
         "to": {
           "name": "Bis",
           "description": "Der letzte Tag des Zeitraums. Vorgabe: heute, wenn nur der Anfang angegeben ist."
+        }
+      }
+    },
+    "month": {
+      "name": "Monat in Zahlen",
+      "description": "Antwortet für einen Monat und die beiden, mit denen er verglichen wird: Heizeinheiten und -kosten, gemessene Geräte und Kühlung. Ändert nichts.",
+      "fields": {
+        "month": {
+          "name": "Monat",
+          "description": "Als 2026-11. Vorgabe: der Monat von gestern."
         }
       }
     }

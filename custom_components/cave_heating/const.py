@@ -45,6 +45,7 @@ SERVICE_BOOST: Final = "boost"
 SERVICE_RESUME_SCHEDULE: Final = "resume_schedule"
 SERVICE_RELOAD: Final = "reload"
 SERVICE_HOLD: Final = "hold"
+SERVICE_MONTH: Final = "month"
 SERVICE_RELEASE: Final = "release"
 
 ATTR_DURATION: Final = "duration"
@@ -63,6 +64,8 @@ MOULD: Final = "mould"
 RADIATOR_CHECK: Final = "radiator_check"
 WINDOW_REMINDER: Final = "window_reminder"
 AIRING_REMINDER: Final = "airing_reminder"
+SUMMER_HINTS: Final = "summer_hints"
+AIRING_DAMP: Final = "airing_damp"
 
 # Concept section 5.13: a room's sensor correction, in its state, the attributes and the file.
 SENSOR_CORRECTION: Final = "sensor_correction"

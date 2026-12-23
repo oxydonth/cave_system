@@ -10,12 +10,14 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import TrackStates, async_track_state_change_filtered
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -29,11 +31,13 @@ from .const import (
     ISSUE_BOOK_WAITS,
     MOULD,
     RADIATOR_CHECK,
+    SUMMER_HINTS,
     WINDOW_REMINDER,
 )
 from .features import Feature, OptionalFeature
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
 from .holiday import Holiday, HolidayConfig, calendar_spans
+from .home_features import _outdoor_celsius
 from .insights import (
     HEAT_CALL,
     HOME,
@@ -46,15 +50,23 @@ from .insights import (
     windows_open,
 )
 from .language import current
-from .logic import HomeMode, contact_of
-from .mould import Level, MouldConfig, MouldGuard
+from .logic import UNAVAILABLE_STATES, Contact, HomeMode, contact_of
+from .mould import Level, MouldConfig, MouldGuard, dew_point
 from .open_windows import CONTACT, DETECTION, GUESS, WindowSource, decided
 from .open_windows import sources as window_sources
 from .radiator_check import RadiatorCheck, RadiatorConfig, Reading, View
 from .stored import read_part
 from .summer import DayClock
+from .summer_hints import (
+    FRESH,
+    DampRoom,
+    SummerHints,
+    SummerHintsConfig,
+)
+from .summer_hints import Inputs as HintInputs
+from .summer_hints import Room as HintRoom
 from .window_guess import WindowGuess, guessed
-from .window_reminder import Conditions, WindowReminder, WindowReminderConfig
+from .window_reminder import Conditions, WindowReminder, WindowReminderConfig, held_back
 from .window_reminder import sources as reminder_sources
 
 if TYPE_CHECKING:
@@ -77,6 +89,11 @@ CALENDAR_AHEAD: Final = timedelta(days=60)
 HOLIDAY_RETRY: Final = timedelta(minutes=5)
 # After the airing reminder failed, none of its moments is due again before this long (A2).
 AIRING_RETRY: Final = timedelta(minutes=5)
+# The states of the other integrations the summer hints read (concept section 5.15, E6).
+COOLING_PREFIX: Final = "climate.cave_cooling_"
+WARNINGS: Final = "sensor.cave_weather_warnings"
+_WARNING_KINDS: Final = frozenset({"storm", "thunderstorm", "rain"})
+_WARNINGS_MOST: Final = 100
 # The book of days, a store of its own (work package 84, concept section 5.8).
 BOOK_KEY: Final = f"{DOMAIN}.days"
 BOOK_VERSION: Final = 1
@@ -107,7 +124,17 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
         rooms, unheated, hold = self._rooms(config)
         guard = MouldGuard(block, rooms, hold, unheated)
         guard.language = partial(current, self.host.hass)
+        guard.no_airing = self._no_airing
         return guard
+
+    def _no_airing(self, room_id: str) -> str | None:
+        """E16 of concept section 5.15: what "Mould risk" says in place of the advice to air. A
+        failure leaves the message as it was."""
+        try:
+            return self.host.airing_brings_damp(room_id)
+        except Exception:  # the guard's message must not be lost to the summer hints
+            _LOGGER.exception("Whether airing brings damp into room %s is not known", room_id)
+            return None
 
     def restore_into(self, instance: MouldGuard, stored: Mapping[str, Any], now: datetime) -> None:
         instance.restore(stored, now)
@@ -704,6 +731,316 @@ class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
             self.take(now)
 
 
+class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
+    """The summer hints (concept section 5.15, E1 to E16), kept across a reload. They read other
+    integrations' states and send messages; nothing here switches, heats or cools (E15)."""
+
+    name = "the summer hints"
+    key = SUMMER_HINTS
+    host: HeatingRuntime
+
+    def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
+        super().__init__(host, stored)
+        self.retry: datetime | None = None
+        self._unsub: CALLBACK_TYPE | None = None
+
+    def block(self, config: HeatingConfig) -> SummerHintsConfig | None:
+        return config.summer_hints
+
+    @staticmethod
+    def _marked(config: HeatingConfig) -> set[str]:
+        return {room.id for room in config.all_rooms if room.damp_in_summer}
+
+    def create(self, block: SummerHintsConfig, config: HeatingConfig, now: datetime) -> SummerHints:
+        return SummerHints(block, dt_util.get_default_time_zone())
+
+    def restore_into(self, instance: SummerHints, stored: Mapping[str, Any], now: datetime) -> None:
+        instance.restore(stored, now)
+
+    def reconfigure(
+        self,
+        instance: SummerHints,
+        block: SummerHintsConfig,
+        config: HeatingConfig,
+        now: datetime,
+    ) -> None:
+        instance.configure(block, self._marked(config))
+
+    def settled(self, config: HeatingConfig, now: datetime) -> None:
+        if self.instance is not None:
+            self.instance.configure(self.instance.config, self._marked(config))
+        if self._unsub is None:
+            tracker = async_track_state_change_filtered(
+                self.host.hass,
+                TrackStates(False, {WARNINGS}, {"climate"}),
+                self._on_other,
+            )
+            self._unsub = tracker.async_remove
+
+    def drop(self, instance: SummerHints | None, now: datetime) -> None:
+        """The block is gone: the hints' messages and the rooms' are removed."""
+        self._stop_listening()
+        if instance is not None:
+            for key in instance.close():
+                self.host.clear_hint(key, instance.config.recipients)
+
+    def stopping(self, now: datetime) -> None:
+        self._stop_listening()
+
+    def _stop_listening(self) -> None:
+        unsub, self._unsub = self._unsub, None
+        if unsub is not None:
+            unsub()
+
+    @callback
+    def _on_other(self, event: Event[EventStateChangedData]) -> None:
+        """A cooled room's unit or the weather warnings changed (E6)."""
+        entity_id = event.data["entity_id"]
+        if not (entity_id.startswith(COOLING_PREFIX) or entity_id == WARNINGS):
+            return
+        hints = self.instance
+        if hints is None or not self.host.started or not self.host.running:
+            return
+        self.host.evaluate()
+
+    def sensors(self) -> Iterable[str]:
+        if self.instance is None:
+            return ()
+        config = self.host.config
+        rooms = config.all_rooms
+        found = {room.temperature_sensor for room in rooms}
+        found |= {room.humidity_sensor for room in rooms if room.damp_in_summer}
+        found |= {self.instance.config.weather, config.outdoor_humidity}
+        return tuple(sorted(sensor for sensor in found if sensor is not None))
+
+    def awaits_report(self) -> bool:
+        return self.instance is not None and self.instance.missing
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        hints = self.instance if self.host.started else None
+        if hints is None:
+            return []
+        moments = [hints.next_deadline(now)]
+        # When a reading stops counting (E12): after 90 minutes, a marked room's after
+        # ``sensor_stale``.
+        stale = self.host.config.timing.sensor_stale
+        for sensor in self.sensors():
+            last = self.host.sensor_last_report(sensor)
+            if last is not None:
+                moments += [last + min(FRESH, stale), last + stale]
+        if self.retry is not None:
+            moments = [None if m is None else max(m, self.retry) for m in moments]
+            moments.append(self.retry)
+        return moments
+
+    def step_failed(self, now: datetime) -> None:
+        self.retry = now + AIRING_RETRY
+
+    def step_ok(self, now: datetime) -> None:
+        self.retry = None
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        hints, host = self.instance, self.host
+        if hints is None or not host.started:
+            return
+        outcome = hints.step(now, self._read(hints, now, away))
+        if outcome.warm_outside and host.airing is not None:
+            host.airing.warm_outside(now)
+        for key in outcome.clear:
+            host.clear_hint(key, hints.config.recipients)
+        for message in outcome.messages:
+            host.send_hint(message, hints.config.recipients)
+
+    # --- The readings -----------------------------------------------------------------------
+
+    def _fresh(self, sensor: str | None, now: datetime, within: timedelta) -> datetime | None:
+        """The sensor's last report, if it was heard from ``within``."""
+        if sensor is None:
+            return None
+        last = self.host.sensor_last_report(sensor)
+        return last if last is not None and now - last < within else None
+
+    def _outdoor(self, source: str | None, now: datetime) -> float | None:
+        """An outdoor source in °C, heard from within 90 minutes (E12)."""
+        within = min(FRESH, self.host.config.timing.outdoor_stale)
+        if source is None or self._fresh(source, now, within) is None:
+            return None
+        return _outdoor_celsius(source, self.host.hass.states.get(source))
+
+    def _reading(self, sensor: str | None, now: datetime, within: timedelta) -> float | None:
+        if sensor is None or self._fresh(sensor, now, within) is None:
+            return None
+        return self.host.fresh_reading(sensor, now)
+
+    def _windows(self) -> tuple[dict[str, str], set[str], set[str]]:
+        """The rooms whose window a source says is open, those any source says something of,
+        and those whose contact says closed."""
+        host = self.host
+        opened, watched = host.open_windows()
+
+        def contact(entity_id: str) -> Contact:
+            state = host.hass.states.get(entity_id)
+            return contact_of(state.state if state else None)
+
+        closed = {
+            room.id
+            for room in window_sources(host.config)
+            if decided(room, contact, host.window_guess) == (CONTACT, False)
+        }
+        return (
+            {room["id"]: room["source"] for room in opened},
+            {room["id"] for room in watched},
+            closed,
+        )
+
+    def cooling_rooms(self) -> set[str]:
+        """The cooled rooms whose unit cools now (E6); a unit that cannot say does not."""
+        found = set()
+        for state in self.host.hass.states.async_all("climate"):
+            if (
+                state.entity_id.startswith(COOLING_PREFIX)
+                and state.attributes.get("hvac_action") == "cooling"
+                and state.state not in UNAVAILABLE_STATES
+            ):
+                found.add(state.entity_id.removeprefix(COOLING_PREFIX))
+        return found
+
+    def _warning(self, now: datetime) -> bool:
+        """An official warning of storm, thunderstorm or rain that holds or begins before
+        07:00 (E6); what cannot be read holds nothing back."""
+        state = self.host.hass.states.get(WARNINGS)
+        if state is None or state.state in UNAVAILABLE_STATES:
+            return False
+        warnings = state.attributes.get("warnings")
+        if not isinstance(warnings, list):
+            return False
+        local = now.astimezone(dt_util.get_default_time_zone())
+        day = local.date() if local.time() < time(7) else local.date() + timedelta(days=1)
+        seven = datetime.combine(day, time(7), tzinfo=local.tzinfo)
+        for item in warnings[:_WARNINGS_MOST]:
+            if not isinstance(item, Mapping) or item.get("kind") not in _WARNING_KINDS:
+                continue
+            start, end = (_warning_time(item.get(key)) for key in ("start", "end"))
+            if start is not None and end is not None and end > now and start < seven:
+                return True
+        return False
+
+    def _warm_day(self, now: datetime) -> bool:
+        """E2: yesterday has a valid mean of at least ``day_from``."""
+        host, hints = self.host, self.instance
+        days = host.days
+        if hints is None or days is None or not host.summer.days:
+            return False
+        last = host.summer.days[-1]
+        yesterday = days.clock.start_of(days.clock.start_of(now) - timedelta(seconds=1))
+        return (
+            last.start == yesterday and last.mean is not None and last.mean >= hints.config.day_from
+        )
+
+    def _cold(self, *read: float | None) -> bool:
+        """E6: whether the window reminder would soon ask to close again, by its own rule (W5):
+        on what it judges itself, and on the hints' two sources where they have a value."""
+        host = self.host
+        reminder = host.window_reminder
+        if reminder is None:
+            return False
+        return any(
+            not held_back(
+                reminder.config,
+                Conditions(outdoor=outdoor, summer_off=host.home_mode is HomeMode.OFF),
+                switch_on=reminder.switch_on,
+                room_id="",
+                heating=False,
+            )
+            for outdoor in (host.outdoor, *(value for value in read if value is not None))
+        )
+
+    def _read(self, hints: SummerHints, now: datetime, away: bool) -> HintInputs:
+        host = self.host
+        config = host.config
+        stale = config.timing.sensor_stale
+        opened, watched, closed = self._windows()
+        cooling = self.cooling_rooms()
+        rooms = tuple(
+            HintRoom(
+                room.id,
+                room.name,
+                self._reading(room.temperature_sensor, now, min(FRESH, stale)),
+                open=opened.get(room.id),
+                closed=room.id in closed,
+                cooling=room.id in cooling,
+            )
+            for room in config.all_rooms
+            if room.temperature_sensor and not room.damp_in_summer
+        )
+        heated = {room.id for room in config.rooms}
+        damp = tuple(
+            DampRoom(
+                room.id,
+                room.name,
+                self._reading(room.temperature_sensor, now, stale),
+                self._reading(room.humidity_sensor, now, stale),
+                open=opened.get(room.id),
+                watched=room.id in watched,
+                heated=room.id in heated,
+            )
+            for room in config.all_rooms
+            if room.damp_in_summer
+        )
+        source = config.outdoor_temperature
+        outdoor = self._outdoor(source, now)
+        weather = self._outdoor(hints.config.weather, now)
+        holiday = host.holiday
+        airing = host.airing
+        return HintInputs(
+            sensor=outdoor,
+            weather=weather,
+            probe=source is not None and source.startswith("sensor."),
+            humidity=self._reading(config.outdoor_humidity, now, FRESH),
+            rooms=rooms,
+            damp=damp,
+            warm_day=self._warm_day(now),
+            home=not away,
+            holiday=holiday is not None and holiday.current(now) is not None,
+            cooling=bool(cooling),
+            warning=self._warning(now),
+            cold=self._cold(outdoor, weather),
+            airing_sent=airing.sent_at if airing is not None else None,
+        )
+
+    # --- E16 and the entities ---------------------------------------------------------------
+
+    def airing_brings_damp(self, room_id: str, now: datetime) -> str | None:
+        """E16: ``damp`` for a marked room, whatever its sensor says now, for its message stands
+        for days; ``moist`` for another one while the block and the outdoor humidity are
+        configured and the outdoor dew point is at or above the room's (A4's two values). None
+        otherwise, and whenever a value is missing."""
+        host, hints = self.host, self.instance
+        if hints is None:
+            return None
+        config = host.config
+        rooms = {room.id: room for room in config.all_rooms}
+        room = rooms.get(room_id)
+        if room is None:
+            return None
+        if room.damp_in_summer:
+            return "damp"
+        temperature = self._reading(room.temperature_sensor, now, config.timing.sensor_stale)
+        humidity = self._reading(room.humidity_sensor, now, config.timing.sensor_stale)
+        outside = self._reading(config.outdoor_humidity, now, config.timing.sensor_stale)
+        outdoor = outdoor_dew_point(host.outdoor, outside)
+        if outdoor is None or temperature is None or humidity is None or not 0 < humidity <= 100:
+            return None
+        return "moist" if outdoor >= dew_point(temperature, humidity) else None
+
+
+def _warning_time(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    parsed = dt_util.parse_datetime(value)
+    return parsed if parsed is not None and parsed.tzinfo is not None else None
+
+
 class BookFeature(Feature[Book]):
     """The book of days (work package 84, rules Y1 to Y5): it tells the insights what only the
     book keeps, the openings and the mould risk, and writes each completed day into its store.
@@ -866,7 +1203,7 @@ class BookFeature(Feature[Book]):
 
 
 class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
-    """The weak radiator check (work package 88, concept section 5.15). Its lines are in the book's
+    """The weak radiator check (work package 88, concept section 5.16). Its lines are in the book's
     store, the rest in the state file. It only tells (Q12): it reads and never sends a command."""
 
     name = "the radiator check"
@@ -920,10 +1257,10 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
                 self.host.send_reminder(message)
 
     def quiet(self, room_id: str) -> bool:
-        """Whether the room is ``slow``, so that the pre-heat's "doubtful" waits (Q9)."""
+        """Whether the pre-heat's "doubtful" for the room waits (Q9)."""
         if self.instance is None or self.failed:
             return False
-        return self.instance.slow(room_id, dt_util.utcnow())
+        return self.instance.quiet(room_id, dt_util.utcnow())
 
     def shown(self, room_id: str) -> View | None:
         preheat = self.host.preheat
