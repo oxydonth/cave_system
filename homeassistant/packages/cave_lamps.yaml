@@ -10,3 +10,11 @@ input_button:
   cave_good_night:
     name: "Cave: good night"
     icon: mdi:weather-night
+
+# The pause of the lived-in look during a holiday (work package 80, rules B17 to B19): on, no lamp
+# goes on, and one that is on goes off while nobody is home. Without `initial`, so it is off the
+# first time and keeps its state across restarts.
+input_boolean:
+  cave_lived_in_pause:
+    name: "Holiday lamps paused"
+    icon: mdi:lightbulb-off-outline

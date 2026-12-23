@@ -1,0 +1,9 @@
+# Rules B17 to B20: presence and holiday mode, which a lived-in look needs.
+version: 1
+presence: person.someone
+holiday: {}
+rooms:
+  - id: living_room
+    name: Living room
+    trvs:
+      - entity: climate.living_room_thermostat

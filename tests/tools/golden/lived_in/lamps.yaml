@@ -1,0 +1,20 @@
+# Rules B17 to B20: a lamp with the defaults, one that also has dusk, and one without the key.
+version: 1
+lamps:
+  - id: reading_lamp
+    name: Reading lamp
+    entity: switch.reading_lamp
+    lived_in:
+      off_at: "22:30"
+  - id: living_room_lamp
+    name: Living room lamp
+    entity: light.living_room_lamp
+    room: living_room
+    dusk:
+      off_at: "23:00"
+    lived_in:
+      minutes_from_sunset: -30
+      off_at: "21:45"
+  - id: desk_lamp
+    name: Desk lamp
+    entity: switch.desk_lamp

@@ -250,6 +250,12 @@ already past. It switches itself off when the holiday is over, and "End holiday"
 from the calendar, at once. `custom_components/cave_heating/README.md`, "Holiday mode", has every
 rule. Without the key there is no card.
 
+**The lamps during a holiday.** Only while a lamp of `cave/lamps.yaml` has `lived_in`
+([lamps.md](lamps.md#8-a-lived-in-look-during-a-holiday)): after the holiday's card a line per such
+lamp (its name, from when and until when) and the switch **Holiday lamps paused**, both German
+while **Notify: message language** is `Deutsch`. Nothing of it is on another view or on the wall
+dashboard.
+
 **The mould guard.** With `mould` in `heating.yaml` (also `mould: {}`; concept section 5.12)
 "More" has a section of its own right after the home's: the heading "Mould risk", one tile
 per room that takes part (a room with a `temperature_sensor` and a `humidity_sensor`, unless it

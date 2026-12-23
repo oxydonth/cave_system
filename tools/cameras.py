@@ -100,8 +100,19 @@ MORE_URL: Final = "/cave-heating/more"
 """Where the message's button leads: the page with each camera's tile, shown whether or not
 somebody is home by then (rule C5)."""
 
+LAMP_SECONDS: Final = 60
+"""A lamp with ``lived_in`` that changed this long before a movement may be what the camera saw
+(rule B21)."""
+LAMP_TAG: Final = "-lamp"
+"""What such a message's tag ends with: a camera's id has no ``-``, so no camera's tag is another's
+with this end."""
+
 # Every word the automations send, in both languages (concept section 4.5); %(name)s marks a value.
 TEXTS: Final[dict[str, dict[str, str]]] = {
+    "lamp": {
+        "en": "A lamp was switched shortly before.",
+        "de": "Kurz davor wurde eine Lampe geschaltet.",
+    },
     "title": {"en": "Camera", "de": "Kamera"},
     "movement": {
         "en": "%(name)s saw a movement at %(time)s.",
@@ -569,13 +580,29 @@ def detection_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
     }
 
 
-def motion_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
+def lamp_template(lamps: Sequence[str]) -> str:
+    """Rule B21: whether one of the ``lamps`` changed in the ``LAMP_SECONDS`` before the
+    movement, by the event's time and the lamps' ``last_changed``."""
+    changed = "\n  or ".join(
+        f"(states['{entity}'] is not none\n"
+        f"    and 0 <= at - as_timestamp(states['{entity}'].last_changed) <= {LAMP_SECONDS})"
+        for entity in lamps
+    )
+    return f"{{% set at = as_timestamp(trigger.to_state.state) %}}\n{{{{ {changed} }}}}\n"
+
+
+def motion_automation(
+    camera: Camera, cameras: Cameras, lamps: Sequence[str] = ()
+) -> dict[str, Any]:
     """Rules C4 and C5 for one camera.
 
     The trigger ``event.received`` never fires for a state restored at a start or a change from
     ``unavailable``. While a movement waits or the quiet time runs, the mode ``single`` drops the
     next ones. The wait ends early at an arrival or a pause, and the message is sent only if the
     home is still empty at its end.
+
+    With ``lamps``, those with ``lived_in``, a movement right after one of them changed is told
+    with a sentence more, under a tag of its own, and does not begin the quiet time (B21).
     """
     empty = [
         {"condition": "state", "entity_id": OCCUPIED, "state": "off"},
@@ -592,6 +619,21 @@ def motion_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
         message["actions"] = [
             {"action": "URI", "title": message_template("open_live", camera), "uri": MORE_URL}
         ]
+    seen = {"seen": "{{ as_timestamp(trigger.to_state.state) | timestamp_custom('%H:%M') }}"}
+    quiet: dict[str, Any] = {
+        "alias": "No second message for a while",
+        "delay": {"minutes": cameras.quiet_for},
+    }
+    if lamps:
+        # Looked at when the movement comes, not after the wait.
+        seen["lamp"] = lamp_template(lamps)
+        message["message"] += f"{{% if lamp %}} {message_template('lamp', camera)}{{% endif %}}"
+        message["notification_id"] = message["tag"] = f"{tag}{{% if lamp %}}{LAMP_TAG}{{% endif %}}"
+        quiet = {
+            "alias": "No second message for a while, unless a lamp may be what was seen",
+            "if": [{"condition": "template", "value_template": "{{ not lamp }}"}],
+            "then": [{"delay": {"minutes": cameras.quiet_for}}],
+        }
     return {
         "id": f"{MOTION_ID_PREFIX}{camera.id}",
         "alias": f"Cave: {camera.name} tells a movement while nobody is home",
@@ -607,11 +649,7 @@ def motion_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
         ],
         "conditions": list(empty),
         "actions": [
-            {
-                "variables": {
-                    "seen": "{{ as_timestamp(trigger.to_state.state) | timestamp_custom('%H:%M') }}"
-                }
-            },
+            {"variables": seen},
             {
                 "alias": "Until somebody comes home or the camera is paused",
                 "wait_for_trigger": [
@@ -628,19 +666,20 @@ def motion_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
             },
             *empty,
             *_notify(cameras, message),
-            {"alias": "No second message for a while", "delay": {"minutes": cameras.quiet_for}},
+            quiet,
         ],
     }
 
 
-def automations(cameras: Cameras) -> list[dict[str, Any]]:
-    """Two automations per camera, in the order of the file, with stable ids."""
+def automations(cameras: Cameras, lamps: Sequence[str] = ()) -> list[dict[str, Any]]:
+    """Two automations per camera, in the order of the file, with stable ids. ``lamps`` are the
+    entities of the applied lamps with ``lived_in`` (rule B21)."""
     return [
         automation
         for camera in cameras.cameras
         for automation in (
             detection_automation(camera, cameras),
-            motion_automation(camera, cameras),
+            motion_automation(camera, cameras, lamps),
         )
     ]
 
