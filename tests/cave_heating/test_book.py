@@ -214,54 +214,6 @@ def test_the_tallies_of_a_day_are_kept_with_it_and_begin_anew() -> None:
     assert again.days(key)[0].tally == {"contact": 2, ALARM: 1}
 
 
-def test_the_clock_may_be_a_few_minutes_behind_and_no_more() -> None:
-    insights = Insights(clock(), T0)
-    insights.configure([key_of("home", "off")])
-    insights.advance(T0 + 60 * MIN)
-    assert not insights.behind(T0 + 56 * MIN)
-    assert insights.behind(T0 + 54 * MIN)
-
-
-def test_a_clock_behind_gives_up_no_kept_day_and_the_sync_brings_them_back() -> None:
-    key = key_of("home", "off")
-    insights = Insights(clock(), T0)
-    insights.configure([key])
-    for hour in range(50):
-        insights.observe(T0 + hour * 60 * MIN, {key: False})
-    real = [(day.label, day.known) for day in insights.days(key)]
-    assert [label for label, _known in real] == ["2026-03-02", "2026-03-03"]
-
-    behind = T0 - timedelta(days=365)
-    restarted = Insights(clock(), behind)
-    restarted.configure([key])
-    restarted.restore(insights.to_dict())
-    assert restarted.behind(behind)
-    assert restarted.days(key) == [], "none of them is over by this clock"
-    for hour in range(30):  # a midnight of the wrong time passes before the sync
-        restarted.observe(behind + hour * 60 * MIN, {key: False})
-    assert len(restarted.days(key)) == 1
-    restarted.observe(T0 + 72 * 60 * MIN, {key: False})
-    kept = [(day.label, day.known) for day in restarted.days(key)]
-    assert [day for day in kept if day[0] in dict(real)] == real, "not the jump's unknown days"
-    assert not [label for label, _known in kept if label.startswith("2025")], "pushed out"
-
-
-def test_days_a_clock_ahead_left_push_out_no_day_before_them() -> None:
-    insights = Insights(clock(), T0)
-    key = key_of("home", "off")
-    insights.configure([key])
-    track = insights.tracks[key]
-    for number in range(21):
-        track.keep(figure(f"2027-01-{number + 1:02d}", 0, 0))
-    for number in range(3):
-        track.keep(figure(f"2026-03-{number + 2:02d}", 0, 500))
-    assert [day.label for day in track.days][:3] == ["2026-03-02", "2026-03-03", "2026-03-04"]
-    assert len(track.days) == 24
-    track.keep(figure("2027-01-01", 0, 400))
-    track.keep(figure("2027-01-01", 0, 300))
-    assert track.days[3].known == 400, "the fuller count of a day lived again"
-
-
 # --- the book ---------------------------------------------------------------------------------
 
 
@@ -273,7 +225,7 @@ def figure(label: str, on: float, known: float, **tally: int) -> DayFigure:
 def test_a_day_is_one_line_per_room_and_what_is_not_known_is_empty_not_zero() -> None:
     day = "2026-03-02"
     book = Book()
-    book.add(
+    assert book.add(
         [figure(day, 0, 86000)],
         {
             "bath": {
@@ -305,27 +257,11 @@ def test_a_day_is_one_line_per_room_and_what_is_not_known_is_empty_not_zero() ->
     assert (shed.contact, shed.mould_high) == (None, None)
 
 
-def test_a_day_is_replaced_only_by_a_fuller_count_of_it_and_no_room_is_lost() -> None:
-    day = "2026-03-02"
-    book = Book()
-    heat = {"bath": {HEAT_CALL: [figure(day, 10, 100)]}}
-    book.add([figure(day, 0, 100)], heat, {}, heat=HEAT_CALL)
-    assert not book.lacks([figure(day, 0, 100)])
-    assert book.lacks([figure(day, 0, 101)])
-    fuller = {"hall": {HEAT_CALL: [figure(day, 20, 200)]}}
-    assert book.add([figure(day, 0, 200)], fuller, {}, heat=HEAT_CALL) == [day]
-    assert book.days[day]["run"] == 200
-    assert sorted(book.days[day]["rooms"]) == ["bath", "hall"]
-    assert book.add([figure(day, 0, 150)], heat, {}, heat=HEAT_CALL) == []
-    assert book.days[day]["run"] == 200
-
-
 def test_a_day_in_the_book_never_changes() -> None:
     day = "2026-03-02"
     book = Book()
     book.add([figure(day, 0, 100)], {}, {}, heat=HEAT_CALL)
-    assert not book.lacks([figure(day, 0, 40)])
-    book.add([figure(day, 0, 40)], {}, {}, heat=HEAT_CALL)
+    assert not book.add([figure(day, 0, 5000)], {}, {}, heat=HEAT_CALL)
     assert book.days[day]["run"] == 100
 
 

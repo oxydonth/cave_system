@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -496,127 +495,171 @@ async def test_shortened_days_and_a_home_without_insights_have_no_book(
     assert BOOK_KEY not in hass_storage
 
 
-def book_on_disk(hass: HomeAssistant, content: str) -> None:
-    """The book's file on disk; the tests keep the store itself in memory."""
-    path = Path(hass.config.path(".storage", BOOK_KEY))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content)
+# --- a wrong clock (the figures and the book pause) -------------------------------------------
 
 
-def copies(hass: HomeAssistant) -> list[Path]:
-    """The copies of the book's file kept beside it."""
-    return sorted(Path(hass.config.path(".storage")).glob(f"{BOOK_KEY}.unreadable-*"))
+def waits(hass: HomeAssistant) -> str | None:
+    """Until when the repair notice says the book waits, if it is up."""
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "book_waits")
+    return issue.translation_placeholders["until"] if issue else None
 
 
-async def ahead_and_back(
-    hass: HomeAssistant,
-    home: FakeHome,
-    freezer: FrozenDateTimeFactory,
-    jump: str,
-    back: str,
-) -> None:
-    """The clock jumps ahead to ``jump`` for a minute, and is right again from ``back`` on, after
-    a restart."""
-    freezer.move_to(at(jump))
-    home.set(CONTACT, "off")  # any report brings the controller to the new moment
+async def jump(home: FakeHome, freezer: FrozenDateTimeFactory, moment: str) -> None:
+    """The clock is set to ``moment`` under a running Home Assistant; a report follows."""
+    freezer.move_to(at(moment))
+    home.set(CONTACT, "off" if home.hass.states.get(CONTACT).state == "on" else "unavailable")
     await home.settle()
     await home.advance(freezer, MIN)
-    await stop(hass)
-    await start_again(hass, freezer, back)
+    home.set(CONTACT, "off")
+    await home.settle()
 
 
-async def test_days_a_clock_ahead_wrote_are_replaced_once_they_are_lived(
+async def opened(home: FakeHome, freezer: FrozenDateTimeFactory, day: str, hour: int) -> None:
+    await contact(home, freezer, f"{day} {hour}:00", "on")
+    await contact(home, freezer, f"{day} {hour}:10", "off")
+
+
+async def test_nothing_is_counted_after_a_clock_ahead_until_it_has_caught_up(
     hass: HomeAssistant,
     home: FakeHome,
     freezer: FrozenDateTimeFactory,
     hass_storage: dict[str, Any],
 ) -> None:
-    book_on_disk(hass, "the file on disk")
     await started(home, freezer, "2026-12-01 23:00")
     await until(home, freezer, "2026-12-02 12:00")
-    await ahead_and_back(hass, home, freezer, "2026-12-07 10:00", "2026-12-02 12:30")
+    await jump(home, freezer, "2026-12-05 10:00")
+    await jump(home, freezer, "2026-12-02 12:05")
+    assert waits(hass) == "2026-12-05 10:01"
     ahead = dict(days(hass_storage))
-    assert len(ahead) == 6, "written while the clock said 7 December"
-    await until(home, freezer, "2026-12-04 00:05")
-    assert days(hass_storage) == ahead, "nothing is removed or written while the clock is behind"
-    assert copies(hass) == []
-    await until(home, freezer, "2026-12-07 10:10")
-    await home.advance(freezer, 2 * MIN, step=MIN)
-    written = days(hass_storage)
-    assert written["2026-12-01"] == ahead["2026-12-01"]
-    assert written["2026-12-02"] == ahead["2026-12-02"], "the fuller count of the day stays"
-    for label in ("2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"):
-        assert written[label]["run"] == 24 * 3600, label
-    assert [copy.read_text() for copy in copies(hass)] == ["the file on disk"]
-    # A second time: a copy for each replacement, not once per start of Home Assistant.
-    await ahead_and_back(hass, home, freezer, "2026-12-10 10:00", "2026-12-07 10:30")
-    await until(home, freezer, "2026-12-10 10:10")
-    await home.advance(freezer, 2 * MIN, step=MIN)
-    assert days(hass_storage)["2026-12-08"]["run"] == 24 * 3600
-    assert len(copies(hass)) == 2
+    assert list(ahead) == ["2026-12-01", "2026-12-02"], "no entry for a day it did not run"
+    for day in ("2026-12-02", "2026-12-03", "2026-12-04"):
+        await opened(home, freezer, day, 13)
+    assert days(hass_storage) == ahead
+    await opened(home, freezer, "2026-12-05", 13)
+    assert waits(hass) is None
+    await until(home, freezer, "2026-12-06 00:05")
+    assert entry(hass_storage, "2026-12-05", "hall").contact == 1, "not those of the days before"
 
 
-async def test_only_the_newest_copies_of_the_book_are_kept(
-    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
-) -> None:
-    await started(home, freezer, "2026-12-02 10:00")
-    book = home.runtime()._book
-    for number in range(5):
-        book_on_disk(hass, str(number))
-        freezer.tick(MIN)
-        await book._keep_file()
-    assert [copy.read_text() for copy in copies(hass)] == ["2", "3", "4"]
-
-
-@pytest.mark.parametrize("state_lost", [False, True], ids=["restart", "the state file lost"])
-async def test_a_clock_a_year_behind_loses_no_day(
+async def test_a_year_ahead_is_told_and_the_documented_way_out_ends_it(
     hass: HomeAssistant,
     home: FakeHome,
     freezer: FrozenDateTimeFactory,
     hass_storage: dict[str, Any],
-    state_lost: bool,
 ) -> None:
-    """A machine whose real-time clock is dead starts in the past until its time is synced."""
+    await started(home, freezer, "2026-12-01 23:00")
+    await until(home, freezer, "2026-12-02 12:00")
+    await jump(home, freezer, "2027-12-02 12:00")
+    await jump(home, freezer, "2026-12-02 12:10")
+    assert waits(hass) == "2027-12-02 12:01"
+    await stop(hass)
+    del hass_storage[STORAGE_KEY]["data"]["insights"]  # the way out of the README
+    await start_again(hass, freezer, "2026-12-02 12:20")
+    await until(home, freezer, "2026-12-05 00:05")
+    assert waits(hass) is None
+    assert list(days(hass_storage)) == ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]
+
+
+async def test_the_notice_goes_when_the_insights_are_taken_out(
+    home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    await started(home, freezer, "2026-12-02 10:00")
+    await jump(home, freezer, "2026-12-05 10:00")
+    await jump(home, freezer, "2026-12-02 10:05")
+    assert waits(home.hass) is not None
+    await home.reload(config(room("hall", HALL), timing={"debounce": 0}))
+    assert waits(home.hass) is None
+
+
+async def partly_counted(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, wrong: str
+) -> None:
+    """A day with 19 hours counted and one opening, and a start with a dead real-time clock."""
+    await started(home, freezer, "2026-12-01 23:00")
+    await opened(home, freezer, "2026-12-02", 13)
+    await until(home, freezer, "2026-12-02 19:00")
+    await stop(hass)
+    await start_again(hass, freezer, wrong)
+    await home.advance(freezer, 2 * MIN)
+
+
+async def test_the_running_day_outlives_a_start_with_a_clock_behind(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    await partly_counted(hass, home, freezer, "2025-06-02 10:00")
+    assert waits(hass) == "2026-12-02 19:00"
+    await jump(home, freezer, "2026-12-02 19:05")
+    await opened(home, freezer, "2026-12-02", 20)
+    await until(home, freezer, "2026-12-03 00:05")
+    assert waits(hass) is None
+    assert days(hass_storage)["2026-12-02"]["run"] > 23 * 3600
+    assert entry(hass_storage, "2026-12-02", "hall").contact == 2
+
+
+async def test_a_sync_on_a_later_day_completes_the_partial_day(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    await partly_counted(hass, home, freezer, "2025-06-02 10:00")
+    await until(home, freezer, "2025-06-03 01:00")  # a midnight of the wrong time
+    await jump(home, freezer, "2026-12-04 08:00")
+    await home.advance(freezer, MIN)
+    assert days(hass_storage)["2026-12-02"]["run"] == 19 * 3600
+    assert entry(hass_storage, "2026-12-02", "hall").contact == 1
+    assert not [label for label in days(hass_storage) if label.startswith("2025")]
+
+
+async def test_a_window_opened_while_paused_is_not_counted_later(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    await started(home, freezer, "2026-12-02 10:00")
+    await until(home, freezer, "2026-12-02 12:00")
+    await stop(hass)
+    await start_again(hass, freezer, "2026-12-02 09:00")
+    await contact(home, freezer, "2026-12-02 09:30", "on")
+    await until(home, freezer, "2026-12-03 00:05")
+    assert entry(hass_storage, "2026-12-02", "hall").contact == 0
+
+
+async def test_the_day_before_weeks_without_home_assistant_is_in_the_book(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    await started(home, freezer, "2026-12-01 23:00")
+    await opened(home, freezer, "2026-12-02", 13)
+    await until(home, freezer, "2026-12-02 18:00")
+    await stop(hass)
+    await start_again(hass, freezer, "2026-12-30 10:00")
+    await home.advance(freezer, MIN)
+    assert days(hass_storage)["2026-12-02"]["run"] == 18 * 3600
+    assert list(days(hass_storage)) == ["2026-12-01", "2026-12-02"]
+
+
+async def test_a_book_without_its_state_file_waits_for_a_clock_behind(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
     await started(home, freezer, "2026-12-01 23:00")
     await until(home, freezer, "2026-12-03 00:30")
     real = json.loads(json.dumps(days(hass_storage)))
-    assert list(real) == ["2026-12-01", "2026-12-02"]
     await stop(hass)
-    if state_lost:
-        del hass_storage[STORAGE_KEY]
+    del hass_storage[STORAGE_KEY]
     await start_again(hass, freezer, "2025-12-03 00:40")
     await until(home, freezer, "2025-12-04 00:05")
+    assert waits(hass) == "2026-12-02"
     assert days(hass_storage) == real
-    if not state_lost:
-        stored = home.runtime().insights.to_dict()["tracks"]["home.off"]["days"]
-        labels = [day["label"] for day in stored]
-        assert {"2026-12-01", "2026-12-02"} <= set(labels), "the insights give up none either"
-    freezer.move_to(at("2026-12-03 01:30"))  # the time sync, without a restart
-    home.set(CONTACT, "off")
-    await home.settle()
-    await until(home, freezer, "2026-12-04 00:05")
-    written = days(hass_storage)
-    assert {label: written[label] for label in real} == real
-    assert written["2026-12-03"]["run"] > 22 * 3600
-    assert not [label for label in written if label.startswith("2025")]
-
-
-async def test_a_clock_behind_writes_nothing_before_the_book_has_a_day(
-    hass: HomeAssistant,
-    home: FakeHome,
-    freezer: FrozenDateTimeFactory,
-    hass_storage: dict[str, Any],
-) -> None:
-    await started(home, freezer, "2026-12-01 10:00")
-    await until(home, freezer, "2026-12-01 12:00")
-    await stop(hass)
-    await start_again(hass, freezer, "2025-12-01 10:00")
-    await until(home, freezer, "2025-12-02 00:05")
-    assert days(hass_storage) == {}
-    await stop(hass)  # and the state file, stored by the wrong clock, still says how far it was
-    await start_again(hass, freezer, "2025-12-02 01:00")
-    await until(home, freezer, "2025-12-03 00:05")
-    assert days(hass_storage) == {}
 
 
 # --- an unreadable book -----------------------------------------------------------------------

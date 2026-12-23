@@ -364,7 +364,8 @@ user, so a non-admin household account keeps everyday heating control.
 `missing_<room>_<entity>` for an entity named in the file that Home Assistant does not have
 (for a contact of an entry of the window reminder's `other_rooms`, `<room>` is that entry's id), and
 `unresponsive_<entity>` for a thermostat that does not confirm its commands, or that kept differing
-from what is wanted for `budget_exhausted_hours`, and `missing_calendar_<entity>` for a holiday
+from what is wanted for `budget_exhausted_hours`, `book_waits` while the clock is earlier than what the insights counted
+([The book of days](#the-book-of-days)), and `missing_calendar_<entity>` for a holiday
 calendar (`holiday.calendar`) that Home Assistant does not have: holidays already read from it stay
 in effect, and the dashboard's holiday works as before. `stored_state_unreadable` names every part
 of what the integration keeps in `.storage` that it could not read at a start (the state file
@@ -546,14 +547,21 @@ While `insights` is configured, every completed local day is also written into
 system was running and, per room (the watched rooms and `other_rooms` too), the time it called for
 heat, how often a window was opened and by which source, how long by its contacts, and how long the
 mould risk was high. What is not known is left out, never written as zero. Days from before the book
-began hold the heat demand and the time running only. A day is never deleted, also when
-its room leaves the file; a start adds the days that the insights still keep and the book lacks.
-While the clock is earlier than what was already written (before a time sync, or after it was
-ahead), nothing is written and nothing is dropped; a day is replaced only by a count of it with more
-time running, after the file was copied beside the store (the newest three copies are kept).
+began hold the heat demand and the time running only. A day is never changed or deleted, also when
+its room leaves the file; a start adds the days that the insights still keep and the book lacks. A
+day in which the system did not run at all has no entry.
 With a shortened `insights_day` nothing is written. There is no entity and no message, and the
 diagnostics download leaves it out, since the openings tell when somebody was home. It is in every
 backup. Nothing shows it yet (work package 84, step 2).
+
+While the clock is earlier than what was already counted (before a time sync, or after it was
+ahead), the insights and the book are paused: nothing is counted or written, nothing is lost, and a
+repair notice `book_waits` names the moment the clock has to pass. It goes on by itself. If the clock
+is right now and was far ahead once, so that the wait is too long: stop Home Assistant, delete the
+entry `insights` under `data` in `.storage/cave_heating.state`, and start it. That loses the
+insights' last 21 days and the running day (days already in the book stay), and nothing else. If the
+clock stayed ahead over a midnight, the book also holds days dated after today: delete those under
+`data.days` in `.storage/cave_heating.days`, or the days that really come are not written.
 
 ## The learning pre-heat
 

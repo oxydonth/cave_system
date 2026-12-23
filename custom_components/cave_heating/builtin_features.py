@@ -12,17 +12,24 @@ import logging
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta
 from functools import partial
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .airing import Airing, AiringConfig, Candidate, Inputs, outdoor_dew_point
 from .book import ALARM, CONTACT_OPEN, MOULD_HIGH, OPENINGS, Book
 from .book import MEASURES as BOOK_MEASURES
-from .const import AIRING_REMINDER, DOMAIN, HOLIDAY, MOULD, WINDOW_REMINDER
+from .const import (
+    AIRING_REMINDER,
+    DOMAIN,
+    HOLIDAY,
+    ISSUE_BOOK_WAITS,
+    MOULD,
+    WINDOW_REMINDER,
+)
 from .features import Feature, OptionalFeature
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
 from .holiday import Holiday, HolidayConfig, calendar_spans
@@ -42,8 +49,7 @@ from .logic import HomeMode, contact_of
 from .mould import Level, MouldConfig, MouldGuard
 from .open_windows import CONTACT, DETECTION, GUESS, WindowSource, decided
 from .open_windows import sources as window_sources
-from .stored import COPY_INFIX, read_part
-from .stored import _keep as keep_copy
+from .stored import read_part
 from .summer import DayClock
 from .window_guess import WindowGuess, guessed
 from .window_reminder import Conditions, WindowReminder, WindowReminderConfig
@@ -715,7 +721,6 @@ class BookFeature(Feature[Book]):
         the store held, and what of it cannot be read is set aside."""
         super().__init__(host)
         self.counting = counting
-        self.waiting = False  # for the clock to pass what the book was written by
         self.store_of_days: Store[dict[str, Any]] = Store(host.hass, BOOK_VERSION, BOOK_KEY)
         book = self.instance = Book()
         if stored is None:
@@ -737,6 +742,8 @@ class BookFeature(Feature[Book]):
 
     def after_rooms(self, now: datetime, away: bool) -> None:
         insights = self.counting.instance
+        if insights is None:
+            self._wait(None)
         if insights is None or not self.host.started:
             return
         # While the insights fail, nothing is added: the failure is theirs.
@@ -745,8 +752,10 @@ class BookFeature(Feature[Book]):
             return
         self._observe_mould(insights, now)
         self._observe_windows(insights, now)
-        if insights.clock.calendar:  # Y5: a shortened day is no day of the book
-            self._write(insights, now)
+        until = self._waits_for(insights, now)
+        self._wait(until)
+        if until is None and insights.clock.calendar:  # Y5: a shortened day is no day of the book
+            self._write(insights)
 
     def step_failed(self, now: datetime) -> None:
         """What the book's figures hold is not known from now on."""
@@ -797,29 +806,40 @@ class BookFeature(Feature[Book]):
             return None
         return reading
 
-    def _write(self, insights: Insights, now: datetime) -> None:
-        """Y3: the completed days the insights keep and the book lacks, written when there is one:
-        once a day, and at a start after a write that failed.
+    def _wait(self, until: str | None) -> None:
+        """Raise the notice that no day is written until the clock has passed ``until``, or
+        remove it."""
+        if until is None:
+            ir.async_delete_issue(self.host.hass, DOMAIN, ISSUE_BOOK_WAITS)
+            return
+        ir.async_create_issue(
+            self.host.hass,
+            DOMAIN,
+            ISSUE_BOOK_WAITS,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_BOOK_WAITS,
+            translation_placeholders={"until": until},
+        )
 
-        Nothing is written while the clock is earlier than what was already counted, or than the
-        end of the newest day in the book: it is behind, as before a time sync, or it was ahead
-        then. No day is ever removed. Before a day is replaced by a fuller count of it, the file
-        is copied beside itself."""
+    def _waits_for(self, insights: Insights, now: datetime) -> str | None:
+        """The moment the clock has to pass before a day is written, or None: what the paused
+        figures counted up to, or the newest day of a book that outlived them."""
+        if insights.paused:
+            return f"{dt_util.as_local(insights.counted):%Y-%m-%d %H:%M}"
+        days = self.instance.days if self.instance and insights.clock.calendar else {}
+        newest = max(days, default="")
+        return newest if insights.clock.label(insights.clock.start_of(now)) <= newest else None
+
+    def _write(self, insights: Insights) -> None:
+        """Y3: the completed days the insights keep and the book lacks, written when there is one:
+        once a day, and at a start after a write that failed. A day in which the system did not
+        run at all has no entry."""
         book, config = self.instance, self.host.config
         if book is None:
             return
-        today = insights.clock.label(insights.clock.start_of(now))
-        if insights.behind(now) or today <= max(book.days, default=""):
-            if not self.waiting:
-                _LOGGER.warning(
-                    "The clock is earlier than what the book of days was written by; no day is "
-                    "written until it has passed that"
-                )
-            self.waiting = True
-            return
-        self.waiting = False
-        running = insights.days(key_of(HOME, OFF))
-        if not book.lacks(running):
+        running = [day for day in insights.days(key_of(HOME, OFF)) if round(day.known)]
+        if all(day.label in book.days for day in running):
             return
         rooms: dict[str, dict[str, Any]] = {}
         for key in insights.tracks:
@@ -829,28 +849,9 @@ class BookFeature(Feature[Book]):
         names = {room.id: room.name for room in config.watched_rooms}
         names.update({room.id: room.name for room in window_sources(config)})
         names.update({room.id: room.name for room in config.rooms})
-        changed = book.add(running, rooms, names, heat=HEAT_CALL)
-        data = book.to_dict()
-        save = partial(self.store_of_days.async_delay_save, lambda: data, 0)
-        if changed:
-            self._keep_file().add_done_callback(lambda _job: save())
-        else:
-            save()
-
-    def _keep_file(self) -> asyncio.Future[None]:
-        """Copy the store's file beside it, as it is now, before a day in it is replaced; the
-        newest few copies are kept (``stored.py``). A copy that cannot be made is logged and
-        stops nothing."""
-        path = Path(self.host.hass.config.path(".storage", BOOK_KEY))
-        name = f"{BOOK_KEY}{COPY_INFIX}{dt_util.utcnow():%Y%m%dT%H%M%S.%fZ}"
-
-        def keep() -> None:
-            try:
-                keep_copy(path, name, None)
-            except OSError:
-                _LOGGER.exception("No copy of %s could be kept as %s", path, name)
-
-        return self.host.hass.async_add_executor_job(keep)
+        if book.add(running, rooms, names, heat=HEAT_CALL):
+            data = book.to_dict()
+            self.store_of_days.async_delay_save(lambda: data, 0)
 
 
 def _nothing() -> Mapping[str, Any]:

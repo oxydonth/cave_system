@@ -45,7 +45,7 @@ DAYS_SHOWN: Final = 14
 # How many are kept: a summary sent late, up to the Sunday of its week (I6), still has the
 # week before the one it covers: two whole weeks and six days, and the day running.
 DAYS_KEPT: Final = 3 * WEEK
-# How far behind the newest moment counted the clock may be and still be taken at its word, as
+# How far the clock may be behind what was counted before the counting pauses, as
 # ``ahead_of_clock`` of ``ops/cave_ops/records.py`` allows: a clock is corrected by seconds or
 # minutes all the time.
 CLOCK_SLACK: Final = timedelta(minutes=5)
@@ -198,20 +198,10 @@ class Track:
         if self.value:
             self.on += seconds
 
-    def keep(self, day: DayFigure) -> None:
-        """Keep a completed day among the others, in the order of their starts. A day lived again,
-        after a clock that was wrong, is kept as the count that knows more of it. Days after it,
-        which such a clock left, push out none before it, nor the other way round."""
-        same = next((other for other in self.days if other.start == day.start), None)
-        if same is not None and same.known >= day.known:
-            day = same
-        before = [other for other in self.days if other.start < day.start]
-        after = [other for other in self.days if other.start > day.start]
-        self.days = [*before, day][-DAYS_KEPT:] + after[-DAYS_KEPT:]
-
     def complete(self, day: DayFigure) -> None:
         """Keep a completed day and begin the next."""
-        self.keep(day)
+        self.days.append(day)
+        del self.days[:-DAYS_KEPT]
         self.on = 0.0
         self.known = 0.0
         self.tally = {}
@@ -260,6 +250,10 @@ class Insights:
     ``advance`` counts every figure's value up to a moment, completing the days on the way;
     ``observe`` then takes the new values. The time Home Assistant is stopped or still starting
     is not known: ``stop`` ends every value, and a restored running day starts again without one.
+
+    While the clock is earlier than what was already counted, the figures are paused: nothing is
+    counted, marked or completed, and no summary is due. It is behind, as before a time sync, or
+    it was ahead then; nothing tells which, so what is held stays until the clock has passed it.
     """
 
     def __init__(self, clock: DayClock, now: datetime) -> None:
@@ -267,7 +261,7 @@ class Insights:
         self.clock = clock
         self.day_start = clock.start_of(now)
         self.counted = now  # everything is counted up to here
-        self.newest = now  # the newest moment ever counted up to, also before a restart
+        self.paused = False  # the clock was earlier than that at the last count
         self.tracks: dict[str, Track] = {}
         self.summarised: datetime | None = None  # the Monday whose summary was handled
         self.openings = Openings()  # which windows are open, for the book's openings
@@ -306,9 +300,13 @@ class Insights:
         host that slept or a clock that jumped forward (issue #169).
         """
         completed: list[datetime] = []
+        self.paused = now < self.counted - CLOCK_SLACK
+        if self.paused:
+            for track in self.tracks.values():
+                track.value = None
+            return completed
         now = max(now, self.counted)  # the clock never runs backwards here
         known = now - self.counted <= GAP_MAX
-        self.newest = max(self.newest, now)
         while (end := self.next_boundary()) <= now:
             self._count(end, known=known)
             length = (end - self.day_start).total_seconds()
@@ -323,8 +321,9 @@ class Insights:
             self.day_start = end
             if not known or all(track.value is None for track in self.tracks.values()):
                 whole = whole_days(self.clock, self.day_start, self.clock.start_of(now))
-                if whole > DAYS_KEPT:
-                    self.day_start = shift(self.clock, self.day_start, whole - DAYS_KEPT)
+                # One fewer: the day completed first, before the gap, stays among the kept.
+                if whole >= DAYS_KEPT:
+                    self.day_start = shift(self.clock, self.day_start, whole - DAYS_KEPT + 1)
                     self.counted = self.day_start
         self._count(now, known=known)
         return completed
@@ -332,19 +331,14 @@ class Insights:
     def observe(self, now: datetime, values: Mapping[str, bool | None]) -> list[datetime]:
         """The figures' values from ``now`` on; the days completed until then.
 
-        A figure not named keeps its value. A ``now`` before the last count (the clock was moved
-        back) counts from the last count, so that no time is counted twice.
+        A figure not named keeps its value. A ``now`` a little before the last count (the clock
+        was corrected) counts from the last count, so that no time is counted twice.
         """
         completed = self.advance(now)
-        for key, value in values.items():
+        for key, value in ({} if self.paused else values).items():
             if (track := self.tracks.get(key)) is not None:
                 track.value = value
         return completed
-
-    def behind(self, now: datetime) -> bool:
-        """Whether the clock is earlier than what was already counted: it is behind, as before a
-        time sync, or it was ahead then. Nothing tells which, so nothing kept is given up."""
-        return now < self.newest - CLOCK_SLACK
 
     def unknown(self, measures: Collection[str]) -> None:
         """What the figures of these measures hold is not known from the last count on."""
@@ -354,12 +348,12 @@ class Insights:
 
     def count_up(self, key: str, name: str) -> None:
         """One more of ``name`` in the running day of a figure (an opening)."""
-        if (track := self.tracks.get(key)) is not None:
+        if (track := self.tracks.get(key)) is not None and not self.paused:
             track.tally[name] = track.tally.get(name, 0) + 1
 
     def mark(self, key: str, name: str) -> None:
         """``name`` happened in the running day of a figure, however often."""
-        if (track := self.tracks.get(key)) is not None:
+        if (track := self.tracks.get(key)) is not None and not self.paused:
             track.tally[name] = 1
 
     def stop(self, now: datetime) -> None:
@@ -397,10 +391,9 @@ class Insights:
         return (on / 3600 if shown else None), max(elapsed - known, 0.0) / 3600
 
     def days(self, key: str) -> list[DayFigure]:
-        """The completed days of a figure that are kept and over, oldest first: a day after the
-        running one, which a wrong clock left, is kept but not shown."""
+        """The completed days of a figure that are kept, oldest first."""
         track = self.tracks.get(key)
-        return [day for day in track.days if day.start < self.day_start] if track else []
+        return list(track.days) if track else []
 
     def shown_days(self, key: str) -> list[DayFigure]:
         """The last ``DAYS_SHOWN`` completed days of a figure, oldest first."""
@@ -432,7 +425,7 @@ class Insights:
         handled once it is due, whether a notification results or not.
         """
         due = self.summary_due(now, config.summary_time)
-        if due is None or now < due:
+        if self.paused or due is None or now < due:
             return None
         monday = self.this_monday(now)
         self.summarised = monday
@@ -476,7 +469,6 @@ class Insights:
         return {
             "day_start": self.day_start.isoformat(),
             "at": self.counted.isoformat(),
-            "newest": self.newest.isoformat(),
             "summarised": self.summarised.isoformat() if self.summarised else None,
             "tracks": {
                 key: {
@@ -495,17 +487,18 @@ class Insights:
         was stored is not known (I3, I7).
 
         A stored day that does not begin where this clock begins one (``insights_day`` or the
-        time zone changed) is not continued: every figure starts anew. A running day stored from
-        the future (the clock was moved back) is dropped, its completed days kept, and so is a
-        week last summarised that has not begun yet.
+        time zone changed) is not continued: every figure starts anew. It is taken over also
+        when the clock is earlier than it: the figures are then paused. A week last summarised
+        that had not begun when the figures were stored is dropped.
         """
         if not isinstance(data, Mapping):
             return
         self.openings.restore(data.get("openings"))
-        # A state file of the release before has only ``at``, its newest moment.
-        for stored_moment in (_moment(data.get("newest")), _moment(data.get("at"))):
-            if stored_moment is not None:
-                self.newest = max(self.newest, stored_moment)
+        start = _moment(data.get("day_start"))
+        at = _moment(data.get("at"))
+        stored = data.get("tracks")
+        if start and at and isinstance(stored, Mapping) and self.clock.is_start(start):
+            self._restore_figures(start, at, stored)
         summarised = _moment(data.get("summarised"))
         if summarised is not None and self.clock.is_start(summarised):
             # A week after this one, stored by a clock that was ahead, would hold back every
@@ -513,14 +506,8 @@ class Insights:
             self.summarised = restored_moment(
                 summarised, self.counted, timedelta(0), "the week last summarised"
             )
-        start = _moment(data.get("day_start"))
-        at = _moment(data.get("at"))
-        stored = data.get("tracks")
-        if start is None or at is None or not isinstance(stored, Mapping):
-            return
-        if not self.clock.is_start(start):
-            return
-        running = start <= self.day_start
+
+    def _restore_figures(self, start: datetime, at: datetime, stored: Mapping[str, Any]) -> None:
         elapsed = (min(max(at, start), self.clock.next_start(start)) - start).total_seconds()
         for key, track in self.tracks.items():
             item = stored.get(key)
@@ -529,19 +516,17 @@ class Insights:
             days = item.get("days")
             for raw in days if isinstance(days, list) else []:
                 day = DayFigure.from_dict(raw)
-                # Days after the running one stay: the clock may be behind (``behind``).
-                if day is not None and self.clock.is_start(day.start):
-                    track.keep(day)
-            if running:
-                on, known = _seconds(item.get("on")), _seconds(item.get("known"))
-                known = min(known, elapsed)
-                track.on, track.known = min(on, known), known
-                track.tally = _tally(item.get("tally"))
-        if running:
-            self.day_start = start
-            self.counted = max(at, start)
-            for track in self.tracks.values():
-                track.value = None
+                if day is not None and self.clock.is_start(day.start) and day.start < start:
+                    track.days.append(day)
+            del track.days[:-DAYS_KEPT]
+            on, known = _seconds(item.get("on")), _seconds(item.get("known"))
+            known = min(known, elapsed)
+            track.on, track.known = min(on, known), known
+            track.tally = _tally(item.get("tally"))
+        self.day_start = start
+        self.counted = max(at, start)
+        for track in self.tracks.values():
+            track.value = None
 
 
 @dataclass(slots=True)
