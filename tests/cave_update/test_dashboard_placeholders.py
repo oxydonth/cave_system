@@ -15,7 +15,7 @@ from homeassistant.components.lovelace.dashboard import ConfigNotFound, Lovelace
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from custom_components.cave_update import PLACEHOLDERS
+from custom_components.cave_update import PLACEHOLDERS, _write_new
 
 PLAN = "dashboards/floor_plan.yaml"
 WALL = "dashboards/wall.yaml"
@@ -89,6 +89,9 @@ class _FullDisk:
     def __exit__(self, *args: object) -> None:
         self.stream.close()
 
+    def fileno(self) -> int:
+        return self.stream.fileno()
+
     def write(self, text: str) -> int:
         self.stream.write(text[:10])
         raise OSError(errno.ENOSPC, "No space left on device")
@@ -112,6 +115,26 @@ async def test_a_write_that_fails_leaves_no_half_file_and_the_next_is_still_writ
     monkeypatch.undo()
     assert sorted(file.name for file in dashboards.iterdir()) == ["wall.yaml"]
     assert (Path(hass_config_dir) / WALL).read_text() == PLACEHOLDERS[WALL]
+
+
+def test_a_file_the_generator_put_there_meanwhile_is_not_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "floor_plan.yaml"
+    generated = tmp_path / "generated"
+    generated.write_text("the generated dashboard")
+    opened = Path.open
+
+    class Replaced(_FullDisk):
+        def write(self, text: str) -> int:
+            generated.replace(target)
+            return super().write(text)
+
+    monkeypatch.setattr(Path, "open", lambda path, *a, **k: Replaced(opened(path, *a, **k)))
+    _write_new(target, "a placeholder")
+
+    monkeypatch.undo()
+    assert target.read_text() == "the generated dashboard"
 
 
 async def test_no_directory_is_made_and_the_integration_still_sets_up(

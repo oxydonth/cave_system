@@ -12,6 +12,7 @@ section 4.5, ``_write_placeholders``).
 
 from __future__ import annotations
 
+import os
 from contextlib import suppress
 from pathlib import Path
 
@@ -69,17 +70,19 @@ def _write_placeholders(directory: Path) -> None:
 
 def _write_new(target: Path, text: str) -> None:
     """Create ``target`` with ``text``, or nothing: a file that could not be written through is
-    removed again, since half of one is an error page."""
+    removed again, since half of one is an error page. Not if the generator replaced it since."""
     try:
         stream = target.open("x", encoding="utf-8")
     except OSError:
         return  # something is there, or nothing can be made there
+    made = os.fstat(stream.fileno())
     try:
         with stream:
             stream.write(text)
     except OSError:
         with suppress(OSError):
-            target.unlink()
+            if os.path.samestat(made, target.lstat()):
+                target.unlink()
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
