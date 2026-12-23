@@ -39,12 +39,20 @@
     "stored_state_unreadable": {
       "title": "Cave Parcels konnte einen Teil des gespeicherten Zustands nicht lesen",
       "description": "Diese Teile konnten nicht gelesen werden und beginnen mit den Anfangswerten:\n{parts}"
+    },
+    "details_person": {
+      "title": "Eine Person, die den Paketinhalt sehen darf, fehlt",
+      "description": "Eine unter details_for in cave/parcels.yaml genannte Personen-Entität gibt es nicht oder sie hat keine Anmeldung, deshalb bekommt über sie niemand die Texte. Prüfe unter Einstellungen, Personen, dass es jede genannte Person gibt und sie sich anmelden darf, oder korrigiere details_for und führe ./cave apply aus."
     }
   },
   "services": {
     "reload": {
       "name": "Neu laden",
       "description": "Liest die übernommene parcels.yaml erneut."
+    },
+    "details": {
+      "name": "Details",
+      "description": "Antwortet mit dem Inhalt der Pakete, nur den Personen, die in parcels.yaml unter details_for stehen."
     }
   }
 }

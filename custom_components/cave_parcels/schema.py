@@ -19,9 +19,11 @@ DEFAULT_FORGET_AFTER: Final = 3
 MIN_FORGET_AFTER: Final = 1
 MAX_FORGET_AFTER: Final = 14
 
-_KEYS: Final = ("forget_after", "mailbox", "version")
+_KEYS: Final = ("details_for", "forget_after", "mailbox", "version")
+MAX_PEOPLE: Final = 10
 # Home Assistant's rule for entity IDs, of the domain sensor.
 _SENSOR: Final = re.compile(r"sensor\.(?!_)[\da-z_]+(?<!_)")
+_PERSON: Final = re.compile(r"person\.(?!_)[\da-z_]+(?<!_)")
 
 
 class ConfigError(Exception):
@@ -39,6 +41,7 @@ class ParcelsConfig:
     mailbox: str
     forget_after: int = DEFAULT_FORGET_AFTER
     version: int = CURRENT_VERSION
+    details_for: tuple[str, ...] = ()  # who is told what is in a parcel (P11)
 
 
 class _StrictLoader(yaml.SafeLoader):
@@ -117,8 +120,24 @@ def parse(data: object) -> ParcelsConfig:
             f'field "forget_after": must be a whole number of days from {MIN_FORGET_AFTER} to '
             f"{MAX_FORGET_AFTER}"
         )
+    people = data.get("details_for")
+    if "details_for" in data and not (
+        isinstance(people, list)
+        and 1 <= len(people) <= MAX_PEOPLE
+        and all(isinstance(person, str) and _PERSON.fullmatch(person) for person in people)
+        and len(set(people)) == len(people)
+    ):
+        errors.append(
+            f'field "details_for": must be a list of 1 to {MAX_PEOPLE} person entities, none '
+            "twice, such as person.alex"
+        )
     if errors:
         raise ConfigError(errors)
     assert isinstance(mailbox, str)  # noqa: S101  (narrowing only: an error was added otherwise)
     assert isinstance(forget, int)  # noqa: S101
-    return ParcelsConfig(mailbox=mailbox, forget_after=forget, version=version)
+    return ParcelsConfig(
+        mailbox=mailbox,
+        forget_after=forget,
+        version=version,
+        details_for=tuple(people) if isinstance(people, list) else (),
+    )

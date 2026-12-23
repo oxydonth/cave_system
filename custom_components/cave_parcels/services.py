@@ -1,4 +1,10 @@
-"""The service of concept section 19.4, registered once when the integration is set up.
+"""The services of concept section 19.4, registered once when the integration is set up.
+
+``cave_parcels.details`` answers what is in each parcel, only to a user who is logged in as a
+person of ``details_for`` (P11). Home Assistant sets the user of a call; no field of the call
+can change it. Everybody else, a call without a user and a home without the key get
+``{"allowed": false}``: an answer, not an error, which Home Assistant would log at every visit
+of the page.
 
 ``cave_parcels.reload`` reads the applied copy again (``./cave apply`` calls it on every run); an
 invalid file fails the call and the running configuration stays. A copy that reads the same as
@@ -8,17 +14,26 @@ the list.
 
 from __future__ import annotations
 
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from typing import cast
+
+import probatio as vol
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.service import async_register_admin_service
 
-from .const import DOMAIN, SERVICE_RELOAD
+from .const import DOMAIN, SERVICE_DETAILS, SERVICE_RELOAD
 from .runtime import CaveParcelsConfigEntry, applied_file_path, read_applied_file
 
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    """Register ``reload``.
+    """Register ``reload`` and ``details``.
 
     ``reload`` changes the applied configuration and requires an administrator: it is registered
     as an admin service, so a call made by a user who is not an administrator is refused, while a
@@ -46,3 +61,18 @@ def async_setup_services(hass: HomeAssistant) -> None:
         await hass.config_entries.async_reload(entry.entry_id)
 
     async_register_admin_service(hass, DOMAIN, SERVICE_RELOAD, reload)
+
+    async def details(call: ServiceCall) -> ServiceResponse:
+        entries: list[CaveParcelsConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
+        runtime = entries[0].runtime_data if entries else None
+        if runtime is None or not runtime.user_is_named(call.context.user_id):
+            return {"allowed": False}
+        return cast("ServiceResponse", {"allowed": True, "parcels": runtime.details()})
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_DETAILS,
+        details,
+        schema=vol.Schema({}),
+        supports_response=SupportsResponse.ONLY,
+    )

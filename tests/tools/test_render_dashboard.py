@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -94,6 +95,8 @@ BUILT_IN_CARDS = {
     "custom:cave-neon-card",
     "custom:cave-neon-plan-card",
     "custom:cave-month-card",
+    # Only on the parcels' page, only with details_for (work package 92).
+    "custom:cave-parcels-card",
 }
 BUILT_IN_FEATURES = {
     "climate-hvac-modes",
@@ -685,6 +688,14 @@ def _all_used_types() -> set[tuple[str, str]]:
     # The TV's cards are pinned in golden_tv/ (test_tv.py), beside the golden homes.
     tv = GOLDEN.parent / "golden_tv"
     used.update(_walk_types(yaml.safe_load(render_file(tv / "heating.yaml", tv=tv / "tv.yaml"))))
+    # The card of what is in the parcels needs ``details_for``, which no golden home has.
+    parcels = GOLDEN.parent / "golden_parcels"
+    with tempfile.TemporaryDirectory() as folder:
+        named = Path(folder) / "parcels.yaml"
+        text = (parcels / "parcels.yaml").read_text(encoding="utf-8")
+        named.write_text(text + "details_for: [person.alex]\n", encoding="utf-8")
+        shown = render_file(parcels / "heating.yaml", parcels=named)
+    used.update(_walk_types(yaml.safe_load(shown)))
     return used
 
 
@@ -707,6 +718,7 @@ def test_only_listed_cards_features_and_badges_are_used() -> None:
         "custom:cave-wall-card",
         "custom:cave-neon-card",
         "custom:cave-neon-plan-card",
+        "custom:cave-parcels-card",
     }
 
 

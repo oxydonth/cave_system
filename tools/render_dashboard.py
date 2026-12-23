@@ -194,6 +194,7 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     "custom:cave-month-card": frozenset(
         {"type", "language", "rooms", "costs", "laundry", "costs_page", "grid_options"}
     ),
+    "custom:cave-parcels-card": frozenset({"type", "language", "grid_options"}),
     "custom:cave-wall-card": _WALL_OPTIONS,
     "custom:cave-neon-card": _WALL_OPTIONS | {"tabs"},
     "custom:cave-plan-card": _PLAN_OPTIONS,
@@ -2384,8 +2385,9 @@ PARCELS = "sensor.cave_parcels"
 PARCELS_VERSION = 1
 
 
-def load_parcels(path: Path) -> bool:
-    """Read a ``parcels.yaml``: a home with parcels. The mailbox it names is not read."""
+def load_parcels(path: Path) -> Mapping[str, Any]:
+    """Read a ``parcels.yaml``: a home with parcels. The mailbox it names is not read, and of
+    ``details_for`` only whether it is there."""
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -2396,7 +2398,7 @@ def load_parcels(path: Path) -> bool:
         raise DashboardError(f"{path}: not valid YAML") from None
     if not isinstance(data, Mapping) or data.get("version") != PARCELS_VERSION:
         raise DashboardError(f"{path}: not a parcels.yaml of version {PARCELS_VERSION}")
-    return True
+    return data
 
 
 # The words of one parcel: its day and window, or its status.
@@ -2566,17 +2568,22 @@ def parcels_status() -> Card:
     }
 
 
-def _parcels_view() -> dict[str, Any]:
+def _parcels_view(details: bool) -> dict[str, Any]:
     """The parcels' page, a subview without a ``back_path``: the back arrow then leads where the
     tap came from (the start view, "More" or the wall dashboard), and to the start view when the
-    page was opened by its address."""
+    page was opened by its address. With ``details`` (``details_for``) the card that shows the
+    named people what is in the parcels stands under the list; this page only (concept 19.3,
+    P11)."""
+    cards: list[Card] = [{"type": "markdown", "content": parcels_page_template()}]
+    if details:
+        cards.append({"type": "custom:cave-parcels-card", "language": _LANGUAGE.get()})
     return {
         "title": _t("parcels"),
         "path": PARCELS_PATH,
         "icon": "mdi:package-variant-closed",
         "subview": True,
         "type": "sections",
-        "sections": [_section([{"type": "markdown", "content": parcels_page_template()}])],
+        "sections": [_section(cards)],
     }
 
 
@@ -5289,6 +5296,7 @@ def build_dashboard(
     bins: bool = False,
     warnings: bool = False,
     tv: tv_file.Tv | None = None,
+    parcel_details: bool = False,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
@@ -5316,7 +5324,7 @@ def build_dashboard(
     if home.insights:
         views.append(_subview_of_more(_insights_view(home)))
     if parcels:
-        views.append(_parcels_view())
+        views.append(_parcels_view(parcel_details))
     views.extend(
         _room_view(
             room,
@@ -5626,14 +5634,27 @@ def render_file(
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
     placed = load_plan(plan, source, lamps, laundry) if plan is not None else None
-    mail = load_parcels(parcels) if parcels is not None else False
+    read = load_parcels(parcels) if parcels is not None else None
+    mail, named = read is not None, bool(read and read.get("details_for"))
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
     days = load_bins(bins) if bins is not None else False
     screen = load_tv(tv, source) if tv is not None else None
     warned = load_dwd(dwd) if dwd is not None else False
     with speaking(language):
         dashboard = build_dashboard(
-            home, cost_view, door, cooled, lit, machines, placed, mail, seen, days, warned, screen
+            home,
+            cost_view,
+            door,
+            cooled,
+            lit,
+            machines,
+            placed,
+            mail,
+            seen,
+            days,
+            warned,
+            screen,
+            named,
         )
         return render(dashboard)
 
@@ -5656,7 +5677,7 @@ def render_wall_file(
     only a ``look`` with a plan card reads ``plan``."""
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
-    mail = load_parcels(parcels) if parcels is not None else False
+    mail = parcels is not None and bool(load_parcels(parcels))
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
     days = load_bins(bins) if bins is not None else False
     warned = load_dwd(dwd) if dwd is not None else False

@@ -46,6 +46,15 @@ ASK = """\
   }
 """
 ASKED = 'const PARTS = ["cave_heating", "cave_costs", "cave_laundry"];'
+#: The card of what is in the parcels (work package 92): it calls one action that changes nothing
+#: and answers only to a named person, through one method in the one form of :data:`ASK_DETAILS`,
+#: has no websocket call, takes no tap and does not navigate.
+PARCELS_CARD = "cave-parcels-card.js"
+ASK_DETAILS = """\
+  _ask() {
+    return this._h.callService("cave_parcels", "details", {}, undefined, false, true);
+  }
+"""
 #: The wall card drawn in another look, and the plan card: each a subclass of it in one file.
 LOOK = "cave-neon-card.js"
 PLAN_LOOK = "cave-neon-plan-card.js"
@@ -199,6 +208,16 @@ TV_ONLY_AS = ONLY_AS | {
     "customElements": r'(?<![.\w])customElements\.(get|define)\("cave-tv-card"',
     "CustomEvent": r'new CustomEvent\("hass-notification",',
 }
+#: The parcels' card's forms: no navigation, and its own events and elements alone.
+PARCELS_ONLY_AS = ONLY_AS | {
+    "_h": r"(!this\._h\b(?!\s*[.\[?(])|this\._h\.(states\[|callService\()"
+    r"|this\._h\?\.locale\b|this\._h = h;)",
+    "window": r"(?!)",
+    "history": r"(?!)",
+    "location": r"(?!)",
+    "customElements": r'(?<![.\w])customElements\.(get|define)\("cave-parcels-card"',
+    "CustomEvent": r'new CustomEvent\("card-visibility-changed",',
+}
 #: The wall card's one form of its own: it hands ``hass`` and its configuration to the TV card.
 WALL_OWN_AS = {"_h": ONLY_AS["_h"] + r'|this\.\$\("cave-tv-card"\)\?\.show\(this\._h, this\._c\)'}
 
@@ -271,6 +290,15 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("levels.high", "side"),
         }
     ),
+    PARCELS_CARD: frozenset(
+        {
+            ("TEXT", "this._lang"),
+            ("TEXT[this._lang]", "key"),
+            ("TEXT.en", "key"),
+            ("}", "c"),
+            ("this._h.states", "ENTITY"),
+        }
+    ),
     "cave-plan-card.js": frozenset(
         {
             ("TEXT", "this._lang"),
@@ -320,6 +348,7 @@ SERVICES: dict[str, frozenset[str]] = {
     ),
     MONTH_CARD: frozenset({"cave_heating.month", "cave_costs.month", "cave_laundry.month"}),
     PLAN_LOOK: frozenset(),
+    PARCELS_CARD: frozenset({"cave_parcels.details"}),
     "cave-wall-card.js": frozenset(
         {
             "climate.set_temperature",
@@ -335,6 +364,7 @@ SERVICES: dict[str, frozenset[str]] = {
 WEBSOCKET_CALLS: dict[str, tuple[str, ...]] = {
     TV: (),
     MONTH_CARD: (),
+    PARCELS_CARD: (),
     "cave-wall-card.js": ("history/history_during_period",),
     "cave-plan-card.js": (),
 }
@@ -562,6 +592,8 @@ def _general(name: str, text: str, source: Source) -> list[str]:
         found.append(f"{at(position)}: {what} is not allowed")
     if name == TV:
         forms = TV_ONLY_AS
+    elif name == PARCELS_CARD:
+        forms = PARCELS_ONLY_AS
     elif name in LOOKS:
         forms = ONLY_AS | _look_only_as(LOOKS[name])
     else:
@@ -681,6 +713,40 @@ def _month(name: str, text: str) -> list[str]:
     return found + _navigation_and_markup(name, text, source)
 
 
+PARCELS_NEVER = (
+    (r"\bconsole\b", "no `console`"),
+    (r"\bsetInterval\b", "no `setInterval`"),
+    (r"\bsetTimeout\b", "no `setTimeout`"),
+    (
+        r"""\btitle\s*=(?!=)|Attribute\w*\([^)\n]*["'`]title["'`]|\[["'`]title["'`]\]""",
+        "no `title`",
+    ),
+)
+
+
+def _parcels(name: str, text: str) -> list[str]:
+    """The parcels' card: every card's rules, and its one way to its one action."""
+    source = split(text)
+    found = _general(name, text, source)
+    if len(re.findall(r"\bcallService\b", source.code)) != 1:
+        found.append(f"{name}: `callService` occurs more than once, or not at all; only `_ask` may")
+    if text.count(ASK_DETAILS) != 1 or len(re.findall(r"(?m)^\s*_ask\(", source.code)) != 1:
+        found.append(f"{name}: `_ask` must be the one form that asks for the details")
+    if re.search(r"(?<![\w$])_ask\s*=", source.code):
+        found.append(f"{name}: `_ask` may not be replaced")
+    if re.search(r"\b(callWS|addEventListener|click)\b", source.code):
+        found.append(f"{name}: no websocket call, no listener and no press")
+    # What it was told goes to the page's own text alone: not to the console, which the app and
+    # the browser keep, not to a ``title``, and not anywhere by a timer of its own.
+    for pattern, what in PARCELS_NEVER:
+        if re.search(pattern, text):
+            found.append(f"{name}: {what}")
+    markup = len(re.findall(r"\binnerHTML\b", source.code))
+    if markup > 2:
+        found.append(f"{name}: `innerHTML` occurs {markup} times; only `setConfig` and `_put` may")
+    return found
+
+
 def problems(name: str, text: str) -> list[str]:
     """What is wrong with the card file ``name``, each problem with its line."""
     if name not in SERVICES:
@@ -693,6 +759,8 @@ def problems(name: str, text: str) -> list[str]:
         return found + _look(name, text)
     if name == MONTH_CARD:
         return found + _month(name, text)
+    if name == PARCELS_CARD:
+        return found + _parcels(name, text)
     source = split(text)
     found += _general(name, text, source)
 

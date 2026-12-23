@@ -113,6 +113,7 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["cooling"] = copy.deepcopy(golden["measured_costs"]["cooling"])
     home["laundry"] = copy.deepcopy(golden["measured_costs"]["laundry"])
     home["parcels"] = copy.deepcopy(golden["golden_parcels"]["parcels"])
+    home["parcels"]["details_for"] = ["person.alex"]  # the card of what is in the parcels
     home["bins"] = copy.deepcopy(golden["golden_bins"]["bins"])
     home["dwd"] = {"version": 1}
     home["cameras"] = {

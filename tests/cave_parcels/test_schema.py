@@ -31,6 +31,19 @@ def test_the_defaults_and_the_bounds() -> None:
         ({"version": 1, "mailbox": ADDRESS, "forget_after": 15}, "forget_after"),
         ({"version": 1, "mailbox": ADDRESS, "forget_after": True}, "forget_after"),
         ({"version": 1, "mailbox": ADDRESS, "password": "secret"}, "password"),
+        *(
+            ({"version": 1, "mailbox": ADDRESS, "details_for": people}, "details_for")
+            for people in (
+                None,
+                [],
+                "person.secret",
+                ["sensor.secret"],
+                ["person.secret", "person.secret"],
+                ["person._secret"],
+                [f"person.secret_{n}" for n in range(11)],
+                [7],
+            )
+        ),
     ],
 )
 def test_every_error_names_its_field_and_quotes_no_value(data: object, field: str) -> None:
@@ -58,6 +71,14 @@ def test_a_broken_file_is_refused_without_quoting_it(text: str, tmp_path: Path) 
     with pytest.raises(ConfigError) as caught:
         load_file(path)
     assert "secret" not in str(caught.value)
+
+
+def test_the_named_people_of_details_for() -> None:
+    for count in (1, 10):
+        people = [f"person.p{n}" for n in range(count)]
+        found = parse({"version": 1, "mailbox": ADDRESS, "details_for": people})
+        assert found.details_for == tuple(people)
+    assert parse({"version": 1, "mailbox": ADDRESS}).details_for == ()
 
 
 def test_the_validator(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

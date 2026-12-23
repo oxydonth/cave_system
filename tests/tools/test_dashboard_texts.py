@@ -102,8 +102,8 @@ def _added_to(name: str, old: str, new: str) -> Callable[[pytest.MonkeyPatch], N
 def _title(monkeypatch: pytest.MonkeyPatch) -> None:
     original = render_dashboard._parcels_view
 
-    def changed() -> dict[str, Any]:
-        return original() | {"title": "Parcels of today"}
+    def changed(details: bool) -> dict[str, Any]:
+        return original(details) | {"title": "Parcels of today"}
 
     monkeypatch.setattr(render_dashboard, "_parcels_view", changed)
 

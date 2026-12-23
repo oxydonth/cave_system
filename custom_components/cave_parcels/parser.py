@@ -4,7 +4,8 @@ Pure: no Home Assistant, no clock, no log. ``parse`` takes sender, subject, text
 the message was sent and returns a ``Report``, or ``None`` for a sender that is not listed and
 for a message that no pattern of its carrier fits. What leaves this module is a fixed vocabulary
 (P4): a carrier and a status of the lists below, dates, times, a flag, and the parcel's number,
-which only the store keeps (P9). No other text of a message is returned.
+which only the store keeps (P9). No other text of a message is returned, unless the caller asks
+for the contents of P11 (``contents.py``).
 
 Every pattern works on the normalised text (``normalise``): tags, links, invisible characters
 and ``*`` removed, every run of white space one blank, so that a phrase may wrap anywhere.
@@ -14,10 +15,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
 from html.parser import HTMLParser
 from typing import Final
+
+from .contents import Contents, extract
 
 ANNOUNCED: Final = "announced"
 OUT_FOR_DELIVERY: Final = "out_for_delivery"
@@ -68,6 +71,8 @@ class Report:
     moved: bool = False  # the delivery moved: the days known before are wrong (P6)
     amazon: bool = False  # a carrier's message that names Amazon as the sender (P7)
     ahead: bool = False  # dated ahead of its reading: ``sent`` is then the time of reading (P3)
+    # With ``details_for`` only (P11). Kept out of ``repr``, so that no log line holds it.
+    contents: Contents | None = field(default=None, repr=False)
 
 
 # --- Text --------------------------------------------------------------------------------------
@@ -456,12 +461,25 @@ def carrier_of(sender: str) -> str | None:
     return SENDERS.get(sender.strip().lower())
 
 
-def parse(sender: str, subject: str, text: str, sent: datetime, zone: tzinfo) -> Report | None:
+def parse(
+    sender: str,
+    subject: str,
+    text: str,
+    sent: datetime,
+    zone: tzinfo,
+    *,
+    details: bool = False,
+    plain: bool = True,
+) -> Report | None:
     """The report of one message, or ``None`` (P3). ``sent`` is the message's date, with an
-    offset; its days count in ``zone`` (P5)."""
+    offset; its days count in ``zone`` (P5). With ``details`` the report has the contents of
+    P11; ``plain`` says that ``text`` is the plain-text part, not the HTML one."""
     carrier = carrier_of(sender)
     if carrier is None:
         return None
+    lined = text[:MAX_SOURCE]  # with its lines, which the joined text no longer has
+    if not plain or _MARKUP.search(lined):
+        lined = ""
     subject = normalise(subject[:MAX_SUBJECT])
     text = normalise(text)
     number = re.search(_NUMBERS[carrier], text, re.I) or re.search(_NUMBERS[carrier], subject, re.I)
@@ -475,6 +493,13 @@ def parse(sender: str, subject: str, text: str, sent: datetime, zone: tzinfo) ->
         found = found or _Found(ANNOUNCED)
     if found is None:
         return None
+    amazon = carrier != AMAZON and _FROM_AMAZON.search(f"{subject} {text}") is not None
+    contents = None
+    if details and not amazon:  # a carrier's parcel of Amazon says "Amazon", from the code
+        # A link goes, the line ends inside it stay: no two lines become one.
+        lined = _LINK.sub(lambda link: " " + "\n" * link[0].count("\n"), lined)
+        lined = lined.translate(_INVISIBLE).replace("*", "")
+        contents = extract(carrier, subject, number[1], lined)
     return Report(
         carrier=carrier,
         number=number[1].upper(),
@@ -485,5 +510,6 @@ def parse(sender: str, subject: str, text: str, sent: datetime, zone: tzinfo) ->
         start=found.start,
         until=found.until,
         moved=moved,
-        amazon=carrier != AMAZON and _FROM_AMAZON.search(f"{subject} {text}") is not None,
+        amazon=amazon,
+        contents=contents,
     )

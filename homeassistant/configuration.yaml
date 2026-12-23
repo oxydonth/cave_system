@@ -183,7 +183,7 @@ cave_update:
 
 # The heating dashboard, in YAML mode, generated from the applied heating.yaml by `./cave apply`
 # (concept sections 4.5 and 6). `./cave init` writes a placeholder until then.
-# The system's own cards (work packages 70, 82, 84 and 85, concept sections 4.2 and 6): their files are the
+# The system's own cards (work packages 70, 82, 84, 85 and 92, concept sections 4.2 and 6): their files are the
 # release's homeassistant/www, mounted read-only at /config/www/cave (compose.yaml), and this list
 # is all there is to register. It is part of this file, not one that is generated, so that it is
 # there before Home Assistant reads it, also at the first start of a release that `cave update` of
@@ -205,6 +205,8 @@ lovelace:
     - url: /local/cave/cave-month-card.js?v=5af67f063e60
       type: module
     - url: /local/cave/cave-tv-card.js?v=c1d6bd5df4e2
+      type: module
+    - url: /local/cave/cave-parcels-card.js?v=51e80ea1d54a
       type: module
   dashboards:
     cave-heating:

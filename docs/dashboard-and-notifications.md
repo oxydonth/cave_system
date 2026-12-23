@@ -138,7 +138,11 @@ the plugs' switches are not on it, and the only action is the press of "Emptied"
 **The parcels' cards.** Only with `cave/parcels.yaml` (concept section 19, [parcels.md](parcels.md)):
 on the start view, only while a parcel is expected or was delivered today, a card with the number
 of parcels and the next arrival (a tap opens the parcels' page); on "More" the card **Parcels**,
-which opens the same page and is there also while nothing is expected. All are built-in cards.
+which opens the same page and is there also while nothing is expected. All are built-in cards. With
+`details_for` the parcels' page has one card of the system's own under the list
+(`cave-parcels-card.js`): what is in each parcel or who sent it, only to the named people
+([parcels.md](parcels.md#6-what-is-in-a-parcel-for-named-people)). For everybody else it takes no
+room.
 
 **The parcels' page** (`/cave-heating/parcels`) has one block per parcel: the carrier, then the
 expected day and time window ("today 14:00–16:00", "by Fri 25.12.", "no day known yet") and

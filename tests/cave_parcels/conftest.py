@@ -15,6 +15,8 @@ import custom_components.cave_parcels  # noqa: F401  (import-time side effect, s
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(request: pytest.FixtureRequest) -> None:
     """Let every test that uses Home Assistant load the integrations in this repository."""
+    if "recorder_mock" in request.fixturenames:  # it must be set up before hass
+        request.getfixturevalue("recorder_mock")
     if "hass" in request.fixturenames:
         request.getfixturevalue("enable_custom_integrations")
 
