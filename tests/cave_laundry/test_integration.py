@@ -191,6 +191,7 @@ async def test_a_run_is_told_once_with_its_button_and_emptied_on_the_dashboard(
         "actions": [
             {"action": f"CAVE_LAUNDRY_EMPTIED:washing_machine|{ended}", "title": "Emptied"}
         ],
+        "tv": True,
     }
     pn.async_create(hass, call.data["message"], notification_id=call.data["notification_id"])
     await hass.services.async_call("button", "press", {"entity_id": BUTTON}, blocking=True)

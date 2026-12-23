@@ -72,6 +72,13 @@ recorder:
     domains:
       - camera
       - device_tracker
+      # What somebody watches is nobody's business (concept section 23.2, rule F5). These two
+      # domains are left out in every home, also without a tv.yaml.
+      - media_player
+      - remote
+      # A notify entity's state is only the time of its last message: beside the TV's messages
+      # it would say when the TV was on (F5).
+      - notify
     entity_globs:
       # Every Zigbee device's "Last seen" changes with every message it sends (enabled through
       # device_options in compose.yaml, for cave_heating's room sensors). Recording it would add
@@ -101,6 +108,11 @@ recorder:
     # attention sensors keep their history (tests/packages/test_recorder.py).
     entities:
       - automation.cave_notify_about_what_needs_attention
+      # The parcels shown on the TV today (rule F15): carriers and windows, which say what is
+      # expected at the door.
+      - input_text.cave_tv_parcels
+      # Its runs would be a history of when the TV goes on (rule F5): it starts with every start.
+      - automation.cave_tv_shows_today_s_parcels
     event_types:
       - cave_attention_check
       # The parcels' mailbox (concept section 19): the event holds sender and subject, and a
@@ -169,7 +181,7 @@ cave_update:
 
 # The heating dashboard, in YAML mode, generated from the applied heating.yaml by `./cave apply`
 # (concept sections 4.5 and 6). `./cave init` writes a placeholder until then.
-# The system's own cards (work packages 70, 84 and 85, concept sections 4.2 and 6): their files are the
+# The system's own cards (work packages 70, 82, 84 and 85, concept sections 4.2 and 6): their files are the
 # release's homeassistant/www, mounted read-only at /config/www/cave (compose.yaml), and this list
 # is all there is to register. It is part of this file, not one that is generated, so that it is
 # there before Home Assistant reads it, also at the first start of a release that `cave update` of
@@ -180,7 +192,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=21d3a92d2059
+    - url: /local/cave/cave-wall-card.js?v=64a5386a417d
       type: module
     - url: /local/cave/cave-plan-card.js?v=d10d361f7873
       type: module
@@ -189,6 +201,8 @@ lovelace:
     - url: /local/cave/cave-neon-plan-card.js?v=d812bc26b08c
       type: module
     - url: /local/cave/cave-month-card.js?v=aca293db843d
+      type: module
+    - url: /local/cave/cave-tv-card.js?v=3eac9eced4a7
       type: module
   dashboards:
     cave-heating:

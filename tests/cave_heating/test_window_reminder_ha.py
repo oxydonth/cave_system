@@ -550,6 +550,7 @@ async def test_the_start_of_home_assistant_shows_the_last_again_and_sends_what_f
             "notification_id": "cave_heating_window_bathroom",
             "actions": buttons(),
             "tag": "cave_heating_window_bathroom",
+            "tv": True,
         },
     ]
 

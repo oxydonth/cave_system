@@ -98,7 +98,7 @@ button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .dial{position:relative;min-height:180px;display:grid;place-items:center;container-type:size}
 .disc{position:relative;font-size:min(1em,100cqh / 30);width:30em;height:30em;border-radius:50%;background:radial-gradient(circle at 50% 30%,rgba(255,255,255,.17),rgba(255,255,255,.04) 65%);border:1px solid rgba(255,255,255,.14);box-shadow:0 0 4em rgba(140,80,255,.35),inset 0 0 3em rgba(0,0,0,.35)}
 .disc>svg{position:absolute;inset:0;width:100%;height:100%}
-.knob{position:absolute;width:5.2em;height:5.2em;transform:translate(-50%,-50%);border-radius:50%;touch-action:none;cursor:grab}   /* only the knob drags: a swipe over the ring scrolls */
+.knob{position:absolute;width:5.2em;height:5.2em;transform:translate(-50%,-50%);border-radius:50%;touch-action:none;cursor:grab}  /* only the knob drags: a swipe over the ring scrolls */
 .in{position:absolute;inset:0 0 13%;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center}
 .in button{pointer-events:auto}.in button.t{min-height:44px;text-align:center}.in .t{font-size:1.2em;font-weight:600}.in .s{color:var(--ink2);margin:.15em 0 0}
 .in .big{font-size:4.8em;font-weight:300;line-height:1.05;font-variant-numeric:tabular-nums}.in .big sup{font-size:.35em;vertical-align:1.1em;font-weight:400}
@@ -124,7 +124,7 @@ button:active{filter:brightness(1.25)}
 `;
 
 const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(v => String(v).padStart(2, "0")).join("-");
-const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };   // the date n days from today
+const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); }; // the date n days from today
 const goChip = (cls, path, icon, text) => `<button class="chip glass wrap ${cls}" data-go="${esc(path)}"><ha-icon icon="${icon}"></ha-icon><span>${esc(text)}</span></button>`;
 class CaveWallCard extends HTMLElement {
   setConfig(c) {
@@ -145,7 +145,7 @@ class CaveWallCard extends HTMLElement {
   }
   getCardSize() { return 12; }
   set hass(h) { const first = !this._h; this._h = h; if (first) this._load();
-    if (!this._down || Date.now() - this._down > 5000) this._draw(); }   // nothing is redrawn under a finger
+    if (!this._down || Date.now() - this._down > 5000) this._draw(); } // nothing is redrawn under a finger
   get _lang() { return /^de/.test(this._c?.language || this._h?.locale?.language) ? "de" : "en"; }
   get _locale() { return this._lang === "de" ? "de-DE" : "en-GB"; }
   _day(at) { return at === day(0) ? this._t("today") : at === day(1) ? this._t("tomorrow") : new Date(`${at}T12:00`).toLocaleDateString(this._locale, {weekday: "short", day: "numeric", month: "numeric"}); }
@@ -155,7 +155,7 @@ class CaveWallCard extends HTMLElement {
   _watch() { this._ro?.disconnect(); this._ro = new ResizeObserver(() => { this._size(); this._fit(); }); for (const e of [this.$(".w"), this.$(".disc"), this]) this._ro.observe(e); }
   connectedCallback() {
     if (!this.$) return;
-    this.disconnectedCallback();   // never two of anything
+    this.disconnectedCallback();  // never two of anything
     this._full(); this._loc = () => this._full(); window.addEventListener("location-changed", this._loc);
     this._watch();
     this._up = () => setTimeout(() => { this._down = 0; this._draw(); }, 80);
@@ -168,16 +168,16 @@ class CaveWallCard extends HTMLElement {
     for (const n of ["pointerup", "pointercancel"]) window.removeEventListener(n, this._up);
     clearInterval(this._t1); clearInterval(this._t2); clearTimeout(this._send); clearTimeout(this._idle); window.removeEventListener("location-changed", this._loc);
   }
-  _full() { if (!this.$) return; const w = this.$(".w");   // the whole screen on a touch device; a computer keeps the header and the sidebar
+  _full() { if (!this.$) return; const w = this.$(".w");  // the whole screen on a touch device; a computer keeps the header and the sidebar
     w.classList.toggle("full", matchMedia("(pointer: coarse)").matches && !/[?&]edit=1/.test(location.search)); this._size(); }
-  _size() { const w = this.$(".w"); w.style.setProperty("--left", `${Math.max(0, this.getBoundingClientRect().left)}px`);   // beside a docked sidebar
+  _size() { const w = this.$(".w"); w.style.setProperty("--left", `${Math.max(0, this.getBoundingClientRect().left)}px`);  // beside a docked sidebar
     const b = w.getBoundingClientRect(); if (b.width) w.style.setProperty("--fs", `${Math.min(b.width * .0125, b.height * .0215)}px`); }
   _st(e) { return e && this._h ? this._h.states[e] : undefined; }
   _n(e) { const s = this._st(e); return s ? num(s.state) : null; }
 
   _build() {
     const c = this._c, half = Math.ceil(c.rooms.length / 2);
-    const width = (i, n) => 100 - 13 * (1 - Math.abs(i - (n - 1) / 2) / ((n - 1) / 2 || 1));   // bends the columns around the dial
+    const width = (i, n) => 100 - 13 * (1 - Math.abs(i - (n - 1) / 2) / ((n - 1) / 2 || 1));  // bends the columns around the dial
     const tile = (r, i, k, n) => `<button class="room glass" data-room="${i}" style="--c:${COLOR.test(r.color) ? r.color : "#7a5cff"};--wd:${width(k, n)}%">
       <div class="bg"></div><svg viewBox="0 0 100 30" preserveAspectRatio="none"></svg><div class="hd"><div class="ic"><ha-icon icon="${esc(r.icon)}"></ha-icon></div>
       <div class="nm"><b>${esc(r.name)}</b><span class="sub"></span></div><div class="val"><b class="tv"></b><span><ha-icon icon="mdi:water"></ha-icon> <i class="hv"></i></span></div></div></button>`;
@@ -193,7 +193,7 @@ class CaveWallCard extends HTMLElement {
     this.$(".w").addEventListener("keydown", e => { if (e.key === "Escape") this.$(".ask").classList.remove("open"); });
     this._full();
   }
-  _put(el, html) { if (el._sig !== html) { el._sig = html; el.innerHTML = html; } }   // remembered on the element: a new one is filled
+  _put(el, html) { if (el._sig !== html) { el._sig = html; el.innerHTML = html; } }  // remembered on the element: a new one is filled
 
   _tick() {
     const d = new Date(); if (this._min !== d.getMinutes()) { this._min = d.getMinutes(); if (!this._down) this._draw(); }
@@ -206,7 +206,7 @@ class CaveWallCard extends HTMLElement {
       const res = await this._h.callWS({type: "history/history_during_period", start_time: new Date(start).toISOString(), end_time: new Date(end).toISOString(),
         entity_ids: ids, minimal_response: true, no_attributes: true, significant_changes_only: false});
       const N = 96, step = (end - start) / N;
-      for (const id of ids) {                         // mean per quarter of an hour; a value holds until the next, unavailable is a gap
+      for (const id of ids) {  // mean per quarter of an hour; a value holds until the next, unavailable is a gap
         const sum = Array(N).fill(0), cnt = Array(N).fill(0), end_ = Array(N).fill(undefined);
         for (const p of res[id] || []) { const v = num(p.s), t = (p.lu ?? p.lc) * 1000, k = Math.min(N - 1, Math.max(0, Math.floor((t - start) / step))); end_[k] = v; if (v !== null) { sum[k] += v; cnt[k]++; } }
         let last = null; this._hist[id] = sum.map((s, k) => { const v = cnt[k] ? s / cnt[k] : last; if (end_[k] !== undefined) last = end_[k]; return v; });
@@ -311,7 +311,7 @@ class CaveWallCard extends HTMLElement {
     const people = (c.people || []).map(p => { const s = this._st(p.entity), on = s && (s.state === "home" || s.state === "on");
       const where = on ? this._t("home") : !this._live(s) ? this._t("unknown") : ["not_home", "off"].includes(s.state) ? this._t("out") : "· " + s.state;
       return `<span class="chip glass ${on ? "on" : "off"}"><ha-icon icon="${on ? "mdi:home-account" : "mdi:account-arrow-right"}"></ha-icon>${esc(s?.attributes.friendly_name || p.entity)} ${esc(where)}</span>`; });
-    const machines = (c.machines || []).map(m => {      // shown only: nothing here switches a machine
+    const machines = (c.machines || []).map(m => {  // shown only: nothing here switches a machine
       const s = this._st(m.entity), v = s && MACHINE.includes(s.state), cls = !v ? "off" : {running: "run", done: "on", stopped: "warn", idle: "off"}[s.state];
       const word = v ? this._t(s.state) : this._t("unreachable");
       return `<button class="chip glass ${cls}" data-more="${esc(m.entity)}"><ha-icon icon="${esc(m.icon)}"></ha-icon>${esc(m.name)} ${esc(word)}${v && s.state === "running" && s.attributes.started ? ` · ${esc(this._since(s.attributes.started))}` : ""}</button>`; });
@@ -327,7 +327,7 @@ class CaveWallCard extends HTMLElement {
   _target(k) { return this._local ?? num(k.attributes.temperature); }
   _live(k) { return !!k && !["unavailable", "unknown"].includes(k.state); }
   _text(q, s) { const e = this.$(q); if (e && e.textContent !== s) e.textContent = s; }
-  _disc() {                          // the frame changes only with the room and its kind, so buttons keep focus and presses
+  _disc() {  // the frame changes only with the room and its kind, so buttons keep focus and presses
     const r = this._c.rooms[this._sel], k = r.climate && this._st(r.climate), now = this._n(r.temperature), disc = this.$(".disc");
     const kind = !r.climate ? "watch" : !this._live(k) ? "na" : k.state === "off" ? "off" : "heat", ring = kind === "heat" || kind === "off";
     const title = r.page ? `<button class="t" data-go="${esc(r.page)}" aria-label="${esc(r.name)}: ${esc(this._t("page"))}">${esc(r.name)}</button>` : `<div class="t">${esc(r.name)}</div>`;
@@ -363,8 +363,8 @@ class CaveWallCard extends HTMLElement {
     const act = (attr, icon, label, small) => out.push(`<button class="act glass" style="grid-column:span 3" ${attr}><i><ha-icon icon="${icon}"></ha-icon></i><span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</span></button>`);
     const empty = this._st(c.occupied)?.state === "off", paused = this._st(c.camera_pause)?.state === "on";
     (c.cameras || []).forEach(k => { const s = this._st(k.detection)?.state;
-      if (!empty && s !== "on") return;   // while somebody is home only a camera that still watches; nothing is loaded before a tap
-      act(k.live ? `data-more="${esc(k.live)}"` : "", "mdi:cctv", k.name, this._t(s === "on" ? "watching" : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); });
+      if (!empty && s !== "on") return;  // while somebody is home only a camera that still watches; nothing is loaded before a tap
+      act(k.live ? `data-more="${esc(k.live)}"` : "", "mdi:cctv", k.name, this._t(s === "on" ? "watching" : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); }); if (c.tv) out.push("<cave-tv-card></cave-tv-card>");
     if (c.home_mode) {
       const go = `data-go="${esc(c.settings_path)}"`;
       if (!m || !["auto", "away", "off"].includes(m.state)) act(go, "mdi:alert-circle-outline", this._t("heating"), this._t("unreachable"));
@@ -372,7 +372,7 @@ class CaveWallCard extends HTMLElement {
       else { const away = m.state === "away"; act(`data-mode="${away ? "auto" : "away"}"`, away ? "mdi:home-import-outline" : "mdi:home-export-outline", this._t(away ? "back" : "leaving"), this._t(away ? "lowered" : "lower")); }
     }
     act(`data-go="${esc(c.settings_path)}"`, "mdi:cog", this._t("settings"));
-    this._put(this.$(".acts"), out.join(""));
+    this._put(this.$(".acts"), out.join("")); try { this.$("cave-tv-card")?.show(this._h, this._c); } catch {}
     this._night();
   }
   // "Everything off" and "Good night", and under them what is on and what is open (B13, B14).
@@ -399,7 +399,7 @@ class CaveWallCard extends HTMLElement {
     if (!this._may[`${domain}.${service}`]?.includes(data.entity_id)) return Promise.reject(new Error(`not allowed: ${domain}.${service}`));
     return this._h.callService(domain, service, data).catch(e => this.dispatchEvent(new CustomEvent("hass-notification", {bubbles: true, composed: true, detail: {message: `${this._t("failed")}: ${e.message || e}`}})));
   }
-  _go(path) {       // only to the system's pages
+  _go(path) {  // only to the system's pages
     if (!PATH.test(path)) return;
     history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", {detail: {replace: false}, bubbles: true, composed: true}));
   }
@@ -416,15 +416,15 @@ class CaveWallCard extends HTMLElement {
     clearTimeout(this._send); const p = this._pending; if (!p || !this._h) return; this._pending = null; const seq = this._seq = (this._seq || 0) + 1;
     this._call("climate", "set_temperature", p).then(() => setTimeout(() => { if (!this._pending && seq === this._seq && this.isConnected) { this._local = null; if (!this._down) this._draw(); } }, 1500));
   }
-  _drag(e) {                         // one finger, from the knob, in one room; anything else ends it without sending
+  _drag(e) {  // one finger, from the knob, in one room; anything else ends it without sending
     if (this._endDrag || !e.target.classList.contains("knob")) return;
     const disc = this.$(".disc"), k = this._st(this._c.rooms[this._sel].climate), id = e.pointerId; if (!this._live(k)) return;
     const [lo, hi] = this._range(k), before = this._target(k); let last = ((before ?? lo) - lo) / (hi - lo) * SWEEP, moved = false;
     const move = ev => {
       if (ev.pointerId !== id) return; const b = disc.getBoundingClientRect(); this._down = Date.now(); this._awake();
       let a = (Math.atan2(ev.clientY - b.top - b.height / 2, ev.clientX - b.left - b.width / 2) * 180 / Math.PI - A0 + 720) % 360;
-      if (a > SWEEP) a = last > SWEEP / 2 ? SWEEP : 0;            // in the gap below: stay at the end it came from
-      if (Math.abs(a - last) > SWEEP / 2) return;                  // never across the gap to the other end
+      if (a > SWEEP) a = last > SWEEP / 2 ? SWEEP : 0;  // in the gap below: stay at the end it came from
+      if (Math.abs(a - last) > SWEEP / 2) return;  // never across the gap to the other end
       last = a; const v = Math.round((lo + a / SWEEP * (hi - lo)) * 2) / 2; if (moved || v !== before) { moved = true; this._set(v); } };
     const up = ev => { if (ev.pointerId === id) this._endDrag(ev.type === "pointerup"); };
     this._endDrag = send => { this._endDrag = null; window.removeEventListener("pointermove", move); for (const n of ["pointerup", "pointercancel"]) window.removeEventListener(n, up);

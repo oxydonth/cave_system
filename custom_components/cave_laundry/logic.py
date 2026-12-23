@@ -100,6 +100,9 @@ class Notify:
     key: str
     message: str
     buttons: tuple[tuple[str, str], ...] = ()
+    tv: bool = False
+    """Also shown on the TV while it is on (concept section 23.2, F14): a machine that is done or
+    may have stopped, not a reminder and not an overload."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -628,7 +631,8 @@ class MachineLogic:
                 cost=paid,
             )
         ended = run.ended or 0.0
-        return Notify(self.key, message, ((emptied_action(self.config.id, ended), say("emptied")),))
+        buttons = ((emptied_action(self.config.id, ended), say("emptied")),)
+        return Notify(self.key, message, buttons, tv=not reminder)
 
     def _overload_message(self) -> str:
         watts = self.live.problem_watts

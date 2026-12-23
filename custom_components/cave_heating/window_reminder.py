@@ -185,6 +185,7 @@ class Message:
     message: str | None
     copy: bool = True  # False: in the UI only, nothing pushed (W7)
     buttons: tuple[Button, ...] = ()  # W12; only the phone app shows them
+    tv: bool = False  # also shown on the TV while it is on (section 23.2, F14)
 
 
 @dataclass(frozen=True, slots=True)
@@ -528,9 +529,8 @@ class WindowReminder:
             del self.detected[room_id]
             if self.held(room, conditions) or self._warmed(detected, reading):
                 continue
-            self._outbox.append(
-                Message(room_key(room_id), TITLE, self._asked(room, detected, now, conditions))
-            )
+            asked = self._asked(room, detected, now, conditions)
+            self._outbox.append(Message(room_key(room_id), TITLE, asked, tv=True))
         most = 1 + self.config.repeats
         for room_id, opening in self.openings.items():
             room = self.rooms[room_id]
@@ -555,6 +555,7 @@ class WindowReminder:
                     title,
                     opening.text,
                     buttons=self._buttons(room_id, opening, last=last),
+                    tv=True,
                 )
             )
         self._leaving(conditions)

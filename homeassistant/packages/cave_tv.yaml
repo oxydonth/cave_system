@@ -1,0 +1,16 @@
+# The TV's two helpers (concept section 23, work package 82). The button "Switch off" of the
+# dashboards: a press does nothing by itself; the automation that tools/render_dashboard.py makes
+# from the applied cave/tv.yaml switches the TV off, also on "Everything off" and "Good night". The
+# text holds the parcels shown on the TV today (rule F15): the date, and per parcel the carrier
+# and its window, never a message. It has no `initial`, so a restart keeps it; the recorder leaves
+# it out. A home without tv.yaml has the two helpers and nothing that reads them.
+input_button:
+  cave_tv_off:
+    name: "Cave: TV off"
+    icon: mdi:television-off
+
+input_text:
+  cave_tv_parcels:
+    name: "Cave: parcels shown on the TV"
+    icon: mdi:package-variant
+    max: 255
