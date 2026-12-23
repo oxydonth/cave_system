@@ -67,7 +67,7 @@ from .cooling import CoolingQuestion
 from .cooling_runtime import CoolingCosts
 from .counters import Counters, Observed, hour_key, hour_start
 from .electricity_runtime import DeviceCosts
-from .entity import plan
+from .entity import plan, said_in
 from .estimate import IntervalCache
 from .language import SETTING, Date, Joined, Said, current, restored, to_data, written
 from .ledger import Ledger, Outcome, as_fraction
@@ -791,7 +791,7 @@ class CostsRuntime:
             )
             for listener in list(self._listeners):
                 listener()
-            return self.answer
+            return self._answered()
         self.counters.advance(now, self._outdoor_at)
         if self.report is None:
             self.refresh()
@@ -803,7 +803,13 @@ class CostsRuntime:
         self.answer = found.as_dict()
         for listener in list(self._listeners):
             listener()
-        return self.answer
+        return self._answered()
+
+    def _answered(self) -> dict[str, Any]:
+        """The last answer as the service gives it: in the setting's language, like the
+        sensor's attributes."""
+        answer: dict[str, Any] = said_in(self.answer, current(self.hass))
+        return answer
 
     @callback
     def notify(self) -> None:

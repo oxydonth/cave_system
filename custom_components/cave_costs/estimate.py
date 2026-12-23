@@ -41,16 +41,17 @@ from .counters import Hour, hour_key, hour_start
 from .model import Chain
 from .money import cents, distribute
 from .schema import Outdoor
+from .texts import say
 
 DISTRIBUTED: Final = "distributed"
 EVENLY: Final = "evenly"
 DEGREE_DAYS: Final = "degree_days"
 FACTOR: Final = "factor"
 HOW_TEXT: Final = {
-    DISTRIBUTED: "spread over the days by the room's degree-hours",
-    EVENLY: "spread evenly: the radiators were off throughout and the allocator still counted",
-    DEGREE_DAYS: "spread by the table's degree-days: the heating's hours are not known for it",
-    FACTOR: "after the last reading: the allocator's factor times the degree-hours",
+    DISTRIBUTED: say("how_distributed"),
+    EVENLY: say("how_evenly"),
+    DEGREE_DAYS: say("how_degree_days"),
+    FACTOR: say("how_factor"),
 }
 SEASON_START: Final = (7, 1)
 MIN_SEASON_INTERVALS: Final = 3
@@ -216,7 +217,7 @@ def intervals(
                 DISTRIBUTED if measured.covered else DEGREE_DAYS,
                 {},
                 None,
-                problems[0] if problems else "the units of this interval are not known",
+                problems[0] if problems else say("units_unknown"),
                 local_days,
             )
             found.append(computed)
@@ -367,10 +368,7 @@ def radiator_days(
     last = readings[-1].at
     if now > last:
         if result.fit is None:
-            result.problems.append(
-                "no estimate after the last reading yet: it needs an interval between two "
-                "readings with known degree-hours"
-            )
+            result.problems.append(say("no_estimate_yet"))
             # The days after the last reading are not estimated, so neither is the whole of the
             # day of that reading: only its part before the reading is.
             result.unknown.update(weights(last, now, hours, table, tz).time_by_day)

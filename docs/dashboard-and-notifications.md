@@ -929,7 +929,9 @@ The helper **Language of messages and dashboard** (Settings, Devices and service
 made, so a change needs no restart, sends nothing and ends nothing. It covers the titles, texts and
 buttons of every notification of the heating, the cooling, the laundry, the garage door, the costs,
 this package and the `cave` command (the results of an update, a backup and a restore, and the copy
-outside the home), and the `messages` of the problem sensors. A notification that is shown again after a
+outside the home), the `messages` of the problem sensors, and the sentences the cards show from
+the costs and the garage door (notes, reasons, reservations and the last refusal), which change
+at once. A notification that is shown again after a
 restart keeps the words it was sent with; the exception is the garage door's standing problem and its
 alert for a door left open, which are shown in the language set now. Entity names, the
 log, repair issues and the alerts to `CAVE_ALERT_URL` stay as they are; the `cave` command sends
