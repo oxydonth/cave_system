@@ -20,6 +20,7 @@ from custom_components.cave_update import PLACEHOLDERS, _write_new
 PLAN = "dashboards/floor_plan.yaml"
 WALL = "dashboards/wall.yaml"
 NEON = "dashboards/neon.yaml"
+MONTH = "dashboards/month.yaml"
 
 
 async def _shown(hass: HomeAssistant, filename: str) -> str:
@@ -41,6 +42,7 @@ async def _start(hass: HomeAssistant) -> None:
         (PLAN, "With `cave/plan.yaml`"),
         (WALL, "With rooms in `cave/heating.yaml`"),
         (NEON, "With rooms in `cave/heating.yaml`"),
+        (MONTH, "not made yet"),
     ],
 )
 async def test_a_missing_file_is_made_so_that_the_dashboard_says_what_to_do(
@@ -118,7 +120,11 @@ async def test_a_write_that_fails_leaves_no_half_file_and_the_next_is_still_writ
     await _start(hass)
 
     monkeypatch.undo()
-    assert sorted(file.name for file in dashboards.iterdir()) == ["neon.yaml", "wall.yaml"]
+    assert sorted(file.name for file in dashboards.iterdir()) == [
+        "month.yaml",
+        "neon.yaml",
+        "wall.yaml",
+    ]
     assert (Path(hass_config_dir) / WALL).read_text() == PLACEHOLDERS[WALL]
 
 

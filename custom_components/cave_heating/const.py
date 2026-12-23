@@ -45,6 +45,7 @@ SERVICE_BOOST: Final = "boost"
 SERVICE_RESUME_SCHEDULE: Final = "resume_schedule"
 SERVICE_RELOAD: Final = "reload"
 SERVICE_HOLD: Final = "hold"
+SERVICE_MONTH: Final = "month"
 SERVICE_RELEASE: Final = "release"
 
 ATTR_DURATION: Final = "duration"
