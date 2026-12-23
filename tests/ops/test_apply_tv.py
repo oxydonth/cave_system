@@ -97,7 +97,7 @@ def test_a_valid_tv_is_stored_and_its_automations_generated(
     assert home.tv_applied.read_text() == TV
     assert (home.automations / "tv.yaml").is_file()
     assert ("automation", "reload", {}) in fake_ha.service_calls
-    assert "Applied tv: updated" in result.out
+    assert "Applied tv:      updated" in result.out
 
 
 def test_a_tv_the_heating_names_changes_nothing(home, run_cave, fake_runner, fake_ha, write_token):
