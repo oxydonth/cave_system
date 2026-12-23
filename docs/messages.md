@@ -779,7 +779,7 @@ checked against them by
 |---|---|
 | Heating | Heizung |
 | Wall | Wandanzeige |
-| Trends | Verlauf |
+| Trends | Trends |
 | Neon | Neon |
 | Home | Zuhause |
 | Costs | Kosten |

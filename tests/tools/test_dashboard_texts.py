@@ -302,6 +302,7 @@ SAME_IN_BOTH = {
     "remote_line",
     "remote_line_press",
     "room_line",
+    "title_month",
     "title_neon",
     "unit_kelvin",
     "units_kwh",
