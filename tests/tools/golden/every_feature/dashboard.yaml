@@ -636,6 +636,14 @@ views:
         Week A from {{ cave_date(state_attr(s, 'week_a')) }}: **{{ cave_number(a) if a is not none else '-' }}** units.
         Week B from {{ cave_date(state_attr(s, 'week_b')) }}: **{{ cave_number(b) if b is not none else '-' }}** units.
         {% if is_number(states(s)) %}Week B against week A: **{{ cave_number(states(s)) }} %**.{% endif %}
+        {% for letter in ['a', 'b'] -%}
+        {% set dd = state_attr(s, 'degree_days_' ~ letter) -%}
+        {% if dd is not none %}
+        {% if letter == 'a' %}{#
+        #}Week A had {{ cave_number(dd) }} degree-days.{% else %}{#
+        #}Week B had {{ cave_number(dd) }} degree-days.{% endif %}
+        {% endif -%}
+        {% endfor %}
         {% for key in ['missing_a', 'missing_b'] -%}
         {% if state_attr(s, key) %}
         {% if key == 'missing_a' %}{#

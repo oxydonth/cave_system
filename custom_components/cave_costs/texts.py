@@ -460,9 +460,173 @@ TEXTS: Final = {
         "können sie von der Abrechnung abweichen.",
     ),
     "note_week": both(
-        "Raw units of each radiator compared with itself: a real measurement in any scale.",
-        "Roheinheiten jedes Heizkörpers mit sich selbst verglichen: in jeder Skala eine echte "
-        "Messung.",
+        "Raw units of the radiators are added up, which is no fair sum while their rating "
+        "factors differ. Nothing is corrected for the weather.",
+        "Addiert werden die Roheinheiten der Heizkörper, was bei verschiedenen "
+        "Bewertungsfaktoren keine faire Summe ist. Das Wetter wird nicht herausgerechnet.",
+    ),
+    # What did it bring? (rules K17 to K29, concept section 15.6).
+    "change_whole_flat": both("The whole flat.", "Die ganze Wohnung."),
+    "change_rooms": both("Rooms: {rooms}.", "Räume: {rooms}."),
+    "change_joined": both(
+        "Changes less than 28 days apart are judged as one: {days}.",
+        "Änderungen mit weniger als 28 Tagen Abstand werden als eine beurteilt: {days}.",
+    ),
+    "change_less": both(
+        "{low} to {high} % fewer units at equal weather.",
+        "{low} bis {high} % weniger Einheiten bei gleichem Wetter.",
+    ),
+    "change_more": both(
+        "{low} to {high} % more units at equal weather.",
+        "{low} bis {high} % mehr Einheiten bei gleichem Wetter.",
+    ),
+    "change_waiting": both("Waiting.", "Noch offen."),
+    "change_cannot_tell": both("Cannot tell.", "Nicht zu erkennen."),
+    "change_cannot_tell_yet": both("Cannot tell yet.", "Noch nicht zu erkennen."),
+    "change_not_yet": both(
+        "A reading on or after {day} helps.", "Eine Ablesung ab dem {day} hilft weiter."
+    ),
+    "change_reference_missing": both(
+        'The reference-date value of {radiator} is missing, the one the display shows after "M".',
+        "Für {radiator} fehlt der Stichtagswert (den das Display nach „M“ zeigt).",
+    ),
+    "change_units_unknown": both(
+        "The units of {radiator} are not known: its readings go down.",
+        "Die Einheiten von {radiator} sind unbekannt: Die Ablesungen werden kleiner.",
+    ),
+    "change_reading_missing": both(
+        "{radiator} was not read when the other radiators were.",
+        "{radiator} wurde nicht zusammen mit den anderen Heizkörpern abgelesen.",
+    ),
+    "change_too_small": both(
+        "Too small to be seen here: a change of less than about {percent} % does not show. The "
+        "calculator says what such a change should bring.",
+        "Zu klein, um es hier zu sehen: Eine Änderung unter etwa {percent} % zeigt sich nicht. "
+        "Der Rechner sagt, was so eine Änderung bringen müsste.",
+    ),
+    "change_other_rooms": both(
+        "The other rooms changed the same way, so the building or the season may be the cause.",
+        "Die anderen Räume haben sich genauso verändert. Das kann am Gebäude oder an der "
+        "Jahreszeit liegen.",
+    ),
+    "change_factor_unknown": both(
+        "The rating factor of {radiator} is not known.",
+        "Der Bewertungsfaktor von {radiator} ist nicht bekannt.",
+    ),
+    "change_outdoor_unknown": both(
+        "The outdoor temperature is not known for enough of the days. Enter the month's mean in "
+        "costs.yaml or name an outdoor sensor.",
+        "Die Außentemperatur ist nicht für genügend Tage bekannt. Trag das Monatsmittel in "
+        "costs.yaml ein oder nenne einen Außenfühler.",
+    ),
+    "change_no_heating_before": both(
+        "There was hardly any heating before the change, so there is nothing to compare with.",
+        "Vor der Änderung wurde kaum geheizt, es gibt also nichts zum Vergleichen.",
+    ),
+    "change_little_before": both(
+        "There are less than 14 days of readings before the change.",
+        "Vor der Änderung liegen weniger als 14 Tage Ablesungen vor.",
+    ),
+    "change_little_after": both(
+        "The next change, or 180 days, came before 14 days of readings after this one.",
+        "Die nächste Änderung oder die Grenze von 180 Tagen kam, bevor 14 Tage Ablesungen "
+        "danach vorlagen.",
+    ),
+    "change_away": both(
+        "The heating was turned down on far more days of one side.",
+        "Auf einer Seite war die Heizung an viel mehr Tagen heruntergeregelt.",
+    ),
+    "change_look": both(
+        "Judged from the first {days} days of readings after the change.",
+        "Beurteilt anhand der ersten {days} Tage mit Ablesungen nach der Änderung.",
+    ),
+    "change_next_look": both(
+        "The next look is with a reading from {day}.",
+        "Die nächste Prüfung folgt mit einer Ablesung ab dem {day}.",
+    ),
+    "change_before": both(
+        "Before: {first} to {last}, {days} days, {units} units, {degree_days} degree-days.",
+        "Vorher: {first} bis {last}, Tage: {days}, Einheiten: {units}, Gradtage: {degree_days}.",
+    ),
+    "change_after": both(
+        "After: {first} to {last}, {days} days, {units} units, {degree_days} degree-days.",
+        "Nachher: {first} bis {last}, Tage: {days}, Einheiten: {units}, Gradtage: {degree_days}.",
+    ),
+    "change_raw": both(
+        "These are units as the displays show them, not rated ones.",
+        "Das sind Einheiten wie auf dem Display, nicht bewertet.",
+    ),
+    "change_apart": both(
+        "The two sides lie {days} days apart.", "Zwischen beiden Seiten liegen {days} Tage."
+    ),
+    "change_radiator": both(
+        "{name}: {before} units before, {after} after",
+        "{name}: vorher {before} Einheiten, nachher {after}",
+    ),
+    "change_radiator_less": both("{line}, {percent} % fewer.", "{line}, {percent} % weniger."),
+    "change_radiator_more": both("{line}, {percent} % more.", "{line}, {percent} % mehr."),
+    "change_radiator_only": both("{line}.", "{line}."),
+    "change_witnesses": both(
+        "The rooms without a change, over the same days: {rooms}.",
+        "Die Räume ohne Änderung in denselben Tagen: {rooms}.",
+    ),
+    "change_witness_less": both(
+        "In the middle they counted {percent} % fewer units.",
+        "Im mittleren Wert haben sie {percent} % weniger Einheiten gezählt.",
+    ),
+    "change_witness_more": both(
+        "In the middle they counted {percent} % more units.",
+        "Im mittleren Wert haben sie {percent} % mehr Einheiten gezählt.",
+    ),
+    "change_few_rooms": both(
+        "Fewer than three other rooms can serve as a witness, so the range is wider.",
+        "Weniger als drei andere Räume taugen zum Vergleich, deshalb ist die Spanne breiter.",
+    ),
+    "change_no_witness_flat": both(
+        "The change is of the whole flat, so no other room can be a witness and the range is "
+        "wider.",
+        "Die Änderung betrifft die ganze Wohnung. Deshalb kann kein anderer Raum zum Vergleich "
+        "dienen, und die Spanne ist breiter.",
+    ),
+    "change_flat_less": both(
+        "That is about {low} to {high} of 100 units of the flat less, if the other rooms stay as "
+        "they are.",
+        "Das sind etwa {low} bis {high} von 100 Einheiten der Wohnung weniger, wenn die anderen "
+        "Räume so bleiben.",
+    ),
+    "change_flat_more": both(
+        "That is about {low} to {high} of 100 units of the flat more, if the other rooms stay as "
+        "they are.",
+        "Das sind etwa {low} bis {high} von 100 Einheiten der Wohnung mehr, wenn die anderen "
+        "Räume so bleiben.",
+    ),
+    "change_target": both(
+        "{room}: mean target {before} °C before, {after} °C after.",
+        "{room}: mittlere Zieltemperatur vorher {before} °C, nachher {after} °C.",
+    ),
+    "change_hours": both(
+        "{room}: heating wanted on {before} hours a day before, {after} after.",
+        "{room}: Heizung gewollt vorher {before} Stunden am Tag, nachher {after}.",
+    ),
+    "change_comfort_moved": both(
+        "{room}: the comfort temperature was different after the change.",
+        "{room}: Die Komforttemperatur war nach der Änderung anders.",
+    ),
+    "change_eco_moved": both(
+        "{room}: the eco temperature was different after the change.",
+        "{room}: Die Absenktemperatur war nach der Änderung anders.",
+    ),
+    "change_hours_moved": both(
+        "{room}: the heating hours were different after the change.",
+        "{room}: Die Heizzeiten waren nach der Änderung anders.",
+    ),
+    "change_away_before": both(
+        "The heating was turned down on more days before the change.",
+        "Vor der Änderung war die Heizung an mehr Tagen heruntergeregelt.",
+    ),
+    "change_away_after": both(
+        "The heating was turned down on more days after the change.",
+        "Nach der Änderung war die Heizung an mehr Tagen heruntergeregelt.",
     ),
     # The bill's comparison (rule K6).
     "bill_no_readings": both("no readings in this period", "nichts in diesem Zeitraum"),

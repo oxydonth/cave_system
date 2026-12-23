@@ -59,6 +59,26 @@ bills:
 # here and Met.no at home; the table of monthly means for every hour it has no number.
 outdoor_temperatures:
   entity: sensor.cave_outdoor_temperature
+  # Invented means of the winter of the demo's two changes, for "What did it bring?" (rules K17 to
+  # K29), which counts real temperatures only.
+  months:
+    "2024-11": {mean: 5.0}
+    "2024-12": {mean: 3.0}
+    "2025-01": {mean: 1.5}
+    "2025-02": {mean: 2.5}
+    "2025-03": {mean: 6.0}
+    "2025-04": {mean: 10.0}
+
+# Two invented changes (work package 89). `./cave demo` enters invented readings around them
+# (ops/cave_ops/commands/demo.py): the living room counts half as much afterwards, the bedroom
+# about a twenty-fifth less, which is too small to be seen.
+changes:
+  - date: 2025-02-03
+    rooms: [living_room]
+    what: "Thermostat am Heizkörper"
+  - date: 2025-02-24
+    rooms: [bedroom]
+    what: "Komforttemperatur 1 °C tiefer"
 
 # The cooling's electricity (rule K8, work package 29): the bedroom's PortaSplit, counted from the
 # total energy sensor Home Assistant's Midea integration creates for the simulated unit. Its rated

@@ -41,6 +41,8 @@ COSTS_SENTENCES = frozenset(
         "bills.allocators.note",
         "bills.note",
         "caveats",
+        "changes.details",
+        "changes.lines",
         "how",
         "missing",
         "not_priced",

@@ -22,9 +22,11 @@ home's stack use the same ports and cannot run at the same time.
    ``sim/demo/laundry.yaml`` (section 17.4) and the floor plan's ``sim/demo/plan.yaml`` against
    the heating, the lamps and the laundry (work package 68), and the bins' ``sim/demo/bins.yaml``
    (section 21) with a calendar it writes into the demo's state itself, its dates counted from
-   today; it generates the heating dashboard, with its costs view, the door's card,
-   the cooling card, the lamps' tiles, the laundry's card and the plan view, and rule
-   B3's automations from them with ``tools/render_dashboard.py``, as ``apply`` does for the home;
+   today; invented past for the month in numbers and, around the two changes of
+   ``sim/demo/costs.yaml``, invented readings of the allocators (work package 89); it generates
+   the heating dashboard, with its costs view, the door's card, the cooling card, the lamps'
+   tiles, the laundry's card and the plan view, and rule B3's automations from them with
+   ``tools/render_dashboard.py``, as ``apply`` does for the home;
 4. starts the stack and runs the first-run setup against the simulators, as ``cave bootstrap``
    does: FRITZ!SmartHome at the fake FRITZ!Box (FRITZ!Box Tools needs TR-064, which it does not
    have), the switches that stand in for presence, for the phone's arrival and car
@@ -369,6 +371,74 @@ def demo_runs(today: dt.date) -> dict[str, Any]:
     return {"since": since.isoformat(), "runs": lines}
 
 
+# The demo's readings of past winters, so that "What did it bring?" (work package 89) has something
+# to answer about sim/demo/costs.yaml's two changes: weekly readings of three of its allocators
+# around them, whose temperatures are that file's `outdoor_temperatures.months`. The 2025 values of
+# the reference date are the readings of the demo's bill. The ids, the dates of the changes and the
+# temperatures are those of sim/demo/costs.yaml (tests/cave_costs/test_demo_readings.py).
+# Radiator: units per degree-day before its change, that day, and the share it counts after it.
+DEMO_ALLOCATORS = {
+    "living_window": (0.6, dt.date(2025, 2, 3), 0.5),
+    "bedroom_wall": (0.4, dt.date(2025, 2, 24), 0.96),
+    "bathroom_towel": (0.25, None, 1.0),
+}
+DEMO_MEANS = {11: 5.0, 12: 3.0, 1: 1.5, 2: 2.5, 3: 6.0, 4: 10.0}
+DEMO_FIRST_READING = dt.date(2024, 11, 4)  # a Monday, as the changes' days are
+DEMO_LAST_WEEKLY = dt.date(2025, 4, 28)
+# What the display shows on the first reading, and on the one of autumn 2025.
+DEMO_OPENING = {"living_window": 900.0, "bedroom_wall": 500.0, "bathroom_towel": 300.0}
+DEMO_AUTUMN = {"living_window": 1200, "bedroom_wall": 820, "bathroom_towel": 520}
+DEMO_BILL_2025 = {"living_window": 1500, "bedroom_wall": 900, "bathroom_towel": 600}
+# The first reading of each later year, and the reference-date value entered with it.
+DEMO_NEW_YEAR = {"living_window": 20, "bedroom_wall": 12, "bathroom_towel": 8}
+
+
+def demo_readings(today: dt.date) -> dict[str, Any]:
+    """An invented ledger (concept section 15.9) up to ``today``: the winter of the demo's changes,
+    and at the start of each later year one reading with the reference-date value of the year
+    before, so that no reference date is left without its value."""
+    readings: list[dict[str, Any]] = []
+
+    def record(radiator: str, day: dt.date, value: int, reference: int | None = None) -> None:
+        moment = dt.datetime.combine(day, dt.time(7), tzinfo=dt.UTC).isoformat()
+        entry: dict[str, Any] = {
+            "id": len(readings) + 1,
+            "radiator": radiator,
+            "time": moment,
+            "value": str(value),
+            "source": "dashboard",
+            "recorded_at": moment,
+        }
+        if reference is not None:
+            entry["reference_value"] = str(reference)
+        readings.append(entry)
+
+    for radiator, (rate, change, after) in DEMO_ALLOCATORS.items():
+        counted = DEMO_OPENING[radiator]
+        day = DEMO_FIRST_READING
+        record(radiator, day, round(counted))
+        while day < DEMO_LAST_WEEKLY:
+            reference = None
+            for _ in range(7):
+                units = rate * (20 - DEMO_MEANS[day.month])
+                if change is not None and day >= change:
+                    units *= after
+                if (day.month, day.day) == (1, 1):  # the display starts again from zero
+                    reference, counted = round(counted), 0.0
+                counted += units
+                day += dt.timedelta(days=1)
+            record(radiator, day, round(counted), reference)
+        record(radiator, dt.date(2025, 10, 6), DEMO_AUTUMN[radiator])
+        before = DEMO_BILL_2025[radiator]
+        for year in range(2026, today.year + 1):
+            day = dt.date(year, 1, 5)
+            if day >= today:
+                break
+            record(radiator, day, DEMO_NEW_YEAR[radiator], before)
+            before = DEMO_AUTUMN[radiator]
+    return {"ledger": {"readings": readings, "monthly_information": []}}
+
+
 def _write_whole_if_missing(path: Path, content: str) -> None:
     """A store appears complete or not at all: what is there stays for good, so half of one (a
     full disk) would never be replaced."""
@@ -384,7 +454,7 @@ def _write_whole_if_missing(path: Path, content: str) -> None:
 
 
 def write_demo_history(paths: Paths, today: dt.date) -> str | None:
-    """The two stores, written once: what is there stays. They are only there to have something
+    """The stores, written once: what is there stays. They are only there to have something
     to show: ``None``, or why they could not be written (``.storage`` belongs to Home Assistant's
     container, which may run as another user)."""
     storage = paths.ha_config / ".storage"
@@ -393,6 +463,7 @@ def write_demo_history(paths: Paths, today: dt.date) -> str | None:
         for key, data in (
             ("cave_heating.days", demo_book(today)),
             ("cave_laundry.runs", demo_runs(today)),
+            ("cave_costs.readings", demo_readings(today)),
         ):
             wrapped = {"version": 1, "minor_version": 1, "key": key, "data": data}
             _write_whole_if_missing(storage / key, json.dumps(wrapped))

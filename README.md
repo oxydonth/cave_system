@@ -49,7 +49,8 @@ Afterwards: [updates, backups and what to do when one fails](docs/operations.md)
 and the notifications](docs/dashboard-and-notifications.md), and [what is tested on which
 device, and how to check a real one](docs/devices.md). Optional, from the first month on: [what
 the heating costs](docs/costs.md), from the heat cost allocators' readings and the landlord's
-bill; a home without a cost configuration has none of it. Optional, after step 6: [the garage
+bill; a home without a cost configuration has none of it. The same guide says how to ask, after
+a change, whether the radiators counted less. Optional, after step 6: [the garage
 door](docs/garage-door.md), a Hörmann opener driven by a Shelly 1 Gen4, opened from the dashboard
 and on arrival, with its own checklist; a home without a garage door configuration has none of it.
 Optional, after step 6: [cooling](docs/cooling.md) with a Midea PortaSplit, by the room's

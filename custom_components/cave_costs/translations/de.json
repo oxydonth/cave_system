@@ -267,6 +267,15 @@
       },
       "electricity_price": {
         "name": "Strompreis"
+      },
+      "changes": {
+        "name": "Was hat es gebracht?",
+        "state": {
+          "waiting": "Noch offen",
+          "less": "Weniger Einheiten",
+          "more": "Mehr Einheiten",
+          "cannot_tell": "Nicht zu erkennen"
+        }
       }
     }
   },

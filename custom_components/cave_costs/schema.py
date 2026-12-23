@@ -23,10 +23,11 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from pathlib import Path
@@ -350,6 +351,18 @@ class Radio:
 
 
 @dataclass(frozen=True, slots=True)
+class Change:
+    """A change the owner made and asks about (rule K17): a thermostat on a radiator, a lower
+    temperature, a new schedule."""
+
+    day: date
+    what: str
+    """One line in the owner's words; a page shows it as it was typed."""
+    rooms: tuple[str, ...] = ()
+    """The rooms it was made in; none for the whole flat."""
+
+
+@dataclass(frozen=True, slots=True)
 class CostsConfig:
     """The whole cost configuration."""
 
@@ -367,6 +380,8 @@ class CostsConfig:
     radio: Radio | None = None
     cooling: Cooling | None = None
     electricity: Electricity | None = None
+    changes: tuple[Change, ...] = ()
+    """The owner's changes, the earliest first (rule K17)."""
 
     def radiator(self, radiator_id: str) -> Radiator | None:
         for radiator in self.radiators:
@@ -1238,7 +1253,11 @@ _TOP_KEYS: Final = {
     "radio",
     "cooling",
     "electricity",
+    "changes",
 }
+_CHANGE_KEYS: Final = {"date", "rooms", "what"}
+MAX_CHANGES: Final = 50
+MAX_WHAT: Final = 80
 _RADIO_KEYS: Final = {"driver"}
 
 
@@ -1721,6 +1740,86 @@ def _electricity(
     )
 
 
+def _what(err: _Collector, value: object) -> str | None:
+    text = _text(err, "what", value, what="one line that says what was changed")
+    if text is None:
+        return None
+    if len(text.splitlines()) > 1 or any(unicodedata.category(c) == "Cc" for c in text):
+        err.add("what", f"must be one line, but is {_describe(text)}")
+        return None
+    if len(text) > MAX_WHAT:
+        err.add("what", f"must be at most {MAX_WHAT} characters, but has {len(text)}")
+        return None
+    return text
+
+
+def _changed_rooms(err: _Collector, value: object, heated: set[str]) -> tuple[str, ...] | None:
+    """The rooms of a change; ``None`` when they cannot be used."""
+    if value is None:
+        return ()
+    if not isinstance(value, list) or not value:
+        err.add(
+            "rooms",
+            "must be a list of rooms, or be left out for the whole flat, "
+            f"but is {_describe(value)}",
+        )
+        return None
+    found: list[str] = []
+    valid = True
+    for index, room in enumerate(value):
+        if not isinstance(room, str) or room not in heated:
+            known = ", ".join(sorted(heated))
+            err.add(
+                f"rooms[{index}]",
+                f"{_describe(room)} is not a room of this file with a radiator; these have one: "
+                f"{known}",
+            )
+            valid = False
+        else:
+            found.append(room)
+    return tuple(found) if valid else None
+
+
+def _changes(err: _Collector, value: object, radiators: list[Radiator]) -> tuple[Change, ...]:
+    raw_changes = _list(err, "changes", value)
+    if len(raw_changes) > MAX_CHANGES:
+        err.add("changes", f"lists {len(raw_changes)} changes; at most {MAX_CHANGES} are kept")
+    heated = {radiator.room for radiator in radiators}
+    named: set[tuple[date, str]] = set()
+    changes: list[Change] = []
+    for index, raw in enumerate(raw_changes):
+        with err.where(f"change {index + 1} (changes[{index}])"):
+            data = _mapping(err, "", raw)
+            if data is None:
+                continue
+            _unknown_keys(err, "", data, _CHANGE_KEYS)
+            day: date | None = None
+            if _required(err, data, "", "date"):
+                raw_day = data["date"]
+                if isinstance(raw_day, datetime):
+                    err.add("date", f"must be a day without a time, but is {raw_day}")
+                else:
+                    day = _date(err, "date", raw_day)
+            what = _what(err, data.get("what")) if _required(err, data, "", "what") else None
+            rooms = _changed_rooms(err, data.get("rooms"), heated)
+            if day is None or rooms is None:
+                continue
+            twice = []
+            for room in rooms or sorted(heated):
+                if (day, room) in named:
+                    twice.append(room)
+                named.add((day, room))
+            if twice:
+                names = ", ".join(f'"{room}"' for room in dict.fromkeys(twice))
+                err.add(
+                    "rooms",
+                    f"{names}: named twice for {day}; a change without rooms names every room",
+                )
+            elif what is not None:
+                changes.append(Change(day, what, rooms))
+    return tuple(sorted(changes, key=lambda change: change.day))
+
+
 def parse(
     data: object, heating: Mapping[str, str], cooled: Mapping[str, str] | None = None
 ) -> CostsConfig:
@@ -1864,6 +1963,8 @@ def parse(
             taken.setdefault(radiator_id, "the id of a radiator")
         electricity = _electricity(err, data["electricity"], taken, cooling)
 
+    changes = _changes(err, data.get("changes"), radiators)
+
     if err.errors:
         raise ConfigError(err.errors)
     assert reference is not None  # noqa: S101  (an error was collected otherwise)
@@ -1887,4 +1988,5 @@ def parse(
         radio=radio,
         cooling=cooling,
         electricity=electricity,
+        changes=changes,
     )

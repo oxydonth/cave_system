@@ -159,6 +159,11 @@ readings:                        # optional
 
 radio:                           # optional: the allocators are also received by radio
   driver: qcaloric               # wmbusmeters' driver; qcaloric is the only one
+
+changes:                         # optional: what you changed and want to ask about
+  - date: 2026-11-02             # the day of the change
+    rooms: [living_room]         # rooms with a radiator here; left out: the whole flat
+    what: "Thermostat on the second radiator"   # one line, at most 80 characters
 ```
 
 The validator refuses, each with its field: a radiator whose room is neither a room of
@@ -182,6 +187,11 @@ together; a `margin` outside 1 to 5.
 Whether a costed room is a cooled room of `cooling.yaml` is checked when the integration loads,
 because the validator is given only `heating.yaml`: a room that is not leaves its counter
 uncounted, and the problem sensor says so.
+For `changes`: more than 50 entries; a `date` that is missing, not a day or with a time; `rooms`
+that is empty or not a list, or names a room that is unknown or has no radiator; a room named
+twice for one day (a change without `rooms` names every room); `what` missing, empty, longer than
+80 characters or on more than one line. A release before the key refuses a file that has it
+(`docs/costs.md`, section 13).
 
 **The outdoor table.** Built in: the monthly mean air temperatures of Germany, the average of the
 years 1991 to 2020 of the area means the Deutscher Wetterdienst publishes as open data
@@ -568,7 +578,8 @@ Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` ar
 | `sensor.cave_costs_home_cost_<period>`, `sensor.cave_costs_<room>_cost_<period>` | Euros, or unknown when not priced | `kind` (billed, read, provisional, rough or not priced: the weakest of its parts), `parts` (each with its source, kind and euros), `base_share` (per room or for the flat only), `base_share_euros` (home), `note` (the rough scale's sentence), `not_priced`, `missing`, `billed` and `read` for a billed period, `rough_scale` (why there is none) |
 | `sensor.cave_costs_bill_check` | `no_bill`, `not_compared` (no billed period has readings yet), `matches`, `differs` or `incomplete` | `bills` (per bill and allocator: billed, read, difference, whether it counts), `differences` |
 | `sensor.cave_costs_monthly_information` | The newest monthly figure | `month`, `unit`, `months` (each compared with the radiators) |
-| `sensor.cave_costs_week_comparison` | Week B against week A, percent | `week_a`, `week_b`, `units_a`, `units_b`, `radiators_a`, `radiators_b`, `missing_a`, `missing_b` |
+| `sensor.cave_costs_week_comparison` | Week B against week A, percent | `week_a`, `week_b`, `units_a`, `units_b`, `radiators_a`, `radiators_b`, `missing_a`, `missing_b`, `degree_days_a`, `degree_days_b` (the weather of each week, or empty while it is not known), `note`: the percentage corrects nothing, neither for the weather nor between radiators of different rating factors |
+| `sensor.cave_costs_changes` (only with `changes`) | The newest change's result: `waiting`, `less`, `more` or `cannot_tell` (rules K17 to K29, `docs/costs.md`, section 13) | `changes`, the newest ten, not recorded: `date`, `dates`, `rooms`, `whole_flat`, `what`, `result`, `reason`, `range` (only less and more), `final`, `next_look`, `look_days`, `before`, `after`, `apart_days`, `radiators`, `witnesses`, `witness_percent`, `flat`, `conditions`, `lines`, `details` |
 | `binary_sensor.cave_costs_problem` | On while something needs attention | `messages`: a held reading, readings that go down, a bill that differs beyond rule K6's tolerance, a value answered on the phone that could not be recorded; for the cooling an hour held in the last 31 days, a counter that cannot be counted, a price entity that does not exist, is in another unit, a costed room that is not cooled |
 | `date.cave_costs_week_a`, `date.cave_costs_week_b` | The first day of each week compared | |
 | `select.cave_costs_reading_radiator`, `number.cave_costs_reading_value`, `number.cave_costs_reading_reference_value` | The form: radiator, value, reference-date value | |

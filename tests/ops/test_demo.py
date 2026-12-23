@@ -156,7 +156,8 @@ def test_the_demo_writes_an_invented_past_once_before_the_stack_starts(
     storage = demo_data / "homeassistant" / ".storage"
     assert run_cave("demo").code == 0
     book, runs = storage / "cave_heating.days", storage / "cave_laundry.runs"
-    for store in (book, runs):
+    readings = storage / "cave_costs.readings"
+    for store in (book, runs, readings):
         assert json.loads(store.read_text())["key"] == store.name
         assert store.stat().st_mode & 0o777 == 0o600
     # What the demo's Home Assistant made of them since stays.

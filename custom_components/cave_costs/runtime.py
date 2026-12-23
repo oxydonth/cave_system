@@ -294,6 +294,8 @@ class CostsRuntime:
         # Intervals between readings that lie before the counters' running hour never change
         # again; they are computed once per applied configuration (estimate.intervals).
         self._interval_cache: IntervalCache = {}
+        # "What did it bring?" keeps its last answers until their inputs change (report.Effects).
+        self._effects = report.Effects()
         # The calculator's inputs on the view, and its last answer (concept section 15.7).
         self.calc_room: str | None = None
         self.calc_change: str = calculator.COMFORT_TEMPERATURE
@@ -392,6 +394,7 @@ class CostsRuntime:
                 extra_problems=problems,
                 hours=self.counters.hours,
                 cache=self._interval_cache,
+                effects=self._effects,
                 settled=(
                     hour_start(hour_key(self.counters.until)) if self.counters.until else None
                 ),
@@ -718,6 +721,8 @@ class CostsRuntime:
         self._save_weights()
         # The report was built before the counters caught up with the time since they were
         # stored: build it again, so that today is estimated at once, not from the next hour.
+        # The catch-up may have added hours of past days, so the changes are asked anew.
+        self._effects = report.Effects()
         self.refresh()
 
     @callback

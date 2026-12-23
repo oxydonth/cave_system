@@ -4291,10 +4291,10 @@ Tried for this plan with the simulator's room (`sim/cave_sim/season.py`) and wit
 
 | Truly less | After 28 days | After 56 days |
 |---|---|---|
-| nothing | 1 of 70 | 1 of 40 |
-| 10 % | 1 of 6 | 1 of 3 |
-| 20 % | 3 of 4 | 7 of 8 |
-| 30 % | nearly always | nearly always |
+| nothing | 1 of 50 | 1 of 80 |
+| 10 % | 1 of 9 | 1 of 5 |
+| 20 % | 1 of 2 | 7 of 10 |
+| 30 % | 9 of 10 | nearly always |
 
 So **one degree less will nearly always end in "cannot tell"**, with daily readings too. For that question the calculator is the better tool, and the view says so. A thermostat on a radiator that used to run all day can be seen.
 
@@ -4326,11 +4326,12 @@ So **one degree less will nearly always end in "cannot tell"**, with daily readi
   - A piece counts only with at least 5 degree-days per day on average: near the heating limit the sun decides, not the weather. Pieces more than 180 days from the change are not used. So a change in summer is compared with spring, and the paragraph says how far apart the sides lie.
 - **K19 The weather is taken out by degree-days, never by the room.** A day has 20 °C minus its mean outdoor temperature, if that mean is below 15 °C (VDI 3807, as K5 and Y12), a part of a day its share. The mean comes from the stored hours, of any room, and only from real values: the outdoor entity, or a month's real mean from `outdoor_temperatures.months`, also for the time before the counters began. The table's long-term means are never used here. A side of which less than nine tenths of the days are known gives `cannot_tell`; the days missing take the mean of the others of their piece.
 - **K20 The figure** is units per degree-day after, divided by units per degree-day before. A radiator is compared with itself in raw units while its allocator, scale and factor are the same on both sides. So a wrong or later corrected factor does not move its percentage. When an exchange brought another factor or scale, rated units are compared, and without both factors the reason is "the radiator's factor is not known". A radiator that counted nothing before has no percentage.
-- **K21 A room is judged as a whole,** with all its radiators, since one takes over when the other is turned down. Their units are added as rated units. A factor counts as confirmed when a bill's line for that serial number has the same one. One that is not confirmed is tried 1.3 times larger and smaller, and the range holds every result. With a factor unknown, the range goes from the lowest to the highest of the room's radiators: whatever the factors are, the room lies between them. Each radiator stands below with its own figure, as information only. A reading missing for one radiator of the room leaves the room without an answer, and the paragraph names the radiator.
+- **K21 A room is judged as a whole,** with all its radiators, since one takes over when the other is turned down. Their units are added as rated units. A factor counts as confirmed when a bill's line for that serial number has the same one. One that is not confirmed is tried 1.3 times larger and smaller, and the range holds every result; where a radiator's sides hold different allocators, 1.5 times when no bill confirms any of them, and 2.25 times (1.5 by 1.5) for the one no bill confirms when a bill confirms the other, since how the new one counts beside the old one is only what the file says. With a factor unknown, the range goes from the lowest to the highest of the room's radiators: whatever the factors are, the room lies between them. Each radiator stands below with its own figure, as information only. A reading missing for one radiator of the room leaves the room without an answer, and the paragraph names the radiator.
 - **K22 The range** holds all of this:
-  - the weather computed twice, from 20 °C and from 16 °C inside, because sun and people heat too. The more the weather of the two sides differs, the wider it gets by itself;
+  - the weather computed twice, from 20 °C and from 13 °C inside (a day with heating counts at least 1 degree-day from there), because sun and people heat too. The more the weather of the two sides differs, the wider it gets by itself;
   - the display's whole units (one unit at each edge);
-  - the usual ups and downs of a home: 20 % from 14 days on, 15 % from 28, 10 % from 56, by the shorter side. When the home's own quiet pairs (neighbouring stretches of that length without a change, at least 10 of them) scatter more, the value that nine of ten stay below counts instead. It only ever gets wider.
+  - days in `away` or `holiday`: with a larger share of them *after*, the upper end is divided by one minus the difference; with more of them *before*, the lower end is multiplied by it;
+  - the usual ups and downs of a home: 20 % from 14 days on, 15 % from 28, 13 % from 56, by the shorter side. When the home's own quiet pairs (neighbouring stretches of that length without a change, at least 10 of them) scatter more, the value that eight of ten stay below counts instead. It only ever gets wider.
 
   The view shows the range in whole percent, rounded outward, and no middle value.
 - **K23 The other rooms are the witness.** The rooms without a change, over the same days, tell what the building, the wind or the caretaker did. A room is a witness when it has its readings (each at most 2 days from the room's own) and, by the stored hours, its mean target changed by less than 0.5 °C and its hours wanted on by less than one a day. With at least three witnesses, the middle one's figure counts. With fewer, or for a change of the whole flat, there is none: the ups and downs of K22 are then 10 points larger, and the paragraph says why.
@@ -4340,7 +4341,7 @@ So **one degree less will nearly always end in "cannot tell"**, with daily readi
   - `cannot_tell` before the last look adds "yet" and the next date. After it, it is final, and so it is when the next change of the room came first or 180 days are over.
   - *Before* needs 14 days as well. If it lacks them, no waiting helps, and it says `cannot_tell` at once.
 - **K26 No number where there is no answer.** `waiting` and `cannot_tell` show no percentage, neither on the view nor in the attributes, but one reason: too small to be seen here ("a change of less than about 20 % does not show"), the other rooms too, a factor, the outdoor temperature, no heating before, too little before. The first one points to the calculator.
-- **K27 What else was different** stands below: the room's mean target and hours wanted on, before and after; a comfort or eco temperature or the hours that moved although no change says so; more days in `away` or `holiday` on one side, as "the heating was turned down on more days". If those days differ by more than a tenth of the time, it is a reservation; by more than a quarter, the result is `cannot_tell`.
+- **K27 What else was different** stands below: the room's mean target and hours wanted on, before and after; a comfort or eco temperature or the hours that were different after the change (said as it is, since the entry's text is not read); more days in `away` or `holiday` on one side, as "the heating was turned down on more days". If those days differ by more than a tenth of the time, it is a reservation; by more than a quarter, the result is `cannot_tell`. Below that the difference widens the range (K22).
 - **K28 The flat's share,** only with `less` or `more`, and only with all scales and factors known: "that is about 2 to 5 of 100 units of the flat, if the other rooms stay as they are", widened as in K21. The witnesses' own change stands beside it as a figure. A change of the flat as a whole of a few percent cannot be seen and is never claimed.
 - **K29 Units, not heat, and no euros.** An allocator counts a lukewarm radiator less than its heat. What is compared is what the bill counts. Euros wait for a price; the calculator has them then.
 
@@ -4385,7 +4386,7 @@ So **one degree less will nearly always end in "cannot tell"**, with daily readi
 **Risks**
 
 - **It mostly says "cannot tell".** That is the honest answer for small changes, but a section that never answers is a disappointment. The table of what can be seen therefore stands in the guide before the key.
-- **The 20, 15 and 10 % are invented** until the home has quiet pairs of its own. They can only be widened by them.
+- **The 20, 15 and 13 % are invented** until the home has quiet pairs of its own. They can only be widened by them.
 - **Two changes at once.** If a thermostat and a new schedule come on one day, nobody can say which one it was. The guide asks for four weeks between two changes of a room.
 - **The release before does not know the key** and refuses the file. Whoever goes back by hand takes `changes` out first. The update's own way back is not concerned, since it uses the file from before.
 
