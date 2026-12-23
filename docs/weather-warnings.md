@@ -5,6 +5,8 @@ warning of the German weather service (DWD) for your municipality (concept secti
 `cave/dwd.yaml` has none of this.
 
 It does not replace a warning app. A warning arrives up to 15 minutes late, and the phone's silent mode still holds.
+If the phone's push service cannot be reached at that moment, the message is not repeated; the dashboard shows the
+warning.
 
 ## Set it up
 
@@ -53,12 +55,14 @@ the dashboard may name an area.
 | Heat | 1 |
 | Snow, thaw, everything else (such as fog or UV) | 3 |
 
-- One event, one message. A new one comes for a higher level. For level 3 and 4 also when a time the message does
-  not name is added (a further period or a longer end): 6 hours after the last such message, or when that time
-  begins, whichever is earlier. A warning whose end is moved on again and again is told each time the named end is
-  reached.
-- A level 3 or 4 warning that was taken back, or had ended, and comes again is told again, after an hour at the
-  latest. You may then get the same warning twice; that is meant.
+- One event, one message. A new one comes for a higher level. For level 3 and 4 also when the message no longer
+  says enough: a further period or an earlier start is told 6 hours after the last such message and one hour before
+  it begins at the latest, a longer end 6 hours after it and when the named end is reached at the latest. From 22:00
+  to 07:00 only if that time is at most 6 hours away. A warning whose end is moved on again and again is told each
+  time the named end is reached.
+- When level 3 is lowered to 2, the message keeps saying "severe weather" until it ends.
+- A level 3 or 4 warning that was taken back, or had ended, and comes again is told again, an hour later or an hour
+  before it begins. You may then get the same warning twice; that is meant.
 - Each event has a message of its own, at most 5 per kind side by side. Warnings of one kind that lie at most 6 hours
   apart (heat and severe frost: 24 hours) are one event.
 - From 22:00 to 07:00 only level 3 and 4 send. From 21:00 on, what would fall due in the night is sent early.

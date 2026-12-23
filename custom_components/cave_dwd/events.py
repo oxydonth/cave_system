@@ -52,6 +52,8 @@ MAX_LESSER: Final = 5
 # comes back after its message was taken away; never longer than until it begins (U4).
 RETELL_APART: Final = timedelta(hours=6)
 BACK_APART: Final = timedelta(hours=1)
+# How long before it begins a severe time that the message does not name is told at the latest.
+LEAD: Final = timedelta(hours=1)
 # Level 1 of these kinds has a line too (22.6).
 LINE_AT_LEVEL_1: Final = (ICE, HEAT)
 WINDOW_KINDS: Final = (STORM, THUNDERSTORM, RAIN)
@@ -74,9 +76,10 @@ def gap(kind: str) -> timedelta:
 
 @dataclass(frozen=True, slots=True)
 class Event:
-    """One event a message was sent for. ``told_start`` and ``told_end``: what the last message
-    said. ``severe_at``: when the last message of level 3 or 4 was sent. ``slot``: the message's
-    id (``tag_of``). ``gone``: when that message was taken away. ``missing``: good reads in a row
+    """One event a message was sent for. What the last message said: ``told_start``, from when
+    it is severe, ``told_peak``, from when its highest level holds, and ``told_end``.
+    ``severe_at``: when the last message of level 3 or 4 was sent. ``slot``: the message's id
+    (``tag_of``). ``gone``: when that message was taken away. ``missing``: good reads in a row
     without a warning of the event. ``unsure``: the severe message may not be on the phone, so it
     is sent again."""
 
@@ -85,6 +88,7 @@ class Event:
     start: datetime
     end: datetime
     told_start: datetime
+    told_peak: datetime
     told_end: datetime
     severe_at: datetime | None = None
     slot: int = 1
@@ -109,6 +113,7 @@ class Event:
             "start": self.start.isoformat(),
             "end": self.end.isoformat(),
             "told_start": self.told_start.isoformat(),
+            "told_peak": self.told_peak.isoformat(),
             "told_end": self.told_end.isoformat(),
             "severe_at": None if self.severe_at is None else self.severe_at.isoformat(),
             "slot": self.slot,
@@ -123,8 +128,8 @@ class Event:
         kind, sent, slot, missing, unsure = (
             data[key] for key in ("kind", "sent", "slot", "missing", "unsure")
         )
-        start, end, told_start, told_end = (
-            _moment(data[key]) for key in ("start", "end", "told_start", "told_end")
+        start, end, told_start, told_peak, told_end = (
+            _moment(data[key]) for key in ("start", "end", "told_start", "told_peak", "told_end")
         )
         severe_at, gone = (
             None if data[key] is None else _moment(data[key]) for key in ("severe_at", "gone")
@@ -138,7 +143,18 @@ class Event:
         ):
             raise ValueError("not a stored event")
         return Event(
-            kind, sent, start, end, told_start, told_end, severe_at, slot, gone, missing, unsure
+            kind,
+            sent,
+            start,
+            end,
+            told_start,
+            told_peak,
+            told_end,
+            severe_at,
+            slot,
+            gone,
+            missing,
+            unsure,
         )
 
 
@@ -160,6 +176,8 @@ class Message:
     end: datetime
     from_level: datetime | None = None
     slot: int = 1
+    # From when it is of level 3 or 4.
+    severe_from: datetime | None = None
 
     @property
     def severe(self) -> bool:
@@ -209,7 +227,14 @@ def _message(warnings: Sequence[Warn]) -> Message:
     level = max(w.level for w in warnings)
     since = min(w.start for w in warnings if w.level == level)
     end = max(w.end for w in warnings)
-    return Message(warnings[0].kind, level, start, end, since if since > start else None)
+    return Message(
+        warnings[0].kind,
+        level,
+        start,
+        end,
+        since if since > start else None,
+        severe_from=min((w.start for w in warnings if w.level >= NIGHT_LEVEL), default=None),
+    )
 
 
 def due(warnings: Sequence[Warn], sent: int, now: datetime, zone: tzinfo) -> Message | None:
@@ -232,25 +257,39 @@ def due(warnings: Sequence[Warn], sent: int, now: datetime, zone: tzinfo) -> Mes
 
 
 def again(
-    severe: Sequence[Warn], event: Event, now: datetime, last_told: datetime | None
+    severe: Sequence[Warn],
+    event: Event,
+    now: datetime,
+    zone: tzinfo,
+    last_told: datetime | None,
 ) -> Message | None:
-    """U4: a severe event is told again for a severe time that its message does not name, after
-    ``RETELL_APART`` since the kind's last severe message, and for any severe time once its message
-    was taken away, ``BACK_APART`` after that. Never later than that time begins."""
+    """U4: a severe event is told again for a severe time that its message does not name: a
+    beginning (new, or earlier than told) ``LEAD`` before it at the latest, a longer end at the
+    told end at the latest, and else ``RETELL_APART`` after the kind's last severe message. Once
+    the message was taken away every severe time counts, ``BACK_APART`` after that. At night only
+    what begins within ``AHEAD``."""
     if not event.severe or not severe:
         return None
     if event.gone is None:
-        times = [w.start for w in severe if w.start < event.told_start]
-        times += [max(w.start, event.told_end) for w in severe if w.end > event.told_end]
+        begins = [
+            w.start
+            for w in severe
+            if w.start < event.told_start
+            or (rank(w.level) >= event.sent and w.start < event.told_peak)
+            or w.start > event.told_end
+        ]
+        longer = [event.told_end for w in severe if w.start <= event.told_end < w.end]
         since, apart = last_told, RETELL_APART
     else:
-        times = [w.start for w in severe]
+        begins, longer = [w.start for w in severe], []
         since, apart = event.gone, BACK_APART
-    if not times:
+    times = [*begins, *longer]
+    if not times or (is_night(now.astimezone(zone)) and min(times) - now > AHEAD):
         return None
     # A moment that lies ahead (the clock was put back) holds back nothing.
     waits = now if since is None or since > now else since + apart
-    return _message(severe) if now >= min(waits, *times) else None
+    due_at = min(waits, *(begin - LEAD for begin in begins), *longer)
+    return _message(severe) if now >= due_at else None
 
 
 def pending(events: Sequence[Event], send: Sequence[Message]) -> tuple[Event, ...]:
@@ -365,12 +404,15 @@ def _tell(events: list[Event], found: Sequence[_Due], now: datetime) -> list[Mes
         if slot is None:
             continue
         sent = ADVANCE if message.level is None else rank(message.level)
+        highest = sent if event is None else max(sent, event.sent)
         told = Event(
             kind,
-            sent if event is None else max(sent, event.sent),
+            highest,
             item.start if event is None else event.start,
             item.end,
-            message.start,
+            message.severe_from or message.start,
+            # A message below the level sent before names no beginning of that level.
+            (message.from_level or message.start) if sent >= highest else message.end,
             message.end,
             now if message.severe else None if event is None else event.severe_at,
             slot,
@@ -449,14 +491,22 @@ def step(
                 if severe:
                     message = _message(severe)
                 elif rejoined and joined is not None:
-                    message = Message(kind, joined.sent - 1, joined.start, joined.end)
+                    peak = joined.told_peak
+                    message = Message(
+                        kind,
+                        joined.sent - 1,
+                        joined.start,
+                        joined.end,
+                        peak if joined.start < peak < joined.end else None,
+                        severe_from=joined.told_start,
+                    )
                 else:
                     kept[-1] = replace(event, unsure=False)
             if message is None and cluster.warnings:
                 sent = NOTHING if event is None else event.sent
                 message = due(cluster.warnings, sent, now, zone)
                 if message is None and event is not None:
-                    message = again(severe, event, now, last_told)
+                    message = again(severe, event, now, zone, last_told)
                 # A severe message names every severe time too: it replaces the one before.
                 if message is not None and message.severe:
                     night = is_night(now.astimezone(zone))

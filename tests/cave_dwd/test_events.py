@@ -227,7 +227,7 @@ def test_the_end_follows_the_reads_and_the_event_is_kept_for_the_gap() -> None:
 
 
 def stored(sent: int, start: datetime, end: datetime, **more: object) -> Event:
-    return replace(Event("storm", sent, start, end, start, end), **more)
+    return replace(Event("storm", sent, start, end, start, start, end), **more)
 
 
 def test_without_known_warnings_only_the_ends_are_acted_on() -> None:
@@ -394,27 +394,27 @@ def test_it_is_told_again_at_most_once_in_six_hours() -> None:
     days.read(at(1, 9), *chain)
     chain.append(storm(3, at(1, 14), at(1, 20)))
     days.read(at(1, 9, 30), *chain)
-    days.tick(at(1, 13, 59))
+    days.tick(at(1, 12, 59))
     assert len(days.sent) == 1
-    days.tick(at(1, 14))  # never later than it begins
+    days.tick(at(1, 13))  # an hour before it begins at the latest
     assert days.messages()[-1] == (3, at(1, 14), at(1, 20))
     chain.append(storm(3, at(2, 1), at(2, 3)))
-    days.read(at(1, 19), *chain)
-    days.tick(at(1, 19, 59))
+    days.read(at(1, 18), *chain)
+    days.tick(at(1, 18, 59))
     assert len(days.sent) == 2
-    days.tick(at(1, 20))  # six hours after the second
+    days.tick(at(1, 19))  # six hours after the second
     assert len(days.sent) == 3
 
 
-def test_a_further_period_waits_at_most_until_it_begins() -> None:
+def test_a_further_period_waits_at_most_until_an_hour_before_it() -> None:
     days = Days()
     first = storm(3, at(1, 10), at(1, 11))
     days.read(at(1, 9), first)
     days.read(at(1, 10, 30), first, storm(3, at(1, 12), at(1, 13)))
-    days.tick(at(1, 11, 59))
+    days.tick(at(1, 10, 59))
     assert len(days.sent) == 1
-    days.tick(at(1, 12))
-    assert [(now, m.end) for now, m in days.sent][1:] == [(at(1, 12), at(1, 13))]
+    days.tick(at(1, 11))
+    assert [(now, m.end) for now, m in days.sent][1:] == [(at(1, 11), at(1, 13))]
 
 
 def test_a_higher_level_is_told_at_once_and_a_chain_of_level_two_is_not_told_again() -> None:
@@ -516,6 +516,67 @@ def test_a_stop_between_sending_and_storing_tells_it_again_under_its_id() -> Non
     assert days.tick(at(1, 7, 2)).send == ()
 
 
+@pytest.mark.parametrize(
+    ("levels", "highest_from"),
+    [((2, 3), "severe"), ((3, 4), "highest")],
+)
+def test_a_level_that_moves_earlier_than_the_message_says_is_told(
+    levels: tuple[int, int], highest_from: str
+) -> None:
+    days = Days()
+    low, high = levels
+    base = storm(low, at(1, 8), at(1, 20))
+    days.read(at(1, 7), base, storm(high, at(1, 14), at(1, 20)))
+    days.read(at(1, 8, 30), base, storm(high, at(1, 9), at(1, 20)))
+    assert len(days.sent) == 2, highest_from
+    message = days.sent[-1][1]
+    assert (message.level, message.from_level or message.start) == (high, at(1, 9))
+
+
+def test_a_severe_level_below_the_highest_that_moves_earlier_is_told() -> None:
+    days = Days()
+    base = storm(2, at(1, 8), at(1, 20))
+    highest = storm(4, at(1, 16), at(1, 20))
+    days.read(at(1, 7), base, storm(3, at(1, 14), at(1, 20)), highest)
+    days.read(at(1, 8, 30), base, storm(3, at(1, 9), at(1, 20)), highest)
+    assert len(days.sent) == 2
+    assert days.sent[-1][1].severe_from == at(1, 9)
+
+
+def test_a_level_four_that_returns_after_a_message_without_it_is_told() -> None:
+    days = Days()
+    base = storm(3, at(1, 8), at(1, 20))
+    days.read(at(1, 7), base, storm(4, at(1, 9), at(1, 12)))
+    days.read(at(1, 14), storm(3, at(1, 8), at(1, 23)))
+    days.tick(at(1, 20))  # the longer end, without level 4
+    assert days.sent[-1][1].level == 3
+    days.read(at(1, 20, 15), storm(3, at(1, 8), at(1, 23)), storm(4, at(1, 20), at(1, 22)))
+    assert days.sent[-1][1].level == 4
+
+
+def test_an_earlier_beginning_is_told_an_hour_before_it() -> None:
+    days = Days()
+    days.read(at(1, 12), storm(3, at(1, 18), at(1, 23)))
+    days.read(at(1, 12, 10), storm(3, at(1, 14), at(1, 23)))
+    days.tick(at(1, 12, 59))
+    assert len(days.sent) == 1
+    days.tick(at(1, 13))
+    assert days.messages()[-1] == (3, at(1, 14), at(1, 23))
+
+
+@pytest.mark.parametrize(("start", "due"), [(at(2, 12), at(2, 6)), (at(2, 9), at(2, 3))])
+def test_at_night_only_what_begins_within_six_hours_is_told(start: datetime, due: datetime) -> None:
+    days = Days()
+    first = storm(3, at(1, 20), at(2, 8))
+    days.read(at(1, 20), first)
+    further = storm(3, start, start + timedelta(hours=2))
+    days.read(at(1, 20, 30), first, further)
+    days.tick(due - timedelta(minutes=1))
+    assert len(days.sent) == 1
+    days.tick(due)
+    assert len(days.sent) == 2
+
+
 # --- taken back, and issued again (rule U6) ---------------------------------------------------
 
 
@@ -545,8 +606,8 @@ def test_a_warning_without_a_real_end_taken_back_is_forgotten() -> None:
     [
         # An hour after it was taken back.
         (at(1, 12, 30), at(1, 17), at(1, 13, 15)),
-        # Never later than it begins.
-        (at(1, 12, 30), at(1, 12, 45), at(1, 12, 45)),
+        # An hour before it begins at the latest, so at once here.
+        (at(1, 12, 30), at(1, 12, 45), at(1, 12, 30)),
         # At once when it has begun.
         (at(1, 12, 30), at(1, 8), at(1, 12, 30)),
     ],

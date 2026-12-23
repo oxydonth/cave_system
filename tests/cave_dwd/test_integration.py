@@ -297,6 +297,7 @@ async def test_after_a_restart_without_the_service_a_sent_message_still_ends(
                     "end": "2030-07-01T10:00:00+00:00",
                     "told_end": "2030-07-01T10:00:00+00:00",
                     "told_start": "2030-07-01T07:00:00+00:00",
+                    "told_peak": "2030-07-01T07:00:00+00:00",
                     "severe_at": "2030-07-01T06:00:00+00:00",
                     "slot": 1,
                     "gone": None,
@@ -687,6 +688,32 @@ async def test_a_clock_put_back_takes_the_next_answer(home: Home, weather: Servi
     assert home.state == "unknown"
     await home.poll(storm(3, 9, 20), now=at(1, 8, 1))
     assert (home.state, home.attribute("service")) == ("3", "ok")
+    assert len(home.calls) == 1
+
+
+async def test_one_empty_answer_is_one_with_the_clock_slow(home: Home, weather: Service) -> None:
+    """The two sensors change one after the other: half an answer is none."""
+    weather.skew = timedelta(minutes=25)
+    await home.start(at(1, 8))
+    await home.poll(storm(4, 9, 20))
+    await home.poll(now=at(1, 8, 15))
+    assert home.cleared == []
+    await home.poll(now=at(1, 8, 30))
+    assert [call.data["tag"] for call in home.cleared] == ["cave_dwd_storm"]
+
+
+async def test_a_stored_event_of_an_earlier_form_does_not_stop_the_start(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    hass_storage[STORE] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORE,
+        "data": {"events": [{"kind": "storm", "sent": 4}]},
+    }
+    await home.start(at(1, 8))
+    await home.poll(storm(3, 9, 20))
+    assert home.state == "3"
     assert len(home.calls) == 1
 
 

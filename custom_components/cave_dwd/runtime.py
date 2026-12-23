@@ -303,7 +303,8 @@ class DwdRuntime:
         newer = (reader.last_update(first), reader.last_update(second))
         if newer[0] is None or newer[1] is None:
             return False
-        if newer == self._times:
+        # The two change one after the other: an answer is new once both have.
+        if self._times is not None and (newer[0] == self._times[0] or newer[1] == self._times[1]):
             return False
         if (
             self._times is not None

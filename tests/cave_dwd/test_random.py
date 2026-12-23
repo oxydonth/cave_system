@@ -54,7 +54,6 @@ def week(seed: int) -> int:
     events: tuple[Event, ...] = ()
     phone: dict[str, Message] = {}
     offset = timedelta()
-    unmet: Counter[str] = Counter()
     per_day: Counter[tuple[str, object]] = Counter()
     for number in range(QUARTERS):
         now = FIRST + QUARTER * number + offset
@@ -82,18 +81,32 @@ def week(seed: int) -> int:
         assert set(phone) <= set(shown), (seed, number, "left behind", set(phone) - set(shown))
         if restart or crashed:
             continue
-        for kind in KINDS:
-            severe = any(
-                w.kind == kind and w.level >= 3 and not w.advance and w.start <= now < w.end
-                for w in world
+        for w in world:
+            if w.advance or w.level < 3 or not (w.start - timedelta(hours=1) <= now < w.end):
+                continue
+            # In force, or an hour away at most: a severe message names that moment.
+            moment = max(now, w.start)
+            said = [
+                m
+                for m in phone.values()
+                if m.kind == w.kind and m.severe and m.severe_from is not None
+            ]
+            assert any(m.severe_from <= moment <= m.end for m in said), (seed, number, w, phone)
+            # And it does not put the warning's own level later than that.
+            assert any(
+                (m.from_level or m.start) <= moment <= m.end
+                for m in said
+                if m.level is not None and m.level <= w.level
+            ) or any(m.level is not None and m.level > w.level for m in said), (
+                seed,
+                number,
+                w,
+                phone,
             )
-            named = any(m.kind == kind and m.start <= now <= m.end for m in phone.values())
-            unmet[kind] = unmet[kind] + 1 if severe and not named else 0
-            # Never for more than one step.
-            assert unmet[kind] <= 1, (seed, number, kind, world, events, phone)
     return max(per_day.values(), default=0)
 
 
 def test_no_severe_warning_is_hidden_and_the_messages_stay_bounded() -> None:
+    # What these made-up weeks reach. No bound of the rules: the ceiling is one per answer.
     most = max(week(seed) for seed in range(80))
     assert most <= 30, most
