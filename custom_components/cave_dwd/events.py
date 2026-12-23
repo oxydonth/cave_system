@@ -466,7 +466,10 @@ def step(
                     event = replace(
                         event,
                         start=min(event.start, *(w.start for w in cluster.warnings)),
-                        end=max(w.end for w in cluster.warnings),
+                        # Only a good read brings an end nearer (U6, U7).
+                        end=max(
+                            [w.end for w in cluster.warnings] + ([] if good_read else [event.end])
+                        ),
                         missing=0,
                     )
                 elif good_read and warnings is not None:

@@ -441,6 +441,17 @@ def test_a_period_that_starts_at_the_named_end_is_a_beginning(minutes: int) -> N
     assert [(m.start, m.end) for _, m in days.sent][1:] == [(at(1, 12), at(1, 23))]
 
 
+def test_only_a_good_read_brings_an_events_end_nearer() -> None:
+    days = Days()
+    days.read(at(1, 9), storm(3, at(1, 12), at(1, 20)))
+    # One sensor alone, after a restart: it names a shorter time of the same event.
+    days.known = [storm(2, at(1, 10), at(1, 15))]
+    days.tick(at(1, 14))
+    assert (days.events[0].end, days.cleared) == (at(1, 20), [])
+    days.read(at(1, 14, 15), storm(2, at(1, 14), at(1, 16)))
+    assert days.events[0].end == at(1, 16)
+
+
 def test_an_extension_issued_as_a_new_warning_gives_one_further_message() -> None:
     days = Days()
     first = storm(3, at(1, 12), at(1, 14))
