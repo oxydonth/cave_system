@@ -300,7 +300,7 @@ class Insights:
         host that slept or a clock that jumped forward (issue #169).
         """
         completed: list[datetime] = []
-        self.paused = now < self.counted - CLOCK_SLACK
+        self.paused = self.behind(now)
         if self.paused:
             for track in self.tracks.values():
                 track.value = None
@@ -340,6 +340,10 @@ class Insights:
                 track.value = value
         return completed
 
+    def behind(self, now: datetime) -> bool:
+        """Whether the clock is earlier than what was counted: the figures are then paused."""
+        return now < self.counted - CLOCK_SLACK
+
     def unknown(self, measures: Collection[str]) -> None:
         """What the figures of these measures hold is not known from the last count on."""
         for key, track in self.tracks.items():
@@ -363,8 +367,9 @@ class Insights:
             track.value = None
 
     def today_start(self, now: datetime) -> datetime:
-        """Where the day that ``now`` lies in began; the running day's start until it ends."""
-        if now < self.next_boundary():
+        """Where the day that ``now`` lies in began; the running day's start until it ends. While
+        paused, where the clock's own day began: the running day may lie in the future."""
+        if not self.behind(now) and now < self.next_boundary():
             return self.day_start
         return self.clock.start_of(now)
 
@@ -375,6 +380,8 @@ class Insights:
         Until the next count, a day that has ended since (a start after midnight with a stored
         running day of the day before) shows as ended: today has only what is held from its start.
         """
+        if self.behind(now):  # nothing of this day is known while paused
+            return None, (now - self.clock.start_of(now)).total_seconds() / 3600
         track = self.tracks.get(key)
         start = self.today_start(now)
         ended = start != self.day_start
@@ -395,9 +402,10 @@ class Insights:
         track = self.tracks.get(key)
         return list(track.days) if track else []
 
-    def shown_days(self, key: str) -> list[DayFigure]:
-        """The last ``DAYS_SHOWN`` completed days of a figure, oldest first."""
-        return self.days(key)[-DAYS_SHOWN:]
+    def shown_days(self, key: str, now: datetime) -> list[DayFigure]:
+        """The last ``DAYS_SHOWN`` completed days of a figure, oldest first. None while paused:
+        the newest may not be over by the clock, and the last one is read as yesterday."""
+        return [] if self.behind(now) else self.days(key)[-DAYS_SHOWN:]
 
     # --- I6: the weekly summary ----------------------------------------------------------------
 

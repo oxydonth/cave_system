@@ -238,14 +238,6 @@ class Book:
         self.names: dict[str, str] = {}
         self.days: dict[str, dict[str, Any]] = {}
 
-    def drop_from(self, today: str) -> list[str]:
-        """Take out the days that are not over, today and later: only a clock that was ahead can
-        have written them, and the real days have yet to be counted. Their labels."""
-        dropped = [label for label in self.days if label >= today]
-        for label in dropped:
-            del self.days[label]
-        return dropped
-
     def add(
         self,
         running: Iterable[DayFigure],

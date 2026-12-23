@@ -508,7 +508,7 @@
   "issues": {
     "book_waits": {
       "title": "Das Tagebuch wartet bis {until}",
-      "description": "Die Uhr des Servers steht vor {until}, bis wohin schon gezählt wurde: Sie ging damals vor oder geht jetzt nach. Bis die Uhr diesen Zeitpunkt überschritten hat, zählt die Heizungsauswertung nichts, und kein Tag wird ins Tagebuch geschrieben; verloren geht nichts. Stimmt die Uhr jetzt und ist die Wartezeit zu lang, siehe „The book of days“ in der Anleitung der Heizung."
+      "description": "Die Uhr des Servers steht vor {until}, bis wohin schon gezählt wurde. Bis sie diesen Zeitpunkt überschritten hat, zählt die Heizungsauswertung nichts, und kein Tag wird ins Tagebuch geschrieben. Geht die Uhr jetzt nach, geht nichts verloren: Nach dem Zeitabgleich geht es weiter. Stimmt die Uhr jetzt (sie ging vor), werden die Tage bis dahin nicht gezählt und fehlen für immer; beende das Warten wie in der Anleitung beschrieben („The book of days“ in der Anleitung der Heizung)."
     },
     "applied_file_invalid": {
       "title": "Die Heizungskonfiguration ist ungültig",

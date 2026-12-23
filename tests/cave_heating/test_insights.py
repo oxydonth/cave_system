@@ -387,7 +387,7 @@ def test_weeks_of_nothing_known_keep_the_last_days_and_do_not_visit_every_day() 
     assert (days[0].label, hours(days[0])) == ("2026-11-30", 10.0), "the day before stays"
     assert all(day.hours is None for day in days[1:])
     assert (days[1].label, days[-1].label) == ("2027-01-09", "2027-01-28")
-    assert home.insights.shown_days(LIVING)[0].label == "2027-01-15"
+    assert home.insights.shown_days(LIVING, home.now)[0].label == "2027-01-15"
 
 
 def test_the_day_before_an_outage_of_exactly_22_days_stays() -> None:
@@ -421,7 +421,7 @@ def test_no_more_than_the_kept_days_are_kept_and_the_last_14_are_shown() -> None
     days = home.insights.days(LIVING)
     assert len(days) == DAYS_KEPT
     assert days[-1].label == "2026-12-29"
-    shown = home.insights.shown_days(LIVING)
+    shown = home.insights.shown_days(LIVING, home.now)
     assert len(shown) == DAYS_SHOWN == 14
     assert [day.label for day in shown] == [day.label for day in days[-14:]]
 

@@ -2290,9 +2290,8 @@ class HeatingRuntime:
             attributes["basis"] = "thermostat" if room.heating_action is not None else "temperature"
         else:
             attributes["sources"] = [*room.config.windows, *room.config.window_detection]
-        attributes["days"] = [
-            day.shown() for day in self.insights.shown_days(key_of(room.config.id, measure))
-        ]
+        days = self.insights.shown_days(key_of(room.config.id, measure), dt_util.utcnow())
+        attributes["days"] = [day.shown() for day in days]
         return attributes
 
     def notify(

@@ -7,7 +7,7 @@ invented. The home is in Europe/Berlin; days are calendar days (``insights_day``
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -16,12 +16,14 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.template import Template
 
 from custom_components.cave_heating.book import RoomDay
 from custom_components.cave_heating.builtin_features import BOOK_KEY
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import redacted
 from tests.cave_heating.fakes import FakeHome, config, room
+from tools.render_dashboard import insights_template, parse_home
 
 BERLIN = ZoneInfo("Europe/Berlin")
 MIN = timedelta(minutes=1)
@@ -569,6 +571,99 @@ async def test_the_notice_goes_when_the_insights_are_taken_out(
     assert waits(home.hass) is not None
     await home.reload(config(room("hall", HALL), timing={"debounce": 0}))
     assert waits(home.hass) is None
+
+
+def table(hass: HomeAssistant) -> list[str]:
+    """The dashboard's table of the last days, as Home Assistant renders it."""
+    text = insights_template(parse_home(heating()).rooms)
+    rendered = Template(text, hass).async_render(parse_result=False, strict=True)
+    return [line for line in str(rendered).splitlines() if line.startswith("| ")][1:]
+
+
+async def test_a_paused_clock_shows_nothing_as_known_and_no_day_in_the_future(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    await started(home, freezer, "2026-12-01 23:00")
+    await until(home, freezer, "2026-12-03 12:00")
+    await jump(home, freezer, "2027-12-02 12:00")
+    await stop(hass)
+    await start_again(hass, freezer, "2026-12-10 12:00")
+    await home.advance(freezer, 2 * MIN)
+    for measure in ("sensor.cave_office_heat_call_time", "sensor.cave_hall_window_open_time"):
+        state = hass.states.get(measure)
+        assert state is not None
+        assert state.state == "unknown"
+        assert state.attributes["days"] == []
+        assert state.attributes["unknown_hours"] == 12.0
+        assert state.attributes["last_reset"] == at("2026-12-10 00:00").astimezone(UTC).isoformat()
+    assert table(hass) == [
+        "| Hall | not known | not known | not known | not known |",
+        "| Office | not known | not known | not known | no source |",
+    ]
+
+
+async def test_taking_the_insights_out_and_back_ends_the_pause(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """The documented way out: two applies, and the edit of the book only for days dated after
+    today, which a clock that stayed ahead over a midnight left."""
+    await started(home, freezer, "2026-12-01 23:00")
+    await until(home, freezer, "2026-12-02 12:00")
+    await jump(home, freezer, "2027-12-02 12:00")
+    await until(home, freezer, "2027-12-03 00:05")
+    await jump(home, freezer, "2026-12-02 12:30")
+    kept = dict(days(hass_storage))
+    assert max(kept) == "2027-12-02"
+
+    async def twice_applied() -> None:
+        without = heating()
+        del without["insights"]
+        await home.reload(without)
+        await home.reload(heating())
+        await home.advance(freezer, 2 * MIN)
+
+    await twice_applied()
+    state = hass.states.get("sensor.cave_office_heat_call_time")
+    assert state is not None
+    assert state.state != "unknown", "counted again"
+    assert waits(hass) == "2027-12-02", "the book still has a day of the future"
+    await stop(hass)
+    del hass_storage[BOOK_KEY]["data"]["days"]["2027-12-02"]  # the documented edit
+    del kept["2027-12-02"]
+    await start_again(hass, freezer, "2026-12-02 13:00")
+    await until(home, freezer, "2026-12-05 00:05")
+    written = days(hass_storage)
+    assert waits(hass) is None
+    assert {label: written[label] for label in kept} == kept, "what the book had stays"
+    assert sorted(set(written) - set(kept)) == ["2026-12-03", "2026-12-04"]
+
+
+async def test_taking_the_insights_out_and_back_the_same_day_leaves_no_notice(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    await started(home, freezer, "2026-12-01 23:00")
+    await until(home, freezer, "2026-12-02 12:00")
+    await jump(home, freezer, "2027-12-02 12:00")
+    await jump(home, freezer, "2026-12-02 12:30")
+    kept = dict(days(hass_storage))
+    without = heating()
+    del without["insights"]
+    await home.reload(without)
+    await home.reload(heating())
+    await home.advance(freezer, 2 * MIN)
+    assert waits(hass) is None
+    await until(home, freezer, "2026-12-05 00:05")
+    written = days(hass_storage)
+    assert {label: written[label] for label in kept} == kept
+    assert sorted(set(written) - set(kept)) == ["2026-12-03", "2026-12-04"]
 
 
 async def partly_counted(

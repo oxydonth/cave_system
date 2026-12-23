@@ -829,7 +829,7 @@ class BookFeature(Feature[Book]):
             return f"{dt_util.as_local(insights.counted):%Y-%m-%d %H:%M}"
         days = self.instance.days if self.instance and insights.clock.calendar else {}
         newest = max(days, default="")
-        return newest if insights.clock.label(insights.clock.start_of(now)) <= newest else None
+        return newest if insights.clock.label(insights.clock.start_of(now)) < newest else None
 
     def _write(self, insights: Insights) -> None:
         """Y3: the completed days the insights keep and the book lacks, written when there is one:

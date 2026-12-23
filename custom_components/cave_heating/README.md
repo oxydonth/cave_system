@@ -555,13 +555,21 @@ diagnostics download leaves it out, since the openings tell when somebody was ho
 backup. Nothing shows it yet (work package 84, step 2).
 
 While the clock is earlier than what was already counted (before a time sync, or after it was
-ahead), the insights and the book are paused: nothing is counted or written, nothing is lost, and a
-repair notice `book_waits` names the moment the clock has to pass. It goes on by itself. If the clock
-is right now and was far ahead once, so that the wait is too long: stop Home Assistant, delete the
-entry `insights` under `data` in `.storage/cave_heating.state`, and start it. That loses the
-insights' last 21 days and the running day (days already in the book stay), and nothing else. If the
-clock stayed ahead over a midnight, the book also holds days dated after today: delete those under
-`data.days` in `.storage/cave_heating.days`, or the days that really come are not written.
+ahead), the insights and the book are paused: nothing is counted or written, today's hours show as
+not known and no earlier day is shown, and a repair notice `book_waits` names the moment the clock
+has to pass. It goes on by itself then. If the clock is **behind** now, nothing is lost. If the
+clock is **right** now (it was ahead), the days until that moment are not counted and are missing
+for good, so end the wait:
+
+1. take the `insights:` block out of `cave/heating.yaml` and run `./cave apply` (if it then refuses
+   a room's `window_detection`, take those lines out too for this step);
+2. put it back and run `./cave apply` again.
+
+That loses the insights' last 21 days and the running day; the days in the book stay. If the clock
+stayed ahead over a midnight, the book also holds days dated after today, and the notice goes on
+naming the newest. To remove them, stop Home Assistant, **make a copy of
+`.storage/cave_heating.days`**, delete the entries dated after today under `data.days`, and start
+it. Without this the book waits until that date, and those entries are never replaced.
 
 ## The learning pre-heat
 

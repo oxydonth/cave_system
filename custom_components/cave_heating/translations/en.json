@@ -508,7 +508,7 @@
   "issues": {
     "book_waits": {
       "title": "The book of days waits until {until}",
-      "description": "The server's clock is earlier than {until}, up to which was already counted: it was ahead then, or it is behind now. Until the clock has passed that moment, the heating insights count nothing and no day is written into the book of days; nothing is lost. If the clock is right now and the wait is too long, see \"The book of days\" in the heating's guide."
+      "description": "The server's clock is earlier than {until}, up to which was already counted. Until it has passed that moment, the heating insights count nothing and no day is written into the book of days. If the clock is behind now, nothing is lost: it goes on after the time sync. If the clock is right now (it was ahead), the days until then are not counted and are missing for good; end the wait as the guide says (\"The book of days\" in the heating's guide)."
     },
     "applied_file_invalid": {
       "title": "The heating configuration is not valid",
