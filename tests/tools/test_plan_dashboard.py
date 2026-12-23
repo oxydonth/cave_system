@@ -18,8 +18,11 @@ from custom_components.cave_update import PLACEHOLDERS
 from tools import dashboard_texts as texts
 from tools.render_dashboard import (
     main,
+    parse_home,
     render_file,
     render_plan_file,
+    speaking,
+    wall_dashboard,
 )
 
 REPO = Path(__file__).resolve().parents[2]
@@ -71,6 +74,17 @@ def test_the_floor_plan_is_in_the_sidebar_under_a_path_of_its_own() -> None:
 
 def test_the_wall_is_called_dashboard_in_the_sidebar() -> None:
     assert _dashboards()["cave-wall"]["title"] == "Dashboard"
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_the_walls_page_is_headed_as_it_is_named(language: str) -> None:
+    # The header of a page with one view shows the view's title (issue #253 renamed the wall).
+    named = _dashboards()["cave-wall"]["title"]
+    with speaking(language):
+        made = wall_dashboard(parse_home(yaml.safe_load((HOME / "heating.yaml").read_text())))
+    shipped = (PLACEHOLDERS["dashboards/wall.yaml"], PLACEHOLDER_WALL)
+    for dashboard in (made, *map(yaml.safe_load, shipped)):
+        assert [dashboard["title"], dashboard["views"][0]["title"]] == [named, named]
 
 
 def test_the_dashboard_is_the_plan_tabs_card_alone() -> None:

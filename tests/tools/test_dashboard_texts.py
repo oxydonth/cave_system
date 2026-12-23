@@ -304,6 +304,7 @@ SAME_IN_BOTH = {
     "room_line",
     "title_month",
     "title_neon",
+    "title_wall",
     "unit_kelvin",
     "units_kwh",
     "wall_amazon",

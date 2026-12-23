@@ -804,7 +804,7 @@ table, then this page.
 | Radiators | Heizkörper |
 | Take the way the room warms up now as the new normal? | Das jetzige Aufwärmen als neuen Normalzustand nehmen? |
 | Heating | Heizung |
-| Wall | Wandanzeige |
+| Dashboard | Dashboard |
 | Trends | Trends |
 | Neon | Neon |
 | Home | Zuhause |
