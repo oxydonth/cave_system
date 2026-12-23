@@ -21,6 +21,14 @@ TEXTS: Final = {
     "day_many": both("{n} days", "{n} Tagen"),
     "no_minutes": both("0 minutes", "0 Min."),
     "and": both(" and ", " "),
+    # --- a step of the server's clock (issue #259) ---
+    "clock_title": both("Server clock changed", "Uhr des Servers verstellt"),
+    "clock_step": both(
+        "The server's clock was changed, or the server slept. Weekly schedules and timers may "
+        "now switch at the wrong time. Restart Home Assistant.",
+        "Die Uhr des Servers wurde verstellt, oder der Server hat geschlafen. Wochenpläne und "
+        "Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Starte Home Assistant neu.",
+    ),
     # --- the window-open reminder (5.10, W8) ---
     "window_title": both("Window open", "Fenster offen"),
     "window_ask": both(

@@ -379,6 +379,12 @@ whose next moment or part of the state file fails while the controller runs: it 
 asked again five minutes later or kept as written last (before the first write of a run, as the
 file held it; never written as null), and the timer runs for everything else.
 
+`clock_step` says that the server's clock was changed, or that the server slept, since the last
+check five minutes before (by more than five minutes): timers, the weekly schedules among them, may
+switch at the wrong time. One notification (`cave_heating_clock_step`) goes with it, once until
+Home Assistant starts again. Restart Home Assistant; the restart removes the notice
+(`clock_watch.py`, concept section 5.4).
+
 `applied_file_missing`, `applied_file_invalid` and `reload_invalid` are a contract (concept
 section 4.5, "Healthy"): `cave` reads them over the REST API, and while one of them is open the
 stack is not healthy. `applied_file_missing` (the applied copy, which `cave init` already writes,
@@ -1307,5 +1313,5 @@ set to. A moment reckoned from the clock that was ahead therefore comes later by
 Assistant's own `schedule` helpers wait the same way, so a room can stay on the period of the wrong
 time until the next start or end of a period that the wrong clock expected. A step forward delays
 too, by what the old period had left. This is accepted: a shorter timer alone would not help, since the rules compare
-their moments with the same clock. Restart Home Assistant after a large correction. The restart
-sets every timer anew and cuts the kept moments as above.
+their moments with the same clock. Restart Home Assistant after a large correction, as the repair
+notice `clock_step` asks. The restart sets every timer anew and cuts the kept moments as above.

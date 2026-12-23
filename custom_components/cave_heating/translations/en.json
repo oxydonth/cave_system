@@ -530,6 +530,10 @@
       "title": "{room}: {entity} does not respond",
       "description": "The thermostat {entity} in {room} did not confirm its commands, also after they were resent. It is tried again regularly. Check its battery and its connection."
     },
+    "clock_step": {
+      "title": "The server's clock was changed, or the server slept",
+      "description": "Home Assistant's timers, the weekly schedules among them, may now switch at the wrong time: a room can stay on comfort or on eco for hours, and notifications can come late or not at all.\n\nRestart Home Assistant. That sets every timer anew and removes this notice."
+    },
     "missing_calendar": {
       "title": "Holiday calendar {entity} does not exist",
       "description": "heating.yaml names {entity} as the holiday calendar, but Home Assistant has no such entity. Holidays already read from it stay in effect, and the holiday set on the dashboard works as before; new or changed events are not seen. Add the calendar, or correct cave/heating.yaml and run ./cave apply."

@@ -530,6 +530,10 @@
       "title": "{room}: {entity} antwortet nicht",
       "description": "Das Thermostat {entity} in {room} hat seine Befehle auch nach Wiederholungen nicht bestätigt. Es wird regelmäßig erneut versucht. Prüfe Batterie und Verbindung."
     },
+    "clock_step": {
+      "title": "Die Uhr des Servers wurde verstellt, oder der Server hat geschlafen",
+      "description": "Die Zeitsteuerungen von Home Assistant, auch die Wochenpläne, schalten jetzt vielleicht zur falschen Zeit: Ein Raum kann stundenlang auf Komfort oder auf Eco bleiben, und Benachrichtigungen kommen vielleicht spät oder gar nicht.\n\nStarte Home Assistant neu. Das stellt alle Zeitsteuerungen neu und entfernt diesen Hinweis."
+    },
     "missing_calendar": {
       "title": "Urlaubskalender {entity} existiert nicht",
       "description": "heating.yaml nennt {entity} als Urlaubskalender, aber Home Assistant kennt diese Entität nicht. Schon daraus gelesene Urlaube gelten weiter, und der Urlaub vom Dashboard funktioniert wie bisher; neue oder geänderte Termine werden nicht gesehen. Lege den Kalender an oder korrigiere cave/heating.yaml und führe ./cave apply aus."

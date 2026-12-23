@@ -42,6 +42,8 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | {n} days | {n} Tagen |
 | 0 minutes | 0 Min. |
 | and |  |
+| Server clock changed | Uhr des Servers verstellt |
+| The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Restart Home Assistant. | Die Uhr des Servers wurde verstellt, oder der Server hat geschlafen. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Starte Home Assistant neu. |
 | Window open | Fenster offen |
 | It cannot tell whether the window has been closed since: if it is still open, close it. | Ob es inzwischen zu ist, weiß das System nicht. Schließe es, falls es noch offen ist. |
 | Close it once the room is aired. | Schließe es, wenn du fertig gelüftet hast. |

@@ -18,6 +18,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
+from .clock_watch import async_watch_clock
 from .const import DOMAIN, STORAGE_KEY, STORAGE_VERSION
 from .hiding import async_get_hider, async_unhide_all
 from .link_watch import async_get_link_watch
@@ -77,6 +78,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry) 
         runtime.update_devices()
     runtime.async_start()
     links.start(runtime)
+    # A step of the server's clock is noticed and told (issue #259, ``clock_watch.py``).
+    entry.async_on_unload(async_watch_clock(hass, runtime))
     return True
 
 

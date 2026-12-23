@@ -943,7 +943,8 @@ different: see "Restarts" below, where what you dismissed comes back.
 until the clock has caught up with the time it had reached (issue #255). Until then these five
 kinds of notification do not appear and do not end. Home Assistant has no trigger that repeats at
 an interval without following the clock, so this is accepted. **Restart Home Assistant after a large correction**; the
-checks then run again at once.
+checks then run again at once. The heating tells you when to: a repair notice and one notification
+("Server clock changed") after a step of more than five minutes, also after the server slept.
 
 **A first install pushes nothing** for conditions that already exist when the package starts
 for the first time: a battery that is already low, a device that is already gone. They have
