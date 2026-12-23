@@ -12,6 +12,7 @@ import logging
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.const import ATTR_ENTITY_ID
@@ -41,7 +42,8 @@ from .logic import HomeMode, contact_of
 from .mould import Level, MouldConfig, MouldGuard
 from .open_windows import CONTACT, DETECTION, GUESS, WindowSource, decided
 from .open_windows import sources as window_sources
-from .stored import read_part, report
+from .stored import COPY_INFIX, read_part
+from .stored import _keep as keep_copy
 from .summer import DayClock
 from .window_guess import WindowGuess, guessed
 from .window_reminder import Conditions, WindowReminder, WindowReminderConfig
@@ -713,6 +715,7 @@ class BookFeature(Feature[Book]):
         the store held, and what of it cannot be read is set aside."""
         super().__init__(host)
         self.counting = counting
+        self.waiting = False  # for the clock to pass what the book was written by
         self.store_of_days: Store[dict[str, Any]] = Store(host.hass, BOOK_VERSION, BOOK_KEY)
         book = self.instance = Book()
         if stored is None:
@@ -796,25 +799,27 @@ class BookFeature(Feature[Book]):
 
     def _write(self, insights: Insights, now: datetime) -> None:
         """Y3: the completed days the insights keep and the book lacks, written when there is one:
-        once a day, and at a start after a write that failed. A day that is not over is in
-        neither: a clock that was ahead wrote it, and the file is kept as it was before it is
-        taken out, in case it is the clock that is wrong now."""
+        once a day, and at a start after a write that failed.
+
+        Nothing is written while the clock is earlier than what was already counted, or than the
+        end of the newest day in the book: it is behind, as before a time sync, or it was ahead
+        then. No day is ever removed. Before a day is replaced by a fuller count of it, the file
+        is copied beside itself."""
         book, config = self.instance, self.host.config
         if book is None:
             return
-        start = insights.clock.start_of(now)
-        insights.forget_from(start)
-        copy = None
-        if dropped := book.drop_from(insights.clock.label(start)):
-            copy = report(
-                self.host.hass,
-                DOMAIN,
-                f"{BOOK_KEY}: days that are not over",
-                "dated today or later",
-                key=BOOK_KEY,
-            )
+        today = insights.clock.label(insights.clock.start_of(now))
+        if insights.behind(now) or today <= max(book.days, default=""):
+            if not self.waiting:
+                _LOGGER.warning(
+                    "The clock is earlier than what the book of days was written by; no day is "
+                    "written until it has passed that"
+                )
+            self.waiting = True
+            return
+        self.waiting = False
         running = insights.days(key_of(HOME, OFF))
-        if not dropped and all(day.label in book.days for day in running):
+        if not book.lacks(running):
             return
         rooms: dict[str, dict[str, Any]] = {}
         for key in insights.tracks:
@@ -824,13 +829,28 @@ class BookFeature(Feature[Book]):
         names = {room.id: room.name for room in config.watched_rooms}
         names.update({room.id: room.name for room in window_sources(config)})
         names.update({room.id: room.name for room in config.rooms})
-        if book.add(running, rooms, names, heat=HEAT_CALL) or dropped:
-            data = book.to_dict()
-            save = partial(self.store_of_days.async_delay_save, lambda: data, 0)
-            if copy is None:
-                save()
-            else:
-                copy.add_done_callback(lambda _job: save())
+        changed = book.add(running, rooms, names, heat=HEAT_CALL)
+        data = book.to_dict()
+        save = partial(self.store_of_days.async_delay_save, lambda: data, 0)
+        if changed:
+            self._keep_file().add_done_callback(lambda _job: save())
+        else:
+            save()
+
+    def _keep_file(self) -> asyncio.Future[None]:
+        """Copy the store's file beside it, as it is now, before a day in it is replaced; the
+        newest few copies are kept (``stored.py``). A copy that cannot be made is logged and
+        stops nothing."""
+        path = Path(self.host.hass.config.path(".storage", BOOK_KEY))
+        name = f"{BOOK_KEY}{COPY_INFIX}{dt_util.utcnow():%Y%m%dT%H%M%S.%fZ}"
+
+        def keep() -> None:
+            try:
+                keep_copy(path, name, None)
+            except OSError:
+                _LOGGER.exception("No copy of %s could be kept as %s", path, name)
+
+        return self.host.hass.async_add_executor_job(keep)
 
 
 def _nothing() -> Mapping[str, Any]:

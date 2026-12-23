@@ -45,6 +45,10 @@ DAYS_SHOWN: Final = 14
 # How many are kept: a summary sent late, up to the Sunday of its week (I6), still has the
 # week before the one it covers: two whole weeks and six days, and the day running.
 DAYS_KEPT: Final = 3 * WEEK
+# How far behind the newest moment counted the clock may be and still be taken at its word, as
+# ``ahead_of_clock`` of ``ops/cave_ops/records.py`` allows: a clock is corrected by seconds or
+# minutes all the time.
+CLOCK_SLACK: Final = timedelta(minutes=5)
 # The weekday the summary is sent on, and the weekday of the Unix epoch's first day (a Thursday).
 MONDAY: Final = 0
 EPOCH_WEEKDAY: Final = 3
@@ -194,10 +198,20 @@ class Track:
         if self.value:
             self.on += seconds
 
+    def keep(self, day: DayFigure) -> None:
+        """Keep a completed day among the others, in the order of their starts. A day lived again,
+        after a clock that was wrong, is kept as the count that knows more of it. Days after it,
+        which such a clock left, push out none before it, nor the other way round."""
+        same = next((other for other in self.days if other.start == day.start), None)
+        if same is not None and same.known >= day.known:
+            day = same
+        before = [other for other in self.days if other.start < day.start]
+        after = [other for other in self.days if other.start > day.start]
+        self.days = [*before, day][-DAYS_KEPT:] + after[-DAYS_KEPT:]
+
     def complete(self, day: DayFigure) -> None:
         """Keep a completed day and begin the next."""
-        self.days.append(day)
-        del self.days[:-DAYS_KEPT]
+        self.keep(day)
         self.on = 0.0
         self.known = 0.0
         self.tally = {}
@@ -253,6 +267,7 @@ class Insights:
         self.clock = clock
         self.day_start = clock.start_of(now)
         self.counted = now  # everything is counted up to here
+        self.newest = now  # the newest moment ever counted up to, also before a restart
         self.tracks: dict[str, Track] = {}
         self.summarised: datetime | None = None  # the Monday whose summary was handled
         self.openings = Openings()  # which windows are open, for the book's openings
@@ -293,6 +308,7 @@ class Insights:
         completed: list[datetime] = []
         now = max(now, self.counted)  # the clock never runs backwards here
         known = now - self.counted <= GAP_MAX
+        self.newest = max(self.newest, now)
         while (end := self.next_boundary()) <= now:
             self._count(end, known=known)
             length = (end - self.day_start).total_seconds()
@@ -325,17 +341,16 @@ class Insights:
                 track.value = value
         return completed
 
+    def behind(self, now: datetime) -> bool:
+        """Whether the clock is earlier than what was already counted: it is behind, as before a
+        time sync, or it was ahead then. Nothing tells which, so nothing kept is given up."""
+        return now < self.newest - CLOCK_SLACK
+
     def unknown(self, measures: Collection[str]) -> None:
         """What the figures of these measures hold is not known from the last count on."""
         for key, track in self.tracks.items():
             if key.rpartition(".")[2] in measures:
                 track.value = None
-
-    def forget_from(self, start: datetime) -> None:
-        """Forget the completed days that begin at ``start``, today's, or later: they are not
-        over, so a clock that was ahead completed them."""
-        for track in self.tracks.values():
-            track.days = [day for day in track.days if day.start < start]
 
     def count_up(self, key: str, name: str) -> None:
         """One more of ``name`` in the running day of a figure (an opening)."""
@@ -382,9 +397,10 @@ class Insights:
         return (on / 3600 if shown else None), max(elapsed - known, 0.0) / 3600
 
     def days(self, key: str) -> list[DayFigure]:
-        """The completed days of a figure that are kept, oldest first."""
+        """The completed days of a figure that are kept and over, oldest first: a day after the
+        running one, which a wrong clock left, is kept but not shown."""
         track = self.tracks.get(key)
-        return list(track.days) if track else []
+        return [day for day in track.days if day.start < self.day_start] if track else []
 
     def shown_days(self, key: str) -> list[DayFigure]:
         """The last ``DAYS_SHOWN`` completed days of a figure, oldest first."""
@@ -460,6 +476,7 @@ class Insights:
         return {
             "day_start": self.day_start.isoformat(),
             "at": self.counted.isoformat(),
+            "newest": self.newest.isoformat(),
             "summarised": self.summarised.isoformat() if self.summarised else None,
             "tracks": {
                 key: {
@@ -485,6 +502,10 @@ class Insights:
         if not isinstance(data, Mapping):
             return
         self.openings.restore(data.get("openings"))
+        # A state file of the release before has only ``at``, its newest moment.
+        for stored_moment in (_moment(data.get("newest")), _moment(data.get("at"))):
+            if stored_moment is not None:
+                self.newest = max(self.newest, stored_moment)
         summarised = _moment(data.get("summarised"))
         if summarised is not None and self.clock.is_start(summarised):
             # A week after this one, stored by a clock that was ahead, would hold back every
@@ -500,7 +521,6 @@ class Insights:
         if not self.clock.is_start(start):
             return
         running = start <= self.day_start
-        before = min(start, self.day_start)
         elapsed = (min(max(at, start), self.clock.next_start(start)) - start).total_seconds()
         for key, track in self.tracks.items():
             item = stored.get(key)
@@ -509,9 +529,9 @@ class Insights:
             days = item.get("days")
             for raw in days if isinstance(days, list) else []:
                 day = DayFigure.from_dict(raw)
-                if day is not None and self.clock.is_start(day.start) and day.start < before:
-                    track.days.append(day)
-            del track.days[:-DAYS_KEPT]
+                # Days after the running one stay: the clock may be behind (``behind``).
+                if day is not None and self.clock.is_start(day.start):
+                    track.keep(day)
             if running:
                 on, known = _seconds(item.get("on")), _seconds(item.get("known"))
                 known = min(known, elapsed)

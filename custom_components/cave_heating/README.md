@@ -546,8 +546,11 @@ While `insights` is configured, every completed local day is also written into
 system was running and, per room (the watched rooms and `other_rooms` too), the time it called for
 heat, how often a window was opened and by which source, how long by its contacts, and how long the
 mould risk was high. What is not known is left out, never written as zero. Days from before the book
-began hold the heat demand and the time running only. A day is never changed or deleted, also when
+began hold the heat demand and the time running only. A day is never deleted, also when
 its room leaves the file; a start adds the days that the insights still keep and the book lacks.
+While the clock is earlier than what was already written (before a time sync, or after it was
+ahead), nothing is written and nothing is dropped; a day is replaced only by a count of it with more
+time running, after the file was copied beside the store (the newest three copies are kept).
 With a shortened `insights_day` nothing is written. There is no entity and no message, and the
 diagnostics download leaves it out, since the openings tell when somebody was home. It is in every
 backup. Nothing shows it yet (work package 84, step 2).

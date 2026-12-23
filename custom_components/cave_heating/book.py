@@ -238,13 +238,12 @@ class Book:
         self.names: dict[str, str] = {}
         self.days: dict[str, dict[str, Any]] = {}
 
-    def drop_from(self, today: str) -> list[str]:
-        """Take out the days that are not over, today and later: only a clock that was ahead can
-        have written them, and the real days have yet to be counted. Their labels."""
-        dropped = [label for label in self.days if label >= today]
-        for label in dropped:
-            del self.days[label]
-        return dropped
+    def lacks(self, running: Iterable[DayFigure]) -> bool:
+        """Whether one of these completed days is not in the book, or knows more of its day."""
+        return any(
+            day.label not in self.days or round(day.known) > self.days[day.label]["run"]
+            for day in running
+        )
 
     def add(
         self,
@@ -253,15 +252,19 @@ class Book:
         names: Mapping[str, str],
         *,
         heat: str,
-    ) -> bool:
-        """Add the completed days the book lacks. ``running`` are the home's days, whose known
-        time is the time the system was running; ``rooms`` each room's days by measure. A day in
-        the book is never changed. Whether one was added."""
-        added = False
+    ) -> list[str]:
+        """Add the completed days the book lacks (``lacks``). ``running`` are the home's days,
+        whose known time is the time the system was running; ``rooms`` each room's days by
+        measure. No day is ever removed, and one changes only where it was lived again with more
+        time running, after a clock that was wrong: the labels of those."""
+        changed: list[str] = []
         for home in running:
-            if home.label in self.days:
+            old = self.days.get(home.label)
+            if old is not None and round(home.known) <= old["run"]:
                 continue
-            lines: dict[str, str] = {}
+            if old is not None:
+                changed.append(home.label)
+            lines: dict[str, str] = dict(old["rooms"]) if old is not None else {}
             for room_id, measures in rooms.items():
                 figures = {
                     measure: day
@@ -273,8 +276,7 @@ class Book:
                     lines[room_id] = line.line()
                     self.names[room_id] = names.get(room_id, self.names.get(room_id, room_id))
             self.days[home.label] = {"run": round(home.known), "rooms": lines}
-            added = True
-        return added
+        return changed
 
     def to_dict(self) -> dict[str, Any]:
         """As stored. Home Assistant writes each line of a room as one line of the file."""
