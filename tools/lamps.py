@@ -1503,7 +1503,8 @@ def lived_in_end_automation(lamp: Lamp, evening: Dusk) -> dict[str, Any]:
     Each edge has its own branch of conditions. Holiday and presence are read with ``states()``:
     while one of them is missing, ``unavailable`` or ``unknown``, the off time, the pause and the
     start still switch off. At the off time the lamp also goes off when it has been on since
-    before the occupancy sensor's last change, that is since before an arrival. At a start the
+    before the holiday sensor's last change: the dice light a lamp only during a holiday, so one
+    they lit is older than the holiday's end. One lit by hand after it stays on. At a start the
     check is in the actions, after a wait for the plug and the sensor, which may report late.
     The mode ``parallel`` keeps that wait from holding up another edge.
     """
@@ -1556,7 +1557,7 @@ def lived_in_end_automation(lamp: Lamp, evening: Dusk) -> dict[str, Any]:
                         _template(
                             f"{{{{ {not_over}\n   or {home}\n"
                             f"   or states['{entity}'].last_changed\n"
-                            f"      < states['{OCCUPIED}'].last_changed }}}}\n"
+                            f"      < states['{HOLIDAY}'].last_changed }}}}\n"
                         ),
                     ),
                     edge(

@@ -2067,7 +2067,7 @@ The sources are in section 16, under "Lamps and the remote".
 
   | Trigger | The lamp goes off if |
   |---|---|
-  | `off_at` | the holiday is not over; or presence is not `on`; or the lamp has been on since before the presence sensor's last change, that is since before an arrival |
+  | `off_at` | the holiday is not over; or presence is not `on`; or the lamp has been on since before the holiday sensor's last change, as one the dice lit is once the holiday is over (an arrival in the warm-up ends it). The system keeps nothing of its own: after a restart of Home Assistant both changes are new, in no set order |
   | every minute | the time is from `off_at` to 06:00, the holiday is `holiday` or `warmup` and presence is not `on` |
   | the holiday from `holiday` or `warmup` to `off` or `planned`, for 5 seconds | presence is `off` |
   | the pause from `off` to `on` | the holiday is not over and presence is not `on` |

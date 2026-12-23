@@ -372,7 +372,23 @@ async def test_at_the_off_time(
     assert home.calls == ([("22:30", OFF)] if off else [])
 
 
-async def test_a_lamp_on_since_before_the_arrival_goes_off_at_the_off_time(home: Home) -> None:
+async def test_a_lamp_on_since_before_the_holidays_end_goes_off_at_the_off_time(
+    home: Home,
+) -> None:
+    await home.start(holiday="warmup", occupied="off")
+    await home.at("19:00")
+    await home.set(LAMP, "on")
+    await home.set(OCCUPIED, "on")
+    await home.set(HOLIDAY, "off")  # the arrival ends the holiday
+
+    await home.at("22:29")
+    await home.passes(31)
+
+    assert home.calls == [("22:30", OFF)]
+
+
+async def test_a_lamp_lit_by_hand_before_the_phone_is_recognised_stays_on(home: Home) -> None:
+    """An ordinary evening without a holiday."""
     await home.start(holiday="off", occupied="off")
     await home.at("19:00")
     await home.set(LAMP, "on")
@@ -381,7 +397,28 @@ async def test_a_lamp_on_since_before_the_arrival_goes_off_at_the_off_time(home:
     await home.at("22:29")
     await home.passes(31)
 
-    assert home.calls == [("22:30", OFF)]
+    assert (home.calls, home.lamp) == ([], "on")
+
+
+@pytest.mark.parametrize(("first", "off"), [(LAMP, True), (HOLIDAY, False)])
+async def test_after_a_restart_the_order_of_the_first_states_decides(
+    home: Home, first: str, off: bool
+) -> None:
+    """A restart makes the lamp's and the holiday's last change new, in the order the two
+    integrations set up (the guide's limit)."""
+    await home.start(holiday="off", occupied="on")
+    await home.at("19:00")
+    states = {LAMP: "on", HOLIDAY: "off"}
+    for entity in (LAMP, HOLIDAY):
+        await home.set(entity, None)
+    for entity in sorted(states, key=lambda entity: entity != first):
+        await home.set(entity, states[entity])
+    await home.restart()
+
+    await home.at("22:29")
+    await home.passes(3)
+
+    assert home.calls == ([("22:30", OFF)] if off else [])
 
 
 @pytest.mark.parametrize(

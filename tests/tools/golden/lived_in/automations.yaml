@@ -290,7 +290,7 @@
           {{ states('sensor.cave_holiday') not in ['off', 'planned']
              or states('binary_sensor.cave_home_occupied') != 'on'
              or states['switch.reading_lamp'].last_changed
-                < states['binary_sensor.cave_home_occupied'].last_changed }}
+                < states['sensor.cave_holiday'].last_changed }}
     - alias: Still on after 22:30
       condition: and
       conditions:
@@ -467,7 +467,7 @@
           {{ states('sensor.cave_holiday') not in ['off', 'planned']
              or states('binary_sensor.cave_home_occupied') != 'on'
              or states['light.living_room_lamp'].last_changed
-                < states['binary_sensor.cave_home_occupied'].last_changed }}
+                < states['sensor.cave_holiday'].last_changed }}
     - alias: Still on after 21:45
       condition: and
       conditions:
