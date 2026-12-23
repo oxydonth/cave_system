@@ -54,6 +54,17 @@ views:
           This page is not made yet. With rooms in `cave/heating.yaml`, `./cave apply` makes it.
 """
 
+PLACEHOLDER_MONTH = """\
+# Placeholder until `./cave apply` generates the month's dashboard from cave/heating.yaml.
+title: Trends
+views:
+  - title: Trends
+    cards:
+      - type: markdown
+        content: >-
+          This page is not made yet. With rooms in `cave/heating.yaml`, `./cave apply` makes it.
+"""
+
 # Files Home Assistant includes but does not create (concept section 4.2).
 HA_FILES = {
     "secrets.yaml": SECRETS_YAML,

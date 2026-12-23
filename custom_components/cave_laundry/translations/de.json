@@ -71,6 +71,12 @@
     },
     "reload_failed": {
       "message": "Die übernommene laundry.yaml ist ungültig, die laufende Konfiguration bleibt: {errors}"
+    },
+    "month_future": {
+      "message": "Dieser Monat hat noch nicht begonnen."
+    },
+    "month_before": {
+      "message": "Für diesen Monat gibt es keine Daten: Die Liste der Läufe beginnt später."
     }
   },
   "issues": {
@@ -91,6 +97,16 @@
     "reload": {
       "name": "Neu laden",
       "description": "Liest die übernommene laundry.yaml neu ein."
+    },
+    "month": {
+      "name": "Monat in Zahlen",
+      "description": "Antwortet für einen Monat und die beiden, mit denen er verglichen wird: je Gerät die Läufe mit kWh und Euro. Ändert nichts.",
+      "fields": {
+        "month": {
+          "name": "Monat",
+          "description": "Als 2026-11. Vorgabe: der Monat von gestern."
+        }
+      }
     }
   }
 }

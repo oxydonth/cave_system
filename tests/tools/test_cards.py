@@ -20,6 +20,7 @@ WWW = REPO / "homeassistant" / "www"
 CARDS = sorted(card_check.SERVICES)
 WALL = "cave-wall-card.js"
 NEON = card_check.LOOK
+MONTH = card_check.MONTH_CARD
 FONTS = sorted(path.name for path in (WWW / "fonts").iterdir())
 
 
@@ -423,7 +424,12 @@ def test_the_resources_are_the_cards_with_their_hashes() -> None:
             f"{hashlib.sha256((WWW / name).read_bytes()).hexdigest()[:12]}",
             "type": "module",
         }
-        for name in ("cave-wall-card.js", "cave-plan-card.js", "cave-neon-card.js")
+        for name in (
+            "cave-wall-card.js",
+            "cave-plan-card.js",
+            "cave-neon-card.js",
+            "cave-month-card.js",
+        )
     ]
     assert lovelace["resources"] == expected
 
@@ -460,7 +466,7 @@ def test_the_wall_cards_reasons_are_the_integrations() -> None:
     assert sorted(_list(WALL, "REASONS")) == sorted(reason.value for reason in Reason)
 
 
-@pytest.mark.parametrize("name", [name for name in CARDS if name != NEON])
+@pytest.mark.parametrize("name", [name for name in CARDS if name not in (NEON, MONTH)])
 def test_the_weather_states_are_home_assistants(name: str) -> None:
     match = re.search(r"const WEATHER = \{(.*?)\};", source(name), re.DOTALL)
     assert match is not None

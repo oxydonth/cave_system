@@ -44,6 +44,7 @@ import argparse
 import dataclasses
 import datetime as dt
 import hashlib
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,7 @@ from ..state import (
     MOUNT_DIRS,
     PLACEHOLDER_DASHBOARD,
     PLACEHOLDER_FLOOR_PLAN,
+    PLACEHOLDER_MONTH,
     PLACEHOLDER_NEON,
     PLACEHOLDER_WALL,
     home_assistant_directories,
@@ -248,6 +250,7 @@ def prepare_state(ctx: Context) -> None:
     _write_if_missing(paths.wall_dashboard, PLACEHOLDER_WALL)
     _write_if_missing(paths.floor_plan_dashboard, PLACEHOLDER_FLOOR_PLAN)
     _write_if_missing(paths.neon_dashboard, PLACEHOLDER_NEON)
+    _write_if_missing(paths.month_dashboard, PLACEHOLDER_MONTH)
     # The broker's container takes the directory over at its first start. A demo started before
     # the per-client logins has a password file that only the container can replace.
     try:
@@ -272,6 +275,7 @@ def prepare_state(ctx: Context) -> None:
     if (paths.root / integrations.BINS.demo_source).is_file():
         paths.bins_calendar.write_bytes(demo_calendar(dt.date.today()))
         paths.bins_calendar.chmod(0o600)
+    write_demo_history(paths, dt.date.today())
 
 
 # The demo's bins (sim/demo/bins.yaml): the title of the entries, the days from today to the
@@ -301,6 +305,79 @@ def demo_calendar(today: dt.date) -> bytes:
             ]
     lines.append("END:VCALENDAR")
     return ("\r\n".join(lines) + "\r\n").encode("ascii")
+
+
+# The demo's book of days and list of runs (work package 84): three invented months up to
+# yesterday, so that the month in numbers has something to show and to compare. The demo's days are
+# an hour long (``insights_day``), so it writes no day of its own (rule Y5). The ids are those of
+# sim/demo/heating.yaml and laundry.yaml (tests/ops/test_demo.py).
+DEMO_HISTORY_DAYS = 92
+DEMO_ROOMS = {
+    "living_room": "Wohnzimmer",
+    "bedroom": "Schlafzimmer",
+    "bathroom": "Bad",
+    "hall": "Flur",
+}
+DEMO_CONTACTS = ("living_room", "bedroom")  # the others have their thermostat's detection
+DEMO_HUMID = ("living_room", "bedroom", "bathroom")  # the rooms the mould guard watches
+DEMO_MACHINES = ("washing_machine", "dryer")
+
+
+def demo_book(today: dt.date) -> dict[str, Any]:
+    """An invented book of days, the same for the same day."""
+    days: dict[str, Any] = {}
+    for back in range(DEMO_HISTORY_DAYS, 0, -1):
+        day = today - dt.timedelta(days=back)
+        lines = {}
+        for index, room in enumerate(DEMO_ROOMS):
+            number = day.toordinal() * 7 + index * 13
+            heat = 3600 + (number % 11) * 1200 + back * 40
+            opened = number % 4
+            contact, humid = room in DEMO_CONTACTS, room in DEMO_HUMID
+            figures: list[object] = [
+                heat,
+                86400,
+                86400,
+                opened if contact else 0,
+                0,
+                0 if contact else opened,
+                opened * 600 if contact else "",
+                86400 if contact else "",
+                3600 if room == "bathroom" else 0 if humid else "",
+                86400 if humid else "",
+                (1 if room == "bathroom" and number % 17 == 0 else 0) if humid else "",
+            ]
+            lines[room] = ",".join(str(figure) for figure in figures)
+        days[day.isoformat()] = {"run": 86400, "rooms": lines}
+    return {"rooms": dict(DEMO_ROOMS), "days": days}
+
+
+def demo_runs(today: dt.date) -> dict[str, Any]:
+    """An invented list of runs: the washing machine every other day, the dryer every third."""
+    lines = []
+    since = today - dt.timedelta(days=DEMO_HISTORY_DAYS)
+    for back in range(DEMO_HISTORY_DAYS, 0, -1):
+        day = today - dt.timedelta(days=back)
+        noon = int(dt.datetime.combine(day, dt.time(12), tzinfo=dt.UTC).timestamp())
+        for index, machine in enumerate(DEMO_MACHINES):
+            if day.toordinal() % (index + 2) == 0:
+                kwh = 0.7 + index * 0.9 + (day.toordinal() % 5) / 20
+                lines.append(
+                    f"{machine},{noon + index * 3600},{75 + index * 20},{kwh:.3f},{kwh * 0.34:.2f}"
+                )
+    return {"since": since.isoformat(), "runs": lines}
+
+
+def write_demo_history(paths: Paths, today: dt.date) -> None:
+    """The two stores, written once: what is there stays."""
+    storage = paths.ha_config / ".storage"
+    storage.mkdir(parents=True, exist_ok=True)
+    for key, data in (
+        ("cave_heating.days", demo_book(today)),
+        ("cave_laundry.runs", demo_runs(today)),
+    ):
+        wrapped = {"version": 1, "minor_version": 1, "key": key, "data": data}
+        _write_if_missing(storage / key, json.dumps(wrapped), 0o600)
 
 
 def home_stack_running(ctx: Context) -> bool:

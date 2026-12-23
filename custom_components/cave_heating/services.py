@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
-from typing import TYPE_CHECKING
+import asyncio
+import logging
+from datetime import date, timedelta
+from typing import TYPE_CHECKING, Any
 
 import probatio as vol
 from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
+from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_DURATION,
@@ -21,10 +30,14 @@ from .const import (
     HOLD_MAX_DURATION,
     SERVICE_BOOST,
     SERVICE_HOLD,
+    SERVICE_MONTH,
     SERVICE_RELEASE,
     SERVICE_RELOAD,
     SERVICE_RESUME_SCHEDULE,
 )
+from .month import Room, answer
+from .month_days import MONTH_PATTERN, Range, default_month, midnight, month_of, ranges
+from .open_windows import sources as window_sources
 
 if TYPE_CHECKING:
     from .runtime import HeatingRuntime, RoomRuntime
@@ -60,6 +73,12 @@ BOOST_SCHEMA = cv.make_entity_service_schema(
     }
 )
 RESUME_SCHEMA = cv.make_entity_service_schema({})
+ATTR_MONTH = "month"
+MONTH_SCHEMA = vol.Schema({vol.Optional(ATTR_MONTH): vol.Match(MONTH_PATTERN)})
+# How long one range's statistics may take before the month is answered without them.
+STATISTICS_TIMEOUT = 60
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _runtime(hass: HomeAssistant) -> HeatingRuntime:
@@ -97,9 +116,119 @@ def _target_rooms(
     return list(rooms.values())
 
 
+def month_rooms(runtime: HeatingRuntime) -> list[Room]:
+    """The rooms of the applied file, as the month reads them."""
+    config = runtime.config
+    watched_windows = {room.id for room in window_sources(config)}
+    found = [
+        Room(
+            room.id,
+            room.name,
+            heated=True,
+            temperature=room.temperature_sensor or f"sensor.cave_{room.id}_temperature",
+            thermostat=room.temperature_sensor is None,
+            humidity=room.humidity_sensor,
+            mould=config.mould is not None and room.mould_guarded,
+            windows=room.id in watched_windows,
+        )
+        for room in config.rooms
+    ]
+    found += [
+        Room(
+            watched.id,
+            watched.name,
+            heated=False,
+            temperature=watched.temperature_sensor,
+            humidity=watched.humidity_sensor,
+            mould=config.mould is not None and watched.mould_guarded,
+            windows=watched.id in watched_windows,
+        )
+        for watched in config.watched_rooms
+    ]
+    return found
+
+
+async def _statistics(
+    hass: HomeAssistant, spans: dict[str, Range], wanted: set[str]
+) -> dict[str, Any] | None:
+    """Y15: the hourly statistics of the three ranges and of these sensors only, one query at a
+    time. ``None`` when they cannot be read."""
+    # An empty set would ask the recorder for every statistic there is.
+    if not wanted:
+        return {key: {} for key in spans}
+    found: dict[str, Any] = {}
+    try:
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.statistics import statistics_during_period
+
+        instance = get_instance(hass)
+        zone = dt_util.get_default_time_zone()
+        for key, span in spans.items():
+            if not len(span):
+                found[key] = {}
+                continue
+            async with asyncio.timeout(STATISTICS_TIMEOUT):
+                found[key] = await instance.async_add_executor_job(
+                    statistics_during_period,
+                    hass,
+                    midnight(span.first, zone),
+                    midnight(span.last + timedelta(days=1), zone),
+                    wanted,
+                    "hour",
+                    {"temperature": "°C"},
+                    {"mean", "min", "max"},
+                )
+    except Exception:  # whatever the recorder does, the month answers
+        _LOGGER.warning("The statistics for the month could not be read", exc_info=True)
+        return None
+    return found
+
+
+async def async_month(
+    hass: HomeAssistant, runtime: HeatingRuntime, month: str | None
+) -> dict[str, Any]:
+    """The answer of ``cave_heating.month``."""
+    book = runtime.book
+    if runtime.config.insights is None or book is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="month_off")
+    today: date = dt_util.now().date()
+    month = month or default_month(today)
+    if month > month_of(today):
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="month_future")
+    first = min(book.days, default=today.isoformat())[:7]
+    if month < first:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="month_before")
+    spans = ranges(month, today)
+    rooms = month_rooms(runtime)
+    outdoor = (
+        "sensor.cave_outdoor_temperature"
+        if runtime.config.outdoor_temperature is not None
+        else None
+    )
+    wanted = {
+        statistic
+        for room in rooms
+        for statistic in (room.temperature, room.humidity)
+        if statistic is not None
+    }
+    if outdoor is not None:
+        wanted.add(outdoor)
+    reminder = runtime.config.window_reminder
+    return answer(
+        book,
+        spans,
+        dt_util.get_default_time_zone(),
+        today=today,
+        rooms=rooms,
+        groups=reminder.guess_shared if reminder is not None else (),
+        outdoor=outdoor,
+        statistics=await _statistics(hass, spans, wanted),
+    )
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    """Register ``reload``, ``hold``, ``release``, ``boost`` and ``resume_schedule``.
+    """Register ``reload``, ``hold``, ``release``, ``boost``, ``resume_schedule`` and ``month``.
 
     ``boost`` and ``resume_schedule`` target room thermostats (``climate.cave_<room>``), so a
     room can be chosen by its entity, its device or its area.
@@ -107,7 +236,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
     ``reload`` changes the applied configuration and requires an administrator: it is registered
     as an admin service, so a call made by a user who is not an administrator is refused, while a
     call with no user (``cave apply`` with the script token, or an internal call) is allowed, as
-    Home Assistant allows for its own admin services. The comfort controls (``hold``, ``release``,
+    Home Assistant allows for its own admin services. ``month`` changes nothing, answers and is
+    open to any logged-in user. The comfort controls (``hold``, ``release``,
     ``boost`` and ``resume_schedule``) stay open to any logged-in user.
     """
 
@@ -140,6 +270,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
         for room in rooms:
             runtime.boost(room, call.data.get(ATTR_DURATION), call.data.get(ATTR_TEMPERATURE))
 
+    async def month(call: ServiceCall) -> ServiceResponse:
+        return await async_month(hass, _runtime(hass), call.data.get(ATTR_MONTH))
+
     async def resume_schedule(call: ServiceCall) -> None:
         runtime = _runtime(hass)
         for room in _target_rooms(hass, runtime, call):
@@ -151,4 +284,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, SERVICE_BOOST, boost, schema=BOOST_SCHEMA)
     hass.services.async_register(
         DOMAIN, SERVICE_RESUME_SCHEDULE, resume_schedule, schema=RESUME_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_MONTH,
+        month,
+        schema=MONTH_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )

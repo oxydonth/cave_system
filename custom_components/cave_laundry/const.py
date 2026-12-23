@@ -29,6 +29,7 @@ PROBLEM_ENTITY: Final = "binary_sensor.cave_laundry_{}_problem"
 
 # The service of concept section 17.4.
 SERVICE_RELOAD: Final = "reload"
+SERVICE_MONTH: Final = "month"
 
 # Where notifications go (concept sections 4.5 and 6), and the button on the phone (L4): the
 # action sent back by the Home Assistant phone app is ``CAVE_LAUNDRY_EMPTIED:<id>|<ended>``,

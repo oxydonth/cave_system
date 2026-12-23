@@ -47,6 +47,7 @@ from tools.render_dashboard import (
     parse_home,
     render,
     render_file,
+    render_month_file,
     render_wall_file,
 )
 
@@ -88,6 +89,7 @@ BUILT_IN_CARDS = {
     "custom:cave-plan-card",
     "custom:cave-wall-card",
     "custom:cave-neon-card",
+    "custom:cave-month-card",
 }
 BUILT_IN_FEATURES = {
     "climate-hvac-modes",
@@ -150,6 +152,24 @@ def rendered_wall(home: str, look: Look = WALL) -> str:
         laundry=_optional(home, "laundry.yaml"),
         look=look,
     )
+
+
+def rendered_month(home: str) -> str:
+    """The golden home's month dashboard."""
+    return render_month_file(
+        GOLDEN / home / "heating.yaml",
+        costs=_optional(home, "costs.yaml"),
+        laundry=_optional(home, "laundry.yaml"),
+    )
+
+
+@pytest.mark.parametrize("home", WALL_GOLDENS)
+def test_the_month_dashboard_matches_the_golden_file(home: str) -> None:
+    actual = rendered_month(home)
+    golden = GOLDEN / home / "month.yaml"
+    if os.environ.get("UPDATE_GOLDEN"):
+        golden.write_text(actual, encoding="utf-8")
+    assert actual == golden.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("look", [WALL, NEON], ids=["wall", "neon"])
@@ -535,6 +555,8 @@ def _all_used_types() -> set[tuple[str, str]]:
         for look in (WALL, NEON):
             (wall,) = yaml.safe_load(rendered_wall(home, look))["views"]
             used.update(("card", card["type"]) for card in wall["cards"])
+        (month,) = yaml.safe_load(rendered_month(home))["views"]
+        used.update(("card", card["type"]) for card in month["cards"])
     return used
 
 
@@ -551,7 +573,12 @@ def test_only_listed_cards_features_and_badges_are_used() -> None:
     assert {t for kind, t in used if kind == "view option"} <= BUILT_IN_VIEW_OPTIONS
     assert {t for kind, t in used if kind == "grid option"} <= BUILT_IN_GRID_OPTIONS
     custom = {t for _, t in used if t.startswith("custom:")}
-    assert custom == {"custom:cave-plan-card", "custom:cave-wall-card", "custom:cave-neon-card"}
+    assert custom == {
+        "custom:cave-month-card",
+        "custom:cave-neon-card",
+        "custom:cave-plan-card",
+        "custom:cave-wall-card",
+    }
 
 
 def test_the_generators_allow_list_is_the_written_out_list() -> None:
@@ -906,7 +933,10 @@ def test_the_dashboard_is_written_to_the_given_file(tmp_path: Path) -> None:
     neon = output.with_name("neon.yaml")
     assert neon.read_text() == rendered_wall("demo_home", NEON)
     assert neon.stat().st_mode & 0o777 == 0o644
-    assert sorted(output.parent.iterdir()) == [floor_plan, output, neon, wall]
+    month = output.with_name("month.yaml")
+    assert month.read_text() == rendered_month("demo_home")
+    assert month.stat().st_mode & 0o777 == 0o644
+    assert sorted(output.parent.iterdir()) == [floor_plan, output, month, neon, wall]
 
 
 def test_a_dashboard_that_is_already_right_is_not_written_again(tmp_path: Path) -> None:
@@ -925,6 +955,7 @@ def test_a_dashboard_that_is_already_right_is_not_written_again(tmp_path: Path) 
     assert sorted(output.parent.iterdir()) == [
         output.with_name("floor_plan.yaml"),
         output,
+        output.with_name("month.yaml"),
         output.with_name("neon.yaml"),
         output.with_name("wall.yaml"),
     ]

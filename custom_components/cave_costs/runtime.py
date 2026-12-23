@@ -34,6 +34,7 @@ from homeassistant.components import mqtt, persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, Event, HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import (
@@ -44,7 +45,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import calculator, model, outdoor, radio, report
+from . import calculator, model, month, outdoor, radio, report
 from .calculator import COOLING_TARGET, Question
 from .const import (
     ACTION_LATER,
@@ -70,6 +71,7 @@ from .entity import plan
 from .estimate import IntervalCache
 from .language import SETTING, Date, Joined, Said, current, restored, to_data, written
 from .ledger import Ledger, Outcome, as_fraction
+from .month_days import default_month, month_of, ranges
 from .schema import (
     ConfigError,
     CostsConfig,
@@ -738,6 +740,42 @@ class CostsRuntime:
         if self.weights_store is not None:
             snapshot = self.counters.to_json()
             self.weights_store.async_delay_save(lambda: snapshot, WEIGHTS_SAVE_DELAY_SECONDS)
+
+    # --- the month in numbers (work package 84) -------------------------------------------------
+
+    @callback
+    def async_month(self, month_asked: str | None) -> dict[str, Any]:
+        """The answer of ``cave_costs.month``; changes nothing (rule K1)."""
+        config = self._require_config()
+        if self.report is None:
+            self.refresh()
+        assert self.report is not None  # noqa: S101  (refresh keeps it with a configuration)
+        now = dt_util.utcnow()
+        today = now.astimezone(self.tz).date()
+        month_asked = month_asked or default_month(today)
+        measured = self.devices.figures if self.devices is not None else {}
+        cooled = self.cooling.figures if self.cooling is not None else {}
+        refuse = None
+        if month_asked > month_of(today):
+            refuse = "month_future"
+        elif month_asked < month.first_month(
+            config, self.report.chains, measured, cooled, today, self.tz
+        ):
+            refuse = "month_before"
+        if refuse is not None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=refuse)
+        return month.answer(
+            config,
+            self.report.chains,
+            self.report.days,
+            self.report.rough,
+            measured,
+            cooled,
+            ranges(month_asked, today),
+            today,
+            self.tz,
+            current(self.hass),
+        )
 
     # --- the calculator (concept section 15.7, rule K9) -----------------------------------------
 

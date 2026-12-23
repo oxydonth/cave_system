@@ -160,7 +160,7 @@ cave_update:
 
 # The heating dashboard, in YAML mode, generated from the applied heating.yaml by `./cave apply`
 # (concept sections 4.5 and 6). `./cave init` writes a placeholder until then.
-# The system's own cards (work packages 70 and 85, concept sections 4.2 and 6): their files are the
+# The system's own cards (work packages 70, 84 and 85, concept sections 4.2 and 6): their files are the
 # release's homeassistant/www, mounted read-only at /config/www/cave (compose.yaml), and this list
 # is all there is to register. It is part of this file, not one that is generated, so that it is
 # there before Home Assistant reads it, also at the first start of a release that `cave update` of
@@ -176,6 +176,8 @@ lovelace:
     - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
       type: module
     - url: /local/cave/cave-neon-card.js?v=1d4034620b76
+      type: module
+    - url: /local/cave/cave-month-card.js?v=7d7580e39c10
       type: module
   dashboards:
     cave-heating:
@@ -193,6 +195,13 @@ lovelace:
       icon: mdi:tablet-dashboard
       show_in_sidebar: false
       filename: dashboards/wall.yaml
+    # The month in numbers (work package 84), in both languages alike.
+    cave-month:
+      mode: yaml
+      title: Trends
+      icon: mdi:chart-bar
+      show_in_sidebar: true
+      filename: dashboards/month.yaml
     # The same screen in the neon look, a choice beside it.
     cave-neon:
       mode: yaml

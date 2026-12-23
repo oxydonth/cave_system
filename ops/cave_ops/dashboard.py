@@ -63,9 +63,9 @@ def generator_arguments(paths: Paths) -> list[str]:
 
 def _content(ctx: Context) -> tuple[tuple[bytes, int] | None, ...]:
     """The bytes and mode of each file the generator writes into ``dashboards/`` (the heating's,
-    the wall's, the neon look's and the floor plan's): it writes a file when one is not what it
-    makes. ``None`` for one that cannot be read, is not there or is not a regular file (read
-    without following a link, ``nofollow``)."""
+    the wall's, the neon look's, the floor plan's and the month's): it writes a file when one is
+    not what it makes. ``None`` for one that cannot be read, is not there or is not a regular
+    file (read without following a link, ``nofollow``)."""
     found: list[tuple[bytes, int] | None] = []
     paths = ctx.paths
     for path in (
@@ -73,6 +73,7 @@ def _content(ctx: Context) -> tuple[tuple[bytes, int] | None, ...]:
         paths.wall_dashboard,
         paths.neon_dashboard,
         paths.floor_plan_dashboard,
+        paths.month_dashboard,
     ):
         try:
             found.append(nofollow.read_bytes_and_mode(path, ctx.paths.data))

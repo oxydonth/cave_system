@@ -27,6 +27,16 @@ from dataclasses import dataclass
 MAX_LINES = 450
 MAX_BYTES = 46_000
 
+#: The card of the month (work package 84): it asks three services that change nothing, through
+#: one method in the one form of :data:`ASK`, and takes no list of entities.
+MONTH_CARD = "cave-month-card.js"
+ASK = """\
+  _ask(domain, month) {
+    if (!PARTS.includes(domain)) return Promise.reject(new Error(`not allowed: ${domain}`));
+    return this._h.callService(domain, "month", month ? {month} : {}, undefined, false, true);
+  }
+"""
+ASKED = 'const PARTS = ["cave_heating", "cave_costs", "cave_laundry"];'
 #: The card that is the wall card drawn in another look: a subclass of it in one file.
 LOOK = "cave-neon-card.js"
 #: The one way a card uses ``document``: the fonts beside the card, from the same host. A font that
@@ -139,7 +149,7 @@ ONLY_AS = {
     "window": r"(?<![.\w])window\.(addEventListener|removeEventListener|dispatchEvent)\(",
     "history": r"(?<![.\w])history\.pushState\(",
     "location": r"(?<![.\w])location\.search\b",
-    "customElements": r'(?<![.\w])customElements\.(get|define)\("cave-(wall|plan)-card"',
+    "customElements": r'(?<![.\w])customElements\.(get|define)\("cave-(wall|plan|month)-card"',
     "CustomEvent": r'new CustomEvent\("(hass-more-info|hass-notification|location-changed)",',
     "_call": r"(\.|\n\s*)_call\(",
     "_h": r"(!this\._h\b(?!\s*[.\[?(])|this\._h\.(states\[|callWS\(|callService\()"
@@ -187,6 +197,21 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("}", "s.state"),
         }
     ),
+    MONTH_CARD: frozenset(
+        {
+            ("TEXT", "this._lang"),
+            ("]", "key"),
+            ("en", "key"),
+            ("}", "c"),
+            ("_data", "part"),
+            ("_first", "part"),
+            ("fig", "this._compare"),
+            ("count", "this._compare"),
+            ("ranges", "this._compare"),
+            ("low", "key"),
+            ("high", "key"),
+        }
+    ),
     "cave-plan-card.js": frozenset(
         {
             ("TEXT", "this._lang"),
@@ -218,9 +243,10 @@ FORBIDDEN_TEXT = (
     r"\btype\s*=\s*[\"']?image\b",
     r"\bsrcset\b",
 )
-# Each card's services, all through its one `_call`.
+# Each card's services, all through its one `_call` (the month card's through `_ask`).
 SERVICES: dict[str, frozenset[str]] = {
     LOOK: frozenset(),
+    MONTH_CARD: frozenset({"cave_heating.month", "cave_costs.month", "cave_laundry.month"}),
     "cave-wall-card.js": frozenset(
         {
             "climate.set_temperature",
@@ -234,6 +260,7 @@ SERVICES: dict[str, frozenset[str]] = {
     "cave-plan-card.js": frozenset({"homeassistant.toggle"}),
 }
 WEBSOCKET_CALLS = {
+    MONTH_CARD: (),
     "cave-wall-card.js": ("history/history_during_period",),
     "cave-plan-card.js": (),
 }
@@ -456,6 +483,50 @@ def _look(name: str, text: str) -> list[str]:
     return found
 
 
+def _navigation_and_markup(name: str, text: str, source: Source) -> list[str]:
+    """One way to another page, behind the check of the path, and the card's own markup."""
+    found: list[str] = []
+    lines = text.splitlines()
+
+    def literal(position: int) -> str:
+        return lines[source.code.count("\n", 0, position)]
+
+    # Navigation: one `pushState`, in `_go`, behind the check of the path.
+    pushes = [literal(m.start()) for m in re.finditer(r"\bhistory\s*\.", source.code)]
+    if len(pushes) != 1 or "history.pushState(" not in pushes[0]:
+        found.append(f"{name}: `history` may be used once, by `_go`'s `pushState`")
+    if not re.search(r"_go\(path\) \{[^\n]*\n\s*if \(!PATH\.test\(path\)\) return;", source.code):
+        found.append(f"{name}: `_go` must check the path first")
+    # Markup: only the card's own two places set it (ONLY_AS), once each.
+    markup = len(re.findall(r"\binnerHTML\b", source.code))
+    if markup > 2:
+        found.append(f"{name}: `innerHTML` occurs {markup} times; only `_build` and `_put` may")
+    return found
+
+
+def _month(name: str, text: str) -> list[str]:
+    """The month card: every card's rules, and its one way to the three services."""
+    source = split(text)
+    found = _general(name, text, source)
+    if len(re.findall(r"\bcallService\b", source.code)) != 1:
+        found.append(f"{name}: `callService` occurs more than once, or not at all; only `_ask` may")
+    if text.count(ASK) != 1 or len(re.findall(r"(?m)^\s*_ask\(", source.code)) != 1:
+        found.append(f"{name}: `_ask` must be the one form that asks for the month")
+    if re.search(r"(?<![\w$])_ask\s*=", source.code):
+        found.append(f"{name}: `_ask` may not be replaced")
+    uses = len(re.findall(r"\bPARTS\b", source.code))
+    allowed = sum(
+        text.count(form) for form in (ASKED, "PARTS.includes(domain)", "PARTS.filter(")
+    )
+    if text.count(ASKED) != 1 or uses != allowed:
+        found.append(f"{name}: PARTS is the three services, written once and only read")
+    if re.search(r"\bcallWS\b", source.code):
+        found.append(f"{name}: no websocket call")
+    if r"const PATH = /^\/cave-heating(\/[a-z0-9_-]+)*$/" not in text:
+        found.append(f"{name}: PATH must allow only the heating dashboard's own pages")
+    return found + _navigation_and_markup(name, text, source)
+
+
 def problems(name: str, text: str) -> list[str]:
     """What is wrong with the card file ``name``, each problem with its line."""
     if name not in SERVICES:
@@ -465,6 +536,8 @@ def problems(name: str, text: str) -> list[str]:
         found.append(f"{name}: larger than {MAX_LINES} lines or {MAX_BYTES} bytes")
     if name == LOOK:
         return found + _look(name, text)
+    if name == MONTH_CARD:
+        return found + _month(name, text)
     source = split(text)
     found += _general(name, text, source)
 
@@ -520,19 +593,10 @@ def problems(name: str, text: str) -> list[str]:
     types = tuple(t for c in calls for t in re.findall(r'type: "([^"]+)"', c))
     if len(calls) != len(WEBSOCKET_CALLS[name]) or types != WEBSOCKET_CALLS[name]:
         found.append(f"{name}: the websocket calls are {types}, not {WEBSOCKET_CALLS[name]}")
-    # Navigation: one `pushState`, in `_go`, behind the check of the path.
-    pushes = [literal(m.start()) for m in re.finditer(r"\bhistory\s*\.", source.code)]
-    if len(pushes) != 1 or "history.pushState(" not in pushes[0]:
-        found.append(f"{name}: `history` may be used once, by `_go`'s `pushState`")
-    if not re.search(r"_go\(path\) \{[^\n]*\n\s*if \(!PATH\.test\(path\)\) return;", source.code):
-        found.append(f"{name}: `_go` must check the path first")
     if (
         r"const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/, PATH = /^\/cave-heating(\/[a-z0-9_-]+)*$/"
         not in text
     ):
         found.append(f"{name}: PATH must allow only the heating dashboard's own pages")
-    # Markup: only the card's own two places set it (ONLY_AS), once each.
-    markup = len(re.findall(r"\binnerHTML\b", source.code))
-    if markup > 2:
-        found.append(f"{name}: `innerHTML` occurs {markup} times; only `_build` and `_put` may")
+    found += _navigation_and_markup(name, text, source)
     return found

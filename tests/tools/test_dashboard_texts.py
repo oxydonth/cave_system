@@ -314,7 +314,7 @@ def test_a_name_appears_as_the_file_has_it(
         }
     }
 
-    heating, wall, _plan, neon = render_home(home, tmp_path, language)
+    heating, wall, _plan, neon, _month = render_home(home, tmp_path, language)
 
     dashboard = yaml.safe_load(heating)
     assert NAME in [view["title"] for view in dashboard["views"]]
@@ -333,6 +333,11 @@ def test_the_command_line_takes_the_language(tmp_path: Path) -> None:
 
     for file in ("heating.yaml", "wall.yaml", "neon.yaml", "floor_plan.yaml"):
         assert (tmp_path / "de" / file).read_bytes() == (tmp_path / "none" / file).read_bytes()
+    # The month card says its language (N12); nothing else differs.
+    english = (tmp_path / "none" / "month.yaml").read_text(encoding="utf-8")
+    german = (tmp_path / "de" / "month.yaml").read_text(encoding="utf-8")
+    assert german == english.replace("    language: en\n", "    language: de\n")
+    assert german != english
     golden = (source.parent / "dashboard.yaml").read_bytes()
     assert (tmp_path / "none" / "heating.yaml").read_bytes() == golden
 
