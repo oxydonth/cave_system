@@ -1174,37 +1174,50 @@ target is sent at once.
 
 ## Adding a feature
 
-A feature of the heating (the insights, the window reminder and guess, holiday mode, the
-mould guard and the airing reminder are built this way) is one class and one line.
+A feature of the heating is one class and one line. The presence, the outdoor temperature, the
+summer mode, the pre-heat, the insights, the window reminder and guess, holiday mode, the mould
+guard, the airing reminder and the sensor correction are built this way.
 
 1. Write a class that implements `Feature` of `features.py` (or `OptionalFeature` for one that
    exists while its block of `heating.yaml` does and keeps its figures across a reload), in
-   `builtin_features.py` or a module of its own. It sets its `name`, as the log and the
-   diagnostics name it, and its `key` in the state file, and overrides the hooks it needs:
-   `configure` (from the applied file), `next_moments` (what arms the timer), `store` (its part
-   of the state file), `started`, `before_rooms` and `after_rooms` (an evaluation, around the
-   rooms' decisions), `step_failed` and `step_ok`, and `stopping`. Its stored part is restored
-   once, when it first exists, through the rule for stored state that cannot be read
-   ([concept section 11](../../docs/concept.md)).
-2. Add it to `HeatingRuntime._features` in `runtime.py`.
+   `builtin_features.py`, `home_features.py`, `room_features.py` or a module of its own. It sets
+   its `name`, as the log and the diagnostics name it, what it keeps in the state file (`key` for
+   a part of its own, `home_keys` for keys of `home`, `room_keys` for keys of a room's entry) and
+   overrides the hooks it needs:
+   - of the home: `configure` (from the applied file), `next_moments` (what arms the timer),
+     `store` and `store_home` (the state file), `started`, `read_home` (first in an evaluation,
+     before the home's away is worked out), `before_rooms` and `after_rooms` (around the rooms'
+     decisions), `step_failed` and `step_ok`, and `stopping`;
+   - of one room: `room_configured` (the room is made, at the start or on reload),
+     `room_preheat` (heat to comfort early), `room_decided` (what the room does),
+     `room_target_offset` (what is added to the target sent), `room_hand_settled` (a change at a
+     thermostat became the override), `room_moments` and `room_store`.
+
+   A stored part is restored once, when it first exists, through the rule for stored state that
+   cannot be read ([concept section 11](../../docs/concept.md)).
+2. Add it to `HeatingRuntime._features` in `runtime.py`. The order of the list is the order in
+   which the features are configured and stepped.
 3. Test it as `tests/cave_heating/test_features.py` tests a probe: that it takes part in every
    hook, and that its error in each stops nothing.
 
-The controller calls every hook through one guarded helper, `HeatingRuntime.hook`. A hook that
-raises is logged once until it works again, shown under `failing` in the diagnostics as
-`<feature>: <hook>`, and replaced by its first-start value: for `next_moments` a retry after five
-minutes (so the timer comes back to the feature), for `store` the part as written last (or as the
-file held it at the start), for the others nothing. The timer, the state file, the other features
-and the start of the integration go on.
+The controller calls every hook through one guarded helper, `HeatingRuntime.hook`, and a room's
+hooks through `HeatingRuntime.room_hook`, so that an error in one room leaves the feature's other
+rooms as they are. A hook that raises is logged once until it works again, shown under `failing`
+in the diagnostics as `<feature>: <hook>` (`<feature>: <hook> of room <room>`), and replaced by
+its first-start value: for the next moments a retry after five minutes (so the timer comes back to
+the feature), for the state file the part or keys as written last (or as the file held them at the
+start), for `room_preheat` the plain schedule, for `room_target_offset` nothing added, for the
+others nothing. The timer, the state file, the other features and the start of the integration go
+on.
 
 A feature that reads sensors of its own gives them in `sensors()`: the controller evaluates when
 one changes and judges each by its device's reports as a room sensor is (concept section 5.4),
 and `awaits_report()` says that a report of a stale one is worth an evaluation (the airing
 reminder, work package 71, the first feature added this way; its entity, the switch, is added
 through the home's entities in `switch.py` and `runtime.wanted_home_extras`). What is not behind
-the interface yet: the pre-heat, the summer mode with the outdoor temperature, the sensor
-correction and the presence, and for each feature the entities it adds and the other states it
-listens to.
+the interface: the entities a feature adds and what they show, the other states it listens to
+(the presence entities among them), what a room's decision asks of the holiday mode and the mould
+guard, and the report of a stale outdoor sensor.
 
 ## Diagnostics
 
