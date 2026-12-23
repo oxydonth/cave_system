@@ -180,15 +180,15 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=718d451a02db
+    - url: /local/cave/cave-wall-card.js?v=21d3a92d2059
       type: module
-    - url: /local/cave/cave-plan-card.js?v=49f3bfcf6e00
+    - url: /local/cave/cave-plan-card.js?v=d10d361f7873
       type: module
-    - url: /local/cave/cave-neon-card.js?v=ce3221fef387
+    - url: /local/cave/cave-neon-card.js?v=27891ea3d979
       type: module
     - url: /local/cave/cave-neon-plan-card.js?v=d812bc26b08c
       type: module
-    - url: /local/cave/cave-month-card.js?v=cddd82eb8c21
+    - url: /local/cave/cave-month-card.js?v=aca293db843d
       type: module
   dashboards:
     cave-heating:

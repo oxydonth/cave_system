@@ -196,7 +196,7 @@ async def test_the_days_and_the_calculator_render_before_and_after(
     )
     answered = _render(hass, cards["Calculator"][1])
     assert answered[0] == (
-        "**comfort temperature -1.0 K**, living_room rooms or room, 2025-10-01 to 2026-04-30:"
+        "**comfort temperature -1.0 K**, room Wohnzimmer, 2025-10-01 to 2026-04-30:"
     )
     assert " rated units (from " in answered[1]
     assert answered[2].startswith("No euros: no price covers 2025-10-01 to 2026-04-01 (")

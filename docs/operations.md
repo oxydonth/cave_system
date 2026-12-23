@@ -413,7 +413,10 @@ share (concept section 4.5):
 
 The dashboard is the update's to keep right in one more way: `cave update --recover` (after every
 run of the update units, and at boot) and a run that finds nothing to install make it again when
-it is not the one the checked-out release makes from the applied copies. That covers a
+it is not the one the checked-out release makes from the applied copies, or when the setting
+**Language of messages and dashboard** names another language than the heating dashboard is in
+(asked once per run, with a time limit of 3 seconds; no answer changes nothing and keeps the
+language of the file). That covers a
 regeneration that was cut off or failed (tried at every such run, notified once per release), a
 release installed by a version of `cave update` without step 5 (the first release with it is
 installed by the one before; its recovery right after makes the dashboard), a dashboard put back

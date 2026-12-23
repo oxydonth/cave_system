@@ -82,6 +82,19 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["lamps"]["remote"] = [
         {"event": "event.remote_button_1", "press": press, "lamp": "hall_lamp"} for press in presses
     ] + [{"event": "event.renamed_key", "press": "press", "lamp": "kitchen_lamp"}]
+    # The lived-in look (B17) before, at and after sunset, one minute and more.
+    for number, minutes in enumerate((0, 1, -1, 30, -30)):
+        home["lamps"]["lamps"].append(
+            {
+                "id": f"lived_{number}",
+                "name": f"Evening lamp {number}",
+                "entity": f"switch.evening_lamp_{number}",
+                "lived_in": {
+                    "off_at": "23:00",
+                    **({"minutes_from_sunset": minutes} if minutes else {}),
+                },
+            }
+        )
     home["costs"] = copy.deepcopy(golden["measured_costs"]["costs"])
     home["costs"]["radiators"][0]["exchanges"] = [
         {"date": "2025-11-03", "serial": "90000099", "from": "2025-11-03"}

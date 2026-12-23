@@ -7,6 +7,11 @@ release, with that release's generator (``tools/render_dashboard.py`` of the che
 ``lamps.yaml``, ``laundry.yaml`` and ``plan.yaml`` where they exist. ``demo`` passes its own
 state's.
 
+The dashboard is written in the language of the messages (``language.ENTITY``), asked once per
+run. Without an answer it keeps the language of the file there is, which the generator says in a
+line of its header; English only without a file. A release's generator from before work package
+79 takes no ``--language``, so it is given only for German.
+
 The generator replaces the file in one step or not at all, and leaves a file alone that already
 holds exactly what it would write. Home Assistant reads a dashboard in YAML mode again when its
 file is newer than what it read, so nothing has to be reloaded after a regeneration.
@@ -22,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import integrations, nofollow
+from . import integrations, language, nofollow
 from .container import DEFAULT_TIMEOUT, run_in_homeassistant
 from .paths import (
     APPLIED_IN_CONTAINER,
@@ -32,9 +37,14 @@ from .paths import (
     Paths,
 )
 from .runner import Result
+from .texts import ENGLISH, GERMAN
 
 if TYPE_CHECKING:
     from .context import Context
+
+LANGUAGE_LINE = "# Language: "
+"""What the generator writes into a dashboard's header when it is not English
+(``tools/render_dashboard.py``)."""
 
 
 @dataclass(frozen=True)
@@ -61,6 +71,29 @@ def generator_arguments(paths: Paths) -> list[str]:
     return [*arguments, "--automations", AUTOMATIONS_IN_CONTAINER]
 
 
+def asked_language(ctx: Context) -> str | None:
+    """``language.answered_language``, asked once per run (``None``, no answer, included)."""
+    if not ctx.language_answers:
+        ctx.language_answers.append(language.answered_language(ctx))
+    return ctx.language_answers[0]
+
+
+def file_language(ctx: Context) -> str:
+    """The language of the heating dashboard there is, from its header; English when it says
+    none, or cannot be read. The generator writes that file last, so one cut off half-way keeps
+    the language it had."""
+    try:
+        content = nofollow.read_bytes(ctx.paths.dashboard, ctx.paths.data)
+    except OSError:
+        return ENGLISH
+    for line in content.split(b"\n"):
+        if not line.startswith(b"#"):
+            break
+        if line == f"{LANGUAGE_LINE}{GERMAN}".encode():
+            return GERMAN
+    return ENGLISH
+
+
 def _content(ctx: Context) -> tuple[tuple[bytes, int] | None, ...]:
     """The bytes and mode of each file the generator writes into ``dashboards/`` (the heating's,
     the wall's, the neon look's, the floor plan's and the month's): it writes a file when one is
@@ -85,7 +118,10 @@ def _content(ctx: Context) -> tuple[tuple[bytes, int] | None, ...]:
 def regenerate(ctx: Context, *, timeout: float | None = DEFAULT_TIMEOUT) -> Regenerated:
     """Run the checked-out release's generator on the applied copies. Raises nothing of its own;
     a generator that failed or could not run is ``ok`` false, and the old file is untouched."""
+    arguments = generator_arguments(ctx.paths)
+    if (asked_language(ctx) or file_language(ctx)) == GERMAN:
+        arguments += ["--language", GERMAN]
     before = _content(ctx)
-    result = run_in_homeassistant(ctx, generator_arguments(ctx.paths), timeout=timeout)
+    result = run_in_homeassistant(ctx, arguments, timeout=timeout)
     changed = result.ok and _content(ctx) != before
     return Regenerated(result, changed)

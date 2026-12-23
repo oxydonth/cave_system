@@ -22,7 +22,7 @@ const TEXT = {
     why_held: "no comparison: hours held back", why_changed: "no comparison: other devices", why_source: "no comparison: other source", why_rooms: "no comparison: other rooms",
     why_incomplete: "no comparison: values missing"},
   de: {prev: "Monat davor", next: "Monat danach", vsMonth: "Vormonat", vsYear: "Vorjahr", loading: "Wird geladen …",
-    weather: "Wetter draußen", heat: "Heizen", rooms: "Räume", windows: "Fenster", devices: "Gemessene Geräte", cooling: "Kühlen", machines: "Waschen & Co.",
+    weather: "Wetter draußen", heat: "Heizen", rooms: "Räume", windows: "Fenster", devices: "Gemessene Geräte", cooling: "Kühlung", machines: "Wäsche",
     mean: "Mittel", low: "Tiefster", high: "Höchster", degree_days: "Gradtage", heatTotal: "Heizbedarf, alle Räume", units: "Einheiten", euros: "Kosten",
     hours: "Std.", chartHeat: "Heizbedarf (Std. pro Tag)", chartOutside: "Außen (°C)", unknownDay: "unbekannt", chartHint: "Tippe auf einen Tag für seine Werte.",
     temperature: "Temperatur", humidity: "Luftfeuchte", mould: "Tage mit Schimmelgefahr", openings: "Geöffnet", openFor: "Offen", times: "×",

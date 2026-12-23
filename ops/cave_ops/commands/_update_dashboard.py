@@ -34,7 +34,9 @@ service user, who cannot write in ``.cave/ops``; written by root, it is given to
 
 The dashboard is **owed** while an applied ``heating.yaml`` exists and the checked-out commit, the
 dashboard file, or the applied ``lamps.yaml`` with the generated automations is not the recorded
-one. Nothing else decides it, so every way a regeneration can be missed ends the same: an install
+one, or Home Assistant says the language of the messages is another than the dashboard's
+(``dashboard.asked_language``; without an answer the language owes nothing). Nothing else decides
+it, so every way a regeneration can be missed ends the same: an install
 whose regeneration or reload was cut off (a kill, a power cut, ``systemctl stop``) or failed; a
 release installed by an update of a version without this step; a restore, which puts back a
 dashboard and automations made by the release of its backup, from its own ``lamps.yaml``; a file
@@ -192,7 +194,10 @@ def owed(ctx: Context) -> str | None:
         made = made and stamp.floor_plan == floor_plan_digest(ctx)
         made = made and stamp.month == month_digest(ctx)
         loaded = stamp.automations == automations_now(ctx)
-        return None if stamp.commit == commit and made and loaded else commit
+        if not (stamp.commit == commit and made and loaded):
+            return commit
+        answered = dashboard.asked_language(ctx)
+        return commit if answered not in (None, dashboard.file_language(ctx)) else None
     except Exception:  # whatever goes wrong, the recovery goes on
         return None
 
