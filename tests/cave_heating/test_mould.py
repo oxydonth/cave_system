@@ -431,6 +431,21 @@ def test_the_protection_applies_after_high_for_until_low_and_only_with_the_switc
     assert mould.floor("living_room", again + 2 * HOUR) is None, "a room the guard does not cover"
 
 
+def test_a_cool_damp_room_is_protected_on_a_day_warmer_than_it() -> None:
+    """The wall is not taken as warmer than the room: a warm day does not hide the damp, and a
+    warmer afternoon does not end the protection."""
+    mould = guard()
+    mould.switch_on = True
+    mild = assess(14, 82, 22.0, month=5, factor=0.70)
+    warm = assess(14, 82, 30.0, month=5, factor=0.70)
+    assert mild is not None
+    assert warm is not None
+    feed(mould, [mild] * 13, 10 * MIN)
+    assert mould.floor("bedroom", T0 + 2 * HOUR) == 16.0
+    feed(mould, [warm] * 13, 10 * MIN, T0 + 2 * HOUR)
+    assert mould.floor("bedroom", T0 + 4 * HOUR) == 16.0
+
+
 def test_the_protection_falls_due_at_a_deadline_also_after_the_notification() -> None:
     """The time until the protection is a deadline of its own: a room whose notification is
     still shown, high again after its readings lapsed, asks to be woken when its protection
