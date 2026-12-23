@@ -803,3 +803,16 @@ def test_the_month_dashboard_is_declared_in_the_sidebar() -> None:
         "show_in_sidebar": True,
         "filename": "dashboards/month.yaml",
     }
+
+
+def test_behind_a_receiver_the_tv_card_draws_no_volume_keys() -> None:
+    """``receiver: true`` (concept section 23.3): both volume keys, and only they, wait for a TV
+    that can turn itself up."""
+    lines = source(TV).splitlines()
+    assert any("const loud = t.receiver !== true" in line for line in lines)
+    for key in ("volume_down", "volume_up"):
+        (drawn,) = [line for line in lines if f'"{key}", "mdi:' in line]
+        assert drawn.strip().startswith("if (loud) "), key
+    (both,) = [line for line in lines if '"media_play", "mdi:play"' in line]
+    assert "if (loud)" not in both
+    assert '"media_pause", "mdi:pause"' in both

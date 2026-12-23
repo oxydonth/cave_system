@@ -901,6 +901,7 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein.",
     ),
     "tv_switch_off": _("Switch off", "Ausschalten"),
+    "tv_welcome": _("Music when coming home", "Musik beim Heimkommen"),
 }
 
 

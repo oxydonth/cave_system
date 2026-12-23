@@ -1653,6 +1653,10 @@ Only in a home with `cave/tv.yaml` ([tv.md](tv.md)).
   fix the named field in `/var/lib/cave/homeassistant/cave/tv.yaml`, run `sudo -u cave ./cave apply`,
   then `sudo ./cave update --force`.
 - **A release without the TV** leaves `tv.yaml` unread.
+- **Going back to a release from before the music when coming home:** it refuses a `tv.yaml` with
+  `receiver` or `welcome`, by name, and changes nothing. Take them out and run
+  `sudo -u cave ./cave apply` before you install that release by hand. An update that fails and goes
+  back needs none of this: the release before it already read the same file.
 - **A home without a TV:** nothing of it is validated, written or generated.
 
 ## The garage door during updates, backups and restores

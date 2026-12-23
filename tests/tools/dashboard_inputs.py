@@ -91,6 +91,7 @@ def _everything(golden: dict[str, Home]) -> Home:
         "tv": "media_player.living_room_tv",
         "cast": "media_player.living_room_cast",
         "notify": "notify.living_room_tv",
+        "welcome": {"video": "example-id_", "from": "17:00", "until": "21:00", "volume": 20},
     }
     # The lived-in look (B17) before, at and after sunset, one minute and more.
     for number, minutes in enumerate((0, 1, -1, 30, -30)):

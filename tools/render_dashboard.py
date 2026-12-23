@@ -1184,7 +1184,9 @@ def _lived_in_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
     return [{"type": "markdown", "content": content}, tile]
 
 
-def _home_section(home: Home, lamps: lamp_file.Lamps | None = None) -> dict[str, Any]:
+def _home_section(
+    home: Home, lamps: lamp_file.Lamps | None = None, tv: tv_file.Tv | None = None
+) -> dict[str, Any]:
     """The home's settings on the "More" view: the away temperature, the outdoor temperature and
     the season while configured, the switches of the reminder and the pre-heat, and the holiday's
     card. The home mode, whether the home is occupied and who is home are on the start view."""
@@ -1203,6 +1205,7 @@ def _home_section(home: Home, lamps: lamp_file.Lamps | None = None) -> dict[str,
         cards.append({"type": "tile", "entity": PREHEAT_SWITCH, "name": dict(OWN_NAME)})
     cards += _holiday_cards(home)
     cards += _lived_in_cards(lamps)
+    cards += tv_welcome_cards(tv)
     return _section(cards)
 
 
@@ -2573,6 +2576,33 @@ def tv_template(tv: tv_file.Tv) -> str:
     )
 
 
+def tv_controls(tv: tv_file.Tv) -> tuple[str, ...]:
+    """The tile's keys: behind a receiver (``receiver: true``) "louder" and "quieter" would do
+    nothing, so they are not there."""
+    if tv.receiver:
+        return tuple(c for c in TV_CONTROLS if not c.startswith("volume"))
+    return TV_CONTROLS
+
+
+def tv_welcome_cards(tv: tv_file.Tv | None) -> list[Card]:
+    """The switch "Music when coming home" for "More", only with ``welcome``."""
+    if tv is None or tv.welcome is None:
+        return []
+    return [
+        {
+            "type": "tile",
+            "entity": tv_file.WELCOME_SWITCH,
+            "name": _t("tv_welcome"),
+            "icon": "mdi:music",
+            "tap_action": {"action": "toggle"},
+            "icon_tap_action": {"action": "toggle"},
+            "hold_action": {"action": "more-info"},
+            "double_tap_action": dict(NO_ACTION),
+            "grid_options": {"columns": "full"},
+        }
+    ]
+
+
 def tv_cards(tv: tv_file.Tv) -> list[Card]:
     """The TV on the start view: what it does, and while it is on, its play, pause and volume
     keys and "Switch off". No tap, hold or double tap: the dialog behind them has a power key
@@ -2589,7 +2619,7 @@ def tv_cards(tv: tv_file.Tv) -> list[Card]:
         "icon_tap_action": dict(NO_ACTION),
         "hold_action": dict(NO_ACTION),
         "double_tap_action": dict(NO_ACTION),
-        "features": [{"type": "media-player-playback", "controls": list(TV_CONTROLS)}],
+        "features": [{"type": "media-player-playback", "controls": list(tv_controls(tv))}],
         "visibility": [on],
         "grid_options": {"columns": "full"},
     }
@@ -2603,6 +2633,8 @@ def tv_wall(tv: tv_file.Tv) -> Card:
     found: Card = {"entity": tv.tv, "name": tv.name, "off": tv_file.OFF_BUTTON}
     if tv.cast is not None:
         found["cast"] = tv.cast
+    if tv.receiver:
+        found["receiver"] = True
     found["apps"] = [[app, name] for app, name in TV_APPS.items()]
     return found
 
@@ -4664,6 +4696,7 @@ def _more_view(
     bins: bool = False,
     lamps: lamp_file.Lamps | None = None,
     warnings: bool = False,
+    tv: tv_file.Tv | None = None,
 ) -> dict[str, Any]:
     """What moved off the start view, each section as it was: the ways to maintenance and the
     insights, the home's settings, the mould risk, the week plan, the garage door, the cooled
@@ -4682,7 +4715,7 @@ def _more_view(
         "sections": [
             _section(links),
             *([_warnings_section()] if warnings else []),
-            _home_section(home, lamps),
+            _home_section(home, lamps, tv),
             *_mould_sections(home),
             *([_section(week)] if week else []),
             *([_garage_section(garage)] if garage is not None else []),
@@ -5208,7 +5241,7 @@ def build_dashboard(
     if plan is not None:
         views.append(_plan_view(plan, home, lamps, laundry))
     views.append(
-        _more_view(home, garage, cooling, laundry, parcels, cameras, bins, lamps, warnings)
+        _more_view(home, garage, cooling, laundry, parcels, cameras, bins, lamps, warnings, tv)
     )
     views.append(_subview_of_more(_maintenance_view(home)))
     if home.insights:
@@ -5644,13 +5677,15 @@ def automation_files(
     """The files of the directory of generated automations, by name, for a ``heating.yaml`` and
     the applied ``lamps.yaml``, if there is one: B3's automations, the remote's, the dusk rule's
     and the buttons' in ``lamps.yaml`` while the file has a lamp; the cameras' rules C1 to C5 in
-    ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera; the TV's (rules F1, F14
-    and F15) in ``tv.yaml`` with an applied ``tv.yaml``."""
+    ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera; the TV's (rules F1, F8 to
+    F11, F14 and F15) in ``tv.yaml`` with an applied ``tv.yaml``."""
     files: dict[str, str] = {}
     looked: tuple[str, ...] = ()
+    switched: tuple[str, ...] = ()
     if lamps is not None:
         applied = load_lamps(lamps, source, garage, laundry)
         looked = tuple(lamp.entity for lamp in applied.lived_in)
+        switched = tuple(lamp.entity for lamp in applied.off_when_away)
         found = lamp_file.automations(applied)
         if found:
             files[lamp_file.AUTOMATIONS_FILE] = lamp_file.render_automations(found)
@@ -5659,7 +5694,8 @@ def automation_files(
         if items := camera_file.automations(seen, looked):
             files[camera_file.AUTOMATIONS_FILE] = camera_file.render_automations(items)
     if tv is not None:
-        screen = tv_file.automations(load_tv(tv, source))
+        household = tv_file.household_of(tv_file.read_file(source))
+        screen = tv_file.automations(load_tv(tv, source), household, switched, looked)
         files[tv_file.AUTOMATIONS_FILE] = tv_file.render_automations(screen)
     return files
 
