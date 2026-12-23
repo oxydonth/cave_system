@@ -450,7 +450,9 @@ def test_the_mapping_is_in_words_under_the_lamps_tiles() -> None:
         "input_button.cave_everything_off",
     ]
     assert position == len(overview) - 1
-    assert overview[position - 1]["content"].endswith("{%- if ns.lost %} Not reachable: {{\n  ns.lost | join(', ') }}.{% endif %}\n")
+    assert overview[position - 1]["content"].endswith(
+        "{%- if ns.lost %} Not reachable: {{\n  ns.lost | join(', ') }}.{% endif %}\n"
+    )
     assert card["content"] == (
         "**Remote**\n"
         "\n"

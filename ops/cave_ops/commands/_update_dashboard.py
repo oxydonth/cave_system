@@ -93,6 +93,7 @@ class Stamp:
     automations: str | None = None
     wall: str | None = None
     floor_plan: str | None = None
+    neon: str | None = None
 
 
 def stamp_file(ctx: Context) -> Path:
@@ -108,7 +109,7 @@ def load(ctx: Context) -> Stamp:
         return Stamp()
     if not isinstance(raw, dict):
         return Stamp()
-    keys = ("commit", "dashboard", "notified", "automations", "wall", "floor_plan")
+    keys = ("commit", "dashboard", "notified", "automations", "wall", "floor_plan", "neon")
     values = [raw.get(key) for key in keys]
     return Stamp(*(value if isinstance(value, str) else None for value in values))
 
@@ -140,6 +141,11 @@ def wall_digest(ctx: Context) -> str | None:
 def floor_plan_digest(ctx: Context) -> str | None:
     """``digest`` of the floor plan's dashboard, written beside the other two."""
     return digest(ctx, ctx.paths.floor_plan_dashboard)
+
+
+def neon_digest(ctx: Context) -> str | None:
+    """``digest`` of the wall dashboard in the neon look."""
+    return digest(ctx, ctx.paths.neon_dashboard)
 
 
 UNREADABLE = "unreadable"
@@ -178,7 +184,7 @@ def owed(ctx: Context) -> str | None:
             return None
         stamp = load(ctx)
         made = stamp.dashboard is not None and stamp.dashboard == digest(ctx)
-        made = made and stamp.wall == wall_digest(ctx)
+        made = made and stamp.wall == wall_digest(ctx) and stamp.neon == neon_digest(ctx)
         made = made and stamp.floor_plan == floor_plan_digest(ctx)
         loaded = stamp.automations == automations_now(ctx)
         if not (stamp.commit == commit and made and loaded):
@@ -205,6 +211,7 @@ def made_by_apply(ctx: Context, automations: str | None) -> None:
         if commit and made is not None:
             stamp = Stamp(commit=commit, dashboard=made, automations=automations)
             stamp.wall, stamp.floor_plan = wall_digest(ctx), floor_plan_digest(ctx)
+            stamp.neon = neon_digest(ctx)
             save(ctx, stamp)
     except Exception:  # whatever goes wrong here, apply's outcome stands
         return
@@ -310,6 +317,7 @@ def _refresh(ctx: Context, title: Text, release: str | None) -> str | None:
     try:
         stamp = Stamp(commit=commit, dashboard=digest(ctx), automations=loaded)
         stamp.wall, stamp.floor_plan = wall_digest(ctx), floor_plan_digest(ctx)
+        stamp.neon = neon_digest(ctx)
         save(ctx, stamp)
     except OSError as error:
         ctx.warn(f"That could not be recorded ({error}); the next run makes it again.")

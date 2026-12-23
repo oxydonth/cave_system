@@ -493,7 +493,7 @@ and apply. `stays_on` takes the `id`s of lamps of the file; a wrong one is refus
   and a lamp with `dusk` can come on again (rule B9): at dusk, if you press early, or when somebody
   comes home later in the evening.
 
-The words are German while **Notify: message language** is `Deutsch`; the wall dashboard follows
+The words are German while **Language of messages and dashboard** is `Deutsch`; the wall dashboard follows
 the language of the user's profile, as the rest of its card does.
 
 **A machine's plug is no lamp.** `apply` refuses a lamp whose `entity` is the `switch` of a machine

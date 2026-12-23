@@ -150,7 +150,7 @@ class CaveWallCard extends HTMLElement {
   getCardSize() { return 12; }
   set hass(h) { const first = !this._h; this._h = h; if (first) this._load();
     if (!this._down || Date.now() - this._down > 5000) this._draw(); }   // nothing is redrawn under a finger
-  get _lang() { return String(this._h?.locale?.language || "en").startsWith("de") ? "de" : "en"; }
+  get _lang() { return String(this._c?.language || this._h?.locale?.language || "en").startsWith("de") ? "de" : "en"; }
   _t(key) { return TEXT[this._lang][key] ?? TEXT.en[key] ?? key; }
   _fmt(n, d = 1) { return n === null || n === undefined ? "–" : n.toLocaleString(this._lang === "de" ? "de-DE" : "en-GB", {minimumFractionDigits: d, maximumFractionDigits: d}); }
   _since(s) { const m = Math.max(0, Math.round((Date.now() - Date.parse(s)) / 60000)); return !Number.isFinite(m) ? "" : m < 60 ? `${m} ${this._t("minutes")}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} ${this._t("hours")}`; }

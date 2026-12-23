@@ -7,6 +7,7 @@ and review the diff. The templates are rendered by Home Assistant's own engine.
 
 import os
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -19,14 +20,15 @@ from homeassistant.helpers.template import Template
 from custom_components.cave_bins.renewal import PROBLEMS
 from tools.render_dashboard import (
     BINS,
+    NEON,
     DashboardError,
     bins_list_template,
     bins_summary_template,
-    speaking,
     check_dashboard,
     main,
     render_file,
     render_wall_file,
+    speaking,
 )
 
 HOME = Path(__file__).parent / "golden_bins"
@@ -45,7 +47,11 @@ def view(dashboard: dict[str, Any], path: str) -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize(
     ("name", "render"),
-    [("dashboard.yaml", render_file), ("wall.yaml", render_wall_file)],
+    [
+        ("dashboard.yaml", render_file),
+        ("wall.yaml", render_wall_file),
+        ("neon.yaml", partial(render_wall_file, look=NEON)),
+    ],
 )
 def test_output_matches_the_golden_file(name: str, render: Any) -> None:
     actual = render(HEATING, bins=BINS_FILE)
@@ -74,15 +80,14 @@ def test_the_cards_of_a_home_with_bins() -> None:
         }
     ]
     assert card["tap_action"] == {"action": "navigate", "navigation_path": "/cave-heating/more"}
-    assert [c["heading"] for c in view(dashboard, "more") if c.get("heading") == "Bins"] == [
-        "Bins"
-    ]
+    assert [c["heading"] for c in view(dashboard, "more") if c.get("heading") == "Bins"] == ["Bins"]
     wall = yaml.safe_load(render_wall_file(HEATING, bins=BINS_FILE))
     assert wall["views"][0]["cards"][0]["bins"] == {"entity": BINS, "path": "/cave-heating/more"}
 
 
 def test_a_home_without_bins_has_none_of_it() -> None:
-    for text in (render_file(HEATING), render_wall_file(HEATING)):
+    looks = render_wall_file(HEATING), render_wall_file(HEATING, look=NEON)
+    for text in (render_file(HEATING), *looks):
         assert "cave_bins" not in text
         assert "bins" not in text.lower()
 
@@ -99,7 +104,8 @@ def test_the_command_line_takes_the_file(tmp_path: Path) -> None:
     output = tmp_path / "heating.yaml"
     assert main([str(HEATING), str(output), "--bins", str(BINS_FILE)]) == 0
     assert output.read_text(encoding="utf-8") == render_file(HEATING, bins=BINS_FILE)
-    assert "bins:" in (tmp_path / "wall.yaml").read_text(encoding="utf-8")
+    for name in ("wall.yaml", "neon.yaml"):
+        assert "bins:" in (tmp_path / name).read_text(encoding="utf-8")
 
 
 def rendered(

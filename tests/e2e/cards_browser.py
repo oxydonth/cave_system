@@ -104,13 +104,23 @@ def lamps(count: int = 3, good_night: bool = False) -> lamp_file.Lamps:
 
 def wall_config(count: int = 3, good_night: bool = False) -> dict[str, Any]:
     machines = parse_laundry(yaml.safe_load(LAUNDRY))
-    return wall_card(home(), lamps(count, good_night), machines, parcels=True, bins=True)
+    card = wall_card(home(), lamps(count, good_night), machines, parcels=True, bins=True)
+    return without_language(card)
+
+
+def without_language(card: dict[str, Any]) -> dict[str, Any]:
+    """The configuration without its ``language``, as written by hand or by the release before:
+    the card then follows the profile, which the tests set (``window.language``). The key itself
+    has tests of its own."""
+    assert card.pop("language") == "en", "the generator always writes it"
+    return card
 
 
 def plan_config() -> dict[str, Any]:
     heating = lamp_file.heating_of(yaml.safe_load(HEATING))
     plan = plan_file.parse(yaml.safe_load(PLAN), heating, ["lamp_1"], ["dryer"])
-    return plan_card(plan, home(), lamps(1), parse_laundry(yaml.safe_load(LAUNDRY)))
+    card = plan_card(plan, home(), lamps(1), parse_laundry(yaml.safe_load(LAUNDRY)))
+    return without_language(card)
 
 
 # A stub of what a card uses of Home Assistant: states, callService, callWS, the locale.
@@ -163,10 +173,13 @@ STATES = """([config, extra]) => {
 class Card:
     """One card mounted in a page of its own."""
 
-    def __init__(self, page: Page, requests: list[str], errors: list[str]) -> None:
+    def __init__(
+        self, page: Page, requests: list[str], errors: list[str], fonts: list[str]
+    ) -> None:
         self.page = page
         self.requests = requests
         self.errors = errors
+        self.fonts = fonts  # the font files that were asked for
 
     def js(self, expression: str, arg: Any = None) -> Any:
         return self.page.evaluate(expression, arg)
@@ -194,8 +207,13 @@ def open_card(
     size: tuple[int, int] = (1280, 800),
     touch: bool = False,
     before: str = "",
+    fonts: bool = True,
+    wall_card_first: bool = True,
 ) -> Card:
-    """The card ``name`` (``wall`` or ``plan``) with ``config``; ``None`` loads the file only."""
+    """The card ``name`` (``wall``, ``plan`` or ``neon``) with ``config``; ``None`` loads the file
+    only. The neon card stands on the wall card, which is loaded before it unless
+    ``wall_card_first`` is off. Its font is served from the release's files, or with ``fonts``
+    off is not there."""
     context = browser.new_context(
         viewport={"width": size[0], "height": size[1]}, has_touch=touch, is_mobile=touch
     )
@@ -203,7 +221,16 @@ def open_card(
     errors: list[str] = []
     requests: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    served: list[str] = []
+    # A font that is not there is the browser's own line in the console, not an error of the card.
+    page.on(
+        "console",
+        lambda m: (
+            errors.append(m.text)
+            if m.type == "error" and (fonts or "Failed to load resource" not in m.text)
+            else None
+        ),
+    )
     body = (
         '<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width">'
         '<link rel=icon href="data:,">'
@@ -213,8 +240,15 @@ def open_card(
 
     def serve(route: Any) -> None:
         url = route.request.url
+        font = url.removeprefix("http://cards.invalid/local/cave/fonts/")
         if url == "http://cards.invalid/":
             route.fulfill(body=body, content_type="text/html")
+        elif font != url:
+            served.append(font)
+            if fonts and (WWW / "fonts" / font).is_file():
+                route.fulfill(path=WWW / "fonts" / font, content_type="font/woff2")
+            else:
+                route.fulfill(status=404)
         else:
             requests.append(url)
             route.abort()
@@ -223,9 +257,12 @@ def open_card(
     page.goto("http://cards.invalid/")
     page.add_script_tag(content=STUB)
     # As a classic script, so that the tests can read the card's tables.
+    if name == "neon" and wall_card_first:
+        page.add_script_tag(content=(WWW / "cave-wall-card.js").read_text(encoding="utf-8"))
     page.add_script_tag(content=(WWW / f"cave-{name}-card.js").read_text(encoding="utf-8"))
-    page.wait_for_function(f"!!customElements.get('cave-{name}-card')")
-    card = Card(page, requests, errors)
+    if name != "neon" or wall_card_first:
+        page.wait_for_function(f"!!customElements.get('cave-{name}-card')")
+    card = Card(page, requests, errors, served)
     if config is not None:
         card.js(STATES, [config, None])
         if before:

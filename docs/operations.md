@@ -394,8 +394,8 @@ share (concept section 4.5):
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
    an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml`,
    `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml` and `laundry.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
-   and applies nothing. The same run makes the wall's and the floor plan's files beside it
-   (`dashboards/wall.yaml`, `dashboards/floor_plan.yaml`). Each file is replaced in one step, and left untouched when it comes out
+   and applies nothing. The same run makes the wall's, the neon look's and the floor plan's files
+   beside it (`dashboards/wall.yaml`, `dashboards/neon.yaml`, `dashboards/floor_plan.yaml`). Each file is replaced in one step, and left untouched when it comes out
    the same. Nothing is reloaded, as after `./cave apply`: Home Assistant reads a changed
    dashboard file by itself the next time the page is opened. If the generator fails, the release
    stays installed (exit status 0), the dashboard stays as it was, and one notification says so
@@ -412,7 +412,10 @@ share (concept section 4.5):
 
 The dashboard is the update's to keep right in one more way: `cave update --recover` (after every
 run of the update units, and at boot) and a run that finds nothing to install make it again when
-it is not the one the checked-out release makes from the applied copies. That covers a
+it is not the one the checked-out release makes from the applied copies, or when the setting
+**Language of messages and dashboard** names another language than the heating dashboard is in
+(asked once per run, with a time limit of 3 seconds; no answer changes nothing and keeps the
+language of the file). That covers a
 regeneration that was cut off or failed (tried at every such run, notified once per release), a
 release installed by a version of `cave update` without step 5 (the first release with it is
 installed by the one before; its recovery right after makes the dashboard), a dashboard put back

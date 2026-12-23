@@ -59,9 +59,7 @@ def german_home(server, run_cave, fake_ha):
 
 
 # ------------------------------------------------------------------------- the setting changed
-def test_apply_makes_the_dashboard_german_and_back_the_bytes_of_before(
-    server, run_cave, fake_ha
-):
+def test_apply_makes_the_dashboard_german_and_back_the_bytes_of_before(server, run_cave, fake_ha):
     fake_ha.services["cave_heating"] = ["reload"]
     assert run_cave("apply").code == 0
     before = file(server).read_bytes()

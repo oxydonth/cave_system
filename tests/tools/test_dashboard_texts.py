@@ -221,11 +221,12 @@ def test_a_name_appears_as_the_file_has_it(
         }
     }
 
-    heating, wall, _plan = render_home(home, tmp_path, language)
+    heating, wall, _plan, neon = render_home(home, tmp_path, language)
 
     dashboard = yaml.safe_load(heating)
     assert NAME in [view["title"] for view in dashboard["views"]]
-    assert yaml.safe_load(wall)["views"][0]["cards"][0]["rooms"][0]["name"] == NAME
+    for file in (wall, neon):
+        assert yaml.safe_load(file)["views"][0]["cards"][0]["rooms"][0]["name"] == NAME
     leaving = dashboard["views"][0]["sections"][0]["cards"][3]["tap_action"]["confirmation"]
     assert NAME in leaving["text"]
 
@@ -234,10 +235,14 @@ def test_the_command_line_takes_the_language(tmp_path: Path) -> None:
     """Without ``--language`` and with English the bytes are the same ones; German is written
     with its line in the header of all three files and its language for the cards."""
     source = Path(__file__).parent / "golden" / "demo_home" / "heating.yaml"
-    for name, arguments in {"none": [], "en": ["--language", "en"], "de": ["--language", "de"]}.items():
+    for name, arguments in {
+        "none": [],
+        "en": ["--language", "en"],
+        "de": ["--language", "de"],
+    }.items():
         assert main([str(source), str(tmp_path / name / "heating.yaml"), *arguments]) == 0
 
-    for file in ("heating.yaml", "wall.yaml", "floor_plan.yaml"):
+    for file in ("heating.yaml", "wall.yaml", "neon.yaml", "floor_plan.yaml"):
         assert (tmp_path / "en" / file).read_bytes() == (tmp_path / "none" / file).read_bytes()
         german = (tmp_path / "de" / file).read_text(encoding="utf-8").splitlines()
         assert german[2] == "# Language: de", file

@@ -240,6 +240,8 @@ class FakeStack:
     wall: str | None = None
     #: The same for ``dashboards/floor_plan.yaml``.
     floor_plan: str | None = None
+    #: The same for ``dashboards/neon.yaml``.
+    neon: str | None = None
 
     def start(self, release: str, services: Sequence[str] = SERVICES) -> None:
         """Create ``services``' containers from the checkout, as ``up`` does."""
@@ -578,6 +580,8 @@ class FakeStack:
             (ha / "dashboards/wall.yaml").write_text(self.wall)
         if self.floor_plan is not None:
             (ha / "dashboards/floor_plan.yaml").write_text(self.floor_plan)
+        if self.neon is not None:
+            (ha / "dashboards/neon.yaml").write_text(self.neon)
         if automations is not None:
             if "automations" in self.before:
                 self.before["automations"](release)

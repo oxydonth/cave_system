@@ -96,12 +96,17 @@ def file_language(ctx: Context) -> str:
 
 def _content(ctx: Context) -> tuple[tuple[bytes, int] | None, ...]:
     """The bytes and mode of each file the generator writes into ``dashboards/`` (the heating's,
-    the wall's and the floor plan's): it writes a file when it is not what it makes. ``None`` for
-    one that cannot be read, is not there or is not a regular file (read without following a
-    link, ``nofollow``)."""
+    the wall's, the neon look's and the floor plan's): it writes a file when one is not what it
+    makes. ``None`` for one that cannot be read, is not there or is not a regular file (read
+    without following a link, ``nofollow``)."""
     found: list[tuple[bytes, int] | None] = []
     paths = ctx.paths
-    for path in (paths.dashboard, paths.wall_dashboard, paths.floor_plan_dashboard):
+    for path in (
+        paths.dashboard,
+        paths.wall_dashboard,
+        paths.neon_dashboard,
+        paths.floor_plan_dashboard,
+    ):
         try:
             found.append(nofollow.read_bytes_and_mode(path, ctx.paths.data))
         except OSError:

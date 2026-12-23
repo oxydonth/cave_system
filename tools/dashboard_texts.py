@@ -40,6 +40,7 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     # --- the two dashboards' and their views' titles ---
     "title_heating": _("Heating", "Heizung"),
     "title_wall": _("Wall", "Wandanzeige"),
+    "title_neon": _("Neon", "Neon"),
     "title_home": _("Home", "Zuhause"),
     "title_costs": _("Costs", "Kosten"),
     "title_plan": _("Plan", "Grundriss"),
@@ -473,12 +474,8 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "kind_not_priced": _("not priced", "ohne Preis"),
     # --- costs: two weeks ---
     "two_weeks": _("Two weeks", "Zwei Wochen"),
-    "week_a": _(
-        "Week A from {day}: **{units}** units.", "Woche A, {day}: **{units}** Einheiten."
-    ),
-    "week_b": _(
-        "Week B from {day}: **{units}** units.", "Woche B, {day}: **{units}** Einheiten."
-    ),
+    "week_a": _("Week A from {day}: **{units}** units.", "Woche A, {day}: **{units}** Einheiten."),
+    "week_b": _("Week B from {day}: **{units}** units.", "Woche B, {day}: **{units}** Einheiten."),
     "week_b_against_a": _(
         "Week B against week A: **{percent} %**.", "Woche B gegenüber Woche A: **{percent} %**."
     ),

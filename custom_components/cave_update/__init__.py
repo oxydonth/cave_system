@@ -50,6 +50,16 @@ views:
         content: >-
           This page is not made yet. With rooms in `cave/heating.yaml`, `./cave apply` makes it.
 """,
+    "dashboards/neon.yaml": """\
+# Placeholder until `./cave apply` generates the neon dashboard from cave/heating.yaml.
+title: Neon
+views:
+  - title: Neon
+    cards:
+      - type: markdown
+        content: >-
+          This page is not made yet. With rooms in `cave/heating.yaml`, `./cave apply` makes it.
+""",
 }
 """The files of ``configuration.yaml``'s generated dashboards that this integration fills in where
 there are none, by their path in the configuration directory."""
