@@ -3,6 +3,8 @@ in both languages."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -56,7 +58,6 @@ async def setup(
     state: str = "3",
     service: str = "ok",
     as_of: datetime | None = NOON_BEFORE,
-    german: bool = False,
 ) -> None:
     await hass.config.async_set_time_zone("Europe/Berlin")
     freezer.move_to(at(1, 12))
@@ -70,8 +71,13 @@ async def setup(
             "as_of": None if as_of is None else as_of.isoformat(),
         },
     )
-    if german:
-        hass.states.async_set("input_select.cave_message_language", "Deutsch")
+
+
+@contextmanager
+def file_in(german: bool) -> Iterator[None]:
+    """The templates of a file in one language, as the generator makes them."""
+    with render_dashboard.speaking("de" if german else "en"):
+        yield
 
 
 def lines_of(warnings: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
@@ -117,12 +123,14 @@ def render(hass: HomeAssistant, content: str) -> list[str]:
     return [line for line in rendered.split("\n") if line.strip()]
 
 
-def summary(hass: HomeAssistant) -> list[str]:
-    return render(hass, render_dashboard.warnings_summary_template(HOME))
+def summary(hass: HomeAssistant, german: bool = False) -> list[str]:
+    with file_in(german):
+        return render(hass, render_dashboard.warnings_summary_template(HOME))
 
 
-def listed(hass: HomeAssistant) -> list[str]:
-    return render(hass, render_dashboard.warnings_list_template())
+def listed(hass: HomeAssistant, german: bool = False) -> list[str]:
+    with file_in(german):
+        return render(hass, render_dashboard.warnings_list_template())
 
 
 @pytest.mark.parametrize(
@@ -139,8 +147,8 @@ def listed(hass: HomeAssistant) -> list[str]:
         (
             True,
             [
-                "**Sturm**, Stufe 3, heute 18:00 bis 23:00",
-                "**Hitze**, Vorabinformation, morgen 11:00 bis 19:00",
+                "**Sturm**, Stufe 3, heute 18:00 bis 23:00 Uhr",
+                "**Hitze**, Vorabinformation, morgen 11:00 bis 19:00 Uhr",
                 "Fenster offen: Room A. Vielleicht offen: Room B.",
             ],
         ),
@@ -157,10 +165,9 @@ async def test_one_line_per_kind_with_the_open_windows(
             item("storm", 3, at(1, 20), at(1, 23)),
             item("heat", 2, at(2, 11), at(2, 19), advance=True),
         ],
-        german=german,
     )
     windows(hass, ("a", "contact"), ("b", "guess"))
-    assert summary(hass) == expected
+    assert summary(hass, german) == expected
 
 
 @pytest.mark.parametrize(
@@ -258,8 +265,30 @@ async def test_a_short_gap_is_not_said(hass: HomeAssistant, freezer: FrozenDateT
 async def test_without_the_service_it_is_never_said_that_there_are_none(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    await setup(hass, freezer, [], state="0", service="unreachable", as_of=at(1, 10), german=True)
-    assert listed(hass)[0] == "Keine Warnungen, Stand heute 10:00."
+    await setup(hass, freezer, [], state="0", service="unreachable", as_of=at(1, 10))
+    assert listed(hass, german=True)[0] == "Keine Warnungen, Stand heute 10:00 Uhr."
+
+
+@pytest.mark.parametrize(
+    ("german", "expected"),
+    [
+        (False, "**Storm**, level 3, today 18:00 to tomorrow 07:00"),
+        (True, "**Sturm**, Stufe 3, heute 18:00 Uhr bis morgen 07:00 Uhr"),
+    ],
+)
+async def test_a_warning_over_two_days(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, german: bool, expected: str
+) -> None:
+    await setup(hass, freezer, [item("storm", 3, at(1, 18), at(2, 7))])
+    assert listed(hass, german)[0] == expected
+
+
+async def test_a_day_further_off_has_its_weekday_and_date(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    await setup(hass, freezer, [item("storm", 3, at(4, 18), at(4, 20))])
+    assert listed(hass)[0] == "**Storm**, level 3, Thu 04.07. 18:00 to 20:00"
+    assert listed(hass, german=True)[0] == "**Sturm**, Stufe 3, Do 04.07. 18:00 bis 20:00 Uhr"
 
 
 async def test_the_services_text_is_marked_and_stays_plain(

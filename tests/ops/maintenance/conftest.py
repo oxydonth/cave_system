@@ -70,8 +70,11 @@ GENERATOR_IN_CONTAINER = "/cave/tools/render_dashboard.py"
 
 def fake_dashboard(generator: str, applied: str, options: Sequence[str] = ()) -> str:
     """What the fake generator writes: which generator made it, from which applied copy, and the
-    options it was given (but ``--automations``, which every run of this release has)."""
+    options it was given (but ``--automations``, which every run of this release has). Like the
+    real one, it says in its header a language that is not English."""
     lines = [f"# made by {generator}", f"# from {applied!r}", *(f"# {o}" for o in options)]
+    if "--language" in options:
+        lines.insert(0, f"# Language: {options[list(options).index('--language') + 1]}")
     return "\n".join(lines) + "\n"
 
 
