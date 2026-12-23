@@ -18,6 +18,7 @@ from playwright.sync_api import Browser, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 from tests.e2e import cards_browser as cards
+from tools import render_dashboard
 
 PHONE, TABLET, DESKTOP = (390, 844), (820, 1180), (1440, 900)
 SIZES = [PHONE, TABLET, DESKTOP, (360, 640), (915, 412), (1280, 800), (1024, 640)]
@@ -1825,7 +1826,8 @@ def with_tv(browser: Browser, **options: Any) -> cards.Card:
         "cast": CAST,
         "apps": [["com.netflix.ninja", "Netflix"]],
     }
-    return cards.open_card(browser, "wall", config, **options)
+    config["words"] = config["words"] + render_dashboard._wall_words(["tv"])
+    return cards.open_card(browser, options.pop("name", "wall"), config, **options)
 
 
 def tv_is(card: cards.Card, state: str, cast: str = "off", **attributes: Any) -> None:
@@ -1876,3 +1878,64 @@ def test_the_tvs_title_is_shown_as_text_cut_and_loads_nothing(browser: Browser) 
     assert card.js("() => window.pwned || null") is None
     assert not [url for url in card.requests if "example.invalid" in url]
     assert card.errors == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "",
+        "customElements.define('cave-tv-card', class extends HTMLElement {"
+        " show() { throw new Error('the TV file'); } });",
+    ],
+    ids=["missing", "failing"],
+)
+def test_without_the_tv_file_the_wall_card_draws_everything_else(
+    browser: Browser, script: str
+) -> None:
+    card = with_tv(browser, tv_script=script)
+    tv_is(card, "on")
+    _warned(card, [_line("storm", 3)], rooms=[])
+
+    assert len(card.texts("[data-room]")) == 4
+    assert card.text("[data-room='0'] .tv")
+    assert card.text(".b1")
+    assert card.texts(".chip.dwd")
+    assert card.texts(".night .act")
+    assert card.texts(".tvkey") == []
+    card.js("() => { sr('[data-room=\\'1\\']').click(); sr('[data-step=\\'1\\']').click(); }")
+    card.wait(1500)
+    assert [service for _, service, _ in card.calls()] == ["set_temperature"]
+    assert card.errors == []
+
+
+def test_the_neon_card_shows_the_tv_too_and_speaks_german(browser: Browser) -> None:
+    card = with_tv(browser, name="neon", before="language = 'de'")
+    tv_is(card, "on")
+
+    assert "Netflix" in card.text(".tvline")
+    labels = card.js("() => all('.tvkey').map(b => b.getAttribute('aria-label'))")
+    assert labels == ["Leiser", "Abspielen", "Pause", "Lauter", "Ausschalten"]
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [{"entity": "switch.heater"}, {"off": "input_button.cave_everything_off"}],
+    ids=["entity", "button"],
+)
+def test_the_tv_card_takes_no_other_entity_and_button(
+    browser: Browser, wrong: dict[str, str]
+) -> None:
+    config = cards.wall_config()
+    config["tv"] = {
+        "entity": TV,
+        "name": "Living room TV",
+        "off": "input_button.cave_tv_off",
+        "apps": [],
+    } | wrong
+    card = cards.open_card(browser, "wall", config)
+    card.js("([e]) => { S(e, 'on'); push(); }", [config["tv"]["entity"]])
+    card.wait(150)
+
+    assert card.texts(".tvline") == []
+    assert card.texts(".tvkey") == []
+    assert card.texts("[data-room]")

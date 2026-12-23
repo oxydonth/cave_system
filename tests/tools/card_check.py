@@ -11,6 +11,11 @@ the card but its own, and name only its own and the wall card to the registry of
 may register the fonts beside it, in the one exact form of :data:`FONTS`, the only use of
 ``document`` and of ``FontFace``.
 
+The TV card (concept section 23) is the TV's part of the wall card, in a file of its own with a
+limit of its own. It alone may call the TV's four ``media_player`` services; it has no websocket,
+no navigation and no ``window``, and ``show`` is the one place that sets its ``_may``. The wall card
+may hand ``hass`` to it, in one exact form, and to nothing else.
+
 It reads the source in three parts: the code with comments, strings and regular expressions
 blanked (the text of a template literal too, not the code inside ``${...}``), the strings, and the
 source as a whole. Where it can, it refuses a whole form and allows the few uses the cards have
@@ -24,9 +29,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-MAX_LINES = 480
-MAX_BYTES = 49_000
+MAX_LINES = 450
+MAX_BYTES = 46_000
 
+#: The TV's part of the wall card, and its own, smaller limits (lines, bytes).
+TV = "cave-tv-card.js"
+LIMITS = {TV: (60, 5_000)}
 #: The card that is the wall card drawn in another look: a subclass of it in one file.
 LOOK = "cave-neon-card.js"
 #: The one way a card uses ``document``: the fonts beside the card, from the same host. A font that
@@ -147,6 +155,17 @@ ONLY_AS = {
     "_may": r"(this\._may\[`[^`]*`\]\?\.includes\(|this\._may = (may;|\{\s*\"[^\"]*\": may\};))",
     "innerHTML": r"(this\.shadowRoot\.innerHTML = |\bel\.innerHTML = html;)",
 }
+#: The TV card's forms, in place of the ones above where it has less.
+TV_ONLY_AS = ONLY_AS | {
+    "_h": r"(this\._h\.(states\[|callService\()|this\._h\?\.locale\b|&& this\._h \? |this\._h = h;)",
+    "window": r"(?!)",
+    "history": r"(?!)",
+    "location": r"(?!)",
+    "customElements": r'(?<![.\w])customElements\.(get|define)\("cave-tv-card"',
+    "CustomEvent": r'new CustomEvent\("hass-notification",',
+}
+#: The wall card's one form of its own: it hands ``hass`` and its configuration to the TV card.
+WALL_OWN_AS = {"_h": ONLY_AS["_h"] + r'|this\.\$\("cave-tv-card"\)\?\.show\(this\._h, this\._c\)'}
 #: The look's one form of its own: it waits for the wall card and defines itself.
 LOOK_ONLY_AS = {
     "customElements": r"customElements\."
@@ -155,6 +174,14 @@ LOOK_ONLY_AS = {
 # Computed member access, `base[index]`: a number, or one of these (the last name before the
 # bracket, and the index as the code has it, strings blanked).
 INDEXED: dict[str, frozenset[tuple[str, str]]] = {
+    TV: frozenset(
+        {
+            ("_may", "`${domain} ${service}`"),
+            ("a", "0"),
+            ("states", "e"),
+            ("}", "c"),
+        }
+    ),
     LOOK: frozenset(
         {
             ("WORDS", "this._lang"),
@@ -221,6 +248,15 @@ FORBIDDEN_TEXT = (
 # Each card's services, all through its one `_call`.
 SERVICES: dict[str, frozenset[str]] = {
     LOOK: frozenset(),
+    TV: frozenset(
+        {
+            "media_player.volume_down",
+            "media_player.media_play",
+            "media_player.media_pause",
+            "media_player.volume_up",
+            "input_button.press",
+        }
+    ),
     "cave-wall-card.js": frozenset(
         {
             "climate.set_temperature",
@@ -229,15 +265,12 @@ SERVICES: dict[str, frozenset[str]] = {
             "homeassistant.toggle",
             "select.select_option",
             "input_button.press",
-            "media_player.volume_down",
-            "media_player.media_play",
-            "media_player.media_pause",
-            "media_player.volume_up",
         }
     ),
     "cave-plan-card.js": frozenset({"homeassistant.toggle"}),
 }
-WEBSOCKET_CALLS = {
+WEBSOCKET_CALLS: dict[str, tuple[str, ...]] = {
+    TV: (),
     "cave-wall-card.js": ("history/history_during_period",),
     "cave-plan-card.js": (),
 }
@@ -385,7 +418,11 @@ def _general(name: str, text: str, source: Source) -> list[str]:
 
     for position, what in _computed(name, source.code):
         found.append(f"{at(position)}: {what} is not allowed")
-    forms = ONLY_AS | (LOOK_ONLY_AS if name == LOOK else {})
+    if name == TV:
+        forms = TV_ONLY_AS
+    else:
+        own = {LOOK: LOOK_ONLY_AS, "cave-wall-card.js": WALL_OWN_AS}
+        forms = ONLY_AS | own.get(name, {})
     for word, form in forms.items():
         # The form is read with its strings (the source as written has the same positions).
         allowed = [m.span() for m in re.finditer(form, text)]
@@ -465,8 +502,9 @@ def problems(name: str, text: str) -> list[str]:
     if name not in SERVICES:
         return [f"{name}: not one of the system's cards ({', '.join(sorted(SERVICES))})"]
     found: list[str] = []
-    if len(text.splitlines()) > MAX_LINES or len(text.encode()) > MAX_BYTES:
-        found.append(f"{name}: larger than {MAX_LINES} lines or {MAX_BYTES} bytes")
+    lines_at_most, bytes_at_most = LIMITS.get(name, (MAX_LINES, MAX_BYTES))
+    if len(text.splitlines()) > lines_at_most or len(text.encode()) > bytes_at_most:
+        found.append(f"{name}: larger than {lines_at_most} lines or {bytes_at_most} bytes")
     if name == LOOK:
         return found + _look(name, text)
     source = split(text)
@@ -502,9 +540,12 @@ def problems(name: str, text: str) -> list[str]:
     # The services `_may` lets through are those, and no other.
     listed = set()
     assigned = [m.start() for m in re.finditer(r"this\._may = ", source.code)]
-    inside = re.search(r"\bsetConfig\(c\) \{.*?\bgetCardSize\(", source.code, re.DOTALL)
+    setter, method = "setConfig", r"\bsetConfig\(c\) \{.*?\bgetCardSize\("
+    if name == TV:
+        setter, method = "show", r"\bshow\(h, c\) \{.*?\bthis\._put\("
+    inside = re.search(method, source.code, re.DOTALL)
     if len(assigned) != 1 or inside is None or not inside.start() < assigned[0] < inside.end():
-        found.append(f"{name}: `_may` is set once, by `setConfig`")
+        found.append(f"{name}: `_may` is set once, by `{setter}`")
     guard = (
         r"_call\(domain, service, data\) \{\n\s*if \(!this\._may\[`\$\{domain\}\.\$\{service\}`\]"
         r"\?\.includes\(data\.entity_id\)\) return "
@@ -524,6 +565,8 @@ def problems(name: str, text: str) -> list[str]:
     types = tuple(t for c in calls for t in re.findall(r'type: "([^"]+)"', c))
     if len(calls) != len(WEBSOCKET_CALLS[name]) or types != WEBSOCKET_CALLS[name]:
         found.append(f"{name}: the websocket calls are {types}, not {WEBSOCKET_CALLS[name]}")
+    if name == TV:
+        return found
     # Navigation: one `pushState`, in `_go`, behind the check of the path.
     pushes = [literal(m.start()) for m in re.finditer(r"\bhistory\s*\.", source.code)]
     if len(pushes) != 1 or "history.pushState(" not in pushes[0]:

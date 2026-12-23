@@ -374,7 +374,7 @@ def test_the_fonts_are_registered_once() -> None:
     assert card_check.problems(NEON, source(NEON) + card_check.FONTS)
 
 
-@pytest.mark.parametrize("name", [name for name in CARDS if name != NEON])
+@pytest.mark.parametrize("name", [name for name in CARDS if name not in (NEON, card_check.TV)])
 def test_no_other_card_may_use_the_fonts_registration(name: str) -> None:
     text = source(name) + "\n" + card_check.FONTS
     assert any("`document`" in problem for problem in card_check.problems(name, text))
@@ -423,7 +423,7 @@ def test_the_resources_are_the_cards_with_their_hashes() -> None:
             f"{hashlib.sha256((WWW / name).read_bytes()).hexdigest()[:12]}",
             "type": "module",
         }
-        for name in ("cave-wall-card.js", "cave-plan-card.js", "cave-neon-card.js")
+        for name in ("cave-wall-card.js", "cave-plan-card.js", "cave-neon-card.js", "cave-tv-card.js")
     ]
     assert lovelace["resources"] == expected
 
@@ -460,7 +460,7 @@ def test_the_wall_cards_reasons_are_the_integrations() -> None:
     assert sorted(_list(WALL, "REASONS")) == sorted(reason.value for reason in Reason)
 
 
-@pytest.mark.parametrize("name", [name for name in CARDS if name != NEON])
+@pytest.mark.parametrize("name", [name for name in CARDS if name not in (NEON, card_check.TV)])
 def test_the_weather_states_are_home_assistants(name: str) -> None:
     match = re.search(r"const WEATHER = \{(.*?)\};", source(name), re.DOTALL)
     assert match is not None
@@ -480,3 +480,71 @@ def test_the_banners_kinds_are_the_attention_sensors() -> None:
     package = (REPO / "homeassistant" / "packages" / "cave_notifications.yaml").read_text()
     sensors = re.findall(r"unique_id: cave_attention_(\w+)", package)
     assert sorted(kinds) == sorted(ATTENTION_KINDS) == sorted(sensors)
+
+
+# ------------------------------------------------ the TV's part, a file of its own (WP82)
+
+TV = card_check.TV
+
+
+def test_only_the_tv_card_may_call_the_media_players_services() -> None:
+    four = {name for name in card_check.SERVICES[TV] if name.startswith("media_player.")}
+    assert len(four) == 4
+    for name in CARDS:
+        if name != TV:
+            assert not four & card_check.SERVICES[name]
+    pressed = 'x() { this._call("media_player", "volume_up", {}); }'
+    assert any(
+        "media_player.volume_up is not allowed" in problem
+        for problem in card_check.problems(WALL, source(WALL) + f"\n{pressed}\n")
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "said"),
+    [
+        ('"media_player", "volume_up"', '"media_player", "turn_off"', "turn_off is not allowed"),
+        (
+            "this._may = may; this._tv = t;",
+            "this._tv = t;",
+            "`_may` is set once, by `show`",
+        ),
+        (
+            "if (!this._may[`${domain}.${service}`]?.includes(data.entity_id)) return",
+            "if (false) return",
+            "`_call` must check `_may` first",
+        ),
+        ("this._h = h;", "this._h = h; history.pushState(null, '', '/x');", "`history`"),
+        ("this._h = h;", "this._h = h; window.dispatchEvent(1);", "`window`"),
+        ("this._h = h;", "this._h = h; this._h.callWS({});", "this use of `_h`"),
+        ("this._h = h;", "this._h = h; other(this._h);", "this use of `_h`"),
+    ],
+)
+def test_the_tv_card_is_refused_anything_more(old: str, new: str, said: str) -> None:
+    text = source(TV)
+    assert old in text
+    found = card_check.problems(TV, text.replace(old, new, 1))
+    assert any(said in problem for problem in found), found
+
+
+def test_the_tv_card_has_a_small_limit_of_its_own() -> None:
+    lines, size = card_check.LIMITS[TV]
+    assert lines <= 60 and size <= 5_000
+    for over in (source(TV) + "\n" * lines, source(TV) + " " * size):
+        assert any("larger than" in problem for problem in card_check.problems(TV, over))
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "other(this._h)",
+        'this.$("cave-tv-card").hass = this._h',
+        'this.$("other-card")?.show(this._h, this._c)',
+    ],
+)
+def test_the_wall_card_hands_hass_to_the_tv_card_and_to_nothing_else(added: str) -> None:
+    found = card_check.problems(WALL, source(WALL) + f"\nx() {{ {added}; }}\n")
+    assert any("this use of `_h`" in problem for problem in found), found
+    for name in (NEON, "cave-plan-card.js"):
+        handed = 'x() { this.$("cave-tv-card")?.show(this._h, this._c); }'
+        assert card_check.problems(name, source(name) + f"\n{handed}\n")

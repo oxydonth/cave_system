@@ -201,11 +201,13 @@ def open_card(
     before: str = "",
     fonts: bool = True,
     wall_card_first: bool = True,
+    tv_script: str | None = None,
 ) -> Card:
     """The card ``name`` (``wall``, ``plan`` or ``neon``) with ``config``; ``None`` loads the file
     only. The neon card stands on the wall card, which is loaded before it unless
     ``wall_card_first`` is off. Its font is served from the release's files, or with ``fonts``
-    off is not there."""
+    off is not there. The wall card's screens get the TV card's file too, or ``tv_script`` in its
+    place; ``""`` stands for a file that did not arrive."""
     context = browser.new_context(
         viewport={"width": size[0], "height": size[1]}, has_touch=touch, is_mobile=touch
     )
@@ -254,6 +256,11 @@ def open_card(
     page.add_script_tag(content=(WWW / f"cave-{name}-card.js").read_text(encoding="utf-8"))
     if name != "neon" or wall_card_first:
         page.wait_for_function(f"!!customElements.get('cave-{name}-card')")
+    if name != "plan":
+        if tv_script is None:
+            tv_script = (WWW / "cave-tv-card.js").read_text(encoding="utf-8")
+        if tv_script:
+            page.add_script_tag(content=tv_script)
     card = Card(page, requests, errors, served)
     if config is not None:
         card.js(STATES, [config, None])

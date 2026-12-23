@@ -17,14 +17,22 @@ from unittest.mock import patch
 import pytest
 import yaml
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.persistent_notification import _async_get_or_create_notifications
 from homeassistant.config import merge_packages_config
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall, State
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml_dict
-from pytest_homeassistant.common import async_fire_time_changed, mock_restore_cache
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    mock_restore_cache,
+)
 
 import homeassistant
 from tests.packages.helpers import PACKAGE as NOTIFICATIONS
@@ -910,3 +918,43 @@ def test_no_other_generator_names_the_tvs_entities() -> None:
         text = path.read_text(encoding="utf-8")
         for name in ("media_player", "nfandroidtv", "cave_tv", "tv.yaml"):
             assert name not in text, (path.name, name)
+
+
+def cannot_be_set_up(hass: HomeAssistant, integration: str, entity_id: str, name: str) -> None:
+    """A device whose integration Home Assistant could not set up since its restart: the entity
+    is there from the registry, ``unavailable``."""
+    entry = MockConfigEntry(domain=integration, state=ConfigEntryState.SETUP_RETRY)
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(integration, name)}, name=name
+    )
+    domain, object_id = entity_id.split(".")
+    hass.states.async_remove(entity_id)
+    entity = er.async_get(hass).async_get_or_create(
+        domain, integration, name, config_entry=entry, device_id=device.id,
+        suggested_object_id=object_id,
+    )  # fmt: skip
+    assert entity.entity_id == entity_id
+    hass.states.async_set(entity_id, "unavailable", {"restored": True})
+
+
+async def test_three_days_off_after_a_restart_send_no_message_and_show_no_banner(
+    house: Home,
+) -> None:
+    cannot_be_set_up(house.hass, "androidtv_remote", TV, "Living room TV")
+    cannot_be_set_up(house.hass, "nfandroidtv", NOTIFY, "Living room TV screen")
+    cannot_be_set_up(house.hass, "cast", "media_player.tv_cast", "Living room TV cast")
+    cannot_be_set_up(house.hass, "hue", "sensor.hall", "Hall sensor")
+    house.parcels(HERMES)
+    await set_up(house.hass)
+
+    await house.passes(days=3)
+
+    told = [data["message"] for _, data in house.phone]
+    banners = [n["message"] for n in _async_get_or_create_notifications(house.hass).values()]
+    # What is not a TV is told as ever: the three days did reach the notifications.
+    assert any("Hall sensor" in text for text in told)
+    assert any("Hall sensor" in text for text in banners)
+    assert [text for text in [*told, *banners] if "TV" in text] == []
+    assert house.shown == []
+    assert house.power == []

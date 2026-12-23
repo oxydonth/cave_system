@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from cave_ops.health import check_health, wait_healthy
 from cave_ops.runner import Result
 
 CONTAINER = ["docker", "compose", "run"]
@@ -133,3 +134,33 @@ def test_taking_the_file_out_removes_the_copy_and_the_automations(
     [generator] = calls(fake_runner, GENERATOR)
     assert "--tv" not in generator
     assert calls(fake_runner, VALIDATOR) == []
+
+
+def test_a_switched_off_tv_leaves_the_stack_healthy_and_holds_no_update_up(
+    home, ctx, run_cave, fake_runner, fake_ha, write_token
+):
+    """After a restart with the TV off, Home Assistant cannot set its integrations up and its
+    entities are ``unavailable``. ``status`` says the same as with the TV on, and the health an
+    update waits for is there at once."""
+    write_token()
+    fake_runner.on(["docker", "compose", "config", "--services"], out="homeassistant\n")
+    fake_runner.on(
+        ["docker", "compose", "ps"],
+        out='{"Service": "homeassistant", "State": "running", "Health": "healthy"}\n',
+    )
+    assert run_cave("apply").code == 0
+    for domain in ("androidtv_remote", "cast", "nfandroidtv"):
+        fake_ha.components.append(domain)
+        fake_ha.entries[domain] = ["setup_retry"]
+    for entity in ("media_player.tv", "notify.tv"):
+        fake_ha.states[entity] = {"state": "unavailable", "attributes": {"restored": True}}
+    fake_ha.requests.clear()
+    fake_runner.on(["git"], out="v1\n")
+
+    result = run_cave("status")
+
+    assert result.code == 0, result.out + result.err
+    assert check_health(ctx).healthy
+    assert wait_healthy(ctx, timeout=0).healthy
+    asked = " ".join(path for _, path, _ in fake_ha.requests)
+    assert "androidtv_remote" not in asked and "nfandroidtv" not in asked
