@@ -149,7 +149,13 @@ def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str,
     heating = render_file(source, language=language, **paths)
     wall_files = {name: path for name, path in paths.items() if name in WALL_FILES}
     wall = render_wall_file(source, language=language, **wall_files)
-    neon = render_wall_file(source, language=language, look=NEON, **wall_files)
+    neon = render_wall_file(
+        source,
+        language=language,
+        look=NEON,
+        **wall_files,
+        **({"plan": paths["plan"]} if "plan" in paths else {}),
+    )
     plan = render_plan_file(
         source,
         language=language,
