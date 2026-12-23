@@ -20,6 +20,11 @@ HEATING_APPLIED_PARTS: Final = ("cave", ".applied", "heating.yaml")
 # Assistant stops.
 STORAGE_KEY: Final = f"{DOMAIN}.state"
 STORAGE_VERSION: Final = 1
+# The counts of care by use (work package 93, L14), a store of its own, written at least this
+# often while a counted unit is on (L10).
+CARE_KEY: Final = f"{DOMAIN}.care"
+CARE_VERSION: Final = 1
+CARE_LOOK_SECONDS: Final = 15 * 60.0
 STORAGE_SAVE_DELAY_SECONDS: Final = 2
 
 # The heating's entities cooling reads (concept sections 5.2 and 14.4).
@@ -58,6 +63,17 @@ def resume_entity(room: str) -> str:
     return f"button.cave_cooling_{room}_resume"
 
 
+# Care by use, by the room's and the entry's id.
+def care_entity(room: str, entry: str) -> str:
+    """On while the care is due."""
+    return f"binary_sensor.cave_cooling_{room}_care_{entry}"
+
+
+def care_done_entity(room: str, entry: str) -> str:
+    """The care was done."""
+    return f"button.cave_cooling_{room}_care_{entry}_done"
+
+
 ROOM_DEVICE_PREFIX: Final = "cooled_room_"
 
 # Services (concept section 14.5).
@@ -78,4 +94,7 @@ ATTR_RADIATORS: Final = "radiators"
 
 # Where notifications go (concept sections 4.5 and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
+# "Done" of a care (L13): ``CAVE_COOLING_CARE:<room>|<id>|<since>``.
+CARE_ACTION: Final = "CAVE_COOLING_CARE"
+PHONE_ACTION_EVENT: Final = "mobile_app_notification_action"
 NOTIFICATION_TITLE: Final = say("title")

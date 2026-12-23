@@ -11,6 +11,8 @@ Home Assistant from starting. Nothing here switches a plug (L1).
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from homeassistant.config_entries import SOURCE_IMPORT
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -28,10 +30,12 @@ from .runtime import (
     CaveLaundryConfigEntry,
     LaundryRuntime,
     applied_file_path,
+    async_load_care,
     async_load_runs,
     async_load_stored,
     read_applied_file,
 )
+from .schema import MachineConfig
 from .services import async_setup_services
 from .stored import release
 
@@ -76,14 +80,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveLaundryConfigEntry) 
     if config is None:
         release(hass, DOMAIN)
         entry.runtime_data = None
-        _remove_entities(hass, entry, machines=set())
+        _remove_entities(hass, entry, ())
         return True
     stored = await async_load_stored(hass)
     runs = await async_load_runs(hass)
-    runtime = LaundryRuntime(hass, config, stored, runs)
+    cared = any(machine.care for machine in config.machines)
+    counts = await async_load_care(hass) if cared else None
+    runtime = LaundryRuntime(hass, config, stored, runs, counts)
     release(hass, DOMAIN)
     entry.runtime_data = runtime
-    _remove_entities(hass, entry, machines={machine.id for machine in config.machines})
+    _remove_entities(hass, entry, config.machines)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     runtime.async_start()
     return True
@@ -106,13 +112,23 @@ async def async_remove_entry(hass: HomeAssistant, entry: CaveLaundryConfigEntry)
 
 
 def _remove_entities(
-    hass: HomeAssistant, entry: CaveLaundryConfigEntry, machines: set[str]
+    hass: HomeAssistant, entry: CaveLaundryConfigEntry, configured: Iterable[MachineConfig]
 ) -> None:
     """Remove the registry entries and devices of machines this configuration no longer has, so
-    that a home without the file has nothing of the laundry (17.4)."""
+    that a home without the file has nothing of the laundry (17.4), and the care entities of
+    entries a machine no longer has."""
+    machines = {machine.id for machine in configured}
+    cares = {
+        (domain, f"{machine.id}:care_{item.id}{suffix}")
+        for machine in configured
+        for item in machine.care
+        for domain, suffix in ((Platform.BINARY_SENSOR, ""), (Platform.BUTTON, "_done"))
+    }
     registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if entity.unique_id.split(":", 1)[0] not in machines:
+        machine, _, key = entity.unique_id.partition(":")
+        stale = key.startswith("care_") and (entity.domain, entity.unique_id) not in cares
+        if machine not in machines or stale:
             registry.async_remove(entity.entity_id)
     devices = dr.async_get(hass)
     for device in dr.async_entries_for_config_entry(devices, entry.entry_id):

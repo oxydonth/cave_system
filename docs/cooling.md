@@ -420,6 +420,35 @@ metering plug, every figure is labelled unverified: which format Home Assistant 
 counter in is not known
 ([concept 15.5](concept.md#155-what-the-system-can-know-about-cooling)).
 
+## When it needs care
+
+The system counts the hours the unit is on, in any mode, because the fan draws air through the
+filter in each, and reminds you after real use: "Schlafzimmer: the air conditioner was on for 200
+hours since this count began. Clean the filter." Add it under the room and apply:
+
+```yaml
+    care:
+      - id: filter
+        task: Luftfilter reinigen
+        every_hours: 200
+```
+
+**Where the number is:** in the manual's chapter on care or cleaning, under the maker's name and the
+exact type from the rating label. Where the manual gives weeks, count a usual week's hours once and
+multiply. Where it says "when needed", choose a number, look at the part at the first message and
+correct it. A unit that shows its own reminder needs no entry. There is no default.
+
+The count starts at zero the first time the entry is there, so clean the part once and press
+**Done**. Time counts from one look at the unit to the next (at every report and at least every 15
+minutes), at most 30 minutes at a time; while the unit cannot be reached or Home Assistant is
+stopped nothing counts. After some days, compare the hours with the unit's history in Home
+Assistant. The message comes at the number, again after as many hours more, and only from 08:00
+until before 21:00. **Done** asks on the card first, begins the count at zero and removes the
+message; there is no undo. It only tells: the unit is never switched or held because of it.
+
+**Before you go back to an older release by hand,** take every `care` out of `cooling.yaml` and
+apply: an older release refuses the whole file, so there would be no cooling.
+
 ## 6. Do the checklist
 
 Work through [the cooling checklist](hardware-acceptance.md#9-cooling) now: the unit's entities and

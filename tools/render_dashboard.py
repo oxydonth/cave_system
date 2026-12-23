@@ -2208,6 +2208,118 @@ def _garage_section(garage: Garage) -> dict[str, Any]:
 LAUNDRY_ID = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 
 
+# ---------------------------------------------------------------------------------------------
+# Care by use (work package 93, concept section 17.3, L9 to L14)
+# ---------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Care:
+    """One entry of ``care``: what the cards need of it."""
+
+    id: str
+    task: str
+
+
+def _parse_care(raw: Any, where: str) -> tuple[Care, ...]:
+    """The entries of a machine's or room's ``care``; the integration's validator judges the
+    rest of them."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise DashboardError(f"{where}: care must be a list")
+    found: list[Care] = []
+    for index, item in enumerate(raw):
+        entry = item.get("id") if isinstance(item, Mapping) else None
+        task = item.get("task") if isinstance(item, Mapping) else None
+        if not isinstance(entry, str) or not ROOM_ID.fullmatch(entry):
+            raise DashboardError(f"{where}: care[{index}]: id must be a lower-case ASCII slug")
+        if not isinstance(task, str) or not task.strip().removesuffix(".").strip():
+            raise DashboardError(f"{where}: care[{index}]: task must be a non-empty text")
+        found.append(Care(entry, task.strip().removesuffix(".").rstrip()))
+    return tuple(found)
+
+
+def _care_text(task: str) -> str:
+    """A task as a person typed it, in Markdown: also no list is begun by how it begins."""
+    text = markdown_text(task)
+    return _as_is(re.sub(r"^(\d*)([-+.)])(?=\s|$)", r"\1\\\2", text))
+
+
+def care_template(entity: str, care: Care, key: str) -> str:
+    """ "Clean the filter: 12 of 30 runs since 3 May", marked while it is due."""
+    day = "{{ cave_date(as_datetime(s.attributes.since) | as_local, 'day_month') }}"
+    line = _raw(
+        key,
+        wrap=True,
+        task=_care_text(care.task),
+        count="{{ cave_number(s.attributes.count) }}",
+        every="{{ cave_number(s.attributes.every) }}",
+        day=day,
+    )
+    return _with_helpers(
+        "\n".join(
+            [
+                f"{{% set s = states[{json.dumps(entity)}] -%}}",
+                "{% if s and s.attributes.count is number -%}",
+                "- " + line + "{#",
+                "#}{% if s.state == 'on' %}, **" + _raw("care_due") + "**{% endif %}",
+                "{% else -%}",
+                "- " + _care_text(care.task) + ": " + _raw("laundry_not_loaded"),
+                "{% endif -%}",
+            ]
+        )
+        + "\n"
+    )
+
+
+def _care_cards(entity: str, done: str, care: Care, key: str) -> list[Card]:
+    """A care's line and its button "Done", which asks before it is pressed (L13)."""
+    press = _confirmed("button.press", done, _t("care_confirmation"))
+    return [
+        {"type": "markdown", "content": care_template(entity, care, key)},
+        {
+            "type": "tile",
+            "entity": done,
+            "name": dict(OWN_NAME),
+            "icon": "mdi:wrench-check",
+            "hide_state": True,
+            "tap_action": dict(press),
+            "icon_tap_action": dict(press),
+            "hold_action": dict(NO_ACTION),
+        },
+    ]
+
+
+def _care_status(name: str, care: Care, entity: str) -> Card:
+    """A care on the start view, only while it is due; a tap opens "More"."""
+    more = _navigate(MORE_PATH)
+    return {
+        "type": "tile",
+        "entity": entity,
+        "name": f"{name}: {care.task}",
+        "icon": "mdi:wrench-clock",
+        "hide_state": True,
+        "tap_action": more,
+        "icon_tap_action": dict(more),
+        "hold_action": dict(NO_ACTION),
+        "visibility": [{"condition": "state", "entity": entity, "state": "on"}],
+        "grid_options": {"columns": "full"},
+    }
+
+
+def laundry_care(machine: str, entry: str) -> tuple[str, str]:
+    """A machine's care sensor and its button "Done"."""
+    prefix = f"cave_laundry_{machine}_care_{entry}"
+    return f"binary_sensor.{prefix}", f"button.{prefix}_done"
+
+
+def cooling_care(room: str, entry: str) -> tuple[str, str]:
+    """A room's care sensor and its button "Done"."""
+    prefix = f"cave_cooling_{room}_care_{entry}"
+    return f"binary_sensor.{prefix}", f"button.{prefix}_done"
+
+
 @dataclass(frozen=True)
 class LaundryMachine:
     """What the laundry's card needs to know about one machine."""
@@ -2215,6 +2327,7 @@ class LaundryMachine:
     id: str
     name: str
     kind: str
+    care: tuple[Care, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -2262,7 +2375,8 @@ def parse_laundry(data: Any) -> Laundry:
         if not isinstance(name, str) or not name.strip():
             raise DashboardError(f"machine {machine_id}: name must be a non-empty text")
         kind = item.get("kind", machine_id)
-        machines.append(LaundryMachine(machine_id, name.strip(), str(kind)))
+        care = _parse_care(item.get("care"), f"machine {machine_id}")
+        machines.append(LaundryMachine(machine_id, name.strip(), str(kind), care))
     return Laundry(tuple(machines), data.get("price_entity") is not None)
 
 
@@ -2372,6 +2486,8 @@ def _laundry_section(laundry: Laundry) -> dict[str, Any]:
                 "hold_action": dict(no_action),
             },
         ]
+        for care in machine.care:
+            cards += _care_cards(*laundry_care(machine.id, care.id), care, "care_runs")
     cards.append({"type": "markdown", "content": laundry_template(laundry)})
     return _section(cards)
 
@@ -3033,6 +3149,7 @@ class CooledRoom:
     name: str
     unit: str
     """The air conditioner's climate entity: when it is the source, its own reading decides."""
+    care: tuple[Care, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -3053,7 +3170,8 @@ def _parse_cooled_room(raw: Any, index: int) -> CooledRoom:
     name = raw.get("name")
     if not isinstance(name, str) or not name.strip():
         raise DashboardError(f"{where}: name must be a non-empty text")
-    return CooledRoom(room_id, name, _entity_id(raw.get("unit"), f"{where}, unit"))
+    unit = _entity_id(raw.get("unit"), f"{where}, unit")
+    return CooledRoom(room_id, name, unit, _parse_care(raw.get("care"), where))
 
 
 def parse_cooling(data: Any) -> Cooling:
@@ -3202,6 +3320,11 @@ def _cooling_section(room: CooledRoom) -> dict[str, Any]:
                 "show_header_toggle": False,
                 "entities": [_own_name(entities["reason"]), _own_name(entities["resume"])],
             },
+            *(
+                card
+                for care in room.care
+                for card in _care_cards(*cooling_care(room.id, care.id), care, "care_hours")
+            ),
         ]
     )
 
@@ -4725,8 +4848,20 @@ def _start_view(
         to_say.append(warnings_status(home))
     if garage is not None:
         to_say.append(garage_status(garage))
-    to_say.extend(cooling_status(room) for room in (cooling.rooms if cooling else ()))
-    to_say.extend(laundry_status(machine) for machine in (laundry.machines if laundry else ()))
+    for room in cooling.rooms if cooling else ():
+        to_say.append(cooling_status(room))
+        to_say.extend(
+            _care_status(
+                _t("cooling_room", room=room.name), care, cooling_care(room.id, care.id)[0]
+            )
+            for care in room.care
+        )
+    for machine in laundry.machines if laundry else ():
+        to_say.append(laundry_status(machine))
+        to_say.extend(
+            _care_status(machine.name, care, laundry_care(machine.id, care.id)[0])
+            for care in machine.care
+        )
     if parcels:
         to_say.append(parcels_status())
     if bins:

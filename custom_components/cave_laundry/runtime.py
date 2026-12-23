@@ -42,9 +42,12 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import month
+from . import care, month
 from .const import (
     APPLIED_FILE_PARTS,
+    CARE_ACTION,
+    CARE_KEY,
+    CARE_VERSION,
     CLEAR_SCRIPT,
     DOMAIN,
     NOTIFICATION_TITLE,
@@ -61,6 +64,7 @@ from .month_days import default_month, month_of, ranges
 from .runs import Run, Runs
 from .schema import ConfigError, LaundryConfig, MachineConfig, load_file
 from .stored import async_load, read_part
+from .texts import say
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -108,6 +112,13 @@ async def async_load_runs(hass: HomeAssistant) -> object:
     """What the list of runs held. A file that cannot be read starts an empty list, reported
     (``stored.py``)."""
     store: Store[dict[str, Any]] = Store(hass, RUNS_VERSION, RUNS_KEY)
+    return await async_load(hass, DOMAIN, store)
+
+
+async def async_load_care(hass: HomeAssistant) -> object:
+    """What was stored of the care's counts (L14). A file that cannot be read starts every
+    count anew, reported (``stored.py``)."""
+    store: Store[dict[str, Any]] = Store(hass, CARE_VERSION, CARE_KEY)
     return await async_load(hass, DOMAIN, store)
 
 
@@ -203,6 +214,7 @@ class LaundryRuntime:
         config: LaundryConfig,
         stored: dict[str, Any] | None,
         stored_runs: object = None,
+        stored_care: object = None,
     ) -> None:
         """Build each machine's rules and the list of runs from what was stored."""
         self.hass = hass
@@ -235,6 +247,19 @@ class LaundryRuntime:
         for machine in config.machines:
             for entity, role in machine.entities():
                 self._roles.setdefault(entity, []).append((machine.id, role))
+        # Care by use (L9 to L14): nothing of it in a home without ``care``.
+        self._cares = {
+            (machine.id, item.id): item for machine in config.machines for item in machine.care
+        }
+        self._care_store: Store[dict[str, Any]] = Store(hass, CARE_VERSION, CARE_KEY)
+        self._care: care.Book | None = None
+        if self._cares:
+            self._care = care.Book(
+                stored_care, self._cares, now, partial(read_part, hass, DOMAIN, CARE_KEY)
+            )
+        self._counts = dict.fromkeys(self._cares, 0)
+        self._care_wake: float | None = None
+        self._started = False
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
         self._unsub_timer: CALLBACK_TYPE | None = None
@@ -263,6 +288,11 @@ class LaundryRuntime:
             self._write_runs()
         for entity in self._roles:
             self._feed(entity, self.hass.states.get(entity), now)
+        if self._care is not None:
+            self._recount()
+            if self._care.changed:
+                self._save_care()
+            self._unsubs.append(async_at_started(self.hass, self._on_started))
         self._reschedule()
         self._changed()
 
@@ -276,6 +306,8 @@ class LaundryRuntime:
             self._unsub_timer()
             self._unsub_timer = None
         await self._store.async_save(self._data())
+        if self._care is not None:
+            await self._care_store.async_save(self._care.to_dict())
 
     @callback
     def async_month(self, asked: str | None) -> dict[str, Any]:
@@ -338,6 +370,12 @@ class LaundryRuntime:
         if not isinstance(action, str):
             return
         now = self._now()
+        if self._care is not None:
+            for (owner, entry_id), state in self._care.states.items():
+                if action == care.phone_action(CARE_ACTION, owner, entry_id, state.since):
+                    _LOGGER.info("Laundry: %s %s done, by the phone's button", owner, entry_id)
+                    self.care_done(owner, entry_id)
+                    return
         for machine_id, logic in self.machines.items():
             actions = logic.press(now, action)
             if actions is not None:
@@ -352,6 +390,104 @@ class LaundryRuntime:
         self._carry_out(self.machines[machine_id].emptied(self._now()))
         self._reschedule()
         self._changed()
+
+    # --- care by use ----------------------------------------------------------------------------
+
+    def care_status(self, machine_id: str, entry_id: str) -> tuple[int, int, float]:
+        """The count, the number at which the care is due, and when the count began."""
+        assert self._care is not None  # noqa: S101  (only for configured entries)
+        key = machine_id, entry_id
+        return self._counts[key], self._cares[key].every, self._care.states[key].since
+
+    @callback
+    def care_done(self, machine_id: str, entry_id: str) -> None:
+        """The care was done: the count begins at zero and the message goes (L13)."""
+        assert self._care is not None  # noqa: S101  (only for configured entries)
+        state = self._care.states[machine_id, entry_id]
+        state.since, state.told = self._now(), None
+        self._recount()
+        self._save_care()
+        key = f"{machine_id}_care_{entry_id}"
+        self.hass.async_create_task(self._care_dismiss(key), f"{DOMAIN} dismiss")
+        if self.config.recipients:
+            self._unsubs.append(async_at_started(self.hass, partial(self._clear, key)))
+        self._reschedule()
+        self._changed()
+
+    async def _care_dismiss(self, key: str) -> None:
+        # After any message that is still going out.
+        async with self._phones:
+            await self.hass.services.async_call(
+                "persistent_notification", "dismiss", {"notification_id": f"{DOMAIN}_{key}"}
+            )
+
+    @callback
+    def _on_started(self, _hass: HomeAssistant) -> None:
+        self._started = True
+        self._care_check()
+        self._reschedule()
+
+    @callback
+    def _recount(self) -> None:
+        """Count each entry's runs anew (L9), then tell what is due."""
+        if self._care is None:
+            return
+        now = self._now()
+        runs = self.runs.runs()
+        for key, state in self._care.states.items():
+            self._counts[key] = sum(
+                run.machine == key[0] and state.since < run.finished <= now for run in runs
+            )
+        self._care_check()
+
+    @callback
+    def _care_check(self) -> None:
+        """Tell what is due (L11), and note when to look again."""
+        self._care_wake = None
+        if self._care is None or not self._started or self._stopped:
+            return
+        local = dt_util.now()
+        changed = False
+        for key, state in self._care.states.items():
+            before = state.told
+            tell, morning = care.check(state, self._counts[key], self._cares[key].every, local)
+            changed = changed or state.told != before
+            if morning is not None:
+                moment = morning.timestamp()
+                self._care_wake = min(moment, self._care_wake or moment)
+            if tell:
+                self.hass.async_create_task(
+                    self._care_tell(key, state.since, self._counts[key]), f"{DOMAIN} care"
+                )
+        if changed:
+            self._save_care()
+
+    async def _care_tell(self, key: tuple[str, str], since: float, count: int) -> None:
+        """Store ``told``, then send the message, unless the count began anew meanwhile."""
+        assert self._care is not None  # noqa: S101
+        await self._care_store.async_save(self._care.to_dict())
+        machine_id, entry_id = key
+        entry = self._cares[key]
+        async with self._phones:
+            state = self._care.states[key]
+            if self._stopped or state.since != since or state.told != count:
+                return
+            name = self.machines[machine_id].config.name
+            action = care.phone_action(CARE_ACTION, machine_id, entry_id, since)
+            await self._send(
+                Notify(
+                    f"{machine_id}_care_{entry_id}",
+                    say("care", name=name, count=count, task=entry.task),
+                    ((action, say("care_done")),),
+                )
+            )
+
+    @callback
+    def _save_care(self) -> None:
+        assert self._care is not None  # noqa: S101
+        self.hass.async_create_task(
+            self._care_store.async_save(self._care.to_dict()), f"{DOMAIN} care store"
+        )
 
     # --- what is done -------------------------------------------------------------------------
 
@@ -384,6 +520,7 @@ class LaundryRuntime:
             self._store.async_delay_save(self._data, SAVE_DELAY)
             if self._record_runs():
                 self._write_runs()
+                self._recount()
 
     def _record_runs(self) -> bool:
         """Add each machine's last run that ended to the list (Y6). Whether one was new."""
@@ -490,6 +627,8 @@ class LaundryRuntime:
             self._unsub_timer()
             self._unsub_timer = None
         moments = [m for logic in self.machines.values() if (m := logic.next_wakeup()) is not None]
+        if self._care_wake is not None:
+            moments.append(self._care_wake)
         if moments:
             self._unsub_timer = async_track_point_in_utc_time(
                 self.hass, self._on_timer, datetime.fromtimestamp(min(moments), tz=UTC)
@@ -501,6 +640,8 @@ class LaundryRuntime:
         now = self._now()
         for logic in self.machines.values():
             self._carry_out(logic.tick(now))
+        if self._care_wake is not None and now >= self._care_wake:
+            self._care_check()
         self._reschedule()
         self._changed()
 

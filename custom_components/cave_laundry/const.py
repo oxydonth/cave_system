@@ -21,11 +21,17 @@ STORAGE_VERSION: Final = 1
 # Every run that ended, kept for good in a store of its own (work package 84, rule Y6).
 RUNS_KEY: Final = f"{DOMAIN}.runs"
 RUNS_VERSION: Final = 1
+# The counts of care by use (work package 93, L14), a store of its own.
+CARE_KEY: Final = f"{DOMAIN}.care"
+CARE_VERSION: Final = 1
 
 # The entity IDs of concept section 17.4, by the machine's id.
 SENSOR_ENTITY: Final = "sensor.cave_laundry_{}"
 EMPTIED_ENTITY: Final = "button.cave_laundry_{}_emptied"
 PROBLEM_ENTITY: Final = "binary_sensor.cave_laundry_{}_problem"
+# Care by use, by the machine's and the entry's id.
+CARE_ENTITY: Final = "binary_sensor.cave_laundry_{}_care_{}"
+CARE_DONE_ENTITY: Final = "button.cave_laundry_{}_care_{}_done"
 
 # The service of concept section 17.4.
 SERVICE_RELOAD: Final = "reload"
@@ -38,4 +44,6 @@ NOTIFY_SCRIPT: Final = "cave_notify"
 CLEAR_SCRIPT: Final = "cave_notify_clear"
 NOTIFICATION_TITLE: Final = say("title")
 EMPTIED_ACTION: Final = "CAVE_LAUNDRY_EMPTIED"
+# "Done" of a care (L13): ``CAVE_LAUNDRY_CARE:<machine>|<id>|<since>``.
+CARE_ACTION: Final = "CAVE_LAUNDRY_CARE"
 PHONE_ACTION_EVENT: Final = "mobile_app_notification_action"

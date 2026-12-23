@@ -178,3 +178,9 @@ def test_no_card_of_the_generated_dashboard_switches_a_plug(home: str) -> None:
     }
     assert check_dashboard_actions([planted], plugs)
     assert check_dashboard_actions([{"entity": "switch.waschmaschine"}], plugs)
+
+
+def test_no_card_of_a_home_with_care_switches_a_plug() -> None:
+    home = GOLDEN / "care"
+    dashboard = yaml.safe_load(render_file(home / "heating.yaml", laundry=home / "laundry.yaml"))
+    assert check_dashboard_actions(dashboard, {"switch.trockner"}) == []

@@ -12,6 +12,7 @@ Assistant from starting.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from pathlib import Path
 
 from homeassistant.config_entries import SOURCE_IMPORT
@@ -29,9 +30,11 @@ from .runtime import (
     ISSUE_FILE_INVALID,
     CaveCoolingConfigEntry,
     CoolingRuntime,
+    async_load_care,
     async_load_stored,
     read_applied_file,
 )
+from .schema import RoomConfig
 from .services import async_setup_services
 from .stored import release
 
@@ -70,8 +73,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveCoolingConfigEntry) 
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_FILE_INVALID)
     config = result.config
-    room_ids = {room.id for room in config.rooms} if config is not None else set()
-    _remove_stale(hass, entry, room_ids)
+    _remove_stale(hass, entry, () if config is None else config.rooms)
     # The units' own climate entities leave Home Assistant's own dashboards while a room stands
     # in for them, and come back with no cooling (``hiding.py``).
     hider = await async_get_hider(hass, DOMAIN)
@@ -82,7 +84,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveCoolingConfigEntry) 
         entry.runtime_data = None
         return True
     stored = await async_load_stored(hass)
-    runtime = CoolingRuntime(hass, config, stored)
+    counts = await async_load_care(hass) if any(room.care for room in config.rooms) else None
+    runtime = CoolingRuntime(hass, config, stored, counts)
     # Every stored part is read: a part found unreadable later is copied from the file as it is.
     release(hass, DOMAIN)
     entry.runtime_data = runtime
@@ -107,13 +110,23 @@ async def async_remove_entry(hass: HomeAssistant, entry: CaveCoolingConfigEntry)
     await async_unhide_all(hass, DOMAIN)
 
 
-def _remove_stale(hass: HomeAssistant, entry: CaveCoolingConfigEntry, rooms: set[str]) -> None:
+def _remove_stale(
+    hass: HomeAssistant, entry: CaveCoolingConfigEntry, configured: Iterable[RoomConfig]
+) -> None:
     """Remove the registry entries and devices of rooms the configuration no longer has, so
-    that a home without cooling has nothing of it (14.5)."""
+    that a home without cooling has nothing of it (14.5), and the care entities of entries a
+    room no longer has."""
+    rooms = {room.id for room in configured}
     keep = {f"{room}_{key}" for room in rooms for key in ENTITY_KEYS}
+    cares = {
+        (domain, f"{room.id}_care_{item.id}{suffix}")
+        for room in configured
+        for item in room.care
+        for domain, suffix in ((Platform.BINARY_SENSOR, ""), (Platform.BUTTON, "_done"))
+    }
     registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if entity.unique_id not in keep:
+        if entity.unique_id not in keep and (entity.domain, entity.unique_id) not in cares:
             registry.async_remove(entity.entity_id)
     devices = dr.async_get(hass)
     for device in dr.async_entries_for_config_entry(devices, entry.entry_id):

@@ -345,6 +345,20 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "laundry_not_loaded": _("not loaded", "nicht geladen"),
     "laundry_line": _("**{machine}**: {state}", "**{machine}**: {state}"),
     "laundry_since": _("since {time}", "seit {time} Uhr"),
+    # --- care by use (work package 93) ---
+    "care_runs": _(
+        "{task}: {count} of {every} runs since {day}",
+        "{task}: {count} von {every} Läufen seit {day}",
+    ),
+    "care_hours": _(
+        "{task}: {count} of {every} hours since {day}",
+        "{task}: {count} von {every} Stunden seit {day}",
+    ),
+    "care_due": _("due now", "jetzt fällig"),
+    "care_confirmation": _(
+        "Is it done? The count begins at zero again.",
+        "Ist es erledigt? Die Zählung beginnt wieder bei null.",
+    ),
     # --- the parcels ---
     "parcels": _("Parcels", "Pakete"),
     "parcel_ready": _("ready for pickup", "abholbereit"),

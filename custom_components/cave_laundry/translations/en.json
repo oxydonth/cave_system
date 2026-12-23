@@ -23,6 +23,9 @@
       }
     },
     "button": {
+      "care_done": {
+        "name": "Done: {task}"
+      },
       "emptied": {
         "name": "Emptied"
       }

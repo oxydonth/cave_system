@@ -112,6 +112,10 @@ def _everything(golden: dict[str, Home]) -> Home:
     ]
     home["cooling"] = copy.deepcopy(golden["measured_costs"]["cooling"])
     home["laundry"] = copy.deepcopy(golden["measured_costs"]["laundry"])
+    for room in home["cooling"]["rooms"]:
+        room["care"] = [{"id": "filter", "task": "Clean the filter", "every_hours": 100}]
+    for machine in home["laundry"]["machines"]:
+        machine["care"] = [{"id": "lint", "task": "Clean the lint screen", "every_runs": 30}]
     home["parcels"] = copy.deepcopy(golden["golden_parcels"]["parcels"])
     home["parcels"]["details_for"] = ["person.alex"]  # the card of what is in the parcels
     home["bins"] = copy.deepcopy(golden["golden_bins"]["bins"])
@@ -212,8 +216,10 @@ def owner_strings(home: Home) -> set[str]:
         elif isinstance(value, list):
             for item in value:
                 walk(item, key)
-        elif key in {"name", "label", "text", "serial", "date", "id"}:
+        elif key in {"name", "label", "text", "serial", "date", "id", "task"}:
             found.add(str(value))
+            if key == "task":
+                found.add(str(value).removesuffix("."))  # as every card shows it
 
     walk(home)
     return found
