@@ -1731,3 +1731,75 @@ def test_the_neon_cards_words_are_in_both_languages(browser: Browser) -> None:
     assert card.text(".addr") == "home://räume/Living room"
     assert "Zeitplan" in card.text(".pre")
     assert card.text(".why") == "Ziel"
+
+
+# --- the TV (concept section 23) -----------------------------------------------------------------
+
+TV = "media_player.living_room_tv"
+CAST = "media_player.living_room_cast"
+TV_KEYS = ["volume_down", "media_play", "media_pause", "volume_up"]
+TITLES = (
+    '"><img src="http://example.invalid/x.png" onerror="window.pwned=1"><a href=x>' + "y" * 5000
+)
+
+
+def with_tv(browser: Browser, **options: Any) -> cards.Card:
+    config = cards.wall_config()
+    config["tv"] = {
+        "entity": TV,
+        "name": "Living room TV",
+        "off": "input_button.cave_tv_off",
+        "cast": CAST,
+        "apps": [["com.netflix.ninja", "Netflix"]],
+    }
+    return cards.open_card(browser, "wall", config, **options)
+
+
+def tv_is(card: cards.Card, state: str, cast: str = "off", **attributes: Any) -> None:
+    card.js(
+        "([a, b, c, d, attrs]) => { S(a, b, {app_id: 'com.netflix.ninja'}); "
+        "S(c, d, attrs); push(); }",
+        [TV, state, CAST, cast, attributes],
+    )
+    card.wait(150)
+
+
+@pytest.mark.parametrize("size", [PHONE, TABLET])
+def test_the_tv_says_what_it_does_and_has_keys_only_while_on(
+    browser: Browser, size: tuple[int, int]
+) -> None:
+    card = with_tv(browser, size=size)
+    tv_is(card, "unavailable")
+    assert "Not reachable" in card.text(".tvline")
+    assert card.texts(".tvkey") == []
+
+    tv_is(card, "off")
+    assert "Off" in card.text(".tvline")
+    assert "Not reachable" not in card.text(".tvline")
+
+    tv_is(card, "on")
+    assert "Netflix" in card.text(".tvline")
+    assert len(card.texts(".tvkey")) == 5
+    card.calls()
+    card.js("() => { for (const b of all('.tvkey')) b.click(); }")
+    card.wait(100)
+
+    assert [(domain, service, data["entity_id"]) for domain, service, data in card.calls()] == [
+        *(("media_player", key, TV) for key in TV_KEYS),
+        ("input_button", "press", "input_button.cave_tv_off"),
+    ]
+
+
+def test_the_tvs_title_is_shown_as_text_cut_and_loads_nothing(browser: Browser) -> None:
+    card = with_tv(browser)
+    tv_is(card, "on", "playing", media_title=TITLES, app_name="<b>app</b>")
+
+    said = card.text(".tvline")
+
+    assert '"><img src="http://example.invalid/x.png"' in said
+    assert "y" * 80 not in said
+    assert "<b>app</b>" in said
+    assert card.js("() => sr('.tvline').querySelectorAll('img, a').length") == 0
+    assert card.js("() => window.pwned || null") is None
+    assert not [url for url in card.requests if "example.invalid" in url]
+    assert card.errors == []

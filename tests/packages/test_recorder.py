@@ -237,6 +237,9 @@ KEPT = (
 )
 # V3: what is not.
 LEFT_OUT = (
+    "media_player.living_room_tv",
+    "remote.living_room_tv",
+    "input_text.cave_tv_parcels",
     "device_tracker.max_phone",
     "device_tracker.wohnzimmer_lampe",
     "sensor.thermometer_last_seen",
@@ -317,6 +320,7 @@ def test_the_package_removes_the_rows_of_exactly_what_the_recorder_leaves_out() 
     assert removal["keep_days"] == 0
     assert removal["domains"] == exclude["domains"]
     assert removal["entity_globs"] == exclude["entity_globs"]
-    # The one entity left out is the notifications' own, which predates the package and whose
-    # rows are long gone.
-    assert exclude["entities"] == [PUSHING]
+    # Of the entities left out by name, one is the notifications' own, which predates the
+    # package and whose rows are long gone; the TV's helper is removed with the domains.
+    assert exclude["entities"] == [PUSHING, "input_text.cave_tv_parcels"]
+    assert removal["entity_id"] == ["input_text.cave_tv_parcels"]

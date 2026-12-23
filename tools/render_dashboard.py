@@ -11,6 +11,7 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--laundry /config/cave/.applied/laundry.yaml] \\
         [--parcels /config/cave/.applied/parcels.yaml] \\
         [--bins /config/cave/.applied/bins.yaml] \\
+        [--tv /config/cave/.applied/tv.yaml] \\
         [--plan /config/cave/.applied/plan.yaml] [--language en]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6), laid out for a phone by
@@ -94,12 +95,14 @@ if __package__:
     from tools import dashboard_texts as texts
     from tools import lamps as lamp_file
     from tools import plan as plan_file
+    from tools import tv as tv_file
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import cameras as camera_file  # type: ignore[import-not-found, no-redef]
     import dashboard_texts as texts  # type: ignore[import-not-found, no-redef]
     import lamps as lamp_file  # type: ignore[import-not-found, no-redef]
     import plan as plan_file  # type: ignore[import-not-found, no-redef]
+    import tv as tv_file  # type: ignore[import-not-found, no-redef]
 
 SUPPORTED_VERSION = 1
 
@@ -127,7 +130,7 @@ _WALL_OPTIONS = frozenset(
     {"type", "rooms", "people", "machines", "weather", "outdoor_temperature"}
     | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
     | {"maintenance_path", "everything_off", "good_night", "parcels"}
-    | {"cameras", "occupied", "camera_pause", "bins"}
+    | {"cameras", "occupied", "camera_pause", "bins", "tv"}
 )
 
 ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
@@ -201,7 +204,10 @@ ALLOWED_FEATURE_OPTIONS: dict[str, frozenset[str]] = {
     "climate-hvac-modes": frozenset({"type", "style", "hvac_modes"}),
     "climate-preset-modes": frozenset({"type", "style", "preset_modes"}),
     "numeric-input": frozenset({"type", "style"}),
+    # Only with the controls of TV_CONTROLS: the default has a power key (concept section 23.2).
+    "media-player-playback": frozenset({"type", "controls"}),
 }
+TV_CONTROLS = ("volume_down", "media_play", "media_pause", "volume_up")
 
 # Heading badges, https://www.home-assistant.io/dashboards/heading/#heading-badges.
 ALLOWED_BADGE_OPTIONS: dict[str, frozenset[str]] = {
@@ -2327,6 +2333,129 @@ def _parcels_section() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------
+# The TV (concept section 23)
+# ---------------------------------------------------------------------------------------------
+
+# The apps the tiles know by name; another one in front reads "On" (rule F3).
+TV_APPS = {
+    "com.google.android.youtube.tv": "YouTube",
+    "com.netflix.ninja": "Netflix",
+    "com.amazon.amazonvideo.livingroom": "Prime Video",
+    "com.disney.disneyplus": "Disney+",
+    "com.spotify.tv.android": "Spotify",
+    "com.plexapp.android": "Plex",
+    "org.xbmc.kodi": "Kodi",
+    "tv.twitch.android.app": "Twitch",
+}
+TV_TITLE_LIMIT = 80
+# What a stranger's text is escaped by (rule F4): every ASCII punctuation character, which
+# Markdown reads as itself after a backslash, so that nothing of it is markup, HTML or a link.
+_PUNCTUATION = "([!-/:-@\\[-`{-~])"
+# A backslash and the found character, as a string of Jinja, which reads its escapes once more.
+_ESCAPED = r"\\\\\\1"
+
+
+def _bilingual(key: str, between: str = " ") -> str:
+    """A text of the table in the message language, as a Jinja expression (``de`` is set), with
+    ``between`` before ``if``."""
+    english, german = (texts.text(key, language) for language in texts.LANGUAGES)
+    return f"({json.dumps(german, ensure_ascii=False)}{between}if de else {json.dumps(english)})"
+
+
+def tv_template(tv: tv_file.Tv) -> str:
+    """The lines of rule F3 under the TV's name: what is on, or that it is off. A title and an
+    app's name are a stranger's text (rule F4): white space folded, cut and escaped."""
+    apps = ",\n".join(f"  '{app}': '{name}'" for app, name in TV_APPS.items())
+    name = json.dumps(markdown_text(tv.name), ensure_ascii=False)
+    playing = ""
+    if tv.cast is not None:
+        playing = (
+            f"{{%- if states('{tv.cast}') in ['playing', 'paused', 'buffering'] -%}}\n"
+            f"{{%- set title = state_attr('{tv.cast}', 'media_title') -%}}\n"
+            f"{{%- set app = state_attr('{tv.cast}', 'app_name') -%}}\n"
+            "{%- if title %}{% set ns.said = said(title) %}\n"
+            "{%- if app %}{% set ns.said = ns.said ~ ' \u00b7 ' ~ said(app) %}{% endif -%}\n"
+            "{%- endif -%}\n"
+            "{%- endif -%}\n"
+        )
+    return (
+        _GERMAN + "{%- macro said(value) -%}\n"
+        "{%- set text = (value | string).split() | join(' ') -%}\n"
+        f"{{%- if text | length > {TV_TITLE_LIMIT} %}}"
+        f"{{% set text = text[:{TV_TITLE_LIMIT - 1}] ~ '\u2026' %}}{{% endif -%}}\n"
+        f"{{{{ text | regex_replace('{_PUNCTUATION}', '{_ESCAPED}') }}}}\n"
+        "{%- endmacro -%}\n"
+        "{%- set ns = namespace(said='') -%}\n"
+        f"{{%- if is_state('{tv.tv}', 'on') -%}}\n" + playing + "{%- if not ns.said -%}\n"
+        f"{{%- set apps = {{\n{apps}}} -%}}\n"
+        f"{{%- set ns.said = apps.get(state_attr('{tv.tv}', 'app_id'), {_bilingual('tv_on')}) "
+        "-%}\n"
+        "{%- endif -%}\n"
+        f"{{%- elif is_state('{tv.tv}', 'off') -%}}\n"
+        f"{{%- set ns.said = {_bilingual('tv_off')} -%}}\n"
+        "{%- else -%}\n"
+        f"{{%- set ns.said = {_bilingual('tv_off')} ~ '\\n\\n' ~\n"
+        f"   {_bilingual('tv_unreachable', '\n     ')} -%}}\n"
+        "{%- endif -%}\n"
+        f"**{{{{ {name} }}}}**\n\n"
+        "{{ ns.said }}\n"
+    )
+
+
+def tv_cards(tv: tv_file.Tv) -> list[Card]:
+    """The TV on the start view: what it does, and while it is on, its play, pause and volume
+    keys and "Switch off". No tap, hold or double tap: the dialog behind them has a power key
+    (rule F1)."""
+    on = {"condition": "state", "entity": tv.tv, "state": "on"}
+    remote: Card = {
+        "type": "tile",
+        "entity": tv.tv,
+        "name": tv.name,
+        "icon": "mdi:television",
+        "hide_state": True,
+        "show_entity_picture": False,
+        "tap_action": dict(NO_ACTION),
+        "icon_tap_action": dict(NO_ACTION),
+        "hold_action": dict(NO_ACTION),
+        "double_tap_action": dict(NO_ACTION),
+        "features": [{"type": "media-player-playback", "controls": list(TV_CONTROLS)}],
+        "visibility": [on],
+        "grid_options": {"columns": "full"},
+    }
+    switch_off: list[Card] = []
+    for german in (False, True):
+        language = texts.GERMAN if german else texts.ENGLISH
+        card = _press_tile(
+            tv_file.OFF_BUTTON,
+            texts.text("tv_switch_off", language),
+            "mdi:power",
+            german=german,
+            full=True,
+        )
+        card["visibility"] = [on, *card["visibility"]]
+        switch_off.append(card)
+    return [{"type": "markdown", "content": tv_template(tv)}, remote, *switch_off]
+
+
+def tv_wall(tv: tv_file.Tv) -> Card:
+    """What the wall card needs of the TV; its words are the card's own."""
+    found: Card = {"entity": tv.tv, "name": tv.name, "off": tv_file.OFF_BUTTON}
+    if tv.cast is not None:
+        found["cast"] = tv.cast
+    found["apps"] = [[app, name] for app, name in TV_APPS.items()]
+    return found
+
+
+def load_tv(path: Path, source: Path) -> tv_file.Tv:
+    """Read and validate a ``tv.yaml`` against the ``heating.yaml`` at ``source``, with the
+    validator's own rules (``tools/tv.py``). A problem is one line."""
+    try:
+        return tv_file.load(path, source)
+    except tv_file.TvError as err:
+        raise DashboardError(" ".join(err.errors)) from None
+
+
+# ---------------------------------------------------------------------------------------------
 # Bin days (concept section 21)
 # ---------------------------------------------------------------------------------------------
 
@@ -4188,6 +4317,7 @@ def _start_view(
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
+    tv: tv_file.Tv | None = None,
 ) -> dict[str, Any]:
     """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
     every room on one line with its open window, the lamps, what has something to say now (the
@@ -4223,6 +4353,7 @@ def _start_view(
             _section([_banner(home.rooms), *_who_is_home(home)]),
             _section(_rooms_cards(home)),
             *([_section(lit)] if lit else []),
+            *([_section(tv_cards(tv))] if tv is not None else []),
             *([_section(watching)] if watching else []),
             _section([*to_say, more]),
         ],
@@ -4390,6 +4521,7 @@ def wall_card(
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
+    tv: tv_file.Tv | None = None,
 ) -> Card:
     """The wall card's configuration: the rooms in the file's order, then the watched ones."""
     rooms: list[Card] = []
@@ -4457,6 +4589,8 @@ def wall_card(
         found["parcels"] = {"entity": PARCELS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
     if bins:
         found["bins"] = {"entity": BINS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
+    if tv is not None:
+        found["tv"] = tv_wall(tv)
     return found
 
 
@@ -4468,11 +4602,12 @@ def wall_dashboard(
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
     look: Look = WALL,
+    tv: tv_file.Tv | None = None,
 ) -> dict[str, Any]:
     """The wall dashboard, or the same in another ``look``: one card that fills the screen, or a
     note in a home without rooms."""
     if home.rooms or home.watched_rooms:
-        card = wall_card(home, lamps, laundry, parcels, cameras, bins) | {"type": look.card}
+        card = wall_card(home, lamps, laundry, parcels, cameras, bins, tv) | {"type": look.card}
     else:
         card = {
             "type": "markdown",
@@ -4691,6 +4826,7 @@ def build_dashboard(
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
+    tv: tv_file.Tv | None = None,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
@@ -4704,7 +4840,7 @@ def build_dashboard(
     room's page, which its line opens and whose back arrow leads to the start view.
     """
     views: list[dict[str, Any]] = [
-        _start_view(home, garage, cooling, lamps, laundry, parcels, cameras, bins)
+        _start_view(home, garage, cooling, lamps, laundry, parcels, cameras, bins, tv)
     ]
     if costs is not None:
         views.append(_costs_view(costs, cooling))
@@ -4770,6 +4906,10 @@ def _check_features(where: str, card: Mapping[str, Any]) -> list[str]:
             problems.append(f"{here}: feature type `{feature.get('type')}` is not allowed")
         else:
             problems.extend(_check_options("feature", here, feature, allowed))
+        if feature.get("type") == "media-player-playback":
+            controls = feature.get("controls")
+            if not controls or not set(controls) <= set(TV_CONTROLS):
+                problems.append(f"{here}: controls may only be {', '.join(TV_CONTROLS)}")
     return problems
 
 
@@ -4959,6 +5099,7 @@ def render_file(
     cameras: Path | None = None,
     bins: Path | None = None,
     language: str = texts.ENGLISH,
+    tv: Path | None = None,
 ) -> str:
     """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
     ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``, a ``cameras.yaml``) and return the
@@ -4973,9 +5114,10 @@ def render_file(
     mail = load_parcels(parcels) if parcels is not None else False
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
     days = load_bins(bins) if bins is not None else False
+    screen = load_tv(tv, source) if tv is not None else None
     with speaking(language):
         dashboard = build_dashboard(
-            home, cost_view, door, cooled, lit, machines, placed, mail, seen, days
+            home, cost_view, door, cooled, lit, machines, placed, mail, seen, days, screen
         )
     return render(dashboard)
 
@@ -4990,6 +5132,7 @@ def render_wall_file(
     bins: Path | None = None,
     language: str = texts.ENGLISH,
     look: Look = WALL,
+    tv: Path | None = None,
 ) -> str:
     """The text of ``dashboards/wall.yaml``, or of the ``look``'s file, for the same files."""
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
@@ -4998,8 +5141,9 @@ def render_wall_file(
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
     days = load_bins(bins) if bins is not None else False
     home = load_home(source)
+    screen = load_tv(tv, source) if tv is not None else None
     with speaking(language):
-        dashboard = wall_dashboard(home, lit, machines, mail, seen, days, look)
+        dashboard = wall_dashboard(home, lit, machines, mail, seen, days, look, screen)
     return render(dashboard, WALL_HEADER)
 
 
@@ -5027,11 +5171,13 @@ def automation_files(
     garage: Path | None = None,
     laundry: Path | None = None,
     cameras: Path | None = None,
+    tv: Path | None = None,
 ) -> dict[str, str]:
     """The files of the directory of generated automations, by name, for a ``heating.yaml`` and
     the applied ``lamps.yaml``, if there is one: B3's automations, the remote's, the dusk rule's
     and the buttons' in ``lamps.yaml`` while the file has a lamp; the cameras' rules C1 to C5 in
-    ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera."""
+    ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera; the TV's (rules F1, F14
+    and F15) in ``tv.yaml`` with an applied ``tv.yaml``."""
     files: dict[str, str] = {}
     looked: tuple[str, ...] = ()
     if lamps is not None:
@@ -5044,6 +5190,9 @@ def automation_files(
         seen = load_cameras(cameras, source, garage, lamps, laundry)
         if items := camera_file.automations(seen, looked):
             files[camera_file.AUTOMATIONS_FILE] = camera_file.render_automations(items)
+    if tv is not None:
+        screen = tv_file.automations(load_tv(tv, source))
+        files[tv_file.AUTOMATIONS_FILE] = tv_file.render_automations(screen)
     return files
 
 
@@ -5069,7 +5218,12 @@ def write_automations(directory: Path, files: Mapping[str, str]) -> None:
     for entry in sorted(directory.iterdir()):
         stale = (entry.suffix == ".yaml" and entry.name not in files) or any(
             entry.name.startswith(f".{name}.")
-            for name in (*files, lamp_file.AUTOMATIONS_FILE, camera_file.AUTOMATIONS_FILE)
+            for name in (
+                *files,
+                lamp_file.AUTOMATIONS_FILE,
+                camera_file.AUTOMATIONS_FILE,
+                tv_file.AUTOMATIONS_FILE,
+            )
         )
         if stale and (entry.is_symlink() or entry.is_file()):
             entry.unlink()
@@ -5153,6 +5307,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the applied bins.yaml: adds the bin days' cards (concept section 21)",
     )
     parser.add_argument(
+        "--tv",
+        type=Path,
+        help="the applied tv.yaml: adds the TV's card, and with --automations the automations of "
+        "concept section 23",
+    )
+    parser.add_argument(
         "--plan",
         type=Path,
         help="the applied plan.yaml: adds the plan view, the floor plan card",
@@ -5161,7 +5321,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--automations",
         type=Path,
         help="the directory of generated automations, which only the generator writes: it "
-        "holds the lamps' automations with --lamps, the cameras' with --cameras, and none of "
+        "holds the lamps' automations with --lamps, the cameras' with --cameras, the TV's with "
+        "--tv, and none of "
         "the generator's files without",
     )
     parser.add_argument(
@@ -5189,6 +5350,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cast(Path | None, args.cameras),
             cast(Path | None, args.bins),
             language,
+            cast(Path | None, args.tv),
         )
         files = (
             automation_files(
@@ -5197,6 +5359,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.garage),
                 cast(Path | None, args.laundry),
                 cast(Path | None, args.cameras),
+                cast(Path | None, args.tv),
             )
             if args.automations is not None
             else None
@@ -5216,6 +5379,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     cast(Path | None, args.bins),
                     language,
                     look,
+                    cast(Path | None, args.tv),
                 )
                 for look in (WALL, NEON)
             }

@@ -24,8 +24,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-MAX_LINES = 450
-MAX_BYTES = 46_000
+MAX_LINES = 480
+MAX_BYTES = 49_000
 
 #: The card that is the wall card drawn in another look: a subclass of it in one file.
 LOOK = "cave-neon-card.js"
@@ -229,6 +229,10 @@ SERVICES: dict[str, frozenset[str]] = {
             "homeassistant.toggle",
             "select.select_option",
             "input_button.press",
+            "media_player.volume_down",
+            "media_player.media_play",
+            "media_player.media_pause",
+            "media_player.volume_up",
         }
     ),
     "cave-plan-card.js": frozenset({"homeassistant.toggle"}),

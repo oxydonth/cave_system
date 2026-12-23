@@ -72,6 +72,10 @@ recorder:
     domains:
       - camera
       - device_tracker
+      # What somebody watches is nobody's business (concept section 23.2, rule F5). These two
+      # domains are left out in every home, also without a tv.yaml.
+      - media_player
+      - remote
     entity_globs:
       # Every Zigbee device's "Last seen" changes with every message it sends (enabled through
       # device_options in compose.yaml, for cave_heating's room sensors). Recording it would add
@@ -97,6 +101,9 @@ recorder:
     # attention sensors keep their history (tests/packages/test_recorder.py).
     entities:
       - automation.cave_notify_about_what_needs_attention
+      # The parcels shown on the TV today (rule F15): carriers and windows, which say what is
+      # expected at the door.
+      - input_text.cave_tv_parcels
     event_types:
       - cave_attention_check
       # The parcels' mailbox (concept section 19): the event holds sender and subject, and a
@@ -171,7 +178,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=cd189df0ee28
+    - url: /local/cave/cave-wall-card.js?v=d3f265c2b4a9
       type: module
     - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
       type: module

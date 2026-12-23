@@ -36,6 +36,11 @@ def _en(english: str) -> dict[str, str]:
     return {ENGLISH: english}
 
 
+def _both(english: str, german: str) -> dict[str, str]:
+    """An entry of a card that shows both languages already."""
+    return {ENGLISH: english, GERMAN: german}
+
+
 TEXTS: Final[dict[str, dict[str, str]]] = {
     # --- the two dashboards' and their views' titles ---
     "title_heating": _en("Heating"),
@@ -459,6 +464,14 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "hours_value": _en("{hours} h"),
     "hours_not_known": _en("not known"),
     "no_source": _en("no source"),
+    # --- the TV (concept section 23), by the message language ---
+    "tv_on": _both("On", "An"),
+    "tv_off": _both("Off", "Aus"),
+    "tv_unreachable": _both(
+        "Not reachable. Switch it on with its own remote control.",
+        "Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein.",
+    ),
+    "tv_switch_off": _both("Switch off", "Ausschalten"),
 }
 
 

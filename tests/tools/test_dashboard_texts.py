@@ -42,6 +42,7 @@ def _record_exceptions(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     recording("_lived_in_cards", lambda cards: cards[0]["content"] if cards else "")
     recording("bins_summary_template", lambda text: text)
     recording("bins_list_template", lambda text: text)
+    recording("tv_template", lambda text: text)
     return made
 
 
@@ -75,8 +76,21 @@ def test_every_key_is_used(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
         "".join(render_home(home, tmp_path / name, LANGUAGE)) for name, home in INPUTS.items()
     )
 
-    # The number of a mark stands in the file as it is, whatever is escaped around it.
-    assert [key for key, number in numbers.items() if number not in made] == []
+    # The number of a mark stands in the file as it is, whatever is escaped around it. A card
+    # that holds both languages takes the German and English words themselves, not the mark.
+    bilingual = {
+        key for key, entry in dashboard_texts.TEXTS.items() if dashboard_texts.GERMAN in entry
+    }
+    assert [
+        key for key, number in numbers.items() if key not in bilingual and number not in made
+    ] == []
+    # JSON escapes what is no ASCII in a template's string, so both spellings are looked for.
+    assert [
+        (key, language)
+        for key in sorted(bilingual)
+        for language in dashboard_texts.LANGUAGES
+        if dashboard_texts.TEXTS[key][language] not in made
+    ] == []
 
 
 def test_a_key_that_nobody_uses_is_found(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -272,8 +286,9 @@ BILINGUAL: Home = {
         ],
     },
     "bins": {"version": 1, "bins": [{"id": "paper", "name": "Paper"}]},
+    "tv": {"version": 1, "name": "TV", "tv": "media_player.tv", "cast": "media_player.cast"},
 }
-BILINGUAL_DIGEST = "aacd7f9eefd068fc34b9755f26e42888f61cf57b9d655fb21ec66e5954700d70"
+BILINGUAL_DIGEST = "43b776a867868eb44b3459bbb6ca72523b4725c8bfa26bf7d7fa58e0a7f41c4f"
 
 
 def test_the_bilingual_cards_are_as_they_were(
@@ -283,7 +298,7 @@ def test_the_bilingual_cards_are_as_they_were(
     render_home(BILINGUAL, tmp_path, "en")
     templates = sorted(text for text in excepted if text)
 
-    assert len(templates) == 5
+    assert len(templates) == 6
     assert hashlib.sha256("\0".join(templates).encode()).hexdigest() == BILINGUAL_DIGEST, (
         "A card with both languages changed, and the guard does not read it. Check that every "
         "new word is there in English and in German (a text of one language belongs in "

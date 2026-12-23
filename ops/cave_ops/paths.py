@@ -29,6 +29,8 @@ AUTOMATIONS_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.automations"
 LAMPS_VALIDATOR = f"{CONTAINER_TOOLS}/lamps.py"
 # The cameras' validator, beside the generator (concept sections 4.5 and 20.4, work package 74).
 CAMERAS_VALIDATOR = f"{CONTAINER_TOOLS}/cameras.py"
+# The TV's validator, beside the generator (concept sections 4.5 and 23.3, work package 82).
+TV_VALIDATOR = f"{CONTAINER_TOOLS}/tv.py"
 # The floor plan's validator, beside the generator (concept sections 4.5 and 6, work package 68).
 PLAN_VALIDATOR = f"{CONTAINER_TOOLS}/plan.py"
 
@@ -150,6 +152,17 @@ class Paths:
         return self.ha_config / "cave" / ".applied" / "cameras.yaml"
 
     @property
+    def tv(self) -> Path:
+        """``cave/tv.yaml``: the TV, as edited; optional (concept 23.3)."""
+        return self.ha_config / "cave" / "tv.yaml"
+
+    @property
+    def tv_applied(self) -> Path:
+        """``cave/.applied/tv.yaml``: the last version that passed validation; only in a home
+        with a TV."""
+        return self.ha_config / "cave" / ".applied" / "tv.yaml"
+
+    @property
     def laundry(self) -> Path:
         """``cave/laundry.yaml``: the washing machine and the dryer, as edited; optional
         (concept 17.4)."""
@@ -234,9 +247,10 @@ class Paths:
 
     @property
     def automations(self) -> Path:
-        """``cave/.automations``: the automations generated from the applied ``lamps.yaml`` and
-        ``cameras.yaml``, which only the generator writes and ``configuration.yaml`` includes;
-        missing or empty in a home without either (concept 18.4 and 20.4)."""
+        """``cave/.automations``: the automations generated from the applied ``lamps.yaml``,
+        ``cameras.yaml`` and ``tv.yaml``, which only the generator writes and
+        ``configuration.yaml`` includes; missing or empty in a home without any of them (concept
+        18.4, 20.4 and 23.3)."""
         return self.ha_config / "cave" / ".automations"
 
     @property

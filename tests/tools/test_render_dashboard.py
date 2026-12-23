@@ -92,6 +92,7 @@ BUILT_IN_CARDS = {
 BUILT_IN_FEATURES = {
     "climate-hvac-modes",
     "climate-preset-modes",
+    "media-player-playback",
     "numeric-input",
 }
 BUILT_IN_BADGES = {"entity"}
@@ -535,6 +536,9 @@ def _all_used_types() -> set[tuple[str, str]]:
         for look in (WALL, NEON):
             (wall,) = yaml.safe_load(rendered_wall(home, look))["views"]
             used.update(("card", card["type"]) for card in wall["cards"])
+    # The TV's cards are pinned in golden_tv/ (test_tv.py), beside the golden homes.
+    tv = GOLDEN.parent / "golden_tv"
+    used.update(_walk_types(yaml.safe_load(render_file(tv / "heating.yaml", tv=tv / "tv.yaml"))))
     return used
 
 

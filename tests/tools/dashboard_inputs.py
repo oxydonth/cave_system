@@ -15,8 +15,19 @@ from tools.render_dashboard import NEON, render_file, render_plan_file, render_w
 
 TOOLS = Path(__file__).parent
 # Each file of a home, by the argument of the generator that takes it.
-FILES = ("costs", "garage", "cooling", "lamps", "laundry", "plan", "parcels", "cameras", "bins")
-WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins")
+FILES = (
+    "costs",
+    "garage",
+    "cooling",
+    "lamps",
+    "laundry",
+    "plan",
+    "parcels",
+    "cameras",
+    "bins",
+    "tv",
+)
+WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "tv")
 PLAN_FILES = ("garage", "lamps", "laundry", "plan")
 
 type Home = dict[str, Any]
@@ -33,7 +44,9 @@ def _files(folder: Path) -> Home:
 
 def _golden() -> dict[str, Home]:
     folders = [path for path in (TOOLS / "golden").iterdir() if (path / "heating.yaml").is_file()]
-    folders += [TOOLS / name for name in ("golden_airing", "golden_bins", "golden_parcels")]
+    folders += [
+        TOOLS / name for name in ("golden_airing", "golden_bins", "golden_parcels", "golden_tv")
+    ]
     return {path.name: _files(path) for path in sorted(folders)}
 
 
@@ -74,6 +87,13 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["lamps"]["remote"] = [
         {"event": "event.remote_button_1", "press": press, "lamp": "hall_lamp"} for press in presses
     ] + [{"event": "event.renamed_key", "press": "press", "lamp": "kitchen_lamp"}]
+    home["tv"] = {
+        "version": 1,
+        "name": "Living room TV",
+        "tv": "media_player.living_room_tv",
+        "cast": "media_player.living_room_cast",
+        "notify": "notify.living_room_tv",
+    }
     home["costs"] = copy.deepcopy(golden["measured_costs"]["costs"])
     home["costs"]["radiators"][0]["exchanges"] = [
         {"date": "2025-11-03", "serial": "90000099", "from": "2025-11-03"}

@@ -1238,6 +1238,11 @@ _add(
     "der Paketdatei",
 )
 _add(
+    "what.tv validator",
+    "tv validator",
+    "der Fernseherdatei",
+)
+_add(
     "what.cameras validator",
     "cameras validator",
     "der Kameradatei",

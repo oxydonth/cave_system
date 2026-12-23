@@ -50,6 +50,7 @@ DOMAINS = (
     "input_number",
     "input_select",
     "light",
+    "media_player",
     "number",
     "person",
     "schedule",
@@ -76,6 +77,7 @@ _STRFTIME = re.compile(r"%[a-zA-Z]")
 BOTH_LANGUAGES = frozenset(
     [word for _, english, german, _ in BUTTONS for word in (english, german)]
     + list(BIN_WORDS["heading"])
+    + ["Switch off", "Ausschalten"]
     # The two names of the pause's tile, one per language (work package 80).
     + ["Holiday lamps paused", "Urlaubslampen pausiert"]
 )
@@ -83,6 +85,8 @@ BOTH_LANGUAGES = frozenset(
 TECHNICAL = frozenset(
     {
         "type",
+        "controls",
+        "apps",
         "action",
         "perform_action",
         "condition",
