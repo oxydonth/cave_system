@@ -10,13 +10,10 @@ from collections.abc import Sequence
 from datetime import datetime, tzinfo
 from typing import Final
 
-from .events import Message
+from .events import WINDOW_KINDS, Message
 from .language import Joined, Said
-from .reader import RAIN, STORM, THUNDERSTORM
 from .texts import say
 
-# The kinds whose hint names the open windows.
-WINDOW_KINDS: Final = (STORM, THUNDERSTORM, RAIN)
 MAX_NAME: Final = 60
 
 # The open windows: the names of the rooms to close and of those where a window may be open, or

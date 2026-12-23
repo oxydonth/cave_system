@@ -159,7 +159,7 @@ cave_bins:
 
 # The official weather warnings (concept section 22). Empty on purpose, like cave_heating: it reads
 # the applied copy of cave/dwd.yaml, and a home without that file has no entity or card of it. It
-# reads the two sensors of Home Assistant's DWD integration and only tells (rule W11).
+# reads the two sensors of Home Assistant's DWD integration and only tells (rule U11).
 cave_dwd:
 
 # The update in Home Assistant (concept section 4.6): the entry under Settings › Updates and the
@@ -180,7 +180,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=ea52b9ef17d5
+    - url: /local/cave/cave-wall-card.js?v=dbd01dad38e6
       type: module
     - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
       type: module

@@ -37,3 +37,16 @@ views:
     bins:
       entity: sensor.cave_bins
       path: /cave-heating/more
+    words:
+    - - en.noBins
+      - No bin dates left
+    - - de.noBins
+      - Keine Abholtermine mehr
+    - - en.today
+      - today
+    - - de.today
+      - heute
+    - - en.tomorrow
+      - tomorrow
+    - - de.tomorrow
+      - morgen

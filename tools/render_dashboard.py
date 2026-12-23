@@ -65,7 +65,7 @@ import os
 import re
 import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
@@ -156,7 +156,7 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
         {"type", "rooms", "people", "machines", "weather", "outdoor_temperature"}
         | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
         | {"maintenance_path", "everything_off", "good_night", "parcels"}
-        | {"cameras", "occupied", "camera_pause", "bins", "warnings"}
+        | {"cameras", "occupied", "camera_pause", "bins", "warnings", "words"}
     ),
     "custom:cave-plan-card": frozenset(
         {"type", "floors", "people", "outdoor_temperature", "outdoor_humidity", "weather"}
@@ -2293,6 +2293,7 @@ WARNING_WORDS: dict[str, tuple[str, str]] = {
     "tomorrow": ("tomorrow", "morgen"),
     "to": ("to", "bis"),
     "none": ("No warnings.", "Keine Warnungen."),
+    "none_at": ("No warnings as of", "Keine Warnungen, Stand"),
     "since": (
         "No news from the weather service since",
         "Keine Nachricht vom Wetterdienst seit",
@@ -2309,21 +2310,6 @@ WARNING_WORDS: dict[str, tuple[str, str]] = {
     "german": ("From the weather service, in German", "Vom Wetterdienst"),
     "source": ("Source: Deutscher Wetterdienst", "Quelle: Deutscher Wetterdienst"),
 }
-
-_WARNING_KINDS = (
-    "storm",
-    "thunderstorm",
-    "rain",
-    "ice",
-    "frost",
-    "heat",
-    "snow",
-    "thaw",
-    "other",
-)
-# Level 1 of these kinds also has a line on the start view.
-_LINE_AT_LEVEL_1 = ("ice", "heat")
-_WINDOW_KINDS = ("storm", "thunderstorm", "rain")
 
 
 def _warning_head() -> str:
@@ -2371,33 +2357,23 @@ def _warning_head() -> str:
 
 
 def warnings_summary_template(home: Home) -> str:
-    """The start view's card: one line per kind that matters (advance information, level 2 and
-    above, level 1 of ice and heat), with the open windows under storm, thunderstorm and rain.
-    Empty, and so hidden, while there is no such line."""
+    """The start view's card: the integration's lines (one per event, concept section 22.6), and
+    once the open windows when a line has a kind they belong to. Empty, and so hidden, while
+    there is nothing to say."""
     return (
         "{%- macro windows() -%}\n"
         f"{{%- if states('{OPEN_WINDOWS}') in ['unknown', 'unavailable'] -%}}\n"
         f"{{{{ '{WARNING_WORDS['check'][1]}'\n"
         f"  if is_state('{MESSAGE_LANGUAGE}', 'Deutsch') else '{WARNING_WORDS['check'][0]}' }}}}\n"
         "{%- else -%}\n" + windows_line_template(home).rstrip("\n") + "\n{%- endif -%}\n"
-        "{%- endmacro -%}\n" + _warning_head() + f"{{%- for kind in {list(_WARNING_KINDS)} -%}}\n"
-        "{%- set found = namespace(firm=[], early=[]) -%}\n"
-        "{%- for w in all if w.kind == kind and as_datetime(w.end) > now() -%}\n"
-        "{%- if w.advance %}{% set found.early = found.early + [w] -%}\n"
-        f"{{%- elif w.level >= 2 or kind in {list(_LINE_AT_LEVEL_1)} -%}}\n"
-        "{%- set found.firm = found.firm + [w] -%}\n"
-        "{%- endif -%}\n"
-        "{%- endfor -%}\n"
-        "{%- set chosen = found.firm or found.early -%}\n"
-        "{%- if chosen -%}\n"
-        "{%- set first = chosen | map(attribute='start') | map('as_datetime') | min -%}\n"
-        "{%- set last = chosen | map(attribute='end') | map('as_datetime') | max -%}\n"
-        "{%- set how = t.level ~ ' ' ~ (chosen | map(attribute='level') | max)\n"
-        "  if found.firm else t.advance -%}\n"
-        "{%- set ns.lines = ns.lines\n"
-        "  + ['**' ~ t[kind] ~ '**, ' ~ how ~ ', ' ~ span(first, last)] -%}\n"
-        f"{{%- if kind in {list(_WINDOW_KINDS)} %}}{{% set ns.windows = true %}}{{% endif -%}}\n"
-        "{%- endif -%}\n"
+        "{%- endmacro -%}\n"
+        + _warning_head()
+        + f"{{%- set lines = state_attr('{WARNINGS}', 'lines') or [] -%}}\n"
+        "{%- for l in lines if as_datetime(l.end) > now() -%}\n"
+        "{%- set how = t.advance if l.advance else t.level ~ ' ' ~ l.level -%}\n"
+        "{%- set ns.lines = ns.lines + ['**' ~ t[l.kind] ~ '**, ' ~ how ~ ', '\n"
+        "  ~ span(as_datetime(l.start), as_datetime(l.end))] -%}\n"
+        "{%- if l.windows %}{% set ns.windows = true %}{% endif -%}\n"
         "{%- endfor -%}\n"
         "{%- if ns.windows %}{% set ns.lines = ns.lines + [windows() | trim] %}{% endif -%}\n"
         "{{ ns.lines | join('\\n\\n') }}\n"
@@ -2414,7 +2390,16 @@ def warnings_list_template() -> str:
         "{%- if w.text %}{% set line = line ~ '  \\n' ~ t.german ~ ': ' ~ w.text %}{% endif -%}\n"
         "{%- set ns.lines = ns.lines + [line] -%}\n"
         "{%- endfor -%}\n"
-        "{%- if not ns.lines %}{% set ns.lines = [t.none] %}{% endif -%}\n"
+        "{%- if not ns.lines -%}\n"
+        f"{{%- if state_attr('{WARNINGS}', 'service') == 'ok' -%}}\n"
+        "{%- set ns.lines = [t.none] -%}\n"
+        "{%- elif as_of -%}\n"
+        "{%- set at = as_datetime(as_of) | as_local -%}\n"
+        "{%- set ns.lines = [t.none_at ~ ' ' ~ day(at) ~ ' ' ~ at.strftime('%H:%M') ~ '.'] -%}\n"
+        "{%- else -%}\n"
+        "{%- set ns.lines = [t.unknown] -%}\n"
+        "{%- endif -%}\n"
+        "{%- endif -%}\n"
         "{{ (ns.lines + [t.source]) | join('\\n\\n') }}\n"
     )
 
@@ -4061,6 +4046,62 @@ def _outdoor(home: Home) -> dict[str, str]:
     return found
 
 
+# The words of the wall card's chips for parcels, bins and weather warnings, English and German,
+# by the browser's language as the card's own words are. Only what is configured is written.
+WALL_WORDS: dict[str, dict[str, tuple[str, str]]] = {
+    "parcels": {
+        "parcel": ("parcel", "Paket"),
+        "parcels": ("parcels", "Pakete"),
+        "parcelDone": ("Parcel delivered", "Paket zugestellt"),
+        "onWay": ("on the way", "unterwegs"),
+        "today": ("today", "heute"),
+        "tomorrow": ("tomorrow", "morgen"),
+        "by": ("by", "bis"),
+        "pickup": ("ready for pickup", "abholbereit"),
+        "dhl": ("DHL", "DHL"),
+        "hermes": ("Hermes", "Hermes"),
+        "dpd": ("DPD", "DPD"),
+        "ups": ("UPS", "UPS"),
+        "amazon": ("Amazon", "Amazon"),
+    },
+    "bins": {
+        "noBins": ("No bin dates left", "Keine Abholtermine mehr"),
+        "today": ("today", "heute"),
+        "tomorrow": ("tomorrow", "morgen"),
+    },
+    "warnings": {
+        "today": ("today", "heute"),
+        "tomorrow": ("tomorrow", "morgen"),
+        "storm": ("Storm", "Sturm"),
+        "thunderstorm": ("Thunderstorm", "Gewitter"),
+        "rain": ("Heavy rain", "Starkregen"),
+        "ice": ("Ice", "Glatteis"),
+        "frost": ("Frost", "Frost"),
+        "heat": ("Heat", "Hitze"),
+        "snow": ("Snow", "Schnee"),
+        "thaw": ("Thaw", "Tauwetter"),
+        "other": ("Weather", "Wetter"),
+        "level": ("level", "Stufe"),
+        "advance": ("advance", "Vorabinfo"),
+        "stale": ("No weather news", "Keine Wetterdaten"),
+        "checkWindows": ("Check the windows", "Fenster prüfen"),
+    },
+}
+
+
+def _wall_words(chips: Collection[str]) -> list[list[str]]:
+    """The card's ``words``: pairs of ``<language>.<key>`` and the word, of the configured
+    chips."""
+    found = {
+        f"{language}.{key}": words[index]
+        for chip, table in WALL_WORDS.items()
+        if chip in chips
+        for key, words in table.items()
+        for index, language in enumerate(("en", "de"))
+    }
+    return [[key, word] for key, word in found.items()]
+
+
 def wall_card(
     home: Home,
     lamps: lamp_file.Lamps | None = None,
@@ -4142,6 +4183,8 @@ def wall_card(
             "path": f"{DASHBOARD_URL}/{MORE_PATH}",
             "windows": OPEN_WINDOWS,
         }
+    if words := _wall_words(found):
+        found["words"] = words
     return found
 
 

@@ -47,6 +47,10 @@
     "stored_state_unreadable": {
       "title": "Cave DWD could not read part of its stored state",
       "description": "These parts could not be read and started from their first-start values:\n{parts}"
+    },
+    "dwd_device_name": {
+      "title": "The DWD's device has no name of its own",
+      "description": "The device of the German weather service is named after your place, and Home Assistant shows that name in several places. Under Settings, Devices & services, open the device and give it a name without the place, such as DWD."
     }
   },
   "services": {

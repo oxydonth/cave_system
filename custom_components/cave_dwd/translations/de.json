@@ -47,6 +47,10 @@
     "stored_state_unreadable": {
       "title": "Cave DWD konnte einen Teil seines gespeicherten Stands nicht lesen",
       "description": "Diese Teile waren nicht lesbar und beginnen mit ihren Anfangswerten:\n{parts}"
+    },
+    "dwd_device_name": {
+      "title": "Das Gerät des DWD hat keinen eigenen Namen",
+      "description": "Das Gerät des Deutschen Wetterdienstes heißt wie dein Ort, und Home Assistant zeigt diesen Namen an mehreren Stellen. Öffne das Gerät unter Einstellungen, Geräte & Dienste und gib ihm einen Namen ohne den Ort, zum Beispiel DWD."
     }
   },
   "services": {

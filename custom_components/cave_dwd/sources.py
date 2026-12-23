@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import (
@@ -24,7 +25,8 @@ NO_ENTRY: Final = "dwd_entry"
 WRONG_REGION: Final = "dwd_region"
 SENSOR_DISABLED: Final = "dwd_sensor_disabled"
 SENSOR_NAMES: Final = "dwd_sensor_names"
-ISSUES: Final = (NO_ENTRY, WRONG_REGION, SENSOR_DISABLED, SENSOR_NAMES)
+DEVICE_NAME: Final = "dwd_device_name"
+ISSUES: Final = (NO_ENTRY, WRONG_REGION, SENSOR_DISABLED, SENSOR_NAMES, DEVICE_NAME)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +37,8 @@ class Sources:
     current: str | None = None
     advance: str | None = None
     renamed: bool = False
+    # The device still has the name Home Assistant gave it, which is the place's.
+    unnamed: bool = False
 
 
 @callback
@@ -59,4 +63,6 @@ def find(hass: HomeAssistant) -> Sources:
     current = found[CURRENT_KEY].entity_id if CURRENT_KEY in found else None
     advance = found[ADVANCE_KEY].entity_id if ADVANCE_KEY in found else None
     renamed = current not in (None, CURRENT_NAME) or advance not in (None, ADVANCE_NAME)
-    return Sources(current=current, advance=advance, renamed=renamed)
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    unnamed = any(not device.name_by_user for device in devices)
+    return Sources(current=current, advance=advance, renamed=renamed, unnamed=unnamed)

@@ -1159,61 +1159,56 @@ def test_the_card_does_not_scroll_where_everything_fits(browser: Browser) -> Non
 # ----------------------------------------------------------------- weather warnings (WP83)
 
 
-def _warning(kind: str, level: int, hours: tuple[int, int] = (1, 3), **more: Any) -> Any:
-    """One warning of sensor.cave_weather_warnings, in ``hours`` from now."""
+def _line(kind: str, level: int, hours: tuple[int, int] = (1, 3), advance: bool = False) -> Any:
+    """One line of sensor.cave_weather_warnings' ``lines``, in ``hours`` from now."""
     start, end = (datetime.now().astimezone() + timedelta(hours=h) for h in hours)
-    base = {"kind": kind, "level": level, "advance": False, "text": ""}
-    return base | {"start": start.isoformat(), "end": end.isoformat()} | more
+    base = {"kind": kind, "level": level, "advance": advance}
+    windows = kind in ("storm", "thunderstorm", "rain")
+    return base | {"start": start.isoformat(), "end": end.isoformat(), "windows": windows}
 
 
 def _warned(
-    card: cards.Card, warnings: list[Any], state: str = "3", age: float = 0, rooms: Any = None
+    card: cards.Card, lines: list[Any], state: str = "3", age: float = 0, rooms: Any = None
 ) -> None:
     as_of = (datetime.now().astimezone() - timedelta(hours=age)).isoformat()
     card.js(
         "([s, a, r]) => { S('sensor.cave_weather_warnings', s, a);"
         " if (r) S('sensor.cave_open_windows', '1', {rooms: r}); push(); }",
-        [state, {"warnings": warnings, "service": "ok", "as_of": as_of}, rooms],
+        [state, {"lines": lines, "service": "ok", "as_of": as_of}, rooms],
     )
     card.wait(100)
 
 
-def _clock(warning: Any, key: str) -> str:
-    return datetime.fromisoformat(warning[key]).strftime("%H:%M")
+def _clock(line: Any, key: str) -> str:
+    return datetime.fromisoformat(line[key]).strftime("%H:%M")
 
 
-def test_one_chip_per_kind_with_the_open_windows(browser: Browser) -> None:
+def test_one_chip_per_line_and_the_open_windows_once(browser: Browser) -> None:
     card = wall(browser)
     rooms = [
         {"id": "a", "name": "Room A", "source": "contact"},
         {"id": "b", "name": MARKUP, "source": "guess"},
     ]
-    warnings = [
-        _warning("storm", 2),
-        _warning("storm", 3, (2, 3)),
-        _warning("heat", 1),
-        _warning("snow", 1),
-        _warning("ice", 2, (-3, -1)),  # ended
-    ]
-    _warned(card, warnings, rooms=rooms)
+    lines = [_line("storm", 3), _line("rain", 2), _line("heat", 1)]
+    _warned(card, lines, rooms=rooms)
 
-    storm, heat = card.texts(".chip.dwd")
+    storm, rain, heat, windows = card.texts(".chip.dwd")
     assert storm.startswith("Storm, level 3, ")
-    assert _clock(warnings[0], "start") in storm
-    assert _clock(warnings[1], "end") in storm
-    assert storm.endswith(f" · Open: Room A · Maybe open: {MARKUP}")
+    assert _clock(lines[0], "start") in storm
+    assert _clock(lines[0], "end") in storm
+    assert rain.startswith("Heavy rain, level 2, ")
     assert heat.startswith("Heat, level 1, ")
-    assert "Open" not in heat
+    assert windows == f"Window open: Room A. Maybe open: {MARKUP}."
     assert card.js("window.pwned") is None
     quiet(card)
 
 
 def test_windows_that_cannot_be_told_and_none_open(browser: Browser) -> None:
     card = wall(browser)
-    _warned(card, [_warning("rain", 2)])
-    assert card.texts(".chip.dwd")[0].endswith(" · Check the windows")
-    _warned(card, [_warning("rain", 2)], rooms=[])
-    assert card.texts(".chip.dwd")[0].endswith(" · No open window known")
+    _warned(card, [_line("rain", 2)])
+    assert card.texts(".chip.dwd")[1] == "Check the windows"
+    _warned(card, [_line("rain", 2)], rooms=[])
+    assert card.texts(".chip.dwd")[1] == "No open window known."
 
 
 @pytest.mark.parametrize(
@@ -1229,6 +1224,6 @@ def test_old_news_is_said(browser: Browser, state: str, age: float, chips: int) 
 
 def test_the_warning_chip_in_german_opens_more(browser: Browser) -> None:
     card = wall(browser, before="language = 'de'")
-    _warned(card, [_warning("thunderstorm", 2, advance=True)], rooms=[])
+    _warned(card, [_line("thunderstorm", 2, advance=True)], rooms=[])
     assert card.text(".chip.dwd").startswith("Gewitter, Vorabinfo, ")
     assert card.js("all('.chip.dwd')[0].dataset.go") == "/cave-heating/more"

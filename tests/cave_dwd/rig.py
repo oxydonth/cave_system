@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -80,6 +81,8 @@ class Service:
     def __init__(self) -> None:
         self.warnings: list[dict[str, Any]] = []
         self.down = False
+        # How far the answer's own time is off from the server's clock.
+        self.skew = timedelta()
         self.queries: list[str] = []
 
     def get(self, url: str, timeout: float) -> _Response:
@@ -92,7 +95,7 @@ class Service:
             found = [{"properties": item} for item in self.warnings]
         return _Response(
             {
-                "timeStamp": dt_util.utcnow().isoformat(),
+                "timeStamp": (dt_util.utcnow() + self.skew).isoformat(),
                 "numberReturned": len(found),
                 "features": found,
             }
@@ -131,6 +134,7 @@ class Home:
         *,
         unique_id: str = CELL,
         rename: bool = True,
+        name: str | None = "DWD",
     ) -> MockConfigEntry:
         """The DWD's entry, its sensors renamed as the guide says."""
         entry = MockConfigEntry(
@@ -148,6 +152,10 @@ class Home:
                 short = "current" if item.unique_id.endswith("current_warning_level") else "advance"
                 registry.async_update_entity(item.entity_id, new_entity_id=f"sensor.dwd_{short}")
             await self.hass.async_block_till_done()
+        if name is not None:
+            devices = dr.async_get(self.hass)
+            for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+                devices.async_update_device(device.id, name_by_user=name)
         self.dwd = entry
         return entry
 

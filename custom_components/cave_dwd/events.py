@@ -1,4 +1,5 @@
-"""From warnings to messages (concept section 22.3, rules U3 to U6).
+"""From warnings to messages (concept section 22.3, rules U3 to U6), and the lines the
+dashboard and the wall card show (22.6).
 
 Pure: no Home Assistant. ``step`` takes the known warnings and the stored events and says what to
 send and what to take away. All moments are in UTC; the night is judged in the home's zone.
@@ -41,6 +42,22 @@ NOTHING: Final = 0
 ADVANCE: Final = 1
 # The most events kept, far more than a service's warnings can make.
 MAX_EVENTS: Final = 100
+# The messages of one kind that stand side by side. A level 3 or 4 may take the id of a lesser one,
+# and, when all of them are severe, one of the further ids.
+SLOTS: Final = 5
+SEVERE_SLOTS: Final = 10
+# The most messages below level 3 in one step, and of one kind the advance information for one.
+MAX_LESSER: Final = 5
+# How far apart an event is told again for a further severe period (U4).
+RETELL_APART: Final = timedelta(hours=6)
+# Level 1 of these kinds has a line too (22.6).
+LINE_AT_LEVEL_1: Final = (ICE, HEAT)
+WINDOW_KINDS: Final = (STORM, THUNDERSTORM, RAIN)
+
+
+def tag_of(kind: str, slot: int) -> str:
+    """The id and tag of a message: what a newer one replaces and a clear takes away."""
+    return f"cave_dwd_{kind}" if slot == 1 else f"cave_dwd_{kind}_{slot}"
 
 
 def rank(level: int) -> int:
@@ -55,13 +72,17 @@ def gap(kind: str) -> timedelta:
 
 @dataclass(frozen=True, slots=True)
 class Event:
-    """One event a message was sent for. ``shown``: that message is still there. ``missing``:
-    good reads in a row without a warning of the event."""
+    """One event a message was sent for. ``told_end``: until when that message said; ``told_at``:
+    when it was sent; ``slot``: the message's id (``tag_of``). ``shown``: that message is still
+    there. ``missing``: good reads in a row without a warning of the event."""
 
     kind: str
     sent: int
     start: datetime
     end: datetime
+    told_end: datetime
+    told_at: datetime
+    slot: int = 1
     shown: bool = True
     missing: int = 0
 
@@ -71,6 +92,9 @@ class Event:
             "sent": self.sent,
             "start": self.start.isoformat(),
             "end": self.end.isoformat(),
+            "told_end": self.told_end.isoformat(),
+            "told_at": self.told_at.isoformat(),
+            "slot": self.slot,
             "shown": self.shown,
             "missing": self.missing,
         }
@@ -78,19 +102,23 @@ class Event:
     @staticmethod
     def from_data(data: Mapping[str, Any]) -> Event:
         """Read back ``to_data``; raises for anything else."""
-        kind, sent, shown, missing = (data[key] for key in ("kind", "sent", "shown", "missing"))
-        start = datetime.fromisoformat(data["start"])
-        end = datetime.fromisoformat(data["end"])
+        kind, sent, slot, shown, missing = (
+            data[key] for key in ("kind", "sent", "slot", "shown", "missing")
+        )
+        moments = [
+            datetime.fromisoformat(data[key]) for key in ("start", "end", "told_end", "told_at")
+        ]
         if (
             kind not in KINDS
             or sent not in range(ADVANCE, rank(4) + 1)
+            or slot not in range(1, SEVERE_SLOTS + 1)
             or not isinstance(shown, bool)
             or not isinstance(missing, int)
-            or start.tzinfo is None
-            or end.tzinfo is None
+            or any(moment.tzinfo is None for moment in moments)
         ):
             raise ValueError("not a stored event")
-        return Event(kind, sent, start.astimezone(UTC), end.astimezone(UTC), shown, missing)
+        start, end, told_end, told_at = (moment.astimezone(UTC) for moment in moments)
+        return Event(kind, sent, start, end, told_end, told_at, slot, shown, missing)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,17 +131,27 @@ class Message:
     start: datetime
     end: datetime
     from_level: datetime | None = None
+    slot: int = 1
+
+    @property
+    def severe(self) -> bool:
+        """A firm warning of level 3 or 4."""
+        return self.level is not None and self.level >= NIGHT_LEVEL
 
     @property
     def tv(self) -> bool:
-        """U8: a firm warning of level 3 or 4 also shows on the TV."""
-        return self.level is not None and self.level >= NIGHT_LEVEL
+        """U8: a severe warning also shows on the TV."""
+        return self.severe
+
+    @property
+    def tag(self) -> str:
+        return tag_of(self.kind, self.slot)
 
 
 @dataclass(frozen=True, slots=True)
 class Step:
-    """What became of the events: those to keep, the messages to send and the kinds whose
-    message is to be taken away."""
+    """What became of the events: those to keep, the messages to send and the ids of those to
+    take away."""
 
     events: tuple[Event, ...]
     send: tuple[Message, ...] = ()
@@ -130,27 +168,30 @@ def next_morning(local: datetime) -> datetime:
     return datetime.combine(day, time(MORNING), tzinfo=local.tzinfo).astimezone(UTC)
 
 
+def _is_time(start: datetime, now: datetime, zone: tzinfo) -> bool:
+    """U4 and U5: whether a warning that begins at ``start`` falls due at ``now``."""
+    local = now.astimezone(zone)
+    at = start - AHEAD
+    return now >= at or (local.hour == EVENING_FROM and at < next_morning(local))
+
+
+def _message(warnings: Sequence[Warn]) -> Message:
+    """The one message about these firm warnings."""
+    start = min(w.start for w in warnings)
+    level = max(w.level for w in warnings)
+    since = min(w.start for w in warnings if w.level == level)
+    end = max(w.end for w in warnings)
+    return Message(warnings[0].kind, level, start, end, since if since > start else None)
+
+
 def due(warnings: Sequence[Warn], sent: int, now: datetime, zone: tzinfo) -> Message | None:
     """U4 and U5: the message that the warnings of one event call for at ``now``, if any."""
-    local = now.astimezone(zone)
-    night = is_night(local)
+    night = is_night(now.astimezone(zone))
     firm = [w for w in warnings if not w.advance and rank(w.level) > sent]
     if night:
         firm = [w for w in firm if w.level >= NIGHT_LEVEL]
-    if firm:
-        start = min(w.start for w in firm)
-        at = start - AHEAD
-        early = local.hour == EVENING_FROM and at < next_morning(local)
-        if now >= at or early:
-            level = max(w.level for w in firm)
-            since = min(w.start for w in firm if w.level == level)
-            return Message(
-                firm[0].kind,
-                level,
-                start,
-                max(w.end for w in firm),
-                since if since > start else None,
-            )
+    if firm and _is_time(min(w.start for w in firm), now, zone):
+        return _message(firm)
     advance = [w for w in warnings if w.advance]
     if advance and sent == NOTHING and not night:
         return Message(
@@ -160,6 +201,21 @@ def due(warnings: Sequence[Warn], sent: int, now: datetime, zone: tzinfo) -> Mes
             max(w.end for w in advance),
         )
     return None
+
+
+def again(
+    warnings: Sequence[Warn], event: Event, now: datetime, zone: tzinfo, last_told: datetime
+) -> Message | None:
+    """U4: the event is told again when a further severe period begins after the end that was
+    told, at most once in ``RETELL_APART`` per kind unless the period would be over by then."""
+    severe = [w for w in warnings if not w.advance and w.level >= NIGHT_LEVEL]
+    further = [w for w in severe if w.start > event.told_end and rank(w.level) <= event.sent]
+    if not further or not _is_time(min(w.start for w in further), now, zone):
+        return None
+    waits = last_told + RETELL_APART
+    if now < waits and all(w.end > waits for w in further):
+        return None
+    return _message(severe)
 
 
 @dataclass(slots=True)
@@ -191,17 +247,91 @@ def _clusters(
     return found
 
 
-def _merged(events: Sequence[Event]) -> Event | None:
+def _merged(events: Sequence[Event]) -> tuple[Event | None, list[str]]:
+    """The stored events that are one now, and the ids of the messages that are too many."""
     if not events:
-        return None
-    return Event(
-        events[0].kind,
-        max(e.sent for e in events),
-        min(e.start for e in events),
-        max(e.end for e in events),
-        any(e.shown for e in events),
-        min(e.missing for e in events),
+        return None, []
+    lead = max(events, key=lambda e: (e.shown, e.sent))
+    found = replace(
+        lead,
+        sent=max(e.sent for e in events),
+        start=min(e.start for e in events),
+        end=max(e.end for e in events),
+        told_end=max(e.told_end for e in events),
+        told_at=max(e.told_at for e in events),
+        missing=min(e.missing for e in events),
     )
+    spare = [tag_of(e.kind, e.slot) for e in events if e.shown and e.slot != lead.slot]
+    return found, spare
+
+
+@dataclass(slots=True)
+class _Due:
+    """A message that is called for, and the event it is about: an index into the events, or
+    ``None`` for one that has none yet."""
+
+    message: Message
+    index: int | None
+    start: datetime
+    end: datetime
+
+
+def _slot(events: list[Event], kind: str, severe: bool) -> int | None:
+    """An id for a new message of ``kind``, or ``None`` when it has to wait. A severe one takes
+    the id of the least of the lesser ones rather than wait; that event stays on the dashboard."""
+    used = {e.slot: i for i, e in enumerate(events) if e.kind == kind and e.shown}
+    for slot in range(1, SLOTS + 1):
+        if slot not in used:
+            return slot
+    if not severe:
+        return None
+    lesser = [i for i in used.values() if events[i].sent < rank(NIGHT_LEVEL)]
+    if lesser:
+        gone = min(lesser, key=lambda i: (events[i].sent, -events[i].start.timestamp()))
+        events[gone] = replace(events[gone], shown=False)
+        return events[gone].slot
+    return next((slot for slot in range(SLOTS + 1, SEVERE_SLOTS + 1) if slot not in used), None)
+
+
+def _tell(events: list[Event], found: Sequence[_Due], now: datetime) -> list[Message]:
+    """The messages that go out now, severe ones first and then the soonest; what a bound holds
+    back is not marked as sent and comes in a later step."""
+    send: list[Message] = []
+    early: set[str] = set()
+    lesser = 0
+    for item in sorted(found, key=lambda d: (not d.message.severe, d.message.start)):
+        message = item.message
+        kind = message.kind
+        if not message.severe and (
+            lesser >= MAX_LESSER or (message.level is None and kind in early)
+        ):
+            continue
+        event = None if item.index is None else events[item.index]
+        slot = (
+            event.slot if event is not None and event.shown else _slot(events, kind, message.severe)
+        )
+        if slot is None:
+            continue
+        sent = ADVANCE if message.level is None else rank(message.level)
+        told = Event(
+            kind,
+            sent if event is None else max(sent, event.sent),
+            item.start if event is None else event.start,
+            item.end,
+            message.end if event is None else max(message.end, event.told_end),
+            now,
+            slot,
+        )
+        if item.index is None:
+            events.append(told)
+        else:
+            events[item.index] = told
+        send.append(replace(message, slot=slot))
+        if not message.severe:
+            lesser += 1
+            if message.level is None:
+                early.add(kind)
+    return send
 
 
 def step(
@@ -216,7 +346,7 @@ def step(
     nothing is judged (U7), when only the ends of sent messages are acted on. ``good_read``:
     this is the first step with these warnings."""
     kept: list[Event] = []
-    send: list[Message] = []
+    wanted: list[_Due] = []
     clear: list[str] = []
     for kind in KINDS:
         stored = [e for e in events if e.kind == kind]
@@ -225,15 +355,15 @@ def step(
             for w in warnings or ()
             if w.kind == kind and w.level >= MESSAGE_LEVEL[kind] and w.end > now
         ]
-        found: list[Event] = []
-        messages: list[tuple[Message, int]] = []
+        last_told = max((e.told_at for e in stored), default=now - RETELL_APART)
         clusters = (
             [_Cluster([], [e]) for e in stored]
             if warnings is None
             else _clusters(mine, stored, gap(kind))
         )
         for cluster in clusters:
-            event = _merged(cluster.events)
+            event, spare = _merged(cluster.events)
+            clear.extend(spare)
             if event is not None:
                 if cluster.warnings:
                     event = replace(
@@ -246,30 +376,70 @@ def step(
                     event = replace(event, missing=event.missing + 1)
                 # U6: ended, or gone from two good reads in a row.
                 if event.shown and (event.end <= now or event.missing >= 2):
-                    clear.append(kind)
+                    clear.append(tag_of(kind, event.slot))
                     event = replace(event, shown=False)
+                if now > event.end + gap(kind):
+                    event = None
+            index = None
+            if event is not None:
+                index = len(kept)
+                kept.append(event)
+            if not cluster.warnings:
+                continue
             sent = NOTHING if event is None else event.sent
-            message = due(cluster.warnings, sent, now, zone) if cluster.warnings else None
+            message = due(cluster.warnings, sent, now, zone)
+            if message is None and event is not None:
+                message = again(cluster.warnings, event, now, zone, last_told)
             if message is not None:
-                event = Event(
-                    kind,
-                    ADVANCE if message.level is None else rank(message.level),
-                    min(w.start for w in cluster.warnings) if event is None else event.start,
-                    max(w.end for w in cluster.warnings),
-                )
-                messages.append((message, len(found)))
-            if event is not None and now <= event.end + gap(kind):
-                found.append(event)
-        if messages:
-            # A kind has one id and tag: the newest message is the one shown.
-            newest = messages[-1][1]
-            found = [replace(e, shown=index == newest) for index, e in enumerate(found)]
-            send.extend(message for message, _ in messages)
-        kept.extend(found)
-    # A message just sent replaces the one of its kind: it is not taken away after it.
-    sent_kinds = {message.kind for message in send}
+                start = min(w.start for w in cluster.warnings)
+                end = max(w.end for w in cluster.warnings)
+                wanted.append(_Due(message, index, start, end))
+    send = _tell(kept, wanted, now)
+    if len(kept) > MAX_EVENTS:
+        kept.sort(key=lambda e: (e.shown, e.sent, e.end), reverse=True)
+        del kept[MAX_EVENTS:]
+    # A message just sent replaces the one with its id: it is not taken away after it.
+    sent_tags = {message.tag for message in send}
     return Step(
-        tuple(kept[-MAX_EVENTS:]),
+        tuple(kept),
         tuple(send),
-        tuple(kind for kind in dict.fromkeys(clear) if kind not in sent_kinds),
+        tuple(tag for tag in dict.fromkeys(clear) if tag not in sent_tags),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class Line:
+    """What the dashboard and the wall card show of one event (22.6). ``windows``: a kind under
+    which the open windows are named."""
+
+    kind: str
+    level: int
+    advance: bool
+    start: datetime
+    end: datetime
+    windows: bool
+
+
+def lines(warnings: Sequence[Warn], now: datetime) -> list[Line]:
+    """One line per event of each kind that has not ended: the firm warnings of level 2 and above
+    (ice and heat from level 1), and the advance information that no such line covers."""
+    found: list[Line] = []
+    for kind in KINDS:
+        least = 1 if kind in LINE_AT_LEVEL_1 else 2
+        mine = [w for w in warnings if w.kind == kind and w.end > now]
+        for advance in (False, True):
+            chosen = [w for w in mine if w.advance is advance and (advance or w.level >= least)]
+            for cluster in _clusters(chosen, (), gap(kind)):
+                start = min(w.start for w in cluster.warnings)
+                end = max(w.end for w in cluster.warnings)
+                level = max(w.level for w in cluster.warnings)
+                covered = advance and any(
+                    line.kind == kind
+                    and line.start <= start
+                    and end <= line.end
+                    and level <= line.level
+                    for line in found
+                )
+                if not covered:
+                    found.append(Line(kind, level, advance, start, end, kind in WINDOW_KINDS))
+    return sorted(found, key=lambda line: (line.start, -line.level))

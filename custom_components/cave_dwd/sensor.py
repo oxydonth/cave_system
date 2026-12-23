@@ -2,7 +2,9 @@
 in force or ahead, 0 for none, unknown when nothing is known.
 
 The attributes: ``warnings``, each with ``kind``, ``level``, ``advance``, ``start``, ``end`` and
-``text`` (not recorded); ``service`` (``ok``, ``unreachable`` or ``missing``); ``as_of``.
+``text``, and ``lines``, one per event, each with ``kind``, ``level``, ``advance``, ``start``,
+``end`` and ``windows`` (both not recorded); ``service`` (``ok``, ``unreachable`` or
+``missing``); ``as_of``.
 """
 
 from __future__ import annotations
@@ -41,7 +43,7 @@ class WarningsSensor(SensorEntity):
     _attr_name = "Weather warnings"
     _attr_icon = "mdi:alert"
     _attr_unique_id = "weather_warnings"
-    _unrecorded_attributes = frozenset({"warnings"})
+    _unrecorded_attributes = frozenset({"warnings", "lines"})
 
     def __init__(self, runtime: DwdRuntime) -> None:
         """Set the entity ID."""
@@ -86,6 +88,17 @@ class WarningsSensor(SensorEntity):
                     "text": w.text,
                 }
                 for w in runtime.ahead()
+            ],
+            "lines": [
+                {
+                    "kind": line.kind,
+                    "level": line.level,
+                    "advance": line.advance,
+                    "start": dt_util.as_local(line.start).isoformat(),
+                    "end": dt_util.as_local(line.end).isoformat(),
+                    "windows": line.windows,
+                }
+                for line in runtime.lines()
             ],
             "service": runtime.service,
             "as_of": None if as_of is None else dt_util.as_local(as_of).isoformat(),

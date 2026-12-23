@@ -145,7 +145,7 @@ when the dates reach. Unlike the other words of the dashboard, these follow the 
 
 **The weather warnings' cards.** Only with `cave/dwd.yaml` (concept section 22.6,
 [weather-warnings.md](weather-warnings.md)): on the start view one line per kind, such as "Storm, level 3,
-today 18:00 to 23:00", with the open windows under a storm, a thunderstorm or heavy rain (a tap opens "More");
+today 18:00 to 23:00", one per event, and the open windows once while a storm, a thunderstorm or heavy rain has a line (a tap opens "More");
 on "More" every warning with the weather service's text and "Source: Deutscher Wetterdienst". These words follow
 the message language too. Built-in cards.
 
@@ -401,9 +401,9 @@ switch it off, and a home without rooms gets a note there instead.
 
 | Part | What it shows and does |
 |---|---|
-| Top left | A chip per `presence` entity (its friendly name and "home" or "out"), a chip per machine of `laundry.yaml` (off, running with the time since its start, done, interrupted or not reachable; a tap opens its details, nothing switches it), and, with `cave/parcels.yaml`, one chip for the parcels while one is expected or was delivered today, with the number and the next arrival ("2 Pakete · Hermes heute 14:00–16:00"; a tap opens "More"), and, with `cave/bins.yaml`, one chip while a collection is today or tomorrow ("Tomorrow: paper, organic") or no date is left (a tap opens "More"), and, with `cave/dwd.yaml`, a chip per weather warning line as on the start view, or since when there is no news (a tap opens "More"; in the browser's language) |
+| Top left | A chip per `presence` entity (its friendly name and "home" or "out"), a chip per machine of `laundry.yaml` (off, running with the time since its start, done, interrupted or not reachable; a tap opens its details, nothing switches it), and, with `cave/parcels.yaml`, one chip for the parcels while one is expected or was delivered today, with the number and the next arrival ("2 Pakete · Hermes heute 14:00–16:00"; a tap opens "More"), and, with `cave/bins.yaml`, one chip while a collection is today or tomorrow ("Tomorrow: paper, organic") or no date is left (a tap opens "More") |
 | Top middle | Time and date |
-| Top right | A chip per kind of attention that is not zero (`sensor.cave_attention_*`, a tap opens the maintenance view), the weather and the outdoor values (below) |
+| Top right | With `cave/dwd.yaml`, a chip per weather warning line as on the start view, one for the open windows, or since when there is no news (a tap opens "More"; in the browser's language); a chip per kind of attention that is not zero (`sensor.cave_attention_*`, a tap opens the maintenance view), the weather and the outdoor values (below) |
 | Room tiles | Per room, in the order of `heating.yaml` with the watched rooms last: temperature, humidity, the last 24 hours as a line, and the target with its reason, "Window open", "High mould risk" or "Not reachable". A tap puts the room into the dial |
 | The dial | A heated room's target: drag it by its knob only (a swipe over the ring scrolls), or use minus and plus; the presets Comfort, Eco and Boost; "Back to the schedule" after a change by hand. Where the screen makes the dial so small that the presets or "Back to the schedule" would reach minus and plus, they are left out; the room's page has them. Its title opens the room's page. A room without a thermostat shows its temperature and humidity of the last 24 hours. After two minutes without a touch the first room is shown again |
 | Lamps | A button per lamp of `lamps.yaml`, above the other buttons: up to three in one row (one wide, two halves or three thirds), four as two pairs, and from five on rows of three with the rest as above |
@@ -1313,7 +1313,8 @@ is sent to the phone.
 
 ### Which devices are watched
 
-**Device unavailable** names only devices that matter to the home. Without any setting, that is
+**Device unavailable** never names the German weather service's device (the dashboard says since when there is
+no news, and its name is your place). Otherwise it names only devices that matter to the home. Without any setting, that is
 every device except a **network client of a router**: the FRITZ!Box Tools integration adds each
 phone, PC, television or console the FRITZ!Box has seen as a device of its own (model "FRITZ!Box
 Tracked device", under the FRITZ!Box), with its device tracker and its switch for internet

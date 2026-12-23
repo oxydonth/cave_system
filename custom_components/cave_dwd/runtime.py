@@ -57,6 +57,10 @@ ISSUE_FILE_INVALID: Final = "applied_file_invalid"
 # second the state is unknown unless a known firm warning still holds.
 STALE_AFTER: Final = timedelta(minutes=45)
 UNKNOWN_AFTER: Final = timedelta(hours=3)
+# How far an answer's time may lie ahead of this clock.
+AHEAD_TOLERANCE: Final = timedelta(minutes=10)
+# How long a stop waits for the messages being sent.
+STOP_WAIT: Final = 30.0
 
 OK: Final = "ok"
 UNREACHABLE: Final = "unreachable"
@@ -117,9 +121,10 @@ class DwdRuntime:
         self.events: tuple[rules.Event, ...] = read_part(
             hass, DOMAIN, STORAGE_KEY, "events", events, tuple
         )
-        # The warnings of the last good read, and the two sensors' times of it.
+        # The warnings of the last good read, the two sensors' times of it and when it came.
         self.known: tuple[reader.Warn, ...] | None = None
         self._times: tuple[datetime, datetime] | None = None
+        self._received: datetime | None = None
         self._unreachable = True
         self.problem: str | None = None
         self._listeners: list[Callable[[], None]] = []
@@ -133,15 +138,22 @@ class DwdRuntime:
 
     @property
     def as_of(self) -> datetime | None:
-        """The older of the two times of the last good read."""
-        return None if self._times is None else min(self._times)
+        """The oldest of the last good read's times: the two the service gave and the moment it
+        came here."""
+        if self._times is None or self._received is None:
+            return None
+        return min(*self._times, self._received)
+
+    def _older_than(self, limit: timedelta) -> bool:
+        """Also true when the last good read lies ahead: the clock was put back."""
+        as_of = self.as_of
+        return as_of is None or not -AHEAD_TOLERANCE <= dt_util.utcnow() - as_of <= limit
 
     @property
     def service(self) -> str:
         if self.problem is not None:
             return MISSING
-        as_of = self.as_of
-        if self._unreachable or as_of is None or dt_util.utcnow() - as_of > STALE_AFTER:
+        if self._unreachable or self._older_than(STALE_AFTER):
             return UNREACHABLE
         return OK
 
@@ -150,13 +162,16 @@ class DwdRuntime:
         now = dt_util.utcnow()
         return sorted((w for w in self.known or () if w.end > now), key=lambda w: (w.start, w.kind))
 
+    def lines(self) -> list[rules.Line]:
+        return rules.lines(self.known or (), dt_util.utcnow())
+
     def level(self) -> int | None:
         """The highest level of the firm warnings in force or ahead, 0 for none, ``None`` when
         that is not known."""
         if self.known is None or self.as_of is None:
             return None
         highest = max((w.level for w in self.ahead() if not w.advance), default=0)
-        if not highest and dt_util.utcnow() - self.as_of > UNKNOWN_AFTER:
+        if not highest and self._older_than(UNKNOWN_AFTER):
             return None
         return highest
 
@@ -174,7 +189,7 @@ class DwdRuntime:
         self._unsubs.append(async_at_started(self.hass, self._on_started))
 
     async def async_stop(self) -> None:
-        """Stop following; what was sent is stored already."""
+        """Stop following; a step that is sending finishes first, within ``STOP_WAIT``."""
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
@@ -183,6 +198,11 @@ class DwdRuntime:
             self._unwatch = None
         self._watched = ()
         self._started = False
+        try:
+            async with asyncio.timeout(STOP_WAIT), self._lock:
+                pass
+        except TimeoutError:
+            _LOGGER.warning("The messages were not all sent before the stop")
 
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
@@ -239,25 +259,31 @@ class DwdRuntime:
             dt_util.get_default_time_zone(),
             good_read=good,
         )
-        # Stored before it is sent: a stop between the two loses the message and never repeats it.
-        if done.events != self.events:
-            self.events = done.events
-            await self._store.async_save({"events": [e.to_data() for e in done.events]})
+        changed = done.events != self.events
+        self.events = done.events
+        data = {"events": [e.to_data() for e in done.events]}
+        # Stored before it is sent, so that a stop between the two repeats nothing. With a severe
+        # message in the step, after: told twice is better than not at all.
+        late = any(message.severe for message in done.send)
+        if changed and not late:
+            await self._store.async_save(data)
         for listener in list(self._listeners):
             listener()
-        for kind in done.clear:
-            await self._clear(kind)
+        for tag in done.clear:
+            await self._clear(tag)
         for message in done.send:
-            # A reload may have stopped this controller meanwhile.
-            if self._stopped():
-                return
             await self._send(message)
+        if changed and late:
+            await self._store.async_save(data)
 
     def _read(self, found: sources.Sources) -> bool:
-        """Take the warnings if both sensors bring a newer answer than the last good read."""
+        """Take the warnings if both sensors bring a newer answer than the last good read.
+
+        An answer that lay in the future when it came is none. A last good read that lies ahead
+        (the clock was put back, or the library took a wrong clock's time) holds back nothing."""
         if found.problem is not None:
             # Nothing is read, and what was known may be of the wrong region.
-            self.known = self._times = None
+            self.known = self._times = self._received = None
             return False
         states = [
             None if entity_id is None else self.hass.states.get(entity_id)
@@ -270,9 +296,19 @@ class DwdRuntime:
         newer = (reader.last_update(first), reader.last_update(second))
         if newer[0] is None or newer[1] is None:
             return False
-        if self._times is not None and (newer[0] <= self._times[0] or newer[1] <= self._times[1]):
+        # Judged against the moment the answer came, not against now: one stamped ahead would
+        # otherwise pass once the clock has caught up with it.
+        received = min(s.last_reported for s in states if s is not None)
+        if max(newer[0], newer[1]) > received + AHEAD_TOLERANCE or newer == self._times:
+            return False
+        if (
+            self._times is not None
+            and max(self._times) <= dt_util.utcnow() + AHEAD_TOLERANCE
+            and (newer[0] <= self._times[0] or newer[1] <= self._times[1])
+        ):
             return False
         self._times = (newer[0], newer[1])
+        self._received = received
         self.known = reader.read(first, advance=False) + reader.read(second, advance=True)
         _LOGGER.debug("Read %d warnings", len(self.known))
         return True
@@ -298,6 +334,8 @@ class DwdRuntime:
         active = {found.problem} if found.problem else set()
         if found.renamed:
             active.add(sources.SENSOR_NAMES)
+        if found.unnamed:
+            active.add(sources.DEVICE_NAME)
         for issue in sources.ISSUES:
             if issue in active:
                 ir.async_create_issue(
@@ -320,7 +358,7 @@ class DwdRuntime:
         return windows_of(state.state, state.attributes.get("rooms"))
 
     async def _send(self, message: rules.Message) -> None:
-        await self.async_tell(message, f"{DOMAIN}_{message.kind}", "title")
+        await self.async_tell(message, message.tag, "title")
 
     async def async_tell(self, message: rules.Message, tag: str, title: str) -> None:
         """One message for each of ``recipients``, or one to the helper's phone, in the
@@ -339,9 +377,8 @@ class DwdRuntime:
                 extra["tv"] = True
             await self._call(NOTIFY_SCRIPT, {**data, **extra})
 
-    async def _clear(self, kind: str) -> None:
-        """Take the message of ``kind`` from the interface and from every recipient's phone."""
-        tag = f"{DOMAIN}_{kind}"
+    async def _clear(self, tag: str) -> None:
+        """Take the message with ``tag`` from the interface and from every recipient's phone."""
         for service in self.config.recipients or (None,):
             extra = {} if service is None else {"notify_service": service}
             await self._call(CLEAR_SCRIPT, {"notification_id": tag, "tag": tag, **extra})

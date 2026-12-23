@@ -3,6 +3,7 @@ integration with answers in the service's format."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Iterator
@@ -14,6 +15,7 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import Context, CoreState, Event, HomeAssistant
 from homeassistant.exceptions import Unauthorized
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import MockUser, async_mock_service
@@ -292,6 +294,9 @@ async def test_after_a_restart_without_the_service_a_sent_message_still_ends(
                     "sent": 4,
                     "start": "2030-07-01T07:00:00+00:00",
                     "end": "2030-07-01T10:00:00+00:00",
+                    "told_end": "2030-07-01T10:00:00+00:00",
+                    "told_at": "2030-07-01T06:00:00+00:00",
+                    "slot": 1,
                     "shown": True,
                     "missing": 0,
                 }
@@ -334,16 +339,16 @@ async def test_a_reload_and_a_stop_after_storing_repeat_nothing(
         raise RuntimeError("stopped here")
 
     home.hass.services.async_register("script", "cave_notify", notify)
-    await home.poll(storm(3, 9, 20))
+    await home.poll(storm(2, 9, 20))
     # Stored before the call, so a stop during it never repeats the message.
     ((data),) = stored
-    assert data["events"][0]["sent"] == 4
+    assert data["events"][0]["sent"] == 3
     home.calls = async_mock_service(home.hass, "script", "cave_notify")
     assert await home.hass.config_entries.async_reload(home.entry.entry_id)
     await home.hass.async_block_till_done(wait_background_tasks=True)
-    await home.poll(storm(3, 9, 20))
+    await home.poll(storm(2, 9, 20))
     assert home.calls == []
-    assert home.state == "3"
+    assert home.state == "2"
 
 
 async def test_the_end_clears_both_phones_also_when_one_fails(home: Home) -> None:
@@ -607,7 +612,7 @@ async def test_the_warnings_are_not_recorded_and_a_removed_file_removes_the_enti
 ) -> None:
     from custom_components.cave_dwd.sensor import WarningsSensor
 
-    assert WarningsSensor._unrecorded_attributes == frozenset({"warnings"})
+    assert WarningsSensor._unrecorded_attributes == frozenset({"warnings", "lines"})
     await home.start(at(1, 8))
     home.write(None)
     assert await home.hass.config_entries.async_reload(home.entry.entry_id)
@@ -615,3 +620,127 @@ async def test_the_warnings_are_not_recorded_and_a_removed_file_removes_the_enti
     assert home.hass.states.get(ENTITY) is None
     await home.go(at(1, 8) + timedelta(minutes=5))
     assert home.calls == []
+
+
+# --- answers from the future (rule U7) --------------------------------------------------------
+
+
+async def test_an_answer_from_the_future_is_none_and_holds_back_nothing(
+    home: Home, weather: Service
+) -> None:
+    await home.start(at(1, 8))
+    await home.poll()
+    weather.skew = timedelta(days=30)
+    await home.poll(now=at(1, 8, 15))
+    weather.skew = timedelta()
+    await home.poll(storm(4, 9, 20), now=at(1, 8, 30))
+    assert (home.state, home.attribute("service")) == ("4", "ok")
+    assert len(home.calls) == 1
+
+
+async def test_only_answers_from_the_future_are_not_news(home: Home, weather: Service) -> None:
+    await home.start(at(1, 8))
+    await home.poll()
+    weather.skew = timedelta(minutes=30)
+    for minute in (15, 30, 45):
+        await home.poll(storm(4, 9, 20), now=at(1, 8, minute))
+    await home.go(at(1, 8, 46))
+    assert home.attribute("service") == "unreachable"
+    await home.go(at(1, 11, 1))
+    assert home.state == "unknown"
+    assert home.calls == []
+
+
+async def test_a_clock_put_back_takes_the_next_answer(home: Home, weather: Service) -> None:
+    """The library takes the server's own clock when the service's time cannot be read: after
+    that clock was put right, what is stored lies ahead."""
+    await home.start(at(1, 14))
+    await home.poll()
+    home.freezer.move_to(at(1, 8))
+    # The controller's own minute timer counts seconds that pass; here it is asked directly.
+    home.entry.runtime_data.async_request_step()
+    await home.hass.async_block_till_done(wait_background_tasks=True)
+    assert home.attribute("service") == "unreachable"
+    assert home.state == "unknown"
+    await home.poll(storm(3, 9, 20), now=at(1, 8, 1))
+    assert (home.state, home.attribute("service")) == ("3", "ok")
+    assert len(home.calls) == 1
+
+
+# --- two reads are two answers (rule U6) ------------------------------------------------------
+
+
+async def test_one_empty_answer_and_time_passing_takes_nothing_away(home: Home) -> None:
+    await home.start(at(1, 8))
+    await home.poll(storm(2, 9, 20))
+    await home.poll(now=at(1, 8, 15))
+    for minute in range(16, 29, 3):  # the DWD's integration asks again only after 15 minutes
+        await home.go(at(1, 8, minute))
+    assert home.cleared == []
+    await home.poll(now=at(1, 8, 29))
+    assert [call.data["tag"] for call in home.cleared] == ["cave_dwd_storm"]
+
+
+# --- sending, and a reload while it runs ------------------------------------------------------
+
+
+async def test_a_reload_while_messages_are_sent_loses_none(home: Home) -> None:
+    await home.start(at(1, 8))
+    sending, release = asyncio.Event(), asyncio.Event()
+    said: list[str] = []
+
+    async def notify(call: Any) -> None:
+        sending.set()
+        await release.wait()
+        said.append(call.data["tag"])
+
+    home.hass.services.async_register("script", "cave_notify", notify)
+    home.freezer.move_to(at(1, 8, 1))
+    home.service.warnings = [storm(3, 9, 20), warning(84, 3, at(1, 9), at(1, 20))]
+    assert home.dwd is not None
+    poll = home.hass.async_create_task(home.dwd.runtime_data.async_refresh())
+    await asyncio.wait_for(sending.wait(), 5)
+    reload = home.hass.async_create_task(home.hass.config_entries.async_reload(home.entry.entry_id))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    release.set()
+    await poll
+    await reload
+    await home.hass.async_block_till_done(wait_background_tasks=True)
+    assert sorted(said) == ["cave_dwd_ice", "cave_dwd_storm"]
+
+
+async def test_a_severe_message_is_stored_only_once_it_was_sent(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    """A stop between the two tells it again: better twice than not at all."""
+    await home.start(at(1, 8))
+    stored: list[bool] = []
+
+    async def notify(call: Any) -> None:
+        stored.append(bool(hass_storage.get(STORE, {}).get("data", {}).get("events")))
+
+    home.hass.services.async_register("script", "cave_notify", notify)
+    await home.poll(storm(3, 9, 20))
+    assert stored == [False]
+    assert hass_storage[STORE]["data"]["events"][0]["sent"] == 4
+
+
+# --- the device's name (rule U10) -------------------------------------------------------------
+
+
+async def test_a_device_named_after_the_place_is_a_repair_issue_without_it(home: Home) -> None:
+    await home.start(at(1, 8), dwd=False)
+    entry = await home.add_dwd(name=None)
+    await home.go(at(1, 8, 1))
+    await home.poll(storm(2, 9, 12))
+    registry = ir.async_get(home.hass)
+    issue = registry.async_get_issue("cave_dwd", "dwd_device_name")
+    assert issue is not None
+    assert REGION not in str(issue)
+    assert home.state == "2", "it is read all the same"
+    devices = dr.async_get(home.hass)
+    for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+        devices.async_update_device(device.id, name_by_user="DWD")
+    await home.go(at(1, 8, 5))
+    assert registry.async_get_issue("cave_dwd", "dwd_device_name") is None

@@ -10,7 +10,7 @@ It does not replace a warning app. A warning arrives up to 15 minutes late, and 
 
 1. In Home Assistant, under **Settings → Devices & services**, add **Deutscher Wetterdienst (DWD) Weather
    Warnings**. Enter the **warn cell ID** of your municipality, a number of nine digits (an invented example:
-   `808336044`). Do not choose a device tracker: it would send the phone's exact position. Every 15 minutes the DWD
+   `899999999`). Do not choose a device tracker: it would send the phone's exact position. Every 15 minutes the DWD
    learns the ID and your public IP address.
 2. The entry, its device and its two sensors are named after your place. Give them names without it: rename the
    entry and the device, for example to "DWD", and the two entities to `sensor.dwd_current` and
@@ -53,7 +53,9 @@ the dashboard may name an area.
 | Heat | 1 |
 | Snow, thaw, everything else (such as fog or UV) | 3 |
 
-- One event, one message. A new one comes only for a higher level. Warnings of one kind that lie at most 6 hours
+- One event, one message. A new one comes for a higher level, and when a further level 3 or 4 period begins after
+  the end the message named (at most once in 6 hours).
+- Each event has a message of its own, at most 5 per kind side by side. Warnings of one kind that lie at most 6 hours
   apart (heat and severe frost: 24 hours) are one event.
 - From 22:00 to 07:00 only level 3 and 4 send. From 21:00 on, what would fall due in the night is sent early.
   Everything else waits until 07:00 and is sent if it has not ended.
@@ -64,8 +66,11 @@ the dashboard may name an area.
 ## When the service cannot be reached
 
 The dashboard keeps showing what it knows. After 3 hours without a newer answer the state is unknown, unless a known
-firm warning still holds, and the dashboard says since when there is no news. It never says "no warnings" then. No
-message says so.
+firm warning still holds, and the dashboard says since when there is no news. It never says "no warnings" then: it
+says "No warnings as of" the last time it knew. No message says so, and "Device unavailable" never names the DWD.
+
+A warning without an end (coast, sea and lake warnings) stops Home Assistant's DWD integration from updating, also
+for every other warning: this shows only after 45 minutes, as a service that cannot be reached.
 
 ## Repair issues
 
@@ -74,6 +79,7 @@ message says so.
 | The DWD integration is not set up, or more than once | Keep exactly one entry. |
 | The DWD entry has a device tracker or a name | Set it up again with the warn cell ID. |
 | A DWD sensor is disabled | Enable it and its entry. |
+| The DWD's device has no name of its own | Open the device and give it a name without your place, such as "DWD". |
 | The DWD sensors have other names | Rename them to `sensor.dwd_current` and `sensor.dwd_advance`. They are read all the same. |
 
 ## Take it out

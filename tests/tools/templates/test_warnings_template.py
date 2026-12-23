@@ -14,7 +14,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.template import Template
 from markdown_it import MarkdownIt
 
-from custom_components.cave_dwd.reader import plain_text
+from custom_components.cave_dwd import events
+from custom_components.cave_dwd.reader import Warn, plain_text
 from tools import render_dashboard
 
 HOME = render_dashboard.parse_home(
@@ -64,12 +65,38 @@ async def setup(
         state,
         {
             "warnings": warnings,
+            "lines": lines_of(warnings, at(1, 12)),
             "service": service,
             "as_of": None if as_of is None else as_of.isoformat(),
         },
     )
     if german:
         hass.states.async_set("input_select.cave_message_language", "Deutsch")
+
+
+def lines_of(warnings: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
+    """The ``lines`` the integration makes of these warnings."""
+    found = [
+        Warn(
+            w["kind"],
+            w["level"],
+            w["advance"],
+            datetime.fromisoformat(w["start"]),
+            datetime.fromisoformat(w["end"]),
+        )
+        for w in warnings
+    ]
+    return [
+        {
+            "kind": line.kind,
+            "level": line.level,
+            "advance": line.advance,
+            "start": line.start.isoformat(),
+            "end": line.end.isoformat(),
+            "windows": line.windows,
+        }
+        for line in events.lines(found, now)
+    ]
 
 
 def windows(hass: HomeAssistant, *rooms: tuple[str, str]) -> None:
@@ -225,7 +252,14 @@ async def test_what_is_not_known_is_never_no_warnings(
 async def test_a_short_gap_is_not_said(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     await setup(hass, freezer, [], state="0", service="unreachable", as_of=at(1, 10))
     assert summary(hass) == []
-    assert listed(hass)[0] == "No warnings."
+    assert listed(hass)[0] == "No warnings as of today 10:00."
+
+
+async def test_without_the_service_it_is_never_said_that_there_are_none(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    await setup(hass, freezer, [], state="0", service="unreachable", as_of=at(1, 10), german=True)
+    assert listed(hass)[0] == "Keine Warnungen, Stand heute 10:00."
 
 
 async def test_the_services_text_is_marked_and_stays_plain(
