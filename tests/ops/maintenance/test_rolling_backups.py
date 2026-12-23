@@ -132,6 +132,14 @@ def wanted_bytes(ctx, directory: Path) -> int:
     return needed
 
 
+def last_left(ctx, **counts: int) -> None:
+    """Have the record say how many archives the last run left at each place."""
+    record = retention.read_record(ctx.paths) or retention.Record()
+    for key, count in counts.items():
+        record.places.setdefault(key, retention.Place()).count = count
+    retention.write_record(ctx.paths, record)
+
+
 def frees(directory: Path, name: str) -> int:
     return (directory / name).stat().st_blocks * 512
 
@@ -466,6 +474,7 @@ def test_nothing_is_deleted_for_room_before_one_of_the_newest_is_whole(
     if not third_whole:
         damage(disk / old[-3])
     before = names(disk)
+    last_left(ctx, directory=len(before))
     fill(disk.parent, wanted_bytes(ctx, disk) - frees(disk, old[0]) * 3 // 2)
 
     run_cave("backup")
@@ -734,6 +743,7 @@ def test_space_that_never_comes_back_costs_one_archive_however_many_nights(
     server, run_cave, disk, ctx, now, monkeypatch, receiver, notifications
 ):
     old = short_of_three(run_cave, disk, ctx, now)
+    last_left(ctx, directory=len(old))
     clock = [now]
     ctx.wall = lambda: clock[0]
     waited = []
@@ -805,6 +815,7 @@ def test_archives_deleted_for_room_are_alerted_once_for_both_places(
         ctx.env["CAVE_BACKUP_COPY_TO"] = str(stick)
         there = [make_archive(stick, now - d * DAY, size=600 * KIB).name for d in range(20, 12, -1)]
         fill(stick, 7 * MIB)
+        last_left(ctx, directory=len(old), copy=len(there))
 
         assert run_cave("backup").code == 0
 
@@ -815,6 +826,157 @@ def test_archives_deleted_for_room_are_alerted_once_for_both_places(
     assert "history of the backups is getting shorter" in body
     assert str(tmp_path) not in body
     assert "cave-backup-" not in body
+
+
+def test_a_small_disk_is_alerted_only_when_fewer_archives_are_left(
+    server, run_cave, disk, ctx, now, receiver, notifications
+):
+    old = seed(run_cave, disk, now, [200, 150, 100, 60, 40, 30, 20, 15, 10, 9, 8, 2, 1])
+    last_left(ctx, directory=len(old))
+    one = frees(disk, old[0])
+    fill(disk.parent, wanted_bytes(ctx, disk) - one // 2)
+    clock = [now]
+    ctx.wall = lambda: clock[0]
+
+    def night() -> int:
+        receiver.received.clear()
+        clock[0] += DAY
+        assert run_cave("backup").code == 0
+        assert "for room" in notifications()[-1] or "to make room" in notifications()[-1]
+        return len(names(disk))
+
+    for _ in range(3):
+        assert night() == len(old)
+        assert headlines(receiver) == []
+    for number, fewer in enumerate((len(old) - 2, len(old) - 4)):
+        fill(disk.parent, wanted_bytes(ctx, disk) - 5 * one // 2, f"more-{number}.bin")
+        assert night() == fewer
+        assert headlines(receiver) == ["archives deleted for room"]
+
+
+# ----------------------------------------- V9: a run killed leaves nothing that blocks for good
+class Killed(BaseException):
+    """A power cut: nothing of the command catches it."""
+
+
+def killed_once(monkeypatch, where, name: str, *, after: bool = True) -> None:
+    real = getattr(where, name)
+    done = []
+
+    def die(*args, **kwargs):
+        if done:
+            return real(*args, **kwargs)
+        done.append(True)
+        if after:
+            real(*args, **kwargs)
+        raise Killed
+
+    monkeypatch.setattr(where, name, die)
+
+
+def nights_that_back_up(run_cave, disk: Path, ctx, now: float, count: int = 3) -> None:
+    clock = [now]
+    ctx.wall = lambda: clock[0]
+    for night in range(count):
+        clock[0] += DAY
+        before = names(disk)
+        assert run_cave("backup").code == 0, night
+        assert len(new_ones(disk, before)) == 1, night
+        assert retention.read_record(ctx.paths).places["directory"].held is None
+
+
+def test_a_run_killed_during_the_copy_does_not_stay_held(
+    server, run_cave, disk, ctx, now, tmp_path, monkeypatch
+):
+    short_of_three(run_cave, disk, ctx, now)
+    second = tmp_path / "second"
+    second.mkdir()
+    ctx.env["CAVE_BACKUP_COPY_TO"] = str(second)
+    killed_once(monkeypatch, _archives, "copy_archive", after=False)
+
+    with pytest.raises(Killed):
+        run_cave("backup")
+
+    nights_that_back_up(run_cave, disk, ctx, now)
+
+
+def test_a_run_killed_while_the_archive_is_written_does_not_stay_held(
+    server, run_cave, disk, ctx, now, monkeypatch
+):
+    old = short_of_three(run_cave, disk, ctx, now)
+    killed_once(monkeypatch, backup, "write_archive")
+
+    with pytest.raises(Killed):
+        run_cave("backup")
+    fill(disk.parent, wanted_bytes(ctx, disk) - 3 * frees(disk, old[-1]) // 2, "since.bin")
+
+    nights_that_back_up(run_cave, disk, ctx, now)
+
+
+def test_a_run_killed_between_the_record_and_the_deletion_does_not_stay_held(
+    server, run_cave, disk, ctx, now, monkeypatch
+):
+    old = short_of_three(run_cave, disk, ctx, now)
+    real = Path.unlink
+    done = []
+
+    def unlink(self, missing_ok=False):
+        if not done and self.parent == disk and _archives._NAME.fullmatch(self.name):
+            done.append(True)
+            raise Killed
+        real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+    with pytest.raises(Killed):
+        run_cave("backup")
+
+    assert set(old) <= names(disk)
+    assert retention.read_record(ctx.paths).places["directory"].held is not None
+    nights_that_back_up(run_cave, disk, ctx, now)
+
+
+def test_nothing_more_is_deleted_when_the_release_cannot_be_recorded(
+    server, run_cave, disk, ctx, now, monkeypatch
+):
+    old = short_of_three(run_cave, disk, ctx, now)
+    real = retention.write_record
+    calls = []
+
+    def write(paths, record):
+        calls.append(True)
+        if len(calls) == 2:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(paths, record)
+
+    monkeypatch.setattr(retention, "write_record", write)
+
+    result = run_cave("backup")
+
+    assert result.code == 1
+    assert set(old) - names(disk) == {old[0]}
+    assert "could not be recorded" in result.err
+
+
+def test_a_release_is_recorded_at_once(tmp_path, now):
+    """Also where the space came back between two runs: this run's archive takes it again."""
+    for days in range(20, 10, -1):
+        make_archive(tmp_path, now - days * DAY)
+    place = retention.Place(held=1, held_for=name_of(now - 30 * DAY))
+    saved = []
+
+    _places.make_room(
+        tmp_path,
+        2,
+        _places.Keep(14, 4, 3),
+        now,
+        frozenset(),
+        pytest.fail,
+        place=place,
+        save=lambda: saved.append(place.held),
+    )
+
+    assert saved == [None]
 
 
 # ---------------------------------------------------------------- V11: a share that is gone

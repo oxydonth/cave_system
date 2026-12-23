@@ -252,6 +252,10 @@ class _Backup:
         for key in (retention.DIRECTORY, retention.COPY):
             place = self.record.places.setdefault(key, retention.Place())
             place.room, place.needed = False, None
+        self.before = {key: place.count for key, place in self.record.places.items()}
+        """The archives each place was left with by the last run."""
+        self.lost: set[str] = set()
+        """The places where archives that would have been kept were deleted for room."""
         self.notes: list[Text] = []
         """What follows the first sentence of the notification."""
         self.alerts: list[str] = []
@@ -264,6 +268,8 @@ class _Backup:
     def _room(self, key: str, directory: Path, size: int) -> _places.Room:
         place = self.record.places[key]
         good = _places.find_good(directory, place, self.now)
+        # Without a record of the last run, what is there now says what there was.
+        self.before[key] = self.before[key] or len(_places.scan(directory))
         room = _places.make_room(
             directory,
             size,
@@ -285,8 +291,7 @@ class _Backup:
             self.notes.append(msg("backup.none_whole", directory=directory))
         if room.lost:
             place.room = True
-            if "archives deleted for room" not in self.alerts:
-                self.alerts.append("archives deleted for room")
+            self.lost.add(key)
             self.notes.append(
                 msg(
                     "backup.room_deleted",
@@ -467,15 +472,20 @@ class _Backup:
 
     # -------------------------------------------------------------------------------- the end
     def remember(self) -> None:
+        left: dict[str, int] = {}
         for key, directory in (
             (retention.DIRECTORY, self.wanted.directory),
             (retention.COPY, self.wanted.copy_to),
         ):
             if directory is not None and _places.is_directory(directory):
                 try:
-                    self.record.places[key].count = len(_places.scan(directory))
+                    left[key] = self.record.places[key].count = len(_places.scan(directory))
                 except OSError:
                     continue
+        # A disk that is simply small deletes one for each new one every night: the history gets
+        # shorter, and the owner is alerted, only where fewer are left than the last run left.
+        if any(key not in left or left[key] < self.before[key] for key in self.lost):
+            self.alerts.insert(0, "archives deleted for room")
         try:
             retention.write_record(self.ctx.paths, self.record)
         except OSError as error:
@@ -550,7 +560,11 @@ def _backup(ctx: Context) -> int:
         message = join([msg("backup.failed_after_room", cause=cause), *run_.notes, "."])
     else:
         message = first
-    warning = archive is None or any(headline != "backup copy failed" for headline in run_.alerts)
+    warning = (
+        archive is None
+        or bool(run_.lost)
+        or any(headline != "backup copy failed" for headline in run_.alerts)
+    )
     (ctx.say if run_.status == 0 and not warning else ctx.warn)(message)
     notify(ctx, TITLE, message)
     for headline in run_.alerts:

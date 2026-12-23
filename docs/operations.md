@@ -248,7 +248,7 @@ The title is `<server>: <what happened>`:
 | `restored stack not started`, `restored stack not healthy` | `cave update` (a restore's owed start), `cave restore` | `sudo -u cave ./cave status`; the boot tries a start that is owed again. A restore whose stack is not healthy can be undone: `sudo ./cave restore --undo`. |
 | `restored copy rejected` | `cave restore` | The row of `This release's validator REJECTS` above. |
 | `backup failed`, `backup copy failed`, `no backup: …` | `cave backup` | The rows of `The backup failed`, `The copy to CAVE_BACKUP_COPY_TO … FAILED` and `No backup was made` above. |
-| `archives deleted for room` | `cave backup` | The row of `to make room` above: the history of the backups is getting shorter. Sent once a run, whichever place it was. |
+| `archives deleted for room` | `cave backup` | The row of `to make room` above: the history of the backups is getting shorter. Sent once a run, whichever place it was, and only when fewer archives are left there than the run before left: a disk that just holds the same number each night is named in the notification only. |
 | `no room for the backup`, `no room for the backup copy` | `cave backup` | The rows of `not enough room` above. |
 | `new backup not whole` | `cave backup` | The disk of the backup directory gave back something else than was written: check it (`journalctl -k`), then `sudo ./cave backup`. |
 | `no whole backup in the backup directory`, `no whole backup at the second place` | `cave backup` | The row of `none of its newest archives can be read whole` above. |
@@ -1175,8 +1175,8 @@ the three newest it keeps, nor the newest in which every database could be read,
 nothing before one of those three was read through and found whole. If deleting all it may would
 not be enough, it deletes nothing, writes no archive there and says so; the other place is served
 all the same. When something that would have been kept went, the notification and `cave status`
-say how many archives are left and that room was the reason, and the alert `archives deleted for
-room` goes to `CAVE_ALERT_URL`.
+say how many archives are left and that room was the reason. When that is fewer than the run
+before left, the alert `archives deleted for room` goes to `CAVE_ALERT_URL` too.
 
 Where a deleted archive does not give its space back (snapshots of the file system), `cave backup`
 waits up to a minute for it, then stops: it deletes nothing more there for room until as much is

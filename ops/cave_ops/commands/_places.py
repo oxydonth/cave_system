@@ -223,15 +223,32 @@ def make_room(
     A deletion that does not free its space (snapshots of the file system) stops it, and
     ``place.held`` keeps it stopped in later runs until the space shows. ``save`` records that
     before each deletion, so that a run that is killed, or cannot write afterwards, has said so
-    already; without that record nothing is deleted."""
+    already; without that record nothing is deleted. It records the release too, at once: what
+    this run writes next takes the space, and a run killed then would otherwise stay held."""
+
+    def release() -> bool:
+        place.held = place.held_for = None
+        try:
+            save()
+        except OSError as error:
+            warn(
+                f"Nothing more is deleted for room in {directory}: what was done could not be "
+                f"recorded: {error}"
+            )
+            return False
+        return True
+
     room = Room(wanted_bytes, _server.free_bytes(directory))
+    if place.held is not None:
+        # A run killed between the record and the deletion left the archive where it was.
+        deleted = place.held_for is None or not os.path.lexists(directory / place.held_for)
+        if deleted and not room.fits and room.free < place.held:
+            room.held = True
+            return room
+        if not release():
+            return room
     if room.fits:
-        place.held = None
         return room
-    if place.held is not None and room.free < place.held:
-        room.held = True
-        return room
-    place.held = None
     archives = scan(directory)
     wanted = retention.keeps(archives, keep.days, keep.weeks, keep.months, now, good=good)
     candidates = retention.room_order(archives, wanted, now, good)
@@ -248,11 +265,11 @@ def make_room(
             break
         remaining -= archive.frees
         shown = before + archive.frees // 2
-        place.held = shown
+        place.held, place.held_for = shown, archive.name
         try:
             save()
         except OSError as error:
-            place.held = None
+            place.held = place.held_for = None
             warn(
                 f"Nothing more is deleted for room in {directory}: it could not be recorded "
                 f"first: {error}"
@@ -261,7 +278,7 @@ def make_room(
         try:
             (directory / archive.name).unlink()
         except OSError as error:
-            place.held = None
+            place.held = place.held_for = None
             warn(f"{directory / archive.name} could not be deleted: {error}")
             continue
         room.deleted.append(archive.name)
@@ -273,7 +290,8 @@ def make_room(
         if _free_after(directory, shown, sleep) < shown:
             room.held = True
             break
-        place.held = None
+        if not release():
+            break
     room.free = _server.free_bytes(directory)
     return room
 

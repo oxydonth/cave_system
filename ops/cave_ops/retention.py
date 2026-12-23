@@ -210,6 +210,9 @@ class Place:
     held: int | None = None
     """Set while deleting an archive has not been seen to free space: nothing more is deleted
     for room there until this many bytes are free."""
+    held_for: str | None = None
+    """The archive that was to be deleted when ``held`` was set: while it is still there, nothing
+    was deleted and ``held`` means nothing."""
 
 
 @dataclass
@@ -273,6 +276,7 @@ def read_record(paths: Paths) -> Record | None:
             _known(value.get("good")),
             [found for one in bad if (found := _known(one))] if isinstance(bad, list) else [],
             _size(value.get("held")),
+            _name(value.get("held_for")),
         )
     return Record(
         _size(raw.get("state_size")),
