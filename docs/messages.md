@@ -27,6 +27,7 @@ checked against them by
 | %(name)s has been unavailable for more than %(minutes)s minutes | %(name)s ist seit mehr als %(minutes)s Min. nicht erreichbar |
 | %(name)s: the heating has been paused for more than %(minutes)s minutes because a window is open | %(name)s: Die Heizung pausiert seit mehr als %(minutes)s Min., weil ein Fenster offen ist |
 | %(name)s: humidity is %(number)s %%, time to air the room | %(name)s: %(number)s %% Luftfeuchte. Lüfte den Raum. |
+| %(name)s: humidity is %(number)s %%. Air briefly with the window wide open, but only while the dashboard shows that airing does no harm. | %(name)s: %(number)s %% Luftfeuchte. Lüfte kurz mit weit geöffnetem Fenster, aber nur, solange das Dashboard zeigt, dass Lüften nicht schadet. |
 | %(name)s: %(what)s | %(name)s: %(what)s |
 | something needs attention | etwas stimmt nicht, sieh nach |
 | %(count)s new: %(sentences)s | %(count)s neu: %(sentences)s |
@@ -74,8 +75,33 @@ checked against them by
 | {advice}, and warm it to at least {warmth} by other means: the heating has no thermostat in it. | {advice} und wärme den Raum auf andere Weise auf mindestens {warmth}: Die Heizung hat dort kein Thermostat. |
 | {advice}; the mould protection heats it to at least {warmth} until the risk is low. | {advice}. Der Schimmelschutz heizt auf mindestens {warmth}, bis die Gefahr gering ist. |
 | {advice}, and heat it to at least {warmth}. | {advice} und heize auf mindestens {warmth}. |
+| Air it briefly with the window wide open, but only while the dashboard shows that airing does no harm. Warm it to at least {warmth} by other means: the heating has no thermostat in it. | Lüfte kurz mit weit geöffnetem Fenster, aber nur, solange das Dashboard zeigt, dass Lüften nicht schadet. Wärme den Raum auf andere Weise auf mindestens {warmth}: Die Heizung hat dort kein Thermostat. |
+| Air it when it is cooler and drier outside, such as early in the morning. Warm it to at least {warmth} by other means: the heating has no thermostat in it. | Lüfte, wenn es draußen kühler und trockener ist, etwa früh am Morgen. Wärme den Raum auf andere Weise auf mindestens {warmth}: Die Heizung hat dort kein Thermostat. |
+| Air it briefly with the window wide open, but only while the dashboard shows that airing does no harm. The mould protection heats it to at least {warmth} until the risk is low. | Lüfte kurz mit weit geöffnetem Fenster, aber nur, solange das Dashboard zeigt, dass Lüften nicht schadet. Der Schimmelschutz heizt auf mindestens {warmth}, bis die Gefahr gering ist. |
+| Air it when it is cooler and drier outside, such as early in the morning. The mould protection heats it to at least {warmth} until the risk is low. | Lüfte, wenn es draußen kühler und trockener ist, etwa früh am Morgen. Der Schimmelschutz heizt auf mindestens {warmth}, bis die Gefahr gering ist. |
+| Air it briefly with the window wide open, but only while the dashboard shows that airing does no harm. Heat it to at least {warmth}. | Lüfte kurz mit weit geöffnetem Fenster, aber nur, solange das Dashboard zeigt, dass Lüften nicht schadet. Heize auf mindestens {warmth}. |
+| Air it when it is cooler and drier outside, such as early in the morning. Heat it to at least {warmth}. | Lüfte, wenn es draußen kühler und trockener ist, etwa früh am Morgen. Heize auf mindestens {warmth}. |
 | {name}: risk of mould for {duration}. On the coldest spot of its outer walls the humidity is about {surface} ({temperature} and {humidity} in the room, dew point {dew_point}, {outside}). {what} | {name}: Seit {duration} besteht Schimmelgefahr. An der kältesten Stelle der Außenwände beträgt die Luftfeuchte etwa {surface} (im Raum {temperature} und {humidity}, Taupunkt {dew_point}, {outside}). {what} |
 | {name}: the risk of mould is over. On the coldest spot of its outer walls the humidity is about {surface} now. | {name}: Die Schimmelgefahr ist vorbei. An der kältesten Stelle der Außenwände beträgt die Luftfeuchte jetzt etwa {surface}. |
+| Summer heat | Sommerhitze |
+| {name} ({temperature}) | {name} ({temperature}) |
+| and | und |
+| {more} more room | {more} weiteren Raum |
+| {more} more rooms | {more} weiteren Räumen |
+| It is cooler outside ({outside}) than in {rooms}. Open the windows to let the warmth out. | Draußen ist es kühler ({outside}) als in {rooms}. Öffne die Fenster, damit die Wärme hinauszieht. |
+| The outdoor sensor reads {outside}, cooler than in {rooms}. Open the windows to let the warmth out. | Der Außenfühler zeigt {outside}, das ist kühler als in {rooms}. Öffne die Fenster, damit die Wärme hinauszieht. |
+| It is now warmer outside ({outside}) than in {room}.{close}{perhaps}{stay} | Draußen ist es jetzt wärmer ({outside}) als in {room}.{close}{perhaps}{stay} |
+| The outdoor sensor reads {outside}, now warmer than in {room}.{close}{perhaps}{stay} | Der Außenfühler zeigt {outside}, das ist jetzt wärmer als in {room}.{close}{perhaps}{stay} |
+| Close the windows: {rooms}. | Schließe die Fenster: {rooms}. |
+| Perhaps still open: {rooms}. | Vielleicht noch offen: {rooms}. |
+| Open windows in {rooms} can stay open until it is warmer outside than inside there. | Offene Fenster in {rooms} können offen bleiben, bis es draußen wärmer ist als dort drinnen. |
+| Airing brings damp in | Lüften bringt Feuchte |
+| Better not air {name} for now: the air outside is damper (dew point {outdoor}) than the air in it ({inside}). The dashboard shows when airing does no harm again. | {name}: Jetzt lieber nicht lüften. Die Luft draußen ist feuchter (Taupunkt {outdoor}) als drinnen ({inside}). Das Dashboard zeigt, wann Lüften nicht mehr schadet. |
+| Better not air {name} for now: water would probably settle on its walls (dew point outside {outdoor}). The dashboard shows when airing does no harm again. | {name}: Jetzt lieber nicht lüften. An den Wänden würde sich wahrscheinlich Wasser niederschlagen (Taupunkt draußen {outdoor}). Das Dashboard zeigt, wann Lüften nicht mehr schadet. |
+| A window in {name} is open and airing brings damp in: the air outside is damper (dew point {outdoor}) than the air in it ({inside}). Close the window. | {name}: Ein Fenster ist offen, und Lüften bringt Feuchte hinein: Die Luft draußen ist feuchter (Taupunkt {outdoor}) als drinnen ({inside}). Schließe das Fenster. |
+| A window in {name} is open: water would probably settle on the walls (dew point outside {outdoor}). Close the window. | {name}: Ein Fenster ist offen. An den Wänden würde sich wahrscheinlich Wasser niederschlagen (Taupunkt draußen {outdoor}). Schließe das Fenster. |
+| A window in {name} may be open, and airing brings damp in: the air outside is damper (dew point {outdoor}) than the air in it ({inside}). Close it if it is open. | {name}: Vielleicht ist ein Fenster offen, und Lüften bringt Feuchte hinein: Die Luft draußen ist feuchter (Taupunkt {outdoor}) als drinnen ({inside}). Schließe es, falls es offen ist. |
+| A window in {name} may be open: water would probably settle on the walls (dew point outside {outdoor}). Close it if it is open. | {name}: Vielleicht ist ein Fenster offen. An den Wänden würde sich wahrscheinlich Wasser niederschlagen (Taupunkt draußen {outdoor}). Schließe es, falls es offen ist. |
 | Airing | Lüften |
 | Open the windows wide for a few minutes. | Öffne die Fenster für ein paar Minuten weit. |
 | {name} about {surface} | {name} etwa {surface} |
@@ -803,6 +829,9 @@ checked against them by
 | Batteries, unavailable devices, the rooms that need attention and the thermostats' link losses. | Batterien, nicht erreichbare Geräte, Räume mit Problemen und Verbindungsabbrüche der Thermostate. |
 | The hours each room called for heat and had its windows open, per day. | Pro Tag und Raum: Stunden mit Wärmeanforderung und Stunden mit offenem Fenster. |
 | Temperatures, 24 hours | Temperaturen, 24 Stunden |
+| Airing brings damp in now | Lüften bringt jetzt Feuchte hinein |
+| Airing does no harm now | Lüften schadet jetzt nicht |
+| Whether airing does harm is not known | Ob Lüften schadet, ist nicht bekannt |
 | Since {since}. | Seit {since}. |
 | Not judged yet. | Noch nicht beurteilt. |
 | Without a season the summer mode changes nothing. | Solange die Jahreszeit unbekannt ist, ändert der Sommermodus nichts. |

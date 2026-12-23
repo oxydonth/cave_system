@@ -720,7 +720,7 @@ def test_the_state_file_holds_only_what_is_named_and_reads_back() -> None:
     day = Day()
     day.run(local(7, 55), local(8, 10))
     data = day.reminder.to_dict()
-    assert set(data) == {"switch", "judged", "waiting", "last"}
+    assert set(data) == {"switch", "judged", "waiting", "last", "sent_at"}
     assert data["judged"] == DAY.isoformat()
     assert data["waiting"] is None
     assert data["last"]["rooms"] == ["a"]
@@ -856,3 +856,39 @@ def test_turned_on_after_a_long_silence_the_morning_that_passed_is_not_made_up()
     day.reminder.turn(True, local(9))
     assert day.at(local(9, 1)) is None
     assert day.sent == []
+
+
+def test_the_moment_of_the_message_is_kept_and_a_future_one_dropped() -> None:
+    """Work package 87 (E7): the summer hints wait an hour after "Airing"."""
+    reminder = Airing(AiringConfig(), UTC)
+    now = datetime(2027, 7, 12, 9, 0, tzinfo=UTC)
+    reminder.sent_at = now
+    restored = Airing(AiringConfig(), UTC)
+    restored.restore(reminder.to_dict(), now + timedelta(minutes=1))
+    assert restored.sent_at == now
+    restored.restore(reminder.to_dict(), now - timedelta(minutes=1))
+    assert restored.sent_at is None
+
+
+def test_the_morning_hint_ends_the_day_as_warm_outside() -> None:
+    reminder = Airing(AiringConfig(), UTC)
+    now = datetime(2027, 7, 12, 7, 0, tzinfo=UTC)
+    reminder.warm_outside(now)
+    assert reminder.judged == now.date()
+    assert reminder.shown()["result"] == "warm_outside"
+
+
+def test_a_day_already_judged_keeps_what_it_found() -> None:
+    reminder = Airing(AiringConfig(), UTC)
+    now = datetime(2027, 7, 12, 9, 0, tzinfo=UTC)
+    reminder.judged = now.date()
+    reminder.warm_outside(now)
+    assert reminder.shown() is None
+
+
+def test_switched_off_the_morning_hint_judges_no_day() -> None:
+    reminder = Airing(AiringConfig(), UTC)
+    reminder.switch_on = False
+    reminder.warm_outside(datetime(2027, 7, 12, 7, 0, tzinfo=UTC))
+    assert reminder.judged is None
+    assert reminder.shown() is None

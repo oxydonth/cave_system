@@ -311,6 +311,9 @@ class Room:
     follows_away: bool = True
     """The room's ``follows_away`` (concept section 5.1): ``False`` keeps it on its schedule
     while the home is away."""
+    damp_in_summer: bool = False
+    """Whether the room has ``binary_sensor.cave_<room>_airing_damp``: the summer hints are
+    configured and the room is marked ``damp_in_summer`` (concept section 5.15)."""
 
     @property
     def window_sources(self) -> bool:
@@ -333,6 +336,8 @@ class WatchedRoom:
     mould_guarded: bool = False
     """Whether the room has ``sensor.cave_<room>_mould_risk``: the mould guard is configured, the
     room is not left out, and it has a humidity sensor (M1)."""
+    damp_in_summer: bool = False
+    """As a heated room's."""
 
 
 @dataclass(frozen=True)
@@ -355,6 +360,8 @@ class Home:
     """Whether the window-open reminder is configured (``window_reminder:``, possibly empty)."""
     airing_reminder: bool = False
     """Whether the airing reminder is configured (``airing_reminder:``, possibly empty)."""
+    summer_hints: bool = False
+    """Whether the summer hints are configured (``summer_hints:``, possibly empty)."""
     holiday: bool = False
     """Whether holiday mode is configured (``holiday:``, possibly empty)."""
     mould: bool = False
@@ -458,6 +465,11 @@ def _optional_bool(value: Any, where: str) -> bool | None:
     return value
 
 
+def _marked(raw: Mapping[str, Any]) -> bool:
+    value = _optional_bool(raw.get("damp_in_summer"), f"room {raw.get('id')}, damp_in_summer")
+    return value is True
+
+
 def parse_home(data: Any) -> Home:
     """Read the keys the dashboard uses from a parsed ``heating.yaml``."""
     if not isinstance(data, Mapping):
@@ -513,6 +525,20 @@ def parse_home(data: Any) -> Home:
         raise DashboardError(
             "airing_reminder: expected a mapping of the airing reminder's settings, or {}"
         )
+    hints = data.get("summer_hints")
+    if hints is not None and not isinstance(hints, Mapping):
+        raise DashboardError(
+            "summer_hints: expected a mapping of the summer hints' settings, or {}"
+        )
+    if hints is not None:
+        rooms = tuple(
+            replace(room, damp_in_summer=_marked(raw_rooms[index]))
+            for index, room in enumerate(rooms)
+        )
+        watched = tuple(
+            replace(room, damp_in_summer=_marked(raw_watched[index]))
+            for index, room in enumerate(watched)
+        )
     holiday = data.get("holiday")
     if holiday is not None and not isinstance(holiday, Mapping):
         raise DashboardError("holiday: expected a mapping of holiday mode's settings, or {}")
@@ -548,6 +574,7 @@ def parse_home(data: Any) -> Home:
         preheat=preheat is not None,
         window_reminder=reminder is not None,
         airing_reminder=airing is not None,
+        summer_hints=hints is not None,
         holiday=holiday is not None,
         mould=mould is not None,
         watched_rooms=watched,
@@ -983,16 +1010,20 @@ def _weather_cards(home: Home) -> list[Card]:
 
 WINDOW_REMINDER = "switch.cave_window_reminder"
 AIRING_REMINDER = "switch.cave_airing_reminder"
+SUMMER_HINTS = "switch.cave_summer_hints"
 
 
 def _reminder_cards(home: Home) -> list[Card]:
     """The reminders' switches, each only while its block is configured: the window-open
-    reminder's, then the airing reminder's (concept sections 5.10 and 5.14)."""
+    reminder's, the airing reminder's and the summer hints' (concept sections 5.10, 5.14 and
+    5.15)."""
     cards: list[Card] = []
     if home.window_reminder:
         cards.append({"type": "tile", "entity": WINDOW_REMINDER, "name": dict(OWN_NAME)})
     if home.airing_reminder:
         cards.append({"type": "tile", "entity": AIRING_REMINDER, "name": dict(OWN_NAME)})
+    if home.summer_hints:
+        cards.append({"type": "tile", "entity": SUMMER_HINTS, "name": dict(OWN_NAME)})
     return cards
 
 
@@ -1356,6 +1387,20 @@ def temperature_graph(home: Home) -> list[Card]:
     ]
 
 
+def damp_line(room: Room | WatchedRoom) -> Card:
+    """A marked room's sentence about airing (concept section 5.15); "not known" while a reading
+    is missing."""
+    entity = f"binary_sensor.cave_{room.id}_airing_damp"
+    content = _slots(
+        "{%- set s = states('@ENTITY@') -%}\n"
+        "{% if s == 'on' %}@airing_damp_on@\n"
+        "{%- elif s == 'off' %}@airing_damp_off@\n"
+        "{%- else %}@airing_damp_unknown@{% endif %}\n",
+        ENTITY=entity,
+    )
+    return {"type": "markdown", "content": content, "entity_id": [entity]}
+
+
 def watched_tiles(room: WatchedRoom) -> list[Card]:
     """A room without a thermostat, read-only: its temperature sensor named by the room, and its
     humidity sensor beside it, each half the width of the section, so that both fit on one line;
@@ -1363,7 +1408,8 @@ def watched_tiles(room: WatchedRoom) -> list[Card]:
     temperature: Card = {"type": "tile", "entity": room.temperature_sensor, "name": room.name}
     if room.humidity_sensor is None:
         return [temperature | {"grid_options": {"columns": "full"}}]
-    return [temperature, {"type": "tile", "entity": room.humidity_sensor, "name": _t("humidity")}]
+    cards = [temperature, {"type": "tile", "entity": room.humidity_sensor, "name": _t("humidity")}]
+    return [*cards, damp_line(room)] if room.damp_in_summer else cards
 
 
 def lamp_tile(lamp: lamp_file.Lamp) -> Card:
@@ -1833,7 +1879,13 @@ def _room_view(
         "subview": True,
         "back_path": f"{DASHBOARD_URL}/{ROOMS_PATH}",
         "type": "sections",
-        "sections": [_room_section(room), *lit, _section(more), *_mould_room_sections(room)],
+        "sections": [
+            _room_section(room),
+            *([_section([damp_line(room)])] if room.damp_in_summer else []),
+            *lit,
+            _section(more),
+            *_mould_room_sections(room),
+        ],
     }
 
 
@@ -4230,6 +4282,8 @@ def _rooms_cards(home: Home) -> list[Card]:
     cards: list[Card] = [{"type": "heading", "heading": _t("rooms"), "icon": "mdi:radiator"}]
     for room in home.rooms:
         cards.extend(room_line(room))
+        if room.damp_in_summer:
+            cards.append(damp_line(room))
     for watched in home.watched_rooms:
         cards.extend(watched_tiles(watched))
     return cards

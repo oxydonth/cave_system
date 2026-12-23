@@ -43,6 +43,13 @@
           "off": "Nicht pausiert",
           "on": "Pausiert"
         }
+      },
+      "airing_damp": {
+        "name": "Lüften bringt Feuchte",
+        "state": {
+          "on": "Bringt Feuchte",
+          "off": "Unschädlich"
+        }
       }
     },
     "button": {
@@ -451,6 +458,14 @@
         "state_attributes": {
           "rooms": {
             "name": "Räume"
+          }
+        }
+      },
+      "summer_hints": {
+        "name": "Sommerhinweise",
+        "state_attributes": {
+          "last": {
+            "name": "Letzte Hinweise"
           }
         }
       }

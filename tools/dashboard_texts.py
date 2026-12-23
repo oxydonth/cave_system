@@ -143,6 +143,12 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Pro Tag und Raum: Stunden mit Wärmeanforderung und Stunden mit offenem Fenster.",
     ),
     "graph_title": _("Temperatures, 24 hours", "Temperaturen, 24 Stunden"),
+    # --- a marked room's sentence about airing ---
+    "airing_damp_on": _("Airing brings damp in now", "Lüften bringt jetzt Feuchte hinein"),
+    "airing_damp_off": _("Airing does no harm now", "Lüften schadet jetzt nicht"),
+    "airing_damp_unknown": _(
+        "Whether airing does harm is not known", "Ob Lüften schadet, ist nicht bekannt"
+    ),
     # --- the season ---
     "season_since": _("Since {since}.", "Seit {since}."),
     "season_not_judged": _("Not judged yet.", "Noch nicht beurteilt."),

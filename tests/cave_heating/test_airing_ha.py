@@ -829,6 +829,7 @@ async def test_the_diagnostics_leave_out_the_days(
         "judged": "**REDACTED**",
         "waiting": "**REDACTED**",
         "last": "**REDACTED**",
+        "sent_at": "**REDACTED**",
     }
 
 
