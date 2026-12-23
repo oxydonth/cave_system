@@ -271,11 +271,18 @@ async def test_what_is_read_later_is_recorded_and_nothing_of_what_is_left_out(
 
 
 def _graphed(node: object) -> set[str]:
-    """The entities of the history graphs and statistics cards of a dashboard; not the costs'
-    own statistics (``cave_costs:...``), which the recorder's filter does not reach."""
+    """The entities whose history a dashboard's cards read; not the costs' own statistics
+    (``cave_costs:...``), which the recorder's filter does not reach."""
     found: set[str] = set()
     if isinstance(node, dict):
-        if node.get("type") in ("history-graph", "statistics-graph", "statistic"):
+        if node.get("type") == "map" and node.get("hours_to_show"):
+            # The card has one trail setting for all its entities: beside a person, whose trail
+            # it is there for, a device_tracker just has none. A zone does not move.
+            ids = {entity_id for entity_id in node["entities"] if not entity_id.startswith("zone.")}
+            if any(entity_id.startswith("person.") for entity_id in ids):
+                ids = {e for e in ids if not e.startswith("device_tracker.")}
+            found |= ids
+        elif node.get("type") in ("history-graph", "statistics-graph", "statistic"):
             listed = node.get("entities") or [node.get("entity")]
             ids = [item if isinstance(item, str) else item["entity"] for item in listed]
             found |= {entity_id for entity_id in ids if ":" not in entity_id}

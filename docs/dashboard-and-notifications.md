@@ -425,7 +425,9 @@ the geometry you write into the file, with no picture. A home without the file h
   (`guest_switch_at` moves it). No other `input_boolean` can be switched from the card.
 - Above the floors: who is home, the outdoor values and the weather, as on the wall. Below the
   card, Home Assistant's own map card, only if a `presence` entity is a `person` or
-  `device_tracker`; its map tiles come from the internet, everything else does not.
+  `device_tracker`; its map tiles come from the internet, everything else does not. It draws the
+  trail of the last 6 hours for a `person` only: a `device_tracker`'s past positions are not
+  recorded ([operations](operations.md), "What the database holds"), so it shows where it is now.
 
 **The file**, version 2 (`homeassistant/plan.example.yaml` is an example to copy). Coordinates are
 numbers in the floor's own units, `x` to the right and `y` down; centimetres work well.

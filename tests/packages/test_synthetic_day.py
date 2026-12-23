@@ -8,6 +8,7 @@ that each of V1 and V3 is needed for the limit is counted in rows.
 """
 
 import gzip
+import logging
 import sqlite3
 from datetime import timedelta
 from pathlib import Path
@@ -39,6 +40,14 @@ KEPT_GROWTH = 1_800_000
 def auto_enable_custom_integrations(clock: FrozenDateTimeFactory, no_logged_errors: None) -> None:
     """In place of the one of conftest.py, which would set Home Assistant up before the
     recorder."""
+
+
+@pytest.fixture(autouse=True)
+def quiet_logs(caplog: pytest.LogCaptureFixture) -> None:
+    """pytest_homeassistant logs every SQL statement at INFO, and pytest keeps each record: the
+    day then takes about twice as long."""
+    for name in ("sqlalchemy.engine", "homeassistant"):
+        caplog.set_level(logging.WARNING, logger=name)
 
 
 @pytest.fixture

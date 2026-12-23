@@ -1084,7 +1084,7 @@ with its reason; `homeassistant/packages/cave_history.yaml` thins it.
 | Measured numbers: every sensor with a state class, and the mould risk sensors | 30 days |
 | Every other recorded state, the events and the logbook, `climate.cave_<room>` among them | 90 days |
 | Hourly long-term statistics | for good |
-| Trackers (`device_tracker`), radio quality, the router's throughput, "Last seen" sensors | not recorded |
+| Cameras, trackers (`device_tracker`), radio quality, the router's throughput, "Last seen" sensors | not recorded |
 
 The automation "Cave: thin the history" runs at 04:05 every night, before Home Assistant's own
 purge. A night missed is made up the next. Switched off, everything stays 90 days. The database

@@ -270,8 +270,9 @@ async def test_a_watched_rooms_mould_sensor_follows_the_rule_alone(
     assert shown() == (21.4, 35.0)
 
 
-def test_a_clock_set_back_holds_no_value_for_longer() -> None:
-    """The snapshot written at a time now in the future is taken as due."""
+def test_the_first_offer_after_the_clock_was_set_back_writes_what_was_held() -> None:
+    """The snapshot written at a time now in the future is taken as due. Only an offer finds
+    that out: the timer of a held value still waits for its wall-clock time."""
     start = datetime.fromisoformat("2026-01-14T12:00:00+00:00")
     snapshot = Snapshot()
     first = {"a": View({}, temperature=20.0)}
