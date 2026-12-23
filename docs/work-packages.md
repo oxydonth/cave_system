@@ -116,6 +116,17 @@ flowchart LR
   wp73 --> wp88
   wp76 --> wp88
   wp84 --> wp88
+  wp28["WP28 The heating estimate and the calculator"] --> wp89["WP89 What did it bring?"]
+  wp32 --> wp89
+  wp79 --> wp89
+  wp30 -.-> wp89
+  wp71 --> wp90["WP90 A note when everybody has left"]
+  wp73 --> wp90
+  wp76 --> wp90
+  wp55 -.-> wp90
+  wp58 --> wp91["WP91 A shared shopping list and the day's appointments"]
+  wp70 --> wp91
+  wp79 --> wp91
   wp72 --> wp92["WP92 What is in the parcel"]
   wp84 --> wp92
 ```
@@ -205,6 +216,9 @@ flowchart LR
 | 86 | The floor plan in the neon look | 85; issue #253 | Sonnet 5.6, medium | Opus 5.6, medium | A style again, but the two base cards learn two more addresses to go to, and a drawing in few colours must still tell every state. Planned |
 | 87 | Summer heat | 71, 73, 76 | Sonnet 5.6, medium | Opus 5.6, medium | Few rules, but each compares two readings of which one may be old or in the sun, beside a cooling unit, a window reminder and an airing reminder that must not say the opposite; and the guard's wall is wrong for a basement in summer. Planned |
 | 88 | Weak radiator check | 38, 73, 76, 84 (step 1) | Sonnet 5.6, medium | Opus 5.6, medium | The warm-ups exist, but the weather, a window, a late boiler and a cold building all look like a weak radiator: a healthy room must never be told, and nothing may be claimed that no device measures. Planned |
+| 89 | What did it bring? | 28, 32, 79 | Sonnet 5.6, medium | Opus 5.6, medium | Small, and nearly all of its data exists, but weather, sun, the building and a second radiator all look like a saving: it must say "cannot tell" more often than a number, and two figures that are at hand would give a wrong answer. Planned |
+| 90 | A note when everybody has left | 71, 73, 76; 55 where there is laundry | Sonnet 5.6, medium | Opus 5.6, medium | One message, but it must not come while everybody sleeps, and no word of it may tell a stranger that the home is empty. Step 1 built; step 2 planned |
+| 91 | A shared shopping list and the day's appointments | 58, 70, 79; the owner's trial of the list | Sonnet 5.6, medium | Opus 5.6, medium | Home Assistant has the list; what is left is what a visitor at the wall can see and do, and where an entry's text ends up. Planned |
 | 92 | What is in the parcel | 72, 84; the page "Parcels" | Sonnet 5.6, medium | Opus 5.6, medium | Few lines, but a stranger's text enters the system for the first time, and it may reach only the people named, never an entity, a log, the TV or the wall. Planned |
 
 Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work packages 18 and 20 run in parallel, next to a tidy-up of the operations commands (branch `tidy/operations-leftovers`, issues #35 and #27). 20 changes workflows, which the other two do not. The three overlap in documents: 18 and 20 both edit `docs/hardware.md`, `docs/install.md` and `docs/hardware-acceptance.md` (18 for a home without Zigbee, 20 for the server's processor), and the tidy-up and 20 both edit `docs/operations.md`. 18 and 20 may both touch `tests/e2e/`; 20 changes a test there only where the test assumes x86-64. Each edits only its own sentences, and whichever merges second rebases. Work packages 21, 22 and 23 run one after the other: 22 builds on the simulated device of 21, and 23 describes what 22 built. Work packages 24, 25 and 26 run one after the other in the same way. The two series are independent of each other and may run side by side, but they touch the same places: the version check, the first-run tool and `cave demo` (21 and 24), the demo home, `sim/README.md`, `docs/devices.md`, `docs/demo.md` and `docs/hardware-acceptance.md`, and, for 22 and 25, what a second custom integration needs from `apply`, `update`, the pipeline and the `Makefile`. Whichever of 22 and 25 comes first makes that general, and updates the contract sections it touches in the same pull request: concept section 4.2 (a second home description and its applied copy in the state directory), 4.4 (`apply` validating and reloading more than `cave_heating`) and 4.5 ("Home description", "Validator" and "Healthy"). The other uses it and adds its own file to the same sentences. Whichever merges second rebases. Cooling does not need work package 19: a room sensor from it can be named later. It does gain from work package 15, because Home Assistant's Midea integration is changing fast (concept section 14.1); if the test library pins a newer Home Assistant when work package 24 starts, 15 goes first. Work packages 27, 28 and 29 run one after the other. The heating's part, 27 and 28, needs neither cooling nor the garage door and may start before them; 29 waits for 25 and 26 (it adds a point to the cooling's checklist that 26 creates), and for 15, because Home Assistant 2026.11.0 changed how the PortaSplit's power is decoded and the energy counter is to be checked against the version that will run (concept section 15.5). 27 is a third custom integration with a file of its own, so it meets 22 and 25 in the same places: whichever of the three comes first makes `apply`, `update`, "Healthy" and the pipeline general, and the others add their file to the same sentences of concept sections 4.2, 4.4 and 4.5. All three add a view or card to the generated dashboard and a notification; each edits only its own part, and whichever merges second rebases. Work package 14 also plans a view of the heating dashboard: the costs view is a view of its own, and whichever of the two comes second places its view after the other. 28 counts, per room, the hours its radiators were wanted on, which is part of what work package 14 plans; whichever comes second uses the other's sensors instead of adding its own. 30 is optional: it starts after 27 only when the owner has answered question 4 of concept section 15.11, and may run beside 28 and 29; it adds a service to the Compose file and a source to the simulator, which 29 also touches (`sim/`), so whichever merges second rebases. 31 waits for the first monthly information by e-mail and the owner's answer to question 5 of concept section 15.11. Work package 32 needs 18 (its tests run on the FRITZ! home) and, only for the costs' part, 28, which adds the key `outdoor_temperatures.entity` that 32 feeds: whichever of 28 and 32 is merged second names `sensor.cave_outdoor_temperature` there in the demo's cost configuration and adds the test of the counters with it. The plan of 32 (pull request #67) is merged after 28's pull request (#66) and rebased onto it, and then brings the sentence of concept section 15.9 about an outdoor entity in line with question 6, answered. It is the first package since 10 to change the behaviour and contract of `cave_heating` (15 changed its code, not its behaviour; #55 changed only what a room shows when its thermostats report no action), and it meets 13 and 14, which are later work packages that change it too, in `logic.py`, `runtime.py`, `sensor.py`, the schema and concept sections 5.1 and 5.2; whichever comes second rebases and adds its keys and entities beside the others. It adds a variable to `.env.example` and `init`, as 11 did, and changes the first-run tool and the demo home, which 21, 22, 24 and 25 also touch, and a line to the dashboard's header, which the cards and views of 22, 25, 27 and 28 do not touch. The cooling (25) reads `select.cave_home_mode` and is not changed by its new attribute: if 25 is merged first, 32 shows with a test that C1 holds when the summer mode sets `off`; if 32 is merged first, 25 adds that test. Whichever merges second rebases. Work package 34 depends on neither 23 nor 32, which are under way, but it edits what both edit, `docs/operations.md` (23: what an update does to the door; 34: the button, the check and the request), `ops/cave_ops/commands/init.py` (32: a variable; 34: two directories) and, with 32, concept section 4.2; whichever merges second rebases. It changes `ops/cave_ops/commands/update.py` and `status.py`, which 25 also changes (the cooling's validator), and `compose.yaml` and `homeassistant/configuration.yaml`, which 25 and 30 also change, each in lines of its own; whichever merges second rebases. In the server rehearsal it adds a part of its own, between `power-cut` and `down-up`, and three releases to `releases.sh`; the part `down-up` checks every alert of the run so far, in order (work package 33), so 34 adds its part's alerts at the end of that list; whether the part `watch` runs on its pull request is for `tests/server/scope.py` to decide, from the imports, with no list to edit. The rehearsal does not start today for a change under `custom_components/`, so 34 adds its integration's directory to the rehearsal's paths and to the sentence of `CLAUDE.md` that lists them. Work package 35 comes after 34, whose units it installs beside its own in the same step of `scripts/provision-host.sh`; it adds checks to the rehearsal's parts `provision` and `reboot` and no part of its own, and it edits `docs/operations.md` and `docs/install.md` only in sections of its own and in the lines that list what provisioning installs. Work package 14 was built beside 19, which added FRITZ! window contacts. 19 changes neither `cave_heating` nor the keys of `heating.yaml`: a contact of 19 goes under `windows:` and is counted by the insights as every contact is, while 14's `window_detection` takes the thermostat's own detection, which pauses nothing. Both edit `docs/pairing.md`, `docs/dashboard-and-notifications.md`, the FRITZ! home's tests (`tests/fritz_home/`) and the concept, each in sentences and tests of its own; 14 also edits `schema.py` and `runtime.py` of `cave_heating`, beside 32's keys and entities, and 19 changes the fake FRITZ!Box and `sim/README.md`, which 24 and 30 also touch, in its own parts. Whichever merges second rebases. Work package 36 comes after 35 and adds a step of its own to `scripts/provision-host.sh`, after 35's; it was built beside 19, which also writes about the FRITZ! thermostat's offset (19: the automatic offset from a FRITZ!Smart Control 440; 36: the offset set by hand with a Bluetooth sensor) and edits `README.md`, `docs/hardware.md`, `docs/hardware-acceptance.md`, `docs/concept.md` and `tests/docs/test_documentation.py`, each in parts of its own; 19 merged first, and 36 was rebased onto it. Work package 38 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, `sensor.py`, the schema and concept sections 5.1, 5.2 and 5.3, which work package 13 would change too if it is ever built, and the costs' counters and calculator, which the follow-ups of work package 29 may touch; each edits only its own lines, and whichever merges second rebases. Its line on each room's card and its switch in the header of the generated dashboard sit beside the lines of 14 and 32 and change none of them. Work package 39 changes `cave_heating`'s `runtime.py`, the schema, `const.py`, the translations and concept sections 5.1 and 5.2, as 38 does, and adds a switch as 38 adds one: whichever comes first adds the switch platform, and the other adds its switch to it; its switch in the dashboard's header sits beside 38's. It also changes the notification package's window check, which nothing else under way touches. Whichever merges second rebases. Work package 40 changes `tools/render_dashboard.py`, which every package that adds a card or a line to the dashboard also changes; the home's section stays built from small functions (`_weather_cards`, `_reminder_cards`), so that a card added to it later is one more such function. It adds an attribute to `sensor.cave_<room>_reason` in `sensor.py` and concept section 5.2 and touches nothing of the controller, beside the pre-heat's follow-ups in `runtime.py`. Whichever merges second rebases. Work package 41 changes `script.cave_notify` and the automation that sends the copy, which every message goes through, and the window-open reminder of 39 in `window_reminder.py` and `runtime.py`, in functions of its own beside the pre-heat's follow-ups; its link points at the maintenance view that 40 generates, and a test fails if that path changes. The holiday mode and the mould guard planned beside it send messages through the same script and may offer buttons through its new field; whichever merges second rebases. Work package 45 changes the templates `battery_entries` and `unavailable_entries` of `homeassistant/packages/cave_notifications.yaml` and adds the block of variables before them, which work package 41 also edits for its buttons; each keeps to its own part, and whichever merges second rebases. It adds an attribute to `binary_sensor.cave_home_occupied` in `binary_sensor.py` and touches nothing of the controller, and the attributes `phones` and `arrival_entity` to `cover.cave_garage_door` in `cave_garage`'s `cover.py`, which change nothing the door does. Work package 43 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, the schema, the entity platforms and translations, the notification package's humidity check and the dashboard generator, beside the holiday mode (42), which changes the same files for its own rows: each keeps its row and its code in functions of its own. 43 was rebased onto 42 and orders the two rows in concept section 5.3: the mould protection first (4a), since it raises the holiday's temperature, then the holiday (4b) and its warm-up (4c). 43 also adds the reason `mould` to the costs' counters, beside 42's reasons. Its humidity check in `homeassistant/packages/cave_notifications.yaml` is apart from the parts that 41 and 45 edit. Work package 44 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `docs/operations.md` and concept section 4.6, which the fix that makes `cave update` regenerate the heating dashboard (pull request #116) also touches, in `update.py`, `docs/operations.md` and concept sections 4.4 and 4.5; each edits only its own lines, and whichever merges second rebases. Work package 47 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `_update_state.py` and `custom_components/cave_update/model.py`, which work package 44 also changes (the release notes and the latest release offered), and concept section 4.6 and `docs/operations.md`; it waits for 44 and rebases onto it. In the server rehearsal it adds two releases to `releases.sh` and changes the parts `update`, `update-broken`, `power-cut` and `update-button` only in their checks of what an update restarts and of the snapshots' names. Work package 50 changes `tools/render_dashboard.py`, its golden files and tests and `docs/dashboard-and-notifications.md`, which work package 49 also changes for the maintenance view; 50 adds a function of its own (`_glance_cards`) to the top of the rooms view and touches nothing of the maintenance view. Since its review it also changes, as 49 does, `custom_components/cave_heating/sensor.py` (one more sensor per room), the translations, the heating README, concept section 5.2, `tests/cave_heating/test_setup.py` (the entity list) and `tests/packages/test_real_integration.py` (the dashboard's entities), and besides `custom_components/cave_heating/schema.py` and concept section 5.1. Whichever merges second rebases. Work packages 52 and 53 run side by side: 52 writes one document, a script in `tests/docs/` and outlines under the later work packages; 53 adds a workflow and changes the pipeline's `lint` job, `.github/dependabot.yml`, `compose.yaml`, the version check, `pyproject.toml`, `uv.lock`, the `Makefile`, the rehearsal's checks, `docs/operations.md`, `SECURITY.md` and `CLAUDE.md`. Both edit this file, each in its own section, and whichever merges second rebases. Work package 54 starts once both are merged.
@@ -4227,6 +4241,472 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 1. How much slower before it tells? *Default: 1.6 times; lower tells earlier and is wrong more often.*
 2. Should a room with `preheat: false` be measured for this check alone? *Default: no, it stays out as P10 says.*
 3. Is "nothing warms up" wanted on the phone the same morning? *Default: yes; in winter it is the most urgent message of the package.*
+
+### WP89 — What did it bring?
+
+**State:** planned, waits for the owner's go-ahead (23 December 2026). One small pull request.
+
+**Waits for:** nothing that is not built. It stands on work packages 27, 28 and 32 and on the table of sentences of 79. It gets better with the radio of 30 and does not need it.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, who looks for the answer that claims a saving nobody made.
+
+**Goal.** After a change (a thermostat on a radiator, a lower temperature, a new schedule) the costs view says whether the room's radiators counted fewer units at equal weather, as a range. Where that cannot be told, it says so and gives no percentage.
+
+**Useful at once, without this package:** on the day of a change, read the allocators of that room and enter them with the form on the costs view. The comparison is computed from stored readings, so a change of today can be entered in the file months later. A reading not taken that day cannot be made up.
+
+**Background: what exists and what is missing**
+
+| Piece | Where | For this question |
+|---|---|---|
+| The units between two readings, across the reference date and an exchange | `Chain.units` in `model.py` (K3, K5) | Used as it is |
+| The outdoor temperature of every hour, and whether it was real | The counters' hours (`counters.py`), kept for good | Used as it is; no recorder, no new store |
+| What the heating wanted, hour by hour | The same hours: reason, target, comfort and eco temperature | Shows what else changed |
+| Two chosen weeks (`sensor.cave_costs_week_comparison`) | The costs view | Knows no weather: a mild week looks like a saving |
+| The month against the month before (work package 84) | `/cave-month` | Shows the degree-days beside it and corrects nothing (Y12), on purpose |
+| The calculator (K9) | The costs view | Answers "what would it bring" from a model. It measures nothing |
+| **The same radiators before and after a day, at equal weather, with a range** | Nowhere | **This package** |
+
+**Two traps, both in the code of today**
+
+- **The factor of 15.7 (units per degree-hour) must not be the measure.** Its degree-hours are the *target* minus the outdoor temperature. With a lower target they fall too, so the saving cancels out. The room's temperature minus the outdoor one fails the same way: a cooler room is the change itself. So only the weather may be in the divisor (K19).
+- **The estimated days of K7 must not be compared.** Between two monthly readings they are made from the target. They would show a saving on the day of the change, whether there was one or not. Only whole intervals between readings count (K18).
+
+**What can be seen at all**
+
+Tried for this plan with the simulator's room (`sim/cave_sim/season.py`) and with a throw-away model of invented rooms with sun, habits and a building's ups and downs. The numbers are the model's, not a home's.
+
+- A comfort temperature 1 °C lower, 16 hours a day, brings about 4 % in that room; an eco temperature 2 °C lower about 3 %; six comfort hours less a day about 6 %. A radiator held at 23 °C day and night that gets a schedule of 20 and 16 °C: about 20 %.
+- How often the rules below then say "less":
+
+| Truly less | After 28 days | After 56 days |
+|---|---|---|
+| nothing | 1 of 70 | 1 of 40 |
+| 10 % | 1 of 6 | 1 of 3 |
+| 20 % | 3 of 4 | 7 of 8 |
+| 30 % | nearly always | nearly always |
+
+So **one degree less will nearly always end in "cannot tell"**, with daily readings too. For that question the calculator is the better tool, and the view says so. A thermostat on a radiator that used to run all day can be seen.
+
+**Deliverables**
+
+- **A pure module** `effect.py` in `custom_components/cave_costs/`: the pieces, the weather, the range and the result. It keeps nothing: every answer is computed again from the readings and the hours, so a corrected reading corrects it.
+- **The key `changes`** in `costs.yaml`, optional, checked by `./cave apply`:
+
+  ```yaml
+  changes:
+    - date: 2026-11-02
+      rooms: [living_room]        # left out: the whole flat
+      what: "Thermostat on the second radiator"
+  ```
+
+  `date` is a day, `rooms` are rooms of this file that have a radiator, `what` is one line of at most 80 characters. At most 50 entries. Refused, each by its field: an unknown room or one without a radiator, and a room named twice for one day. A home without the key has nothing new, but for the last deliverable.
+- **One entity,** only with the key: `sensor.cave_costs_changes`. Its state is the newest change's result: `waiting`, `less`, `more` or `cannot_tell`. Its attribute `changes` holds the newest ten: date, rooms, `what`, result, the reason as a sentence, the range in percent, days, units and degree-days of both sides, each radiator, the other rooms, the share of the flat, what else changed, and the date of the next look. Not recorded.
+- **A section "What did it bring?"** on the costs view, below the calculator: a paragraph per change, newest first. Not on the wall, not on the start view.
+- **No message.** K11 stays as it is.
+- **The week comparison** says the degree-days of both weeks beside its percentage (attributes `degree_days_a` and `degree_days_b`) and that it corrects nothing. Its percentage adds the raw units of different radiators, which is no fair sum while their factors differ (15.2); the note says so.
+- **The documents:** concept sections 15.6 (the rules), 15.8, 15.9 (the key and the entities, a contract); the README; a section in `docs/costs.md`, with "read on the day" first and the table above; `docs/dashboard-and-notifications.md`.
+
+**Rules** (they go on from K16)
+
+- **K17 The owner names the change, the system checks it.** A change is an entry in the file. The system does not guess changes: it knows the targets, but not a thermostat turned by hand on a radiator it does not drive, a new curtain or a moved sofa. What it does know, it holds against the entry (K23). Changes of one room less than 28 days apart are one change: before the first, after the last, and the paragraph names both. A change without `rooms` is one of every room.
+- **K18 Before and after are whole intervals between readings.**
+  - *Before* ends at the last reading on or before the day of the change. *After* begins with the first reading 3 to 7 days after it, so that the walls have settled, else with the first on or after that day. An interval with the change inside it is in neither. With monthly readings and none on the day, up to a month is lost.
+  - Each side takes the intervals nearest to the change until it has 56 days, and at most 100. It ends at the room's next or previous change. Readings closer together than a week are joined to pieces of at least 7 days, so weekdays weigh the same.
+  - A piece counts only with at least 5 degree-days per day on average: near the heating limit the sun decides, not the weather. Pieces more than 180 days from the change are not used. So a change in summer is compared with spring, and the paragraph says how far apart the sides lie.
+- **K19 The weather is taken out by degree-days, never by the room.** A day has 20 °C minus its mean outdoor temperature, if that mean is below 15 °C (VDI 3807, as K5 and Y12), a part of a day its share. The mean comes from the stored hours, of any room, and only from real values: the outdoor entity, or a month's real mean from `outdoor_temperatures.months`, also for the time before the counters began. The table's long-term means are never used here. A side of which less than nine tenths of the days are known gives `cannot_tell`; the days missing take the mean of the others of their piece.
+- **K20 The figure** is units per degree-day after, divided by units per degree-day before. A radiator is compared with itself in raw units while its allocator, scale and factor are the same on both sides. So a wrong or later corrected factor does not move its percentage. When an exchange brought another factor or scale, rated units are compared, and without both factors the reason is "the radiator's factor is not known". A radiator that counted nothing before has no percentage.
+- **K21 A room is judged as a whole,** with all its radiators, since one takes over when the other is turned down. Their units are added as rated units. A factor counts as confirmed when a bill's line for that serial number has the same one. One that is not confirmed is tried 1.3 times larger and smaller, and the range holds every result. With a factor unknown, the range goes from the lowest to the highest of the room's radiators: whatever the factors are, the room lies between them. Each radiator stands below with its own figure, as information only. A reading missing for one radiator of the room leaves the room without an answer, and the paragraph names the radiator.
+- **K22 The range** holds all of this:
+  - the weather computed twice, from 20 °C and from 16 °C inside, because sun and people heat too. The more the weather of the two sides differs, the wider it gets by itself;
+  - the display's whole units (one unit at each edge);
+  - the usual ups and downs of a home: 20 % from 14 days on, 15 % from 28, 10 % from 56, by the shorter side. When the home's own quiet pairs (neighbouring stretches of that length without a change, at least 10 of them) scatter more, the value that nine of ten stay below counts instead. It only ever gets wider.
+
+  The view shows the range in whole percent, rounded outward, and no middle value.
+- **K23 The other rooms are the witness.** The rooms without a change, over the same days, tell what the building, the wind or the caretaker did. A room is a witness when it has its readings (each at most 2 days from the room's own) and, by the stored hours, its mean target changed by less than 0.5 °C and its hours wanted on by less than one a day. With at least three witnesses, the middle one's figure counts. With fewer, or for a change of the whole flat, there is none: the ups and downs of K22 are then 10 points larger, and the paragraph says why.
+- **K24 `less` or `more` is said only when it holds twice:** the whole range lies on one side of zero, and it still does after dividing by the witnesses' middle figure. If all rooms fell together, the answer is `cannot_tell`: "The other rooms used less too, so the building or the season may be the cause." The witnesses are not subtracted from the figure: a room next door gives heat to a cooler one and is no clean measure.
+- **K25 When it looks, and when it stops.** At the first reading that gives *after* 14, 28 and 56 days, and at no other: whoever looks every day finds a saving by chance at some point. Between the looks the last result stands with its days.
+  - Before the first look: `waiting`, with the date from which a reading helps. The same while a reference-date value is missing, with the name of the radiator.
+  - `cannot_tell` before the last look adds "yet" and the next date. After it, it is final, and so it is when the next change of the room came first or 180 days are over.
+  - *Before* needs 14 days as well. If it lacks them, no waiting helps, and it says `cannot_tell` at once.
+- **K26 No number where there is no answer.** `waiting` and `cannot_tell` show no percentage, neither on the view nor in the attributes, but one reason: too small to be seen here ("a change of less than about 20 % does not show"), the other rooms too, a factor, the outdoor temperature, no heating before, too little before. The first one points to the calculator.
+- **K27 What else was different** stands below: the room's mean target and hours wanted on, before and after; a comfort or eco temperature or the hours that moved although no change says so; more days in `away` or `holiday` on one side, as "the heating was turned down on more days". If those days differ by more than a tenth of the time, it is a reservation; by more than a quarter, the result is `cannot_tell`.
+- **K28 The flat's share,** only with `less` or `more`, and only with all scales and factors known: "that is about 2 to 5 of 100 units of the flat, if the other rooms stay as they are", widened as in K21. The witnesses' own change stands beside it as a figure. A change of the flat as a whole of a few percent cannot be seen and is never claimed.
+- **K29 Units, not heat, and no euros.** An allocator counts a lukewarm radiator less than its heat. What is compared is what the bill counts. Euros wait for a price; the calculator has them then.
+
+**The reference date and an exchange** need nothing new: `Chain.units` closes the old period with the reference-date value and adds the new one from zero. Without that value the units are unknown, not low. That is the most likely mistake in January.
+
+**The shortest that says anything**
+
+| Readings | Shortest | Useful |
+|---|---|---|
+| Monthly, with one on the day of the change | About 4 weeks before and after, for a large change (30 %) | Two months each: 20 % mostly shows |
+| Monthly, none on the day | 5 to 9 weeks after the change | The same |
+| Daily, by radio | 2 weeks each, for a very large change | 4 to 8 weeks each. The gain is the exact day, not a finer range |
+
+**What it cannot take out, and the guide says so**
+
+- The sun: a south room in December and in March are two rooms. The witnesses help only as far as they face the same way.
+- The neighbours' heating, guests, cooking, a door that is now left open, a curtain in front of the radiator, windows open longer.
+- Heat that moves between the rooms. The room's own saving is then larger than the flat's.
+- An allocator with one sensor behind a cover or a curtain counts more, without more heat.
+- A radiator without an allocator in the file: the system does not know that it took over.
+
+**Not part of it:** finding changes by itself, comparing with the same weeks a year earlier (possible once there is a year of readings), single days, the cooling and the measured devices, euros, advice, "good" and "bad" colours, any message.
+
+**Acceptance**
+
+- The model of the season gets sun, a building's ups and downs and habits as options, off by default, so that its other tests stay as they are. Over at least 500 invented homes of eight radiators without a change, all looks together claim `less` or `more` in at most 1 of 20. With 30 % less, at least 9 of 10 say `less` after 28 days. With 4 % less, at least 9 of 10 say `cannot_tell` at the last look. If the numbers of K22 do not hold that, the builder changes them, here and in the concept, and says so.
+- A target 3 °C lower in the simulator's room, without sun: the true saving at equal weather is in the range. The same test with the degree-hours of 15.7 as the divisor fails, which shows that it guards the first trap. The same schedule written into the heating's hours while the units per degree-day stay as they were gives no `less`: the second trap.
+- *Before* in a mild October and *after* in a cold January without a change: no `less`, no `more`. The other way round too.
+- All rooms 25 % lower on the same day, one of them named: `cannot_tell`, with the sentence about the other rooms. Only the named one: `less`. Two witnesses instead of three: the wider range. A witness whose comfort temperature moved by 1 °C is none.
+- Two radiators, one 60 % less and one that takes all of it over: no `less`. With one factor unknown the range goes from one radiator to the other. A confirmed factor gives a narrower range than the same one unconfirmed. A corrected factor leaves each radiator's own percentage as it was.
+- The reference date inside *before* and inside *after*: with its value the same result as without a reset, without it `waiting` and the radiator's name. An exchange with and without a new factor. A corrected reading.
+- Monthly readings with and without one on the day; daily ones; the change on the day of a reading; two changes 20 and 40 days apart; a change in July; one on the first day of readings; both clock changes. With daily readings the result changes on no other day than the three looks.
+- No outdoor entity and no month entered: `cannot_tell`, and the table's means are in no figure. An outage of 5 % of the hours still gives an answer, one of 15 % does not.
+- With `waiting` and `cannot_tell` no attribute and no word of the view holds a percentage of the result (K26).
+- Each rule K17 to K29 has a test that fails when it is broken; the pull request lists the breakages tried. K1 holds: no service call.
+- Every sentence in both languages. `what` is escaped on the card: a text with HTML and with template marks shows as typed. A home without `changes` has no new entity, and its golden files change only in the week comparison.
+- The demo gets two invented changes, one `less` and one `cannot_tell`. In a browser at 360 pixels no word is cut off.
+- `make check` and the pipeline are green, and the server rehearsal and the ARM64 run where they start.
+
+**The owner's checklist** (results stay private): the allocators of the room read on the day of the next change; the entry; the first look after about four weeks; then, for a radiator turned down on purpose, whether the answer agrees.
+
+**Risks**
+
+- **It mostly says "cannot tell".** That is the honest answer for small changes, but a section that never answers is a disappointment. The table of what can be seen therefore stands in the guide before the key.
+- **The 20, 15 and 10 % are invented** until the home has quiet pairs of its own. They can only be widened by them.
+- **Two changes at once.** If a thermostat and a new schedule come on one day, nobody can say which one it was. The guide asks for four weeks between two changes of a room.
+- **The release before does not know the key** and refuses the file. Whoever goes back by hand takes `changes` out first. The update's own way back is not concerned, since it uses the file from before.
+
+**Rough size:** one module of about 400 lines, about 200 lines in the schema, the report, the sentences and the dashboard, and more tests than code. A third to half of step 2 of work package 84.
+
+**Paths:**
+- **Own:** `effect.py` in `custom_components/cave_costs/` and its tests.
+- **Shared:** there `schema.py`, `report.py`, `sensor.py`, `texts.py`, `translations/`, the README, with their tests; `sim/cave_sim/season.py`; `sim/demo/costs.yaml` and what gives the demo its past readings; `tools/render_dashboard.py`, its table of texts and golden files; `docs/concept.md`, `docs/costs.md`, `docs/dashboard-and-notifications.md`, this file.
+
+**Open questions for the owner**
+
+1. Is it worth building, knowing that one degree less will not show? *Recommended: yes, but not urgent. Nothing is lost by waiting as long as you read the room's allocators on the day of each change.*
+2. A line in the file, or a form on the dashboard? *Recommended: the file. It is a few lines a year, and the day can be entered later. A form would need three or four more entities and a store.*
+3. Four weeks between two changes of the same room, where you can choose? *Recommended: yes; otherwise both are judged as one.*
+4. Should a finished answer come to the phone? *Recommended: no; it is on the costs view when you look.*
+5. Are the rating factors in the file estimates? *Recommended: leave them. The system treats every factor as an estimate until a bill confirms it. The metering company can give the real ones before the bill.*
+
+### WP90 — A note when everybody has left
+
+**State:** step 1 built (23 December 2026); step 2 planned, waits for the owner's go-ahead. Two pull requests; step 1 was a small correction of a message that exists.
+
+**Is it worth it?** Step 1: yes, in every home with window contacts; it is built. Step 2: yes, but it is only as good as what the home measures. In a home without window contacts and without measuring plugs it can name little more than a guess, and a window opened shortly before leaving is not yet guessed then. If neither contacts nor plugs are planned, step 2 can wait for them.
+
+**Waits for:** step 2 for work packages 71 (a module of its own and `recipients`), 73 (the messages' language) and 76 (`sensor.cave_open_windows`), all merged. It reads the laundry (55) where a home has it.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, who looks for the message that comes while everybody sleeps, and for every word that tells a stranger that the home is empty.
+
+**Goal.** When everybody has left, one message says what is still open or on. If nothing is, there is no message.
+
+**Background, read in the code and the concept**
+
+- **A message at leaving exists already** (W6 in concept section 5.10): once the home is away it names the rooms whose *contact* says open. It comes after the away delay (30 minutes by default) and only while W5 lets reminders through. It names no guess (W18) and no machine.
+- **Until step 1 that message told the lock screen that the home is empty:** "Nobody is home, and a window is open: …" The camera's message avoids exactly this (C5 in concept section 20.3).
+- **How leaving is seen.** The router's integration asks every 30 seconds and keeps a phone "home" for 180 seconds after it was last seen (`SCAN_INTERVAL` in `fritz/const.py`, `DEFAULT_CONSIDER_HOME` in `device_tracker/const.py`, Home Assistant 2026.12.2). How long the router itself lists a phone that has gone is not known here. A phone that sleeps can drop out for minutes; that is what the away delay is for. An unavailable tracker keeps its last reading for 30 minutes and then counts as home (section 5.4).
+- **What settles itself or is told already:** the lamps go off (B3), the cooling ends (C7), the garage door reports a door that stays open (G8), the laundry reports a machine that is done or stopped (L4, L6).
+
+#### Step 1 (built): the message at leaving no longer says that nobody is home
+
+**Deliverable.** W6's text in `custom_components/cave_heating/texts.py` and wherever it is quoted (W8 in the concept, the README, `docs/messages.md`, `docs/dashboard-and-notifications.md`, the tests). Nothing else about W6 changes. The same change made the messages neutral that quoted the home mode or the heating's reason.
+
+| Before | After |
+|---|---|
+| Nobody is home, and a window is open: {rooms}. | A window is still open: {rooms}. |
+| Niemand ist zu Hause und ein Fenster ist offen: {rooms}. | Ein Fenster ist noch offen: {rooms}. |
+
+**Acceptance.** A test goes through every text of every message table in both languages and fails on one that says that nobody is home, away or out (a short list of phrases, with exceptions named one by one, each with its reason). It fails with the old text put back. One exception is known: the message at a holiday's warm-up (H7) names the holiday's end. Its wording is the owner's decision of 11 December 2026 and stays unless the owner changes it (question 8).
+
+**Size:** a few lines and one test.
+
+#### Step 2: the note
+
+**Deliverables**
+
+- **A pure module** `leaving.py` and its feature in the controller's list.
+- **The configuration,** an optional block `leaving_note:` in `heating.yaml` (below), and the validator's rules.
+- **The entity** `switch.cave_leaving_note`, on at first. Attribute `last`, not recorded: `sent`, `nothing`, `came_back`, `switched_off` or `failed`. The diagnostics leave it out, as they do for the airing reminder.
+- **The dashboard:** the switch on "More" beside the other reminders'. Nothing on the start view, nothing on the wall.
+- **The documents:** concept sections 5.1 and 5.2 (contracts), 5.10 (W3, W6, W18: what changes while the block exists), 6 and a new subsection at the end of 5; section 23, where the TV's file refuses an entity of `heating.yaml` (J8); the README, the page of all messages, `docs/dashboard-and-notifications.md` with the phones' settings of J12.
+
+**Configuration**
+
+| Key of `leaving_note` | Meaning |
+|---|---|
+| `after` | `"00:10:00"`, or `away_delay` where that is shorter; from 10 seconds (for the demo) to `away_delay`: how long all phones have been gone before the note (J1). |
+| `only_when_cold` | `false`. `true`: windows only while W5 lets reminders through, as W6 does today. W5's limit is `colder_than` of the window reminder, or its default of 15 °C in a home without that block. |
+| `machines` | `true`: name machines that are running (J7). |
+| `also` | None by default, at most 10: things that count as left on while their state is `on`, each with `entity` (`switch`, `binary_sensor`, `input_boolean` or `media_player`) and `name` (up to 40 characters). For example the TV. |
+| `recipients` | As the airing reminder's: notify actions that each get the note; without it, the phone of the helper. |
+
+`leaving_note: {}` takes every default. The block needs `presence`; the validator says so. Refused: any other key, an entity of the system's own (`cave_...`), one named twice, and an `after` longer than `away_delay`.
+
+**Rules: when**
+
+- **J1 Left.** The home is left when every `presence` entity has said "not home" for `after`, without a break and by the rules of section 5.4 (an unavailable one counts as home once its grace time is over). The time runs from the moment the trackers change, so the note comes about 13 minutes after the last phone was seen, plus what the router needs.
+- **J2 At night only the away delay counts.** From 22:00 to 06:00 the longer time, `away_delay`, is used in place of `after`: then phones sleep beside their owners. A departure that begins at 21:55 is judged by the hour at which `after` ends.
+- **J3 "Leaving now" is certain.** When the home mode changes to `away` from `auto` or `off`, the note is judged at once (J8 has the one exception). Whoever pressed the button is still at the door, so this is when the note helps most. The phones' departure afterwards gives no second one.
+- **J4 Once per departure.** What is open or on is looked at one time, at that moment. Nothing found: no message, and the departure is over for this package. The next departure counts only after somebody was home for 10 minutes without a break, or after the home mode was taken back from `away`. After "Leaving now" these 10 minutes count only from a return, not from phones that have not left yet. So a phone that drops out again and again gives one note, not five.
+- **J5 A holiday holds nothing back.** Leaving for a holiday is when the note matters most, and the holiday may already have begun (H2). The beginning or end of a holiday is no departure: nobody leaves an empty home.
+
+**Rules: what**
+
+- **J6 Windows.** One source decides for each room, as in `sensor.cave_open_windows`.
+  - A contact that says open: "Window open". A contact that fell silent while it was open: "Maybe open"; this one case is not in the sensor, which lists no room whose contacts are all silent, and comes from the reminder's opening (W2).
+  - A guess or a thermostat's detection: "Maybe open", never more. That is the word B14 uses on the dashboard, and it claims less than "probably": a door or another room's window gives the same readings.
+  - A guess is named only while W5 lets it through, because it is weak in mild weather. Of rooms that share their air (W16a) only the one is named whose notice was sent.
+  - A contact counts in every weather, unless `only_when_cold` is `true`: a window open in an empty home is not only a question of heat. It counts also in a room that is switched off, one with `window_reminder: false` excepted.
+- **J7 Machines.** One whose `sensor.cave_laundry_<id>` is `running`, by its name. Not one that is done or stopped: the laundry has told that. The entities are found through the registry (integration `cave_laundry`), so nothing has to be named twice.
+- **J8 What else is on:** the entries of `also`. For the TV only the name is said, never what is playing; F5 gets this one exception, and `tools/tv.py` lets its `tv` entity be named here and nowhere else in `heating.yaml`. Lamps do not belong here: B3 switches them off, and those it leaves on are meant to stay on. "Everything off" and the end of the music at leaving switch the TV off by themselves. So if an entry of `also` is `on` at "Leaving now", the whole note waits 30 seconds; windows, machines and `also` are all read then, and it stays one message. If none is `on`, the note goes out at once (J3). If the home mode is taken back from `away` within the 30 seconds, there is no note.
+- **J9 No matter twice.** While the block exists,
+  - W6 sends nothing, whatever `on_leaving` says; the note takes its place, also with the note's switch off;
+  - for a room the note named, the next reminder of W3 is due at the earliest `repeat_every` after the note. It still counts as before, so the last one still says that it is the last;
+  - without `recipients`, a room whose reminder or notice reached the same phone in the last 15 minutes is left out. With `recipients` it is named, because the other phone never got the reminder (W3 and W16 go to the helper's phone).
+
+  A room whose reminders were stopped with the button (W12) is named: this is the last chance.
+- **J10 What it never says.** Not that all windows are closed, not that all is well, not that something was not reachable. No message means "nothing known", and the guide says so. The stove, an iron and a tap are not known to the system unless a plug in `also` tells.
+
+**Rules: the message**
+
+- **J11 To whom.** To all `recipients`, the same text. The system could work out whose phone left last, but not whose phone belongs to which notify action, and the last to leave may be driving. The TV does not show it (F14).
+- **J12 The lock screen.** The text never says that nobody is home, that somebody left or since when. Title and wording say only what is open or on. That is not enough for somebody who knows this system: the note comes only at leaving. So the guide also says how to hide the text on a locked phone, with the steps for both systems:
+  - Android: the app's notifications follow the phone's setting for sensitive content, because their `visibility` is `private` unless set otherwise ([Companion app, basic notifications](https://companion.home-assistant.io/docs/notifications/notifications-basic/));
+  - iPhone: Settings, Notifications, Show Previews, "When Unlocked" ([Apple's guide](https://support.apple.com/guide/iphone/change-notification-settings-iph7c3d96bab/ios)).
+
+  Not chosen: `visibility: secret`, which hides the note from the lock screen altogether, so that it would be seen too late, and which the iPhone does not have.
+- **J13 The text,** by the table below; a part without an entry is left out, at most five names a part and then the number of the others. Id and tag `cave_heating_leaving`, the button "Open dashboard" to the start view, `tv` not set.
+- **J14 Somebody returns.** Home before the time is over: no note. Home afterwards, or the home mode taken back from `away`: the note is removed from the interface and from each phone (`script.cave_notify_clear` with `notify_service`). After "Leaving now" the phones are still home for a while; only a change from "all gone" to "home" counts as a return. The note is also removed once nothing it names holds any more, and after 12 hours. It is never sent again or extended.
+- **J15 A restart repeats nothing.** The state file keeps the departure's start, whether it was judged, what the note named and the switch. The departure is marked as judged before the message is sent. If Home Assistant was stopped when the note was due, it is judged after the start, but only within an hour of the departure's start. A home that was already empty at the first start is no departure.
+- **J16 It only tells.** It switches nothing, and no rule reads it.
+
+| Part | English | German |
+|---|---|---|
+| Title | Open or on | Offen oder an |
+| Contact | Window open: Room A. | Fenster offen: Zimmer A. |
+| Guess, detection | Maybe open: Room B. | Vielleicht offen: Zimmer B. |
+| Machine | Still running: Dryer. | Läuft noch: Trockner. |
+| `also` | On: TV. | An: Fernseher. |
+| More than five | and 2 more | und 2 weitere |
+| The guide on J10 | No message does not mean that everything is closed. | Keine Nachricht heißt nicht, dass alles zu ist. Sieh im Zweifel auf dem Dashboard nach. |
+
+**Acceptance**
+
+- `after` just short of, at and past its end; a phone back for one minute in between; two phones of which one stays; a tracker unavailable for 29 and for 31 minutes.
+- A simulated night with all phones dropping out for 25 minutes three times and a window open by its contact: no note. The same by day with 12 minutes: one note, and none for the second and third time within 10 minutes of being home.
+- "Leaving now" with the phones still home: one note at once, or after 30 seconds with an entry of `also` on, not removed by the phones that are still there, none when they go, 15 minutes later neither; removed at the return. A TV in `also` that goes off within 30 seconds is not named, one that stays on is.
+- Each source of a window gives its word, in both languages. No text says "open" of a room without a contact that says or last said so. A guess at 16 °C outside is not named, a contact is, and with `only_when_cold` neither.
+- Each combination of parts, and nothing at all: no message. Six rooms.
+- With a contact open for 25 minutes and the reminder due in the same minute: one message, the next reminder `repeat_every` later. W6 is silent with the block and works as before without it.
+- A machine that is `idle`, `running`, `done`, `stopped`, unavailable; no laundry at all.
+- A departure into a running holiday gives the note; a holiday that begins in an empty home does not.
+- A restart before, at and after the moment, and one of two hours: never two notes, none about an old departure. A clock set back and the days of the clock change.
+- Step 1's test covers these texts too. The text, title, id and button hold no time and no word about presence.
+- Two recipients, one of which fails: the other gets the note, and both are cleared.
+- A home without the block has no entity and unchanged golden files. `make check`, the pipeline and the server rehearsal are green.
+
+**The owner's checklist** (results stay private): one departure with a window open on purpose, and how long after the door the note came; the locked phones looked at.
+
+**Risks**
+
+- **A false alarm at home.** A phone asleep by day for more than 13 minutes gives a note while somebody is home. It costs a glance and is true all the same, since it claims nothing about who is home. A longer `after` makes it rarer.
+- **Too late to turn back.** Without "Leaving now" nobody is at the door any more. What can still be done is to go back or to ask a neighbour. A shorter `after` helps little, because the router's part of the delay stays.
+- **Somebody at home without a listed phone** (a visitor, a child): the note comes and the window is open on purpose.
+- **Habit.** Whoever leaves with the dryer running every time gets a note every time and stops reading it. That is what `machines: false` is for.
+
+**Paths**
+- **Own:** `leaving.py` in `custom_components/cave_heating/` and its tests.
+- **Shared:** there `builtin_features.py`, `runtime.py` (the list), `schema.py`, `window_reminder.py` (J9), `switch.py`, `diagnostics.py`, `texts.py`, `translations/` and the README, with their tests; `tools/tv.py` and its test (J8); `tools/render_dashboard.py`, its table of texts and golden files; `docs/concept.md`, `docs/messages.md`, `docs/dashboard-and-notifications.md`, this file.
+
+**Size:** step 2 is about as large as the airing reminder (work package 71): one module of 300 to 450 lines, more tests than code, one pull request.
+
+**Open questions for the owner**
+
+1. How soon: after 10 minutes, or safer and later? *Recommended: 10 minutes by day, the away delay at night, at once with "Leaving now".*
+2. To whom? *Recommended: both phones, the same text.*
+3. Should a running machine alone be worth a message? *Recommended: yes at first; switch it off if it comes with every load.*
+4. An open window in summer too? *Recommended: yes, but only from a contact.*
+5. May the note say that the TV is on? *Recommended: yes, only its name, by an entry in `also`.*
+6. The lock screen: is the neutral text with the phones' own setting enough? *Recommended: yes. Set both phones so that the text shows only when unlocked.*
+7. Answered: step 1 is built.
+8. Should the holiday's message (H7) become as careful with step 2, with "The warm-up has begun" and a way to the dashboard, and without the end of the holiday? *Recommended: yes.*
+
+### WP91 — A shared shopping list and the day's appointments
+
+**State:** planned, waits for the owner's go-ahead. A guide that works without any code, and two steps, each one pull request.
+
+**Is it worth it?** In three parts:
+
+- **The list itself: nothing to build.** Home Assistant has it. The guide (step 0) is enough to try it for some weeks, and it should come first.
+- **The list on the dashboards (step 1): worth it if the trial shows that both use the list.** It is small.
+- **The appointments (step 2): not worth building now.** Appointments live in the phones' own calendars, which show them better and without the VPN. A calendar inside Home Assistant would be a second one to keep. An external one brings its titles into the home for every user, into the backups and near the wall. The only gain is the wall display. The step is planned below so that the decision can be made with its price known.
+
+**Waits for:** the owner's trial of step 0. Step 1 for work packages 58 (the table of optional files), 70 and 79 (the wall card and the table of texts), all merged.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of what a visitor at the wall can see and do, and of every place an entry's text can end up.
+
+**Goal.** Two people keep one shopping list, on both phones and on the wall. If wanted later, the wall and the dashboard also say what is on today.
+
+**Background: what Home Assistant gives**
+
+Read in Home Assistant 2026.12.2 and its frontend 20261125.5, and in the documentation, on 23 December 2026.
+
+| Part | What it does | Source |
+|---|---|---|
+| Local to-do (`local_todo`) | Lists kept on the server, no account; add, change, tick, sort, delete, a due date and a note. One file per list, `.storage/local_todo.<name>.ics` | `local_todo/todo.py`, `__init__.py` |
+| Shopping list (`shopping_list`) | The older kind, one list only; no advantage here | `shopping_list/manifest.json` |
+| To-do lists in the sidebar | A page with every list, for every user | [To-do list](https://www.home-assistant.io/integrations/todo/) |
+| The card `todo-list` | Add, tick, edit, clear; hides done entries on request | [To-do list card](https://www.home-assistant.io/dashboards/todo-list/) |
+| Android widget | Shows a list and ticks entries; adding opens the app | [Android widgets](https://companion.home-assistant.io/docs/integrations/android-widgets/) |
+| iPhone widget | Shows 2 to 12 open entries, ticks and adds; not on the lock screen; from iOS 17; iOS decides when it refreshes, every 15 minutes at best | [iOS widgets](https://companion.home-assistant.io/docs/integrations/ios-widgets/) |
+| Share from another app | Both apps only fire the event `mobile_app.share` with a text or link; nothing puts it on a list by itself | [Sharing](https://companion.home-assistant.io/docs/integrations/sharing/) |
+| Local calendar (`local_calendar`) | A calendar on the server, no account | `local_calendar/manifest.json` |
+| Remote calendar (`remote_calendar`) | Reads a calendar from an address (`.ics`), read only, once a day | `remote_calendar/coordinator.py`, [Remote calendar](https://www.home-assistant.io/integrations/remote_calendar/) |
+| Google Calendar, CalDAV | Need an account's access; ask every 15 minutes | `google/coordinator.py`, `caldav/coordinator.py` |
+| The card `calendar` | Month, day, or the next 7 days as a list | [Calendar card](https://www.home-assistant.io/dashboards/calendar/) |
+
+- **No rights per person.** The code of `todo`, `calendar`, `local_todo` and `local_calendar` asks nowhere for an administrator. Whoever has a login here can read, change and empty every list.
+- **What is recorded.** The list's state is only the number of open entries; no entry is in an attribute (`todo/entity.py`). But each entry added, renamed or ticked is an action, and the recorder keeps the action with its text, up to 90 days (section 11). A calendar's attributes hold the title, place and times of the current or next appointment, and are recorded; only the description is not (`calendar/entity.py`).
+- **Text on the cards.** The list card shows an entry's name as plain text, but its *note* as Markdown. The calendar's cards show title, place and description as plain text. (Read in the built frontend.)
+- **What is missing:** the list on the system's own dashboards, a way to it from the wall, the recorder's exceptions and a guide.
+
+**Local list or cloud list.** Recommended: local. It needs no account, no price and no provider that knows what a household buys. Its price is the shop: the phone needs the VPN there ([phone-and-remote.md](phone-and-remote.md)), and without a connection the list cannot be relied on. Lists such as Bring! or Todoist have apps of their own, with integrations in Home Assistant (`bring`, `todoist`); that way the provider sees the entries, and its login lies in Home Assistant and the backups. The file of step 1 takes any `todo` entity, so the choice can be changed later without a new release.
+
+#### Step 0: the guide
+
+**Deliverable.** A guide in `docs/` with, for both phones: create the list (Settings, Devices & services, Local to-do); find it in the sidebar; the widgets; the VPN by itself outside the home, with a test in a shop; "clear completed"; who can see it; what is kept and for how long; the trial's question at its end ("Did both of you use it in the shop?").
+
+**Acceptance.** Each step tried on an Android phone and an iPhone by the owner. The names of buttons are those of the pinned version. The document check is green.
+
+**Size:** one guide of about 100 lines, no code.
+
+#### Step 1: the list on the dashboards
+
+**Deliverables**
+
+- **The file** `cave/household.yaml` in the state directory, optional, a row of the table in `ops/cave_ops/integrations.py` without an integration, as the plan's and the TV's. Keys: `version` (`1`), `shopping` (a `todo` entity) and `shopping_on_wall` (`true`). Any other key is refused; an error names the field.
+- **The dashboard:** on the start view one tile with the number of open entries, which opens a page of its own, `/cave-heating/shopping`, with Home Assistant's `todo-list` card.
+- **The wall card and the neon look:** one chip with the number, which opens the same page.
+- **The recorder** leaves out the domains `todo` and `calendar`, in every home; the list in `cave_history.yaml` follows.
+- **The documents:** a concept section at its end (the file, the page, the rules), also in the contract lists; sections 4.2, 4.4, 4.5, 6, 10 and 11; the guide.
+
+No integration, no automation, no message and no entity of the system's own.
+
+Decided against: a fixed entity id without a file. Every home would get the tile, and a cloud list or a second name would not fit.
+
+**Rules**
+
+- **X1 The list is Home Assistant's.** The system stores no entry, copies none and sends none.
+- **X2 Everybody in the home may do everything:** see, add, tick, delete. Home Assistant has no rights per list, so the guide says: no surprise presents here, and nothing about health.
+- **X3 The wall shows a number, no entry.** A visitor who taps it gets the page, and can read and change the list there; that is accepted for a shopping list, and `shopping_on_wall: false` takes the chip away. The wall's closed list of actions (section 10) does not grow: the chip only navigates, under `/cave-heating`.
+- **X4 An entry is text.** The system's own cards and templates print the number only. The built-in card shows the entries, and a note there is Markdown; only somebody with a login can write one. Entries that come from outside are not taken: no automation listens to `mobile_app.share`, to a mail or to a message.
+- **X5 What stays on the server.** The recorder keeps nothing of the list's state. The text of an added entry stays in the record of its action, up to 90 days, as every action of the home does (F5 says the same of the TV). Leaving out all actions would take the logbook's "who did it" from the whole home; that is not worth it for a shopping list.
+- **X6 Backups.** The list is in every backup, the encrypted one outside the home included, and a deleted entry stays in the old ones. A restore brings back the list of that day.
+- **X7 Nothing depends on it.** No list, a renamed one or one that cannot be read: the tile and the chip say so, and everything else goes on. The health check does not look at it.
+- **X8 No message.** Nobody's phone rings because of an entry.
+
+**Texts**
+
+| English | German |
+|---|---|
+| Shopping list | Einkaufsliste |
+| 5 to buy | 5 offen |
+| Nothing to buy | Nichts offen |
+| List not reachable. Look under Settings, Devices & services. | Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+
+**Acceptance**
+
+- The number for no entry, one, five and only ticked ones; the entity `unavailable`, `unknown` and missing; both languages; both dashboards and the neon look in the real browser at phone and tablet size.
+- In a real Home Assistant with a local list: an entry added by one user appears on the open page of the other without a reload. Both tick the same entry within a second: it is ticked once, without an error that stays.
+- An entry named `<img src=x onerror=…>`, `{{ states('sun.sun') }}` and one of 5,000 characters, and a note with a picture's address: no script runs, no template is rendered, the page stays usable. If the browser asks for the picture, the test records it and the guide says it.
+- A test over the wall's configuration and markup finds no entry's text, and section 10's test shows the same closed list of actions as before.
+- After ten entries were added and ticked, the database holds no state of the list, and the rows of the actions are the only place with their text.
+- The list survives `cave backup` and `cave restore`. A list file cut off in the middle leaves Home Assistant, the heating and the dashboards working.
+- A home without the file has unchanged golden files. `apply`, `update`, `restore` and `status` know the file through the table. `make check`, the pipeline and the server rehearsal are green.
+
+**Risks**
+
+- **The list is not reachable in the shop.** Then nobody uses it, however good the tile is. That is why the trial comes first.
+- **A power cut while it is saved.** Home Assistant writes the list's file in place (`local_todo/store.py`), so a cut at that moment can leave half a file, and the list then fails to load. The way back is the file from the last backup; the guide says how.
+- **Somebody empties the list by mistake.** There is no undo but the backup.
+
+**Paths**
+- **Own:** `household` in `ops/cave_ops/` and `tools/`, their tests, the guide of step 0.
+- **Shared:** `integrations.py`, `paths.py`, `state.py` and the commands `apply` and `demo` in `ops/cave_ops/`; `tools/render_dashboard.py`, its table of texts and golden files; the wall card; `homeassistant/configuration.yaml` and the package `cave_history.yaml` (the recorder); `sim/demo/`; `CLAUDE.md`, `docs/concept.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, this file.
+
+**Size:** small, one pull request: a validator of about 100 lines, a view, a tile and a chip, and more tests than that.
+
+#### Step 2: the appointments, an option that is off
+
+Not recommended now (above). It is off until `household.yaml` names a calendar.
+
+**Deliverables**
+
+- **Two keys** in `household.yaml`: `calendars`, 1 to 6 `calendar` entities, and `appointments_on_wall`: `none` (default), `time` or `title`.
+- **The dashboard:** a page `/cave-heating/appointments` with the `calendar` card as a list of the next 7 days, today first, and a tile on the start view that opens it.
+- **The wall:** nothing (`none`), "Next at 15:00" (`time`) or that with the title (`title`), as a chip that opens the page.
+- **One generated automation** that asks the calendars anew once an hour from 06:00 to 22:00 (`homeassistant.update_entity`), because a remote calendar is otherwise read once a day and an appointment made this morning would be missing until tomorrow.
+- **The guide:** which calendar to choose, and the rules below in plain words.
+
+**Rules**
+
+- **X9 External is a choice, with a price.** A local calendar sends and fetches nothing. For an external one the guide recommends an address (`.ics`) of a calendar made for this purpose, which both people fill and which holds only what may be seen at home:
+
+  | | What leaves the home | What comes in |
+  |---|---|---|
+  | An address | The secret address and the home's IP address, at each fetch: the provider sees that and when it is read | The whole calendar: titles, places, descriptions, past and future |
+  | Google or CalDAV | The same, and an access that may reach more than this calendar | The calendars chosen |
+
+  The address is a password: whoever has it reads the calendar. It lies in Home Assistant's own entry and so in every backup. It is never written into `household.yaml`, a log or the repository.
+- **X10 Everybody in the home sees every appointment,** on the page and in Home Assistant's own calendar page. A calendar of work or health does not belong here.
+- **X11 The wall shows nothing by itself.** A visitor who reads "Next at 15:00" learns when somebody goes out, so even `time` is a choice. With `none` there is no chip at all. The page can still be opened from the dashboard on that tablet; the guide says so.
+- **X12 A title is a stranger's text,** because anybody can send an invitation. The wall card folds it, cuts it at 60 characters and shows it as text, as F4 does for the TV. No own card shows a place, a description or a link. No template and no message gets a title.
+- **X13 No calendar of this kind steers the home.** `apply` refuses a calendar that `holiday` in `heating.yaml` names too (H1): otherwise an invitation with the right word in its title would cool the flat down. The files are checked together.
+- **X14 The next one only.** A calendar's state knows one appointment, the current or the next, so an all-day one can hide a later one on the wall. The chip therefore never says "nothing today"; it is absent. The page has them all.
+- **X15 No reminder.** The phones do that. The bins stay with work package 81, because their calendar names the address.
+- **X16 Old news is marked.** If a calendar is unavailable, the tile says "Calendar not reachable", and never "no appointments".
+
+**Texts**
+
+| English | German |
+|---|---|
+| Appointments | Termine |
+| Next at 15:00 | Nächster um 15:00 Uhr |
+| Next today, all day | Heute, ganztägig |
+| Calendar not reachable. Look under Settings, Devices & services. | Kalender nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+
+**Acceptance**
+
+- One and two calendars, a timed, an all-day, a running and a cancelled appointment, one over midnight, the days of the clock change, in both languages; `none`, `time` and `title` on the wall.
+- With `none` and `time` no title is in the wall's configuration, markup or a request of the page. (Home Assistant sends every entity's state to every logged-in browser, the title among its attributes; the test and the guide name this limit.)
+- Titles with markup, a template, a link and 5,000 characters: shown as text and cut on the wall; on the page no script runs.
+- After a day with ten appointments the database holds no title and no place. A backup holds the address, and no log at the level of the installation does.
+- A calendar named in `holiday` too is refused by its field. A server that gives an error, nothing, or 10 MB: the heating and the dashboards go on.
+- The automation asks 17 times a day and not at a start or reload. A home without `calendars` has no automation and unchanged golden files.
+- No test and no demo contacts a real calendar. The pipeline and the server rehearsal are green.
+
+**Risks**
+
+- **The secret address leaks** through a backup or a shared screen. It is ended by making a new one at the provider.
+- **A very large or hostile calendar** is read by Home Assistant's own library, not by this system; the test above shows what happens and does not repair it.
+- **Two truths.** With a local calendar the phones' own calendars do not know the appointments; with an external one a change shows up to an hour late.
+
+**Paths:** step 1's, and the generator's automation with its tests.
+
+**Size:** small to medium, one pull request; the wall's rules and tests are the larger part.
+
+**Open questions for the owner**
+
+1. Try the list with the guide first, and build step 1 only if both use it? *Recommended: yes.*
+2. Local, or a cloud list with an app of its own? *Recommended: local, if the VPN on both phones switches itself on outside the home. If not, a cloud app is the better choice, and nothing needs building.*
+3. May visitors open the list from the wall? *Recommended: yes.*
+4. Should "Share" on the phone put a text on the list? *Recommended: no. It would need an automation that takes any text, and typing the entry is as quick.*
+5. Are the appointments wanted on the wall at all? *Recommended: not now.*
+6. If yes: whose calendar, and may its provider see when the home reads it? *Recommended: a shared calendar of its own, by its address, with nothing on the wall but the time.*
 
 ### WP79 — The dashboard in the household's language
 
