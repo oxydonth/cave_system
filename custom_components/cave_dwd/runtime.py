@@ -296,7 +296,8 @@ class DwdRuntime:
 
     def _read(self, found: sources.Sources) -> bool:
         """Take the warnings if both sensors bring a newer answer than the last good read. While
-        only the current warnings' sensor does, its warnings are added (``_add_current``).
+        only the current warnings' sensor does, or the other one is unavailable, its warnings are
+        added (``_add_current``).
 
         An answer's own time may lie ahead (this clock is slow, or the service's is wrong): the
         answer counts, and ``as_of`` is when it came. A stored time ahead holds back nothing."""
@@ -308,8 +309,12 @@ class DwdRuntime:
             None if entity_id is None else self.hass.states.get(entity_id)
             for entity_id in (found.current, found.advance)
         ]
-        self._unreachable = any(s is None or s.state in ("unknown", "unavailable") for s in states)
+        lost = [s is None or s.state in ("unknown", "unavailable") for s in states]
+        self._unreachable = any(lost)
+        current = states[0]
         if self._unreachable:
+            if current is not None and not lost[0]:
+                self._add_current(current)
             return False
         first, second = (s.attributes for s in states if s is not None)
         newer = (reader.last_update(first), reader.last_update(second))
@@ -317,8 +322,7 @@ class DwdRuntime:
             return False
         # The two change one after the other: an answer is new once both have.
         if self._times is not None and (newer[0] == self._times[0] or newer[1] == self._times[1]):
-            current = states[0]
-            if current is not None and newer[0] > self._times[0]:
+            if current is not None:
                 self._add_current(current)
             return False
         if (
@@ -335,17 +339,24 @@ class DwdRuntime:
         return True
 
     def _add_current(self, current: State) -> None:
-        """U7: the warnings of the current warnings' sensor alone, added to what is known. It is
-        no good read: nothing is taken away, and ``as_of`` stays."""
-        if self.known is None or dt_util.utcnow() - current.last_reported < ALONE_AFTER:
-            return
+        """U7: the warnings of the current warnings' sensor alone, added to what is known, also
+        before a first good read. It is no good read: nothing is taken away, and ``as_of``
+        stays."""
+        stamp = reader.last_update(current.attributes)
         now = dt_util.utcnow()
+        if stamp is None or (self._times is not None and stamp <= self._times[0]):
+            return
+        if now - current.last_reported < ALONE_AFTER:
+            return
+        known = self.known or ()
         new = [
             warn
             for warn in reader.read(current.attributes, advance=False)
-            if not any(_covers(old, warn) for old in self.known)
+            if not any(_covers(old, warn) for old in known)
         ]
-        kept = [old for old in self.known if not any(_covers(warn, old) for warn in new)]
+        if not new:
+            return
+        kept = [old for old in known if not any(_covers(warn, old) for warn in new)]
         self.known = tuple(w for w in (*kept, *new) if w.end > now)[-2 * reader.MAX_WARNINGS :]
 
     def _watch(self, found: sources.Sources) -> None:

@@ -78,9 +78,10 @@ firm warning still holds, and the dashboard says since when there is no news. It
 says "No warnings as of" the last time it knew. No message says so, and "Device unavailable" never names the DWD.
 
 A warning without an end (coast, sea and lake warnings) stops Home Assistant's DWD integration from updating the
-sensor that carries it. This shows after 45 minutes, as a service that cannot be reached. If it is advance
-information, new warnings are still read and told, but none is taken away until the endless one is gone. If it is a
-firm warning, or after a restart with such a warning, new warnings are not seen.
+sensor that carries it. This shows as a service that cannot be reached, after 45 minutes at the latest. If it is
+advance information, new warnings are still read and told, also after a restart or a short outage of the service, but
+none is taken away until the endless one is gone. After a restart the dashboard's state stays unknown until then. If
+it is a firm warning, new warnings are not seen.
 
 ## Repair issues
 

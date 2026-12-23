@@ -309,6 +309,57 @@ async def test_a_stuck_advance_sensor_does_not_hide_a_new_current_warning(home: 
     assert [call.data["notification_id"] for call in home.cleared] == ["cave_dwd_storm"]
 
 
+@pytest.mark.parametrize("between", ["nothing", "cave_dwd anew", "the DWD's integration anew"])
+async def test_a_stuck_sensor_hides_no_warning_after_a_short_outage(
+    home: Home, weather: Service, between: str
+) -> None:
+    await home.start(at(1, 8))
+    await home.poll()
+    endless = warning(52, 3, at(1, 20), None, advance=True)
+    await home.poll(endless, now=at(1, 8, 15))
+    # One failed request: both sensors are unavailable.
+    weather.down = True
+    await home.poll(now=at(1, 8, 30))
+    assert home.attribute("service") == "unreachable"
+    weather.down = False
+    # Back: only the current warnings' sensor can write its state.
+    await home.poll(endless, warning(52, 4, at(1, 9), at(1, 13)), now=at(1, 8, 45))
+    if between != "nothing":
+        entry = home.entry if between == "cave_dwd anew" else home.dwd
+        assert await home.hass.config_entries.async_reload(entry.entry_id)
+        await home.hass.async_block_till_done()
+    found = home.hass.states.get("sensor.dwd_advance")
+    assert found is not None
+    assert found.state == "unavailable"
+    # A minute after the read at the latest; a fresh start reads after its own minute.
+    await home.go(at(1, 8, 47))
+    assert [call.data["notification_id"] for call in home.calls] == ["cave_dwd_storm"]
+    await home.go(at(1, 8, 55))
+    assert (len(home.calls), home.cleared) == (1, [])
+    assert home.attribute("service") == "unreachable"
+    assert [w["level"] for w in home.attribute("warnings")] == [4]
+
+
+async def test_an_outage_of_both_sensors_reads_nothing(home: Home, weather: Service) -> None:
+    await home.start(at(1, 8))
+    await home.poll(storm(3, 9, 20))
+    weather.down = True
+    await home.poll(now=at(1, 8, 15))
+    known = home.attribute("warnings")
+    await home.go(at(1, 8, 30))
+    assert home.attribute("warnings") == known
+    assert (len(home.calls), home.cleared) == (1, [])
+
+
+async def test_a_warning_extended_while_a_sensor_is_stuck_is_known_once(home: Home) -> None:
+    await home.start(at(1, 8))
+    await home.poll(storm(2, 9, 12))
+    endless = warning(52, 3, at(1, 20), None, advance=True)
+    await home.poll(storm(2, 9, 14), endless, now=at(1, 8, 30))
+    await home.go(at(1, 8, 32))
+    assert [(w["level"], w["end"][11:16]) for w in home.attribute("warnings")] == [(2, "14:00")]
+
+
 async def test_a_new_answer_of_both_sensors_is_not_read_from_one_first(home: Home) -> None:
     await home.start(at(1, 8))
     await home.poll(storm(3, 9, 20))
