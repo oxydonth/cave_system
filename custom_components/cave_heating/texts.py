@@ -498,6 +498,62 @@ TEXTS: Final = {
         "Frühmorgens geben die Heizkörper keine Wärme ab, das zeigen die Aufheizvorgänge. Das "
         "Vorheizen startet deshalb erst ab der Zeit, ab der sie heizen. {rooms}.",
     ),
+    # --- the weak radiator check (5.16, Q9, Q10) ---
+    "radiator_title": both("Radiator", "Heizkörper"),
+    "radiator_message": both("{text}", "{text}"),
+    "radiator_slow": both(
+        "{name} has taken about {factor} times as long as usual to warm up, in {count} of its "
+        "last {of} warm-ups.",
+        "{name} braucht etwa {factor}-mal so lange wie sonst zum Aufheizen, bei {count} der "
+        "letzten {of} Aufheizvorgänge.",
+    ),
+    "radiator_slow_least": both(
+        "{name} has taken at least {factor} times as long as usual to warm up, in {count} of its "
+        "last {of} warm-ups.",
+        "{name} braucht mindestens {factor}-mal so lange wie sonst zum Aufheizen, bei {count} der "
+        "letzten {of} Aufheizvorgänge.",
+    ),
+    "radiator_stuck": both(
+        "{name} has warmed up far more slowly than usual, in {count} of its last {of} warm-ups.",
+        "{name} heizt viel langsamer auf als sonst, bei {count} der letzten {of} Aufheizvorgänge.",
+    ),
+    "radiator_feel": both(
+        "Feel the radiator while it heats: cold at the top means air in it; cold all over means "
+        "a stuck valve or one that is turned off; hot means that something covers it or that "
+        "cold air gets in.",
+        "Fühle am Heizkörper, während er heizt: Ist er oben kalt, ist Luft darin. Ist er ganz "
+        "kalt, klemmt das Ventil oder es ist zugedreht. Ist er heiß, verdeckt ihn etwas oder es "
+        "zieht kalte Luft herein.",
+    ),
+    "radiator_covered": both(
+        "The thermostat at the radiator warms as it used to: perhaps something covers it, or "
+        "cold air gets in.",
+        "Das Thermostat am Heizkörper erwärmt sich wie sonst: Vielleicht verdeckt etwas den "
+        "Heizkörper oder es zieht kalte Luft herein.",
+    ),
+    "radiator_cold": both(
+        "The thermostat at the radiator hardly warms: the radiator seems to stay cold.",
+        "Das Thermostat am Heizkörper erwärmt sich kaum: Der Heizkörper bleibt anscheinend kalt.",
+    ),
+    "radiator_or_building": both(
+        "No other room tells whether the building's heating is weaker, so it may be that too.",
+        "Kein anderer Raum zeigt, ob die Heizung des Hauses schwächer ist. Es kann also auch an "
+        "ihr liegen.",
+    ),
+    "radiator_building": both(
+        "All rooms warm up more slowly than they used to. That points to the building's "
+        "heating, not to your radiators.",
+        "Alle Räume heizen langsamer auf als früher. Das spricht für die Heizung des Hauses, "
+        "nicht für deine Heizkörper.",
+    ),
+    "radiator_no_heat": both(
+        "Nothing has warmed up since {time}: {rooms}. The building's heating may be off. Feel a "
+        "radiator; if it is cold, tell the building's management.",
+        "Seit {time} Uhr ist nichts warm geworden: {rooms}. Vielleicht ist die Heizung des "
+        "Hauses aus. Fühle an einem Heizkörper; ist er kalt, sag der Hausverwaltung Bescheid.",
+    ),
+    "radiator_heat_back": both("It is warming again: {rooms}.", "Es wird wieder warm: {rooms}."),
+    "open_room": both("Open the room", "Raum öffnen"),
     # --- the problem sensor ---
     "room_failed": both(
         "the controller failed on this room: {error}",

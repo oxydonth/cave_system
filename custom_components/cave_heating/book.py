@@ -237,6 +237,9 @@ class Book:
         """An empty book."""
         self.names: dict[str, str] = {}
         self.days: dict[str, dict[str, Any]] = {}
+        # The weak radiator check's lines per room (work package 88): kept as read unless the
+        # check writes them anew.
+        self.radiator: dict[str, Any] = {}
 
     def add(
         self,
@@ -270,7 +273,10 @@ class Book:
 
     def to_dict(self) -> dict[str, Any]:
         """As stored. Home Assistant writes each line of a room as one line of the file."""
-        return {"rooms": dict(self.names), "days": dict(self.days)}
+        data: dict[str, Any] = {"rooms": dict(self.names), "days": dict(self.days)}
+        if self.radiator:
+            data["radiator"] = dict(self.radiator)
+        return data
 
     @staticmethod
     def read_names(data: object) -> dict[str, str]:

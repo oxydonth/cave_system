@@ -37,6 +37,12 @@ def _(english: str, german: str) -> dict[str, str]:
 
 
 TEXTS: Final[dict[str, dict[str, str]]] = {
+    # --- the weak radiator check (work package 88) ---
+    "radiators": _("Radiators", "Heizkörper"),
+    "radiator_confirmation": _(
+        "Take the way the room warms up now as the new normal?",
+        "Das jetzige Aufwärmen als neuen Normalzustand nehmen?",
+    ),
     # --- the dashboards' and their views' titles ---
     "title_heating": _("Heating", "Heizung"),
     "title_wall": _("Wall", "Wandanzeige"),
