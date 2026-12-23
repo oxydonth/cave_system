@@ -14,6 +14,7 @@ not a number (``unavailable``, ``unknown``) is an unknown reading (L5).
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -22,7 +23,13 @@ from pathlib import Path
 from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, STATE_OFF, STATE_ON
+from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
@@ -41,7 +48,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .language import SETTING, current, written
-from .logic import Action, Dismiss, MachineLogic, Notify, Save, StoredMachine
+from .logic import Action, Dismiss, MachineLogic, Notify, PriceNow, Save, StoredMachine
 from .schema import ConfigError, LaundryConfig, MachineConfig, load_file
 from .stored import async_load, read_part
 
@@ -55,6 +62,7 @@ SAVE_DELAY: Final = 1.0
 
 _POWER_UNITS: Final = {"W": 1.0, "kW": 1000.0, "mW": 0.001}
 _ENERGY_UNITS: Final = {"kWh": 1.0, "Wh": 0.001, "MWh": 1000.0}
+_PRICE_UNITS: Final = ("EUR/kWh", "€/kWh")
 
 type CaveLaundryConfigEntry = ConfigEntry[LaundryRuntime | None]
 
@@ -118,9 +126,32 @@ def _local_time(seconds: float) -> str:
     return dt_util.as_local(datetime.fromtimestamp(seconds, tz=UTC)).strftime("%H:%M")
 
 
-def _restored(machine: MachineConfig, refresh: float, data: object, now: float) -> MachineLogic:
+def price_now(hass: HomeAssistant, entity: str) -> tuple[float | None, str | None]:
+    """The electricity price ``entity`` holds now, in EUR/kWh, or ``None`` and why there is
+    none (K14). The unit has to say that it is a price per kWh."""
+    state = hass.states.get(entity)
+    if state is None:
+        return None, f"the price entity {entity} does not exist"
+    if state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        return None, f"the price entity {entity} is {state.state}"
+    try:
+        value = float(state.state)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value):
+        return None, f"the price entity {entity} is not a number"
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+    if unit not in _PRICE_UNITS:
+        said = "no unit" if unit is None else f"the unit {unit}"
+        return None, f"the price entity {entity} has {said}, not EUR/kWh"
+    return value, None
+
+
+def _restored(
+    machine: MachineConfig, refresh: float, data: object, now: float, price: PriceNow | None
+) -> MachineLogic:
     stored = None if data is None else StoredMachine.from_dict(data, now)
-    return MachineLogic(machine, refresh, stored, format_time=_local_time)
+    return MachineLogic(machine, refresh, stored, format_time=_local_time, price=price)
 
 
 class LaundryRuntime:
@@ -137,6 +168,11 @@ class LaundryRuntime:
         raw = raw if isinstance(raw, dict) else {}
         refresh = config.refresh.total_seconds()
         now = self._now()
+        # K15: without a price entity nothing of the price happens. It is read at a run's end,
+        # so a cost integration that starts after the laundry is no matter.
+        price = (
+            None if config.price_entity is None else partial(price_now, hass, config.price_entity)
+        )
         self.machines: dict[str, MachineLogic] = {}
         for machine in config.machines:
             # A machine's part that cannot be read starts that machine idle, reported
@@ -146,8 +182,8 @@ class LaundryRuntime:
                 DOMAIN,
                 STORAGE_KEY,
                 f"machine {machine.id}",
-                partial(_restored, machine, refresh, raw.get(machine.id), now),
-                partial(_restored, machine, refresh, None, now),
+                partial(_restored, machine, refresh, raw.get(machine.id), now, price),
+                partial(_restored, machine, refresh, None, now, price),
             )
         self._roles: dict[str, list[tuple[str, str]]] = {}
         for machine in config.machines:

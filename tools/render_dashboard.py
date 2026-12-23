@@ -1524,6 +1524,8 @@ class Laundry:
     """The machines, in the order of the file."""
 
     machines: tuple[LaundryMachine, ...] = ()
+    priced: bool = False
+    """Whether the file names a price entity, so that the card names what a run cost."""
 
 
 def laundry_entities(machine: str) -> dict[str, str]:
@@ -1563,7 +1565,7 @@ def parse_laundry(data: Any) -> Laundry:
             raise DashboardError(f"machine {machine_id}: name must be a non-empty text")
         kind = item.get("kind", machine_id)
         machines.append(LaundryMachine(machine_id, name.strip(), str(kind)))
-    return Laundry(tuple(machines))
+    return Laundry(tuple(machines), data.get("price_entity") is not None)
 
 
 def load_laundry(path: Path) -> Laundry:
@@ -1589,6 +1591,15 @@ def laundry_template(laundry: Laundry) -> str:
     lines: list[str] = []
     for machine in laundry.machines:
         entity = json.dumps(laundry_entities(machine.id)["state"])
+        euros = (
+            [
+                "  {%- if s.attributes.euros is number %}",
+                "  {{- ', ' ~ ('%.2f' | format(s.attributes.euros)) ~ ' €' }}",
+                "  {%- endif %}",
+            ]
+            if laundry.priced
+            else []
+        )
         lines += [
             f"{{% set s = states[{entity}] -%}}",
             f"- **{markdown_text(machine.name)}**: {{{{ s.state if s else 'not loaded' }}}}",
@@ -1598,7 +1609,7 @@ def laundry_template(laundry: Laundry) -> str:
             "  {%- if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}",
             "  {{- ' (' ~ s.attributes.duration ~ ' min' }}",
             "  {%- if s.attributes.energy is number %}{{ ', ' ~ s.attributes.energy ~ ' kWh' }}",
-            "  {%- endif %})",
+            *(["  {%- endif %}", *euros, "  {{- ')' }}"] if euros else ["  {%- endif %})"]),
             "  {%- endif %}",
         ]
     return "\n".join(lines) + "\n"
@@ -2078,6 +2089,9 @@ class Costs:
     advance: bool = False
     cooling: tuple[str, ...] = ()
     """The rooms whose cooling is costed (``cooling.rooms``), in the order of the file."""
+    devices: tuple[tuple[str, str], ...] = ()
+    """``(id, name)`` of the measured devices (``electricity.devices``), in the order of the
+    file."""
 
 
 def _text(value: Any) -> str:
@@ -2123,8 +2137,27 @@ def parse_costs(data: Any, home: Home) -> Costs:
     ]
     rooms = tuple((room, names[room]) for room in dict.fromkeys(order))
     return Costs(
-        tuple(radiators), rooms, data.get("advance_payment") is not None, _costed_rooms(data)
+        tuple(radiators),
+        rooms,
+        data.get("advance_payment") is not None,
+        _costed_rooms(data),
+        _measured_devices(data),
     )
+
+
+def _measured_devices(data: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    electricity = data.get("electricity")
+    if electricity is None:
+        return ()
+    if not isinstance(electricity, Mapping) or not isinstance(electricity.get("devices"), list):
+        raise DashboardError("electricity: expected a mapping with a `devices` list")
+    found: dict[str, str] = {}
+    for index, item in enumerate(electricity["devices"]):
+        device = item.get("id") if isinstance(item, Mapping) else None
+        if not isinstance(device, str) or not COST_ID.fullmatch(device):
+            raise DashboardError(f"electricity.devices[{index}]: id {device!r} must be a slug")
+        found[device] = _text(item.get("name")) or device
+    return tuple(found.items())
 
 
 def _costed_rooms(data: Mapping[str, Any]) -> tuple[str, ...]:
@@ -2437,10 +2470,57 @@ No euros: {{ state_attr(s, 'not_priced') }}.
 """
 
 
+# The devices dearest first, by this year: by euros where every one has them, else by kWh.
+ELECTRICITY_TEMPLATE = """\
+{% set devices = DEVICES %}
+{% set ns = namespace(rows=[], euros=true) -%}
+{% for id, name in devices -%}
+{% set s = 'sensor.cave_costs_' ~ id ~ '_electricity_this_year' -%}
+{% set e = state_attr(s, 'euros') -%}
+{% if e is none and is_number(states(s)) %}{% set ns.euros = false %}{% endif -%}
+{% set ns.rows = ns.rows + [[id, name, e if e is not none else 0, states(s) | float(0)]] -%}
+{% endfor -%}
+{% set ordered = ns.rows | sort(attribute='2' if ns.euros else '3', reverse=true) -%}
+{% set scopes = ordered + [['home', 'Measured devices']] %}
+{% for periods in [
+  EARLIER,
+  LATER] %}
+<table width="100%">
+<tr>{% for period, title in periods %}{#
+#}<th width="33%" align="right">{{ title }}</th>{% endfor %}</tr>
+{%- for row in scopes %}
+<tr><th colspan="3" align="left">{{ row[1] | e }}</th></tr>
+<tr>{% for period, title in periods %}{#
+#}{% set s = 'sensor.cave_costs_' ~ row[0] ~ '_electricity_' ~ period -%}
+<td align="right">{{ (states(s) ~ '\u00a0kWh') if is_number(states(s)) else '-' }}{#
+#}{% set euros = state_attr(s, 'euros') -%}
+{{ ('<br>' ~ ('%.2f' | format(euros)) ~ '\u00a0€') if euros is not none else '' }}</td>{#
+#}{% endfor %}</tr>
+{%- endfor %}
+</table>
+
+{% endfor %}
+{% set s = 'sensor.cave_costs_home_electricity_this_year' -%}
+{% set held = state_attr(s, 'held') or [] -%}
+{% if held %}
+**Held** (not counted, see the problem): {% for hour in held %}{% set t = as_datetime(hour) %}{#
+#}{{ t.day }} {{ t.strftime('%B %Y, %H:%M') }}{{ '; ' if not loop.last else '.' }}{% endfor %}
+{% endif -%}
+{% if state_attr(s, 'not_priced') %}
+No euros: {{ state_attr(s, 'not_priced') }}.
+{% endif %}
+*Read* from each plug's counter. Only the devices measured by a plug, dearest first this year. {#
+#}Left out: the basic charge of the electricity contract, and the cooling, which is counted on {#
+#}its own. So this is not the flat's electricity.
+*{{ state_attr(s, 'note') or '' }}*
+"""
+
+
 def _template(text: str, **values: str) -> str:
-    for key, value in values.items():
-        text = text.replace(key, value)
-    return text
+    """Fill in all keys in one pass, so that a key inside a value, such as a name in capitals,
+    stays as it is."""
+    keys = "|".join(sorted(map(re.escape, values), key=len, reverse=True))
+    return re.sub(keys, lambda match: values[match[0]], text)
 
 
 def _exchanges_text(costs: Costs) -> str:
@@ -2487,6 +2567,41 @@ def _cooling_costs_section(cooled: Sequence[tuple[str, str]]) -> dict[str, Any]:
                 "stat_types": ["change"],
                 "chart_type": "bar",
                 "days_to_show": 31,
+            },
+        ]
+    )
+
+
+def _html_rows(rows: Sequence[tuple[str, str]]) -> str:
+    """A Jinja list of ``[id, name]`` pairs, names as they are: for a template that writes HTML
+    and escapes them there (Markdown is not read inside an HTML block)."""
+    items = ",\n".join(
+        f"  [{json.dumps(key)}, {json.dumps(' '.join(name.split()), ensure_ascii=False)}]"
+        for key, name in rows
+    )
+    return f"[\n{items}\n]"
+
+
+def _electricity_section(devices: Sequence[tuple[str, str]]) -> dict[str, Any]:
+    """What each measured device used and cost (rules K12 to K16): a line per device, dearest
+    first, and their sum, for the cooling's periods."""
+    # A device's name has a row of its own above its figures, and three periods make a table: so
+    # the tables fit a phone's width whatever the devices are called.
+    half = len(COOLING_PERIODS) // 2
+    earlier, later = json.dumps(COOLING_PERIODS[:half]), json.dumps(COOLING_PERIODS[half:])
+    return _section(
+        [
+            {"type": "heading", "heading": "Electricity", "icon": "mdi:flash"},
+            {
+                "type": "markdown",
+                "content": _template(
+                    ELECTRICITY_TEMPLATE, DEVICES=_html_rows(devices), EARLIER=earlier, LATER=later
+                ),
+                "entity_id": [
+                    f"sensor.cave_costs_{scope}_electricity_{period}"
+                    for scope in ["home", *(device for device, _name in devices)]
+                    for period, _title in COOLING_PERIODS
+                ],
             },
         ]
     )
@@ -2662,6 +2777,7 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
             euros,
             estimate,
             *([_cooling_costs_section(cooled)] if cooled else []),
+            *([_electricity_section(costs.devices)] if costs.devices else []),
             calculator,
             bills,
         ],
