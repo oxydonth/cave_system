@@ -17,7 +17,7 @@ forced from the earliest start allowed, the later of 05:00 and the comfort start
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from typing import Final, Literal
@@ -32,6 +32,7 @@ from custom_components.cave_heating.preheat import (
     RoomSetup,
     Situation,
 )
+from custom_components.cave_heating.radiator_check import Reading
 from custom_components.cave_heating.summer import Notification
 
 COMFORT: Final = 21.0
@@ -136,8 +137,12 @@ def _comfort_at(home: MinuteHome, day: date, at: time) -> datetime:
     return home.local(datetime.combine(day, at, tzinfo=home.spec.tz)).astimezone(home.now.tzinfo)
 
 
-def run(scenario: Scenario) -> Outcome:
-    """Run the scenario minute by minute; see the module's documentation."""
+type Watch = Callable[[datetime, Preheat, Mapping[str, Reading]], None]
+
+
+def run(scenario: Scenario, watch: Watch | None = None) -> Outcome:
+    """Run the scenario minute by minute; see the module's documentation. ``watch`` is called
+    once a minute with what the radiator check reads (work package 88)."""
     spec = MinuteSpec(
         rooms=tuple(room.room for room in scenario.rooms),
         start=FIRST,
@@ -279,6 +284,22 @@ def run(scenario: Scenario) -> Outcome:
                     and last.start <= comfort_start + timedelta(minutes=10)
                 ):
                     morning.result = last.result
+        if watch is not None and index >= 0:
+            watch(
+                home.now,
+                preheat,
+                {
+                    room.id: Reading(
+                        window_open=(w := windows[room.id]) is not None and w[0] <= home.now < w[1],
+                        temperature=home.sensor(room.id)
+                        if room.basis is Basis.ROOM_SENSOR
+                        else home.reading(room.id),
+                        thermostat=home.reading(room.id),
+                        heard=home.now,
+                    )
+                    for room in scenario.rooms
+                },
+            )
         for note in preheat.take_notifications():
             outcome.notes.append((index, note))
         home.step()
