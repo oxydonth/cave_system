@@ -30,7 +30,7 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
     UnitOfTemperature,
 )
-from homeassistant.core import CoreState, Event, HomeAssistant
+from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import Entity
 from homeassistant.setup import async_setup_component
@@ -135,6 +135,7 @@ def updates(hass: HomeAssistant) -> list[Any]:
     """The entity named by every call of ``homeassistant.update_entity`` from now on."""
     calls: list[Any] = []
 
+    @callback
     def record(event: Event[Any]) -> None:
         data = event.data
         if data["domain"] == "homeassistant" and data["service"] == "update_entity":

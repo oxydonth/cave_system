@@ -18,7 +18,7 @@ or an internal call, is allowed, as it is for Home Assistant's own administrator
 Per machine it follows three entities of the plug, of any make: the power sensor (W, kW or mW),
 the energy counter (kWh, Wh or MWh; optional) and the switch (optional). It reads them and calls
 no service of them, nor of any other entity of a plug (rule L1): the only services it calls are
-`script.cave_notify` and `persistent_notification`. A test reads every service call of this
+`script.cave_notify`, `script.cave_notify_clear` and `persistent_notification`. A test reads every service call of this
 directory and fails when one is added (`tests/cave_laundry/test_never_switches.py`). The plug's
 switch is hidden in Home Assistant's own dashboards, by the shared helper `hiding.py` of work
 package 46, so that nobody switches it there by mistake; it is shown again when the machine is
@@ -54,6 +54,7 @@ that depend on how long the plug holds a reading follow `refresh`:
 | `stop_after` | 10 minutes, or 4 min 30 s + `refresh` + `ignore_short` when longer | 5 minutes, or `ignore_short` + 2 minutes when longer |
 | `min_run` | 10 minutes | 10 minutes |
 | `remind_after` | none | none |
+| `off_power` | none | none |
 
 With a FRITZ!Box's refresh of two minutes (the default) that gives `ignore_short` 1 and 3 minutes
 and `stop_after` 10 and 5 minutes; with a plug that reports at once (`refresh: 10`, a Shelly), 5
@@ -105,7 +106,11 @@ takes the time and the readings. All times count from the readings' changes, nev
 - **L4**: a run that ended is told once, with the button "Emptied"; with `remind_after`, again at
   most three times until it is emptied. Done becomes idle when "Emptied" is pressed (the button
   `button.cave_laundry_<id>_emptied` or the phone's), when the next run starts, or 12 hours after
-  the end.
+  the end. With `off_power` (below `stop_power`), a done or stopped machine is also idle once its
+  power has been below it for two refreshes, after a reading at or above it since the run was told:
+  it has been switched off. One that draws less from the moment it is told stays done; an unknown
+  reading counts as neither. An older release refuses a file with `off_power`: remove it before
+  going back.
 - **L5**: while the power is unknown nothing starts or ends, and L3's waiting begins again when it
   reads again. An energy counter that goes down during a run makes its energy unknown.
 - **L6**: a run during which the switch was off, or the power was unknown for longer than
@@ -113,8 +118,9 @@ takes the time and the readings. All times count from the readings' changes, nev
   Wi-Fi that reconnects within that time (Home Assistant's Shelly integration tries every 60
   seconds) ends nothing. A power that is unknown when
   Home Assistant starts is no loss of the plug.
-- **L7**: the phase, the run's start, its energy at the start and what it has seen are stored in
-  `.storage/cave_laundry` and survive a restart and a reload; the waiting of L3 begins again.
+- **L7**: the phase, the run's start, its energy at the start, what it has seen and whether an ended
+  run was seen on (L4) are stored in `.storage/cave_laundry` and survive a restart and a reload; the
+  waiting of L3 and the two refreshes of L4 begin again.
 - **L8**: a power above `max_power` for two refreshes turns on the problem sensor and sends one
   notification; it goes off once the power has been at or below the limit for two refreshes.
   Nothing is switched off.
@@ -147,9 +153,13 @@ The id is `cave_laundry_<id>` (the overload's `cave_laundry_<id>_overload`). The
 notifications carry the button "Emptied" as `CAVE_LAUNDRY_EMPTIED:<id>|<end>`, `<end>` being the
 run's end in whole seconds since the Unix epoch; the integration listens to the phone app's event
 `mobile_app_notification_action` and acts only on the button of the run that ended last.
-"Emptied", a new run and the 12 hours remove the notification from Home Assistant's UI only: the
-copy on the phone stays, because this integration gives `script.cave_notify` no tag that
-`script.cave_notify_clear` could clear. Its button then does nothing. The
+"Emptied", a new run, the 12 hours and, with `off_power`, switching the machine off remove the
+notification from Home Assistant's UI. With
+`recipients`, each recipient's copy has the notification id as its `tag`, so a later message of
+the same kind replaces it, and the same moments call `script.cave_notify_clear` with that
+tag once per recipient, after Home Assistant has started (the overload's is never removed).
+Without `recipients` no tag is sent and the copy on the phone stays; its button then does
+nothing. The
 notification package's "Heating problem" leaves this integration's problem sensors out. A plug
 that stays unavailable is reported as "Device unavailable" by the package, as every device that
 matters.

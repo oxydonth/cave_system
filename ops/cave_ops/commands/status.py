@@ -8,6 +8,9 @@ Read-only and without the lock, so it also answers while an update runs, and as 
 than the installed one among the releases the last ``update`` fetched. Exit status 0 when the
 stack is healthy and no update was interrupted, else 1.
 
+``Last backup`` is the newest archive that is not dated ahead of the server's clock; those that are
+(``records.ahead_of_clock``) are counted apart, as ``cave watch`` does not count them either.
+
 Three lines are about the update in Home Assistant (concept section 4.6): ``Available`` (what the
 release file offers and when it was checked), ``Install button`` (whether the server can take a
 request, asked of systemd itself) and ``Last request`` (or a request that waits). None of them
@@ -37,7 +40,7 @@ from ..context import Context
 from ..errors import CaveError
 from ..health import check_health
 from ..lock import held_by
-from ..records import stopped
+from ..records import ahead_of_clock, stopped
 from . import _archives, _releases, _server
 from . import _host_files as host_files
 from . import _os_updates as os_updates
@@ -301,10 +304,22 @@ def _last_backup(ctx: Context) -> str:
         return f"cannot read {directory}: {error.strerror}"
     if not names:
         return f"none in {directory}"
-    newest = Path(directory) / names[-1]
-    try:
-        info = newest.stat()
-        size = f", {info.st_size / 2**20:.1f} MiB, {_archives.age(ctx.wall() - info.st_mtime)}"
-    except OSError:
-        size = ""
-    return f"{newest}{size}; {len(names)} kept"
+    now = ctx.wall()
+    ahead = 0
+    # Oldest first: what is dated ahead of the clock is at the end, and is no backup of today.
+    for name in reversed(names):
+        newest = Path(directory) / name
+        try:
+            info = newest.stat()
+        except OSError:
+            size = ""
+            break
+        if ahead_of_clock(info.st_mtime, now):
+            ahead += 1
+            continue
+        size = f", {info.st_size / 2**20:.1f} MiB, {_archives.age(now - info.st_mtime)}"
+        break
+    else:
+        return f"none but {ahead} dated ahead of the server's clock in {directory}"
+    note = f", {ahead} dated ahead of the server's clock and not counted" if ahead else ""
+    return f"{newest}{size}; {len(names)} kept{note}"

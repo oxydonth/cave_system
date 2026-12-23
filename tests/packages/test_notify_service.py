@@ -8,6 +8,7 @@ every notification did before. The last tests run the airing reminder of the rea
 with two recipients through the real package.
 """
 
+import logging
 from typing import Any
 
 import pytest
@@ -23,6 +24,7 @@ PHONE_B = "mobile_app_phone_b"
 OTHER = "test_phone"
 OPEN_DASHBOARD = {"action": "URI", "title": "Open dashboard", "uri": "/cave-heating/room-bedroom"}
 TAG = "cave_heating_airing"
+CLEAR = {"message": "clear_notification", "data": {"tag": TAG}}
 
 
 @pytest.fixture
@@ -184,20 +186,72 @@ async def test_copy_false_sends_nothing_also_to_a_named_action(
     assert shown.messages == ["Air the rooms"]
 
 
-async def test_a_clear_is_not_redirected(
+async def test_a_clear_without_a_recipient_goes_where_the_helper_points(
     hass: HomeAssistant, shown: Shown, phone_a: list[ServiceCall], phone_b: list[ServiceCall]
 ) -> None:
-    """A clear carries no recipient: it goes where the helper points, as before."""
     await set_helper(hass, "cave_notify_service", f"notify.{PHONE_A}")
-    await hass.services.async_call(
-        "script",
-        "cave_notify_clear",
-        {"notification_id": TAG, "tag": TAG},
-        blocking=True,
-    )
-    await idle(hass)
-    assert [c.data for c in phone_a] == [{"message": "clear_notification", "data": {"tag": TAG}}]
+    await clear(hass, notification_id=TAG, tag=TAG)
+    assert [c.data for c in phone_a] == [CLEAR]
     assert phone_b == []
+
+
+@pytest.mark.parametrize("value", [f"notify.{PHONE_B}", PHONE_B])
+async def test_a_clear_with_a_recipient_goes_to_that_phone_only(
+    hass: HomeAssistant,
+    shown: Shown,
+    phone_a: list[ServiceCall],
+    phone_b: list[ServiceCall],
+    value: str,
+) -> None:
+    await set_helper(hass, "cave_notify_service", f"notify.{PHONE_A}")
+    await clear(hass, tag=TAG, notify_service=value)
+    assert [c.data for c in phone_b] == [CLEAR]
+    assert phone_a == []
+
+
+@pytest.mark.parametrize("value", ["", "None", None, "light.turn_on", "script.cave_notify"])
+async def test_a_clear_with_a_recipient_that_is_no_notify_action(
+    hass: HomeAssistant,
+    shown: Shown,
+    phone_a: list[ServiceCall],
+    caplog: pytest.LogCaptureFixture,
+    value: str | None,
+) -> None:
+    """None is the field left out; anything else given is logged and never the helper's."""
+    other = async_mock_service(hass, "light", "turn_on")
+    await set_helper(hass, "cave_notify_service", f"notify.{PHONE_A}")
+    await clear(hass, tag=TAG, notify_service=value)
+    assert [c.data for c in phone_a] == ([CLEAR] if value is None else [])
+    assert other == []
+    logged = [
+        r
+        for r in caplog.records
+        if r.levelno == logging.WARNING and "Nothing was removed" in r.getMessage()
+    ]
+    assert len(logged) == (0 if value is None else 1)
+
+
+async def test_a_clear_with_an_unusable_helper_logs_nothing_as_before(
+    hass: HomeAssistant, shown: Shown, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Only a recipient of its own is logged for a clear: the helper's is logged by the copy."""
+    await set_helper(hass, "cave_notify_service", "light.turn_on")
+    await clear(hass, tag=TAG)
+    assert "Nothing was removed" not in caplog.text
+
+
+async def test_a_clear_for_another_notify_action_sends_and_logs_nothing(
+    hass: HomeAssistant, shown: Shown, caplog: pytest.LogCaptureFixture
+) -> None:
+    other = async_mock_service(hass, "notify", "test_phone")
+    await clear(hass, tag=TAG, notify_service="notify.test_phone")
+    assert other == []
+    assert "Nothing was removed" not in caplog.text
+
+
+async def clear(hass: HomeAssistant, **data: Any) -> None:
+    await hass.services.async_call("script", "cave_notify_clear", data, blocking=True)
+    await idle(hass)
 
 
 # --- the airing reminder through the real package ---------------------------------------------

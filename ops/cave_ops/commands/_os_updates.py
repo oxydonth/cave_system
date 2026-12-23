@@ -32,11 +32,13 @@ what could not be read is said, and decides no alert either way.
 from __future__ import annotations
 
 import datetime
+import math
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..context import Context
+from ..records import ahead_of_clock
 
 MAX_AGE = 3 * 24 * 60 * 60
 """How long a reboot may be pending, and how long unattended-upgrades may go without a finished
@@ -194,6 +196,9 @@ def look(ctx: Context) -> Found:
     last_run, run_known = _mtime(host / STAMP)
     if not run_known:
         unknown.append(f"/{STAMP} could not be read")
+    elif last_run is not None and ahead_of_clock(last_run, ctx.wall()):
+        unknown.append(f"/{STAMP} is dated ahead of the clock and not counted")
+        last_run = None
     reboot_since, reboot_known = _mtime(host / REBOOT)
     if not reboot_known:
         unknown.append(f"/{REBOOT} could not be read")
@@ -284,7 +289,8 @@ def stuck(found: Found, now: float, watching: float | None) -> Stuck:
     days = MAX_AGE // 86400
     reboot: tuple[str, str] | None = None
     if found.reboot_since is not None:
-        since = found.reboot_since if watching is None else max(found.reboot_since, watching)
+        asked = -math.inf if ahead_of_clock(found.reboot_since, now) else found.reboot_since
+        since = asked if watching is None else max(asked, watching)
         if now - since > MAX_AGE:
             reboot = (
                 REBOOT_HEADLINE,

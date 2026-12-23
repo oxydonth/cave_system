@@ -3,9 +3,10 @@
 The runtime follows each machine's power sensor, energy sensor and switch, feeds every change
 into its ``MachineLogic``, and carries out what it answers: the notifications through
 ``script.cave_notify`` (concept sections 4.5 and 6) or, while that script does not exist, a
-persistent notification, and the storage of what outlasts a restart (L7). It reads the switch and
-never calls a service of it, nor of any other entity of a plug (L1): it calls only
-``script.cave_notify`` and ``persistent_notification``.
+persistent notification, their removal from the recipients' phones through
+``script.cave_notify_clear``, and the storage of what outlasts a restart (L7). It reads the
+switch and never calls a service of it, nor of any other entity of a plug (L1): it calls only
+``script.cave_notify``, ``script.cave_notify_clear`` and ``persistent_notification``.
 
 A power sensor in kW or mW is read in W, an energy sensor in Wh or MWh in kWh; a state that is
 not a number (``unavailable``, ``unknown``) is an unknown reading (L5).
@@ -13,6 +14,7 @@ not a number (``unavailable``, ``unknown``) is an unknown reading (L5).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from collections.abc import Callable
@@ -35,11 +37,13 @@ from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_state_change_event,
 )
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
     APPLIED_FILE_PARTS,
+    CLEAR_SCRIPT,
     DOMAIN,
     NOTIFICATION_TITLE,
     NOTIFY_SCRIPT,
@@ -193,6 +197,8 @@ class LaundryRuntime:
         self._unsubs: list[CALLBACK_TYPE] = []
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._stopped = False
+        # Messages and their removal go out in the order the rules asked for them.
+        self._phones = asyncio.Lock()
 
     # --- life cycle ---------------------------------------------------------------------------
 
@@ -303,13 +309,42 @@ class LaundryRuntime:
                     ),
                     f"{DOMAIN} dismiss",
                 )
+                if self.config.recipients:
+                    # Not before Home Assistant has started: until then nothing may be there to
+                    # hear it (a run's hold that ran out while Home Assistant was down).
+                    self._unsubs.append(
+                        async_at_started(self.hass, partial(self._clear, action.key))
+                    )
         if save:
             self._store.async_delay_save(self._data, SAVE_DELAY)
 
+    async def _clear(self, key: str, _hass: HomeAssistant) -> None:
+        """Remove the message under ``key`` from the phone of each of ``recipients``, by the tag
+        it was sent with. A recipient that fails does not keep it on the others' phones."""
+        async with self._phones:
+            for service in self.config.recipients:
+                try:
+                    if not self.hass.services.has_service("script", CLEAR_SCRIPT):
+                        break
+                    await self.hass.services.async_call(
+                        "script",
+                        CLEAR_SCRIPT,
+                        {"tag": f"{DOMAIN}_{key}", "notify_service": service},
+                        blocking=True,
+                    )
+                except Exception as err:  # a notification never stops the rules
+                    _LOGGER.warning("script.%s failed (%s)", CLEAR_SCRIPT, err)
+
     async def _notify(self, notify: Notify) -> None:
+        async with self._phones:
+            await self._send(notify)
+
+    async def _send(self, notify: Notify) -> None:
         """One message for each of ``recipients``, or one to the helper's phone (L4, L8), in
         the setting's language. The persistent notification has one id, so it shows once. A
-        recipient that fails does not keep the message from the others."""
+        recipient that fails does not keep the message from the others. A recipient's copy has
+        the notification's id as its tag: a later one replaces it there, and ``_clear`` removes
+        it."""
         notification_id = f"{DOMAIN}_{notify.key}"
         language = current(self.hass)
         data: dict[str, Any] = {
@@ -331,7 +366,9 @@ class LaundryRuntime:
                 await self.hass.services.async_call(
                     "script",
                     NOTIFY_SCRIPT,
-                    script_data if service is None else {**script_data, "notify_service": service},
+                    script_data
+                    if service is None
+                    else {**script_data, "notify_service": service, "tag": notification_id},
                     blocking=True,
                 )
                 shown = True

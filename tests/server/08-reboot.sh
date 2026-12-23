@@ -89,7 +89,7 @@ check "the watch's next run is at most five minutes away" \
   vm 'n=$(systemctl show -p NextElapseUSecRealtime --value cave-watch.timer); [ $(( $(date -d "$n" +%s) - $(date +%s) )) -le 300 ]'
 check "the watch, run now, finds the stack healthy" \
   contains 'The stack is healthy\.' \
-  vm 'sudo systemctl start cave-watch.service; sudo journalctl -b -u cave-watch.service -n 3 --no-pager -o cat'
+  run_the_watch
 check "Docker waited for a nameserver before it started (the drop-in, at boot)" \
   contains '^cave-wait-for-dns: /etc/resolv\.conf names a nameserver \(waited [0-9]+ s\)$' \
   vm 'sudo journalctl -b -u docker.service --no-pager -o cat'

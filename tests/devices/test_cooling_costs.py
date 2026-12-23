@@ -116,7 +116,9 @@ class CostsRig(Rig):
             await async_wait_recording_done(self.hass)
 
     async def run_until(self, until: datetime) -> None:
-        """Move time to ``until`` in steps of 30 s, serving the sockets after each."""
+        """Move time to ``until`` in steps of 30 s, serving the sockets before the first and
+        after each."""
+        await self.serve()
         while dt_util.utcnow() < until:
             await async_advance(self.hass, self.freezer, 30, step=30)
             await self.serve()

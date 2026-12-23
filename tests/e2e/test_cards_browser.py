@@ -920,7 +920,8 @@ def test_the_buttons_and_lines_cover_nothing(browser: Browser, size: tuple[int, 
 
 
 # A tap on the middle and near each edge of a button lands on it: nothing lies over it.
-COVERED = """q => all(q).filter(b => getComputedStyle(b).visibility !== 'hidden').flatMap(b => {
+COVERED = """q => all(q).filter(b => getComputedStyle(b).visibility !== 'hidden'
+    && b.getClientRects().length).flatMap(b => {
   const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
   return [[x, y], [r.left + 3, y], [r.right - 3, y], [x, r.top + 3], [x, r.bottom - 3]]
     .filter(p => !b.contains(card.shadowRoot.elementFromPoint(...p)))
@@ -944,3 +945,136 @@ def test_every_lamp_and_every_button_of_the_dial_can_be_tapped(
     assert card.js("all('[data-lamp]').length") == count
     assert card.js("all('.disc button').length") >= 7  # title, minus, plus, presets, resume
     assert card.js(COVERED, "[data-lamp], .disc button") == []
+
+
+# ------------------------------------------------------- the dial on a small screen (issue 249)
+
+# Screens whose dial is too small for all it holds, with the number of lamps that makes it so; a
+# phone; and two so low that the dial stops shrinking and the card scrolls.
+SMALL = [
+    ((960, 540), 3),
+    ((1024, 600), 4),
+    ((1024, 640), 8),
+    (PHONE, 3),
+    ((960, 540), 12),
+    ((960, 501), 12),
+]
+
+# For minus and plus: what else lies where they are, and what a tap on them lands on, at their
+# middle and near each edge, once they are scrolled to.
+UNDER_MINUS_AND_PLUS = """(() => {
+  const box = e => e.getBoundingClientRect();
+  const others = all('.pre, .res, [data-preset], [data-resume], [data-lamp], [data-press], '
+    + '.act, .lines').filter(e => box(e).width && getComputedStyle(e).visibility !== 'hidden');
+  return all('[data-step]').flatMap(b => {
+    b.scrollIntoView({block: 'center'});
+    const r = box(b), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const over = others.filter(e => { const o = box(e);
+      return o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top; })
+      .map(e => [b.dataset.step, 'under', e.className || e.textContent]);
+    const hit = [[x, y], [r.left + 8, y], [r.right - 8, y], [x, r.top + 3], [x, r.bottom - 3]]
+      .filter(p => !b.contains(card.shadowRoot.elementFromPoint(...p)))
+      .map(p => [b.dataset.step, 'not hit', ...p.map(Math.round)]);
+    return over.concat(hit);
+  });
+})()"""
+
+
+def by_hand(browser: Browser, count: int, **options: Any) -> cards.Card:
+    """The wall card with a room set by hand, so that "Back to the schedule" shows too."""
+    config = cards.wall_config(count, good_night=True)
+    card = cards.open_card(browser, "wall", config, **options)
+    card.js(
+        """e => { S(e, 'heat', {temperature: 18, current_temperature: 21, min_temp: 8,
+          max_temp: 28, reason: 'override'}); push(); }""",
+        config["rooms"][0]["climate"],
+    )
+    card.wait(100)
+    return card
+
+
+@pytest.mark.parametrize("line_height", ["normal", "1.6"])  # 1.6: what Home Assistant sets
+@pytest.mark.parametrize(
+    ("size", "count"), SMALL, ids=[f"{w}x{h}-{n}-lamps" for (w, h), n in SMALL]
+)
+def test_nothing_lies_over_minus_and_plus(
+    browser: Browser, size: tuple[int, int], count: int, line_height: str
+) -> None:
+    card = by_hand(
+        browser,
+        count,
+        size=size,
+        touch=True,
+        before=f"document.getElementById('host').style.lineHeight = '{line_height}'",
+    )
+    assert card.js("all('[data-step]').length") == 2
+    assert card.js(UNDER_MINUS_AND_PLUS) == []
+    before = card.js("card._target(card._st(card._c.rooms[0].climate))")
+    card.js("sr('[data-step=\"1\"]').scrollIntoView({block: 'center'})")
+    card.page.touchscreen.tap(*card.js("centre('[data-step=\"1\"]')")[:2])
+    card.wait(1300)
+    assert [(s, d.get("temperature")) for _, s, d in card.calls()] == [
+        ("set_temperature", before + 0.5)
+    ]
+    quiet(card)
+
+
+def shown_at_the_foot(card: cards.Card) -> list[bool]:
+    """Whether the presets and "Back to the schedule" are on the screen."""
+    found: list[bool] = card.js(
+        "['[data-preset]', '[data-resume]'].map(q => sr(q).getClientRects().length > 0)"
+    )
+    return found
+
+
+@pytest.mark.parametrize(
+    ("size", "count", "shown"),
+    [
+        ((1280, 800), 8, [True, True]),
+        (PHONE, 3, [True, True]),
+        ((960, 540), 3, [False, True]),
+        ((960, 501), 12, [False, False]),
+    ],
+)
+def test_the_foot_of_the_dial_is_left_out_only_where_it_would_reach_minus_and_plus(
+    browser: Browser, size: tuple[int, int], count: int, shown: list[bool]
+) -> None:
+    card = by_hand(browser, count, size=size, touch=True)
+    assert shown_at_the_foot(card) == shown
+
+
+def test_the_presets_come_back_when_the_dial_grows(browser: Browser) -> None:
+    card = by_hand(browser, 3, size=(960, 540))
+    assert shown_at_the_foot(card) == [False, True]
+    card.page.set_viewport_size({"width": 1280, "height": 800})
+    card.wait(200)
+    assert shown_at_the_foot(card) == [True, True]
+    card.page.set_viewport_size({"width": 960, "height": 540})
+    card.wait(200)
+    assert shown_at_the_foot(card) == [False, True]
+    quiet(card)
+
+
+@pytest.mark.parametrize("size", [(960, 540), (960, 501)], ids=str)
+def test_where_the_smallest_dial_does_not_fit_a_swipe_reaches_every_lamp_and_button(
+    browser: Browser, size: tuple[int, int]
+) -> None:
+    card = by_hand(browser, 12, size=size, touch=True)
+    assert card.js("sr('.w').scrollHeight > sr('.w').clientHeight")
+    swipe(card, [(100, 450 - step * 25) for step in range(15)])  # over the rooms
+    assert card.js("sr('.w').scrollTop") > 0
+    unreached = card.js(
+        """all('[data-lamp], [data-press], [data-mode]').filter(b => {
+          b.scrollIntoView({block: 'nearest'}); const r = b.getBoundingClientRect();
+          const x = r.x + r.width / 2, y = r.y + r.height / 2;
+          return !b.contains(card.shadowRoot.elementFromPoint(x, y));
+        }).map(b => b.textContent.trim())"""
+    )
+    assert unreached == []
+    assert card.calls() == []
+    quiet(card)
+
+
+def test_the_card_does_not_scroll_where_everything_fits(browser: Browser) -> None:
+    card = by_hand(browser, 8, size=(1280, 800), touch=True)
+    assert card.js("getComputedStyle(sr('.w')).overflowY") == "hidden"

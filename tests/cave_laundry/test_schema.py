@@ -95,6 +95,7 @@ def test_any_power_sensor_and_every_key_can_be_given() -> None:
         "min_run": "00:20",
         "ignore_short": "00:02:30",
         "remind_after": "01:00:00",
+        "off_power": 1.5,
     }
     config = parse(file([machine], refresh=10))
     (only,) = config.machines
@@ -109,6 +110,7 @@ def test_any_power_sensor_and_every_key_can_be_given() -> None:
     assert limits.min_run == timedelta(minutes=20)
     assert limits.ignore_short == timedelta(seconds=150)
     assert limits.remind_after == timedelta(hours=1)
+    assert limits.off_power == 1.5
 
 
 @pytest.mark.parametrize(
@@ -130,6 +132,11 @@ def test_any_power_sensor_and_every_key_can_be_given() -> None:
         ({"start_power": 3}, "machines[0].start_power", "above stop_power"),
         ({"start_power": 3680}, "machines[0].start_power", "below max_power"),
         ({"stop_power": 0}, "machines[0].stop_power", "above 0 W"),
+        ({"off_power": 0}, "machines[0].off_power", "above 0 W"),
+        ({"off_power": -1}, "machines[0].off_power", "above 0 W"),
+        ({"off_power": "low"}, "machines[0].off_power", "a power in watts"),
+        ({"off_power": 5}, "machines[0].off_power", "below stop_power (5 W), but is 5 W"),
+        ({"off_power": 3, "stop_power": 2}, "machines[0].off_power", "below stop_power (2 W)"),
         ({"stop_after": 30}, "machines[0].stop_after", "between 60 and 7200 seconds"),
         ({"min_run": "7:00:00"}, "machines[0].min_run", "between 60 and 21600 seconds"),
         ({"remind_after": "00:01:00"}, "machines[0].remind_after", "between 300 and"),
