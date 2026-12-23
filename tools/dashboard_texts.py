@@ -11,6 +11,12 @@ value is never read as one.
 
 ``en`` is the English text. A language that a key does not have yet (German, until step 2) is
 written in English. This module imports nothing.
+
+To add a text:
+1. a key here with the whole sentence, ``_en("... {name} ...")``;
+2. in the generator ``_t`` (plain value), ``_raw``, ``_expr``, ``@key@`` or ``@=key@`` (template),
+   and every other printed value through a helper (``cave_word``, ``cave_number``, ``cave_date``);
+3. its card's input in ``tests/tools/dashboard_inputs.py`` (a golden home counts by itself).
 """
 
 from __future__ import annotations

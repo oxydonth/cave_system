@@ -38,6 +38,7 @@ def _record_exceptions(monkeypatch: pytest.MonkeyPatch) -> set[str]:
 
     recording("camera_card", lambda card: card["content"])
     recording("good_night_cards", lambda cards: cards[-1]["content"] if cards else "")
+    recording("_lived_in_cards", lambda cards: cards[0]["content"] if cards else "")
     recording("bins_summary_template", lambda text: text)
     recording("bins_list_template", lambda text: text)
     return made

@@ -41,10 +41,12 @@ _TAG = re.compile(
 _STRFTIME = re.compile(r"%[a-zA-Z]")
 
 # The exceptions of this step, removed by the later ones: the plain values of the cards of work
-# packages 74, 76 and 81 that hold both languages already (step 2).
+# packages 74, 76, 80 and 81 that hold both languages already (step 2).
 BOTH_LANGUAGES = frozenset(
     [word for _, english, german, _ in BUTTONS for word in (english, german)]
     + list(BIN_WORDS["heading"])
+    # The two names of the pause's tile, one per language (work package 80).
+    + ["Holiday lamps paused", "Urlaubslampen pausiert"]
 )
 # The keys of a card whose value is a word of Home Assistant or of a card, not a text.
 TECHNICAL = frozenset(
