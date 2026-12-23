@@ -21,6 +21,7 @@ from cave_ops import lock as lock_module
 from cave_ops.commands import restore
 from cave_ops.lock import Lock, held_by
 
+from .docker_answers import answer
 from .test_backup import archives, backups  # noqa: F401  (backups is a fixture)
 
 OLD = "v2026.11.14.1"
@@ -816,3 +817,17 @@ def test_a_run_that_was_skipped_or_late_does_not_alert_early_or_forget_the_incid
     _run_at(clock, run_cave, base, later + 700.0 + 900.0)
     assert headlines(receiver) == ["the stack is stopped", "healthy again", "the stack is stopped"]
     assert "This has lasted 15 minutes, since" in receiver.received[-1].body
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "headline"),
+    [("Health", None, "the stack is not healthy"), ("State", 5, "the stack is stopped")],
+)
+def test_a_health_docker_answers_oddly_is_alerted(
+    server, receiver, watch, monkeypatch, field, value, headline
+):
+    answer(server.stack, monkeypatch, field, value, {OLD})
+
+    every_five_minutes(watch, 0, 30)
+
+    assert headlines(receiver) == [headline]

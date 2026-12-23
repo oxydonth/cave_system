@@ -113,7 +113,7 @@ def test_the_env_holds_only_known_variables(server, run_cave, tmp_path):
     archive = make_archive(
         tmp_path / "in" / "a.tar.gz",
         "CAVE_DATA=/somewhere\nCOMPOSE_FILE=/tmp/evil.yaml\nCOMPOSE_PROJECT_NAME=x\n"
-        "CAVE_BACKUP_DIR=/srv/backups\nTZ=Europe/Vienna\n",
+        "CAVE_BACKUP_DIR=/srv/backups\nCAVE_OFFSITE_TO=remote:box\nTZ=Europe/Vienna\n",
         [("homeassistant", tarfile.DIRTYPE)],
     )
 
@@ -128,7 +128,10 @@ def test_the_env_holds_only_known_variables(server, run_cave, tmp_path):
     assert "that cave does not know were left out: COMPOSE_FILE, COMPOSE_PROJECT_NAME" in (
         result.out
     )
-    assert "From the archive's .env, check: CAVE_BACKUP_DIR=/srv/backups" in result.out
+    assert (
+        "From the archive's .env, check: CAVE_BACKUP_DIR=/srv/backups, CAVE_OFFSITE_TO=remote:box"
+        in result.out
+    )
 
 
 def test_modes_keep_only_permission_bits(server, run_cave, tmp_path):

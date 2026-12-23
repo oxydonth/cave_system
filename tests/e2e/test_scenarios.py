@@ -620,6 +620,9 @@ def test_both_machines_run_their_cycles_to_one_notification_each_and_are_emptied
     messages = laundry_notifications(home)
     assert messages["cave_laundry_washing_machine"].startswith("Waschmaschine is done: ")
     assert messages["cave_laundry_dryer"].startswith("Trockner is done: ")
+    # The demo names the costs' price of the measured devices: each run says what it cost.
+    for text in messages.values():
+        assert text.endswith(" €."), text
     washer = home.state("sensor.cave_laundry_washing_machine")
     assert washer["state"] == "done"
 
@@ -1786,6 +1789,15 @@ def test_the_cooling_costs_on_the_demo(home: Home) -> None:
         return not any("Cooling" in message for message in messages)
 
     wait_until(no_cooling_problem, "no problem with the cooling's counter", 30)
+
+    # Work package 77: the dryer is a measured device with a price of its own.
+    price = api.get_state("sensor.cave_costs_electricity_price")
+    assert price is not None
+    assert float(price["state"]) == 0.3
+    for scope in ("home", "dryer"):
+        shown = api.get_state(f"sensor.cave_costs_{scope}_electricity_today")
+        assert shown is not None, scope
+        assert shown["attributes"]["unit_of_measurement"] == "kWh"
 
     answer = api.request(
         "POST",

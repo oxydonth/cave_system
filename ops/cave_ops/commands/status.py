@@ -18,6 +18,9 @@ when unattended-upgrades last finished a run, and whether a reboot is pending, f
 (``_os_updates.py``). It does not change the exit status either: ``cave watch`` alerts when they
 are stuck.
 
+With ``CAVE_OFFSITE_TO`` set, the line ``Offsite`` shows the last confirmed upload of ``cave
+offsite``, its size and the last test.
+
 The line ``Host files`` says whether the units of ``scripts/systemd/`` and the scripts of
 ``scripts/host/`` that ``scripts/provision-host.sh`` installed are the checkout's, and names those
 that differ (``_host_files.py``); an update changes the checkout and nothing on the host. It does
@@ -29,7 +32,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .. import integrations, nofollow
+from .. import integrations, nofollow, offsite
 from ..context import Context
 from ..errors import CaveError
 from ..health import check_health
@@ -164,6 +167,9 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
                 note = row.note(ctx) if row.note is not None else None
                 _line(ctx, row.name, line if note is None else f"{line}; {note}")
     _line(ctx, "Last backup", _last_backup(ctx))
+    if offsite.configured(ctx.env):
+        # It does not change the exit status: the command and `cave watch` alert.
+        _line(ctx, "Offsite", offsite.describe(offsite.read_summary(ctx.paths)))
     _line(ctx, "OS updates", _os_updates(ctx))
     files = _host_files(ctx)
     if files is not None:

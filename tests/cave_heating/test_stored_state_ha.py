@@ -409,10 +409,18 @@ async def test_a_feature_whose_part_of_the_state_file_fails_keeps_it_as_written_
 
 
 def test_the_five_copies_of_the_helper_are_the_same() -> None:
-    """cave_heating, cave_costs, cave_cooling, cave_garage and cave_laundry share one file."""
+    """cave_heating, cave_costs, cave_cooling, cave_garage, cave_laundry and cave_parcels share
+    one file."""
     copies: dict[str, bytes] = {
         name: (COMPONENTS / name / "stored.py").read_bytes()
-        for name in ("cave_heating", "cave_costs", "cave_cooling", "cave_garage", "cave_laundry")
+        for name in (
+            "cave_heating",
+            "cave_costs",
+            "cave_cooling",
+            "cave_garage",
+            "cave_laundry",
+            "cave_parcels",
+        )
     }
     assert len(set(copies.values())) == 1, sorted(copies)
 

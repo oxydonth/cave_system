@@ -141,6 +141,24 @@ VARIABLES: tuple[Variable, ...] = (
     Variable("CAVE_BACKUP_KEEP", "14", "How many backup archives to keep."),
     Variable("CAVE_BACKUP_COPY_TO", "", "Optional second location that backups are copied to."),
     Variable(
+        "CAVE_OFFSITE_TO",
+        "",
+        "Optional: where an encrypted copy of the newest backup goes every night, outside the\n"
+        "home: <remote>:<path>, the name of a remote in rclone's settings and a path, for example\n"
+        "offsite:cave. Needs `provision-host.sh --offsite` and a key (docs/offsite.md).\n"
+        "Empty: nothing leaves the home this way.",
+    ),
+    Variable(
+        "CAVE_OFFSITE_KEEP_DAYS",
+        "7",
+        "How many days' newest copies are kept at the provider (days that have one).",
+    ),
+    Variable(
+        "CAVE_OFFSITE_KEEP_MONTHS",
+        "6",
+        "And the newest copy of each of this many calendar months, the current one included.",
+    ),
+    Variable(
         "CAVE_ALERT_URL",
         "",
         "Optional: a URL that short alerts are posted to (ntfy's format) when the stack has been\n"

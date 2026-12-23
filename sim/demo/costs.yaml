@@ -70,3 +70,14 @@ cooling:
     - room: bedroom
       energy: sensor.air_conditioner_total_energy_consumption
       rated_input: 1.5
+# The measured devices (rules K12 to K16, work package 77): the demo's dryer, on its simulated
+# FRITZ! plug. The price is invented. Its counter's hours are counted by Home Assistant's
+# statistics, so the view fills from the first full hour.
+electricity:
+  devices:
+    - id: dryer
+      name: Trockner
+      energy: sensor.trockner_energy
+      max_power: 3000
+  prices:
+    - {from: 2020-01-01, price_per_kwh: 0.30}
