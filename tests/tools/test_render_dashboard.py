@@ -14,6 +14,7 @@ import copy
 import difflib
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -43,11 +44,13 @@ from tools.render_dashboard import (
     build_dashboard,
     check_dashboard,
     load_home,
+    load_plan,
     main,
     parse_home,
     render,
     render_file,
     render_wall_file,
+    wall_dashboard,
 )
 
 GOLDEN = Path(__file__).parent / "golden"
@@ -88,6 +91,7 @@ BUILT_IN_CARDS = {
     "custom:cave-plan-card",
     "custom:cave-wall-card",
     "custom:cave-neon-card",
+    "custom:cave-neon-plan-card",
 }
 BUILT_IN_FEATURES = {
     "climate-hvac-modes",
@@ -150,6 +154,7 @@ def rendered_wall(home: str, look: Look = WALL) -> str:
         lamps=_optional(home, "lamps.yaml"),
         laundry=_optional(home, "laundry.yaml"),
         look=look,
+        plan=_optional(home, "plan.yaml"),
     )
 
 
@@ -163,23 +168,55 @@ def test_the_wall_dashboard_matches_the_golden_file(home: str, look: Look) -> No
     assert actual == golden.read_text(encoding="utf-8")
 
 
+#: The golden homes that have a floor plan of the current version.
+PLAN_GOLDENS = sorted(path.parent.name for path in GOLDEN.glob("*/plan.yaml"))
+TABS = [
+    {"kind": "rooms", "path": "/cave-neon/neon"},
+    {"kind": "plan", "path": "/cave-neon/plan"},
+]
+
+
+def heating_plan_card(home: str) -> dict[str, Any]:
+    """The plan card of the heating dashboard's Plan tab."""
+    (view,) = [view for view in built(home)["views"] if view["path"] == "plan"]
+    card: dict[str, Any] = view["sections"][0]["cards"][0]
+    assert card["type"] == "custom:cave-plan-card"
+    return card
+
+
+def expected_neon(wall: dict[str, Any], plan_card: dict[str, Any] | None) -> dict[str, Any]:
+    """The neon dashboard that goes with a wall dashboard: the wall's, renamed and in the other
+    card; with a plan card (the heating dashboard's) the tabs and the plan as a second view."""
+    expected = copy.deepcopy(wall)
+    expected["title"] = expected["views"][0]["title"] = "Neon"
+    expected["views"][0]["path"] = "neon"
+    (card,) = expected["views"][0]["cards"]
+    if card["type"] != "custom:cave-wall-card":
+        return expected  # the note of a home without rooms
+    card["type"] = "custom:cave-neon-card"
+    if plan_card is not None:
+        card["tabs"] = TABS
+        floors = plan_card | {"type": "custom:cave-neon-plan-card", "tabs": TABS}
+        expected["views"].append(
+            {"title": "Plan", "path": "plan", "type": "panel", "cards": [floors]}
+        )
+    return expected
+
+
 @pytest.mark.parametrize("home", WALL_GOLDENS)
 def test_the_neon_dashboard_is_the_wall_dashboard_with_another_card(home: str) -> None:
     """Everything shown and everything that may be switched is the wall's: only the card's type
-    and the dashboard's own name differ."""
+    and the dashboard's own name differ, and with a plan the tabs and the second view."""
     wall = yaml.safe_load(rendered_wall(home))
     neon = yaml.safe_load(rendered_wall(home, NEON))
-    assert (neon["title"], neon["views"][0]["title"], neon["views"][0]["path"]) == (
-        "Neon",
-        "Neon",
-        "neon",
-    )
-    (ours,), (theirs,) = wall["views"][0]["cards"], neon["views"][0]["cards"]
-    if ours["type"] == "custom:cave-wall-card":
-        assert theirs == ours | {"type": "custom:cave-neon-card"}
-    else:
-        assert theirs == ours  # the note of a home without rooms
-    assert neon["views"][0]["type"] == "panel"
+    plan = heating_plan_card(home) if home in PLAN_GOLDENS else None
+    assert neon == expected_neon(wall, plan)
+    assert [view["type"] for view in neon["views"]] == ["panel"] * len(neon["views"])
+
+
+def test_a_golden_home_has_a_plan() -> None:
+    assert PLAN_GOLDENS
+    assert set(PLAN_GOLDENS) & set(WALL_GOLDENS)
 
 
 @pytest.mark.parametrize(
@@ -193,13 +230,75 @@ def test_every_golden_homes_two_wall_dashboards_differ_in_name_and_card_type_onl
     """The homes with parcels and bins have their golden files elsewhere: the same holds there."""
     wall = (folder / "wall.yaml").read_text(encoding="utf-8")
     neon = (folder / "neon.yaml").read_text(encoding="utf-8")
-    expected = yaml.safe_load(wall)
-    expected["title"] = expected["views"][0]["title"] = "Neon"
-    expected["views"][0]["path"] = "neon"
-    for card in expected["views"][0]["cards"]:
-        if card["type"] == "custom:cave-wall-card":
-            card["type"] = "custom:cave-neon-card"
-    assert yaml.safe_load(neon) == expected
+    plan = heating_plan_card(folder.name) if (folder / "plan.yaml").is_file() else None
+    assert yaml.safe_load(neon) == expected_neon(yaml.safe_load(wall), plan)
+
+
+@pytest.mark.parametrize("home", PLAN_GOLDENS)
+def test_the_neon_plan_is_the_heating_dashboards_plan_card_with_tabs(home: str) -> None:
+    """The same geometry and the same entities to switch as on the Plan tab: only the type and
+    the tabs differ (both keep `grid_options`)."""
+    views = yaml.safe_load(rendered_wall(home, NEON))["views"]
+    (card,) = views[1]["cards"]
+    assert card == heating_plan_card(home) | {
+        "type": "custom:cave-neon-plan-card",
+        "tabs": TABS,
+    }
+    assert yaml.safe_load(rendered_wall(home))["views"][0]["cards"][0].get("tabs") is None
+
+
+@pytest.mark.parametrize("home", PLAN_GOLDENS)
+@pytest.mark.parametrize("plan", [None, "version: 1\n"], ids=["no file", "version 1"])
+def test_without_a_plan_of_the_current_version_the_neon_dashboard_has_no_tab(
+    tmp_path: Path, home: str, plan: str | None
+) -> None:
+    """D10: the file of before, byte for byte: one view, no `tabs`."""
+    folder = tmp_path / home
+    shutil.copytree(GOLDEN / home, folder)
+    (folder / "plan.yaml").unlink()
+    if plan is not None:
+        (folder / "plan.yaml").write_text(plan, encoding="utf-8")
+    files = {
+        "lamps": folder / "lamps.yaml",
+        "laundry": folder / "laundry.yaml",
+    }
+    neon = render_wall_file(folder / "heating.yaml", look=NEON, **files)
+    with_plan = render_wall_file(
+        folder / "heating.yaml",
+        look=NEON,
+        plan=folder / "plan.yaml" if plan is not None else None,
+        **files,
+    )
+    assert with_plan == neon
+    assert "tabs" not in neon
+    assert len(yaml.safe_load(neon)["views"]) == 1
+
+
+def test_a_home_with_a_plan_and_no_rooms_to_show_gets_no_second_view() -> None:
+    """The note of a home without rooms has no tabs, so nothing could lead to a plan."""
+    home = load_home(GOLDEN / "no_rooms" / "heating.yaml")
+    plan = load_plan(
+        GOLDEN / "plan" / "plan.yaml",
+        GOLDEN / "plan" / "heating.yaml",
+        GOLDEN / "plan" / "lamps.yaml",
+        GOLDEN / "plan" / "laundry.yaml",
+    )
+    assert len(wall_dashboard(home, plan=plan, look=NEON)["views"]) == 1
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "custom:cave-wall-card",
+        "custom:cave-plan-card",
+        "custom:cave-neon-card",
+        "custom:cave-neon-plan-card",
+    ],
+)
+def test_only_the_neon_cards_accept_tabs(kind: str) -> None:
+    view = {"title": "x", "path": "x", "type": "panel", "cards": [{"type": kind, "tabs": []}]}
+    problems = render_dashboard.check_dashboard({"title": "x", "views": [view]})
+    assert any("`tabs` is not allowed" in problem for problem in problems) == ("neon" not in kind)
 
 
 def _golden_diff(expected: str, actual: str, name: str) -> str:
@@ -534,8 +633,8 @@ def _all_used_types() -> set[tuple[str, str]]:
     for home in HOMES:
         used.update(_walk_types(yaml.safe_load(rendered(home))))
         for look in (WALL, NEON):
-            (wall,) = yaml.safe_load(rendered_wall(home, look))["views"]
-            used.update(("card", card["type"]) for card in wall["cards"])
+            for shown in yaml.safe_load(rendered_wall(home, look))["views"]:
+                used.update(("card", card["type"]) for card in shown["cards"])
     # The TV's cards are pinned in golden_tv/ (test_tv.py), beside the golden homes.
     tv = GOLDEN.parent / "golden_tv"
     used.update(_walk_types(yaml.safe_load(render_file(tv / "heating.yaml", tv=tv / "tv.yaml"))))
@@ -555,7 +654,12 @@ def test_only_listed_cards_features_and_badges_are_used() -> None:
     assert {t for kind, t in used if kind == "view option"} <= BUILT_IN_VIEW_OPTIONS
     assert {t for kind, t in used if kind == "grid option"} <= BUILT_IN_GRID_OPTIONS
     custom = {t for _, t in used if t.startswith("custom:")}
-    assert custom == {"custom:cave-plan-card", "custom:cave-wall-card", "custom:cave-neon-card"}
+    assert custom == {
+        "custom:cave-plan-card",
+        "custom:cave-wall-card",
+        "custom:cave-neon-card",
+        "custom:cave-neon-plan-card",
+    }
 
 
 def test_the_generators_allow_list_is_the_written_out_list() -> None:
@@ -911,6 +1015,19 @@ def test_the_dashboard_is_written_to_the_given_file(tmp_path: Path) -> None:
     assert neon.read_text() == rendered_wall("demo_home", NEON)
     assert neon.stat().st_mode & 0o777 == 0o644
     assert sorted(output.parent.iterdir()) == [floor_plan, output, neon, wall]
+
+
+def test_the_command_gives_the_neon_dashboard_the_plan(tmp_path: Path) -> None:
+    output = tmp_path / "dashboards" / "heating.yaml"
+    folder = GOLDEN / "plan"
+    arguments = [str(folder / "heating.yaml"), str(output)]
+    for name in ("lamps", "laundry", "plan"):
+        arguments += [f"--{name}", str(folder / f"{name}.yaml")]
+
+    assert main(arguments) == 0
+
+    neon = output.with_name("neon.yaml").read_text(encoding="utf-8")
+    assert neon == (folder / "neon.yaml").read_text(encoding="utf-8")
 
 
 def test_a_dashboard_that_is_already_right_is_not_written_again(tmp_path: Path) -> None:

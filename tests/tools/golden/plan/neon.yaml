@@ -69,3 +69,156 @@ views:
       kind: unavailable
     home_mode: select.cave_home_mode
     everything_off: input_button.cave_everything_off
+    tabs:
+    - kind: rooms
+      path: /cave-neon/neon
+    - kind: plan
+      path: /cave-neon/plan
+- title: Plan
+  path: plan
+  type: panel
+  cards:
+  - type: custom:cave-neon-plan-card
+    floors:
+    - name: Ground floor
+      view_box:
+      - 0
+      - 0
+      - 1000
+      - 800
+      rooms:
+      - name: Kitchen
+        temperature: sensor.cave_kitchen_temperature
+        humidity: sensor.kitchen_humidity
+        climate: climate.cave_kitchen
+        page: /cave-heating/room-kitchen
+        shape:
+          rect:
+          - 20
+          - 20
+          - 400
+          - 300
+        label_box:
+        - 20
+        - 20
+        - 400
+        - 160
+      - name: Study
+        temperature: sensor.cave_study_temperature
+        climate: climate.cave_study
+        page: /cave-heating/room-study
+        shape:
+          polygon:
+          - - 420
+            - 20
+          - - 700
+            - 20
+          - - 700
+            - 320
+          - - 520
+            - 320
+          - - 520
+            - 180
+          - - 420
+            - 180
+      - name: Pantry
+        temperature: sensor.pantry_temperature
+        shape:
+          rect:
+          - 20
+          - 320
+          - 200.5
+          - 160
+      - name: Store|room
+        shape:
+          rect:
+          - 220.5
+          - 320
+          - 199.5
+          - 160
+      outside:
+      - shape:
+          rect:
+          - 700
+          - 20
+          - 280
+          - 300
+        label: Neighbour
+      lamps:
+      - entity: switch.desk_lamp
+        name: Desk lamp
+        at:
+        - 650
+        - 260
+      - entity: light.pantry_lamp
+        name: Pantry lamp
+        at:
+        - 60
+        - 440
+      machines:
+      - entity: sensor.cave_laundry_dryer
+        name: Dryer
+        icon: mdi:tumble-dryer
+        at:
+        - 330
+        - 420
+      labels:
+      - at:
+        - 60
+        - 560
+        text: Entrance
+      arrows:
+      - points:
+        - - 60
+          - 640
+        - - 60
+          - 560
+      walls_open:
+      - - - 420
+          - 40
+        - - 420
+          - 120
+      curtains:
+      - - - 60
+          - 320
+        - - 200
+          - 320
+    - name: Cellar
+      view_box:
+      - 0
+      - 0
+      - 600
+      - 400
+      rooms:
+      - name: Guest room
+        temperature: sensor.cave_guest_room_temperature
+        climate: climate.cave_guest_room
+        page: /cave-heating/room-guest_room
+        switch:
+          entity: input_boolean.guest_mode
+          at:
+          - 450
+          - 200
+        shape:
+          rect:
+          - 20
+          - 20
+          - 560
+          - 360
+        label_box:
+        - 20
+        - 20
+        - 300
+        - 360
+    people:
+    - entity: device_tracker.phone
+    weather: weather.cave_outdoor
+    outdoor_temperature: sensor.cave_outdoor_temperature
+    outdoor_humidity: sensor.garden_humidity
+    grid_options:
+      columns: full
+    tabs:
+    - kind: rooms
+      path: /cave-neon/neon
+    - kind: plan
+      path: /cave-neon/plan

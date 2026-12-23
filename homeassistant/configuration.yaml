@@ -189,11 +189,13 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=a69576fd5604
+    - url: /local/cave/cave-wall-card.js?v=f0fde9eea09c
       type: module
-    - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
+    - url: /local/cave/cave-plan-card.js?v=49f3bfcf6e00
       type: module
-    - url: /local/cave/cave-neon-card.js?v=1d4034620b76
+    - url: /local/cave/cave-neon-card.js?v=ce3221fef387
+      type: module
+    - url: /local/cave/cave-neon-plan-card.js?v=d812bc26b08c
       type: module
     - url: /local/cave/cave-tv-card.js?v=af7c24beb696
       type: module

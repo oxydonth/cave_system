@@ -444,7 +444,18 @@ the tablet, set `/cave-neon` as the start page instead. After an update from a r
 this look, the entry says that the page is not made yet until the update has made the file, a
 moment later, or, if the generator failed, until the next run or `./cave apply`.
 
-It shows and switches what the wall dashboard does, arranged differently:
+With a [floor plan](#the-plan-view) (`cave/plan.yaml`, version 2) the look has two tabs, **Rooms**
+and **Plan** (`/cave-neon/plan`): the same plan as the Plan tab, drawn in the neon look, with the
+same taps (a tap on a room opens its page, a tap on a lamp or the guest mode switches it, a long
+press shows its details). The rooms stay where they are left: nothing goes back by itself. On a
+touch screen both views cover Home Assistant's header, so the tabs at the top are the way between
+them; on a computer the header stays. A plan of one floor, or of two, fits a landscape screen; a
+higher one scrolls. A lamp that is on is filled and ringed, one that is not reachable dashed and
+struck through; a machine that runs has a double edge, one that is done is filled, an interrupted
+one has a dashed edge. Without a plan the look has no tabs for it. The plan of a home with one
+of version 1 stays on the plain dashboards, with their note.
+
+The rooms view shows and switches what the wall dashboard does, arranged differently:
 
 - tabs for the rooms, the settings and maintenance (the settings button among the other buttons is
   the tab instead);
@@ -603,8 +614,9 @@ cards cannot be mounted on a file, so the new release would not start.
 
 The built-in cards cannot draw a dial that only its knob moves, or a floor plan from geometry, so
 the release carries cards of its own, `homeassistant/www/cave-wall-card.js`,
-`cave-plan-card.js`, `cave-neon-card.js` (the wall card drawn in [the neon look](#the-neon-look)) and
-`cave-tv-card.js` (the TV's part of the wall card and of the neon look).
+`cave-plan-card.js`, `cave-neon-card.js` and `cave-neon-plan-card.js` (the wall card and the plan
+card drawn in [the neon look](#the-neon-look)) and `cave-tv-card.js` (the TV's part of the wall card
+and of the neon look).
 They are plain JavaScript without a dependency, served from the release (no
 internet, no HACS, no build step), and they run in your browser with your session, so what they may
 do is fixed and checked:
@@ -620,13 +632,14 @@ do is fixed and checked:
   Home Assistant's object and its own configuration; without that file, or if it fails, the wall
   card is drawn without the TV;
 - one websocket call, the 24 hours of history of the wall's rooms;
-- navigation only to pages of `/cave-heating`;
+- navigation only to pages of `/cave-heating`, and to `/cave-neon/neon` and `/cave-neon/plan`;
 - no `fetch`, WebSocket, `eval`, storage or anything from another host, and every name and state is
   escaped;
-- the neon card only draws: it may not override, assign or call what calls a service, holds the
+- the neon cards only draw: they may not override, assign or call what calls a service, holds the
   list of what may be switched or handles a tap; nor listen for an event, press an element, write
-  markup other than through the wall card's one way, navigate, set a timer or name another element.
-  It loads its font from `/local/cave/fonts/`.
+  markup other than through their base card's one way, navigate, set a timer or name another
+  element. The plan card keeps its listeners and its whole-screen rule. The neon card loads the
+  font from `/local/cave/fonts/`.
 
 `tests/tools/test_cards.py` reads the files and fails on a line that uses a way to these things
 it knows: it allows the few forms the cards use (a member named by an expression, `window`,
