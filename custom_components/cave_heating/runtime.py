@@ -60,6 +60,7 @@ from .builtin_features import (
     HolidayFeature,
     InsightsFeature,
     MouldFeature,
+    RadiatorFeature,
     ReminderFeature,
     SummerHintsFeature,
 )
@@ -71,6 +72,7 @@ from .const import (
     HOME_DEVICE_ID,
     INSIGHTS,
     MOULD,
+    RADIATOR_CHECK,
     ROOM_DEVICE_PREFIX,
     SLOW_PLATFORMS,
     STORAGE_KEY,
@@ -149,6 +151,7 @@ from .mould import MouldGuard, assess
 from .open_windows import report
 from .open_windows import sources as window_sources
 from .preheat import Preheat
+from .radiator_check import View as RadiatorView
 from .room_features import PREHEAT_CHECKPOINT as PREHEAT_CHECKPOINT
 from .room_features import CorrectionFeature, PreheatFeature, correction_hold
 from .schema import (
@@ -472,6 +475,8 @@ class HeatingRuntime:
         self.insight_entities: set[tuple[str, str]] = set()
         self._preheat_adders: list[Callable[[set[str]], None]] = []
         self.preheat_sensors: set[str] = set()  # the rooms whose pre-heat sensor was added
+        self._radiator_adders: list[Callable[[set[str]], None]] = []
+        self.radiator_rooms: set[str] = set()  # the rooms whose radiator entities were added
         # Work package 57: the features that implement the interface of ``features.py``. A
         # feature is added by its class and one line here; each hook is called through ``hook``.
         self._presence = PresenceFeature(self, home)
@@ -486,6 +491,7 @@ class HeatingRuntime:
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
         self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
         self._book = BookFeature(self, self._insights, book)
+        self._radiator = RadiatorFeature(self, self._book, stored.get(RADIATOR_CHECK))
         self._correction = CorrectionFeature(self)
         self._failed_steps: set[Feature[Any]] = set()
         self._features: list[Feature[Any]] = [
@@ -494,6 +500,8 @@ class HeatingRuntime:
             self._outdoor,
             self._summer,
             self._presence,
+            # Its place in this list does not matter (WP88): the pre-heat asks it when it judges.
+            self._radiator,
             # Before the insights: its step follows the rooms' decisions at once.
             self._preheat,
             self._insights,
@@ -993,6 +1001,11 @@ class HeatingRuntime:
             preheat_rooms = self.wanted_preheat_sensors() - self.preheat_sensors
             for preheat_adder in self._preheat_adders:
                 preheat_adder(preheat_rooms)
+        if self._radiator_adders:
+            radiators = self.wanted_radiator_rooms() - self.radiator_rooms
+            self.radiator_rooms |= radiators
+            for radiator_adder in self._radiator_adders:
+                radiator_adder(radiators)
         if self._mould_adders:
             mould_rooms = self.wanted_mould_sensors() - self.mould_sensors
             for mould_adder in self._mould_adders:
@@ -1021,6 +1034,55 @@ class HeatingRuntime:
     def register_preheat_adder(self, adder: Callable[[set[str]], None]) -> None:
         """The sensor platform adds the pre-heat sensors that a reload asks for through this."""
         self._preheat_adders.append(adder)
+
+    def wanted_radiator_rooms(self) -> set[str]:
+        """The rooms with ``sensor.cave_<room>_radiator`` and its button (section 5.16)."""
+        if self.config.radiator_check is None:
+            return set()
+        return self.wanted_preheat_sensors()
+
+    @callback
+    def register_radiator_adder(self, adder: Callable[[set[str]], None]) -> None:
+        """The sensor and button platforms add what a reload asks for through this."""
+        self._radiator_adders.append(adder)
+
+    def radiator_quiet(self, room_id: str) -> bool:
+        """Whether the room's radiator is slow; never raises, so the pre-heat goes on."""
+        return self._guarded(
+            "the radiator check: the pre-heat's doubts",
+            partial(self._radiator.quiet, room_id),
+            lambda: False,
+        )
+
+    def radiator_shown(self, room_id: str) -> RadiatorView | None:
+        """``sensor.cave_<room>_radiator``; None while it cannot be worked out."""
+        return self._guarded(
+            "the radiator check: its sensor", partial(self._radiator.shown, room_id), lambda: None
+        )
+
+    @callback
+    def reset_radiator(self, room_id: str) -> None:
+        """``button.cave_<room>_radiator_reset``."""
+        self._radiator.reset(room_id)
+        self._evaluate()
+
+    def send_radiator(self, message: Message, recipients: Sequence[str]) -> None:
+        """A message of the radiator check, to each of ``recipients`` or as every other goes."""
+        if message.message is None:
+            return
+        self._tagged.add(message.key)
+        actions = [
+            {"action": button.action, "title": button.title}
+            | ({"uri": button.uri} if button.uri is not None else {})
+            for button in message.buttons
+        ]
+        for service in recipients or (None,):
+            self.notify(
+                Notification(message.key, message.title, message.message),
+                actions=actions,
+                tag=True,
+                notify_service=service,
+            )
 
     def wanted_mould_sensors(self) -> set[str]:
         """The rooms whose ``sensor.cave_<room>_mould_risk`` the configuration asks for (M6)."""
@@ -1140,6 +1202,13 @@ class HeatingRuntime:
             if entity_id is not None:
                 entities.async_remove(entity_id)
         self.preheat_sensors &= preheat_rooms
+        radiators = self.wanted_radiator_rooms()
+        for room_id in self.rooms.keys() - radiators:
+            for domain, key in (("sensor", "radiator"), ("button", "radiator_reset")):
+                entity_id = entities.async_get_entity_id(domain, DOMAIN, f"{room_id}_{key}")
+                if entity_id is not None:
+                    entities.async_remove(entity_id)
+        self.radiator_rooms &= radiators
         mould_rooms = self.wanted_mould_sensors()
         for room_id in self.rooms.keys() - mould_rooms:
             entity_id = entities.async_get_entity_id("sensor", DOMAIN, f"{room_id}_{MOULD_RISK}")

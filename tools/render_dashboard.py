@@ -366,6 +366,8 @@ class Home:
     """Whether holiday mode is configured (``holiday:``, possibly empty)."""
     mould: bool = False
     """Whether the mould guard is configured (``mould:``, possibly empty)."""
+    radiator_check: bool = False
+    """Whether the weak radiator check is configured (``radiator_check:``, possibly empty)."""
     watched_rooms: tuple[WatchedRoom, ...] = field(default_factory=tuple)
     """The rooms without a thermostat, in the order of the file."""
     other_rooms: tuple[tuple[str, str], ...] = ()
@@ -545,6 +547,11 @@ def parse_home(data: Any) -> Home:
     mould = data.get("mould")
     if mould is not None and not isinstance(mould, Mapping):
         raise DashboardError("mould: expected a mapping of the mould guard's settings, or {}")
+    radiator = data.get("radiator_check")
+    if radiator is not None and not isinstance(radiator, Mapping):
+        raise DashboardError(
+            "radiator_check: expected a mapping of the radiator check's settings, or {}"
+        )
     if mould is not None:
         rooms = tuple(
             replace(
@@ -577,6 +584,7 @@ def parse_home(data: Any) -> Home:
         summer_hints=hints is not None,
         holiday=holiday is not None,
         mould=mould is not None,
+        radiator_check=radiator is not None,
         watched_rooms=watched,
         other_rooms=_other_rooms(reminder),
     )
@@ -1857,11 +1865,58 @@ def _mould_room_sections(room: Room) -> list[dict[str, Any]]:
     ]
 
 
+def radiator_sensor(room: Room) -> str:
+    """``sensor.cave_<room>_radiator``, concept section 5.16."""
+    return f"sensor.cave_{room.id}_radiator"
+
+
+def _radiator_rooms(home: Home) -> list[Room]:
+    """The rooms with the radiator check's entities: those the pre-heat records."""
+    return [room for room in home.rooms if room.takes_part] if home.radiator_check else []
+
+
+def _radiator_cards(room: Room) -> list[Card]:
+    """On the room's page, only while it is ``slow``: its radiator and the button."""
+    sensor = radiator_sensor(room)
+    button = f"button.cave_{room.id}_radiator_reset"
+    visibility = [{"condition": "state", "entity": sensor, "state": "slow"}]
+    press = _confirmed("button.press", button, _t("radiator_confirmation"))
+    return [
+        {"type": "tile", "entity": sensor, "name": dict(OWN_NAME), "visibility": visibility},
+        {
+            "type": "tile",
+            "entity": button,
+            "name": dict(OWN_NAME),
+            "hide_state": True,
+            "tap_action": press,
+            "icon_tap_action": dict(press),
+            "hold_action": dict(NO_ACTION),
+            "visibility": visibility,
+        },
+    ]
+
+
+def _radiators_section(rooms: Sequence[Room]) -> dict[str, Any]:
+    """The maintenance view's line per room."""
+    return _section(
+        [
+            {"type": "heading", "heading": _t("radiators"), "icon": "mdi:radiator"},
+            {
+                "type": "entities",
+                "entities": [
+                    {"entity": radiator_sensor(room), "name": room.name} for room in rooms
+                ],
+            },
+        ]
+    )
+
+
 def _room_view(
     room: Room,
     preheat: bool,
     lamps: Sequence[lamp_file.Lamp] = (),
     cameras: Sequence[camera_file.Camera] = (),
+    radiator: bool = False,
 ) -> dict[str, Any]:
     """The room's own page: its full card, its warm-up buttons and its week, and the tiles of the
     lamps that name the room."""
@@ -1869,6 +1924,7 @@ def _room_view(
         {"type": "heading", "heading": _t("warm_up_now"), "icon": "mdi:fire"},
         {"type": "entities", "show_header_toggle": False, "entities": [_warm_up_row(room)]},
         *_week_cards([room], preheat),
+        *(_radiator_cards(room) if radiator else []),
     ]
     lit = [_section(lamp_cards(lamps))] if lamps else []
     if cameras:
@@ -3023,6 +3079,8 @@ def _maintenance_view(home: Home) -> dict[str, Any]:
     ]
     if home.rooms:
         sections.append(_link_losses_section(home.rooms))
+    if radiators := _radiator_rooms(home):
+        sections.append(_radiators_section(radiators))
     return {
         "title": _t("title_maintenance"),
         "path": "maintenance",
@@ -5030,6 +5088,7 @@ def build_dashboard(
             home.preheat,
             lamps.in_room(room.id) if lamps is not None else (),
             cameras.in_room(room.id) if cameras is not None else (),
+            room in _radiator_rooms(home),
         )
         for room in home.rooms
     )

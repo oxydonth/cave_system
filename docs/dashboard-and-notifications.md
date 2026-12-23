@@ -1465,6 +1465,54 @@ and with it every nightly update, empties the bell. What happens next:
 sensors. That is treated like a start: what they list is shown, nothing is dismissed and nothing
 is sent to the phone.
 
+### A weak radiator
+
+With `radiator_check:` in `heating.yaml` (concept section 5.16) the maintenance view has a line per
+room: `learning`, `ok`, `slow` or `unclear`. A `slow` room also shows on its page, with a button.
+The message says how many times as long as usual the room took.
+
+**What to do.** Feel the radiator while it heats.
+
+- Cold at the top: there is air in it. Bleed it.
+- Cold all over: the valve is stuck or turned off. Check the valve and the thermostat's fit. If
+  that does not help, tell the building's management.
+- Hot: something covers it (a curtain, a sofa), or cold air gets in (a window or a door).
+
+Has the room changed for good, so that this is the new normal? Press **the button** on the room's
+page. The comparison begins anew.
+
+**"All rooms warm up more slowly"** points to the building's heating. **"Nothing has warmed up"**
+means the heating may be off: feel a radiator, and if it is cold, tell the building's management.
+
+**`unclear`** means that the room's comparable warm-ups differ too much among themselves to say
+what is usual. Nothing is told then.
+
+**What it cannot know.** No device measures the radiator, so it misses some weak ones and can be
+wrong about others.
+
+- A window left open that no contact reports, or a door that is now left open, looks like a weak
+  radiator.
+- A room without a sensor of its own is judged by the thermostat's reading. That shows a cold
+  radiator, not a covered one.
+- A radiator that was weak from the beginning counts as normal, and so does one that weakens very
+  slowly.
+- A radiator at half its power in a room that warms up quickly (about half an hour) is often not
+  told, and so is a building whose heating gives half its heat to such rooms. `slower: 1.5` in
+  `heating.yaml` finds such a radiator sooner. It also needs less to call a healthy room slow, so
+  set it only after a few weeks in which the factors of your rooms stayed near 1.
+- After the building's message a single room is held for four weeks, so a radiator that really is
+  weak may be told late. A radiator that hardly warms at all is told anyway, but not while the
+  building is still weak. The hold only postpones: if the building stays weak, a single room can
+  be told after four weeks. A room's message can also come before the building's, or alone, when
+  the building's heating is the cause.
+- A room's first weeks, and a first cold spell, are not judged.
+
+| Notification id | When |
+|---|---|
+| `cave_heating_radiator_<room id>` | A room became `slow`; again after four weeks if it still is. No sooner than four weeks after the last one, and not in the four weeks after the building's, unless the radiator hardly ever warms. Removed when it is `ok` or the button is pressed. |
+| `cave_heating_radiator_building` | Three days within seven on which most rooms were slow. Removed when the last seven days hold judged mornings and none of them was such a day. |
+| `cave_heating_radiator_no_heat` | Nothing has warmed up two hours after several rooms began. |
+
 ### Which devices are watched
 
 **Device unavailable** never names the German weather service's device (the dashboard says since when there is

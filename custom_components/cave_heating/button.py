@@ -33,7 +33,17 @@ async def async_setup_entry(
         if HOLIDAY in keys:
             async_add_entities([EndHolidayButton(runtime)])
 
+    def add_radiator(room_ids: set[str]) -> None:
+        async_add_entities(
+            RadiatorResetButton(runtime, runtime.rooms[room_id])
+            for room_id in sorted(room_ids)
+            if room_id in runtime.rooms
+        )
+
     add(list(runtime.rooms.values()))
+    add_radiator(runtime.wanted_radiator_rooms())
+    runtime.radiator_rooms |= runtime.wanted_radiator_rooms()
+    runtime.register_radiator_adder(add_radiator)
     add_home(runtime.wanted_home_extras())
     runtime.register_room_adder(add)
     runtime.register_home_adder(add_home)
@@ -52,6 +62,25 @@ class ResumeScheduleButton(RoomEntity, ButtonEntity):
         """Resume the schedule."""
         if (room := self.room) is not None:
             self.runtime.resume_schedule(room)
+
+
+class RadiatorResetButton(RoomEntity, ButtonEntity):
+    """ "This is the new normal": the radiator check compares anew from now (section 5.16)."""
+
+    _attr_translation_key = "radiator_reset"
+
+    def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
+        """Set ``button.cave_<room>_radiator_reset``."""
+        super().__init__(runtime, room, "button", "radiator_reset")
+
+    @property
+    def available(self) -> bool:
+        """While the room has its radiator sensor."""
+        return super().available and self.room_id in self.runtime.wanted_radiator_rooms()
+
+    async def async_press(self) -> None:
+        """Compare anew."""
+        self.runtime.reset_radiator(self.room_id)
 
 
 class EndHolidayButton(HomeEntity, ButtonEntity):

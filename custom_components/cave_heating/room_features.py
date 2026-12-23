@@ -101,6 +101,7 @@ class PreheatFeature(Feature[Preheat]):
 
             def new() -> Preheat:
                 preheat = Preheat(wanted, zone, check)
+                preheat.quiet = self.host.radiator_quiet
                 preheat.configure(wanted, setups)
                 return preheat
 

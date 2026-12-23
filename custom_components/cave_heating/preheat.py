@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import math
 import statistics
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
@@ -160,6 +160,10 @@ class Doubt(StrEnum):
     NOT_REACHED = "not_reached"
     LATE = "late"
     LOW_LEVEL = "low_level"
+
+
+# The doubts that the weak radiator check tells of itself (work package 88, Q9).
+_RADIATOR_DOUBTS: Final = frozenset({Doubt.NOT_REACHED, Doubt.LATE, Doubt.LOW_LEVEL})
 
 
 class Because(StrEnum):
@@ -729,6 +733,8 @@ class Preheat:
         self.home_next_basis: date | None = None  # the newest last_shown it was set against
         self.home_probed_on: date | None = None
         self.started = True  # False while Home Assistant is still starting
+        # Whether a room's "doubtful" for its radiator waits (work package 88, Q9).
+        self.quiet: Callable[[str], bool] = lambda _room_id: False
         self._notes: list[Notification] = []
         self._no_heat_due = False
 
@@ -1647,7 +1653,7 @@ class Preheat:
     def judge(self, now: datetime) -> None:
         """P8's causes, checked after every warm-up and every day; the notifications of P9."""
         now = now.astimezone(UTC)
-        for room in self.rooms.values():
+        for room_id, room in self.rooms.items():
             doubt = self._doubt(room, now)
             model = self.model(room, now)
             if doubt != room.doubt:
@@ -1658,7 +1664,9 @@ class Preheat:
             if doubt is not None:
                 # Also when it holds as the model first becomes ready: low_level, of a FRITZ!
                 # thermostat with a room sensor and no offset, arises so.
-                if room.doubt_told != doubt:
+                if room.doubt_told != doubt and not (
+                    doubt in _RADIATOR_DOUBTS and self.quiet(room_id)
+                ):
                     room.doubt_told = doubt
                     self._notes.append(self._doubt_note(room, doubt))
             elif not room.ready_told:
