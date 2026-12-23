@@ -5,13 +5,13 @@ Every sum is compared exactly, as a fraction or in whole cents.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from fractions import Fraction
 from typing import Any
 
 import pytest
 
-from custom_components.cave_costs import model
+from custom_components.cave_costs import model, report
 from custom_components.cave_costs.ledger import Ledger, day_start
 from custom_components.cave_costs.model import Kind
 from custom_components.cave_costs.money import cents, distribute
@@ -721,3 +721,114 @@ def test_an_exchange_on_the_reference_date_or_the_day_after_belongs_where_it_hap
     check = model.check_bill(day_after, day_after.bills[0], model.chains(day_after, ledger, TZ), TZ)
     assert check.differences == []
     assert check.read_total_cents == 38000
+
+
+def parts_shown(figure: model.Figure) -> list[tuple[str, str, float]]:
+    """The rows of the attribute ``parts``: source, kind and euros."""
+    return [(str(r["source"]), r["kind"], r["euros"]) for r in report._parts(figure, None)]
+
+
+def priced_steps(config: CostsConfig, *months: tuple[str, int, int, int]) -> model.Figure:
+    """A figure of one step each: ``units`` rated units of a radiator within one month."""
+    figure = model.Figure()
+    device = model.chains(config, year_of_readings(config), TZ)["living_window"].steps[0].device
+    radiators = {radiator.id: radiator for radiator in config.radiators}
+    for radiator_id, year, month, units in months:
+        step = model.Step(
+            at(year, month, 2), at(year, month, 20), device, Fraction(1), Fraction(units)
+        )
+        model._price_steps(config, radiators[radiator_id], [step], None, figure, TZ)
+    return figure
+
+
+def yearly_bill(year: int, price: str, base_share: str) -> dict[str, Any]:
+    return dict(
+        BILL_2025,
+        **{"from": f"{year}-01-01", "to": f"{year}-12-31"},
+        price_per_unit=price,
+        base_share=base_share,
+    )
+
+
+def test_the_parts_of_two_price_sources_stay_apart_whatever_a_radiator_is_called() -> None:
+    data = config_data(
+        prices=[
+            {
+                "from": "2025-01-01",
+                "to": "2025-06-30",
+                "price_per_unit": "0.10",
+                "source": "landlord",
+            },
+            {"from": "2025-07-01", "price_per_unit": "0.20", "source": "metering_company"},
+        ]
+    )
+    data["radiators"][0]["name"] = "Wohnzimmer, links"
+    config = load(with_factors(data))
+    figure = priced_steps(
+        config,
+        ("living_window", 2025, 3, 100),
+        ("living_window", 2025, 9, 100),
+        ("bedroom_wall", 2025, 4, 50),
+        ("bedroom_wall", 2025, 10, 50),
+    )
+    assert parts_shown(figure) == [
+        ("the price from the landlord", "provisional", 15.0),
+        ("the price from the metering company", "provisional", 30.0),
+    ]
+
+
+def test_the_consumption_of_two_bills_stays_apart() -> None:
+    config = load(
+        with_factors(
+            config_data(
+                bills=[yearly_bill(2023, "0.10", "36.50"), yearly_bill(2025, "0.20", "73.00")]
+            )
+        )
+    )
+    # 2024 is priced by the older bill of 2023, 2025 by its own, 2026 by the older one of 2025.
+    figure = priced_steps(
+        config,
+        ("living_window", 2023, 3, 10),
+        ("living_window", 2024, 3, 20),
+        ("living_window", 2025, 3, 30),
+        ("living_window", 2026, 3, 40),
+    )
+    assert parts_shown(figure) == [
+        ("the bill 2023-01-01 to 2023-12-31", "read", 1.0),
+        ("the price of the bill 2023-01-01 to 2023-12-31", "provisional", 2.0),
+        ("the bill 2025-01-01 to 2025-12-31", "read", 6.0),
+        ("the price of the bill 2025-01-01 to 2025-12-31", "provisional", 8.0),
+    ]
+
+
+def test_the_base_share_of_two_bills_stays_apart() -> None:
+    config = load(
+        with_factors(
+            config_data(
+                bills=[yearly_bill(2023, "0.10", "36.50"), yearly_bill(2024, "0.20", "73.20")]
+            )
+        )
+    )
+    figure = model.Figure()
+    model.add_base(config, date(2023, 12, 1), date(2024, 2, 1), None, figure, Fraction(1))
+    assert parts_shown(figure) == [
+        ("base share, the bill 2023-01-01 to 2023-12-31", "read", 3.1),
+        ("base share, the bill 2024-01-01 to 2024-12-31", "read", 6.2),
+    ]
+
+
+def test_the_base_share_of_two_older_bills_stays_apart() -> None:
+    config = load(
+        with_factors(
+            config_data(
+                bills=[yearly_bill(2023, "0.10", "36.50"), yearly_bill(2025, "0.20", "73.00")]
+            )
+        )
+    )
+    figure = model.Figure()
+    for day in (date(2024, 3, 1), date(2026, 3, 1)):
+        model.add_base(config, day, day + timedelta(days=10), None, figure, Fraction(1))
+    assert parts_shown(figure) == [
+        ("base share, the bill 2023-01-01 to 2023-12-31", "provisional", 1.0),
+        ("base share, the bill 2025-01-01 to 2025-12-31", "provisional", 2.0),
+    ]
