@@ -12,8 +12,9 @@ never happened. Both clocks are of UTC, so daylight saving time is no step. On L
 monotonic clock stops while the server sleeps, so waking counts, rightly: the timers are late
 then too.
 
-The first reading is taken when the integration is set up, before the schedules arm their
-timers, and the last one is kept in ``hass.data``, so a reload of the config entry loses no step.
+The first reading is taken as early as the integration can, in ``async_setup``; a schedule may arm
+its timer shortly before. The last one is kept in ``hass.data``, so a reload of the config entry
+loses no step.
 
 What stays unseen: two steps that cancel out between two checks, and a change made of parts that
 are each no more than ``STEP``. The timers of the time between are wrong all the same.
@@ -94,7 +95,10 @@ def _tell(hass: HomeAssistant, runtime: HeatingRuntime) -> None:
     # Active means raised since this start of Home Assistant, also before a reload of the entry.
     if issue is not None and issue.active:
         return
-    _LOGGER.warning("The server's clock was changed or the server slept; restart Home Assistant")
+    _LOGGER.warning(
+        "The server's clock was changed or the server slept; "
+        "check that the clock is right, then restart Home Assistant"
+    )
     ir.async_create_issue(
         hass,
         DOMAIN,

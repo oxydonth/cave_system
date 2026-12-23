@@ -48,7 +48,7 @@ PLATFORMS = [
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services and create the config entry on first start."""
     async_setup_services(hass)
-    # Where the clocks stand before any schedule arms its timer (issue #259, ``clock_watch.py``).
+    # Where the clocks stand, as early as the integration can read them (#259, ``clock_watch.py``).
     try:
         async_read_clocks(hass)
     except Exception:  # the check of the clock never stops the heating
