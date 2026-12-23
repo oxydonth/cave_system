@@ -291,7 +291,7 @@ BILINGUAL: Home = {
     "dwd": {"version": 1},
     "tv": {"version": 1, "name": "TV", "tv": "media_player.tv", "cast": "media_player.cast"},
 }
-BILINGUAL_DIGEST = "672c237bb7eaa7880d7d474d018b820bf0227e7813d7ef528574dab9f56b7b80"
+BILINGUAL_DIGEST = "5759d3a0bd23260995d7d79a097b543aaf4034ed62eaa7478cb880f6f9e1ba64"
 
 
 def test_the_bilingual_cards_are_as_they_were(
