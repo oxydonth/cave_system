@@ -19,8 +19,8 @@ import pytest
 import yaml
 
 from tests.tools.parts import more_view, rooms_view
+from tools import dashboard_texts
 from tools.render_dashboard import (
-    GRAPH_TITLE,
     OUTDOOR_TEMPERATURE,
     build_dashboard,
     check_dashboard,
@@ -30,6 +30,8 @@ from tools.render_dashboard import (
 
 GOLDEN = Path(__file__).parent / "golden"
 HOMES = sorted(path.name for path in GOLDEN.iterdir() if (path / "heating.yaml").is_file())
+
+GRAPH_TITLE = dashboard_texts.text("graph_title", "en")
 
 
 def _data(home: str) -> dict[str, Any]:

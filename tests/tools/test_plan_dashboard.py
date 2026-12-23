@@ -10,8 +10,8 @@ import yaml
 
 from cave_ops.state import PLACEHOLDER_FLOOR_PLAN, PLACEHOLDER_WALL
 from custom_components.cave_update import PLACEHOLDERS
+from tools import dashboard_texts as texts
 from tools.render_dashboard import (
-    PLAN_MISSING,
     main,
     render_file,
     render_plan_file,
@@ -85,7 +85,7 @@ def test_the_dashboard_is_the_plan_tabs_card_alone() -> None:
 
 def test_without_a_plan_it_says_what_is_missing() -> None:
     card = _only_card(_render(None))
-    assert card == {"type": "markdown", "content": PLAN_MISSING}
+    assert card == {"type": "markdown", "content": texts.fill("plan_missing", "en")}
 
 
 def test_a_plan_of_version_1_says_what_to_do(tmp_path: Path) -> None:

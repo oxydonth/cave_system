@@ -14,12 +14,8 @@ import pytest
 import yaml
 
 from tests.tools.parts import after_home, room_sections
+from tools import dashboard_texts
 from tools.render_dashboard import (
-    CLEAR_CONFIRMATION,
-    CLOSE_CONFIRMATION,
-    GARAGE_SIGHT,
-    OPEN_CONFIRMATION,
-    SWITCH_CONFIRMATION,
     DashboardError,
     check_dashboard,
     main,
@@ -28,6 +24,12 @@ from tools.render_dashboard import (
 
 GOLDEN = Path(__file__).parent / "golden"
 GARAGE_HOMES = ["garage_no_barrier", "garage_barrier"]
+
+CLEAR_CONFIRMATION = dashboard_texts.text("clear_confirmation", "en")
+CLOSE_CONFIRMATION = dashboard_texts.text("close_confirmation", "en")
+GARAGE_SIGHT = dashboard_texts.text("garage_sight", "en")
+OPEN_CONFIRMATION = dashboard_texts.text("open_confirmation", "en")
+SWITCH_CONFIRMATION = dashboard_texts.text("switch_confirmation", "en")
 
 
 def build(home: str) -> dict[str, Any]:
