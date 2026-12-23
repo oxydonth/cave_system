@@ -508,12 +508,12 @@ off for the whole home; each user can hide it in their profile, **Change the ord
 from the sidebar**.
 
 `./cave apply` and `cave update` write it to `dashboards/floor_plan.yaml`. After an update from a
-release without this entry, it says that there is no floor plan until the update has made the file,
-a moment later.
+release without this entry, it says that the page is not made yet until the update has made the file,
+a moment later, or, if the generator failed, until the next run or `./cave apply`.
 
-A dashboard for the plan that you made by hand in Home Assistant keeps working beside this one
-(its address starts with `/plan-`, not `/cave-plan`). To remove it: **Settings**, **Dashboards**,
-its row, **Delete**.
+A dashboard for the plan that you made by hand in Home Assistant keeps working beside this one,
+unless its address is exactly `/cave-plan`; then give it another address before the update. To
+remove it: **Settings**, **Dashboards**, its row, **Delete**.
 
 #### From version 1
 

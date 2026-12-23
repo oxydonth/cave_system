@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 import yaml
 
-from cave_ops.state import PLACEHOLDER_FLOOR_PLAN
-from custom_components.cave_update import PLAN_PLACEHOLDER
+from cave_ops.state import PLACEHOLDER_FLOOR_PLAN, PLACEHOLDER_WALL
+from custom_components.cave_update import PLACEHOLDERS
 from tools.render_dashboard import (
     PLAN_MISSING,
     main,
@@ -53,8 +53,9 @@ def _only_card(dashboard: dict[str, Any]) -> dict[str, Any]:
     return found
 
 
-def test_the_floor_plan_is_in_the_sidebar_under_a_path_no_plan_dashboard_can_have() -> None:
-    """A dashboard made in the UI from the name "Plan ..." gets a path `plan-...`."""
+def test_the_floor_plan_is_in_the_sidebar_under_a_path_of_its_own() -> None:
+    """A dashboard made by hand gets its address from its title, for "Plan" `/dashboard-plan`;
+    only one whose address is exactly `/cave-plan` would clash."""
     dashboards = _dashboards()
     plan = dashboards["cave-plan"]
     assert plan["filename"] == "dashboards/floor_plan.yaml"
@@ -96,10 +97,27 @@ def test_a_plan_of_version_1_says_what_to_do(tmp_path: Path) -> None:
     assert "./cave apply" in card["content"]
 
 
-@pytest.mark.parametrize("placeholder", [PLACEHOLDER_FLOOR_PLAN, PLAN_PLACEHOLDER])
-def test_the_placeholders_say_what_the_generator_says(placeholder: str) -> None:
-    (card,) = yaml.safe_load(placeholder)["views"][0]["cards"]
-    assert card == {"type": "markdown", "content": PLAN_MISSING}
+@pytest.mark.parametrize(
+    ("name", "constant"),
+    [
+        ("dashboards/floor_plan.yaml", PLACEHOLDER_FLOOR_PLAN),
+        ("dashboards/wall.yaml", PLACEHOLDER_WALL),
+    ],
+)
+def test_cave_updates_placeholders_are_those_of_init(name: str, constant: str) -> None:
+    assert PLACEHOLDERS[name] == constant
+
+
+def test_cave_update_has_no_placeholder_that_is_not_compared() -> None:
+    assert sorted(PLACEHOLDERS) == ["dashboards/floor_plan.yaml", "dashboards/wall.yaml"]
+    assert {entry["filename"] for entry in _dashboards().values()} >= set(PLACEHOLDERS)
+
+
+def test_the_floor_plans_placeholder_is_true_in_a_home_with_a_plan() -> None:
+    (card,) = yaml.safe_load(PLACEHOLDER_FLOOR_PLAN)["views"][0]["cards"]
+    assert card["content"] == (
+        "This page is not made yet. With `cave/plan.yaml` (version 2), `./cave apply` makes it."
+    )
 
 
 def test_a_run_beside_an_owners_plan_yaml_leaves_it_alone(tmp_path: Path) -> None:

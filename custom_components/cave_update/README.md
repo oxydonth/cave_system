@@ -15,13 +15,13 @@ on the server, under the same lock as the nightly update.
 itself. It is not part of "Healthy": the home works without it, and the nightly update and
 `sudo ./cave update` do not need it.
 
-## The floor plan's placeholder
+## The dashboards' placeholders
 
-At its setup the integration also writes `dashboards/floor_plan.yaml` in the configuration
-directory when nothing is there: a note that there is no floor plan yet, for the sidebar's entry
-**Plan** ([the guide](../../docs/dashboard-and-notifications.md#the-plan-in-the-sidebar)). It is
-needed after an update from a release without that entry. A file that is there is never touched,
-and a failure to write it is ignored.
+At its setup the integration also writes `dashboards/floor_plan.yaml` and `dashboards/wall.yaml`
+in the configuration directory, each where nothing is there: a placeholder, so that the dashboard
+never leads to a missing file. It is needed after an update from a release without such a file
+([the guide](../../docs/dashboard-and-notifications.md#the-plan-in-the-sidebar)). A file that is
+there is never touched. A failure to write one is ignored and leaves no half-written file.
 
 ## The two directories
 

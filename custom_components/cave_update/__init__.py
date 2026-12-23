@@ -6,12 +6,13 @@ into ``/cave/update/status`` and leaves its requests in ``/cave/update/request``
 ``compose.yaml``). It is not part of "Healthy": the home works without it, and the nightly update
 and ``sudo ./cave update`` do not need it.
 
-At its setup it also puts a placeholder where the floor plan's dashboard has no file yet (concept
-section 4.5, ``_placeholder``).
+At its setup it also puts a placeholder where a generated dashboard has no file yet (concept
+section 4.5, ``_write_placeholders``).
 """
 
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
 
 from homeassistant.config_entries import SOURCE_IMPORT
@@ -27,9 +28,8 @@ CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 
 PLATFORMS = [Platform.BUTTON, Platform.UPDATE]
 
-PLAN_DASHBOARD = "dashboards/floor_plan.yaml"
-"""``configuration.yaml``'s file of the dashboard ``cave-plan``, in the configuration directory."""
-PLAN_PLACEHOLDER = """\
+PLACEHOLDERS = {
+    "dashboards/floor_plan.yaml": """\
 # Placeholder until `./cave apply` generates the floor plan's dashboard.
 title: Plan
 views:
@@ -37,28 +37,54 @@ views:
     cards:
       - type: markdown
         content: >-
-          No floor plan yet. Describe it in `cave/plan.yaml` (version 2) and run `./cave apply`.
-"""
+          This page is not made yet. With `cave/plan.yaml` (version 2), `./cave apply` makes it.
+""",
+    "dashboards/wall.yaml": """\
+# Placeholder until `./cave apply` generates the wall dashboard from cave/heating.yaml.
+title: Wall
+views:
+  - title: Wall
+    cards:
+      - type: markdown
+        content: >-
+          No rooms yet. Describe them in `cave/heating.yaml` and run `./cave apply`.
+""",
+}
+"""The files of ``configuration.yaml``'s generated dashboards that this integration fills in where
+there are none, by their path in the configuration directory."""
 
 
-def _placeholder(target: Path) -> None:
-    """Write the placeholder where nothing is, so that the sidebar's entry never leads to a
-    missing file.
+def _write_placeholders(directory: Path) -> None:
+    """Write each placeholder where nothing is, so that no dashboard leads to a missing file.
 
-    An update from a release without the file is run by that release's ``cave``, which makes the
-    file only after this release has started, and not at all if the generator fails. It never
-    touches what is there, a link included. A failure only leaves the entry without its sentence.
+    An update from a release without such a file is run by that release's ``cave``, which makes
+    the file only after this release has started, and not at all if the generator fails. A file
+    that is there, or a link in its place, is never touched (a linked ``dashboards`` directory is
+    followed, as the generator follows it). A failure only leaves that dashboard without its
+    file, and does not keep the next from being written.
     """
+    for name, text in PLACEHOLDERS.items():
+        _write_new(directory / name, text)
+
+
+def _write_new(target: Path, text: str) -> None:
+    """Create ``target`` with ``text``, or nothing: a file that could not be written through is
+    removed again, since half of one is an error page."""
     try:
-        with target.open("x", encoding="utf-8") as stream:
-            stream.write(PLAN_PLACEHOLDER)
+        stream = target.open("x", encoding="utf-8")
     except OSError:
-        return
+        return  # something is there, or nothing can be made there
+    try:
+        with stream:
+            stream.write(text)
+    except OSError:
+        with suppress(OSError):
+            target.unlink()
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Create the config entry on first start, and the floor plan's placeholder."""
-    await hass.async_add_executor_job(_placeholder, Path(hass.config.path(PLAN_DASHBOARD)))
+    """Create the config entry on first start, and the dashboards' missing placeholders."""
+    await hass.async_add_executor_job(_write_placeholders, Path(hass.config.config_dir))
     if not hass.config_entries.async_entries(DOMAIN, include_ignore=True):
         hass.async_create_task(
             hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_IMPORT}, data={}),

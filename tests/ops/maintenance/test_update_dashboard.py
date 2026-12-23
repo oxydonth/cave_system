@@ -554,11 +554,12 @@ def test_an_install_records_the_wall_dashboard_so_that_it_is_not_made_twice(serv
     assert server.stack.generated == [NEW]
 
 
-def test_a_run_that_writes_only_the_wall_dashboard_says_it_regenerated(server, run_cave):
+@pytest.mark.parametrize("file", ["wall", "floor_plan"])
+def test_a_run_that_writes_only_one_other_dashboard_says_it_regenerated(server, run_cave, file):
     assert run_cave("update").code == 0
     forget_stamp(server)
     assert run_cave("update", "--recover").code == 0  # the heating's file is now the generator's
-    server.stack.wall = "title: Wall\n"
+    setattr(server.stack, file, "title: other\n")
     forget_stamp(server)
 
     result = run_cave("update", "--recover")

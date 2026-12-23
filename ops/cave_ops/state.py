@@ -40,7 +40,7 @@ views:
     cards:
       - type: markdown
         content: >-
-          No floor plan yet. Describe it in `cave/plan.yaml` (version 2) and run `./cave apply`.
+          This page is not made yet. With `cave/plan.yaml` (version 2), `./cave apply` makes it.
 """
 
 # Files Home Assistant includes but does not create (concept section 4.2).
