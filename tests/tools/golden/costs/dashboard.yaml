@@ -11,6 +11,9 @@ views:
     cards:
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_living_room_problem", "Wohnzimmer"],
           ["binary_sensor.cave_bedroom_problem", "Schlafzimmer"],
@@ -26,19 +29,23 @@ views:
         {% for id in m.text | regex_findall('[a-z_]+\\.[a-z0-9_]+') | unique | sort(reverse=true) -%}
         {% set m.text = m.text | replace(id, state_attr(id, 'friendly_name') or id) -%}
         {% endfor -%}
-        {% set said.texts = said.texts + [m.text] -%}
+        {% set said.texts = said.texts + [cave_sentence(m.text)] -%}
         {% endfor -%}
-        {% set ns.lines = ns.lines + ['**' ~ name ~ '**: '
-           ~ (said.texts | join('; ') if said.texts else 'needs attention')] -%}
+        {% set ns.lines = ns.lines + [
+           '**' ~ cave_name(name) ~ '**: ' ~ (said.texts | join('; ')
+           if said.texts else 'needs attention')] -%}
         {% elif s != 'off' -%}
-        {% set ns.lines = ns.lines + ['**' ~ name ~ '**: ' ~ s] -%}
+        {% set ns.lines = ns.lines + ['**' ~ cave_name(name) ~ '**: ' ~ cave_word(s, {'unknown': 'unknown',
+          'unavailable': 'unavailable'})] -%}
         {% endif -%}
         {% endfor -%}
         {% if is_state("automation.cave_notify_about_what_needs_attention", 'on') -%}
         {% for sensor in ["sensor.cave_attention_battery", "sensor.cave_attention_unavailable"] -%}
         {% set entries = state_attr(sensor, 'entries') -%}
         {% if entries is mapping -%}
-        {% set ns.lines = ns.lines + (entries.values() | sort) -%}
+        {% for entry in entries.values() | sort -%}
+        {% set ns.lines = ns.lines + [cave_sentence(entry)] -%}
+        {% endfor -%}
         {% endif -%}
         {% endfor -%}
         {% endif -%}
@@ -275,6 +282,18 @@ views:
       icon: mdi:radiator
     - type: markdown
       content: |
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {% set rows = [
           ["living_window", "Wohnzimmer Fenster"],
           ["bedroom_wall", "Schlafzimmer"],
@@ -285,22 +304,22 @@ views:
         {% for id, name in rows -%}
         {% set s = 'sensor.cave_costs_' ~ id ~ '_reading' -%}
         {% set u = state_attr(s, 'units_this_period') -%}
-        | {{ name }} | {{ states(s) }} | {#
-        #}{{ (state_attr(s, 'time') or '-')[:16] | replace('T', ' ') }} | {#
-        #}{{ u if u is not none else '-' }} |
+        | {{ cave_name(name) }} | {{ cave_number(states(s)) }} | {#
+        #}{{ cave_date((state_attr(s, 'time') or '-')[:16] | replace('T', ' ')) }} | {#
+        #}{{ cave_number(u) if u is not none else '-' }} |
         {% endfor %}
         {% for id, name in rows -%}
         {% set s = 'sensor.cave_costs_' ~ id ~ '_reading' -%}
         {% if state_attr(s, 'held') %}
-        - **{{ name }}**: {{ state_attr(s, 'held') }} is held as implausible: confirm or correct {#
-        #}it above.
+        - **{{ cave_name(name) }}**: {{ cave_number(state_attr(s, 'held')) }} is held as {#
+        #}implausible: confirm or correct it above.
         {% endif -%}
         {% if state_attr(s, 'reference_value_needed') %}
-        - **{{ name }}**: enter the reference-date value of {#
-        #}{{ state_attr(s, 'reference_value_needed') | join(', ') }}.
+        - **{{ cave_name(name) }}**: enter the reference-date value of {#
+        #}{{ cave_date(state_attr(s, 'reference_value_needed') | join(', ')) }}.
         {% endif -%}
         {% if (state_attr(s, 'age_days') or 0) > 31 %}
-        - **{{ name }}**: last read {{ state_attr(s, 'age_days') }} days ago.
+        - **{{ cave_name(name) }}**: last read {{ cave_number(state_attr(s, 'age_days')) }} days ago.
         {% endif -%}
         {% endfor %}
       entity_id:
@@ -319,6 +338,10 @@ views:
       icon: mdi:chart-bar
     - type: markdown
       content: |
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
         {% set scopes = [
           ["home", "Flat"],
           ["living_room", "Wohnzimmer"],
@@ -326,8 +349,11 @@ views:
           ["hall", "Flur"]
         ] %}
         {% set home = 'sensor.cave_costs_home_units_last_month' -%}
-        **{{ state_attr(home, 'period') or 'No month read at both edges yet' }}**, units between {#
-        #}the readings that open the month and the next one.
+        {% if state_attr(home, 'period') %}{#
+        #}**{{ cave_name(state_attr(home, 'period')) }}**, units between the readings that open the {#
+        #}month and the next one.{% else %}{#
+        #}**No month read at both edges yet**, units between the readings that open the month and {#
+        #}the next one.{% endif %}
 
         | Room | Units | Share | Month before | Change |
         |:--|--:|--:|--:|--:|
@@ -335,11 +361,13 @@ views:
         {% set s = 'sensor.cave_costs_' ~ id ~ '_units_last_month' -%}
         {% set share, before = state_attr(s, 'share_percent'), state_attr(s, 'previous_month') -%}
         {% set c = state_attr(s, 'change_percent') -%}
-        | {{ name }} | {{ states(s) }} | {{ (share ~ ' %') if share is not none else '-' }} | {#
-        #}{{ before if before is not none else '-' }} | {{ (c ~ ' %') if c is not none else '-' }} |
+        | {{ cave_name(name) }} | {{ cave_number(states(s)) }} | {#
+        #}{{ (cave_number(share) ~ ' %') if share is not none else '-' }} | {#
+        #}{{ cave_number(before) if before is not none else '-' }} | {#
+        #}{{ (cave_number(c) ~ ' %') if c is not none else '-' }} |
         {% endfor %}
         {% if state_attr(home, 'basis') == 'raw' %}
-        {{ state_attr(home, 'note') }}
+        {{ cave_sentence(state_attr(home, 'note')) }}
         {% endif %}
       entity_id:
       - sensor.cave_costs_home_units_last_month
@@ -397,22 +425,38 @@ views:
           type: entity
     - type: markdown
       content: |
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
         {% set s = 'sensor.cave_costs_week_comparison' -%}
         {% if state_attr(s, 'week_a') and state_attr(s, 'week_b') -%}
         {% set a, b = state_attr(s, 'units_a'), state_attr(s, 'units_b') -%}
-        Week A from {{ state_attr(s, 'week_a') }}: **{{ a if a is not none else '-' }}** units.
-        Week B from {{ state_attr(s, 'week_b') }}: **{{ b if b is not none else '-' }}** units.
-        {% if is_number(states(s)) %}Week B against week A: **{{ states(s) }} %**.{% endif %}
+        Week A from {{ cave_date(state_attr(s, 'week_a')) }}: **{{ cave_number(a) if a is not none else '-' }}** units.
+        Week B from {{ cave_date(state_attr(s, 'week_b')) }}: **{{ cave_number(b) if b is not none else '-' }}** units.
+        {% if is_number(states(s)) %}Week B against week A: **{{ cave_number(states(s)) }} %**.{% endif %}
         {% for key in ['missing_a', 'missing_b'] -%}
         {% if state_attr(s, key) %}
-        Missing a reading at an edge of week {{ key[-1] | upper }}: {#
-        #}{{ state_attr(s, key) | join(', ') }}.
+        {% if key == 'missing_a' %}{#
+        #}Missing a reading at an edge of week A: {#
+        #}{{ cave_name(state_attr(s, 'missing_a') | join(', ')) }}.{% else %}{#
+        #}Missing a reading at an edge of week B: {#
+        #}{{ cave_name(state_attr(s, 'missing_b') | join(', ')) }}.{% endif %}
         {% endif -%}
         {% endfor %}
-        {{ state_attr(s, 'note') }}
+        {{ cave_sentence(state_attr(s, 'note')) }}
         {%- else -%}
-        Choose the first day of each week. The comparison uses the readings taken on that day {#
-        #}and seven days later, entered with the form above.
+        Choose the first day of each week. The comparison uses the readings taken on that day and {#
+        #}seven days later, entered with the form above.
         {%- endif %}
       entity_id:
       - sensor.cave_costs_week_comparison
@@ -423,6 +467,18 @@ views:
       icon: mdi:currency-eur
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {% set kinds = {'billed': 'billed',
+          'read': 'read',
+          'provisional': 'provisional',
+          'estimated': 'estimated',
+          'rough': 'rough',
+          'unverified': 'unverified',
+          'not priced': 'not priced'} -%}
         {% set scopes = [
           ["home", "Flat"],
           ["living_room", "Wohnzimmer"],
@@ -432,11 +488,12 @@ views:
         | | Last month | This period | Previous period |
         |:--|--:|--:|--:|
         {% for id, name in scopes -%}
-        | {{ name }} |
+        | {{ cave_name(name) }} |
         {%- for period in ['last_month', 'this_period', 'previous_period'] %} {#
         #}{% set s = 'sensor.cave_costs_' ~ id ~ '_cost_' ~ period -%}
         {% set kind = state_attr(s, 'kind') -%}
-        {{ (states(s) ~ ' € ' ~ kind) if is_number(states(s)) else (kind or '-') }} |
+        {{ (cave_number(states(s)) ~ ' € ' ~ cave_word(kind, kinds)) if is_number(states(s))
+          else (cave_word(kind, kinds) if kind else '-') }} |
         {%- endfor %}
         {% endfor %}
         {% set periods = ['last_month', 'this_period', 'previous_period'] -%}
@@ -450,17 +507,19 @@ views:
         | Base share, flat only |
         {%- for period in periods %} {#
         #}{% set b = state_attr(home ~ period, 'base_share_euros') -%}
-        {{ (b ~ ' €') if b is not none else '-' }} |
+        {{ (cave_number(b) ~ ' €') if b is not none else '-' }} |
         {%- endfor %}
         {% endif %}
 
-        {% set titles = {'last_month': 'Last month', 'this_period': 'This period',
-                         'previous_period': 'Previous period'} -%}
+        {% set titles = {'last_month': '**Last month** for the flat:',
+          'this_period': '**This period** for the flat:',
+          'previous_period': '**Previous period** for the flat:'} -%}
         {% for period in periods -%}
         {% set parts = state_attr(home ~ period, 'parts') or [] -%}
         {% if parts and is_number(states(home ~ period)) -%}
-        **{{ titles[period] }}** for the flat: {% for p in parts -%}
-        {{ p.euros }} € {{ p.kind }} ({{ p.source }}){{ '; ' if not loop.last else '.' }}
+        {{ cave_word(period, titles) }} {% for p in parts -%}
+        {{ cave_number(p.euros) }} € {{ cave_word(p.kind, kinds) }} ({{ cave_sentence(p.source) }}){#
+        #}{{ '; ' if not loop.last else '.' }}
         {%- endfor %}
         {% endif -%}
         {% endfor %}
@@ -469,7 +528,7 @@ views:
         {% set s = 'sensor.cave_costs_home_cost_' ~ period -%}
         {% if state_attr(s, 'note') and state_attr(s, 'note') not in notes.seen -%}
         {% set notes.seen = notes.seen + [state_attr(s, 'note')] %}
-        *{{ state_attr(s, 'note') }}*
+        *{{ cave_sentence(state_attr(s, 'note')) }}*
         {% endif -%}
         {% endfor %}
         *Billed*: from the bill. *Read*: readings priced at the bill of their period.
@@ -496,6 +555,27 @@ views:
       icon: mdi:calendar-today
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {% set kinds = {'billed': 'billed',
+          'read': 'read',
+          'provisional': 'provisional',
+          'estimated': 'estimated',
+          'rough': 'rough',
+          'unverified': 'unverified',
+          'not priced': 'not priced'} -%}
         {% set scopes = [
           ["home", "Flat"],
           ["living_room", "Wohnzimmer"],
@@ -505,29 +585,31 @@ views:
         | | Today | Yesterday | This week | Last week |
         |:--|--:|--:|--:|--:|
         {% for id, name in scopes -%}
-        | {{ name }} |
+        | {{ cave_name(name) }} |
         {%- for period in ['today', 'yesterday', 'this_week', 'last_week'] %} {#
         #}{% set u = 'sensor.cave_costs_' ~ id ~ '_units_' ~ period -%}
         {% set c = 'sensor.cave_costs_' ~ id ~ '_cost_' ~ period -%}
-        {{ (states(u) ~ ' units') if is_number(states(u)) else '-' }}{#
-        #}{{ (', ' ~ states(c) ~ ' € ' ~ state_attr(c, 'kind')) if is_number(states(c)) else '' }} |
+        {{ (cave_number(states(u)) ~ ' units') if is_number(states(u)) else '-' }}{#
+        #}{{ (', ' ~ cave_number(states(c)) ~ ' € ' ~ cave_word(state_attr(c, 'kind'), kinds))
+          if is_number(states(c)) else '' }} |
         {%- endfor %}
         {% endfor %}
         {% set today = 'sensor.cave_costs_home_units_today' -%}
         {% set days = state_attr(today, 'days') or [] -%}
         {% if days %}
         **The flat, day by day:** {% for d in days[:7] -%}
-        {{ d.day[5:] }}: {{ d.units if d.units is not none else '-' }}{{ '; ' if not loop.last else '.' }}
+        {{ cave_date(d.day[5:]) }}: {#
+        #}{{ cave_number(d.units) if d.units is not none else '-' }}{{ '; ' if not loop.last else '.' }}
         {%- endfor %}
         {% endif %}
         {% set missing = state_attr('sensor.cave_costs_home_units_yesterday', 'missing') or [] -%}
         {% if missing %}
-        Not estimated: {{ missing | join('; ') }}.
+        Not estimated: {{ cave_sentence(missing | join('; ')) }}.
         {% endif %}
         {% for how in state_attr('sensor.cave_costs_home_units_this_week', 'how') or [] -%}
-        - {{ how | capitalize }}.
+        - {{ cave_sentence(how | capitalize) }}.
         {% endfor %}
-        *{{ state_attr('sensor.cave_costs_home_units_yesterday', 'note') or '' }}*
+        *{{ cave_sentence(state_attr('sensor.cave_costs_home_units_yesterday', 'note') or '') }}*
       entity_id:
       - sensor.cave_costs_home_units_today
       - sensor.cave_costs_home_units_yesterday
@@ -568,10 +650,10 @@ views:
       icon: mdi:calculator-variant
     - type: markdown
       content: |
-        **What if** the heating had been set differently over a past period? Choose the room (or all), {#
-        #}what changes and by how much (kelvin, hours a day or days; negative is less), and the period {#
-        #}(left empty: the last complete heating season with readings), then *Calculate*. It changes {#
-        #}nothing in the heating.
+        **What if** the heating had been set differently over a past period? Choose the room (or {#
+        #}all), what changes and by how much (kelvin, hours a day or days; negative is less), and {#
+        #}the period (left empty: the last complete heating season with readings), then {#
+        #}*Calculate*. It changes nothing in the heating.
     - type: entities
       show_header_toggle: false
       entities:
@@ -595,35 +677,77 @@ views:
           type: entity
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {% set kinds = {'billed': 'billed',
+          'read': 'read',
+          'provisional': 'provisional',
+          'estimated': 'estimated',
+          'rough': 'rough',
+          'unverified': 'unverified',
+          'not priced': 'not priced'} -%}
+        {% set changes = {'comfort_temperature': 'comfort temperature',
+          'eco_temperature': 'eco temperature',
+          'away_temperature': 'away temperature',
+          'comfort_hours': 'comfort hours',
+          'away_days': 'away days',
+          'cooling_target': 'cooling target'} -%}
+        {% set units = {'K': 'K',
+          'h a day': 'h a day',
+          'days': 'days'} -%}
+        {% set bases = {'kWh': 'kWh',
+          'raw': 'raw units',
+          'rated': 'rated units'} -%}
         {% set s = 'sensor.cave_costs_calculator' -%}
         {% set status = state_attr(s, 'status') -%}
         {% if status == 'answered' -%}
         {% set r, p = state_attr(s, 'units_range'), state_attr(s, 'percent_range') -%}
-        **{{ state_attr(s, 'change') | replace('_', ' ') }} {{ state_attr(s, 'amount') }} {#
-        #}{{ state_attr(s, 'unit_of_change') }}**, {{ state_attr(s, 'room') }} rooms or room, {#
-        #}{{ state_attr(s, 'period') | join(' to ') }}:
-        {% set basis = state_attr(s, 'basis') -%}
-        **{{ state_attr(s, 'units') }}** {{ 'kWh' if basis == 'kWh' else basis ~ ' units' }} {#
-        #}(from {{ r[0] }} to {#
-        #}{{ r[1] }}) against {{ state_attr(s, 'read_units') }} read{#
-        #}{% if p %}, **{{ states(s) }} %** (from {{ p[0] }} to {{ p[1] }} %){% endif %}.
+        {% set rooms = 'all rooms or room' if state_attr(s, 'room') == 'all'
+          else cave_name(state_attr(s, 'room')) ~ ' rooms or room' -%}
+        {% set period = cave_date(state_attr(s, 'period')[0]) ~ ' to ' ~ cave_date(state_attr(s, 'period')[1]) -%}
+        **{{ cave_word(state_attr(s, 'change'), changes) }} {{ cave_number(state_attr(s, 'amount')) }} {#
+        #}{{ cave_word(state_attr(s, 'unit_of_change'), units) }}**, {{ rooms }}, {#
+        #}{{ period }}:
+        {% set basis = cave_word(state_attr(s, 'basis'), bases) -%}
+        {% if p %}**{{ cave_number(state_attr(s, 'units')) }}** {{ basis }} (from {{ cave_number(r[0]) }} {#
+        #}to {{ cave_number(r[1]) }}) against {{ cave_number(state_attr(s, 'read_units')) }} read, {#
+        #}**{{ cave_number(states(s)) }} %** (from {{ cave_number(p[0]) }} to {#
+        #}{{ cave_number(p[1]) }} %).{% else %}{#
+        #}**{{ cave_number(state_attr(s, 'units')) }}** {{ basis }} (from {{ cave_number(r[0]) }} {#
+        #}to {{ cave_number(r[1]) }}) against {{ cave_number(state_attr(s, 'read_units')) }} read.{% endif %}
         {% set e = state_attr(s, 'euros_range') -%}
         {% if state_attr(s, 'euros') is not none -%}
-        In euros: **{{ state_attr(s, 'euros') }} €** {{ state_attr(s, 'euros_kind') }} (from {#
-        #}{{ e[0] }} to {{ e[1] }} €).
+        In euros: **{{ cave_number(state_attr(s, 'euros')) }} €** {#
+        #}{{ cave_word(state_attr(s, 'euros_kind'), kinds) }} (from {{ cave_number(e[0]) }} to {#
+        #}{{ cave_number(e[1]) }} €).
         {% else -%}
-        No euros: {{ state_attr(s, 'not_priced') or 'not priced' }}.
+        No euros: {#
+        #}{{ cave_sentence(state_attr(s, 'not_priced'))
+          if state_attr(s, 'not_priced')
+          else 'not priced' }}.
         {% endif %}
         The range covers only the spread of the fit. What the model leaves out:
         {% for c in state_attr(s, 'caveats') or [] -%}
-        - {{ c }}
+        - {{ cave_sentence(c) }}
         {% endfor %}
         {% elif status == 'refused' -%}
         {% set cooling = state_attr(s, 'change') == 'cooling_target' -%}
-        **No answer yet**: not enough {{ 'of the verified counter' if cooling else 'readings' }} for {#
-        #}this period.
+        {% if cooling %}**No answer yet**: not enough of the verified counter for this period.{% else %}{#
+        #}**No answer yet**: not enough readings for this period.{% endif %}
         {% for m in state_attr(s, 'missing') or [] -%}
-        - {{ m }}
+        - {{ cave_sentence(m) }}
         {% endfor %}
         {% else -%}
         No calculation yet.
@@ -637,18 +761,38 @@ views:
       icon: mdi:file-document-check
     - type: markdown
       content: |
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
         {% set s = 'sensor.cave_costs_bill_check' -%}
         {% set bills = state_attr(s, 'bills') or [] -%}
         {% if not bills %}No bill is entered yet.{% endif %}
         {% for bill in bills -%}
-        **{{ bill.period }}**: heating {{ bill.heating_total }} €, from the readings {#
-        #}{{ (bill.from_readings ~ ' €') if bill.from_readings else (bill.note or 'not known') }}
-        {%- if bill.difference and bill.difference != '0.00' %}, difference {#
-        #}{{ bill.difference }} €{% endif %}.
+        {% set readings = (cave_number(bill.from_readings) ~ ' €') if bill.from_readings
+          else (cave_sentence(bill.note) if bill.note else 'not known') -%}
+        {% if bill.difference and bill.difference != '0.00' %}{#
+        #}**{{ cave_name(bill.period) }}**: heating {{ cave_number(bill.heating_total) }} €, from {#
+        #}the readings {{ readings }}, difference {{ cave_number(bill.difference) }} €.{#
+        #}{% else %}**{{ cave_name(bill.period) }}**: heating {{ cave_number(bill.heating_total) }} €, from {#
+        #}the readings {{ readings }}.{% endif %}
         {% for line in bill.allocators -%}
-        - {{ line.radiator }} ({{ line.serial }}): billed {{ line.billed }}, read {#
-        #}{{ line.read if line.read is not none else (line.note or '-') }}{#
-        #}{{ ' — differs' if line.counts else '' }}
+        {% set read = cave_number(line.read) if line.read is not none
+          else (cave_sentence(line.note) if line.note else '-') -%}
+        {% if line.counts %}{#
+        #}- {{ cave_name(line.radiator) }} ({{ cave_name(line.serial) }}): billed {#
+        #}{{ cave_number(line.billed) }}, read {{ read }} — differs{% else %}{#
+        #}- {{ cave_name(line.radiator) }} ({{ cave_name(line.serial) }}): billed {#
+        #}{{ cave_number(line.billed) }}, read {{ read }}{% endif %}
         {% endfor %}
         {% endfor %}
         {% set months = state_attr('sensor.cave_costs_monthly_information', 'months') or [] -%}
@@ -659,8 +803,10 @@ views:
         |:--|--:|--:|--:|
         {% for m in months -%}
         {% set rated, difference = m.radiators_rated_units, m.difference -%}
-        | {{ m.month }} | {{ (m.units ~ ' units') if m.units is not none else (m.kwh ~ ' kWh') }} | {#
-        #}{{ rated if rated is not none else '-' }} | {{ difference if difference is not none else '-' }} |
+        | {{ cave_date(m.month) }} | {#
+        #}{{ (cave_number(m.units) ~ ' units') if m.units is not none else (cave_number(m.kwh) ~ ' kWh') }} | {#
+        #}{{ cave_number(rated) if rated is not none else '-' }} | {#
+        #}{{ cave_number(difference) if difference is not none else '-' }} |
         {% endfor %}
         {% endif %}
       entity_id:
@@ -700,29 +846,48 @@ views:
       icon: mdi:calendar-clock
     - type: markdown
       content: |
-        {% set days = [['monday', 'Mon'], ['tuesday', 'Tue'], ['wednesday', 'Wed'],
-           ['thursday', 'Thu'], ['friday', 'Fri'], ['saturday', 'Sat'], ['sunday', 'Sun']] -%}
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {% set names = {'monday': 'Mon',
+          'tuesday': 'Tue',
+          'wednesday': 'Wed',
+          'thursday': 'Thu',
+          'friday': 'Fri',
+          'saturday': 'Sat',
+          'sunday': 'Sun'} -%}
+        {% set days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] -%}
         {% set rooms = [
           ["sensor.cave_living_room_reason", "Wohnzimmer"],
           ["sensor.cave_bedroom_reason", "Schlafzimmer"],
           ["sensor.cave_bathroom_reason", "Bad"]
         ] -%}
         {% for entity, name in rooms -%}
-        **{{ name }}**
+        **{{ cave_name(name) }}**
         {% set week = state_attr(entity, 'week') -%}
         {% if week is mapping -%}
         {% set ns = namespace(groups=[]) -%}
-        {% for key, short in days -%}
+        {% for key in days -%}
         {% set periods = week.get(key) or [] -%}
-        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else 'eco all day' -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else '' -%}
         {% if ns.groups and ns.groups[-1][2] == text -%}
-        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], short, text]] -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], key, text]] -%}
         {% else -%}
-        {% set ns.groups = ns.groups + [[short, short, text]] -%}
+        {% set ns.groups = ns.groups + [[key, key, text]] -%}
         {% endif -%}
         {% endfor -%}
         {% for first, last, text in ns.groups -%}
-        - {{ first if first == last else first ~ '–' ~ last }}: {{ text }}
+        - {{ cave_word(first, names) if first == last
+          else cave_word(first, names) ~ '–' ~ cave_word(last, names) }}: {#
+        #}{{ cave_date(text) if text else 'eco all day' }}
         {% endfor %}
         {% else -%}
         Not known: the schedule helper cannot be read.
@@ -760,26 +925,35 @@ views:
       icon: mdi:battery-heart
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {% set ns = namespace(rows=[]) %}
         {% for s in states.sensor
            | selectattr('attributes.device_class', 'defined')
            | selectattr('attributes.device_class', 'eq', 'battery') %}
         {% if is_number(s.state) %}
         {% set unit = s.attributes.unit_of_measurement | default('%', true) %}
-        {% set ns.rows = ns.rows + [[s.state | float(0), s.name, s.state ~ ' ' ~ unit]] %}
+        {% set ns.rows = ns.rows + [[s.state | float(0), s.name, s.state, unit]] %}
         {% else %}
-        {% set ns.rows = ns.rows + [[101, s.name, s.state]] %}
+        {% set ns.rows = ns.rows + [[101, s.name, s.state, '']] %}
         {% endif %}
         {% endfor %}
         {% for s in states.binary_sensor
            | selectattr('attributes.device_class', 'defined')
            | selectattr('attributes.device_class', 'eq', 'battery') %}
-        {% set ns.rows = ns.rows + [[0 if s.state == 'on' else 102, s.name,
-           'low' if s.state == 'on' else ('ok' if s.state == 'off' else s.state)]] %}
+        {% set ns.rows = ns.rows + [[0 if s.state == 'on' else 102, s.name, s.state, none]] %}
         {% endfor %}
         {% if ns.rows %}
         {% for row in ns.rows | sort(attribute='0') -%}
-        - {{ row[1] }}: **{{ row[2] }}**
+        - {{ cave_name(row[1]) }}: **{% if row[3] is none %}{{ cave_word(row[2], {'on': 'low',
+          'off': 'ok',
+          'unknown': 'unknown',
+          'unavailable': 'unavailable'}) }}{#
+        #}{% elif row[3] %}{{ cave_number(row[2]) }} {{ cave_name(row[3]) }}{#
+        #}{% else %}{{ cave_word(row[2], {'unknown': 'unknown',
+          'unavailable': 'unavailable'}) }}{% endif %}**
         {% endfor %}
         {% else %}
         No battery sensors known to Home Assistant.
@@ -791,6 +965,7 @@ views:
       icon: mdi:lan-disconnect
     - type: markdown
       content: |
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {% set ns = namespace(names=[]) %}
         {% for s in states | selectattr('state', 'eq', 'unavailable') %}
         {% set d = device_id(s.entity_id) %}
@@ -805,7 +980,7 @@ views:
         {% endfor %}
         {% if ns.names %}
         {% for name in ns.names | sort -%}
-        - {{ name }}
+        - {{ cave_name(name) }}
         {% endfor %}
         {% else %}
         All devices are available.
@@ -817,26 +992,37 @@ views:
       icon: mdi:alert-circle
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_living_room_problem", "Wohnzimmer"],
           ["binary_sensor.cave_bedroom_problem", "Schlafzimmer"],
           ["binary_sensor.cave_bathroom_problem", "Bad"],
         ] -%}
+        {% set words = {'ok': 'ok',
+          'pending': 'pending',
+          'unresponsive': 'unresponsive',
+          'blocked': 'blocked',
+          'held': 'held',
+          'unavailable': 'unavailable',
+          'missing': 'missing'} -%}
         {% set ns = namespace(shown=0) -%}
         {% for entity, name in rooms -%}
         {% set s = states(entity) -%}
         {% if s != 'off' -%}
         {% set ns.shown = ns.shown + 1 -%}
         {% if s == 'on' -%}
-        **{{ name }}**: needs attention
+        **{{ cave_name(name) }}**: needs attention
         {% for message in state_attr(entity, 'messages') or [] -%}
-        - {{ message }}
+        - {{ cave_sentence(message) }}
         {% endfor -%}
         {% for thermostat, status in (state_attr(entity, 'thermostats') or {}).items() -%}
-        - {{ thermostat }}: {{ status }}
+        - {{ cave_name(thermostat) }}: {{ cave_word(status, words) }}
         {% endfor -%}
         {% else -%}
-        **{{ name }}**: {{ s }}
+        **{{ cave_name(name) }}**: {{ cave_word(s, {'unknown': 'unknown',
+          'unavailable': 'unavailable'}) }}
         {% endif -%}
         {{ "\n" }}{% endif -%}
         {% endfor -%}
@@ -965,27 +1151,46 @@ views:
       icon: mdi:calendar-clock
     - type: markdown
       content: |
-        {% set days = [['monday', 'Mon'], ['tuesday', 'Tue'], ['wednesday', 'Wed'],
-           ['thursday', 'Thu'], ['friday', 'Fri'], ['saturday', 'Sat'], ['sunday', 'Sun']] -%}
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {% set names = {'monday': 'Mon',
+          'tuesday': 'Tue',
+          'wednesday': 'Wed',
+          'thursday': 'Thu',
+          'friday': 'Fri',
+          'saturday': 'Sat',
+          'sunday': 'Sun'} -%}
+        {% set days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] -%}
         {% set rooms = [
           ["sensor.cave_living_room_reason", "Wohnzimmer"]
         ] -%}
         {% for entity, name in rooms -%}
-        **{{ name }}**
+        **{{ cave_name(name) }}**
         {% set week = state_attr(entity, 'week') -%}
         {% if week is mapping -%}
         {% set ns = namespace(groups=[]) -%}
-        {% for key, short in days -%}
+        {% for key in days -%}
         {% set periods = week.get(key) or [] -%}
-        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else 'eco all day' -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else '' -%}
         {% if ns.groups and ns.groups[-1][2] == text -%}
-        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], short, text]] -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], key, text]] -%}
         {% else -%}
-        {% set ns.groups = ns.groups + [[short, short, text]] -%}
+        {% set ns.groups = ns.groups + [[key, key, text]] -%}
         {% endif -%}
         {% endfor -%}
         {% for first, last, text in ns.groups -%}
-        - {{ first if first == last else first ~ '–' ~ last }}: {{ text }}
+        - {{ cave_word(first, names) if first == last
+          else cave_word(first, names) ~ '–' ~ cave_word(last, names) }}: {#
+        #}{{ cave_date(text) if text else 'eco all day' }}
         {% endfor %}
         {% else -%}
         Not known: the schedule helper cannot be read.
@@ -1103,27 +1308,46 @@ views:
       icon: mdi:calendar-clock
     - type: markdown
       content: |
-        {% set days = [['monday', 'Mon'], ['tuesday', 'Tue'], ['wednesday', 'Wed'],
-           ['thursday', 'Thu'], ['friday', 'Fri'], ['saturday', 'Sat'], ['sunday', 'Sun']] -%}
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {% set names = {'monday': 'Mon',
+          'tuesday': 'Tue',
+          'wednesday': 'Wed',
+          'thursday': 'Thu',
+          'friday': 'Fri',
+          'saturday': 'Sat',
+          'sunday': 'Sun'} -%}
+        {% set days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] -%}
         {% set rooms = [
           ["sensor.cave_bedroom_reason", "Schlafzimmer"]
         ] -%}
         {% for entity, name in rooms -%}
-        **{{ name }}**
+        **{{ cave_name(name) }}**
         {% set week = state_attr(entity, 'week') -%}
         {% if week is mapping -%}
         {% set ns = namespace(groups=[]) -%}
-        {% for key, short in days -%}
+        {% for key in days -%}
         {% set periods = week.get(key) or [] -%}
-        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else 'eco all day' -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else '' -%}
         {% if ns.groups and ns.groups[-1][2] == text -%}
-        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], short, text]] -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], key, text]] -%}
         {% else -%}
-        {% set ns.groups = ns.groups + [[short, short, text]] -%}
+        {% set ns.groups = ns.groups + [[key, key, text]] -%}
         {% endif -%}
         {% endfor -%}
         {% for first, last, text in ns.groups -%}
-        - {{ first if first == last else first ~ '–' ~ last }}: {{ text }}
+        - {{ cave_word(first, names) if first == last
+          else cave_word(first, names) ~ '–' ~ cave_word(last, names) }}: {#
+        #}{{ cave_date(text) if text else 'eco all day' }}
         {% endfor %}
         {% else -%}
         Not known: the schedule helper cannot be read.
@@ -1241,27 +1465,46 @@ views:
       icon: mdi:calendar-clock
     - type: markdown
       content: |
-        {% set days = [['monday', 'Mon'], ['tuesday', 'Tue'], ['wednesday', 'Wed'],
-           ['thursday', 'Thu'], ['friday', 'Fri'], ['saturday', 'Sat'], ['sunday', 'Sun']] -%}
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {% set names = {'monday': 'Mon',
+          'tuesday': 'Tue',
+          'wednesday': 'Wed',
+          'thursday': 'Thu',
+          'friday': 'Fri',
+          'saturday': 'Sat',
+          'sunday': 'Sun'} -%}
+        {% set days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] -%}
         {% set rooms = [
           ["sensor.cave_bathroom_reason", "Bad"]
         ] -%}
         {% for entity, name in rooms -%}
-        **{{ name }}**
+        **{{ cave_name(name) }}**
         {% set week = state_attr(entity, 'week') -%}
         {% if week is mapping -%}
         {% set ns = namespace(groups=[]) -%}
-        {% for key, short in days -%}
+        {% for key in days -%}
         {% set periods = week.get(key) or [] -%}
-        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else 'eco all day' -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else '' -%}
         {% if ns.groups and ns.groups[-1][2] == text -%}
-        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], short, text]] -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], key, text]] -%}
         {% else -%}
-        {% set ns.groups = ns.groups + [[short, short, text]] -%}
+        {% set ns.groups = ns.groups + [[key, key, text]] -%}
         {% endif -%}
         {% endfor -%}
         {% for first, last, text in ns.groups -%}
-        - {{ first if first == last else first ~ '–' ~ last }}: {{ text }}
+        - {{ cave_word(first, names) if first == last
+          else cave_word(first, names) ~ '–' ~ cave_word(last, names) }}: {#
+        #}{{ cave_date(text) if text else 'eco all day' }}
         {% endfor %}
         {% else -%}
         Not known: the schedule helper cannot be read.
