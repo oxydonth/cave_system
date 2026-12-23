@@ -58,15 +58,15 @@ header{display:grid;gap:8px;margin:0 auto 12px;max-width:1100px}
 .seg{display:flex;justify-content:center;gap:6px}.seg button{min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);font-size:13px}
 .seg button[aria-pressed=true]{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.45);font-weight:600}
 .seg button[aria-pressed=true]::before{content:"✓ "}
-.grid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);max-width:1100px;margin:0 auto;align-items:start}
-.col{display:grid;gap:12px;min-width:0}
-section{min-width:0;padding:14px;border-radius:20px;background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid var(--line)}
+.grid{max-width:1100px;margin:0 auto;column-gap:12px}
+.col{display:contents}
+section{break-inside:avoid;margin:0 0 12px;min-width:0;padding:14px;border-radius:20px;background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid var(--line)}
 h2{margin:0 0 8px;font-size:16px;font-weight:600}h3{margin:12px 0 2px;font-size:14px;font-weight:600}
 h3 button{min-height:44px;text-align:left;font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,255,255,.35)}
 .f{padding:7px 0;border-top:1px solid var(--line)}.f:first-of-type{border-top:0}
 .r{display:flex;justify-content:space-between;align-items:baseline;gap:4px 10px;flex-wrap:wrap}
 .r>span:first-child{color:var(--ink2)}.r .v{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums}.v b{font-size:17px;font-weight:600}
-.d{margin-left:8px;white-space:nowrap;font-weight:600}
+.nw{white-space:nowrap}.d{margin-left:8px;white-space:nowrap;font-weight:600}
 .s{color:var(--ink2);font-size:12.5px;text-align:right}
 .note{color:var(--ink2);font-size:12.5px;margin:6px 0 0}
 .chart{display:block;width:100%;max-width:640px;height:auto;margin:6px auto 0}
@@ -76,7 +76,7 @@ h3 button{min-height:44px;text-align:left;font-weight:600;text-decoration:underl
 .key .u i{background:repeating-linear-gradient(45deg,rgba(255,255,255,.55) 0 1.5px,transparent 1.5px 4px);border:1px solid rgba(255,255,255,.4);box-sizing:border-box}
 .read{min-height:1.4em;text-align:center;font-size:13px;margin-top:4px}
 .link{min-height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line);background:rgba(255,255,255,.07)}
-@container (min-width:720px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (min-width:720px){.grid{column-count:2}}
 `;
 
 class CaveMonthCard extends HTMLElement {
@@ -118,7 +118,8 @@ class CaveMonthCard extends HTMLElement {
       ).then(result => {
         clearTimeout(timer);
         if (seq !== this._seq) return;              // an answer for a month no longer shown
-        if (result.ok && !result.ok.ranges) result = {failed: true};
+        const spans = result.ok?.ranges;
+        if (result.ok && !(spans?.now && spans.before && spans.year)) result = {failed: true};
         this._data[part] = result;
         if (result.ok && MONTH.test(result.ok.first)) this._first[part] = result.ok.first;
         this._draw();
@@ -248,7 +249,7 @@ class CaveMonthCard extends HTMLElement {
   _range(levels, unit, digits) {
     const say = key => known(levels.low[key].value) ? `${this._fmt(levels.low[key].value, digits)} … ${this._value(levels.high[key].value, unit, digits)}` : "";
     const now = say("now"), then = say(this._compare);
-    return now || then ? `<div class="s">${esc(this._t("low"))} … ${esc(this._t("high"))}: ${esc(now || this._t("noFigure"))}${then ? ` · ${esc(this._monthName(this._other, false))}: ${esc(then)}` : ""}</div>` : "";
+    return now || then ? `<div class="s">${esc(this._t("low"))} … ${esc(this._t("high"))}: <span class="nw">${esc(now || this._t("noFigure"))}</span></div>${then ? `<div class="s">${esc(this._monthName(this._other, false))}: <span class="nw">${esc(then)}</span></div>` : ""}` : "";
   }
   _openings(a) {
     return this._section(this._t("windows"), a.windows.map(line => `<h3>${esc(line.names.join(", "))}</h3>`
