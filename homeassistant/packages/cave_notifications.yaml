@@ -150,6 +150,15 @@ template:
         humidity:
           en: "%(name)s: humidity is %(number)s %%, time to air the room"
           de: "%(name)s: %(number)s %% Luftfeuchte. Lüfte den Raum."
+        # Where binary_sensor.cave_<room>_airing_damp exists, in every state of it (concept section
+        # 5.15, E16).
+        humidity_damp:
+          en: >-
+            %(name)s: humidity is %(number)s %%. Air briefly with the window wide open, but only
+            while the dashboard shows that airing does no harm.
+          de: >-
+            %(name)s: %(number)s %% Luftfeuchte. Lüfte kurz mit weit geöffnetem Fenster, aber
+            nur, solange das Dashboard zeigt, dass Lüften nicht schadet.
         problem: {en: "%(name)s: %(what)s", de: "%(name)s: %(what)s"}
         no_detail: {en: "something needs attention", de: "etwas stimmt nicht, sieh nach"}
         summary: {en: "%(count)s new: %(sentences)s", de: "%(count)s neu: %(sentences)s"}
@@ -438,7 +447,10 @@ template:
         {% if room.reading > humidity_above
            or (key in before and room.reading >= humidity_clear) %}
         {% set value = '%g' | format(room.reading) %}
-        {% set ns.found = dict(ns.found, **{key: texts.humidity[language] | format(
+        {% set damp = room.room is not none
+           and states['binary_sensor.cave_' ~ room.room ~ '_airing_damp'] is not none %}
+        {% set ns.found = dict(ns.found, **{key:
+             texts['humidity_damp' if damp else 'humidity'][language] | format(
              name=room.name,
              number=value | replace('.', ',') if language == 'de' else value)}) %}
         {% endif %}

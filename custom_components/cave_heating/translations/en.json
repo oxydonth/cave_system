@@ -43,6 +43,13 @@
           "off": "Not paused",
           "on": "Paused"
         }
+      },
+      "airing_damp": {
+        "name": "Airing brings damp in",
+        "state": {
+          "on": "Brings damp in",
+          "off": "No harm"
+        }
       }
     },
     "button": {
@@ -451,6 +458,14 @@
         "state_attributes": {
           "rooms": {
             "name": "Rooms"
+          }
+        }
+      },
+      "summer_hints": {
+        "name": "Summer hints",
+        "state_attributes": {
+          "last": {
+            "name": "Last hints"
           }
         }
       }

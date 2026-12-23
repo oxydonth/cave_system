@@ -239,6 +239,13 @@ is counted. The tile's dialog (hold the tile) shows the attribute `last`, which 
 reminder judged last: the day, the result, the rooms named and the dew points. That is where to
 look when a morning was quiet. Without the key there is no tile.
 
+**The summer hints.** With `summer_hints` in `heating.yaml` (concept section 5.15) the home's section
+has a tile of `switch.cave_summer_hints` after the airing reminder's. It governs the messages only;
+the tile's dialog shows the attribute `last`, which says what each hint found. A room marked
+`damp_in_summer` has a line on the start view, and on its page if it is heated: "Airing brings damp
+in now", "Airing does no harm now" or that it is not known. Like the other words of the dashboard
+the line is in the language of the dashboard's file.
+
 **The holiday's card.** With `holiday` in `heating.yaml` (also `holiday: {}`; concept section
 5.11) the home's section on "More" ends with a heading "Holiday" and:
 
@@ -1323,6 +1330,28 @@ would not have dried a room, or none was damp enough), `holiday`, `nobody_home` 
 before 11:00), `no_outdoor_reading` (the outdoor temperature or humidity was missing or stale and
 did not return before 11:00), `no_room_reading` (no room qualified and a room's sensors had no reading, until 11:00), or the same behind `waiting_` while it still tries. To send it to a
 second phone, see "Sending a copy to a second phone" above.
+
+**The summer hints** (only with `summer_hints:` in `heating.yaml`; concept section 5.15) come from
+`cave_heating` through the same script. They go to `summer_hints.recipients`, or to the one phone of
+`input_text.cave_notify_service`. Each at most once a day:
+
+| Notification id | When | Text |
+|---|---|---|
+| `cave_heating_summer_windows` | Evening, 18:00 to 22:30, after a warm day | `The outdoor sensor reads 21.5 °C, cooler than in Room A (26.4 °C) and Room B (25.2 °C). Open the windows to let the warmth out.` With `weather` set: `It is cooler outside (21.5 °C) than in …` |
+| `cave_heating_summer_windows` | Morning, 06:30 to 12:00 (replaces the evening's) | `The outdoor sensor reads 24.6 °C, now warmer than in Room A (24.1 °C). Close the windows: Room A. Perhaps still open: Room B.` With `weather` set: `It is now warmer outside (24.6 °C) than in …` |
+| `cave_heating_damp_<room>` | A marked room turns damp (at most once a week), or its window is open while it is | `Better not air Cellar for now: the air outside is damper (dew point 17.2 °C) than the air in it (13.1 °C). The dashboard shows when airing does no harm again.` |
+
+A message that is no longer true is removed, from the interface and the phone: the evening hint
+when it gets warmer outside than in the coolest room it named, the morning hint when it is no
+longer warmer outside than in the room it named (at the latest at midnight), a damp room's when
+airing has done no harm for 15 minutes or its window is closed (at the latest, a window's at the
+end of its day, the other after 7 days). The "Mould risk" and "High humidity" messages of a marked
+room always say to air briefly only while the dashboard shows that airing does no harm.
+
+**Where to hang the outdoor sensor:** on the north side, in the shade, in free air. A sensor in the
+sun reads several degrees high; in its graph a sunny hour shows as a sharp rise that a shaded one
+does not have. **If your sensor gets any sun, set `summer_hints.weather`**, so that both sources
+must agree; without it you are told to close the windows while it is still cool outside.
 
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also
