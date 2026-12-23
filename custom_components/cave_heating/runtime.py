@@ -60,8 +60,10 @@ from .builtin_features import (
     InsightsFeature,
     MouldFeature,
     ReminderFeature,
+    SummerHintsFeature,
 )
 from .const import (
+    AIRING_DAMP,
     AIRING_REMINDER,
     APPLIED_FILE_PARTS,
     DOMAIN,
@@ -76,6 +78,7 @@ from .const import (
 )
 from .const import HOLIDAY as HOLIDAY
 from .const import SENSOR_CORRECTION as SENSOR_CORRECTION
+from .const import SUMMER_HINTS as SUMMER_HINTS
 from .const import WINDOW_REMINDER as WINDOW_REMINDER
 from .correction import Correction, CorrectionState
 from .driver import (
@@ -161,6 +164,7 @@ from .summer import (
     Notification,
     SummerMode,
 )
+from .summer_hints import SummerHints
 from .texts import say
 from .values import number as _float
 from .window_guess import WindowGuess
@@ -224,6 +228,7 @@ HOME_EXTRA_DOMAINS: Final = {
     PREHEAT: "switch",
     WINDOW_REMINDER: "switch",
     AIRING_REMINDER: "switch",
+    SUMMER_HINTS: "switch",
     MOULD_PROTECTION: "switch",
     MOULD_PROTECTION_TEMPERATURE: "number",
     WATCHED_ROOMS: "sensor",
@@ -478,6 +483,7 @@ class HeatingRuntime:
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
+        self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
         self._book = BookFeature(self, self._insights, book)
         self._correction = CorrectionFeature(self)
         self._failed_steps: set[Feature[Any]] = set()
@@ -494,6 +500,9 @@ class HeatingRuntime:
             self._guess,
             self._holiday,
             self._mould,
+            # Before the airing reminder: a morning hint sent now keeps it from judging the day
+            # (concept section 5.15, E7).
+            self._hints,
             # After the mould guard: it reads the guard's present risks (concept section 5.14).
             self._airing,
             # After the mould guard and the guess: it keeps what they say (section 5.8).
@@ -503,6 +512,8 @@ class HeatingRuntime:
         ]
         self._mould_adders: list[Callable[[set[str]], None]] = []
         self.mould_sensors: set[str] = set()  # the rooms whose mould risk sensor was added
+        self._damp_adders: list[Callable[[set[str]], None]] = []
+        self.damp_sensors: set[str] = set()  # the rooms whose airing sensor was added
         # Work package 48: the range each thermostat reported last, kept across restarts, and
         # what the home's settings may be set to: the away and holiday temperatures over every
         # room, the mould protection's over the rooms the guard covers.
@@ -618,6 +629,15 @@ class HeatingRuntime:
     def airing(self) -> Airing | None:
         """The airing reminder while the applied file asks for it (concept section 5.14)."""
         return self._airing.instance
+
+    @property
+    def summer_hints(self) -> SummerHints | None:
+        """The summer hints while the applied file asks for them (concept section 5.15)."""
+        return self._hints.instance
+
+    def airing_brings_damp(self, room_id: str) -> str | None:
+        """E16 of concept section 5.15: whether "Mould risk" says not to air the room now."""
+        return self._hints.airing_brings_damp(room_id, dt_util.utcnow())
 
     # --- Stored state and the parts' errors (issue #166) ---------------------------------------
 
@@ -971,6 +991,10 @@ class HeatingRuntime:
             mould_rooms = self.wanted_mould_sensors() - self.mould_sensors
             for mould_adder in self._mould_adders:
                 mould_adder(mould_rooms)
+        if self._damp_adders:
+            damp_rooms = self.wanted_damp_sensors() - self.damp_sensors
+            for damp_adder in self._damp_adders:
+                damp_adder(damp_rooms)
         if self._running:
             self._subscribe()
             self._read_all(now)
@@ -1007,6 +1031,21 @@ class HeatingRuntime:
         """The sensor platform adds the mould risk sensors that a reload asks for through this."""
         self._mould_adders.append(adder)
 
+    def wanted_damp_sensors(self) -> set[str]:
+        """The rooms whose ``binary_sensor.cave_<room>_airing_damp`` the file asks for (E8)."""
+        if self.summer_hints is None:
+            return set()
+        return {
+            room.id
+            for room in self.config.all_rooms
+            if room.damp_in_summer and (room.id in self.rooms or room.id in self.watched)
+        }
+
+    @callback
+    def register_damp_adder(self, adder: Callable[[set[str]], None]) -> None:
+        """The binary sensor platform adds the airing sensors a reload asks for through this."""
+        self._damp_adders.append(adder)
+
     def wanted_insight_entities(self) -> set[tuple[str, str]]:
         """The rooms' insights sensors the configuration in effect asks for (section 5.8)."""
         if self.config.insights is None:
@@ -1036,6 +1075,8 @@ class HeatingRuntime:
             wanted.add(WINDOW_REMINDER)
         if self.config.airing_reminder is not None:
             wanted.add(AIRING_REMINDER)
+        if self.config.summer_hints is not None:
+            wanted.add(SUMMER_HINTS)
         if self.config.holiday is not None:
             wanted.add(HOLIDAY)
         if self.config.mould is not None:
@@ -1099,6 +1140,13 @@ class HeatingRuntime:
             if entity_id is not None:
                 entities.async_remove(entity_id)
         self.mould_sensors &= mould_rooms
+        damp_rooms = self.wanted_damp_sensors()
+        for room_id in {*self.rooms, *self.watched} - damp_rooms:
+            unique_id = f"{room_id}_{AIRING_DAMP}"
+            entity_id = entities.async_get_entity_id("binary_sensor", DOMAIN, unique_id)
+            if entity_id is not None:
+                entities.async_remove(entity_id)
+        self.damp_sensors &= damp_rooms
         registry = dr.async_get(self.hass)
         wanted: dict[str, RoomConfig | WatchedRoomConfig] = {
             f"{ROOM_DEVICE_PREFIX}{room_id}": room.config for room_id, room in self.rooms.items()
@@ -1107,7 +1155,7 @@ class HeatingRuntime:
         wanted |= {
             f"{WATCHED_DEVICE_PREFIX}{room_id}": room
             for room_id, room in self.watched.items()
-            if room_id in mould_rooms
+            if room_id in mould_rooms or room_id in damp_rooms
         }
         for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
             identifiers = {value for domain, value in device.identifiers if domain == DOMAIN}
@@ -1122,6 +1170,7 @@ class HeatingRuntime:
                     for prefix in (ROOM_DEVICE_PREFIX, WATCHED_DEVICE_PREFIX):
                         if key.startswith(prefix):
                             self.mould_sensors.discard(key.removeprefix(prefix))
+                            self.damp_sensors.discard(key.removeprefix(prefix))
             elif device.name != matching[0].name:
                 registry.async_update_device(device.id, name=matching[0].name)
 
@@ -2214,6 +2263,29 @@ class HeatingRuntime:
         """The morning's message through ``script.cave_notify``, once for each of ``recipients``
         with its ``notify_service``, or once as every other notification goes when there are
         none (A7). Its id is the phone app's tag, so that the next day's replaces it there."""
+        self._send_stored(message, recipients, "airing")
+
+    # --- Concept section 5.15: the summer hints ---------------------------------------------------
+
+    def send_hint(self, message: Message, recipients: Sequence[str]) -> None:
+        """A summer hint or a damp message, sent as the airing reminder's (E14, E15)."""
+        self._send_stored(message, recipients, "summer hints")
+
+    def clear_hint(self, key: str, recipients: Sequence[str]) -> None:
+        """Remove a message of the summer hints from the UI and each recipient's phone (E15)."""
+        for service in recipients or (None,):
+            self._clear(key, notify_service=service)
+
+    @callback
+    def set_summer_hints(self, on: bool) -> None:
+        """``switch.cave_summer_hints``: it governs messages only."""
+        if self.summer_hints is None:
+            return
+        self.summer_hints.turn(on)
+        self._evaluate()
+
+    def _send_stored(self, message: Message, recipients: Sequence[str], what: str) -> None:
+        """Send a message whose day is in the state file, once for each recipient."""
         if message.message is None:
             return
         actions = [
@@ -2224,14 +2296,14 @@ class HeatingRuntime:
         text = message.message
 
         async def send() -> None:
-            # The judged day is written before anything is sent (A8): a stop between the two
-            # loses this morning's message and never sends a second one.
+            # The day is written before anything is sent (A8, E14): a stop between the two
+            # loses this message and never sends a second one.
             try:
                 data = self._serialize()
                 await self._store.async_save(data)
                 self._saved = data
             except Exception:  # the message still goes; a stop now could repeat it
-                _LOGGER.exception("The state file could not be written before the airing message")
+                _LOGGER.exception("The state file could not be written before the %s message", what)
             for service in recipients or (None,):
                 self.notify(
                     Notification(message.key, message.title, text),
@@ -2240,7 +2312,7 @@ class HeatingRuntime:
                     notify_service=service,
                 )
 
-        self.entry.async_create_task(self.hass, send(), f"{DOMAIN} airing", eager_start=False)
+        self.entry.async_create_task(self.hass, send(), f"{DOMAIN} {what}", eager_start=False)
 
     @callback
     def set_airing_reminder(self, on: bool) -> None:
@@ -2357,7 +2429,7 @@ class HeatingRuntime:
         """Remove a notification of this integration from the UI; nothing is pushed."""
         self._call("persistent_notification", "dismiss", {"notification_id": f"{DOMAIN}_{key}"})
 
-    def _clear(self, key: str) -> None:
+    def _clear(self, key: str, *, notify_service: str | None = None) -> None:
         """Remove a notification sent with its tag from the UI and from the phone app, through
         ``script.cave_notify_clear`` (section 6); from the UI alone while that script does not
         exist or fails. The script sends the app ``clear_notification``, which shows nothing, and
@@ -2370,7 +2442,8 @@ class HeatingRuntime:
                     await self.hass.services.async_call(
                         "script",
                         CLEAR_SCRIPT,
-                        {"notification_id": notification_id, "tag": notification_id},
+                        {"notification_id": notification_id, "tag": notification_id}
+                        | ({"notify_service": notify_service} if notify_service else {}),
                         blocking=True,
                     )
                     return
@@ -3118,6 +3191,7 @@ class HeatingRuntime:
             "holiday": stored.get(HOLIDAY),
             "mould": stored.get(MOULD),
             "airing_reminder": stored.get(AIRING_REMINDER),
+            "summer_hints": stored.get(SUMMER_HINTS),
             "limits": {
                 "home": self.home_limits.to_dict(),
                 "mould": self.mould_limits.to_dict(),

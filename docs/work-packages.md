@@ -3868,7 +3868,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP87 — Summer heat
 
-**State:** planned on 23 December 2026; not started. No hurry: it is useful from about May. One pull request.
+**State:** built, in review. Planned on 23 December 2026. No hurry: it is useful from about May. One pull request.
 
 **Waits for:** work packages 71 (the pattern: one module and one entry in the list of features), 73 (the messages' language) and 76 (`sensor.cave_open_windows`). It takes account of the cooling (25) and the weather warnings (83) where a home has them, and needs neither.
 
@@ -3934,7 +3934,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 - A unit that cools, one that stopped 29 and 31 minutes ago, one unavailable, none configured. Each case of E6 and E7.
 - Every source of an open window, and none, gives its sentence in both languages; nothing says "open" of a room without a contact that says so.
 - The basement: the dew points against the guard's table; both limits of E8 and the way back; a dry hot day; a missing humidity on either side gives "not known" and no message. At 17 °C inside and 30 °C outside the wall is not taken as warmer than the room.
-- While a room's sensor of E16 is on, its "Mould risk" and "High humidity" messages give the sentence of E16 and no advice to air, in both languages; off or unavailable, they are as before, and levels and limits are the same in all three. A guarded room without the mark, on a humid summer day (19 °C and 81 % inside, 28 °C and 60 % outside), gets the sentence too, and on a cold day the advice to air.
+- The "Mould risk" and "High humidity" messages of a marked room give the one sentence of E16 (air briefly, but only while the dashboard shows that airing does no harm) in both languages, whether its sensor is on, off or unavailable, so no two messages of the room can advise the opposite; levels and limits are the same in all three. A guarded room without the mark, on a humid summer day (19 °C and 81 % inside, 28 °C and 60 % outside), gets its sentence of E16, and on a cold day the advice to air.
 - Somebody home ten minutes later; a holiday; a restart before, during and after each hint; the days of the clock change: at most one message of each kind a day. A sensor silent for 91 minutes takes its room out.
 - A home without the block has no entity, no text and unchanged golden files. `make check`, the pipeline and the server rehearsal are green.
 
