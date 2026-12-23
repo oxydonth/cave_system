@@ -7,6 +7,7 @@ views:
   type: panel
   cards:
   - type: custom:cave-neon-card
+    language: en
     settings_path: /cave-heating/rooms
     maintenance_path: /cave-heating/maintenance
     rooms:
@@ -40,53 +41,27 @@ views:
     words:
     - - en.parcel
       - parcel
-    - - de.parcel
-      - Paket
     - - en.parcels
       - parcels
-    - - de.parcels
-      - Pakete
     - - en.parcelDone
       - Parcel delivered
-    - - de.parcelDone
-      - Paket zugestellt
     - - en.onWay
       - on the way
-    - - de.onWay
-      - unterwegs
     - - en.today
       - today
-    - - de.today
-      - heute
     - - en.tomorrow
       - tomorrow
-    - - de.tomorrow
-      - morgen
     - - en.by
       - by
-    - - de.by
-      - bis
     - - en.pickup
       - ready for pickup
-    - - de.pickup
-      - abholbereit
     - - en.dhl
-      - DHL
-    - - de.dhl
       - DHL
     - - en.hermes
       - Hermes
-    - - de.hermes
-      - Hermes
     - - en.dpd
-      - DPD
-    - - de.dpd
       - DPD
     - - en.ups
       - UPS
-    - - de.ups
-      - UPS
     - - en.amazon
-      - Amazon
-    - - de.amazon
       - Amazon

@@ -493,8 +493,9 @@ and apply. `stays_on` takes the `id`s of lamps of the file; a wrong one is refus
   and a lamp with `dusk` can come on again (rule B9): at dusk, if you press early, or when somebody
   comes home later in the evening.
 
-The words are German while **Notify: message language** is `Deutsch`; the wall dashboard follows
-the language of the user's profile, as the rest of its card does.
+The dashboards, the wall dashboard among them, are German while **Language of messages and dashboard**
+is `Deutsch`; after a change they are when they are made anew ([The language of messages and
+dashboard](dashboard-and-notifications.md#the-language-of-messages-and-dashboard)).
 
 **A machine's plug is no lamp.** `apply` refuses a lamp whose `entity` is the `switch` of a machine
 in `cave/laundry.yaml`. It can only see what that file says: a machine entered there without its

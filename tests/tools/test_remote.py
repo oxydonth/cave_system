@@ -445,13 +445,14 @@ def test_the_mapping_is_in_words_under_the_lamps_tiles() -> None:
 
     assert overview[0]["heading"] == "Lamps"
     tiles = [item["entity"] for item in overview if item["type"] == "tile"]
-    assert tiles[-3:] == [
+    assert tiles[-2:] == [
         "light.winter_garden_lamp",  # the last lamp
-        "input_button.cave_everything_off",
         "input_button.cave_everything_off",
     ]
     assert position == len(overview) - 1
-    assert overview[position - 1]["content"].startswith("{% set de")  # the lamps' line
+    assert overview[position - 1]["content"].endswith(
+        "{%- if ns.lost %} Not reachable: {{\n  ns.lost | join(', ') }}.{% endif %}\n"
+    )
     assert card["content"] == (
         "**Remote**\n"
         "\n"

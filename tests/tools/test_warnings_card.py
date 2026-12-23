@@ -8,7 +8,6 @@ import pytest
 import yaml
 
 from tools.render_dashboard import (
-    WARNING_WORDS,
     DashboardError,
     check_dashboard,
     main,
@@ -39,13 +38,8 @@ def test_the_cards_of_a_home_with_warnings(dwd: Path) -> None:
     (card,) = [c for c in view(dashboard, "rooms") if "cave_weather_warnings" in str(c)]
     assert card["show_empty"] is False
     assert card["tap_action"] == {"action": "navigate", "navigation_path": "/cave-heating/more"}
-    headings = {
-        c["heading"]: c["visibility"][0]
-        for c in view(dashboard, "more")
-        if c.get("heading") in WARNING_WORDS["heading"]
-    }
-    assert headings["Weather warnings"]["state_not"] == "Deutsch"
-    assert headings["Wetterwarnungen"]["state"] == "Deutsch"
+    (heading,) = [c for c in view(dashboard, "more") if c.get("icon") == "mdi:alert"]
+    assert heading == {"type": "heading", "heading": "Weather warnings", "icon": "mdi:alert"}
     (entry,) = [
         c for c in view(dashboard, "rooms") if str(c.get("content", "")).startswith("**More")
     ]
@@ -57,11 +51,26 @@ def test_the_cards_of_a_home_with_warnings(dwd: Path) -> None:
         "path": "/cave-heating/more",
         "windows": "sensor.cave_open_windows",
     }
+    assert {key.split(".")[0] for key, _ in wall["words"]} == {"en"}
+
+
+def test_a_german_file_holds_german_only(dwd: Path) -> None:
+    dashboard = yaml.safe_load(render_file(HEATING, dwd=dwd, language="de"))
+    (heading,) = [c for c in view(dashboard, "more") if c.get("icon") == "mdi:alert"]
+    assert heading["heading"] == "Wetterwarnungen"
+    assert "Weather" not in yaml.safe_dump(view(dashboard, "more")[:4])
+
+    (wall,) = yaml.safe_load(render_wall_file(HEATING, dwd=dwd, language="de"))["views"][0]["cards"]
+    words = dict(wall["words"])
+    assert wall["language"] == "de"
+    assert words["de.storm"] == "Sturm"
+    assert {key.split(".")[0] for key in words} == {"de"}
 
 
 def test_a_home_without_dwd_yaml_has_no_card_and_no_chip() -> None:
     assert "cave_weather_warnings" not in render_file(HEATING)
     assert "weather warnings" not in render_file(HEATING).lower()
+    assert "Wetterwarnungen" not in render_file(HEATING, language="de")
     assert "cave_weather_warnings" not in render_wall_file(HEATING)
 
 

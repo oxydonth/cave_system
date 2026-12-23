@@ -533,6 +533,22 @@ def test_the_language_follows_home_assistants(browser: Browser, name: str) -> No
 
 
 @pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
+@pytest.mark.parametrize("profile", ["en", "de", "fr"])
+@pytest.mark.parametrize(
+    ("key", "outside", "six"), [("en", "Outside", "6.4"), ("de", "Außen", "6,4")]
+)
+def test_the_cards_language_key_wins_over_the_profile(
+    browser: Browser, name: str, profile: str, key: str, outside: str, six: str
+) -> None:
+    """Work package 79: the generator writes the file's language into the card."""
+    config = cards.plan_config() if name.endswith("plan") else cards.wall_config()
+    card = cards.open_card(
+        browser, name, config | {"language": key}, before=f"language = '{profile}'"
+    )
+    assert f"{outside} {six} °C · 80 %" in card.text(".chip.out")
+
+
+@pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
 @pytest.mark.parametrize("state", ["unknown", "unavailable", "", "abc", None])
 def test_a_value_that_is_none_is_a_dash(browser: Browser, name: str, state: str | None) -> None:
     card = made(browser, name)

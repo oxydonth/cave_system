@@ -7,6 +7,7 @@ views:
   type: panel
   cards:
   - type: custom:cave-wall-card
+    language: en
     settings_path: /cave-heating/rooms
     maintenance_path: /cave-heating/maintenance
     rooms:
@@ -40,13 +41,7 @@ views:
     words:
     - - en.noBins
       - No bin dates left
-    - - de.noBins
-      - Keine Abholtermine mehr
     - - en.today
       - today
-    - - de.today
-      - heute
     - - en.tomorrow
       - tomorrow
-    - - de.tomorrow
-      - morgen
