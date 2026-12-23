@@ -36,7 +36,10 @@ from tests.tools.parts import (
 )
 from tools import render_dashboard
 from tools.render_dashboard import (
+    NEON,
+    WALL,
     DashboardError,
+    Look,
     build_dashboard,
     check_dashboard,
     load_home,
@@ -84,6 +87,7 @@ BUILT_IN_CARDS = {
     "map",
     "custom:cave-plan-card",
     "custom:cave-wall-card",
+    "custom:cave-neon-card",
 }
 BUILT_IN_FEATURES = {
     "climate-hvac-modes",
@@ -136,24 +140,65 @@ def built(home: str) -> dict[str, Any]:
     return result
 
 
-def rendered_wall(home: str) -> str:
-    """The golden home's wall dashboard."""
+def rendered_wall(home: str, look: Look = WALL) -> str:
+    """The golden home's wall dashboard, or the same in another look."""
     folder = GOLDEN / home
     return render_wall_file(
         folder / "heating.yaml",
         garage=_optional(home, "garage.yaml"),
         lamps=_optional(home, "lamps.yaml"),
         laundry=_optional(home, "laundry.yaml"),
+        look=look,
     )
 
 
+@pytest.mark.parametrize("look", [WALL, NEON], ids=["wall", "neon"])
 @pytest.mark.parametrize("home", WALL_GOLDENS)
-def test_the_wall_dashboard_matches_the_golden_file(home: str) -> None:
-    actual = rendered_wall(home)
-    golden = GOLDEN / home / "wall.yaml"
+def test_the_wall_dashboard_matches_the_golden_file(home: str, look: Look) -> None:
+    actual = rendered_wall(home, look)
+    golden = GOLDEN / home / look.file
     if os.environ.get("UPDATE_GOLDEN"):
         golden.write_text(actual, encoding="utf-8")
     assert actual == golden.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("home", WALL_GOLDENS)
+def test_the_neon_dashboard_is_the_wall_dashboard_with_another_card(home: str) -> None:
+    """Everything shown and everything that may be switched is the wall's: only the card's type
+    and the dashboard's own name differ."""
+    wall = yaml.safe_load(rendered_wall(home))
+    neon = yaml.safe_load(rendered_wall(home, NEON))
+    assert (neon["title"], neon["views"][0]["title"], neon["views"][0]["path"]) == (
+        "Neon",
+        "Neon",
+        "neon",
+    )
+    (ours,), (theirs,) = wall["views"][0]["cards"], neon["views"][0]["cards"]
+    if ours["type"] == "custom:cave-wall-card":
+        assert theirs == ours | {"type": "custom:cave-neon-card"}
+    else:
+        assert theirs == ours  # the note of a home without rooms
+    assert neon["views"][0]["type"] == "panel"
+
+
+@pytest.mark.parametrize(
+    "folder",
+    sorted(path.parent for path in Path(__file__).parent.glob("golden*/**/wall.yaml")),
+    ids=lambda folder: folder.name,
+)
+def test_every_golden_homes_two_wall_dashboards_differ_in_name_and_card_type_only(
+    folder: Path,
+) -> None:
+    """The homes with parcels and bins have their golden files elsewhere: the same holds there."""
+    wall = (folder / "wall.yaml").read_text(encoding="utf-8")
+    neon = (folder / "neon.yaml").read_text(encoding="utf-8")
+    expected = yaml.safe_load(wall)
+    expected["title"] = expected["views"][0]["title"] = "Neon"
+    expected["views"][0]["path"] = "neon"
+    for card in expected["views"][0]["cards"]:
+        if card["type"] == "custom:cave-wall-card":
+            card["type"] = "custom:cave-neon-card"
+    assert yaml.safe_load(neon) == expected
 
 
 def _golden_diff(expected: str, actual: str, name: str) -> str:
@@ -487,8 +532,9 @@ def _all_used_types() -> set[tuple[str, str]]:
     used: set[tuple[str, str]] = set()
     for home in HOMES:
         used.update(_walk_types(yaml.safe_load(rendered(home))))
-        (wall,) = yaml.safe_load(rendered_wall(home))["views"]
-        used.update(("card", card["type"]) for card in wall["cards"])
+        for look in (WALL, NEON):
+            (wall,) = yaml.safe_load(rendered_wall(home, look))["views"]
+            used.update(("card", card["type"]) for card in wall["cards"])
     return used
 
 
@@ -505,7 +551,7 @@ def test_only_listed_cards_features_and_badges_are_used() -> None:
     assert {t for kind, t in used if kind == "view option"} <= BUILT_IN_VIEW_OPTIONS
     assert {t for kind, t in used if kind == "grid option"} <= BUILT_IN_GRID_OPTIONS
     custom = {t for _, t in used if t.startswith("custom:")}
-    assert custom == {"custom:cave-plan-card", "custom:cave-wall-card"}
+    assert custom == {"custom:cave-plan-card", "custom:cave-wall-card", "custom:cave-neon-card"}
 
 
 def test_the_generators_allow_list_is_the_written_out_list() -> None:
@@ -855,7 +901,12 @@ def test_the_dashboard_is_written_to_the_given_file(tmp_path: Path) -> None:
     wall = output.with_name("wall.yaml")
     assert wall.read_text() == rendered_wall("demo_home")
     assert wall.stat().st_mode & 0o777 == 0o644
-    assert sorted(output.parent.iterdir()) == [output, wall]
+    floor_plan = output.with_name("floor_plan.yaml")
+    assert floor_plan.stat().st_mode & 0o777 == 0o644
+    neon = output.with_name("neon.yaml")
+    assert neon.read_text() == rendered_wall("demo_home", NEON)
+    assert neon.stat().st_mode & 0o777 == 0o644
+    assert sorted(output.parent.iterdir()) == [floor_plan, output, neon, wall]
 
 
 def test_a_dashboard_that_is_already_right_is_not_written_again(tmp_path: Path) -> None:
@@ -871,7 +922,12 @@ def test_a_dashboard_that_is_already_right_is_not_written_again(tmp_path: Path) 
 
     after = output.stat()
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
-    assert sorted(output.parent.iterdir()) == [output, output.with_name("wall.yaml")]
+    assert sorted(output.parent.iterdir()) == [
+        output.with_name("floor_plan.yaml"),
+        output,
+        output.with_name("neon.yaml"),
+        output.with_name("wall.yaml"),
+    ]
 
 
 @pytest.mark.parametrize(

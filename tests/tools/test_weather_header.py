@@ -16,17 +16,17 @@ import pytest
 import yaml
 
 from tests.tools.parts import home_cards, other_sections
+from tools import dashboard_texts
 from tools.render_dashboard import (
-    GRAPH_TITLE,
     OUTDOOR_TEMPERATURE,
     SEASON,
-    SEASON_TEMPLATE,
     build_dashboard,
     check_dashboard,
     main,
     parse_home,
     render,
     render_file,
+    season_template,
 )
 
 GOLDEN = Path(__file__).parent / "golden"
@@ -34,6 +34,8 @@ GOLDEN = Path(__file__).parent / "golden"
 WITHOUT = ["no_rooms", "one_room", "all_optional", "demo_home", "costs"]
 OWN_NAME = {"type": "entity"}
 BASE_HOME = ["number.cave_away_temperature"]
+
+GRAPH_TITLE = dashboard_texts.text("graph_title", "en")
 
 
 def _data(home: str) -> dict[str, Any]:
@@ -116,7 +118,7 @@ def test_each_key_adds_its_own_cards_and_nothing_else(
         if card["type"] == "tile":
             assert card == {"type": "tile", "entity": card["entity"], "name": OWN_NAME}
         else:
-            assert card == {"type": "markdown", "content": SEASON_TEMPLATE, "entity_id": [SEASON]}
+            assert card == {"type": "markdown", "content": season_template(), "entity_id": [SEASON]}
     outdoor = "outdoor_temperature" in keys
     assert _without_outdoor(other_sections(dashboard), outdoor=outdoor) == other_sections(base)
     assert _others(dashboard) == _others(base)
@@ -152,7 +154,7 @@ def test_the_golden_home_with_both_keys() -> None:
         SEASON,
         None,
     ]
-    assert cards[4]["content"] == SEASON_TEMPLATE
+    assert cards[4]["content"] == season_template()
 
 
 @pytest.mark.parametrize(

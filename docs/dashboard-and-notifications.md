@@ -234,7 +234,8 @@ look when a morning was quiet. Without the key there is no tile.
 has a tile of `switch.cave_summer_hints` after the airing reminder's. It governs the messages only;
 the tile's dialog shows the attribute `last`, which says what each hint found. A room marked
 `damp_in_summer` has a line on the start view, and on its page if it is heated: "Airing brings damp
-in now", "Airing does no harm now" or that it is not known.
+in now", "Airing does no harm now" or that it is not known. Like the other words of the dashboard the
+line is in the dashboard's language, not in that of the messages.
 
 **The holiday's card.** With `holiday` in `heating.yaml` (also `holiday: {}`; concept section
 5.11) the home's section on "More" ends with a heading "Holiday" and:
@@ -394,7 +395,8 @@ set in the FRITZ!Box, so it counts how often a window was opened rather than how
 
 A home with at least one room (`rooms` or `watched_rooms`) has a second dashboard at `/cave-wall`:
 one card that fills the screen, for a tablet on the wall. `./cave apply` and `cave update` write it
-to `dashboards/wall.yaml` from the applied files. It is not in the sidebar, it has no key to
+to `dashboards/wall.yaml` from the applied files. It is not in the sidebar, unless a user makes it
+their default dashboard (it is then listed as **Dashboard**), it has no key to
 switch it off, and a home without rooms gets a note there instead.
 
 | Part | What it shows and does |
@@ -428,6 +430,30 @@ and only while that entity exists.
 Open `http://<server>:8123/cave-wall` on the tablet, sign in, and set that address as the start page
 of the browser or of the app. Each user can also choose it as their default dashboard in their
 profile. Nothing else has to be registered on the tablet.
+
+#### The neon look
+
+The same home has a second view of the wall dashboard, **Neon** in the sidebar, at `/cave-neon`:
+a screen like a glowing terminal. It is a choice beside `/cave-wall`, which stays as it is, and it is
+made from the same files (`dashboards/neon.yaml`), so there is nothing to configure. To use it on
+the tablet, set `/cave-neon` as the start page instead. After an update from a release without
+this look, the entry says that the page is not made yet until the update has made the file, a
+moment later, or, if the generator failed, until the next run or `./cave apply`.
+
+It shows and switches what the wall dashboard does, arranged differently:
+
+- tabs for the rooms, the settings and maintenance (the settings button among the other buttons is
+  the tab instead);
+- the rooms as a list with their last 24 hours; the chosen room as a record with its name (a tap
+  opens its page), status, target and humidity;
+- minus and plus and a gauge instead of the dial, the presets, "Schedule" (only after a change by
+  hand or a boost), and the day's temperature as bars.
+
+A watched room's status is "OK" only while its values are there, otherwise "Not reachable". Where
+it does not fit, the screen scrolls. Nothing on it moves for longer than a moment, and nothing
+moves where the device asks for reduced motion. The font is Rajdhani by the Indian Type Foundry,
+under the [SIL Open Font License](../homeassistant/www/fonts/OFL.txt), served by your own Home
+Assistant; if it does not load, the usual font is used.
 
 ### The plan view
 
@@ -504,6 +530,22 @@ to leave `plan.yaml` in the same `apply`. Removing `cave/plan.yaml` and applying
 The file is private to your home: do not commit it anywhere public. To try positions, change them,
 `./cave apply`, and open the tab again.
 
+#### The plan in the sidebar
+
+The sidebar has an entry **Plan**, at `/cave-plan`: the same floor plan alone, without the map,
+one tap away. The tab stays. Without `cave/plan.yaml` the entry says that there is no floor plan
+yet and what to do; with a version-1 file it says what the Plan tab says. It cannot be switched
+off for the whole home; each user can hide it in their profile, **Change the order and hide items
+from the sidebar**.
+
+`./cave apply` and `cave update` write it to `dashboards/floor_plan.yaml`. After an update from a
+release without this entry, it says that the page is not made yet until the update has made the file,
+a moment later, or, if the generator failed, until the next run or `./cave apply`.
+
+A dashboard for the plan that you made by hand in Home Assistant keeps working beside this one,
+unless its address is exactly `/cave-plan`; then give it another address before the update. To
+remove it: **Settings**, **Dashboards**, its row, **Delete**.
+
 #### From version 1
 
 Version 1 (a picture and positions in percent) is not drawn any more.
@@ -556,8 +598,9 @@ cards cannot be mounted on a file, so the new release would not start.
 ### Why a custom card, and what it may do
 
 The built-in cards cannot draw a dial that only its knob moves, or a floor plan from geometry, so
-the release carries two cards of its own, `homeassistant/www/cave-wall-card.js` and
-`cave-plan-card.js`. They are plain JavaScript without a dependency, served from the release (no
+the release carries cards of its own, `homeassistant/www/cave-wall-card.js`,
+`cave-plan-card.js` and `cave-neon-card.js` (the wall card drawn in [the neon look](#the-neon-look)).
+They are plain JavaScript without a dependency, served from the release (no
 internet, no HACS, no build step), and they run in your browser with your session, so what they may
 do is fixed and checked:
 
@@ -570,7 +613,11 @@ do is fixed and checked:
 - one websocket call, the 24 hours of history of the wall's rooms;
 - navigation only to pages of `/cave-heating`;
 - no `fetch`, WebSocket, `eval`, storage or anything from another host, and every name and state is
-  escaped.
+  escaped;
+- the neon card only draws: it may not override, assign or call what calls a service, holds the
+  list of what may be switched or handles a tap; nor listen for an event, press an element, write
+  markup other than through the wall card's one way, navigate, set a timer or name another element.
+  It loads its font from `/local/cave/fonts/`.
 
 `tests/tools/test_cards.py` reads the files and fails on a line that uses a way to these things
 it knows: it allows the few forms the cards use (a member named by an expression, `window`,
@@ -610,7 +657,9 @@ With `cave/cameras.yaml` it validates that file too, adds the line `Applied came
 the cameras' automations ([cameras.md](cameras.md#3-describe-it-and-apply)).
 With `cave/plan.yaml` it validates that file too, after the lamps' and the laundry's files, and
 adds the line `Applied plan:` ([the plan view](#the-plan-view)). The same run writes
-`dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)).
+`dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)) and `dashboards/neon.yaml`
+([the neon look](#the-neon-look)) and `dashboards/floor_plan.yaml`
+([the plan in the sidebar](#the-plan-in-the-sidebar)).
 
 Once the applied copy is stored, a later failure cannot undo it, so the command carries on and
 reports exactly what is left, and exits with status 1:
@@ -641,6 +690,10 @@ python /cave/tools/render_dashboard.py /config/cave/.applied/heating.yaml /confi
 # In a development checkout; `-` prints to the terminal instead of writing a file:
 uv run python tools/render_dashboard.py path/to/heating.yaml -
 ```
+
+With `--language en` or `--language de` it writes the dashboards in that language; a text that has
+no German yet is written in English, which today is every one. `apply` and the update do not pass
+it, so their dashboards are English, but for the cards that hold both languages of their own.
 
 The output is the same for the same input, byte for byte, so a changed dashboard file always
 means a changed `heating.yaml` or a release with another generator. The file is replaced in one
@@ -707,6 +760,10 @@ listed in `ALLOWED_NAME_ITEM_OPTIONS`, checked against the frontend of Home Assi
 `area`, `floor` and `text`.
 
 ### Changing the generator
+
+Every text the generator writes is in the table of `tools/dashboard_texts.py`, whose docstring says
+how to add one. `tests/tools/test_dashboard_texts.py` fails on a text past the table and on a
+state shown without a word.
 
 The expected output for four example homes is in `tests/tools/golden/<home>/dashboard.yaml`
 next to the `heating.yaml` it comes from. After a deliberate change, rewrite them, review the

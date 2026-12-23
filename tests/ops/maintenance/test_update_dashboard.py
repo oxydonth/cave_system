@@ -478,11 +478,12 @@ def test_a_dashboard_changed_by_hand_or_by_a_restore_is_made_again(server, run_c
     assert server.stack.generated == [FIRST]
 
 
-def test_a_wall_dashboard_changed_or_lost_is_made_again(server, run_cave):
+@pytest.mark.parametrize("look", ["wall", "neon"])
+def test_a_wall_dashboard_changed_or_lost_is_made_again(server, run_cave, look):
     """The heating's file is right and the wall's is not: the dashboard is owed all the same."""
-    wall = server.data / "homeassistant/dashboards/wall.yaml"
-    server.stack.wall = "title: Wall\n"
-    wall.write_text(server.stack.wall)
+    wall = server.data / f"homeassistant/dashboards/{look}.yaml"
+    setattr(server.stack, look, "title: Wall\n")
+    wall.write_text("title: Wall\n")
     forget_stamp(server)
     assert run_cave("update", "--recover").code == 0
     assert server.stack.generated == [FIRST]
@@ -495,9 +496,59 @@ def test_a_wall_dashboard_changed_or_lost_is_made_again(server, run_cave):
         assert wall.read_text() == "title: Wall\n"
 
 
-def test_an_install_records_the_wall_dashboard_so_that_it_is_not_made_twice(server, run_cave):
+def test_an_update_from_a_release_without_the_floor_plans_file_makes_it(server, run_cave):
+    """The record of such a release names no floor plan, and no file is there."""
     with_new_generator(server)
-    server.stack.wall = "title: Wall\n"
+    file = server.data / "homeassistant/dashboards/floor_plan.yaml"
+    server.stack.floor_plan = "title: Plan\n"
+    assert not file.exists()
+
+    assert run_cave("update").code == 0
+
+    assert file.read_text() == "title: Plan\n"
+    assert stamp(server)["floor_plan"] == hashlib.sha256(file.read_bytes()).hexdigest()
+    assert run_cave("update", "--recover").code == 0
+    assert server.stack.generated == [NEW]
+
+
+def test_a_floor_plan_dashboard_changed_or_lost_is_made_again(server, run_cave):
+    file = server.data / "homeassistant/dashboards/floor_plan.yaml"
+    server.stack.floor_plan = "title: Plan\n"
+    file.write_text(server.stack.floor_plan)
+    forget_stamp(server)
+    assert run_cave("update", "--recover").code == 0
+
+    for change in (lambda: file.write_text("from a backup\n"), file.unlink):
+        server.stack.generated.clear()
+        change()
+        assert run_cave("update", "--recover").code == 0
+        assert server.stack.generated == [FIRST]
+        assert file.read_text() == "title: Plan\n"
+
+
+def test_a_rollback_puts_back_the_floor_plans_file_from_before(server, run_cave, state_tree):
+    """Whatever the new release wrote there before it failed, the snapshot's file comes back."""
+    file = server.data / "homeassistant/dashboards/floor_plan.yaml"
+    file.write_text("title: Plan\n# from before\n")
+    with_new_generator(server)
+
+    def write_and_fail(release):
+        if release == NEW:
+            file.write_text("title: of the new release\n")
+            server.stack.unhealthy.add(NEW)
+
+    server.stack.after["up"] = write_and_fail
+
+    assert run_cave("update").code == update.ROLLED_BACK
+
+    assert file.read_text() == "title: Plan\n# from before\n"
+    assert server.stack.generated == []
+
+
+@pytest.mark.parametrize("look", ["wall", "neon"])
+def test_an_install_records_the_wall_dashboard_so_that_it_is_not_made_twice(server, run_cave, look):
+    with_new_generator(server)
+    setattr(server.stack, look, "title: Wall\n")
 
     assert run_cave("update").code == 0
     assert run_cave("update", "--recover").code == 0
@@ -505,11 +556,12 @@ def test_an_install_records_the_wall_dashboard_so_that_it_is_not_made_twice(serv
     assert server.stack.generated == [NEW]
 
 
-def test_a_run_that_writes_only_the_wall_dashboard_says_it_regenerated(server, run_cave):
+@pytest.mark.parametrize("file", ["wall", "neon", "floor_plan"])
+def test_a_run_that_writes_only_one_other_dashboard_says_it_regenerated(server, run_cave, file):
     assert run_cave("update").code == 0
     forget_stamp(server)
     assert run_cave("update", "--recover").code == 0  # the heating's file is now the generator's
-    server.stack.wall = "title: Wall\n"
+    setattr(server.stack, file, "title: other\n")
     forget_stamp(server)
 
     result = run_cave("update", "--recover")
@@ -579,6 +631,8 @@ def test_written_by_root_the_record_is_given_to_the_owner_of_its_directory(
         "notified": None,
         "automations": None,
         "wall": None,
+        "floor_plan": None,
+        "neon": None,
     }
 
 

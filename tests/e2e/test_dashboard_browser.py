@@ -126,7 +126,9 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
 #: What the wall dashboard and the Plan tab have to show of the demo home (work package 70).
 CARD_TEXTS = {
     "wall": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
+    "neon": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
     "plan": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
+    "floor": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
 }
 LAMP = "switch.wohnzimmer_lampe"
 LIVING_ROOM = "climate.cave_living_room"

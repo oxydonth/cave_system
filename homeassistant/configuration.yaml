@@ -160,7 +160,7 @@ cave_update:
 
 # The heating dashboard, in YAML mode, generated from the applied heating.yaml by `./cave apply`
 # (concept sections 4.5 and 6). `./cave init` writes a placeholder until then.
-# The system's own two cards (work package 70, concept sections 4.2 and 6): their files are the
+# The system's own cards (work packages 70 and 85, concept sections 4.2 and 6): their files are the
 # release's homeassistant/www, mounted read-only at /config/www/cave (compose.yaml), and this list
 # is all there is to register. It is part of this file, not one that is generated, so that it is
 # there before Home Assistant reads it, also at the first start of a release that `cave update` of
@@ -175,6 +175,8 @@ lovelace:
       type: module
     - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
       type: module
+    - url: /local/cave/cave-neon-card.js?v=1d4034620b76
+      type: module
   dashboards:
     cave-heating:
       mode: yaml
@@ -183,13 +185,28 @@ lovelace:
       show_in_sidebar: true
       filename: dashboards/heating.yaml
     # The wall tablet's screen, generated beside the heating dashboard. Not in the sidebar: the
-    # tablet opens it by its address, /cave-wall.
+    # tablet opens it by its address, /cave-wall. A user who makes it the default dashboard sees
+    # its title in the sidebar.
     cave-wall:
       mode: yaml
-      title: Wall
+      title: Dashboard
       icon: mdi:tablet-dashboard
       show_in_sidebar: false
       filename: dashboards/wall.yaml
+    # The same screen in the neon look, a choice beside it.
+    cave-neon:
+      mode: yaml
+      title: Neon
+      icon: mdi:lightning-bolt
+      show_in_sidebar: true
+      filename: dashboards/neon.yaml
+    # The floor plan alone, generated beside them; without a plan.yaml it says what is missing.
+    cave-plan:
+      mode: yaml
+      title: Plan
+      icon: mdi:floor-plan
+      show_in_sidebar: true
+      filename: dashboards/floor_plan.yaml
 
 # The files the UI edits. Home Assistant does not create them, so `./cave init` does.
 automation: !include automations.yaml

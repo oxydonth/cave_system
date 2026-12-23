@@ -19,14 +19,29 @@ REPO = Path(__file__).parents[2]
 WWW = REPO / "homeassistant" / "www"
 CARDS = sorted(card_check.SERVICES)
 WALL = "cave-wall-card.js"
+NEON = card_check.LOOK
+FONTS = sorted(path.name for path in (WWW / "fonts").iterdir())
 
 
 def source(name: str) -> str:
     return (WWW / name).read_text(encoding="utf-8")
 
 
-def test_the_directory_holds_the_two_cards_and_nothing_else() -> None:
-    assert sorted(path.name for path in WWW.iterdir()) == CARDS
+def test_the_directory_holds_the_cards_and_their_font_and_nothing_else() -> None:
+    assert sorted(path.name for path in WWW.iterdir()) == [*CARDS, "fonts"]
+    assert FONTS == [
+        "OFL.txt",
+        "rajdhani-Bold.woff2",
+        "rajdhani-Medium.woff2",
+        "rajdhani-SemiBold.woff2",
+    ]
+    licence = (WWW / "fonts" / "OFL.txt").read_text(encoding="utf-8")
+    assert "Indian Type Foundry" in licence
+    assert "SIL OPEN FONT LICENSE Version 1.1" in licence
+    for name in FONTS[1:]:
+        assert (WWW / "fonts" / name).read_bytes()[:4] == b"wOF2"
+        assert "rajdhani-${cut}.woff2" in source(NEON)
+        assert name.removeprefix("rajdhani-").removesuffix(".woff2") in card_check.FONTS
 
 
 @pytest.mark.parametrize("name", CARDS)
@@ -227,6 +242,156 @@ def test_a_card_over_either_size_bound_is_refused() -> None:
         assert any("larger than" in problem for problem in card_check.problems(WALL, over))
 
 
+def _in_the_neon_cards_class(member: str) -> str:
+    changed = source(NEON).replace("  _build() {", f"  {member}\n  _build() {{")
+    assert changed != source(NEON)
+    return changed
+
+
+@pytest.mark.parametrize(
+    "member",
+    [
+        "setConfig(c) { super.setConfig(c); }",
+        "set hass(h) { super.hass = h; }",
+        "_call(domain, service, data) { return super._call(domain, service, data); }",
+        '"_call"(domain, service, data) {}',
+        "_click(e) { super._click(e); }",
+        "_set(t) { super._set(t); }",
+        "_flush() {}",
+        "_ask(text, fn) { fn(); }",
+        "_go(path) {}",
+        "_x() { this._may = {}; }",
+        'x() { this._call("homeassistant", "toggle", {entity_id: "lock.door"}); }',
+        'x() { this._h.callService("lock", "unlock", {}); }',
+        'x() { this._may["homeassistant.toggle"].push("lock.door"); }',
+        "x() { this._pending = {entity_id: 1}; }",
+        'x() { this.shadowRoot.querySelector("button").click(); }',
+        'x() { this.dispatchEvent(new Event("ll-rebuild")); }',
+        "[name]() {}",
+    ],
+)
+def test_the_neon_card_takes_over_nothing_that_acts(member: str) -> None:
+    """What calls a service, says what may be switched or takes a tap stays the wall card's."""
+    assert card_check.problems(NEON, _in_the_neon_cards_class(member))
+
+
+@pytest.mark.parametrize(
+    "member",
+    [
+        # A tap or a listener of its own.
+        'x() { this.$(".w").addEventListener("click", e => this._select(1)); }',
+        'x() { window.addEventListener("pointermove", e => this._select(1)); }',
+        'x() { this.$(".w").removeEventListener("pointerup", null); }',
+        # Pressing by code, in any form.
+        'x() { this.$("[data-lamp]").click?.(); }',
+        'x() { this.$("[data-lamp]").click (); }',
+        'x() { const b = this.$("[data-lamp]"); b.click.call(b); }',
+        # The font's way to another address.
+        'x() { new FontFace("x", this._c.font).load(); }',
+        'x() { new FontFace("x", "u" + "rl(ht" + "tps:/" + "/evil.example/)").load(); }',
+        # A protected name spelled so that no reading for the name finds it.
+        'x() { const {"_ma\\x79": m} = this; }',
+        '"_cal\\x6c"(d, s, data) { return 1; }',
+        'set "hass"(h) { const {"callServic\\x65": f} = h; }',
+        'x() { return "a\\x62"; }',
+        '"x"(a) {}',
+        "set  hass(h) {}",
+        "get hass() { return 1; }",
+        # What it has no use for.
+        'x() { this.shadowRoot.innerHTML = this._n("a"); }',
+        'x() { this.$(".w").innerHTML = ""; }',
+        'x() { history.pushState(null, "", "/x"); }',
+        "x() { setInterval(() => this._select(1), 10); }",
+        "x() { setTimeout(() => this._select(1), 10); }",
+        "x() { requestAnimationFrame(() => this._select(1)); }",
+        "x() { new MutationObserver(() => this._select(1)).observe(this, {}); }",
+        "x() { new ResizeObserver(() => this._select(1)).observe(this); }",
+        'x() { customElements.get("cave-wall-card").prototype._st = null; }',
+        'x() { customElements.define("cave-wall-card", class extends HTMLElement {}); }',
+        "x() { this._local = 28; }",
+        'x() { this._c.home_mode = "x"; }',
+        "x() { this._sel++; }",
+        "x() { this._endDrag(); }",
+        "x() { clearTimeout(this._send); }",
+    ],
+)
+def test_the_neon_card_is_refused_what_it_has_no_use_for(member: str) -> None:
+    assert card_check.problems(NEON, _in_the_neon_cards_class(member))
+
+
+@pytest.mark.parametrize("name", CARDS)
+def test_no_card_makes_a_font_of_its_own(name: str) -> None:
+    """The neon card's one block is cut out before the rules are read."""
+    text = source(name) + '\nnew FontFace("x", u).load();\n'
+    assert any("`FontFace`" in problem for problem in card_check.problems(name, text))
+
+
+@pytest.mark.parametrize(
+    "member",
+    [
+        "_disc() { super._disc(); }",
+        "_fit() {}",
+        "_ticks(n) { return this._fmt(n) + this._h?.locale?.language; }",
+    ],
+)
+def test_the_neon_card_may_draw_its_own_frame(member: str) -> None:
+    assert card_check.problems(NEON, _in_the_neon_cards_class(member)) == []
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "document.body.append(x)",
+        "document.fonts.add(x)",
+        "fetch(x)",
+        "window.x = 1",
+        'const u = "https://example.org/x.js"',
+        'const u = "url(/local/x.png)"',
+        'el.setAttribute("onclick", x)',
+        'customElements.get("hui-button-card")',
+    ],
+)
+def test_every_cards_rules_hold_for_the_neon_card(added: str) -> None:
+    assert card_check.problems(NEON, source(NEON) + f"\n{added};\n")
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("document.fonts.add(face)", "document.body.append(face)"),
+        ("url(/local/cave/fonts/", "url(/local/other/"),
+        ("url(/local/cave/fonts/", "url(https://example.org/"),
+    ],
+)
+def test_another_form_of_the_fonts_registration_is_refused(old: str, new: str) -> None:
+    text = source(NEON)
+    assert old in text
+    assert card_check.problems(NEON, text.replace(old, new))
+
+
+def test_the_fonts_are_registered_once() -> None:
+    assert source(NEON).count(card_check.FONTS) == 1
+    assert card_check.problems(NEON, source(NEON) + card_check.FONTS)
+
+
+@pytest.mark.parametrize("name", [name for name in CARDS if name != NEON])
+def test_no_other_card_may_use_the_fonts_registration(name: str) -> None:
+    text = source(name) + "\n" + card_check.FONTS
+    assert any("`document`" in problem for problem in card_check.problems(name, text))
+
+
+def test_the_neon_look_animates_only_briefly_and_only_where_motion_is_wanted() -> None:
+    """Cheap tablets on a wall: nothing moves for good."""
+    style = re.search(r"const NEON = `([^`]*)`", source(NEON))
+    assert style is not None
+    css = style.group(1)
+    before = css.partition("@media (prefers-reduced-motion:no-preference){")[0]
+    assert "animation:" not in before.replace("animation:none", "")
+    assert "infinite" not in css
+    durations = re.findall(r"animation:[\w-]+ (\d*\.?\d+)s", css)
+    assert all(float(duration) < 0.5 for duration in durations)
+
+
 def test_another_file_is_not_a_card() -> None:
     assert card_check.problems("other.js", "1;")
 
@@ -258,7 +423,7 @@ def test_the_resources_are_the_cards_with_their_hashes() -> None:
             f"{hashlib.sha256((WWW / name).read_bytes()).hexdigest()[:12]}",
             "type": "module",
         }
-        for name in ("cave-wall-card.js", "cave-plan-card.js")
+        for name in ("cave-wall-card.js", "cave-plan-card.js", "cave-neon-card.js")
     ]
     assert lovelace["resources"] == expected
 
@@ -275,6 +440,16 @@ def test_the_wall_dashboard_is_declared_without_a_sidebar_entry() -> None:
     assert wall["show_in_sidebar"] is False
 
 
+def test_the_neon_dashboard_is_declared_beside_the_wall_dashboard() -> None:
+    assert _configuration()["lovelace"]["dashboards"]["cave-neon"] == {
+        "mode": "yaml",
+        "title": "Neon",
+        "icon": "mdi:lightning-bolt",
+        "show_in_sidebar": True,
+        "filename": "dashboards/neon.yaml",
+    }
+
+
 def _list(name: str, constant: str) -> list[str]:
     match = re.search(rf"const {constant} = \[(.*?)\];", source(name), re.DOTALL)
     assert match is not None
@@ -285,7 +460,7 @@ def test_the_wall_cards_reasons_are_the_integrations() -> None:
     assert sorted(_list(WALL, "REASONS")) == sorted(reason.value for reason in Reason)
 
 
-@pytest.mark.parametrize("name", CARDS)
+@pytest.mark.parametrize("name", [name for name in CARDS if name != NEON])
 def test_the_weather_states_are_home_assistants(name: str) -> None:
     match = re.search(r"const WEATHER = \{(.*?)\};", source(name), re.DOTALL)
     assert match is not None

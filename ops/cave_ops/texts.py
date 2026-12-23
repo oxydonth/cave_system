@@ -193,6 +193,11 @@ _add(
     "Die Sicherung ist fehlgeschlagen: {cause}. Kein neues Archiv; die älteren bleiben erhalten.",
 )
 _add(
+    "backup.failed_after_room",
+    "The backup failed: {cause}. No new archive was written",
+    "Die Sicherung ist fehlgeschlagen: {cause}. Kein neues Archiv",
+)
+_add(
     "backup.written",
     "Backup {name} written to {directory} ({size:.1f} MiB, {databases} database(s) copied online)",
     "Sicherung {name} in {directory} gespeichert ({size:.1f} MiB, Datenbanken im Betrieb "
@@ -217,8 +222,77 @@ _add(
 )
 _add(
     "backup.pruned",
-    "; {removed} older archive(s) removed, {keep} kept",
-    "; ältere Archive gelöscht: {removed}, behalten: {keep}",
+    "; {removed} older archive(s) removed, {left} left",
+    "; ältere Archive gelöscht: {removed}, noch da: {left}",
+)
+_add(
+    "backup.room_deleted",
+    "; to make room in {directory}, {deleted} archive(s) were deleted, among them some that would "
+    "have been kept: {left} left there",
+    "; um in {directory} Platz zu schaffen, wurden Archive gelöscht: {deleted}, darunter welche, "
+    "die sonst geblieben wären; noch da: {left}",
+)
+_add(
+    "backup.room_recent",
+    " ({names} written within the last 7 days had to go too)",
+    " (auch {names} aus den letzten 7 Tagen musste weichen)",
+)
+_add(
+    "backup.room_held",
+    "; WARNING: deleting in {directory} did not free its space (a file system with snapshots?): "
+    "no more archives are deleted there for room until {needed:.0f} MiB are free",
+    "; WARNUNG: Löschen in {directory} hat keinen Platz freigegeben (ein Dateisystem mit "
+    "Schnappschüssen?): Dort wird für Platz nichts mehr gelöscht, bis {needed:.0f} MiB frei sind",
+)
+_add(
+    "backup.none_whole",
+    "; WARNING: room is short in {directory} and none of its newest archives can be read whole, "
+    "so nothing was deleted there",
+    "; WARNUNG: In {directory} ist der Platz knapp, und keines der neuesten Archive ließ sich "
+    "vollständig lesen; dort wurde nichts gelöscht",
+)
+_add(
+    "backup.no_room",
+    "The backup failed: there is not enough room in the backup directory {directory}: about "
+    "{needed:.0f} MiB are needed and {free:.0f} MiB are free. No new archive was written",
+    "Die Sicherung ist fehlgeschlagen: Im Sicherungsverzeichnis {directory} ist nicht genug "
+    "Platz: Etwa {needed:.0f} MiB werden gebraucht, {free:.0f} MiB sind frei. Kein neues Archiv",
+)
+_add(
+    "backup.disk_full",
+    "The backup failed: the disk of the backup directory {directory} filled up while the archive "
+    "was written; {free:.0f} MiB are free. No new archive was written",
+    "Die Sicherung ist fehlgeschlagen: Die Platte des Sicherungsverzeichnisses {directory} lief "
+    "beim Schreiben voll; {free:.0f} MiB sind frei. Kein neues Archiv",
+)
+_add(
+    "backup.not_whole",
+    "the new archive was not whole when read back from the disk and was removed",
+    "das neue Archiv war beim Zurücklesen nicht vollständig und wurde entfernt",
+)
+_add(
+    "backup.copy_no_room",
+    ". There is not enough room at the second place {directory} (about {needed:.0f} MiB are "
+    "needed, {free:.0f} MiB are free): the copy was not made",
+    ". Am zweiten Ort {directory} ist nicht genug Platz (etwa {needed:.0f} MiB nötig, "
+    "{free:.0f} MiB frei): Die Kopie wurde nicht angelegt",
+)
+_add(
+    "backup.copy_damaged",
+    "the copy did not read back as the archive is and was removed",
+    "die zurückgelesene Kopie stimmte nicht mit dem Archiv überein und wurde entfernt",
+)
+_add(
+    "backup.same_disk",
+    "; WARNING: {directory} is on the server's own disk (a drive that is not mounted?): the copy "
+    "there protects against nothing",
+    "; WARNUNG: {directory} liegt auf der Platte des Servers selbst (Laufwerk nicht "
+    "eingehängt?): Die Kopie dort schützt vor nichts",
+)
+_add(
+    "backup.same_directory",
+    "; {directory} is the backup directory itself: no second copy was made",
+    "; {directory} ist das Sicherungsverzeichnis selbst: keine zweite Kopie",
 )
 _add(
     "backup.no_copy_dir",
@@ -1182,6 +1256,16 @@ _add(
     "backup.keep_invalid",
     "CAVE_BACKUP_KEEP={value} in .env must be a whole number of at least 1",
     "CAVE_BACKUP_KEEP={value} in .env muss eine ganze Zahl ab 1 sein",
+)
+_add(
+    "backup.weeks_invalid",
+    "CAVE_BACKUP_KEEP_WEEKS={value} in .env must be a whole number of at least 0",
+    "CAVE_BACKUP_KEEP_WEEKS={value} in .env muss eine ganze Zahl ab 0 sein",
+)
+_add(
+    "backup.months_invalid",
+    "CAVE_BACKUP_KEEP_MONTHS={value} in .env must be a whole number of at least 0",
+    "CAVE_BACKUP_KEEP_MONTHS={value} in .env muss eine ganze Zahl ab 0 sein",
 )
 _add(
     "backup.env_irregular",

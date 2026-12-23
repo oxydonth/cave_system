@@ -67,3 +67,7 @@ AIRING_DAMP: Final = "airing_damp"
 
 # Concept section 5.13: a room's sensor correction, in its state, the attributes and the file.
 SENSOR_CORRECTION: Final = "sensor_correction"
+
+# The repair notice while no day of the book is written for a clock that is earlier than
+# what was counted (concept section 5.8, Y3).
+ISSUE_BOOK_WAITS: Final = "book_waits"

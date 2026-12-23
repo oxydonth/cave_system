@@ -21,6 +21,9 @@ who is at home, and when the home is or was empty:
   (P4), which counts only while someone is home, or in a room with ``follows_away: false``
   (concept section 5.3) while it follows its schedule.
 
+The insights' figures and the book of days (work package 84, Y7) are not part of the download at
+all: the openings of windows tell when somebody was home.
+
 Each of these is replaced by ``**REDACTED**`` whatever it holds, ``None``, an empty value and
 ``False`` included, so that these parts read the same in every home mode. Of a warm-up's flags,
 the causes that only the home mode and a came-home warm-up set are left out of the list. What

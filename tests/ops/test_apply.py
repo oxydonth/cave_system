@@ -271,6 +271,10 @@ def test_apply_records_the_dashboard_it_made_so_that_the_update_finds_nothing_ow
         "automations": None,
         # The fake generator leaves init's placeholder of the wall dashboard.
         "wall": hashlib.sha256((home.ha_config / "dashboards/wall.yaml").read_bytes()).hexdigest(),
+        "floor_plan": hashlib.sha256(
+            (home.ha_config / "dashboards/floor_plan.yaml").read_bytes()
+        ).hexdigest(),
+        "neon": hashlib.sha256((home.ha_config / "dashboards/neon.yaml").read_bytes()).hexdigest(),
     }
 
 

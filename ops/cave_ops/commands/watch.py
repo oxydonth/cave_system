@@ -86,7 +86,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .. import alert, offsite
+from .. import alert, offsite, retention
 from ..context import Context
 from ..health import Health, check_health
 from ..lock import held_by
@@ -128,6 +128,10 @@ BACKUP_GAP = 6 * 60 * 60
 """A break between two runs longer than this (the server was off) starts the backups' measure
 afresh at the run after it (``Memory.watching``). Longer than ``GAP``: a reboot of a few minutes
 does not start it afresh, so that a server that reboots every night is still watched."""
+SPACE_FOR = 60 * 60
+"""How long a disk has to be short of room, without a break, before the watch alerts."""
+SPACE_SPARE = 1024**3
+"""Short of room: less free than twice the state's size and this."""
 OFFSITE_NOT_RUN = 74 * 60 * 60
 """``cave-offsite.timer`` runs at 04:15: three nights without a finished run are 72 hours and the
 run's own time."""
@@ -232,6 +236,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
 
     finding = assess(ctx)
     _watch_backups(ctx, memory, finding.health, now, unwritable)
+    _watch_space(ctx, memory, finding.health, now, unwritable, watched)
     _watch_os_updates(ctx, memory, finding.health, now, unwritable)
     _watch_host_files(ctx, memory, finding.health, now, unwritable)
     _watch_offsite(ctx, memory, finding.health, now, unwritable, afresh)
@@ -363,6 +368,65 @@ def _watch_backups(
     sent = _send(ctx, "no backup for two nights", overdue, health)
     if sent.delivered:
         memory.backup_alerted = now
+
+
+def _short_of_room(ctx: Context) -> tuple[bool, bool] | None:
+    """Whether the disk of the state or of ``CAVE_BACKUP_DIR`` is short of room, and whether
+    both have a quarter more than that again; ``None`` when it cannot be judged (no record of
+    ``cave backup``, or no disk could be asked)."""
+    record = retention.read_record(ctx.paths)
+    if record is None or record.state_size is None:
+        return None
+    limit = 2 * record.state_size + SPACE_SPARE
+    free = []
+    for path in (ctx.paths.data, _archives.backup_dir(ctx.env)):
+        try:
+            free.append(_server.free_bytes(path))
+        except OSError:
+            continue
+    if not free:
+        return None
+    return min(free) < limit, min(free) >= limit * 5 // 4
+
+
+def _watch_space(
+    ctx: Context,
+    memory: alert.Memory,
+    health: Health,
+    now: float,
+    unwritable: str | None,
+    watched: bool,
+) -> None:
+    """Alert once that a disk has been short of room for an hour without a break, and once when
+    there is a quarter more again (work package 78, V11). Fixed words: no path and no size."""
+    found = _short_of_room(ctx)
+    if found is None:
+        memory.space_low = None
+        return
+    short, plenty = found
+    if not short:
+        memory.space_low = None
+    elif memory.space_low is None or not watched:
+        memory.space_low = now
+    lasted = memory.space_low is not None and now - memory.space_low >= SPACE_FOR - TOLERANCE
+    _condition(
+        ctx,
+        memory,
+        "space_alerted",
+        (
+            "the server's disk is short of room",
+            "The disk of the state or of the backup directory has had less free than twice the "
+            "state's size and 1 GB for an hour: a backup or an update may soon find no room.",
+        )
+        # Without a memory the hour cannot be counted: at once, at every run.
+        if short and (lasted or unwritable is not None)
+        else None,
+        lambda alerted: plenty,
+        ("the server's disk has room again", "The server's disk has room again."),
+        health,
+        now,
+        unwritable,
+    )
 
 
 OS_REPEATS = (

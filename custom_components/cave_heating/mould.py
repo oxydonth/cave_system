@@ -350,6 +350,18 @@ class MouldGuard:
         room = self.rooms.get(room_id)
         return room is not None and room.alerted
 
+    def lasting(self, room_id: str, now: datetime) -> bool:
+        """Whether M7's condition holds at ``now``: high for ``high_for`` without a break, with a
+        present reading, whether or not the notification was sent already."""
+        room = self.rooms.get(room_id)
+        return (
+            room is not None
+            and room.risk is not None
+            and room.level is Level.HIGH
+            and room.high_since is not None
+            and now >= room.high_since + self.config.high_for
+        )
+
     def to_dict(self) -> dict[str, Any]:
         """What the state file keeps (M12). The present risk is not kept: it is read again."""
         return {

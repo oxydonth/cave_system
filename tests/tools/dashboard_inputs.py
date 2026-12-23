@@ -1,0 +1,177 @@
+"""The homes that the guard of the dashboard's texts renders (work package 79): every golden
+home, and the variants of which no golden file has a card. A package that adds a card adds its
+input here. Invented names and entities.
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from tools.render_dashboard import NEON, render_file, render_plan_file, render_wall_file
+
+TOOLS = Path(__file__).parent
+# Each file of a home, by the argument of the generator that takes it.
+FILES = ("costs", "garage", "cooling", "lamps", "laundry", "plan", "parcels", "cameras", "bins")
+WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins")
+PLAN_FILES = ("garage", "lamps", "laundry", "plan")
+
+type Home = dict[str, Any]
+"""The files of one home by name: ``heating`` and any of ``FILES``."""
+
+
+def _files(folder: Path) -> Home:
+    return {
+        name: yaml.safe_load((folder / f"{name}.yaml").read_text(encoding="utf-8"))
+        for name in ("heating", *FILES)
+        if (folder / f"{name}.yaml").is_file()
+    }
+
+
+def _golden() -> dict[str, Home]:
+    folders = [path for path in (TOOLS / "golden").iterdir() if (path / "heating.yaml").is_file()]
+    more = ("golden_airing", "golden_bins", "golden_hints", "golden_parcels")
+    folders += [TOOLS / name for name in more]
+    return {path.name: _files(path) for path in sorted(folders)}
+
+
+def _room(room_id: str, name: str, **more: Any) -> dict[str, Any]:
+    return {"id": room_id, "name": name, "trvs": [{"entity": f"climate.{room_id}_trv"}], **more}
+
+
+def _everything(golden: dict[str, Home]) -> Home:
+    """A home with every card at once."""
+    home = copy.deepcopy(golden["every_feature"])
+    heating = home["heating"]
+    heating.update(
+        insights={},
+        preheat={},
+        mould={},
+        summer={},
+        window_reminder={},
+        airing_reminder={},
+        holiday={},
+        outdoor_humidity="sensor.outdoor_humidity",
+        watched_rooms=[
+            {
+                "id": "cellar",
+                "name": "Cellar",
+                "temperature_sensor": "sensor.cellar_temperature",
+                "humidity_sensor": "sensor.cellar_humidity",
+            }
+        ],
+    )
+    heating["rooms"][0].update(
+        windows=["binary_sensor.kitchen_window", "binary_sensor.kitchen_door"],
+        temperature_sensor="sensor.kitchen_temperature",
+        humidity_sensor="sensor.kitchen_humidity",
+    )
+    heating["presence"] = ["device_tracker.phone", "person.guest"]
+    presses = ("press", "double_press", "triple_press", "long_press")
+    presses += ("long_double_press", "long_triple_press", "hold_press")
+    home["lamps"]["remote"] = [
+        {"event": "event.remote_button_1", "press": press, "lamp": "hall_lamp"} for press in presses
+    ] + [{"event": "event.renamed_key", "press": "press", "lamp": "kitchen_lamp"}]
+    home["costs"] = copy.deepcopy(golden["measured_costs"]["costs"])
+    home["costs"]["radiators"][0]["exchanges"] = [
+        {"date": "2025-11-03", "serial": "90000099", "from": "2025-11-03"}
+    ]
+    home["cooling"] = copy.deepcopy(golden["measured_costs"]["cooling"])
+    home["laundry"] = copy.deepcopy(golden["measured_costs"]["laundry"])
+    home["parcels"] = copy.deepcopy(golden["golden_parcels"]["parcels"])
+    home["bins"] = copy.deepcopy(golden["golden_bins"]["bins"])
+    home["cameras"] = {
+        "version": 1,
+        "cameras": [
+            {
+                "id": "study_camera",
+                "name": "Study camera",
+                "motion": "event.study_camera_motion",
+                "detection": "switch.study_camera_motion_detection",
+                "live": "camera.study_camera_live_view",
+                "room": "study",
+            }
+        ],
+    }
+    return home
+
+
+def inputs() -> dict[str, Home]:
+    """Every input of the guard, by name."""
+    golden = _golden()
+    found = dict(golden)
+    found["everything"] = _everything(golden)
+
+    unpriced = copy.deepcopy(found["everything"])
+    unpriced["laundry"].pop("price_entity", None)
+    del unpriced["costs"]["radiators"][0]["exchanges"]
+    unpriced["garage"] = {"version": 1, "light_barrier": False}
+    found["everything_unpriced"] = unpriced
+
+    one = golden["one_room"]["heating"]
+    found["holiday_without_presence"] = {"heating": {**one, "presence": [], "holiday": {}}}
+    kept = {"follows_away": False}
+    for name, rooms in {
+        "one_of_one_keeps": [_room("a", "Attic", **kept)],
+        "all_keep": [_room("a", "Attic", **kept), _room("b", "Box room", **kept)],
+        "one_keeps": [_room("a", "Attic", **kept), _room("b", "Box room")],
+        "some_keep": [
+            _room("a", "Attic", **kept),
+            _room("b", "Box room", **kept),
+            _room("c", "Corner"),
+        ],
+    }.items():
+        found[name] = {"heating": {"version": 1, "presence": ["person.guest"], "rooms": rooms}}
+    found["plan_version_1"] = {"heating": one, "plan": {"version": 1}}
+    found["only_watched_rooms"] = {
+        "heating": {
+            "version": 1,
+            "insights": {},
+            "watched_rooms": found["everything"]["heating"]["watched_rooms"],
+        }
+    }
+    found["nothing_but_insights"] = {"heating": {"version": 1, "insights": {}}}
+    return found
+
+
+def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str, str]:
+    """The heating, the wall, the floor plan's and the neon dashboard of ``home``, its files
+    written into ``folder``."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, data in home.items():
+        (folder / f"{name}.yaml").write_text(
+            yaml.safe_dump(data, allow_unicode=True), encoding="utf-8"
+        )
+    paths = {name: folder / f"{name}.yaml" for name in FILES if name in home}
+    source = folder / "heating.yaml"
+    heating = render_file(source, language=language, **paths)
+    wall_files = {name: path for name, path in paths.items() if name in WALL_FILES}
+    wall = render_wall_file(source, language=language, **wall_files)
+    neon = render_wall_file(source, language=language, look=NEON, **wall_files)
+    plan = render_plan_file(
+        source,
+        language=language,
+        **{name: path for name, path in paths.items() if name in PLAN_FILES},
+    )
+    return heating, wall, plan, neon
+
+
+def owner_strings(home: Home) -> set[str]:
+    """What the owner wrote in the home's files and a card may show as it is."""
+    found: set[str] = set()
+
+    def walk(value: Any, key: str = "") -> None:
+        if isinstance(value, dict):
+            for name, item in value.items():
+                walk(item, str(name))
+        elif isinstance(value, list):
+            for item in value:
+                walk(item, key)
+        elif key in {"name", "label", "text", "serial", "date", "id"}:
+            found.add(str(value))
+
+    walk(home)
+    return found

@@ -423,12 +423,19 @@ class Lamp:
         return self.entity.split(".", 1)[0]
 
 
+def button_number(event: str) -> int | None:
+    """The number of an event entity whose ID ends in ``_button_1``, or ``None`` for one the
+    owner renamed."""
+    match = BUTTON_ENTITY.search(event)
+    return int(match.group(1)) if match else None
+
+
 def button_label(event: str) -> str:
     """How the dashboard and the automation's name call a button: "Button 1" for an event entity
     whose ID ends in ``_button_1``, as Home Assistant's BTHome integration names them, and the
     entity ID itself for one the owner renamed."""
-    match = BUTTON_ENTITY.search(event)
-    return f"Button {int(match.group(1))}" if match else event
+    number = button_number(event)
+    return event if number is None else f"Button {number}"
 
 
 def press_words(press: str) -> str:

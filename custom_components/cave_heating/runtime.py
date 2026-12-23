@@ -51,11 +51,10 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .airing import Airing
-from .builtin_features import (
-    CALENDAR_TIMEOUT as CALENDAR_TIMEOUT,
-)
+from .builtin_features import CALENDAR_TIMEOUT as CALENDAR_TIMEOUT
 from .builtin_features import (
     AiringFeature,
+    BookFeature,
     GuessFeature,
     HolidayFeature,
     InsightsFeature,
@@ -402,8 +401,10 @@ class HeatingRuntime:
         store: Store[dict[str, Any]],
         stored: Mapping[str, Any] | None,
         hider: Hider,
+        book: object = None,
     ) -> None:
-        """Start without rooms, with the state kept from the last run."""
+        """Start without rooms, with the state kept from the last run; ``book`` is what the
+        store of the book of days held."""
         self.hass = hass
         self.entry = entry
         self._store = store
@@ -483,6 +484,7 @@ class HeatingRuntime:
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
         self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
+        self._book = BookFeature(self, self._insights, book)
         self._correction = CorrectionFeature(self)
         self._failed_steps: set[Feature[Any]] = set()
         self._features: list[Feature[Any]] = [
@@ -503,6 +505,8 @@ class HeatingRuntime:
             self._hints,
             # After the mould guard: it reads the guard's present risks (concept section 5.14).
             self._airing,
+            # After the mould guard and the guess: it keeps what they say (section 5.8).
+            self._book,
             # Only rooms' hooks: its place among the others matters to nothing.
             self._correction,
         ]
@@ -2358,9 +2362,8 @@ class HeatingRuntime:
             attributes["basis"] = "thermostat" if room.heating_action is not None else "temperature"
         else:
             attributes["sources"] = [*room.config.windows, *room.config.window_detection]
-        attributes["days"] = [
-            day.shown() for day in self.insights.shown_days(key_of(room.config.id, measure))
-        ]
+        days = self.insights.shown_days(key_of(room.config.id, measure), dt_util.utcnow())
+        attributes["days"] = [day.shown() for day in days]
         return attributes
 
     def notify(

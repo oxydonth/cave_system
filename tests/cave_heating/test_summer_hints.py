@@ -704,7 +704,8 @@ def test_between_the_limits_an_open_window_of_a_damp_room_is_not_told_of() -> No
     # Outside 11.8 °C dew point against 11.5 °C inside and 15 °C wall: neither limit.
     between = inputs(15.2, rooms=(), damp=cellar(70.0, "contact"), humidity=80.0)
     judged = judge_damp(True, 17.0, 70.0, 15.2, 80.0, 2.0)
-    assert judged is not None and judged.why is None and judged.damp
+    assert judged is not None
+    assert (judged.why, judged.damp) == (None, True)
     clock.now = at(10, day=20)
     clock.until(at(10, 5, day=20), between)
     assert clock.messages == []

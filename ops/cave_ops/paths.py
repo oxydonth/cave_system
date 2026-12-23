@@ -217,6 +217,16 @@ class Paths:
         return self.ha_config / "dashboards" / "wall.yaml"
 
     @property
+    def floor_plan_dashboard(self) -> Path:
+        """``dashboards/floor_plan.yaml``: the floor plan's own dashboard, written beside them."""
+        return self.ha_config / "dashboards" / "floor_plan.yaml"
+
+    @property
+    def neon_dashboard(self) -> Path:
+        """``dashboards/neon.yaml``: the wall dashboard in the neon look, written beside it."""
+        return self.ha_config / "dashboards" / "neon.yaml"
+
+    @property
     def own_www(self) -> Path:
         """``www/cave``: where compose.yaml mounts the release's cards. Empty on the host; files of
         one's own there would be hidden."""

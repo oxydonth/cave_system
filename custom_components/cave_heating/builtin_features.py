@@ -9,18 +9,30 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, time, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import TrackStates, async_track_state_change_filtered
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .airing import Airing, AiringConfig, Candidate, Inputs, outdoor_dew_point
-from .const import AIRING_REMINDER, DOMAIN, HOLIDAY, MOULD, SUMMER_HINTS, WINDOW_REMINDER
+from .book import ALARM, CONTACT_OPEN, MOULD_HIGH, OPENINGS, Book
+from .book import MEASURES as BOOK_MEASURES
+from .const import (
+    AIRING_REMINDER,
+    DOMAIN,
+    HOLIDAY,
+    ISSUE_BOOK_WAITS,
+    MOULD,
+    SUMMER_HINTS,
+    WINDOW_REMINDER,
+)
 from .features import Feature, OptionalFeature
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
 from .holiday import Holiday, HolidayConfig, calendar_spans
@@ -37,8 +49,11 @@ from .insights import (
     windows_open,
 )
 from .language import current
-from .logic import UNAVAILABLE_STATES, HomeMode
-from .mould import MouldConfig, MouldGuard, dew_point
+from .logic import UNAVAILABLE_STATES, HomeMode, contact_of
+from .mould import Level, MouldConfig, MouldGuard, dew_point
+from .open_windows import CONTACT, DETECTION, GUESS, WindowSource, decided
+from .open_windows import sources as window_sources
+from .stored import read_part
 from .summer import DayClock
 from .summer_hints import (
     FRESH,
@@ -78,6 +93,9 @@ COOLING_PREFIX: Final = "climate.cave_cooling_"
 WARNINGS: Final = "sensor.cave_weather_warnings"
 _WARNING_KINDS: Final = frozenset({"storm", "thunderstorm", "rain"})
 _WARNINGS_MOST: Final = 100
+# The book of days, a store of its own (work package 84, concept section 5.8).
+BOOK_KEY: Final = f"{DOMAIN}.days"
+BOOK_VERSION: Final = 1
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -577,6 +595,16 @@ class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
             keys.add(key_of(room.id, HEAT_CALL))
             if room.windows or room.window_detection:
                 keys.add(key_of(room.id, WINDOW_OPEN))
+        # For the book of days: the rooms of ``sensor.cave_open_windows`` and of the mould guard,
+        # the watched rooms and ``other_rooms`` among them.
+        for source in window_sources(config):
+            keys.add(key_of(source.id, OPENINGS))
+            if source.contacts:
+                keys.add(key_of(source.id, CONTACT_OPEN))
+        if config.mould is not None:
+            guarded = [room.id for room in config.rooms if room.mould_guarded]
+            guarded += [room.id for room in config.watched_rooms if room.mould_guarded]
+            keys.update(key_of(room_id, MOULD_HIGH) for room_id in guarded)
         return keys
 
     def keeps(self, instance: Insights, block: InsightsConfig, config: HeatingConfig) -> bool:
@@ -603,6 +631,22 @@ class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
         self.checkpoint = None
 
     def settled(self, config: HeatingConfig, now: datetime) -> None:
+        """Also after a restore: a source taken out of the file is forgotten."""
+        if self.instance is not None:
+            self.instance.openings.keep(
+                {
+                    room.id: [
+                        source
+                        for source, has in (
+                            (CONTACT, room.contacts),
+                            (GUESS, room.guess),
+                            (DETECTION, room.detection),
+                        )
+                        if has
+                    ]
+                    for room in window_sources(config)
+                }
+            )
         self.take(now)
 
     def take(self, now: datetime) -> None:
@@ -978,3 +1022,165 @@ def _warning_time(value: object) -> datetime | None:
         return None
     parsed = dt_util.parse_datetime(value)
     return parsed if parsed is not None and parsed.tzinfo is not None else None
+
+
+class BookFeature(Feature[Book]):
+    """The book of days (work package 84, rules Y1 to Y5): it tells the insights what only the
+    book keeps, the openings and the mould risk, and writes each completed day into its store.
+
+    It comes after the mould guard and the guess in the controller's list, whose present state it
+    reads. The book is never emptied: without ``insights`` it is left as it is. It has no entity
+    and sends nothing (Y7).
+    """
+
+    name = "the book of days"
+    host: HeatingRuntime
+
+    def __init__(
+        self, host: HeatingRuntime, counting: InsightsFeature, stored: object = None
+    ) -> None:
+        """``counting`` are the insights, which the book's figures go through; ``stored`` is what
+        the store held, and what of it cannot be read is set aside."""
+        super().__init__(host)
+        self.counting = counting
+        self.store_of_days: Store[dict[str, Any]] = Store(host.hass, BOOK_VERSION, BOOK_KEY)
+        book = self.instance = Book()
+        if stored is None:
+            return
+        data: Mapping[str, Any] = self._part("the book", lambda: _mapping(stored), _nothing)
+        if not data:
+            return
+        book.names = self._part("the names", lambda: Book.read_names(data["rooms"]), dict)
+        days: Mapping[str, Any] = self._part("the days", lambda: _mapping(data["days"]), _nothing)
+        for label, raw in days.items():
+            day: dict[str, Any] = self._part(
+                f"day {label}", partial(Book.read_day, label, raw), dict
+            )
+            if day:
+                book.days[label] = day
+
+    def _part[T](self, part: str, read: Callable[[], T], first: Callable[[], T]) -> T:
+        return read_part(self.host.hass, DOMAIN, BOOK_KEY, part, read, first)
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        insights = self.counting.instance
+        if insights is None:
+            self._wait(None)
+        if insights is None or not self.host.started:
+            return
+        # While the insights fail, nothing is added: the failure is theirs.
+        if self.counting.retry is not None:
+            insights.unknown(BOOK_MEASURES)
+            return
+        self._observe_mould(insights, now)
+        self._observe_windows(insights, now)
+        until = self._waits_for(insights, now)
+        self._wait(until)
+        if until is None and insights.clock.calendar:  # Y5: a shortened day is no day of the book
+            self._write(insights)
+
+    def step_failed(self, now: datetime) -> None:
+        """What the book's figures hold is not known from now on."""
+        if (insights := self.counting.instance) is not None:
+            insights.unknown(BOOK_MEASURES)
+
+    def _observe_mould(self, insights: Insights, now: datetime) -> None:
+        """The time high, and whether M7's condition holds now (Y1)."""
+        guard = self.host.mould
+        if guard is None:
+            return
+        values: dict[str, bool | None] = {}
+        for room_id, room in guard.rooms.items():
+            known = room.risk is not None and room.level is not None
+            values[key_of(room_id, MOULD_HIGH)] = room.level is Level.HIGH if known else None
+        insights.observe(now, values)
+        for room_id in guard.rooms:
+            if guard.lasting(room_id, now):
+                insights.mark(key_of(room_id, MOULD_HIGH), ALARM)
+
+    def _observe_windows(self, insights: Insights, now: datetime) -> None:
+        """Each room's deciding source, the openings that begin with it (Y2), and the time open
+        as its contacts tell it."""
+        readings = {room.id: self._reading(room) for room in window_sources(self.host.config)}
+        values: dict[str, bool | None] = {}
+        for room_id, reading in readings.items():
+            values[key_of(room_id, OPENINGS)] = None if reading is None else reading[1]
+            by_contact = reading is not None and reading[0] == CONTACT
+            values[key_of(room_id, CONTACT_OPEN)] = reading[1] if reading and by_contact else None
+        insights.observe(now, values)
+        block = self.host.config.window_reminder
+        shared = block.guess_shared if block is not None else ()
+        hold = block.guess_shared_hold if block is not None else timedelta(0)
+        for room_id, source in insights.openings.observe(now, readings, shared, hold):
+            insights.count_up(key_of(room_id, OPENINGS), source)
+
+    def _reading(self, room: WindowSource) -> tuple[str, bool] | None:
+        """What ``sensor.cave_open_windows`` judges the room by now. A guess that has not yet
+        heard enough to see a window cannot say that it is closed."""
+        guess = self.host.window_guess
+
+        def state(entity_id: str) -> Any:
+            found = self.host.hass.states.get(entity_id)
+            return contact_of(found.state if found else None)
+
+        reading = decided(room, state, guess)
+        if reading == (GUESS, False) and guess is not None and not guess.warmed(room.id):
+            return None
+        return reading
+
+    def _wait(self, until: str | None) -> None:
+        """Raise the notice that no day is written until the clock has passed ``until``, or
+        remove it."""
+        if until is None:
+            ir.async_delete_issue(self.host.hass, DOMAIN, ISSUE_BOOK_WAITS)
+            return
+        ir.async_create_issue(
+            self.host.hass,
+            DOMAIN,
+            ISSUE_BOOK_WAITS,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_BOOK_WAITS,
+            translation_placeholders={"until": until},
+        )
+
+    def _waits_for(self, insights: Insights, now: datetime) -> str | None:
+        """The moment the clock has to pass before a day is written, or None: what the paused
+        figures counted up to, or the newest day of a book that outlived them."""
+        if insights.paused:
+            return f"{dt_util.as_local(insights.counted):%Y-%m-%d %H:%M}"
+        days = self.instance.days if self.instance and insights.clock.calendar else {}
+        newest = max(days, default="")
+        return newest if insights.clock.label(insights.clock.start_of(now)) < newest else None
+
+    def _write(self, insights: Insights) -> None:
+        """Y3: the completed days the insights keep and the book lacks, written when there is one:
+        once a day, and at a start after a write that failed. A day in which the system did not
+        run at all has no entry."""
+        book, config = self.instance, self.host.config
+        if book is None:
+            return
+        running = [day for day in insights.days(key_of(HOME, OFF)) if round(day.known)]
+        if all(day.label in book.days for day in running):
+            return
+        rooms: dict[str, dict[str, Any]] = {}
+        for key in insights.tracks:
+            room_id, _, measure = key.rpartition(".")
+            if key != key_of(HOME, OFF):
+                rooms.setdefault(room_id, {})[measure] = insights.days(key)
+        names = {room.id: room.name for room in config.watched_rooms}
+        names.update({room.id: room.name for room in window_sources(config)})
+        names.update({room.id: room.name for room in config.rooms})
+        if book.add(running, rooms, names, heat=HEAT_CALL):
+            data = book.to_dict()
+            self.store_of_days.async_delay_save(lambda: data, 0)
+
+
+def _nothing() -> Mapping[str, Any]:
+    return {}
+
+
+def _mapping(value: object) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ValueError("not a mapping")
+    return value

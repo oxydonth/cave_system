@@ -199,7 +199,7 @@ flowchart LR
 | 82 | The TV | 70, 72, 73, 76, 79, 81 | Sonnet 5.6, medium | Opus 5.6, medium | A tile and an off that is one toggle key, so a second press would switch the TV on; a TV that is off looks like one that is gone and must raise nothing, and a title from outside reaches a card, and a closed list of messages the screen. On and the playlist wait for a measurement. Planned |
 | 83 | Official weather warnings | 72, 73, 76 | Sonnet 5.6, medium | Opus 5.6, medium | Warnings without an identity that are changed, split and extended: one message per event, none missed at night and none twice, and the region they are asked for must stay on the server. Planned |
 | 84 | The month in numbers | 76, 77, 79 | Sonnet 5.6, medium | Opus 5.6, medium | Comparing two months honestly: days missing, a month not over, an outage that the statistics show as a steady value, and costs that must equal the costs view to the cent. Its first step keeps what is lost every day today. Planned |
-| 85 | The neon look of the wall dashboard | 70, 72, 74, 76 | Sonnet 5.6, medium | Opus 5.6, medium | A second look that may only draw: it lives in the owner's browser and session, so a check has to prove that it calls, switches and loads nothing of its own. In work |
+| 85 | The neon look of the wall dashboard | 70, 72, 74, 76 | Sonnet 5.6, medium | Opus 5.6, medium | A second look that may only draw: it lives in the owner's browser and session, so a check has to prove that it calls, switches and loads nothing of its own. In review |
 | 86 | The floor plan in the neon look | 85; issue #253 | Sonnet 5.6, medium | Opus 5.6, medium | A style again, but the two base cards learn two more addresses to go to, and a drawing in few colours must still tell every state. Planned |
 | 87 | Summer heat | 71, 73, 76 | Sonnet 5.6, medium | Opus 5.6, medium | Few rules, but each compares two readings of which one may be old or in the sun, beside a cooling unit, a window reminder and an airing reminder that must not say the opposite; and the guard's wall is wrong for a basement in summer. Planned |
 | 88 | Weak radiator check | 38, 73, 76, 84 (step 1) | Sonnet 5.6, medium | Opus 5.6, medium | The warm-ups exist, but the weather, a window, a late boiler and a cold building all look like a weak radiator: a healthy room must never be told, and nothing may be claimed that no device measures. Planned |
@@ -3033,7 +3033,7 @@ The remote stays as it is: a mapping of `remote` still names one lamp (B4). Whet
 
 ### WP78 — Less history, and backups that always fit
 
-**State:** planned on 22 December 2026 and revised the same day after two reviews; step 1 built, in review. Two pull requests, built at the same time by two builders: step 1 the recorder, step 2 the backups. Each block below is complete in itself, and the two share no code.
+**State:** planned on 22 December 2026 and revised the same day after two reviews; step 1 and step 2 built, in review. Two pull requests, built at the same time by two builders: step 1 the recorder, step 2 the backups. Each block below is complete in itself, and the two share no code.
 
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium; for step 2 with a read of every way in which an archive can be deleted.
 
@@ -3755,7 +3755,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 - **Y8 Which days.** Months and days are the home's local ones. A month that is over counts whole. The running month counts up to yesterday, and the others stop at the same day of the month, or at their last; the card names both ranges. On the 1st the card opens the month before.
 - **Y9 A day counts** for a figure when three quarters of it are known, as S1 has it. For temperature and humidity the system must have been running that long by the book, and the sensor have statistics for as many hours; the card says that before the book began an outage cannot be seen. An energy counter goes on during an outage and K8 books it afterwards, so all its days count, but a range with a held hour has no difference. Runs count from the day their store began. Heat demand comes from the book, not from the statistics, which do not know the hours missing.
-- **Y10 Nothing is filled in.** A sum holds what was measured and is never scaled up. Beside a figure with days missing stands "26 of 30 days".
+- **Y10 Nothing is filled in.** A sum holds what was measured and is never scaled up. Beside a figure with days missing stands "26 of 30 days". Missing days are counted from the calendar, not from the book's entries, which a day in which the system did not run does not have. A missing day is "not known", never "the system was off".
 - **Y11 Differences are per day.** Compared is the mean per counted day, so that a month of 28 days, or one with a gap, is not "less". There is a difference only when both sides have at least 7 counted days and three quarters of their range. Amounts differ in percent, but not against zero; temperature and humidity in °C and points.
 - **Y12 Weather explains and corrects nothing.** Degree-days are the sum of 20 °C minus the day's mean over the days whose mean is below 15 °C (VDI 3807, as in 15.4). They stand beside the heating ("18 % more degree-days") and adjust none of its figures: hours of heat demand are no energy (I4), and estimated units are themselves made from the outdoor temperature.
 - **Y13 The costs view stays right.** `cave_costs.month` calls the functions behind the costs' entities (`figure`, the days of K7, `period_sums`), so a month that is over shows the figure of "last month" to the cent. A month without readings at its edges, and the running one, are the sum of K7's days, *estimated*. Every euro has its kind and its reservation (K2), a difference has the weaker kind, and raw units are never compared with rated ones.
@@ -3784,7 +3784,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP85 — The neon look of the wall dashboard
 
-**State:** in work since 23 December 2026, on `wp/85-neon-look`. The owner approved the design that day. One pull request.
+**State:** built on 23 December 2026, in review. The owner approved the design that day. One pull request.
 
 **Waits for:** work package 70 (the wall card), and what its branch is built on (72, 74 and 76, which changed the wall card).
 
@@ -4024,7 +4024,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP79 — The dashboard in the household's language
 
-**State:** planned on 22 December 2026 and revised the same day after its review; not started. Three pull requests, one after the other. A builder reads this head and the block of his step.
+**State:** planned on 22 December 2026 and revised the same day after its review; step 1 built, in review. Three pull requests, one after the other. A builder reads this head and the block of his step.
 
 **Goal.** The heating dashboard and the wall dashboard are in the language the household chose for its messages, English or German.
 

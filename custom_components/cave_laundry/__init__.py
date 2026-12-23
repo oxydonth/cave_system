@@ -28,6 +28,7 @@ from .runtime import (
     CaveLaundryConfigEntry,
     LaundryRuntime,
     applied_file_path,
+    async_load_runs,
     async_load_stored,
     read_applied_file,
 )
@@ -78,7 +79,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveLaundryConfigEntry) 
         _remove_entities(hass, entry, machines=set())
         return True
     stored = await async_load_stored(hass)
-    runtime = LaundryRuntime(hass, config, stored)
+    runs = await async_load_runs(hass)
+    runtime = LaundryRuntime(hass, config, stored, runs)
     release(hass, DOMAIN)
     entry.runtime_data = runtime
     _remove_entities(hass, entry, machines={machine.id for machine in config.machines})

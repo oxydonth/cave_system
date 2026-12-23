@@ -146,8 +146,12 @@ template:
           de: "%(name)s: %(number)s %% Luftfeuchte. Lüfte den Raum."
         # While binary_sensor.cave_<room>_airing_damp is on (concept section 5.15, E16).
         humidity_damp:
-          en: "%(name)s: humidity is %(number)s %%. Do not air it now: airing would probably bring damp in."
-          de: "%(name)s: %(number)s %% Luftfeuchte. Lüfte jetzt nicht: Lüften würde wahrscheinlich Feuchte hineinbringen."
+          en: >-
+            %(name)s: humidity is %(number)s %%. Do not air it now:
+            airing would probably bring damp in.
+          de: >-
+            %(name)s: %(number)s %% Luftfeuchte. Lüfte jetzt nicht: Lüften würde
+            wahrscheinlich Feuchte hineinbringen.
         problem: {en: "%(name)s: %(what)s", de: "%(name)s: %(what)s"}
         no_detail: {en: "something needs attention", de: "etwas stimmt nicht, sieh nach"}
         summary: {en: "%(count)s new: %(sentences)s", de: "%(count)s neu: %(sentences)s"}

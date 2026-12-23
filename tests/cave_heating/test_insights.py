@@ -369,10 +369,11 @@ def test_a_jump_of_days_between_two_counts_completes_its_days_as_not_known(
     monkeypatch.setattr(Track, "complete", counted)
     home.now += timedelta(days=60)
     home.step()
-    assert len(completed) == len(home.insights.tracks) * (1 + DAYS_KEPT), "the first day and 21"
+    assert len(completed) == len(home.insights.tracks) * DAYS_KEPT, "the first day and 20"
     days = home.insights.days(LIVING)
     assert len(days) == DAYS_KEPT
-    assert all(day.hours is None for day in days), "nothing of the jump is known"
+    assert hours(days[0]) == 10.0, "the day before the jump stays"
+    assert all(day.hours is None for day in days[1:]), "nothing of the jump is known"
     assert home.insights.day_start == home.clock.start_of(home.now)
 
 
@@ -383,10 +384,18 @@ def test_weeks_of_nothing_known_keep_the_last_days_and_do_not_visit_every_day() 
     home.restart(stored, after=timedelta(days=60))
     days = home.insights.days(LIVING)
     assert len(days) == DAYS_KEPT == 21
-    assert all(day.hours is None for day in days)
-    assert days[-1].label == "2027-01-28"
-    assert days[0].label == "2027-01-08"
-    assert home.insights.shown_days(LIVING)[0].label == "2027-01-15"
+    assert (days[0].label, hours(days[0])) == ("2026-11-30", 10.0), "the day before stays"
+    assert all(day.hours is None for day in days[1:])
+    assert (days[1].label, days[-1].label) == ("2027-01-09", "2027-01-28")
+    assert home.insights.shown_days(LIVING, home.now)[0].label == "2027-01-15"
+
+
+def test_the_day_before_an_outage_of_exactly_22_days_stays() -> None:
+    home = Home()
+    home.run(10 * HOUR, living=True)
+    home.restart(home.stop(), after=timedelta(days=22))
+    days = home.insights.days(LIVING)
+    assert (len(days), days[0].label, hours(days[0])) == (DAYS_KEPT, "2026-11-30", 10.0)
 
 
 def test_an_outage_of_weeks_completes_only_the_days_kept() -> None:
@@ -401,8 +410,8 @@ def test_an_outage_of_weeks_completes_only_the_days_kept() -> None:
     completed = insights.advance(later)
 
     labels = [home.clock.label(start) for start in completed]
-    assert len(labels) == 1 + DAYS_KEPT, "the stored day, then only the days that are kept"
-    assert labels[:2] == ["2026-11-30", "2027-01-08"]
+    assert len(labels) == DAYS_KEPT, "the stored day, then only the days that are kept"
+    assert labels[:2] == ["2026-11-30", "2027-01-09"]
     assert labels[-1] == "2027-01-28"
 
 
@@ -412,7 +421,7 @@ def test_no_more_than_the_kept_days_are_kept_and_the_last_14_are_shown() -> None
     days = home.insights.days(LIVING)
     assert len(days) == DAYS_KEPT
     assert days[-1].label == "2026-12-29"
-    shown = home.insights.shown_days(LIVING)
+    shown = home.insights.shown_days(LIVING, home.now)
     assert len(shown) == DAYS_SHOWN == 14
     assert [day.label for day in shown] == [day.label for day in days[-14:]]
 
@@ -683,14 +692,47 @@ def test_a_stored_day_of_another_length_is_begun_anew() -> None:
     assert other.insights.days(LIVING) == []
 
 
-def test_a_running_day_stored_from_the_future_is_dropped() -> None:
+def test_a_clock_behind_pauses_the_figures_and_keeps_what_was_stored() -> None:
     home = Home()
     home.run(ONE_DAY + 5 * HOUR, living=True)
+    home.insights.count_up(LIVING, "contact")
     stored = home.stop()
-    earlier = Home(start=MONDAY + 2 * HOUR)
-    earlier.insights.restore(stored)
-    assert earlier.insights.today(LIVING, earlier.now) == (None, 2.0)
-    assert earlier.insights.days(LIVING) == [], "no day that is not over yet"
+    before = home.insights.to_dict()
+    now = home.now
+    home.restart(stored, after=-ONE_DAY)
+    assert home.insights.paused
+    home.run(12 * HOUR, living=False)  # a midnight of the wrong time
+    home.insights.count_up(LIVING, "contact")
+    home.insights.mark(LIVING, "alarm")
+    home.insights.stop(home.now)
+    assert home.insights.to_dict() == before, "nothing counted, marked or completed"
+    assert home.notes == []
+    home.step()  # the last count before the sync is a paused one
+    home.now = now + HOUR  # the sync, an hour after the figures were stored
+    home.run(2 * HOUR, living=True)
+    assert not home.insights.paused
+    assert home.insights.today(LIVING, home.now) == (7.0, 1.0), "resumed; that hour not known"
+    assert home.insights.tracks[LIVING].tally == {"contact": 1}
+
+
+def test_a_clock_a_few_minutes_behind_is_not_a_wrong_clock() -> None:
+    home = Home()
+    home.run(5 * HOUR, living=True)
+    home.insights.observe(home.now - 4 * MINUTE, home.values)
+    assert not home.insights.paused
+    home.insights.observe(home.now - 6 * MINUTE, home.values)
+    assert home.insights.paused
+
+
+def test_a_paused_clock_sends_no_summary() -> None:
+    home = Home()
+    home.run(5 * HOUR, living=True)
+    stored = home.stop()
+    stored["summarised"] = None
+    home.restart(stored, after=-timedelta(days=3))
+    home.run(HOUR)
+    assert home.notes == []
+    assert home.insights.summarised is None
 
 
 def test_a_reload_keeps_the_figures_that_stay_and_starts_new_ones_empty() -> None:

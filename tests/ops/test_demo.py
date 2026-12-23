@@ -136,10 +136,21 @@ def test_the_demo_home_is_validated_and_stored_before_the_stack_starts(
     applied = demo_data / "homeassistant" / "cave" / ".applied" / "heating.yaml"
     assert applied.read_bytes() == demo_heating
     assert (demo_data / "homeassistant" / "cave" / "heating.yaml").read_bytes() == demo_heating
+    for name in ("heating", "wall", "neon"):  # declared in configuration.yaml: none may be missing
+        assert (demo_data / "homeassistant" / "dashboards" / f"{name}.yaml").is_file(), name
     order = [call.args[6] for call in fake_runner.calls if call.args[:6] == COMPOSE]
     assert order.index("run") < order.index("up")  # validated before Home Assistant starts
     (validation,) = fake_runner.matching(*VALIDATE)
     assert "custom_components.cave_heating.validate" in validation.args
+
+
+def test_the_demos_floor_plan_dashboard_has_a_file_before_the_stack_starts(
+    run_cave, docker_works, demo_data
+):
+    assert run_cave("demo").code == 0
+
+    file = demo_data / "homeassistant" / "dashboards" / "floor_plan.yaml"
+    assert "This page is not made yet." in file.read_text()
 
 
 def test_the_dashboard_is_generated_for_the_demo_home_in_the_demos_context(
