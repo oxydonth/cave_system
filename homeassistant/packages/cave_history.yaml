@@ -43,6 +43,7 @@ automation cave_history:
             - device_tracker
             - media_player
             - remote
+            - notify
           entity_id:
             - input_text.cave_tv_parcels
             - automation.cave_tv_shows_today_s_parcels

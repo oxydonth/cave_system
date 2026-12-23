@@ -239,6 +239,8 @@ KEPT = (
 LEFT_OUT = (
     "media_player.living_room_tv",
     "remote.living_room_tv",
+    "notify.living_room_tv",
+    "notify.mobile_app_phone",
     "input_text.cave_tv_parcels",
     "automation.cave_tv_shows_today_s_parcels",
     "device_tracker.max_phone",

@@ -76,6 +76,9 @@ recorder:
       # domains are left out in every home, also without a tv.yaml.
       - media_player
       - remote
+      # A notify entity's state is only the time of its last message: beside the TV's messages
+      # it would say when the TV was on (F5).
+      - notify
     entity_globs:
       # Every Zigbee device's "Last seen" changes with every message it sends (enabled through
       # device_options in compose.yaml, for cave_heating's room sensors). Recording it would add

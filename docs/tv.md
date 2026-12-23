@@ -43,6 +43,7 @@ The app for messages has no password, and its traffic is not encrypted. Everybod
 
 - Never list the TV under `presence` in `heating.yaml`, even if the router knows it as a device.
 - "Device unavailable" leaves out every device with an entity of Android TV Remote, Google Cast or Android TV notifications, so it says nothing about any Cast speaker either. Give a device the label "Cave watch" to be told about it.
-- The recorder keeps no history of any media player or remote, none of the parcels' helper and none of the parcels' automation. A message that is shown leaves the record of its call, as every action of the home does.
+- The recorder keeps no history of any media player, remote or `notify` entity, none of the parcels' helper and none of the parcels' automation.
+- A message that is shown leaves the record of its call, as every action of the home does. So after a parcel message the database holds the carrier and the time window in its `call_service` rows, for as long as it keeps history (90 days). To keep them out you would have to leave out the event type `call_service` for the whole home; the logbook then no longer says what an action was triggered by. That is your choice; the system does not do it.
 - If a message cannot be sent, Home Assistant's log can hold the TV's address on your home network. Look before you share a log.
 - If you made an automation by hand that announces the dryer on the TV, switch it off, wait for a machine to finish with the TV on, and delete it only when the new message was there. Otherwise the message comes twice.
