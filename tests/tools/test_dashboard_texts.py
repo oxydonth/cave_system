@@ -42,6 +42,8 @@ def _record_exceptions(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     recording("_lived_in_cards", lambda cards: cards[0]["content"] if cards else "")
     recording("bins_summary_template", lambda text: text)
     recording("bins_list_template", lambda text: text)
+    recording("warnings_summary_template", lambda text: text)
+    recording("warnings_list_template", lambda text: text)
     recording("tv_template", lambda text: text)
     return made
 
@@ -286,9 +288,10 @@ BILINGUAL: Home = {
         ],
     },
     "bins": {"version": 1, "bins": [{"id": "paper", "name": "Paper"}]},
+    "dwd": {"version": 1},
     "tv": {"version": 1, "name": "TV", "tv": "media_player.tv", "cast": "media_player.cast"},
 }
-BILINGUAL_DIGEST = "2aa02b5bd3ab601eccb7bf575e7c919cc9be7665eae4f992423367947a011578"
+BILINGUAL_DIGEST = "672c237bb7eaa7880d7d474d018b820bf0227e7813d7ef528574dab9f56b7b80"
 
 
 def test_the_bilingual_cards_are_as_they_were(
@@ -298,7 +301,7 @@ def test_the_bilingual_cards_are_as_they_were(
     render_home(BILINGUAL, tmp_path, "en")
     templates = sorted(text for text in excepted if text)
 
-    assert len(templates) == 6
+    assert len(templates) == 8
     assert hashlib.sha256("\0".join(templates).encode()).hexdigest() == BILINGUAL_DIGEST, (
         "A card with both languages changed, and the guard does not read it. Check that every "
         "new word is there in English and in German (a text of one language belongs in "

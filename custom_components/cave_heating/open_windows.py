@@ -84,17 +84,17 @@ def report(
     opened: list[dict[str, str]] = []
     watched: list[dict[str, str]] = []
     for room in rooms:
-        decided = _decided(room, state, guess)
-        if decided is None:
+        found = decided(room, state, guess)
+        if found is None:
             continue
-        source, is_open = decided
+        source, is_open = found
         watched.append({"id": room.id, "name": room.name})
         if is_open:
             opened.append({"id": room.id, "name": room.name, "source": source})
     return opened, watched
 
 
-def _decided(
+def decided(
     room: WindowSource, state: Callable[[str], Contact], guess: WindowGuess | None
 ) -> tuple[str, bool] | None:
     """The room's source that decides now and whether it says open (W1, W13): the first of its

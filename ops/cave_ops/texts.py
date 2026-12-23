@@ -1253,6 +1253,11 @@ _add(
     "der Mülltonnendatei",
 )
 _add(
+    "what.dwd validator",
+    "dwd validator",
+    "der Wetterwarnungsdatei",
+)
+_add(
     "what.plan validator",
     "plan validator",
     "der Grundrissdatei",

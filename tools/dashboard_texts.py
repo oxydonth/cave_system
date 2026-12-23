@@ -1,6 +1,6 @@
-"""Every text that ``render_dashboard.py`` writes into the two dashboards (work package 79), as a
-table: per key one text per language, with named placeholders, ``{name}``, of the shape of the
-integrations' ``texts.py``.
+"""Every text that ``render_dashboard.py`` writes into the generated dashboards (work package 79),
+as a table: per key one text per language, with named placeholders, ``{name}``, of the shape of
+the integrations' ``texts.py``.
 
 A key is a whole sentence or a complete label, never a scrap of one; singular and plural, and each
 form of a sentence that depends on a state, are keys of their own. A new card brings its texts
@@ -42,7 +42,7 @@ def _both(english: str, german: str) -> dict[str, str]:
 
 
 TEXTS: Final[dict[str, dict[str, str]]] = {
-    # --- the two dashboards' and their views' titles ---
+    # --- the dashboards' and their views' titles ---
     "title_heating": _en("Heating"),
     "title_wall": _en("Wall"),
     "title_neon": _en("Neon"),
@@ -106,6 +106,7 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "more_parcels": _en("parcels"),
     "more_cameras": _en("cameras"),
     "more_bins": _en("bins"),
+    "more_warnings": _en("weather warnings"),
     "more_temperatures": _en("temperatures"),
     "more_maintenance": _en("maintenance"),
     "more_insights": _en("insights"),
@@ -464,6 +465,79 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "hours_value": _en("{hours} h"),
     "hours_not_known": _en("not known"),
     "no_source": _en("no source"),
+    # --- the official weather warnings (concept section 22.6), by the message language ---
+    "warnings_heading": _both("Weather warnings", "Wetterwarnungen"),
+    "warnings_storm": _both("Storm", "Sturm"),
+    "warnings_thunderstorm": _both("Thunderstorm", "Gewitter"),
+    "warnings_rain": _both("Heavy rain", "Starkregen"),
+    "warnings_ice": _both("Slippery ice", "Glatteis"),
+    "warnings_frost": _both("Severe frost", "Strenger Frost"),
+    "warnings_heat": _both("Heat", "Hitze"),
+    "warnings_snow": _both("Snow", "Schneefall"),
+    "warnings_thaw": _both("Thaw", "Tauwetter"),
+    "warnings_other": _both("Weather", "Wetter"),
+    "warnings_level": _both("level", "Stufe"),
+    "warnings_advance": _both("advance information", "Vorabinformation"),
+    "warnings_today": _both("today", "heute"),
+    "warnings_tomorrow": _both("tomorrow", "morgen"),
+    "warnings_to": _both("to", "bis"),
+    "warnings_none": _both("No warnings.", "Keine Warnungen."),
+    "warnings_none_at": _both("No warnings as of", "Keine Warnungen, Stand"),
+    "warnings_since": _both(
+        "No news from the weather service since",
+        "Keine Nachricht vom Wetterdienst seit",
+    ),
+    "warnings_unknown": _both(
+        "No news from the weather service yet.",
+        "Noch keine Nachricht vom Wetterdienst.",
+    ),
+    "warnings_missing": _both(
+        "Weather warnings are not set up: see Settings, Repairs.",
+        "Wetterwarnungen sind nicht eingerichtet: siehe Einstellungen, Reparaturen.",
+    ),
+    "warnings_check": _both("Check the windows.", "Prüfe die Fenster."),
+    "warnings_german": _both("From the weather service, in German", "Vom Wetterdienst"),
+    "warnings_source": _both("Source: Deutscher Wetterdienst", "Quelle: Deutscher Wetterdienst"),
+    # --- the wall card's chips and the TV card, by the browser's language ---
+    "wall_parcel": _both("parcel", "Paket"),
+    "wall_parcels": _both("parcels", "Pakete"),
+    "wall_parcelDone": _both("Parcel delivered", "Paket zugestellt"),
+    "wall_onWay": _both("on the way", "unterwegs"),
+    "wall_today": _both("today", "heute"),
+    "wall_tomorrow": _both("tomorrow", "morgen"),
+    "wall_by": _both("by", "bis"),
+    "wall_pickup": _both("ready for pickup", "abholbereit"),
+    "wall_dhl": _both("DHL", "DHL"),
+    "wall_hermes": _both("Hermes", "Hermes"),
+    "wall_dpd": _both("DPD", "DPD"),
+    "wall_ups": _both("UPS", "UPS"),
+    "wall_amazon": _both("Amazon", "Amazon"),
+    "wall_noBins": _both("No bin dates left", "Keine Abholtermine mehr"),
+    "wall_storm": _both("Storm", "Sturm"),
+    "wall_thunderstorm": _both("Thunderstorm", "Gewitter"),
+    "wall_rain": _both("Heavy rain", "Starkregen"),
+    "wall_ice": _both("Ice", "Glatteis"),
+    "wall_frost": _both("Frost", "Frost"),
+    "wall_heat": _both("Heat", "Hitze"),
+    "wall_snow": _both("Snow", "Schnee"),
+    "wall_thaw": _both("Thaw", "Tauwetter"),
+    "wall_other": _both("Weather", "Wetter"),
+    "wall_level": _both("level", "Stufe"),
+    "wall_advance": _both("advance", "Vorabinfo"),
+    "wall_stale": _both("No weather news", "Keine Wetterdaten"),
+    "wall_checkWindows": _both("Check the windows", "Fenster prüfen"),
+    "wall_tvOn": _both("On", "An"),
+    "wall_tvOff": _both("Off", "Aus"),
+    "wall_tvLost": _both(
+        "Not reachable. Switch it on with its own remote control.",
+        "Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein.",
+    ),
+    "wall_tvDown": _both("Quieter", "Leiser"),
+    "wall_tvPlay": _both("Play", "Abspielen"),
+    "wall_tvPause": _both("Pause", "Pause"),
+    "wall_tvUp": _both("Louder", "Lauter"),
+    "wall_tvStop": _both("Switch off", "Ausschalten"),
+    "wall_tvFailed": _both("That did not work", "Hat nicht geklappt"),
     # --- the TV (concept section 23), by the message language ---
     "tv_on": _both("On", "An"),
     "tv_off": _both("Off", "Aus"),

@@ -56,3 +56,5 @@ automation cave_history:
             - sensor.*_wlan_signal
             - sensor.*_throughput
             - sensor.*_durchsatz*
+            - sensor.dwd_current
+            - sensor.dwd_advance

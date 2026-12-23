@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -48,11 +48,14 @@ from .const import (
     NOTIFICATION_TITLE,
     NOTIFY_SCRIPT,
     PHONE_ACTION_EVENT,
+    RUNS_KEY,
+    RUNS_VERSION,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
 from .language import SETTING, current, written
-from .logic import Action, Dismiss, MachineLogic, Notify, PriceNow, Save, StoredMachine
+from .logic import Action, Dismiss, MachineLogic, Notify, Phase, PriceNow, Save, StoredMachine
+from .runs import Run, Runs
 from .schema import ConfigError, LaundryConfig, MachineConfig, load_file
 from .stored import async_load, read_part
 
@@ -96,6 +99,36 @@ def read_applied_file(path: Path) -> FileResult:
     except Exception as err:  # reported as a repair notice, never raised
         _LOGGER.exception("Reading %s failed", path)
         return FileResult(None, errors=(f"The file {path} cannot be read: {err!r}.",))
+
+
+async def async_load_runs(hass: HomeAssistant) -> object:
+    """What the list of runs held. A file that cannot be read starts an empty list, reported
+    (``stored.py``)."""
+    store: Store[dict[str, Any]] = Store(hass, RUNS_VERSION, RUNS_KEY)
+    return await async_load(hass, DOMAIN, store)
+
+
+def _restored_runs(hass: HomeAssistant, stored: object) -> tuple[Runs, bool]:
+    """The list of runs from what was stored, and whether it is one that was not stored yet."""
+    today = dt_util.now().date().isoformat()
+    if stored is None:
+        return Runs(today), True
+
+    def lines() -> list[object] | None:
+        found = stored["runs"] if isinstance(stored, Mapping) else None
+        if not isinstance(found, list):
+            raise ValueError("the runs are not a list")
+        return found
+
+    kept = read_part(hass, DOMAIN, RUNS_KEY, "the runs", lines, lambda: None)
+    since = read_part(
+        hass, DOMAIN, RUNS_KEY, "the day it began", partial(Runs.read_since, stored), lambda: today
+    )
+    # Without the runs before, the list does not reach back to the day it began.
+    runs = Runs(today if kept is None else since)
+    for line in kept or ():
+        read_part(hass, DOMAIN, RUNS_KEY, "a run", partial(runs.keep, line), lambda: None)
+    return runs, False
 
 
 async def async_load_stored(hass: HomeAssistant) -> dict[str, Any] | None:
@@ -162,12 +195,18 @@ class LaundryRuntime:
     """The laundry's controller for one config entry: one ``MachineLogic`` per machine."""
 
     def __init__(
-        self, hass: HomeAssistant, config: LaundryConfig, stored: dict[str, Any] | None
+        self,
+        hass: HomeAssistant,
+        config: LaundryConfig,
+        stored: dict[str, Any] | None,
+        stored_runs: object = None,
     ) -> None:
-        """Build each machine's rules from what was stored."""
+        """Build each machine's rules and the list of runs from what was stored."""
         self.hass = hass
         self.config = config
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._runs_store: Store[dict[str, Any]] = Store(hass, RUNS_VERSION, RUNS_KEY)
+        self.runs, self._runs_new = _restored_runs(hass, stored_runs)
         raw = stored.get("machines", {}) if isinstance(stored, dict) else {}
         raw = raw if isinstance(raw, dict) else {}
         refresh = config.refresh.total_seconds()
@@ -216,6 +255,9 @@ class LaundryRuntime:
         # The problem sensors' messages are written in the setting's language.
         self._unsubs.append(async_track_state_change_event(self.hass, [SETTING], self._on_language))
         now = self._now()
+        # Y6: the last run of each machine, if a stop came before it was written.
+        if self._record_runs() or self._runs_new:
+            self._write_runs()
         for entity in self._roles:
             self._feed(entity, self.hass.states.get(entity), now)
         self._reschedule()
@@ -317,6 +359,35 @@ class LaundryRuntime:
                     )
         if save:
             self._store.async_delay_save(self._data, SAVE_DELAY)
+            if self._record_runs():
+                self._write_runs()
+
+    def _record_runs(self) -> bool:
+        """Add each machine's last run that ended to the list (Y6). Whether one was new."""
+        added = False
+        for machine_id, logic in self.machines.items():
+            run = logic.stored()
+            if run.phase is Phase.RUNNING or run.started is None or run.finished is None:
+                continue
+            # A start and end that are one moment were both ahead of the clock at this start
+            # (``StoredMachine.from_dict``): the run is in the list under its own end.
+            if run.finished <= run.started:
+                continue
+            minutes = round(max(run.finished - run.started, 0.0) / 60)
+            record = Run(machine_id, int(run.finished), minutes, run.energy, run.euros)
+            added = self.runs.add(record) or added
+        return added
+
+    @callback
+    def _write_runs(self) -> None:
+        """Store the machines' state first, then the list: after a stop between the two the
+        run is added from the state at the next start, and a run never ends twice."""
+
+        async def write() -> None:
+            await self._store.async_save(self._data())
+            await self._runs_store.async_save(self.runs.to_dict())
+
+        self.hass.async_create_task(write(), f"{DOMAIN} runs")
 
     async def _clear(self, key: str, _hass: HomeAssistant) -> None:
         """Remove the message under ``key`` from the phone of each of ``recipients``, by the tag

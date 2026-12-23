@@ -16,18 +16,10 @@ from tools.render_dashboard import NEON, render_file, render_plan_file, render_w
 TOOLS = Path(__file__).parent
 # Each file of a home, by the argument of the generator that takes it.
 FILES = (
-    "costs",
-    "garage",
-    "cooling",
-    "lamps",
-    "laundry",
-    "plan",
-    "parcels",
-    "cameras",
-    "bins",
+    "costs", "garage", "cooling", "lamps", "laundry", "plan", "parcels", "cameras", "bins", "dwd",
     "tv",
-)
-WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "tv")
+)  # fmt: skip
+WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "dwd", "tv")
 PLAN_FILES = ("garage", "lamps", "laundry", "plan")
 
 type Home = dict[str, Any]
@@ -102,6 +94,7 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["laundry"] = copy.deepcopy(golden["measured_costs"]["laundry"])
     home["parcels"] = copy.deepcopy(golden["golden_parcels"]["parcels"])
     home["bins"] = copy.deepcopy(golden["golden_bins"]["bins"])
+    home["dwd"] = {"version": 1}
     home["cameras"] = {
         "version": 1,
         "cameras": [

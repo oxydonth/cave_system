@@ -94,6 +94,10 @@ recorder:
       # The router's throughput, several changing numbers every few seconds.
       - sensor.*_throughput
       - sensor.*_durchsatz*
+      # The DWD's two sensors (concept section 22.5), by the guide's names: they change at every
+      # poll, and their attributes name the region.
+      - sensor.dwd_current
+      - sensor.dwd_advance
     # The notifications package (packages/cave_notifications.yaml) checks once a minute through a
     # run of its automation "Cave: notify about what needs attention", which fires
     # `cave_attention_check`; recorded, each quiet minute would add four rows and a logbook line.
@@ -160,6 +164,11 @@ cave_parcels:
 # without that file has no entity or card of it.
 cave_bins:
 
+# The official weather warnings (concept section 22). Empty on purpose, like cave_heating: it reads
+# the applied copy of cave/dwd.yaml, and a home without that file has no entity or card of it. It
+# reads the two sensors of Home Assistant's DWD integration and only tells (rule U11).
+cave_dwd:
+
 # The update in Home Assistant (concept section 4.6): the entry under Settings › Updates and the
 # button that checks for a new release. Empty on purpose: it reads the files the server writes
 # into /cave/update/status and leaves its requests in /cave/update/request (compose.yaml).
@@ -167,7 +176,7 @@ cave_update:
 
 # The heating dashboard, in YAML mode, generated from the applied heating.yaml by `./cave apply`
 # (concept sections 4.5 and 6). `./cave init` writes a placeholder until then.
-# The system's own cards (work packages 70 and 85, concept sections 4.2 and 6): their files are the
+# The system's own cards (work packages 70, 82 and 85, concept sections 4.2 and 6): their files are the
 # release's homeassistant/www, mounted read-only at /config/www/cave (compose.yaml), and this list
 # is all there is to register. It is part of this file, not one that is generated, so that it is
 # there before Home Assistant reads it, also at the first start of a release that `cave update` of
@@ -178,11 +187,13 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=d3f265c2b4a9
+    - url: /local/cave/cave-wall-card.js?v=a69576fd5604
       type: module
     - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
       type: module
     - url: /local/cave/cave-neon-card.js?v=1d4034620b76
+      type: module
+    - url: /local/cave/cave-tv-card.js?v=af7c24beb696
       type: module
   dashboards:
     cave-heating:

@@ -271,6 +271,8 @@ template:
         {% endif %}
         {% endfor %}
         {{ ns.found }}
+      # The German weather service's device is left out: cave_dwd says on the dashboard since when
+      # there is no news (concept section 22.3, U7), and the device's name is the place.
       # A device that does not matter (above) is left out; one that matters is reported exactly
       # as before. An entry of a device that has stopped mattering (a label was set, a person no
       # longer has its tracker) disappears at the next check and is dismissed, without a push.
@@ -280,7 +282,9 @@ template:
         {% set ns = namespace(found={}, seen=[]) %}
         {% for s in states | selectattr('state', 'eq', 'unavailable') %}
         {% set device = device_id(s.entity_id) %}
-        {% if device and device not in ns.seen %}
+        {% if device and device not in ns.seen
+           and 'dwd_weather_warnings' not in (device_attr(device, 'identifiers') or [])
+             | map(attribute='0') | list %}
         {% set ns.seen = ns.seen + [device] %}
         {% set ids = device_entities(device) %}
         {#- A TV or a Cast speaker that is switched off is no news (concept section 23.2): a
