@@ -717,6 +717,7 @@ def run(
 CARD_PAGES = {
     "wall": ("cave-wall/wall", "cave-wall-card"),
     "neon": ("cave-neon/neon", "cave-neon-card"),
+    "neonplan": ("cave-neon/plan", "cave-neon-plan-card"),
     "plan": (f"{DASHBOARD}/plan", "cave-plan-card"),
     "floor": ("cave-plan/plan", "cave-plan-card"),
 }

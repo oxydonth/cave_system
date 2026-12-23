@@ -4,8 +4,8 @@
    Font License (fonts/OFL.txt): the Latin subsets of Google Fonts ofl/rajdhani, version 1.201, made with
    pyftsubset --flavor=woff2 --unicodes=U+0020-007E,U+00A0-017F,U+2013-2014,U+2018-201E,U+2020-2022,U+2026,U+2212 */
 const WORDS = {
-  en: {rooms: "Rooms", service: "Maintenance", room: "Room", state: "Status", humidity: "Humidity", span: "Last 24 h", schedule: "Schedule", watch: "Display only", path: "rooms"},
-  de: {rooms: "Räume", service: "Wartung", room: "Raum", state: "Status", humidity: "Luftfeuchte", span: "Letzte 24 Std.", schedule: "Zeitplan", watch: "Nur Anzeige", path: "räume"},
+  en: {rooms: "Rooms", plan: "Plan", service: "Maintenance", room: "Room", state: "Status", humidity: "Humidity", span: "Last 24 h", schedule: "Schedule", watch: "Display only", path: "rooms"},
+  de: {rooms: "Räume", plan: "Plan", service: "Wartung", room: "Raum", state: "Status", humidity: "Luftfeuchte", span: "Letzte 24 Std.", schedule: "Zeitplan", watch: "Nur Anzeige", path: "räume"},
 };
 const NEON = `
 .w,.w.full{--ink:#cfeee8;--ink2:#6fb9b6;--tl:#58dcd9;--tl2:rgba(88,220,217,.42);--tl3:rgba(88,220,217,.1);--red:#ff5647;--cream:#f3e3b6;--dark:#031514;
@@ -104,7 +104,7 @@ customElements.whenDefined("cave-wall-card").then(() => {
     const row = (r, i) => `<button class="room" data-room="${i}"><div class="ic"><ha-icon icon="${e(r.icon)}"></ha-icon></div><div class="nm"><b>${e(r.name)}</b><span class="sub"></span></div>
       <svg viewBox="0 0 100 30" preserveAspectRatio="none"></svg><div class="val"><b class="tv"></b><span><ha-icon icon="mdi:water-outline"></ha-icon> <i class="hv"></i></span></div></button>`;
     this._put(this.$(".w"), `<div class="halo"></div><div class="edge"></div><div class="glassy"></div>
-      <div class="tabs">${tab("now", `aria-current="page"`, "mdi:folder-home-outline", "rooms")}${link(c.settings_path, "mdi:cog-outline", "settings")}${link(c.maintenance_path, "mdi:wrench-outline", "service")}
+      <div class="tabs">${tab("now", `aria-current="page"`, "mdi:folder-home-outline", "rooms")}${link(c.tabs?.find(t => t.kind === "plan")?.path, "mdi:floor-plan", "plan")}${link(c.settings_path, "mdi:cog-outline", "settings")}${link(c.maintenance_path, "mdi:wrench-outline", "service")}
         <div class="stat"><div class="chips people"></div><div class="chips r info"></div></div></div>
       <div class="win"><div class="bar"><div class="brand"><ha-icon icon="mdi:home-lightning-bolt-outline"></ha-icon><span>CAVE</span></div><div class="addr"></div><div class="clock"></div></div>
         <div class="list">${c.rooms.map(row).join("")}</div><div class="dial"><div class="disc"></div></div><div class="acts"></div><div class="night"></div></div>

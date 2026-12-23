@@ -35,7 +35,8 @@ and the problem), a card per cooled room (concept section 14), the laundry's car
 is the floor plan card with the geometry of the applied ``plan.yaml`` (work package 70). Beside
 the output the generator writes ``wall.yaml``, the wall dashboard: one card that fills the
 screen, with the rooms, the lamps and the machines of the same files; ``neon.yaml``, the same
-card in the neon look; and ``floor_plan.yaml``,
+card in the neon look, with ``--plan`` also a second view with the floor plan in that look and tabs
+between the two; and ``floor_plan.yaml``,
 the floor plan as a dashboard of its own in the sidebar: the plan card alone, or what is missing.
 Maintenance and, while ``insights`` is configured, the insights view of concept section
 5.8 are subviews with their back arrow to "More"; each room has a page of its own (a subview whose
@@ -129,7 +130,13 @@ HEADER = (
 
 _ACTION_OPTIONS = {"tap_action", "hold_action", "double_tap_action"}
 
-# The wall card's configuration; the neon card's is the same.
+# The plan card's configuration; the neon plan card's is the same, with `tabs`.
+_PLAN_OPTIONS = frozenset(
+    {"type", "language", "floors", "people", "outdoor_temperature", "outdoor_humidity"}
+    | {"weather", "grid_options"}
+)
+
+# The wall card's configuration; the neon card's is the same, with `tabs`.
 _WALL_OPTIONS = frozenset(
     {"type", "language", "rooms", "people", "machines", "weather", "outdoor_temperature"}
     | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
@@ -178,12 +185,9 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     # The system's own cards (work packages 70 and 85, concept sections 6 and 10): their
     # configuration as this generator writes it, homeassistant/www.
     "custom:cave-wall-card": _WALL_OPTIONS,
-    "custom:cave-neon-card": _WALL_OPTIONS,
-    "custom:cave-plan-card": frozenset(
-        {"type", "language", "floors", "people", "outdoor_temperature", "outdoor_humidity"}
-        | {"weather"}
-        | {"grid_options"}
-    ),
+    "custom:cave-neon-card": _WALL_OPTIONS | {"tabs"},
+    "custom:cave-plan-card": _PLAN_OPTIONS,
+    "custom:cave-neon-plan-card": _PLAN_OPTIONS | {"tabs"},
     # https://www.home-assistant.io/dashboards/map/: Home Assistant's own map card beside the
     # plan card, only with the options used here.
     "map": frozenset(
@@ -4476,11 +4480,16 @@ class Look:
     title: str
     path: str
     card: str
+    plan_card: str = ""
+    """The card of a second view, the floor plan; empty: a look with one view only."""
 
 
 WALL = Look("wall.yaml", "title_wall", "wall", "custom:cave-wall-card")
-NEON = Look("neon.yaml", "title_neon", "neon", "custom:cave-neon-card")
-"""The same card in another look (``/cave-neon``): the configuration differs in the type only."""
+NEON = Look(
+    "neon.yaml", "title_neon", "neon", "custom:cave-neon-card", "custom:cave-neon-plan-card"
+)
+"""The same card in another look (``/cave-neon``), with the floor plan as a second view: the
+wall's configuration differs in the type and, with a plan, the key ``tabs``."""
 # The attention sensors of packages/cave_notifications.yaml, by the kind the card words.
 ATTENTION_KINDS = ("problems", "windows", "humidity", "battery", "unavailable")
 # Met.no's entity, which `cave bootstrap` sets up: the weather chip where heating.yaml takes the
@@ -4691,9 +4700,11 @@ def wall_dashboard(
     bins: bool = False,
     warnings: bool = False,
     look: Look = WALL,
+    plan: plan_file.Plan | None = None,
 ) -> dict[str, Any]:
     """The wall dashboard, or the same in another ``look``: one card that fills the screen, or a
-    note in a home without rooms."""
+    note in a home without rooms. A ``look`` with a plan card gets a second view for a ``plan``
+    of the current version, and both cards the tabs between the two."""
     if home.rooms or home.watched_rooms:
         card = wall_card(home, lamps, laundry, parcels, cameras, bins, warnings) | {
             "type": look.card
@@ -4703,10 +4714,19 @@ def wall_dashboard(
             "type": "markdown",
             "content": _as_is(_t("no_rooms_wall")),
         }
-    dashboard: dict[str, Any] = {
-        "title": _t(look.title),
-        "views": [{"title": _t(look.title), "path": look.path, "type": "panel", "cards": [card]}],
-    }
+    views = [{"title": _t(look.title), "path": look.path, "type": "panel", "cards": [card]}]
+    if look.plan_card and plan is not None and not plan.outdated and card["type"] == look.card:
+        url = f"/cave-{look.path}"
+        tabs = [
+            {"kind": "rooms", "path": f"{url}/{look.path}"},
+            {"kind": "plan", "path": f"{url}/{PLAN_PATH}"},
+        ]
+        card["tabs"] = tabs
+        floors = plan_card(plan, home, lamps, laundry) | {"type": look.plan_card, "tabs": tabs}
+        views.append(
+            {"title": _t("title_plan"), "path": PLAN_PATH, "type": "panel", "cards": [floors]}
+        )
+    dashboard: dict[str, Any] = {"title": _t(look.title), "views": views}
     problems = check_dashboard(dashboard)
     if problems:
         raise DashboardError(
@@ -5224,8 +5244,10 @@ def render_wall_file(
     dwd: Path | None = None,
     language: str = texts.ENGLISH,
     look: Look = WALL,
+    plan: Path | None = None,
 ) -> str:
-    """The text of ``dashboards/wall.yaml``, or of the ``look``'s file, for the same files."""
+    """The text of ``dashboards/wall.yaml``, or of the ``look``'s file, for the same files;
+    only a ``look`` with a plan card reads ``plan``."""
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
     mail = load_parcels(parcels) if parcels is not None else False
@@ -5233,8 +5255,11 @@ def render_wall_file(
     days = load_bins(bins) if bins is not None else False
     warned = load_dwd(dwd) if dwd is not None else False
     home = load_home(source)
+    placed = None
+    if plan is not None and look.plan_card:
+        placed = load_plan(plan, source, lamps, laundry)
     with speaking(language):
-        dashboard = wall_dashboard(home, lit, machines, mail, seen, days, warned, look)
+        dashboard = wall_dashboard(home, lit, machines, mail, seen, days, warned, look, placed)
         return render(dashboard, WALL_HEADER)
 
 
@@ -5457,6 +5482,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     cast(Path | None, args.dwd),
                     language,
                     look,
+                    cast(Path | None, args.plan),
                 )
                 for look in (WALL, NEON)
             }
