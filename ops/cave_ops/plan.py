@@ -3,15 +3,20 @@
 Concept sections 4.2, 4.4, 4.5 and 6 (work package 68): the edited file is ``cave/plan.yaml``,
 optional; the applied copy ``cave/.applied/plan.yaml`` is what the dashboard generator reads for
 its plan view, and a home without a plan has neither. No integration reads it. The validator is
-``python3 /cave/tools/plan.py <file> --heating <heating.yaml> [--lamps <lamps.yaml>]``, beside
-the generator, run in a one-off Home Assistant container with ``/config`` as the working
-directory, because the rooms and lamps it places must be those of the files it is applied with.
-This module only runs it through the runner and never imports it. The picture it names is the
-owner's, in ``/config/www``; nothing here reads or writes it.
+``python3 /cave/tools/plan.py <file> --heating <heating.yaml> [--lamps <lamps.yaml>]
+[--laundry <laundry.yaml>] [--edited]``, beside the generator, run in a one-off Home Assistant
+container with ``/config`` as the working directory, because the rooms, lamps and machines it
+places must be those of the files it is applied with. This module only runs it through the runner
+and never imports it.
+
+``--edited`` marks the file as a person edits it: an old version of the format is then refused.
+The check of an *applied* copy (``validation_result``) leaves it out, so that a home whose applied
+copy is version 1 still updates and restores (work package 70).
 """
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from . import nofollow
@@ -28,57 +33,68 @@ STAGED_PREFIX = ".validating-"
 
 
 def validate(
-    ctx: Context, plan: bytes, heating: bytes, label: str, lamps: bytes | None = None
+    ctx: Context,
+    plan: bytes,
+    heating: bytes,
+    label: str,
+    lamps: bytes | None = None,
+    laundry: bytes | None = None,
+    *,
+    applied: bool = False,
 ) -> tuple[Result, tuple[str, ...]]:
     """Validate exactly these bytes of ``plan.yaml`` against these bytes of ``heating.yaml`` and,
-    in a home with lamps, of ``lamps.yaml``.
+    in a home with lamps or a laundry, of ``lamps.yaml`` and ``laundry.yaml``; ``applied`` for
+    the applied copy, which may be of an old version.
 
     They are staged in ``cave/`` under names of their own for this run and removed afterwards,
     so that the file a person saves meanwhile is not the one judged. Returns the validator's
-    result and its messages, with the staged names replaced by ``label``, ``heating.yaml`` and
-    ``lamps.yaml``.
+    result and its messages, with the staged names replaced by ``label``, ``heating.yaml``,
+    ``lamps.yaml`` and ``laundry.yaml``.
     """
     try:
         staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
     except NotRegularFile as error:
         return refused(error)
-    lamps_file = None
+    others = {"lamps.yaml": ("--lamps", lamps), "laundry.yaml": ("--laundry", laundry)}
+    replaced: dict[str, str] = {}
     with staging:
         plan_name = staging.add(plan, STAGED_PREFIX, ".yaml", 0o644)
         heating_name = staging.add(heating, STAGED_PREFIX, ".yaml", 0o644)
         plan_file = f"{CONTAINER_CONFIG}/cave/{plan_name}"
         heating_file = f"{CONTAINER_CONFIG}/cave/{heating_name}"
         command = [PLAN_VALIDATOR, plan_file, "--heating", heating_file]
-        if lamps is not None:
-            lamps_name = staging.add(lamps, STAGED_PREFIX, ".yaml", 0o644)
-            lamps_file = f"{CONTAINER_CONFIG}/cave/{lamps_name}"
-            command += ["--lamps", lamps_file]
+        for name, (flag, content) in others.items():
+            if content is not None:
+                staged = staging.add(content, STAGED_PREFIX, ".yaml", 0o644)
+                replaced[f"{CONTAINER_CONFIG}/cave/{staged}"] = name
+                command += [flag, f"{CONTAINER_CONFIG}/cave/{staged}"]
+        if not applied:
+            command.append("--edited")
         result = run_in_homeassistant(ctx, command, workdir=CONTAINER_CONFIG)
-    lines = (
+    lines = [
         line.rstrip().replace(plan_file, label).replace(heating_file, "heating.yaml")
         for line in result.output.splitlines()
-    )
-    if lamps_file is not None:
-        lines = (line.replace(lamps_file, "lamps.yaml") for line in lines)
+    ]
+    for staged, name in replaced.items():
+        lines = [line.replace(staged, name) for line in lines]
     return result, tuple(line for line in lines if line.strip())
 
 
 def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
-    """The applied ``plan.yaml`` against the applied ``heating.yaml`` and the applied
-    ``lamps.yaml`` where there is one, for ``update``'s check of a new release and ``restore``'s
-    check of what it put in place."""
+    """The applied ``plan.yaml`` against the applied ``heating.yaml``, ``lamps.yaml`` and
+    ``laundry.yaml`` where there are any, for ``update``'s check of a new release and
+    ``restore``'s check of what it put in place."""
     paths = ctx.paths
     try:
         plan = nofollow.read_bytes(paths.plan_applied, paths.data)
         heating = nofollow.read_bytes(paths.heating_applied, paths.data)
-        lamps = (
-            nofollow.read_bytes(paths.lamps_applied, paths.data)
-            if paths.lamps_applied.is_file()
-            else None
+        lamps, laundry = (
+            nofollow.read_bytes(path, paths.data) if path.is_file() else None
+            for path in (paths.lamps_applied, paths.laundry_applied)
         )
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, plan, heating, str(paths.plan_applied), lamps)
+    return validate(ctx, plan, heating, str(paths.plan_applied), lamps, laundry, applied=True)
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
@@ -91,3 +107,21 @@ def store_applied(ctx: Context, content: bytes | None) -> bool:
         return False
     nofollow.replace(target, ctx.paths.data, content, 0o644, ".plan-")
     return True
+
+
+VERSION_ONE = re.compile(rb"^version:[ \t]*1[ \t]*(#.*)?\r?$", re.MULTILINE)
+
+
+def note(ctx: Context) -> str | None:
+    """What ``cave status`` adds to the plan's line: an applied copy of the old format, which
+    ``cave update`` let through and the dashboard does not draw."""
+    try:
+        applied = nofollow.read_bytes(ctx.paths.plan_applied, ctx.paths.data)
+    except OSError:
+        return None
+    if VERSION_ONE.search(applied) is None:
+        return None
+    return (
+        "the applied copy is version 1, which is not drawn: rewrite cave/plan.yaml as version 2 "
+        "(docs/dashboard-and-notifications.md), then `./cave apply`"
+    )

@@ -1186,11 +1186,34 @@ def test_the_plans_example_and_the_guides_block_are_valid() -> None:
 
     text = DASHBOARD_GUIDE.read_text(encoding="utf-8")
     blocks = [yaml.safe_load(block) for block in yaml_blocks(text)]
-    examples = [block for block in blocks if isinstance(block, dict) and "picture" in block]
+    examples = [block for block in blocks if isinstance(block, dict) and "floors" in block]
     examples.append(yaml.safe_load((ROOT / "homeassistant" / "plan.example.yaml").read_text()))
     assert len(examples) == 2
     for example in examples:
-        rooms = {room["id"]: True for room in example["rooms"]}
-        found = plan.parse(example, lamps.Heating(rooms=rooms), ("reading_lamp",))
-        assert found.image == "/local/floor-plan.png"
-        assert [place.id for place in found.lamps] == ["reading_lamp"]
+        named = {
+            room["id"]: True
+            for floor in example["floors"]
+            for room in floor["rooms"]
+            if "id" in room
+        }
+        found = plan.parse(
+            example, lamps.Heating(rooms=named), ("reading_lamp",), ("dryer",), edited=True
+        )
+        assert [place.id for floor in found.floors for place in floor.lamps] == ["reading_lamp"]
+        assert [place.id for floor in found.floors for place in floor.machines] == ["dryer"]
+
+
+# --- The expected parcels (work package 72) -----------------------------------------------------
+
+
+def test_the_parcels_guides_file_is_valid() -> None:
+    """The parcels.yaml the guide shows passes the validator `./cave apply` runs, and the senders
+    the guide lists are the ones read."""
+    import yaml
+
+    from custom_components.cave_parcels import parser, schema
+
+    guide = (ROOT / "docs" / "parcels.md").read_text(encoding="utf-8")
+    (block,) = yaml_blocks(guide)
+    assert schema.parse(yaml.safe_load(block)).mailbox == "sensor.parcel_mailbox"
+    assert set(re.findall(r"`([a-z.-]+@[a-z.]+)`", guide)) == set(parser.SENDERS)

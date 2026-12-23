@@ -21,6 +21,17 @@ views:
           No rooms yet. Describe them in `cave/heating.yaml` and run `./cave apply`.
 """
 
+PLACEHOLDER_WALL = """\
+# Placeholder until `./cave apply` generates the wall dashboard from cave/heating.yaml.
+title: Wall
+views:
+  - title: Wall
+    cards:
+      - type: markdown
+        content: >-
+          No rooms yet. Describe them in `cave/heating.yaml` and run `./cave apply`.
+"""
+
 # Files Home Assistant includes but does not create (concept section 4.2).
 HA_FILES = {
     "secrets.yaml": SECRETS_YAML,
@@ -33,11 +44,13 @@ HA_FILES = {
 # to the user who runs it rather than to root, which Docker would otherwise create them as.
 MOUNT_DIRS = (
     "packages",
+    "www/cave",
     "custom_components/cave_heating",
     "custom_components/cave_costs",
     "custom_components/cave_garage",
     "custom_components/cave_cooling",
     "custom_components/cave_laundry",
+    "custom_components/cave_parcels",
     "custom_components/cave_update",
 )
 

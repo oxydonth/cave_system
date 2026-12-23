@@ -105,7 +105,8 @@ CARD_ELEMENTS = {
     "heading": "hui-heading-card",
     "statistics-graph": "hui-statistics-graph-card",
     "statistic": "hui-statistic-card",
-    "picture-elements": "hui-picture-elements-card",
+    "custom:cave-plan-card": "cave-plan-card",
+    "map": "hui-map-card",
 }
 
 #: How long to wait for the page to render. The demo is idle when this runs, so a dashboard
@@ -705,6 +706,156 @@ def run(
                     context.close()
         finally:
             browser.close()
+    return report
+
+
+# ---------------------------------------------------------------------------------------------
+# The system's own cards (work package 70): the wall dashboard and the Plan tab
+# ---------------------------------------------------------------------------------------------
+
+#: The pages with a card of the system's own, as name: (path, the card's element).
+CARD_PAGES = {
+    "wall": ("cave-wall/wall", "cave-wall-card"),
+    "plan": (f"{DASHBOARD}/plan", "cave-plan-card"),
+}
+CARD_VIEWPORTS: dict[str, dict[str, Any]] = {
+    "phone": VIEWPORTS["phone"],
+    "tablet": {"viewport": {"width": 820, "height": 1180}, "is_mobile": True, "has_touch": True},
+    "desktop": VIEWPORTS["desktop"],
+}
+
+JS_FIND = """const find = (root, tag) => {
+  for (const el of root.querySelectorAll('*')) {
+    if (el.localName === tag) return el;
+    const inner = el.shadowRoot && find(el.shadowRoot, tag);
+    if (inner) return inner;
+  }
+  return null;
+};
+"""
+#: What the card shows and how it is laid out; ``null`` while it has no value yet.
+JS_CARD = (
+    "(tag) => {"
+    + JS_FIND
+    + """
+  const card = find(document, tag);
+  if (!card || !card.shadowRoot) return null;
+  const all = (q) => [...card.shadowRoot.querySelectorAll(q)];
+  if (!all('.tv, .r .t').some((e) => /[0-9]/.test(e.textContent))) return null;
+  const box = card.getBoundingClientRect();
+  const shown = (e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden';
+  return {
+    text: all('.room, .r, .chip, .act, .sw, .dev, .in').map((e) => e.textContent).join(' '),
+    lamps: all('[data-lamp], [data-switch]').map((e) => e.dataset.lamp || e.dataset.switch),
+    overlaps: all('.sw, .dev i').filter(shown).flatMap((a, i, list) => list.slice(i + 1).filter((b) => {
+      const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+      return Math.min(p.right, q.right) - Math.max(p.left, q.left) > 4
+        && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 4;
+    }).map((b) => a.textContent.trim() + ' / ' + b.textContent.trim())),
+    small: all('button').filter(shown).filter((b) => { const r = b.getBoundingClientRect();
+      return r.width < 43.5 || r.height < 43.5; }).map((b) => b.className + ' ' + b.textContent.trim()),
+    outside: all('button, .chip, .fl, .r').filter(shown).filter((e) => { const r = e.getBoundingClientRect();
+      return r.left < box.left - 1 || r.right > box.right + 1; }).map((e) => e.className),
+    scrolls: document.documentElement.scrollWidth > innerWidth,
+  };
+}"""  # noqa: E501
+)
+
+
+def check_card_page(
+    context: BrowserContext,
+    base_url: str,
+    width_name: str,
+    name: str,
+    expected: tuple[str, ...],
+    out: Path,
+    report: Report,
+    suffix: str = "",
+) -> None:
+    """Render a page with one of the system's cards, look at what it shows, and photograph it."""
+    path, element = CARD_PAGES[name]
+    where = f"{width_name} {name}{suffix}"
+    page = context.new_page()
+    failures: list[str] = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.on(
+        "console",
+        lambda m: failures.append(m.text) if m.type == "error" and "cave" in m.text else None,
+    )
+    try:
+        page.goto(f"{base_url}/{path}", wait_until="domcontentloaded")
+        found: dict[str, Any] = _wait(
+            lambda: page.evaluate(JS_CARD, element), f"{element} with values", SENSOR_TIMEOUT
+        )
+        for text in expected:
+            if text not in found["text"] and text not in found["lamps"]:
+                report.add(where, f"the card does not show {text!r}")
+        if found["small"]:
+            report.add(where, f"tap targets under 44 px: {found['small']}")
+        if found["outside"]:
+            report.add(where, f"elements wider than the card: {found['outside']}")
+        if found["overlaps"]:
+            report.add(where, f"symbols lie on each other: {found['overlaps']}")
+        if found["scrolls"]:
+            report.add(where, "the page scrolls sideways")
+        errors = find_errors(page)
+        if errors:
+            report.add(where, f"{len(errors)} card(s) show an error: {_describe(errors)}")
+        if failures:
+            report.add(where, f"errors in the browser: {failures}")
+        _screenshots(page, f"{width_name}-{name}{suffix}", out, report)
+    except DashboardProblem as problem:
+        report.add(where, f"did not finish rendering: {problem}; browser errors: {failures}")
+    finally:
+        page.close()
+
+
+def card_pages(
+    base_url: str,
+    user: str,
+    password: str,
+    out: Path,
+    expected: dict[str, tuple[str, ...]],
+    browser_channel: str | None = None,
+    suffix: str = "",
+) -> Report:
+    """The wall dashboard and the Plan tab at a phone's, a tablet's and a desktop's size, with
+    every request to anything but Home Assistant itself refused and reported: the pages have to
+    work with the internet unplugged. ``expected`` names, per page, texts and switched entities
+    that must be there."""
+    out.mkdir(parents=True, exist_ok=True)
+    report = Report()
+    origin = base_url.rstrip("/") + "/"
+    elsewhere: set[str] = set()
+
+    def only_home_assistant(route: Any) -> None:
+        url = route.request.url
+        if url.startswith((origin, "data:", "blob:")):
+            route.continue_()
+        else:
+            elsewhere.add(url)
+            route.abort()
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=browser_channel or None)
+        try:
+            storage = login(browser, base_url, user, password)
+            for width_name, options in CARD_VIEWPORTS.items():
+                context = browser.new_context(
+                    storage_state=storage, service_workers="block", **options
+                )
+                context.route("**/*", only_home_assistant)
+                try:
+                    for name, texts in expected.items():
+                        check_card_page(
+                            context, base_url, width_name, name, texts, out, report, suffix
+                        )
+                finally:
+                    context.close()
+        finally:
+            browser.close()
+    if elsewhere:
+        report.add("cards", f"requests that left Home Assistant: {sorted(elsewhere)}")
     return report
 
 

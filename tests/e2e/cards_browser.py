@@ -1,0 +1,232 @@
+"""The system's own cards in a headless browser against a stub ``hass`` (work package 70).
+
+The configurations are the generator's, for the invented home below, so that the card and the
+generator are tested together. The page is served from nowhere: every request but the page itself
+is refused and recorded, so a card that fetches anything fails its test.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+from playwright.sync_api import Browser, Page
+
+from tools import lamps as lamp_file
+from tools import plan as plan_file
+from tools.render_dashboard import parse_home, parse_laundry, plan_card, wall_card
+
+REPO = Path(__file__).resolve().parents[2]
+WWW = REPO / "homeassistant" / "www"
+
+HEATING = """
+presence: [device_tracker.one, device_tracker.two]
+outdoor_temperature: sensor.garden_temperature
+outdoor_humidity: sensor.garden_humidity
+mould: {}
+rooms:
+  - id: living_room
+    name: Living room
+    trvs: [{entity: climate.living_radiator}]
+    temperature_sensor: sensor.living_temperature
+    humidity_sensor: sensor.living_humidity
+    windows: [binary_sensor.living_window]
+  - id: bedroom
+    name: Bedroom
+    trvs: [{entity: climate.bedroom_radiator}]
+  - id: guest_room
+    name: Guest room
+    schedule: input_boolean.guest_mode
+    trvs: [{entity: climate.guest_radiator}]
+watched_rooms:
+  - id: hall
+    name: Hall
+    temperature_sensor: sensor.hall_temperature
+    humidity_sensor: sensor.hall_humidity
+"""
+LAUNDRY = """
+machines:
+  - {id: washing_machine, name: Washer}
+  - {id: dryer, name: Dryer}
+"""
+PLAN = """
+version: 2
+floors:
+  - id: ground
+    name: Ground floor
+    view_box: [0, 0, 1000, 800]
+    rooms:
+      - id: living_room
+        shape: {rect: [20, 20, 500, 420]}
+        label_box: [20, 20, 500, 260]
+      - id: bedroom
+        shape: {rect: [520, 20, 460, 420]}
+      - id: hall
+        shape: {polygon: [[20, 440], [700, 440], [700, 780], [240, 780], [240, 620], [20, 620]]}
+        label_box: [240, 460, 440, 300]
+    outside:
+      - {shape: {rect: [700, 440, 280, 340]}, label: Neighbour}
+    lamps:
+      - {id: lamp_1, at: [120, 370]}
+    machines:
+      - {id: dryer, at: [820, 370]}
+    labels: [{at: [30, 700], text: Entrance}]
+    arrows: [{points: [[60, 760], [200, 760]]}]
+    walls_open: [[[520, 300], [520, 420]]]
+    curtains: [[[60, 440], [200, 440]]]
+  - id: cellar
+    name: Cellar
+    view_box: [0, 0, 600, 400]
+    rooms:
+      - id: guest_room
+        shape: {rect: [20, 20, 560, 360]}
+        label_box: [20, 20, 300, 360]
+        guest_switch_at: [450, 200]
+"""
+
+
+def home() -> Any:
+    return parse_home(yaml.safe_load(HEATING))
+
+
+def lamps(count: int = 3) -> lamp_file.Lamps:
+    entries = [
+        {"id": f"lamp_{n}", "name": f"Lamp {n}", "entity": f"switch.lamp_{n}"}
+        for n in range(1, count + 1)
+    ]
+    heating = lamp_file.heating_of(yaml.safe_load(HEATING))
+    return lamp_file.parse({"version": 1, "lamps": entries}, heating)
+
+
+def wall_config(count: int = 3) -> dict[str, Any]:
+    return wall_card(home(), lamps(count), parse_laundry(yaml.safe_load(LAUNDRY)), parcels=True)
+
+
+def plan_config() -> dict[str, Any]:
+    heating = lamp_file.heating_of(yaml.safe_load(HEATING))
+    plan = plan_file.parse(yaml.safe_load(PLAN), heating, ["lamp_1"], ["dryer"])
+    return plan_card(plan, home(), lamps(1), parse_laundry(yaml.safe_load(LAUNDRY)))
+
+
+# A stub of what a card uses of Home Assistant: states, callService, callWS, the locale.
+STUB = """
+customElements.define("ha-icon", class extends HTMLElement {
+  connectedCallback() { this.style.cssText = "display:inline-block;width:var(--mdc-icon-size,24px);"
+    + "height:var(--mdc-icon-size,24px);background:currentColor;border-radius:30%"; } });
+window.calls = []; window.wsCalls = []; window.events = []; window.locations = [];
+window.language = "en"; window.delay = 10; window.states = {};
+window.addEventListener("hass-more-info", e => events.push(e.detail.entityId));
+window.addEventListener("location-changed", () => locations.push(location.pathname));
+window.S = (e, s, a = {}) => { states = {...states, [e]: {entity_id: e, state: s, attributes: a}}; };
+window.hass = () => ({states, locale: {language},
+  callService: (d, s, x) => { calls.push([d, s, x]); return new Promise(r => setTimeout(r, delay)); },
+  callWS: async m => { wsCalls.push(m.type); const o = {}, now = Date.now() / 1000;
+    for (const i of m.entity_ids) o[i] = [...Array(40)].map((_, k) => ({s: String(20 + Math.sin(k / 5)), lu: now - 86400 + k * 2160}));
+    return o; }});
+window.push = () => { card.hass = hass(); };
+window.mount = (tag, config) => { window.card = document.createElement(tag); card.setConfig(config);
+  push(); document.getElementById("host").append(card); };
+window.sr = q => card.shadowRoot.querySelector(q);
+window.all = q => [...card.shadowRoot.querySelectorAll(q)];
+window.centre = q => { const b = sr(q).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2, b.width, b.height]; };
+window.live = {timers: new Set(), listeners: 0};
+(() => { const si = window.setInterval, ci = window.clearInterval, add = window.addEventListener, del = window.removeEventListener;
+  const seen = new Map();
+  window.setInterval = (f, t) => { const id = si(f, t); live.timers.add(id); return id; };
+  window.clearInterval = id => { live.timers.delete(id); ci(id); };
+  window.addEventListener = function (n, f, o) { if (!seen.has(n)) seen.set(n, new Set()); if (f && !seen.get(n).has(f)) { seen.get(n).add(f); live.listeners++; } return add.call(window, n, f, o); };
+  window.removeEventListener = function (n, f, o) { if (seen.get(n)?.delete(f)) live.listeners--; return del.call(window, n, f, o); };
+})();
+"""  # noqa: E501
+
+STATES = """([config, extra]) => {
+  const rooms = config.rooms || config.floors.flatMap(f => f.rooms);
+  for (const r of rooms) {
+    if (r.temperature) S(r.temperature, "20.6");
+    if (r.humidity) S(r.humidity, "54");
+    if (r.climate) S(r.climate, "heat", {temperature: 18, current_temperature: 21, min_temp: 8, max_temp: 28, reason: "eco"});
+    if (r.switch) S(r.switch.entity, "off");
+  }
+  for (const p of config.people) S(p.entity, "home", {friendly_name: p.entity.endsWith("one") ? "Alex" : "Robin"});
+  for (const l of config.lamps || (config.floors || []).flatMap(f => f.lamps || [])) S(l.entity, "off");
+  S("sensor.cave_outdoor_temperature", "6.4"); S("sensor.garden_humidity", "80");
+  S("weather.cave_outdoor", "cloudy", {temperature: 3.5}); S("select.cave_home_mode", "auto");
+  for (const m of config.machines || config.floors.flatMap(f => f.machines || [])) S(m.entity, "idle");
+}"""  # noqa: E501
+
+
+class Card:
+    """One card mounted in a page of its own."""
+
+    def __init__(self, page: Page, requests: list[str], errors: list[str]) -> None:
+        self.page = page
+        self.requests = requests
+        self.errors = errors
+
+    def js(self, expression: str, arg: Any = None) -> Any:
+        return self.page.evaluate(expression, arg)
+
+    def calls(self) -> list[tuple[str, str, dict[str, Any]]]:
+        """The service calls since the last look."""
+        return [tuple(call) for call in self.js("calls.splice(0)")]
+
+    def text(self, selector: str) -> str:
+        return " ".join(str(self.js("q => sr(q).textContent", selector)).split())
+
+    def texts(self, selector: str) -> list[str]:
+        found = self.js("q => all(q).map(e => e.textContent)", selector)
+        return [" ".join(text.split()) for text in found]
+
+    def wait(self, milliseconds: int) -> None:
+        self.page.wait_for_timeout(milliseconds)
+
+
+def open_card(
+    browser: Browser,
+    name: str,
+    config: dict[str, Any] | None,
+    *,
+    size: tuple[int, int] = (1280, 800),
+    touch: bool = False,
+    before: str = "",
+) -> Card:
+    """The card ``name`` (``wall`` or ``plan``) with ``config``; ``None`` loads the file only."""
+    context = browser.new_context(
+        viewport={"width": size[0], "height": size[1]}, has_touch=touch, is_mobile=touch
+    )
+    page = context.new_page()
+    errors: list[str] = []
+    requests: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    body = (
+        '<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width">'
+        '<link rel=icon href="data:,">'
+        '<body style="margin:0;background:#111;font-family:Arial">'
+        '<div style="height:56px"></div><div id=host></div>'
+    )
+
+    def serve(route: Any) -> None:
+        url = route.request.url
+        if url == "http://cards.invalid/":
+            route.fulfill(body=body, content_type="text/html")
+        else:
+            requests.append(url)
+            route.abort()
+
+    context.route("**/*", serve)
+    page.goto("http://cards.invalid/")
+    page.add_script_tag(content=STUB)
+    # As a classic script, so that the tests can read the card's tables.
+    page.add_script_tag(content=(WWW / f"cave-{name}-card.js").read_text(encoding="utf-8"))
+    page.wait_for_function(f"!!customElements.get('cave-{name}-card')")
+    card = Card(page, requests, errors)
+    if config is not None:
+        card.js(STATES, [config, None])
+        if before:
+            card.js(before)
+        card.js("window.before = live.listeners")
+        card.js(f"c => mount('cave-{name}-card', c)", config)
+        card.wait(150)
+    return card

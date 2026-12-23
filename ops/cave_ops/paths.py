@@ -149,6 +149,18 @@ class Paths:
         return self.ha_config / "cave" / ".applied" / "laundry.yaml"
 
     @property
+    def parcels(self) -> Path:
+        """``cave/parcels.yaml``: the mailbox of the parcels, as edited; optional (concept
+        19.4)."""
+        return self.ha_config / "cave" / "parcels.yaml"
+
+    @property
+    def parcels_applied(self) -> Path:
+        """``cave/.applied/parcels.yaml``: the last version that passed validation; only in a
+        home with parcels."""
+        return self.ha_config / "cave" / ".applied" / "parcels.yaml"
+
+    @property
     def plan(self) -> Path:
         """``cave/plan.yaml``: the floor plan, as edited; optional (concept 4.2 and 6)."""
         return self.ha_config / "cave" / "plan.yaml"
@@ -163,6 +175,17 @@ class Paths:
     def dashboard(self) -> Path:
         """``dashboards/heating.yaml``: generated from the applied copy."""
         return self.ha_config / "dashboards" / "heating.yaml"
+
+    @property
+    def wall_dashboard(self) -> Path:
+        """``dashboards/wall.yaml``: the wall dashboard, written beside the heating dashboard."""
+        return self.ha_config / "dashboards" / "wall.yaml"
+
+    @property
+    def own_www(self) -> Path:
+        """``www/cave``: where compose.yaml mounts the release's cards. Empty on the host; files of
+        one's own there would be hidden."""
+        return self.ha_config / "www" / "cave"
 
     @property
     def automations(self) -> Path:

@@ -44,6 +44,7 @@ from tools.render_dashboard import (
     parse_home,
     render,
     render_file,
+    render_wall_file,
 )
 
 GOLDEN = Path(__file__).parent / "golden"
@@ -65,6 +66,7 @@ HOMES = [
     "every_feature",
     "plan",
 ]
+WALL_GOLDENS = ["no_rooms", "demo_home", "every_feature", "plan"]
 REPO = Path(__file__).parents[2]
 
 # Written out here on purpose, apart from the generator's own allow-list: a card type added to
@@ -78,22 +80,10 @@ BUILT_IN_CARDS = {
     "tile",
     "statistics-graph",
     "statistic",
-    "picture-elements",
-}
-# The elements of the plan view's picture-elements card, and the CSS of their `style`.
-BUILT_IN_ELEMENTS = {"state-label", "state-icon"}
-BUILT_IN_STYLES = {
-    "left",
-    "top",
-    "transform",
-    "background-color",
-    "color",
-    "border-radius",
-    "font-size",
-    "line-height",
-    "white-space",
-    "clip-path",
-    "--mdc-icon-size",
+    # Home Assistant's map card beside the plan card, and the system's own two cards.
+    "map",
+    "custom:cave-plan-card",
+    "custom:cave-wall-card",
 }
 BUILT_IN_FEATURES = {
     "climate-hvac-modes",
@@ -107,7 +97,16 @@ BUILT_IN_NAME_ITEMS = {"entity"}
 BUILT_IN_SPECIAL_ROWS = {"buttons", "attribute"}
 BUILT_IN_CONDITIONS = {"state", "numeric_state", "or"}
 # The options of a view: a tab, or a subview with a back arrow.
-BUILT_IN_VIEW_OPTIONS = {"title", "path", "icon", "type", "sections", "subview", "back_path"}
+BUILT_IN_VIEW_OPTIONS = {
+    "title",
+    "path",
+    "icon",
+    "type",
+    "sections",
+    "subview",
+    "back_path",
+    "max_columns",
+}
 # The size of a card in a section, as the card editor's Layout tab writes it.
 BUILT_IN_GRID_OPTIONS = {"columns"}
 OWN_NAME = {"type": "entity"}
@@ -135,6 +134,26 @@ def rendered(home: str) -> str:
 def built(home: str) -> dict[str, Any]:
     result: dict[str, Any] = yaml.safe_load(rendered(home))
     return result
+
+
+def rendered_wall(home: str) -> str:
+    """The golden home's wall dashboard."""
+    folder = GOLDEN / home
+    return render_wall_file(
+        folder / "heating.yaml",
+        garage=_optional(home, "garage.yaml"),
+        lamps=_optional(home, "lamps.yaml"),
+        laundry=_optional(home, "laundry.yaml"),
+    )
+
+
+@pytest.mark.parametrize("home", WALL_GOLDENS)
+def test_the_wall_dashboard_matches_the_golden_file(home: str) -> None:
+    actual = rendered_wall(home)
+    golden = GOLDEN / home / "wall.yaml"
+    if os.environ.get("UPDATE_GOLDEN"):
+        golden.write_text(actual, encoding="utf-8")
+    assert actual == golden.read_text(encoding="utf-8")
 
 
 def _golden_diff(expected: str, actual: str, name: str) -> str:
@@ -456,9 +475,6 @@ def _walk_types(dashboard: dict[str, Any]) -> Iterator[tuple[str, str]]:
                     yield "badge", badge["type"]
                 yield from _conditions(card.get("visibility", []))
                 yield from (("grid option", key) for key in card.get("grid_options", {}))
-                for element in card.get("elements", []):
-                    yield "element", element["type"]
-                    yield from (("style", key) for key in element.get("style", {}))
                 rows = [row for row in card.get("entities", []) if isinstance(row, dict)]
                 yield from (("special row", row["type"]) for row in rows if "type" in row)
                 buttons = [button for row in rows for button in row.get("entities", [])]
@@ -471,10 +487,12 @@ def _all_used_types() -> set[tuple[str, str]]:
     used: set[tuple[str, str]] = set()
     for home in HOMES:
         used.update(_walk_types(yaml.safe_load(rendered(home))))
+        (wall,) = yaml.safe_load(rendered_wall(home))["views"]
+        used.update(("card", card["type"]) for card in wall["cards"])
     return used
 
 
-def test_only_built_in_cards_features_and_badges_are_used() -> None:
+def test_only_listed_cards_features_and_badges_are_used() -> None:
     """Everything the generator emits for the golden homes is on the written-out list."""
     used = _all_used_types()
 
@@ -486,9 +504,8 @@ def test_only_built_in_cards_features_and_badges_are_used() -> None:
     assert {t for kind, t in used if kind == "condition"} <= BUILT_IN_CONDITIONS
     assert {t for kind, t in used if kind == "view option"} <= BUILT_IN_VIEW_OPTIONS
     assert {t for kind, t in used if kind == "grid option"} <= BUILT_IN_GRID_OPTIONS
-    assert {t for kind, t in used if kind == "element"} <= BUILT_IN_ELEMENTS
-    assert {t for kind, t in used if kind == "style"} <= BUILT_IN_STYLES
-    assert not [t for _, t in used if t.startswith("custom:")]
+    custom = {t for _, t in used if t.startswith("custom:")}
+    assert custom == {"custom:cave-plan-card", "custom:cave-wall-card"}
 
 
 def test_the_generators_allow_list_is_the_written_out_list() -> None:
@@ -501,8 +518,6 @@ def test_the_generators_allow_list_is_the_written_out_list() -> None:
     assert set(render_dashboard.ALLOWED_CONDITION_OPTIONS) == BUILT_IN_CONDITIONS
     assert render_dashboard.ALLOWED_VIEW_OPTIONS == BUILT_IN_VIEW_OPTIONS
     assert render_dashboard.ALLOWED_GRID_OPTIONS == BUILT_IN_GRID_OPTIONS
-    assert set(render_dashboard.ALLOWED_ELEMENT_OPTIONS) == BUILT_IN_ELEMENTS
-    assert render_dashboard.ALLOWED_STYLE_OPTIONS == BUILT_IN_STYLES
 
 
 def test_the_allow_list_is_not_wider_than_what_is_used() -> None:
@@ -518,8 +533,6 @@ def test_the_allow_list_is_not_wider_than_what_is_used() -> None:
     assert {t for kind, t in used if kind == "condition"} == BUILT_IN_CONDITIONS
     assert {t for kind, t in used if kind == "view option"} == BUILT_IN_VIEW_OPTIONS
     assert {t for kind, t in used if kind == "grid option"} == BUILT_IN_GRID_OPTIONS
-    assert {t for kind, t in used if kind == "element"} == BUILT_IN_ELEMENTS
-    assert {t for kind, t in used if kind == "style"} == BUILT_IN_STYLES
 
 
 @pytest.mark.parametrize("home", HOMES)
@@ -565,6 +578,16 @@ def test_the_check_rejects_a_card_that_exists_but_is_not_on_the_list() -> None:
     (problem,) = check_dashboard(dashboard)
 
     assert "`gauge`" in problem
+
+
+@pytest.mark.parametrize("cards", [0, 2])
+def test_the_check_rejects_a_panel_view_without_exactly_one_card(cards: int) -> None:
+    card = {"type": "markdown", "content": "x"}
+    view = {"title": "Wall", "path": "wall", "type": "panel", "cards": [card] * cards}
+
+    (problem,) = check_dashboard({"title": "Wall", "views": [view]})
+
+    assert "exactly one card" in problem
 
 
 def test_the_check_rejects_an_option_the_card_does_not_have() -> None:
@@ -656,13 +679,13 @@ def test_the_check_rejects_a_condition_outside_the_list() -> None:
 
 
 def test_the_check_rejects_a_view_option_outside_the_list() -> None:
-    """A view's options are checked like a card's: here the masonry view's `max_columns`."""
+    """A view's options are checked like a card's: here the masonry view's `dense_section`."""
     dashboard = _dashboard()
-    dashboard["views"][2]["max_columns"] = 2
+    dashboard["views"][2]["dense_section_placement"] = True
 
     (problem,) = check_dashboard(dashboard)
 
-    assert problem == "views[2]: view option `max_columns` is not allowed"
+    assert problem == "views[2]: view option `dense_section_placement` is not allowed"
 
 
 def test_the_check_rejects_a_grid_option_outside_the_list() -> None:
@@ -828,7 +851,10 @@ def test_the_dashboard_is_written_to_the_given_file(tmp_path: Path) -> None:
     assert status == 0
     assert output.read_text() == (GOLDEN / "demo_home" / "dashboard.yaml").read_text()
     assert output.stat().st_mode & 0o777 == 0o644
-    assert list(output.parent.iterdir()) == [output]
+    wall = output.with_name("wall.yaml")
+    assert wall.read_text() == rendered_wall("demo_home")
+    assert wall.stat().st_mode & 0o777 == 0o644
+    assert sorted(output.parent.iterdir()) == [output, wall]
 
 
 def test_a_dashboard_that_is_already_right_is_not_written_again(tmp_path: Path) -> None:
@@ -844,7 +870,7 @@ def test_a_dashboard_that_is_already_right_is_not_written_again(tmp_path: Path) 
 
     after = output.stat()
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
-    assert list(output.parent.iterdir()) == [output]
+    assert sorted(output.parent.iterdir()) == [output, output.with_name("wall.yaml")]
 
 
 @pytest.mark.parametrize(

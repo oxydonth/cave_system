@@ -386,7 +386,7 @@ def test_dry_run_shows_the_os_updates_step_and_runs_nothing(repo_root, stubs):
     done = run_script(repo_root, ["--dry-run"], bin_dir)
 
     assert done.returncode == 0, done.stderr
-    step = _step(done.stdout, "[4/8] The operating system's own updates")
+    step = _step(done.stdout, "[4/9] The operating system's own updates")
     assert step[0] in (
         "  unattended-upgrades: installed",  # a machine that has it (Ubuntu's runner)
         "  would run: apt-get update",
@@ -600,7 +600,7 @@ class Timers:
         script = (self.repo_root / "scripts/provision-host.sh").read_text()
         constants = script[script.index("ENABLED_UNITS=") :].splitlines()[0]
         start = script.index("disabled_timers() {")
-        end = script.index('say "[7/8]')
+        end = script.index('say "[8/9]')
         functions = script[start:end]
         prelude = (
             f"set -euo pipefail\nDRY_RUN=0\nSYSTEM_UNITS={self.system}\n{constants}\n"

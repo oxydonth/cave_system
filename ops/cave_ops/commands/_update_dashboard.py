@@ -69,8 +69,9 @@ from pathlib import Path
 
 from .. import dashboard, lamps, nofollow, records
 from ..context import Context
-from ..errors import CaveError
+from ..errors import CaveError, worded
 from ..notify import notify
+from ..texts import Text, join, msg
 from . import _server
 
 STAMP_FILE = "dashboard.json"
@@ -87,6 +88,7 @@ class Stamp:
     dashboard: str | None = None
     notified: str | None = None
     automations: str | None = None
+    wall: str | None = None
 
 
 def stamp_file(ctx: Context) -> Path:
@@ -102,7 +104,8 @@ def load(ctx: Context) -> Stamp:
         return Stamp()
     if not isinstance(raw, dict):
         return Stamp()
-    values = [raw.get(key) for key in ("commit", "dashboard", "notified", "automations")]
+    keys = ("commit", "dashboard", "notified", "automations", "wall")
+    values = [raw.get(key) for key in keys]
     return Stamp(*(value if isinstance(value, str) else None for value in values))
 
 
@@ -115,13 +118,19 @@ def save(ctx: Context, stamp: Stamp) -> None:
     records.give_to_directory_owner(path)
 
 
-def digest(ctx: Context) -> str | None:
-    """The SHA-256 of the dashboard file, or ``None`` when it cannot be read, is not there or is
-    not a regular file (it is read without following a link, ``nofollow``)."""
+def digest(ctx: Context, path: Path | None = None) -> str | None:
+    """The SHA-256 of the dashboard file (or of ``path``), or ``None`` when it cannot be read, is
+    not there or is not a regular file (it is read without following a link, ``nofollow``)."""
     try:
-        return hashlib.sha256(nofollow.read_bytes(ctx.paths.dashboard, ctx.paths.data)).hexdigest()
+        content = nofollow.read_bytes(path or ctx.paths.dashboard, ctx.paths.data)
     except OSError:
         return None
+    return hashlib.sha256(content).hexdigest()
+
+
+def wall_digest(ctx: Context) -> str | None:
+    """``digest`` of the wall dashboard, which the generator writes beside the other."""
+    return digest(ctx, ctx.paths.wall_dashboard)
 
 
 UNREADABLE = "unreadable"
@@ -160,6 +169,7 @@ def owed(ctx: Context) -> str | None:
             return None
         stamp = load(ctx)
         made = stamp.dashboard is not None and stamp.dashboard == digest(ctx)
+        made = made and stamp.wall == wall_digest(ctx)
         loaded = stamp.automations == automations_now(ctx)
         return None if stamp.commit == commit and made and loaded else commit
     except Exception:  # whatever goes wrong, the recovery goes on
@@ -180,7 +190,8 @@ def made_by_apply(ctx: Context, automations: str | None) -> None:
         commit = head.stdout.strip() if head.ok else ""
         made = digest(ctx)
         if commit and made is not None:
-            save(ctx, Stamp(commit=commit, dashboard=made, automations=automations))
+            wall = wall_digest(ctx)
+            save(ctx, Stamp(commit=commit, dashboard=made, automations=automations, wall=wall))
     except Exception:  # whatever goes wrong here, apply's outcome stands
         return
 
@@ -211,7 +222,7 @@ def _tail(output: str, lines: int = 5) -> str:
     return " / ".join(text)
 
 
-def refresh(ctx: Context, title: str, release: str | None = None) -> str | None:
+def refresh(ctx: Context, title: Text, release: str | None = None) -> str | None:
     """Regenerate the dashboard when it is owed, with the checked-out release's generator.
 
     Returns the sentence that the run's message gains when the dashboard could not be made, or
@@ -233,7 +244,7 @@ def refresh(ctx: Context, title: str, release: str | None = None) -> str | None:
         return None
 
 
-def _refresh(ctx: Context, title: str, release: str | None) -> str | None:
+def _refresh(ctx: Context, title: Text, release: str | None) -> str | None:
     commit = owed(ctx)
     if commit is None:
         return None
@@ -243,11 +254,12 @@ def _refresh(ctx: Context, title: str, release: str | None) -> str | None:
         ctx.say(f"Regenerating the heating dashboard with the generator of {label} ...")
         made = dashboard.regenerate(ctx, timeout=TIMEOUT)
     except Exception as error:  # whatever goes wrong here, the update's outcome stands
-        return _failed(ctx, title, commit, label, f"{type(error).__name__}: {error}")
+        reason = join([f"{type(error).__name__}: ", worded(error)])
+        return _failed(ctx, title, commit, label, reason)
     if not made.ok:
         result = made.result
-        detail = _tail(result.output) or "no message"
-        reason = f"the generator ended with exit status {result.returncode}: {detail}"
+        detail = _tail(result.output) or msg("no_message")
+        reason = msg("dashboard.generator", status=result.returncode, detail=detail)
         return _failed(ctx, title, commit, label, reason)
     said = (
         f"The heating dashboard was regenerated with {label}."
@@ -280,19 +292,16 @@ def _refresh(ctx: Context, title: str, release: str | None) -> str | None:
             ctx.warn(said)
             ctx.journal(f"{title}: {said}")
     try:
-        save(ctx, Stamp(commit=commit, dashboard=digest(ctx), automations=loaded))
+        stamp = Stamp(commit=commit, dashboard=digest(ctx), automations=loaded)
+        stamp.wall = wall_digest(ctx)
+        save(ctx, stamp)
     except OSError as error:
         ctx.warn(f"That could not be recorded ({error}); the next run makes it again.")
     return note
 
 
-def _failed(ctx: Context, title: str, commit: str, label: str, reason: str) -> str:
-    message = (
-        f"The heating dashboard was not regenerated with {label} ({reason}). Home Assistant shows "
-        f"the dashboard file as it was, which may lack what {label} changes in it; the heating is "
-        f"not affected. `{APPLY}` on the server regenerates it; otherwise the next run of "
-        "`cave update` tries again."
-    )
+def _failed(ctx: Context, title: Text, commit: str, label: str, reason: Text) -> str:
+    message = msg("dashboard.failed", label=label, reason=reason, apply=APPLY)
     ctx.warn(message)
     try:
         stamp = load(ctx)

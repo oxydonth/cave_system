@@ -4,3 +4,6 @@ lamps:
     name: Desk lamp
     entity: switch.desk_lamp
     room: study
+  - id: pantry_lamp
+    name: Pantry lamp
+    entity: light.pantry_lamp

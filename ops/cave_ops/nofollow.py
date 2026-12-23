@@ -28,6 +28,8 @@ from contextlib import suppress
 from pathlib import Path
 from types import TracebackType
 
+from .texts import msg
+
 _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 # O_NONBLOCK: opening a pipe must not wait for a writer; the type check then refuses it.
 _FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
@@ -78,9 +80,7 @@ def open_directory(directory: Path, top: Path, *, make: bool = False) -> int:
                 child = os.open(part, _DIRECTORY, dir_fd=fd)
             except OSError as error:
                 if error.errno in (*_LINK, errno.ENOTDIR):
-                    raise NotRegularFile(
-                        f"{current} is a symbolic link or not a directory; a link is not followed"
-                    ) from error
+                    raise NotRegularFile(msg("error.linked_directory", path=current)) from error
                 raise _with_path(error, current) from error
             os.close(fd)
             fd = child
@@ -98,15 +98,13 @@ def open_file(path: Path, top: Path) -> int:
         fd = os.open(path.name, _FILE, dir_fd=parent)
     except OSError as error:
         if error.errno in _LINK:
-            raise NotRegularFile(
-                f"{path} is not a regular file: it is a symbolic link, which is not followed"
-            ) from error
+            raise NotRegularFile(msg("error.linked_file", path=path)) from error
         raise _with_path(error, path) from error
     finally:
         os.close(parent)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise NotRegularFile(f"{path} is not a regular file")
+            raise NotRegularFile(msg("error.not_regular", path=path))
         os.set_blocking(fd, True)
     except BaseException:
         os.close(fd)
@@ -226,7 +224,7 @@ def replace(
             except FileNotFoundError:
                 info = None
             if regular_only and info is not None and not stat.S_ISREG(info.st_mode):
-                raise NotRegularFile(f"{path} is not a regular file: not replaced")
+                raise NotRegularFile(msg("error.not_replaced", path=path))
         if keep_owner and os.geteuid() == 0:
             known = info if info is not None else os.fstat(directory)
             owner = (known.st_uid, known.st_gid)

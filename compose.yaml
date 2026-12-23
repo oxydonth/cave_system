@@ -34,6 +34,9 @@ services:
       - ${CAVE_DATA:?run ./cave init first}/homeassistant:/config
       - ./homeassistant/configuration.yaml:/config/configuration.yaml:ro
       - ./homeassistant/packages:/config/packages:ro
+      # The system's own two cards (concept section 6), served at /local/cave/. The owner's own
+      # www/ stays as it is.
+      - ./homeassistant/www:/config/www/cave:ro
       - ./custom_components/cave_heating:/config/custom_components/cave_heating:ro
       # The costs (concept section 15). Always mounted and enabled; without cave/costs.yaml it
       # creates nothing.
@@ -47,6 +50,9 @@ services:
       # The laundry (concept section 17). Always mounted and enabled; without cave/laundry.yaml
       # it creates nothing.
       - ./custom_components/cave_laundry:/config/custom_components/cave_laundry:ro
+      # The expected parcels (concept section 19). Always mounted and enabled; without
+      # cave/parcels.yaml it creates nothing.
+      - ./custom_components/cave_parcels:/config/custom_components/cave_parcels:ro
       # The update in Home Assistant (concept section 4.6): the release file and the last request,
       # which the server writes, read-only; the request directory, the one place on the server
       # besides /config that this container can write. Directories, not files, because the

@@ -232,6 +232,9 @@ class FakeStack:
     generated: list[str | None] = field(default_factory=list)
     """The release whose dashboard generator ran, for each run of it."""
 
+    #: What the fake generator writes to ``dashboards/wall.yaml``; ``None``: it writes none.
+    wall: str | None = None
+
     def start(self, release: str, services: Sequence[str] = SERVICES) -> None:
         """Create ``services``' containers from the checkout, as ``up`` does."""
         self.running = release
@@ -562,6 +565,8 @@ class FakeStack:
             temporary.write_text(text)
             temporary.chmod(0o644)
             temporary.replace(target)
+        if self.wall is not None:
+            (ha / "dashboards/wall.yaml").write_text(self.wall)
         if automations is not None:
             if "automations" in self.before:
                 self.before["automations"](release)
