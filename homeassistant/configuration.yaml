@@ -194,7 +194,7 @@ lovelace:
   resources:
     - url: /local/cave/cave-wall-card.js?v=64a5386a417d
       type: module
-    - url: /local/cave/cave-plan-card.js?v=b88aa47ab9d3
+    - url: /local/cave/cave-plan-card.js?v=8703f240d958
       type: module
     - url: /local/cave/cave-neon-card.js?v=3798c7c5cce8
       type: module

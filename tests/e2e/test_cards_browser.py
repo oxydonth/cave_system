@@ -981,6 +981,54 @@ def test_a_machine_covers_no_rooms_target_on_a_narrow_phone(
     assert card.js(HIDDEN_BY_A_MACHINE) == []
 
 
+# The temperature, target and humidity that a symbol or a switch covers, as the card draws them,
+# and then with every room's values back in the middle.
+HIDDEN_AND_CENTRED = """() => { const covered = () => all('.r:not(.other)').flatMap((room, n) =>
+    [...room.querySelectorAll('.t, .s span')].filter(t => all('.dev i, .dev span, .sw').some(x => {
+      const a = t.getBoundingClientRect(), b = x.getBoundingClientRect();
+      return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+        && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1; }))
+      .map(t => n + ' ' + t.textContent));
+  const now = covered(); all('.r').forEach(r => r.classList.remove('up', 'down'));
+  return [now, covered()]; }"""
+# The invented bedroom is [520, 20, 460, 420]: what stands in it.
+BEDROOMS = {
+    "a machine high, the guest switch at its default place": {
+        "machines": [[820, 90]],
+        "switch": True,
+    },
+    "a machine low, the guest switch at its default place": {
+        "machines": [[820, 370]],
+        "switch": True,
+    },
+    "a machine high, a lamp low": {"machines": [[820, 90]], "lamp": [640, 360]},
+    "a machine low, a lamp high": {"machines": [[820, 370]], "lamp": [640, 80]},
+    "two machines, high and low": {"machines": [[820, 90], [640, 370]]},
+}
+
+
+@pytest.mark.parametrize("size", [(360, 640), (412, 915), (1024, 640), (1280, 800)])
+@pytest.mark.parametrize("room", BEDROOMS)
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_moving_a_rooms_values_covers_nothing_more(
+    browser: Browser, name: str, room: str, size: tuple[int, int]
+) -> None:
+    config = config_of(name)
+    floor, there = config["floors"][0], BEDROOMS[room]
+    machine = floor["machines"][0]
+    floor["machines"] = [
+        {**machine, "at": at, "entity": f"{machine['entity']}{'_2' * number}"}
+        for number, at in enumerate(there["machines"])
+    ]
+    if "lamp" in there:
+        floor["lamps"][0]["at"] = there["lamp"]
+    if "switch" in there:
+        floor["rooms"][1]["switch"] = {"entity": "input_boolean.made_up_guest"}
+    card = cards.open_card(browser, name, config, size=size)
+    now, centred = card.js(HIDDEN_AND_CENTRED)
+    assert set(now) <= set(centred)
+
+
 @pytest.mark.parametrize("name", ["plan", "neon-plan"])
 def test_a_tap_on_a_room_of_the_plan_opens_its_page(browser: Browser, name: str) -> None:
     card = made(browser, name)

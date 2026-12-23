@@ -125,11 +125,15 @@ class CavePlanCard extends HTMLElement {
         (f.curtains || []).map(l => `<path class="gap" d="${seg(l)}"/><path class="cur" d="${seg(l)}"/>`).join("") +
         (f.arrows || []).map(a => `<path class="mk" d="${arrow(a.points)}"/>`).join("");
       const tile = (box, name, extra, cls, attrs, tag) => `<${tag} class="r ${cls} ${box[2] / vw < .15 ? "narrow slim" : box[2] / vw < .2 ? "narrow" : ""}" style="${pos(box[0], box[1])};width:${box[2] / vw * 100}%;height:${box[3] / vh * 100}%" ${attrs}><span class="n">${esc(name).replace(/\|/g, "&shy;")}</span>${extra}</${tag}>`;
-      const aside = (r, b) => { const m = (f.machines || []).find(x => inside(r.shape, [+x.at[0], +x.at[1]])); return !m ? "" : +m.at[1] > b[1] + b[3] / 2 ? "up" : "down"; };
-      const html = rooms.map((r, j) => tile(r.label_box || boxOf(r.shape), r.name, r.temperature ? `<span class="v" data-room="${id(j)}"></span>` : "", aside(r, r.label_box || boxOf(r.shape)), tap(r), tap(r) ? "button" : "div")).join("") +
+      const swAt = r => { const b = r.label_box || boxOf(r.shape); return r.switch.at || [b[0] + b[2] / 2, b[1] + b[3] - 30]; };
+      const things = [...(f.machines || []), ...lamps].map(x => x.at).concat(rooms.filter(r => r.switch).map(swAt));
+      // A room with a machine moves its values to a half that has no symbol in or near it, if there is one.
+      const aside = r => { const [x, y, w, h] = r.label_box || boxOf(r.shape), near = vw / 12;
+        const free = (a, b) => !things.some(([p, q]) => +p > x - near && +p < x + w + near && +q >= a && +q <= b);
+        return !(f.machines || []).some(m => inside(r.shape, [+m.at[0], +m.at[1]])) ? "" : free(y - near, y + h / 2) ? "up" : free(y + h / 2, y + h + near) ? "down" : ""; };
+      const html = rooms.map((r, j) => tile(r.label_box || boxOf(r.shape), r.name, r.temperature ? `<span class="v" data-room="${id(j)}"></span>` : "", aside(r), tap(r), tap(r) ? "button" : "div")).join("") +
         outside.filter(o => o.label).map(o => tile(boxOf(o.shape), o.label, "", "other", "", "div")).join("") +
-        rooms.filter(r => r.switch).map(r => { const b = r.label_box || boxOf(r.shape), at = r.switch.at || [b[0] + b[2] / 2, b[1] + b[3] - 30];
-          return `<button class="sw pill" style="${pos(at[0], at[1])}" data-switch="${esc(r.switch.entity)}"><ha-icon icon="mdi:account-group"></ha-icon><span></span></button>`; }).join("") +
+        rooms.filter(r => r.switch).map(r => `<button class="sw pill" style="${pos(...swAt(r))}" data-switch="${esc(r.switch.entity)}"><ha-icon icon="mdi:account-group"></ha-icon><span></span></button>`).join("") +
         lamps.map(l => `<button class="sw" style="${pos(l.at[0], l.at[1])}" data-switch="${esc(l.entity)}" aria-label="${esc(l.name)}" title="${esc(l.name)}"><ha-icon icon="mdi:floor-lamp"></ha-icon></button>`).join("") +
         (f.machines || []).map(m => `<button class="dev" style="${pos(m.at[0], m.at[1])}" data-machine="${esc(m.entity)}" data-more="${esc(m.entity)}"><i><ha-icon icon="${esc(m.icon)}"></ha-icon></i><span></span></button>`).join("") +
         (f.labels || []).map(l => `<span class="lab" style="${pos(l.at[0], l.at[1])}">${esc(l.text)}</span>`).join("");
