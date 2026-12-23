@@ -5210,15 +5210,19 @@ def _check_features(where: str, card: Mapping[str, Any]) -> list[str]:
 
 
 def _check_tv_tile(where: str, card: Mapping[str, Any]) -> list[str]:
-    """A tile with the TV's keys shows only while the TV is ``on``, has no action of its own,
-    whose dialog has a power key, and no picture (concept section 23.2, F1 and F4)."""
-    if not any(f.get("type") == "media-player-playback" for f in card.get("features", [])):
+    """A card of a media player or remote has no action of its own: the dialog has a power key,
+    and a toggle switches on. A tile with the TV's keys also shows only while the TV is ``on``,
+    and no picture (concept section 23.2, F1 and F4)."""
+    keys = any(f.get("type") == "media-player-playback" for f in card.get("features", []))
+    if not keys and not str(card.get("entity", "")).startswith(("media_player.", "remote.")):
         return []
     problems = [
-        f"{where}: `{key}` of the TV's tile must be none"
+        f"{where}: `{key}` of the card of a media player or remote must be none"
         for key in ("tap_action", "icon_tap_action", "hold_action", "double_tap_action")
         if card.get(key) != NO_ACTION
     ]
+    if not keys:
+        return problems
     if card.get("show_entity_picture") is not False:
         problems.append(f"{where}: the TV's tile shows no picture")
     on = {"condition": "state", "entity": card.get("entity"), "state": "on"}
@@ -5228,12 +5232,17 @@ def _check_tv_tile(where: str, card: Mapping[str, Any]) -> list[str]:
 
 
 def _check_no_power(where: str, item: Any) -> list[str]:
-    """No action anywhere switches a media player on: nothing switches the TV on (F1)."""
+    """No action anywhere switches a media player or remote on: nothing switches the TV on (F1)."""
     if isinstance(item, Mapping):
         called = [item.get("perform_action"), item.get("service")]
         found = [
             f"{where}: `{name}` is not allowed"
-            for name in ("media_player.turn_on", "media_player.toggle")
+            for name in (
+                "media_player.turn_on",
+                "media_player.toggle",
+                "remote.turn_on",
+                "remote.toggle",
+            )
             if name in called
         ]
         return found + [p for k, v in item.items() for p in _check_no_power(f"{where}.{k}", v)]

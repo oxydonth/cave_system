@@ -205,8 +205,46 @@ def test_the_dashboards_check_holds_the_tvs_tile_to_f1(change: dict[str, Any]) -
     assert check_dashboard(dashboard)
 
 
-@pytest.mark.parametrize("service", ["media_player.turn_on", "media_player.toggle"])
-def test_the_dashboards_check_refuses_to_switch_a_media_player_on(service: str) -> None:
+@pytest.mark.parametrize("entity", [TV, "media_player.other", "remote.tv"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"tap_action": {"action": "toggle"}},
+        {
+            "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "homeassistant.turn_on",
+            }
+        },
+        {"hold_action": {"action": "more-info"}},
+    ],
+    ids=["default", "toggle", "turn_on", "dialog"],
+)
+def test_the_dashboards_check_refuses_any_action_of_a_media_players_card(
+    entity: str, change: dict[str, Any]
+) -> None:
+    keys = ("tap_action", "icon_tap_action", "hold_action", "double_tap_action")
+    quiet = {key: {"action": "none"} for key in keys}
+    card: dict[str, Any] = {"type": "tile", "entity": entity, **quiet}
+    dashboard = yaml.safe_load(render_file(HEATING, tv=TV_FILE))
+    dashboard["views"][0]["sections"][0]["cards"].append(card)
+    assert check_dashboard(dashboard) == []
+
+    if change:
+        card.update(change)
+    else:
+        for key in keys:
+            del card[key]
+
+    assert check_dashboard(dashboard)
+
+
+@pytest.mark.parametrize(
+    "service",
+    ["media_player.turn_on", "media_player.toggle", "remote.turn_on", "remote.toggle"],
+)
+def test_the_dashboards_check_refuses_to_switch_the_tv_on(service: str) -> None:
     dashboard = yaml.safe_load(render_file(HEATING, tv=TV_FILE))
     heading = dashboard["views"][0]["sections"][0]["cards"][0]
     heading["tap_action"] = {"action": "perform-action", "perform_action": service}
