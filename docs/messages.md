@@ -108,6 +108,11 @@ table, then this page.
 | {more} more room is damp too. | Auch {more} weiterer Raum ist feucht. |
 | {more} more rooms are damp too. | Auch {more} weitere Räume sind feucht. |
 | Air the rooms this morning, the walls are damp: {rooms} on the coldest spot.{more} Outside the air is drier (dew point {outdoor} against {inside} inside at most). {advice} | Lüfte heute Morgen, die Wände sind feucht: {rooms} an der kältesten Stelle.{more} Draußen ist die Luft trockener (Taupunkt {outdoor}, drinnen bis zu {inside}). {advice} |
+| Dry air | Trockene Luft |
+| {name} about {humidity} | {name} etwa {humidity} |
+| {more} more room is dry too. | Auch {more} weiterer Raum ist trocken. |
+| {more} more rooms are dry too. | Auch {more} weitere Räume sind trocken. |
+| The air has been dry for days: {rooms}.{more} When it is cold outside, air only briefly, with the window wide open: long airing makes the rooms drier. A degree cooler, or laundry drying in the room, raises the humidity a little. | Seit Tagen ist die Luft trocken: {rooms}.{more} Lüfte bei Kälte nur kurz und mit weit geöffnetem Fenster: Langes Lüften macht die Räume trockener. Ein Grad weniger oder Wäsche, die im Raum trocknet, erhöht die Feuchte etwas. |
 | Holiday | Urlaub |
 | Mon | Mo. |
 | Tue | Di. |

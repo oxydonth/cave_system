@@ -65,6 +65,7 @@ RADIATOR_CHECK: Final = "radiator_check"
 WINDOW_REMINDER: Final = "window_reminder"
 AIRING_REMINDER: Final = "airing_reminder"
 SUMMER_HINTS: Final = "summer_hints"
+DRY_AIR: Final = "dry_air"
 AIRING_DAMP: Final = "airing_damp"
 
 # Concept section 5.13: a room's sensor correction, in its state, the attributes and the file.

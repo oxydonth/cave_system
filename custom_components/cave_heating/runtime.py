@@ -56,6 +56,7 @@ from .builtin_features import CALENDAR_TIMEOUT as CALENDAR_TIMEOUT
 from .builtin_features import (
     AiringFeature,
     BookFeature,
+    DryAirFeature,
     GuessFeature,
     HolidayFeature,
     InsightsFeature,
@@ -69,6 +70,7 @@ from .const import (
     AIRING_REMINDER,
     APPLIED_FILE_PARTS,
     DOMAIN,
+    DRY_AIR,
     HOME_DEVICE_ID,
     INSIGHTS,
     MOULD,
@@ -99,6 +101,8 @@ from .driver import (
     setting_call,
     setting_matches,
 )
+from .dry_air import KEY as DRY_KEY
+from .dry_air import DryAir
 from .features import Feature
 from .hiding import Hider
 from .holiday import Holiday, Phase, Refused
@@ -233,6 +237,7 @@ HOME_EXTRA_DOMAINS: Final = {
     WINDOW_REMINDER: "switch",
     AIRING_REMINDER: "switch",
     SUMMER_HINTS: "switch",
+    DRY_AIR: "switch",
     MOULD_PROTECTION: "switch",
     MOULD_PROTECTION_TEMPERATURE: "number",
     WATCHED_ROOMS: "sensor",
@@ -490,6 +495,7 @@ class HeatingRuntime:
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
         self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
+        self._dry_air = DryAirFeature(self, stored.get(DRY_AIR))
         self._book = BookFeature(self, self._insights, book)
         self._radiator = RadiatorFeature(self, self._book, stored.get(RADIATOR_CHECK))
         self._correction = CorrectionFeature(self)
@@ -514,6 +520,9 @@ class HeatingRuntime:
             self._hints,
             # After the mould guard: it reads the guard's present risks (concept section 5.14).
             self._airing,
+            # Directly after the airing reminder: it reads what the guard and "Airing" said in
+            # this evaluation (concept section 5.17, DA5, DA8).
+            self._dry_air,
             # After the mould guard and the guess: it keeps what they say (section 5.8).
             self._book,
             # Only rooms' hooks: its place among the others matters to nothing.
@@ -648,6 +657,20 @@ class HeatingRuntime:
     def summer_hints(self) -> SummerHints | None:
         """The summer hints while the applied file asks for them (concept section 5.15)."""
         return self._hints.instance
+
+    @property
+    def dry_air(self) -> DryAir | None:
+        """The "Dry air" hint while the applied file asks for it (concept section 5.17)."""
+        return self._dry_air.instance
+
+    def yesterdays_outdoor_mean(self, now: datetime) -> float | None:
+        """Yesterday's mean outdoor temperature, None while it is not known or not valid."""
+        days = self.days
+        if days is None or not self.summer.days:
+            return None
+        last = self.summer.days[-1]
+        yesterday = days.clock.start_of(days.clock.start_of(now) - timedelta(seconds=1))
+        return last.mean if last.start == yesterday else None
 
     def airing_brings_damp(self, room_id: str) -> str | None:
         """E16 of concept section 5.15: whether "Mould risk" says not to air the room now."""
@@ -1144,6 +1167,8 @@ class HeatingRuntime:
             wanted.add(AIRING_REMINDER)
         if self.config.summer_hints is not None:
             wanted.add(SUMMER_HINTS)
+        if self.config.dry_air is not None:
+            wanted.add(DRY_AIR)
         if self.config.holiday is not None:
             wanted.add(HOLIDAY)
         if self.config.mould is not None:
@@ -2366,8 +2391,33 @@ class HeatingRuntime:
         self.summer_hints.turn(on)
         self._evaluate()
 
-    def _send_stored(self, message: Message, recipients: Sequence[str], what: str) -> None:
-        """Send a message whose day is in the state file, once for each recipient."""
+    # --- Concept section 5.17: the "Dry air" hint -------------------------------------------------
+
+    def send_dry_air(
+        self, message: Message, recipients: Sequence[str], still: Callable[[], bool]
+    ) -> None:
+        """The message, sent as the airing reminder's; not if it was removed meanwhile (DA9)."""
+        self._send_stored(message, recipients, "dry air", still)
+
+    @callback
+    def set_dry_air(self, on: bool) -> None:
+        """``switch.cave_dry_air``: it governs messages only; off removes one that stands."""
+        if self.dry_air is None:
+            return
+        sent_to = self.dry_air.turn(on)
+        if sent_to is not None:
+            self.clear_hint(DRY_KEY, sent_to)
+        self._evaluate()
+
+    def _send_stored(
+        self,
+        message: Message,
+        recipients: Sequence[str],
+        what: str,
+        still: Callable[[], bool] | None = None,
+    ) -> None:
+        """Send a message whose day is in the state file, once for each recipient; ``still``,
+        asked after the file is written, says whether it is still to go."""
         if message.message is None:
             return
         actions = [
@@ -2386,6 +2436,8 @@ class HeatingRuntime:
                 self._saved = data
             except Exception:  # the message still goes; a stop now could repeat it
                 _LOGGER.exception("The state file could not be written before the %s message", what)
+            if still is not None and not still():
+                return
             for service in recipients or (None,):
                 self.notify(
                     Notification(message.key, message.title, text),
@@ -3278,6 +3330,7 @@ class HeatingRuntime:
             "mould": stored.get(MOULD),
             "airing_reminder": stored.get(AIRING_REMINDER),
             "summer_hints": stored.get(SUMMER_HINTS),
+            "dry_air": stored.get(DRY_AIR),
             "limits": {
                 "home": self.home_limits.to_dict(),
                 "mould": self.mould_limits.to_dict(),

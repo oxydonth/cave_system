@@ -398,8 +398,8 @@ def test_room_problems_name_the_room_and_the_field(room: Any, message: str) -> N
         (
             {"version": 1, "romos": []},
             'Field "romos": is not a known field; the known fields '
-            "are: airing_reminder, away_delay, away_temperature, defaults, holiday, insights, "
-            "mould, outdoor_humidity, outdoor_temperature, "
+            "are: airing_reminder, away_delay, away_temperature, defaults, dry_air, holiday, "
+            "insights, mould, outdoor_humidity, outdoor_temperature, "
             "preheat, presence, radiator_check, rooms, summer, summer_hints, timing, version, "
             "watched_rooms, window_reminder.",
         ),

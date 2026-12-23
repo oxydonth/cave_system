@@ -508,6 +508,7 @@ EVERY_OPTIONAL_BLOCK = {
     "window_reminder": {},
     "outdoor_humidity": "sensor.balkon_humidity",
     "airing_reminder": {},
+    "dry_air": {},
     "radiator_check": {},
     "holiday": {},
     "mould": {},
@@ -527,6 +528,7 @@ EVERY_OPTIONAL_BLOCK = {
 RUN_PROOF = {
     "window_reminder": "switch.cave_window_reminder",
     "airing_reminder": "switch.cave_airing_reminder",
+    "dry_air": "switch.cave_dry_air",
     "radiator_check": "sensor.cave_living_room_radiator",
     "holiday": "switch.cave_holiday",
     "mould": "switch.cave_mould_protection",

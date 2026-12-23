@@ -20,6 +20,7 @@ import yaml
 
 from .airing import DEFAULT_CATCH_UP, DEFAULT_TIME, AiringConfig
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
+from .dry_air import DryAirConfig
 from .holiday import WAIT_MOST, HolidayConfig
 from .insights import InsightsConfig
 from .mould import MouldConfig
@@ -216,6 +217,8 @@ class HeatingConfig:
 
     # Concept section 5.15: the summer hints.
     summer_hints: SummerHintsConfig | None = None
+    # Concept section 5.17: the "Dry air" hint.
+    dry_air: DryAirConfig | None = None
 
     @property
     def all_rooms(self) -> tuple[RoomConfig | WatchedRoomConfig, ...]:
@@ -609,6 +612,7 @@ _TOP_KEYS: Final = {
     "airing_reminder",
     "radiator_check",
     "summer_hints",
+    "dry_air",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
 _WINDOW_DOMAINS: Final = ("binary_sensor", "input_boolean")
@@ -1448,6 +1452,39 @@ def _airing(err: _Collector, value: object) -> AiringConfig | None:
     return AiringConfig(**values)
 
 
+# Concept section 5.17: what the "Dry air" hint's keys may be.
+_DRY_KEYS: Final = {f.name for f in fields(DryAirConfig)}
+_DRY_BELOW: Final = (20.0, 40.0)
+_DRY_DAYS: Final = (2, 7)
+
+
+def _dry_air(err: _Collector, value: object) -> DryAirConfig | None:
+    """The ``dry_air:`` block (concept section 5.17); an empty mapping means every default. That
+    it needs ``mould`` and ``outdoor_temperature`` is checked by ``parse``."""
+    data = _mapping(err, "dry_air", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "dry_air.", data, _DRY_KEYS)
+    values: dict[str, Any] = {}
+    if "below" in data:
+        number = _number_in(err, "dry_air.below", data["below"], _DRY_BELOW, " %")
+        if number is not None:
+            values["below"] = number
+    if "days" in data:
+        raw = data["days"]
+        low, high = _DRY_DAYS
+        if isinstance(raw, bool) or not isinstance(raw, int) or not low <= raw <= high:
+            err.add(
+                "dry_air.days",
+                f"must be a whole number from {low} to {high}, but is {_describe(raw)}",
+            )
+        else:
+            values["days"] = raw
+    if "recipients" in data:
+        values["recipients"] = _recipients(err, data["recipients"], "dry_air")
+    return DryAirConfig(**values)
+
+
 def _radiator(err: _Collector, value: object) -> RadiatorConfig | None:
     """The ``radiator_check:`` block (concept section 5.16); an empty mapping means every
     default."""
@@ -1956,6 +1993,18 @@ def parse(data: object) -> HeatingConfig:
                 "must not be the outdoor_temperature: it is a second source",
             )
 
+    dry_air: DryAirConfig | None = None
+    if data.get("dry_air") is not None:
+        dry_air = _dry_air(err, data["dry_air"])
+        if data.get("mould") is None:
+            err.add(
+                "dry_air",
+                "needs the mould guard, which supplies the rooms and says which are damp: add "
+                '"mould: {}"',
+            )
+        if data.get("outdoor_temperature") is None:
+            err.add("dry_air", "needs outdoor_temperature, to know the cold days")
+
     rooms: list[tuple[int, RoomConfig]] = []
     raw_rooms = data.get("rooms")
     if raw_rooms is not None and not isinstance(raw_rooms, list):
@@ -2029,5 +2078,6 @@ def parse(data: object) -> HeatingConfig:
         airing_reminder=airing,
         radiator_check=radiator_check,
         summer_hints=hints,
+        dry_air=dry_air,
         **{key: value for key, value in top.items() if value is not None},
     )

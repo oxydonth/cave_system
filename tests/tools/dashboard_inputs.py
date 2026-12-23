@@ -42,7 +42,14 @@ def _files(folder: Path) -> Home:
 
 def _golden() -> dict[str, Home]:
     folders = [path for path in (TOOLS / "golden").iterdir() if (path / "heating.yaml").is_file()]
-    more = ("golden_airing", "golden_bins", "golden_hints", "golden_parcels", "golden_tv")
+    more = (
+        "golden_airing",
+        "golden_bins",
+        "golden_dry_air",
+        "golden_hints",
+        "golden_parcels",
+        "golden_tv",
+    )
     folders += [TOOLS / name for name in more]
     return {path.name: _files(path) for path in sorted(folders)}
 

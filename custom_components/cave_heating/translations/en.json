@@ -480,6 +480,20 @@
             "name": "Last hints"
           }
         }
+      },
+      "dry_air": {
+        "name": "Dry air",
+        "state_attributes": {
+          "rooms": {
+            "name": "Rooms"
+          },
+          "dry": {
+            "name": "Dry rooms"
+          },
+          "last": {
+            "name": "Last message"
+          }
+        }
       }
     },
     "datetime": {

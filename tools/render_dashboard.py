@@ -371,6 +371,8 @@ class Home:
     """Whether the airing reminder is configured (``airing_reminder:``, possibly empty)."""
     summer_hints: bool = False
     """Whether the summer hints are configured (``summer_hints:``, possibly empty)."""
+    dry_air: bool = False
+    """Whether the "Dry air" hint is configured (``dry_air:``, possibly empty)."""
     holiday: bool = False
     """Whether holiday mode is configured (``holiday:``, possibly empty)."""
     mould: bool = False
@@ -541,6 +543,9 @@ def parse_home(data: Any) -> Home:
         raise DashboardError(
             "summer_hints: expected a mapping of the summer hints' settings, or {}"
         )
+    dry_air = data.get("dry_air")
+    if dry_air is not None and not isinstance(dry_air, Mapping):
+        raise DashboardError('dry_air: expected a mapping of the "Dry air" hint\'s settings, or {}')
     if hints is not None:
         rooms = tuple(
             replace(room, damp_in_summer=_marked(raw_rooms[index]))
@@ -591,6 +596,7 @@ def parse_home(data: Any) -> Home:
         window_reminder=reminder is not None,
         airing_reminder=airing is not None,
         summer_hints=hints is not None,
+        dry_air=dry_air is not None,
         holiday=holiday is not None,
         mould=mould is not None,
         radiator_check=radiator is not None,
@@ -1042,12 +1048,13 @@ def _weather_cards(home: Home) -> list[Card]:
 WINDOW_REMINDER = "switch.cave_window_reminder"
 AIRING_REMINDER = "switch.cave_airing_reminder"
 SUMMER_HINTS = "switch.cave_summer_hints"
+DRY_AIR = "switch.cave_dry_air"
 
 
 def _reminder_cards(home: Home) -> list[Card]:
     """The reminders' switches, each only while its block is configured: the window-open
-    reminder's, the airing reminder's and the summer hints' (concept sections 5.10, 5.14 and
-    5.15)."""
+    reminder's, the airing reminder's, the summer hints' and the "Dry air" hint's (concept
+    sections 5.10, 5.14, 5.15 and 5.17)."""
     cards: list[Card] = []
     if home.window_reminder:
         cards.append({"type": "tile", "entity": WINDOW_REMINDER, "name": dict(OWN_NAME)})
@@ -1055,6 +1062,8 @@ def _reminder_cards(home: Home) -> list[Card]:
         cards.append({"type": "tile", "entity": AIRING_REMINDER, "name": dict(OWN_NAME)})
     if home.summer_hints:
         cards.append({"type": "tile", "entity": SUMMER_HINTS, "name": dict(OWN_NAME)})
+    if home.dry_air:
+        cards.append({"type": "tile", "entity": DRY_AIR, "name": dict(OWN_NAME)})
     return cards
 
 

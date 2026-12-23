@@ -28,12 +28,13 @@ from homeassistant.helpers.event import TrackStates, async_track_state_change_fi
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .airing import Airing, AiringConfig, Candidate, Inputs, outdoor_dew_point
+from .airing import SENT, Airing, AiringConfig, Candidate, Inputs, outdoor_dew_point
 from .book import ALARM, CONTACT_OPEN, MOULD_HIGH, OPENINGS, Book
 from .book import MEASURES as BOOK_MEASURES
 from .const import (
     AIRING_REMINDER,
     DOMAIN,
+    DRY_AIR,
     HOLIDAY,
     ISSUE_BOOK_WAITS,
     MOULD,
@@ -41,6 +42,10 @@ from .const import (
     SUMMER_HINTS,
     WINDOW_REMINDER,
 )
+from .dry_air import KEY as DRY_KEY
+from .dry_air import Conditions as DryConditions
+from .dry_air import DryAir, DryAirConfig, RoomSpec
+from .dry_air import Reading as DryReading
 from .features import Feature, OptionalFeature
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
 from .holiday import Holiday, HolidayConfig, calendar_spans
@@ -955,15 +960,9 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
 
     def _warm_day(self, now: datetime) -> bool:
         """E2: yesterday has a valid mean of at least ``day_from``."""
-        host, hints = self.host, self.instance
-        days = host.days
-        if hints is None or days is None or not host.summer.days:
-            return False
-        last = host.summer.days[-1]
-        yesterday = days.clock.start_of(days.clock.start_of(now) - timedelta(seconds=1))
-        return (
-            last.start == yesterday and last.mean is not None and last.mean >= hints.config.day_from
-        )
+        hints = self.instance
+        mean = self.host.yesterdays_outdoor_mean(now)
+        return hints is not None and mean is not None and mean >= hints.config.day_from
 
     def _cold(self, *read: float | None) -> bool:
         """E6: whether the window reminder would soon ask to close again, by its own rule (W5):
@@ -1455,3 +1454,157 @@ def _mapping(value: object) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
         raise ValueError("not a mapping")
     return value
+
+
+class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
+    """The "Dry air" hint (concept section 5.17, DA1 to DA10), kept across a reload. It only
+    tells."""
+
+    name = "the dry-air hint"
+    key = DRY_AIR
+    host: HeatingRuntime
+
+    def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
+        super().__init__(host, stored)
+        self.retry: datetime | None = None
+        #: The recipients of a message that stands from before a start at which the block is
+        #: gone: it is removed once Home Assistant has started.
+        self._orphan: tuple[str, ...] | None = None
+
+    def block(self, config: HeatingConfig) -> DryAirConfig | None:
+        return config.dry_air
+
+    @staticmethod
+    def _rooms(config: HeatingConfig) -> dict[str, RoomSpec]:
+        """DA1: the rooms the guard covers that are not marked ``damp_in_summer``, the heated
+        ones first."""
+        heated = {room.id for room in config.rooms}
+        return {
+            room.id: RoomSpec(room.name, room.id in heated, room.humidity_sensor)
+            for room in config.all_rooms
+            if room.mould_guarded and not room.damp_in_summer and room.humidity_sensor
+        }
+
+    def create(self, block: DryAirConfig, config: HeatingConfig, now: datetime) -> DryAir:
+        return DryAir(block, dt_util.get_default_time_zone(), self._rooms(config), now)
+
+    def restore_into(self, instance: DryAir, stored: Mapping[str, Any], now: datetime) -> None:
+        instance.restore(stored, now)
+
+    def reconfigure(
+        self, instance: DryAir, block: DryAirConfig, config: HeatingConfig, now: datetime
+    ) -> None:
+        instance.configure(block, self._rooms(config), now)
+
+    def configure(self, config: HeatingConfig, now: datetime) -> None:
+        stored = self.kept
+        if self.block(config) is None and self.instance is None and stored is not None:
+            sent_to = stored.get("sent_to")
+            if stored.get("stands") is True and isinstance(sent_to, list):
+                self._orphan = tuple(item for item in sent_to if isinstance(item, str))
+        super().configure(config, now)
+        if self.host.started:  # a valid file that came only after the start, without the block
+            self.started(now)
+
+    def drop(self, instance: DryAir | None, now: datetime) -> None:
+        """The block is gone: a message that stands is removed."""
+        if instance is not None and (sent_to := instance.withdraw()) is not None:
+            self.host.clear_hint(DRY_KEY, sent_to)
+
+    def started(self, now: datetime) -> None:
+        orphan, self._orphan = self._orphan, None
+        if orphan is not None:
+            self.host.clear_hint(DRY_KEY, orphan)
+
+    def stopping(self, now: datetime) -> None:
+        if self.instance is not None:
+            self.instance.stop(now)
+
+    def sensors(self) -> Iterable[str]:
+        if self.instance is None:
+            return ()
+        return tuple(room.spec.sensor for room in self.instance.rooms.values())
+
+    def awaits_report(self) -> bool:
+        """A stale sensor's report, though it repeats its value, counts again."""
+        now = dt_util.utcnow()
+        return any(self.host.fresh_reading(sensor, now) is None for sensor in self.sensors())
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        dry = self.instance if self.host.started else None
+        if dry is None:
+            return []
+        moments = [dry.next_deadline(now)]
+        stale = self.host.config.timing.sensor_stale
+        for sensor in self.sensors():
+            last = self.host.sensor_last_report(sensor)
+            if last is not None:
+                moments.append(last + stale)
+        if self.retry is not None:
+            moments = [None if m is None else max(m, self.retry) for m in moments]
+            moments.append(self.retry)
+        return moments
+
+    def step_failed(self, now: datetime) -> None:
+        self.retry = now + AIRING_RETRY
+
+    def step_ok(self, now: datetime) -> None:
+        self.retry = None
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        """After the mould guard and the airing reminder (DA5, DA8). Nothing before Home
+        Assistant has finished starting."""
+        dry, host = self.instance, self.host
+        if dry is None or not host.started:
+            return
+        outcome = dry.step(now, self._readings(dry, now), self._conditions(dry, now, away))
+        if outcome.clear is not None:
+            host.clear_hint(DRY_KEY, outcome.clear)
+        if outcome.message is not None:
+            # Removed before it went (DA9): then it does not go.
+            host.send_dry_air(
+                outcome.message,
+                dry.config.recipients,
+                lambda: self.instance is dry and dry.stands,
+            )
+
+    def _readings(self, dry: DryAir, now: datetime) -> dict[str, DryReading]:
+        host = self.host
+        stale = host.config.timing.sensor_stale
+        readings = {}
+        for room_id, room in dry.rooms.items():
+            sensor = room.spec.sensor
+            last = host.sensor_last_report(sensor)
+            readings[room_id] = DryReading(
+                host.fresh_reading(sensor, now), None if last is None else last + stale
+            )
+        return readings
+
+    def _conditions(self, dry: DryAir, now: datetime, away: bool) -> DryConditions:
+        host = self.host
+        guard = host.mould
+        damp: set[str] = set()
+        told: set[str] = set()
+        for room_id in dry.rooms:
+            guarded = guard.rooms.get(room_id) if guard is not None else None
+            # DA5: whether the level is known now is read from ``risk``: ``level`` is held on.
+            if guarded is None or guarded.risk is None or guarded.level is not Level.LOW:
+                damp.add(room_id)
+            if guard is not None and guard.in_force(room_id):
+                told.add(room_id)
+        airing = host.airing
+        today = now.astimezone(dt_util.get_default_time_zone()).date()
+        last = airing.last if airing is not None else None
+        if last is not None and last.day == today and last.result == SENT:
+            told.update(last.rooms)
+        holiday = host.holiday
+        hints = host.summer_hints
+        return DryConditions(
+            home=not away,
+            holiday=holiday is not None and holiday.current(now) is not None,
+            off=host.home_mode is HomeMode.OFF,
+            outdoor_mean=host.yesterdays_outdoor_mean(now),
+            day_from=None if hints is None else hints.config.day_from,
+            damp=damp,
+            told=told,
+        )
