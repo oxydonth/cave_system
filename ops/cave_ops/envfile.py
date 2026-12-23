@@ -138,7 +138,22 @@ VARIABLES: tuple[Variable, ...] = (
         "nothing they run.",
     ),
     Variable("CAVE_BACKUP_DIR", "/var/backups/cave", "Where `cave backup` writes its archives."),
-    Variable("CAVE_BACKUP_KEEP", "14", "How many backup archives to keep."),
+    Variable(
+        "CAVE_BACKUP_KEEP",
+        "14",
+        "How many days' newest backup archives are kept (days that have one), at each place.",
+    ),
+    Variable(
+        "CAVE_BACKUP_KEEP_WEEKS",
+        "4",
+        "And the newest archive of each of this many calendar weeks (0: none).",
+    ),
+    Variable(
+        "CAVE_BACKUP_KEEP_MONTHS",
+        "3",
+        "And the newest archive of each of this many calendar months (0: none). Old ones are\n"
+        'also deleted earlier where room is short (docs/operations.md, "Backups").',
+    ),
     Variable("CAVE_BACKUP_COPY_TO", "", "Optional second location that backups are copied to."),
     Variable(
         "CAVE_OFFSITE_TO",

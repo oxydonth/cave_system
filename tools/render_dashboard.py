@@ -3818,12 +3818,16 @@ def _plan_view(
             if entity.split(".")[0] in ("device_tracker", "person")
         ]
         if located:
+            # A trail is read from the history, which keeps a person's positions and none of a
+            # device_tracker's (homeassistant/configuration.yaml).
+            persons = any(entity.startswith("person.") for entity in located)
+            trail: dict[str, Any] = {"hours_to_show": 6} if persons else {}
             cards.append(
                 {
                     "type": "map",
                     "entities": [*located, "zone.home"],
                     "default_zoom": 14,
-                    "hours_to_show": 6,
+                    **trail,
                     "theme_mode": "auto",
                     "grid_options": {"columns": "full"},
                 }

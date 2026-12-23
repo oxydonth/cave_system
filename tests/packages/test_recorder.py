@@ -25,22 +25,19 @@ from homeassistant.helpers.entityfilter import convert_include_exclude_filter
 from pytest_homeassistant.common import async_mock_service
 
 from tests.packages.helpers import advance, load_package, set_helper
+from tests.packages.history import CONFIGURATION, recorder_section
 
-CONFIGURATION = Path(__file__).resolve().parents[2] / "homeassistant" / "configuration.yaml"
 BATTERY = {"device_class": "battery", "unit_of_measurement": "%", "friendly_name": "Hall contact"}
 PUSHING = "automation.cave_notify_about_what_needs_attention"
 
 
-def configured() -> tuple[Callable[[str], bool] | None, set[str]]:
-    """The recorder's entity filter and excluded event types as configuration.yaml sets them,
-    derived as the recorder's own set-up does (``recorder.async_setup``)."""
-
-    class Loader(yaml.SafeLoader):
-        """Home Assistant's ``!include`` tags are read as nothing: only ``recorder`` matters."""
-
-    Loader.add_multi_constructor("!", lambda _loader, _suffix, _node: None)
-    configuration = yaml.load(CONFIGURATION.read_text(encoding="utf-8"), Loader=Loader)  # noqa: S506
-    conf = recorder.CONFIG_SCHEMA({"recorder": configuration["recorder"]})["recorder"]
+def configured(
+    section: dict[str, Any] | None = None,
+) -> tuple[Callable[[str], bool] | None, set[str]]:
+    """The recorder's entity filter and excluded event types as configuration.yaml (or
+    ``section``) sets them, derived as the recorder's own set-up does
+    (``recorder.async_setup``)."""
+    conf = recorder.CONFIG_SCHEMA({"recorder": section or recorder_section()})["recorder"]
     entity_filter = convert_include_exclude_filter(conf)
     excluded = set(conf[recorder.CONF_EXCLUDE].get(recorder.CONF_EVENT_TYPES, []))
     excluded.discard(EVENT_STATE_CHANGED)
@@ -62,11 +59,18 @@ class Bus:
     this fails by the name of what is missing.
     """
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(
+        self, hass: HomeAssistant, section: dict[str, Any] | None = None, *, keep: bool = True
+    ) -> None:
+        """Of ``section`` instead of configuration.yaml's; without ``keep`` only the number of
+        rows is counted, in ``count``."""
         self.fired: list[str] = []
         self.written: list[str] = []
-        hass.bus.async_listen(MATCH_ALL, self._listen)
-        entity_filter, excluded = configured()
+        self.count = 0
+        self._keep = keep
+        if keep:
+            hass.bus.async_listen(MATCH_ALL, self._listen)
+        entity_filter, excluded = configured(section)
         stand_in = SimpleNamespace(
             hass=hass,
             entity_filter=entity_filter,
@@ -82,7 +86,9 @@ class Bus:
         self.fired.append(_describe(event))
 
     def _queued(self, event: Event[Any]) -> None:
-        self.written.append(_describe(event))
+        self.count += 1
+        if self._keep:
+            self.written.append(_describe(event))
 
 
 async def test_a_quiet_hour_writes_nothing(
@@ -194,3 +200,123 @@ async def test_the_run_that_pushed_is_still_traced_an_hour_later(
     assert len(pushing) > 60, "more than the default of five runs are kept"
     copies = await async_list_traces(hass, "automation", "automation.cave_notify_copy")
     assert len(copies) == 1
+
+
+# Work package 78, V4: what stays recorded, with the IDs an English and a German home gives it.
+KEPT = (
+    "person.max",
+    "binary_sensor.cave_home_occupied",
+    "climate.cave_living_room",
+    "sensor.cave_living_room_temperature",
+    "sensor.cave_living_room_reason",
+    "sensor.cave_living_room_link_losses",
+    "sensor.cave_living_room_mould_risk",
+    "sensor.cave_living_room_heat_call_time",
+    "sensor.cave_living_room_window_open_time",
+    "sensor.cave_outdoor_temperature",
+    "climate.wohnzimmer_heizung",
+    "sensor.living_room_temperature",
+    "sensor.living_room_humidity",
+    "sensor.wohnzimmer_temperatur",
+    "sensor.wohnzimmer_luftfeuchtigkeit",
+    "sensor.outdoor_temperature",
+    "sensor.aussentemperatur",
+    "binary_sensor.living_room_window",
+    "binary_sensor.wohnzimmer_fenster",
+    "sensor.washer_energy",
+    "sensor.waschmaschine_energie",
+    "sensor.washer_power",
+    "sensor.waschmaschine_leistung",
+    "sensor.hall_contact_battery",
+    "sensor.cave_laundry_washer",
+    "switch.wohnzimmer_lamp",
+    "light.wohnzimmer_lamp",
+    "cover.cave_garage",
+    # Not radio quality, whatever it sounds like.
+    "sensor.cave_attention_unavailable",
+)
+# V3: what is not.
+LEFT_OUT = (
+    "device_tracker.max_phone",
+    "device_tracker.wohnzimmer_lampe",
+    "sensor.thermometer_last_seen",
+    "sensor.thermometer_signal_strength",
+    "sensor.thermometer_signalstarke",
+    "sensor.thermometer_rssi",
+    "sensor.thermometer_linkquality",
+    "sensor.thermometer_bluetooth_signal",
+    "sensor.plug_wi_fi_signal",
+    "sensor.plug_wlan_signal",
+    "sensor.fritz_box_download_throughput",
+    "sensor.fritz_box_upload_throughput",
+    "sensor.fritz_box_link_download_throughput",
+    "sensor.fritz_box_max_connection_upload_throughput",
+    "sensor.fritz_box_download_durchsatz",
+    "sensor.fritz_box_link_upload_durchsatz",
+    "sensor.fritz_box_maximaler_download_durchsatz_der_verbindung",
+)
+GOLDEN = sorted(Path(__file__).parents[1].glob("tools/golden*/**/*.yaml"))
+
+
+async def test_what_is_read_later_is_recorded_and_nothing_of_what_is_left_out(
+    hass: HomeAssistant,
+) -> None:
+    bus = Bus(hass)
+
+    for entity_id in (*KEPT, *LEFT_OUT):
+        hass.states.async_set(entity_id, "on")
+    await hass.async_block_till_done()
+
+    assert bus.written == [f"state_changed {entity_id}" for entity_id in KEPT]
+
+
+def _graphed(node: object) -> set[str]:
+    """The entities whose history a dashboard's cards read; not the costs' own statistics
+    (``cave_costs:...``), which the recorder's filter does not reach."""
+    found: set[str] = set()
+    if isinstance(node, dict):
+        if node.get("type") == "map" and node.get("hours_to_show"):
+            # The card has one trail setting for all its entities: beside a person, whose trail
+            # it is there for, a device_tracker just has none. A zone does not move.
+            ids = {entity_id for entity_id in node["entities"] if not entity_id.startswith("zone.")}
+            if any(entity_id.startswith("person.") for entity_id in ids):
+                ids = {e for e in ids if not e.startswith("device_tracker.")}
+            found |= ids
+        elif node.get("type") in ("history-graph", "statistics-graph", "statistic"):
+            listed = node.get("entities") or [node.get("entity")]
+            ids = [item if isinstance(item, str) else item["entity"] for item in listed]
+            found |= {entity_id for entity_id in ids if ":" not in entity_id}
+        for value in node.values():
+            found |= _graphed(value)
+    elif isinstance(node, list):
+        for value in node:
+            found |= _graphed(value)
+    return found
+
+
+def test_every_graph_of_the_golden_dashboards_shows_something_recorded() -> None:
+    entity_filter, _ = configured()
+    assert entity_filter is not None
+    graphed = set()
+    for path in GOLDEN:
+        graphed |= _graphed(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+    assert len(graphed) > 30, "the graphs were found"
+    assert [entity_id for entity_id in sorted(graphed) if not entity_filter(entity_id)] == []
+
+
+def test_the_package_removes_the_rows_of_exactly_what_the_recorder_leaves_out() -> None:
+    """The automation's second call of packages/cave_history.yaml and configuration.yaml."""
+    package = yaml.safe_load(
+        (CONFIGURATION.parent / "packages" / "cave_history.yaml").read_text(encoding="utf-8")
+    )
+    (automation,) = package["automation cave_history"]
+    removal = automation["actions"][1]["data"]
+    exclude = recorder_section()["exclude"]
+
+    assert removal["keep_days"] == 0
+    assert removal["domains"] == exclude["domains"]
+    assert removal["entity_globs"] == exclude["entity_globs"]
+    # The one entity left out is the notifications' own, which predates the package and whose
+    # rows are long gone.
+    assert exclude["entities"] == [PUSHING]

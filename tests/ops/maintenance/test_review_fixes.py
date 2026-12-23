@@ -375,7 +375,8 @@ def test_the_second_location_keeps_the_new_archive_too(server, run_cave, backups
 
     [new] = archives(backups)
     assert (second / new.name).is_file()
-    assert len(archives(second)) == 2
+    # The two dated ahead are kept and count for no day (work package 78, V8).
+    assert len(archives(second)) == 3
 
 
 def test_a_restore_without_room_to_unpack_stops_nothing(

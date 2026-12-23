@@ -49,28 +49,52 @@ ssdp:
 # one connection to the internet that concept 7 accepts). Home Assistant's built-in `brands`
 # integration still fetches an icon from brands.home-assistant.io when one is shown.
 
-# Keep the database small and its writes rare, which matters on an SSD or SD card. Heating
-# graphs need weeks, not years: 90 days (the owner's choice of 14 December 2026) keep a quarter
-# of a year of states and leave time to export recorded events, such as the airings of concept
-# section 5.10.
+# Keep the database small and its writes rare, which matters on an SSD or SD card, and the
+# nightly backup, which holds a copy of it. Exact history is read for weeks, not years
+# (work package 78, concept section 11): measured numbers are kept for 30 days, by the automation
+# of packages/cave_history.yaml, and everything else for 90 days. The hourly long-term
+# statistics are never removed.
 recorder:
+  # 90 days (the owner's choice of 14 December 2026) keep a quarter of a year of states, such as
+  # each room's target with its reason and window, and leave time to export recorded events, such
+  # as the airings of concept section 5.10.
   purge_keep_days: 90
   commit_interval: 30
-  # Every Zigbee device's "Last seen" changes with every message it sends (enabled through
-  # device_options in compose.yaml, for cave_heating's room sensors). Recording it would add a
-  # row per message per device. Nothing reads its history: cave_heating uses its current value.
-  # The notifications package (packages/cave_notifications.yaml) checks once a minute through a
-  # run of its automation "Cave: notify about what needs attention", which fires
-  # `cave_attention_check`; recorded, each quiet minute would add four rows and a logbook line.
-  # A push stays in the logbook as "Cave: send a notification copy" triggered, and the
-  # attention sensors keep their history (tests/packages/test_recorder.py).
   # The domain `camera` is left out: a camera's last recording's address is among its attributes,
   # and the entity IDs are the owner's, so none is listed (concept section 20, rule C8).
+  # What is left out has no history, no logbook line and no long-term statistics. The patterns
+  # name the English and the German entity IDs, because Home Assistant makes an ID from the name
+  # in the home's language. packages/cave_history.yaml removes the old rows of the same list;
+  # a test holds the two equal (tests/packages/test_recorder.py).
   exclude:
+    # One device per phone, laptop and lamp in the Wi-Fi, changing at every look of the router.
+    # Who is at home stays recorded: the person entities and binary_sensor.cave_home_occupied.
     domains:
       - camera
+      - device_tracker
     entity_globs:
+      # Every Zigbee device's "Last seen" changes with every message it sends (enabled through
+      # device_options in compose.yaml, for cave_heating's room sensors). Recording it would add
+      # a row per message per device. Nothing reads its history: cave_heating uses its current
+      # value.
       - sensor.*_last_seen
+      # Radio quality: it changes with nearly every message a device sends, and only its value
+      # now says anything.
+      - sensor.*_signal_strength
+      - sensor.*_signalstarke
+      - sensor.*_rssi
+      - sensor.*_linkquality
+      - sensor.*_bluetooth_signal
+      - sensor.*_wi_fi_signal
+      - sensor.*_wlan_signal
+      # The router's throughput, several changing numbers every few seconds.
+      - sensor.*_throughput
+      - sensor.*_durchsatz*
+    # The notifications package (packages/cave_notifications.yaml) checks once a minute through a
+    # run of its automation "Cave: notify about what needs attention", which fires
+    # `cave_attention_check`; recorded, each quiet minute would add four rows and a logbook line.
+    # A push stays in the logbook as "Cave: send a notification copy" triggered, and the
+    # attention sensors keep their history (tests/packages/test_recorder.py).
     entities:
       - automation.cave_notify_about_what_needs_attention
     event_types:

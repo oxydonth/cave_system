@@ -402,3 +402,34 @@ async def test_a_rooms_humidity_comes_from_its_thermostat_and_needs_no_area(
     home.set("sensor.living_humidity", "55", device_class="humidity", unit_of_measurement="%")
     await home.advance(freezer, 2 * MIN)
     assert shown.current == {}
+
+
+async def test_high_humidity_begins_and_ends_at_most_five_minutes_later(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The package reads ``current_humidity`` of the room thermostat, which holds a change of
+    less than 2 % for up to five minutes (work package 78, V1 and V2). Above 70 % it begins,
+    below 65 % it ends."""
+    _, shown = await start(home, freezer)
+
+    async def humidity(value: str, minutes: int) -> None:
+        home.set("sensor.living_humidity", value, unit_of_measurement="%")
+        await home.settle()
+        for _ in range(minutes):
+            await home.advance(freezer, MIN)
+
+    async def show(value: str) -> None:
+        await humidity(value, 0)
+
+    await show("69.5")  # a step: the last write
+    await humidity("70.5", 3)
+    assert "High humidity" not in shown.titles, "held: less than 2 %"
+    await humidity("70.5", 3)
+    assert "High humidity" in shown.titles, "five minutes later, and the check of the next minute"
+
+    await show("68")  # steps: the last write is of 65.5
+    await show("65.5")
+    await humidity("64.5", 3)
+    assert "High humidity" in shown.titles, "held: less than 2 %"
+    await humidity("64.5", 3)
+    assert "High humidity" not in shown.titles
