@@ -787,6 +787,20 @@ def test_the_bins_chip_fits_every_screen_and_shows_markup_as_text(
     quiet(card)
 
 
+@pytest.mark.parametrize("size", [(1280, 800), (1024, 640), (1920, 1080), PHONE, (360, 740)])
+def test_every_chip_that_opens_something_is_high_enough_for_a_finger(
+    browser: Browser, size: tuple[int, int]
+) -> None:
+    card = wall(browser, size=size, touch=size[0] < 1000)
+    _show(card, 1, FIVE[:1])
+    _bins(card, 1, ("Paper", 1))
+    assert card.js("all('button.chip.pk, button.chip.bins').length") == 2
+    low = card.js("""all('button.chip').filter(e => e.getBoundingClientRect().height < 43.5)
+      .map(e => `${e.textContent}: ${e.getBoundingClientRect().height}`)""")
+    assert low == []
+    quiet(card)
+
+
 # ----------------------------------------------------------------- the plan
 
 
