@@ -18,6 +18,7 @@ import pytest
 import yaml
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.persistent_notification import _async_get_or_create_notifications
+from homeassistant.components.trace.util import async_list_traces
 from homeassistant.config import merge_packages_config
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
@@ -37,6 +38,7 @@ from pytest_homeassistant.common import (
 import homeassistant
 from tests.packages.helpers import PACKAGE as NOTIFICATIONS
 from tests.packages.helpers import _fail
+from tests.packages.test_recorder import Bus
 from tools import tv
 
 PACKAGE = Path(__file__).resolve().parents[2] / "homeassistant" / "packages" / "cave_tv.yaml"
@@ -75,6 +77,7 @@ class Home:
         self.hass = hass
         self.freezer = freezer
         self.power: list[float] = []  # when each POWER was sent
+        self.screen_on = True  # what the TV really does: every POWER that arrives toggles it
         self.lost = 0  # how many of the next POWER keys do nothing
         self.follows = 2.0  # seconds until the state follows
         self.gone_after: float | None = 10.0  # seconds after an off until unavailable
@@ -112,11 +115,12 @@ class Home:
             self.set_tv("unavailable")
             self.set_tv("on")
             return
+        # POWER toggles: a second one before the state follows would switch it on again.
+        self.screen_on = not self.screen_on
         if self.straight_to_unavailable:
             self.pending.append((now + self.follows, "unavailable"))
             return
-        # POWER toggles: a second one before the state follows would switch it on again.
-        wanted = "on" if any(state == "off" for _, state in self.pending) else "off"
+        wanted = "on" if self.screen_on else "off"
         self.pending.append((now + self.follows, wanted))
         if wanted == "off" and self.gone_after is not None:
             self.pending.append((now + self.gone_after, "unavailable"))
@@ -958,3 +962,273 @@ async def test_three_days_off_after_a_restart_send_no_message_and_show_no_banner
     assert [text for text in [*told, *banners] if "TV" in text] == []
     assert house.shown == []
     assert house.power == []
+
+
+# ---- F5: no history of when the TV goes on ------------------------------------------------------
+
+
+@pytest.mark.parametrize("parcels", ["none", "no sensor", "one"])
+async def test_switching_the_tv_on_leaves_no_row(
+    house: Home, parcels: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    house.set_tv("off")
+    if parcels != "no sensor":
+        house.parcels(*([HERMES] if parcels == "one" else []))
+    await set_up(house.hass)
+    await house.passes(200, step=10)  # what a start itself writes is past
+    bus = Bus(house.hass)
+    caplog.clear()
+
+    await house.tv("on")
+    await house.passes(90)
+
+    # The stand-in TV's own state is left out by its domain. A message that is shown leaves the
+    # rows of its two calls, as every action of the home does: the recorder's filter cannot pick
+    # them out. Nothing else is written.
+    assert bus.written == (["call_service"] * 2 if parcels == "one" else [])
+    assert len(house.shown) == (1 if parcels == "one" else 0)
+    assert [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelname in ("WARNING", "ERROR") and r.name != "asyncio"
+    ] == []
+    assert await async_list_traces(house.hass, "automation", "automation.cave_tv_parcels") == []
+
+
+# ---- F1: the screen ends off --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("follows", [2.0, 4.0, 6.0, 8.0, 12.0, 16.0])
+async def test_an_off_that_is_reported_late_gets_one_power_and_the_screen_stays_off(
+    house: Home, follows: float
+) -> None:
+    house.follows, house.gone_after = follows, None
+    await set_up(house.hass)
+
+    await house.press(BUTTONS[2])
+    await house.passes(40)
+
+    assert (len(house.power), house.screen_on) == (1, False)
+
+
+@pytest.mark.parametrize("follows", [3.0, 10.0, 16.0])
+async def test_from_on_straight_to_unavailable_gets_one_power(house: Home, follows: float) -> None:
+    house.follows, house.straight_to_unavailable = follows, True
+    await set_up(house.hass)
+
+    await house.press(BUTTONS[2])
+    await house.passes(40)
+
+    assert (len(house.power), house.screen_on) == (1, False)
+
+
+async def test_a_lost_off_ends_off_with_the_second_power(house: Home) -> None:
+    house.lost = 1
+    await set_up(house.hass)
+
+    await house.press(BUTTONS[2])
+    await house.passes(60)
+
+    assert (len(house.power), house.screen_on) == (2, False)
+
+
+@pytest.mark.parametrize(
+    ("lead", "delay"), [(0.5, 2.0), (1.5, 2.0), (0.5, 4.0), (1.5, 8.0), (0.5, 12.0)]
+)
+async def test_a_tv_switched_off_with_its_own_remote_just_before_ends_off(
+    house: Home, lead: float, delay: float
+) -> None:
+    """The state still says ``on``: the first key switches the TV on, and the second off again."""
+    house.follows, house.gone_after = delay, None
+    await set_up(house.hass)
+    house.screen_on = False  # its own remote; the report is under way
+    now = dt_util.utcnow().timestamp()
+    house.pending.append((now + delay, "off"))
+    await house.passes(lead, step=0.1)
+
+    await house.press(BUTTONS[2])
+    await house.passes(80)
+
+    assert (len(house.power), house.screen_on) == (2, False)
+
+
+async def test_a_tv_whose_state_never_moved_ends_off_after_the_timeout(house: Home) -> None:
+    """Off by its own remote and switched on by the key, with neither report: ``on`` all along."""
+    await set_up(house.hass)
+    house.screen_on = False
+    house.follows, house.gone_after = 1000.0, None  # no report arrives
+
+    await house.press(BUTTONS[2])
+    await house.passes(19)
+    assert (len(house.power), house.screen_on) == (1, True)
+    await house.passes(30)
+
+    assert (len(house.power), house.screen_on) == (2, False)
+
+
+async def test_good_night_and_everything_off_together_end_off(house: Home) -> None:
+    house.gone_after = None
+    await set_up(house.hass)
+
+    await house.press(BUTTONS[2])
+    await house.press(BUTTONS[1])
+    await house.passes(60)
+
+    assert (len(house.power), house.screen_on) == (1, False)
+
+
+async def restart(house: Home) -> None:
+    """What a restart of Home Assistant does to a run: it is stopped, and nothing resumes it."""
+    off = {"entity_id": "automation.cave_tv_off"}
+    for service, data in (("turn_off", {**off, "stop_actions": True}), ("turn_on", off)):
+        await house.hass.services.async_call("automation", service, data, blocking=True)
+    await settle()
+
+
+@pytest.mark.parametrize("after", [1.0, 10.0])
+async def test_a_restart_during_the_wait_leaves_the_screen_off(house: Home, after: float) -> None:
+    house.gone_after = None
+    await set_up(house.hass)
+
+    await house.press(BUTTONS[2])
+    await house.passes(after)
+    await restart(house)
+    await house.passes(60)
+
+    assert (len(house.power), house.screen_on) == (1, False)
+
+
+@pytest.mark.parametrize("cause", ["the off was lost", "off by its own remote just before"])
+async def test_a_restart_before_the_second_power_leaves_the_screen_on(
+    house: Home, cause: str
+) -> None:
+    """The limit of F1 (concept section 23.2): a start presses nothing."""
+    house.gone_after = None
+    await set_up(house.hass)
+    if cause == "the off was lost":
+        house.lost = 1
+    else:
+        house.screen_on = False
+        house.pending.append((dt_util.utcnow().timestamp() + 2, "off"))
+
+    await house.press(BUTTONS[2])
+    await house.passes(3)
+    await restart(house)
+    await house.passes(60)
+
+    assert (len(house.power), house.screen_on) == (1, True)
+
+
+# ---- rules that only a test holds ---------------------------------------------------------------
+
+
+async def test_the_run_rests_five_seconds_after_the_second_power(house: Home) -> None:
+    house.lost = 10
+    await set_up(house.hass)
+
+    await house.press(BUTTONS[0])
+    await house.passes(7)  # the first key, lost; on anew for 5 seconds; the second
+    assert len(house.power) == 2
+    await house.press(BUTTONS[0])
+    await house.passes(1)
+
+    assert len(house.power) == 2  # still the same run
+
+
+async def test_an_off_that_fails_is_still_sent_the_second_time(
+    house: Home, expected_errors: list[str]
+) -> None:
+    expected_errors.append(".*Connection has been closed.*")
+    calls: list[ServiceCall] = []
+
+    async def closed(call: ServiceCall) -> None:
+        calls.append(call)
+        raise HomeAssistantError("Connection has been closed")
+
+    house.hass.services.async_register("media_player", "turn_off", closed)
+    await set_up(house.hass)
+
+    await house.press(BUTTONS[0])
+    await house.passes(60)
+
+    assert len(calls) == 2
+
+
+async def test_ten_presses_during_the_run_log_nothing(
+    house: Home, caplog: pytest.LogCaptureFixture
+) -> None:
+    await set_up(house.hass)
+    caplog.clear()
+
+    for _ in range(10):
+        await house.press(BUTTONS[0])
+    await house.passes(40)
+
+    assert [r.getMessage() for r in caplog.records if "Already running" in r.getMessage()] == []
+
+
+@pytest.mark.parametrize("at", ["06:30", "22:30"])
+async def test_a_new_parcel_in_the_quiet_hours_is_not_shown(
+    house: Home, freezer: FrozenDateTimeFactory, at: str
+) -> None:
+    freezer.move_to(f"2026-12-23 {at}:00+00:00")
+    house.hass.states.async_remove(TV)  # on since now, not since the fixture's nine o'clock
+    await morning(house, on=True)
+    await house.passes(60)
+
+    await house.arrive(HERMES)
+    await house.passes(60)
+
+    assert house.shown == []
+
+
+@pytest.mark.parametrize("trigger", ["a new parcel", "seven o'clock"])
+async def test_nothing_is_shown_before_the_tv_was_on_for_thirty_seconds(
+    house: Home, freezer: FrozenDateTimeFactory, trigger: str
+) -> None:
+    freezer.move_to("2026-12-23 06:59:50+00:00" if trigger == "seven o'clock" else MORNING)
+    await morning(house, *([HERMES] if trigger == "seven o'clock" else []))
+
+    await house.tv("on")
+    await house.passes(5)
+    if trigger == "a new parcel":
+        await house.arrive(HERMES)
+    await house.passes(15)
+    assert house.shown == []
+    await house.passes(15)
+
+    assert len(house.shown) == 1
+
+
+async def test_a_parcel_that_arrives_while_one_is_being_sent_is_shown_after_it(
+    house: Home,
+) -> None:
+    house.gate = asyncio.Event()  # the TV takes its time
+    await morning(house, HERMES)
+    await house.tv("on")
+    await house.passes(31)
+    assert len(house.shown) == 1
+
+    await house.arrive(HERMES, {"carrier": "dpd"})
+    house.gate.set()
+    await settle()
+
+    assert len(house.shown) == 2
+
+
+@pytest.mark.parametrize("automation", ["a message", "the parcels"])
+async def test_a_send_that_fails_does_not_fail_its_automation(
+    house: Home, automation: str, expected_errors: list[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    expected_errors.append(r"(?s).*Failed to send notification.*")
+    house.failure = "error"
+    await morning(house, *([HERMES] if automation == "the parcels" else []))
+
+    await house.tv("on")
+    await house.passes(31)
+    if automation == "a message":
+        await house.notify(tv=True)
+
+    assert len(house.shown) == 1
+    messages = [r.getMessage() for r in caplog.records]
+    assert [m for m in messages if "Error while executing automation" in m] == []

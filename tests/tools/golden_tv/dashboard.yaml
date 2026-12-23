@@ -183,7 +183,7 @@ views:
         {%- macro said(value) -%}
         {%- set text = (value | string).split() | join(' ') -%}
         {%- if text | length > 80 %}{% set text = text[:79] ~ '…' %}{% endif -%}
-        {{ text | regex_replace('([!-/:-@\[-`{-~])', '\\\\\\1') }}
+        {{ text | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1') }}
         {%- endmacro -%}
         {%- set ns = namespace(said='') -%}
         {%- if is_state('media_player.living_room_tv', 'on') -%}

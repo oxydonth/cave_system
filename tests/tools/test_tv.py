@@ -165,6 +165,55 @@ def test_the_dashboards_check_refuses_other_keys(controls: list[str] | None) -> 
     assert check_dashboard(dashboard)
 
 
+def _tiles_card(dashboard: dict[str, Any]) -> dict[str, Any]:
+    (tile,) = [
+        card
+        for section in dashboard["views"][0]["sections"]
+        for card in section["cards"]
+        if card.get("entity") == TV
+    ]
+    return tile
+
+
+_CALLS = {"action": "perform-action", "perform_action": "media_player.turn_on"}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"tap_action": None},
+        {"icon_tap_action": None},
+        {"hold_action": None},
+        {"double_tap_action": None},
+        {"tap_action": {"action": "more-info"}},
+        {"tap_action": _CALLS},
+        {"visibility": None},
+        {"visibility": [{"condition": "state", "entity": TV, "state": "off"}]},
+        {"show_entity_picture": True},
+        {"show_entity_picture": None},
+    ],
+)
+def test_the_dashboards_check_holds_the_tvs_tile_to_f1(change: dict[str, Any]) -> None:
+    dashboard = yaml.safe_load(render_file(HEATING, tv=TV_FILE))
+    tile = _tiles_card(dashboard)
+    for key, value in change.items():
+        if value is None:
+            del tile[key]
+        else:
+            tile[key] = value
+
+    assert check_dashboard(dashboard)
+
+
+@pytest.mark.parametrize("service", ["media_player.turn_on", "media_player.toggle"])
+def test_the_dashboards_check_refuses_to_switch_a_media_player_on(service: str) -> None:
+    dashboard = yaml.safe_load(render_file(HEATING, tv=TV_FILE))
+    heading = dashboard["views"][0]["sections"][0]["cards"][0]
+    heading["tap_action"] = {"action": "perform-action", "perform_action": service}
+
+    assert any(service in problem for problem in check_dashboard(dashboard))
+
+
 def test_switch_off_is_there_in_both_languages_only_while_the_tv_is_on() -> None:
     found = [
         c for c in _cards(render_file(HEATING, tv=TV_FILE)) if c.get("entity") == tv.OFF_BUTTON

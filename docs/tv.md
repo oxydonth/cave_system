@@ -31,7 +31,7 @@ Both `media_player` entities often have the same name. Open each entity and look
 ## 3. What you see
 
 - **The dashboard and the wall:** the name of the TV and what is playing, or the app in front, or "On" or "Off". "Not reachable. Switch it on with its own remote control." is the normal state after a switch-off when the TV leaves the network. It can also hide a TV that lost its Wi-Fi, and a lost pairing. If a reconnect ends in a TLS error, Home Assistant stops and asks for a new pairing under Settings.
-- **Off:** "Switch off" on the card, "Everything off" or "Good night". Only a TV that is `on` is switched off. There is no power key on the card and no tap on the tile: on and off are one key of the TV, so pressing twice can switch it on again.
+- **Off:** "Switch off" on the card, "Everything off" or "Good night". Only a TV that is `on` is switched off. If it still says `on` afterwards, the off is sent once more, up to 20 seconds later; a TV switched on again in those seconds, after it was off for a moment, may be switched off once more. There is no power key on the card and no tap on the tile: on and off are one key of the TV, so pressing twice can switch it on again.
 - **Messages:** top right, for about 12 seconds, only while the TV is on. A message that arrives while the TV is off is not shown later. The phones get theirs as before.
 - **Parcels:** once a day per parcel list, between 07:00 and 22:00, when the TV has been on for 30 seconds: "2 parcels today: DHL · Hermes 14:00–16:00". It needs [`parcels.yaml`](parcels.md). Never a shop or a product.
 
@@ -43,5 +43,6 @@ The app for messages has no password, and its traffic is not encrypted. Everybod
 
 - Never list the TV under `presence` in `heating.yaml`, even if the router knows it as a device.
 - "Device unavailable" leaves out every device with an entity of Android TV Remote, Google Cast or Android TV notifications, so it says nothing about any Cast speaker either. Give a device the label "Cave watch" to be told about it.
-- The recorder keeps no history of any media player or remote, and none of the parcels' helper.
-- If you made an automation by hand that announces the dryer on the TV, delete it. Otherwise the message comes twice.
+- The recorder keeps no history of any media player or remote, none of the parcels' helper and none of the parcels' automation. A message that is shown leaves the record of its call, as every action of the home does.
+- If a message cannot be sent, Home Assistant's log can hold the TV's address on your home network. Look before you share a log.
+- If you made an automation by hand that announces the dryer on the TV, switch it off, wait for a machine to finish with the TV on, and delete it only when the new message was there. Otherwise the message comes twice.

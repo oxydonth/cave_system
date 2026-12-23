@@ -1890,10 +1890,11 @@ def test_the_tvs_title_is_shown_as_text_cut_and_loads_nothing(browser: Browser) 
     ],
     ids=["missing", "failing"],
 )
+@pytest.mark.parametrize("name", ["wall", "neon"])
 def test_without_the_tv_file_the_wall_card_draws_everything_else(
-    browser: Browser, script: str
+    browser: Browser, name: str, script: str
 ) -> None:
-    card = with_tv(browser, tv_script=script)
+    card = with_tv(browser, name=name, tv_script=script)
     tv_is(card, "on")
     _warned(card, [_line("storm", 3)], rooms=[])
 
@@ -1940,3 +1941,20 @@ def test_the_tv_card_takes_no_other_entity_and_button(
     assert card.texts(".tvline") == []
     assert card.texts(".tvkey") == []
     assert card.texts("[data-room]")
+
+
+@pytest.mark.parametrize("name", ["wall", "neon"])
+def test_only_the_tvs_entity_may_be_played_and_nothing_is_called_by_itself(
+    browser: Browser, name: str
+) -> None:
+    card = with_tv(browser, name=name)
+    for state in ("on", "off", "unavailable", "on"):
+        tv_is(card, state, "playing", media_title=state)
+
+    held = card.js("() => ({...card._may, ...sr('cave-tv-card')._may})")
+    assert {service: held[service] for service in held if service.startswith("media_player.")} == {
+        f"media_player.{key}": [TV] for key in TV_KEYS
+    }
+    assert not [s for s in card.js("() => Object.keys(card._may)") if s.startswith("media_player")]
+    assert held["input_button.press"] == ["input_button.cave_tv_off"]
+    assert card.calls() == []

@@ -45,6 +45,7 @@ automation cave_history:
             - remote
           entity_id:
             - input_text.cave_tv_parcels
+            - automation.cave_tv_shows_today_s_parcels
           entity_globs:
             - sensor.*_last_seen
             - sensor.*_signal_strength

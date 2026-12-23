@@ -108,6 +108,8 @@ recorder:
       # The parcels shown on the TV today (rule F15): carriers and windows, which say what is
       # expected at the door.
       - input_text.cave_tv_parcels
+      # Its runs would be a history of when the TV goes on (rule F5): it starts with every start.
+      - automation.cave_tv_shows_today_s_parcels
     event_types:
       - cave_attention_check
       # The parcels' mailbox (concept section 19): the event holds sender and subject, and a

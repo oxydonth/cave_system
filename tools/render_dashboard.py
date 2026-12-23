@@ -2352,7 +2352,7 @@ TV_APPS = {
 TV_TITLE_LIMIT = 80
 # What a stranger's text is escaped by (rule F4): every ASCII punctuation character, which
 # Markdown reads as itself after a backslash, so that nothing of it is markup, HTML or a link.
-_PUNCTUATION = "([!-/:-@\\[-`{-~])"
+_PUNCTUATION = "([!-/:-@\\\\[-`{-~])"
 # A backslash and the found character, as a string of Jinja, which reads its escapes once more.
 _ESCAPED = r"\\\\\\1"
 
@@ -5130,6 +5130,39 @@ def _check_features(where: str, card: Mapping[str, Any]) -> list[str]:
     return problems
 
 
+def _check_tv_tile(where: str, card: Mapping[str, Any]) -> list[str]:
+    """A tile with the TV's keys shows only while the TV is ``on``, has no action of its own,
+    whose dialog has a power key, and no picture (concept section 23.2, F1 and F4)."""
+    if not any(f.get("type") == "media-player-playback" for f in card.get("features", [])):
+        return []
+    problems = [
+        f"{where}: `{key}` of the TV's tile must be none"
+        for key in ("tap_action", "icon_tap_action", "hold_action", "double_tap_action")
+        if card.get(key) != NO_ACTION
+    ]
+    if card.get("show_entity_picture") is not False:
+        problems.append(f"{where}: the TV's tile shows no picture")
+    on = {"condition": "state", "entity": card.get("entity"), "state": "on"}
+    if on not in card.get("visibility", []):
+        problems.append(f"{where}: the TV's tile must be shown only while the TV is on")
+    return problems
+
+
+def _check_no_power(where: str, item: Any) -> list[str]:
+    """No action anywhere switches a media player on: nothing switches the TV on (F1)."""
+    if isinstance(item, Mapping):
+        called = [item.get("perform_action"), item.get("service")]
+        found = [
+            f"{where}: `{name}` is not allowed"
+            for name in ("media_player.turn_on", "media_player.toggle")
+            if name in called
+        ]
+        return found + [p for k, v in item.items() for p in _check_no_power(f"{where}.{k}", v)]
+    if isinstance(item, list):
+        return [p for i, v in enumerate(item) for p in _check_no_power(f"{where}[{i}]", v)]
+    return []
+
+
 def _check_card(where: str, card: Any) -> list[str]:
     if not isinstance(card, Mapping):
         return [f"{where}: a card must be a mapping"]
@@ -5140,6 +5173,7 @@ def _check_card(where: str, card: Any) -> list[str]:
     problems = _check_options("card", where, card, allowed)
     problems.extend(_check_name(where, card))
     problems.extend(_check_features(where, card))
+    problems.extend(_check_tv_tile(where, card))
     grid = card.get("grid_options", {})
     if not isinstance(grid, Mapping):
         problems.append(f"{where}.grid_options: expected a mapping")
@@ -5204,6 +5238,7 @@ def check_dashboard(dashboard: Mapping[str, Any]) -> list[str]:
     problems: list[str] = []
     unknown = set(dashboard) - {"title", "views"}
     problems.extend(f"dashboard: option `{key}` is not allowed" for key in sorted(unknown))
+    problems.extend(_check_no_power("dashboard", dashboard))
     for v_index, view in enumerate(dashboard.get("views", [])):
         v_where = f"views[{v_index}]"
         if view.get("type") == "panel":

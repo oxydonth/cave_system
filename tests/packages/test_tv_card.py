@@ -5,8 +5,10 @@ Assistant's own template engine, in both message languages.
 from __future__ import annotations
 
 import re
+import warnings
 from typing import Any
 
+import jinja2
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.template import Template
@@ -125,3 +127,11 @@ async def test_a_long_title_is_cut_at_eighty_characters(hass: HomeAssistant) -> 
 
     playing(hass, media_title="y" * 80)
     assert shown(hass) == f"{NAME}\n\n{'y' * 80}"
+
+
+def test_the_cards_template_has_no_escape_that_jinja_will_refuse() -> None:
+    template = render_dashboard.tv_template(tv.parse(FILE))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        jinja2.Environment(autoescape=True).parse(template)

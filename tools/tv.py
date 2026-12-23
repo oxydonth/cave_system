@@ -68,6 +68,8 @@ MESSAGE_ID: Final = "cave_tv_message"
 PARCELS_ID: Final = "cave_tv_parcels"
 
 CHECK_SECONDS: Final = 5
+# More than the 16 seconds after which androidtvremote2 closes a connection gone silent.
+PROOF_SECONDS: Final = 20
 """How long after an off the TV's state is read (rule F1): the state follows about 2 seconds
 later, and a second key sent too early would switch the TV on again."""
 SHOWN_SECONDS: Final = 12
@@ -225,29 +227,46 @@ def load(path: Path, heating_file: Path) -> Tv:
 
 
 def _is_on(entity: str) -> dict[str, Any]:
-    return {"condition": "state", "entity_id": entity, "state": "on"}
+    """Whether ``entity`` is ``on``; as a template, which logs nothing for a missing entity."""
+    return {"condition": "template", "value_template": f"{{{{ is_state('{entity}', 'on') }}}}"}
 
 
 def off_automation(tv: Tv) -> dict[str, Any]:
-    """F1 and F2: a press of one of the three buttons switches a TV that is ``on`` off, reads its
-    state ``CHECK_SECONDS`` later and calls once more if it is still ``on``, never a third time.
-    A press during the run does nothing. ``button.pressed`` never fires for a restored state."""
+    """F1 and F2: a press of one of the three buttons switches a TV that is ``on`` off. Off and on
+    are one key of the TV, so the second key needs proof that ``on`` is current: the run waits up
+    to ``PROOF_SECONDS`` for the TV to report ``on`` anew and stay so for ``CHECK_SECONDS``, then
+    calls once more only if the state is ``on``; never a third time, and ``CHECK_SECONDS`` of rest
+    follow. A silent connection is closed by the integration's library after 16 seconds, so an
+    ``on`` that lasts longer is a live one. A press during the run does nothing.
+    ``button.pressed`` never fires for a restored state."""
     off = {
         "action": "media_player.turn_off",
         "target": {"entity_id": tv.tv},
         "continue_on_error": True,
     }
-    wait = {"delay": {"seconds": CHECK_SECONDS}}
+    anew = {
+        "wait_for_trigger": [
+            {
+                "trigger": "state",
+                "entity_id": tv.tv,
+                "to": "on",
+                "for": {"seconds": CHECK_SECONDS},
+            }
+        ],
+        "timeout": {"seconds": PROOF_SECONDS},
+        "continue_on_timeout": True,
+    }
+    rest = {"delay": {"seconds": CHECK_SECONDS}}
     return {
         "id": OFF_ID,
-        "alias": f"Cave: {tv.name} off",
+        "alias": "Cave: TV off",
         "description": (
             f'F1: "Switch off", "Everything off" and "Good night" switch the TV off. {MADE}'
         ),
         "mode": "single",
         "max_exceeded": "silent",
         "triggers": [{"trigger": "button.pressed", "target": {"entity_id": list(BUTTONS)}}],
-        "actions": [_is_on(tv.tv), off, wait, _is_on(tv.tv), off, wait],
+        "actions": [_is_on(tv.tv), off, anew, _is_on(tv.tv), off, rest],
     }
 
 
@@ -298,7 +317,7 @@ def message_automation(tv: Tv) -> dict[str, Any]:
     of the TV reaches the script, its caller or the phones."""
     return {
         "id": MESSAGE_ID,
-        "alias": f"Cave: {tv.name} shows a message",
+        "alias": "Cave: TV shows a message",
         "description": f"F14: a message of the system is shown on the TV while it is on. {MADE}",
         "mode": "queued",
         "max_exceeded": "silent",
@@ -430,7 +449,10 @@ def parcels_automation(tv: Tv) -> dict[str, Any]:
     )
     return {
         "id": PARCELS_ID,
-        "alias": f"Cave: {tv.name} shows today's parcels",
+        # Fixed, without the TV's name: the recorder leaves this entity out by its ID, since every
+        # start of the TV runs it. No trace is kept either.
+        "alias": "Cave: TV shows today's parcels",
+        "trace": {"stored_traces": 0},
         "description": f"F15: the parcels expected today are shown once on the TV. {MADE}",
         "mode": "queued",
         "max_exceeded": "silent",
@@ -454,10 +476,8 @@ def parcels_automation(tv: Tv) -> dict[str, Any]:
         "actions": [
             {
                 "alias": "The parcels are known: the mailbox is read",
-                "condition": "state",
-                "entity_id": PARCELS,
-                "attribute": "mailbox",
-                "state": "ok",
+                "condition": "template",
+                "value_template": f"{{{{ is_state_attr('{PARCELS}', 'mailbox', 'ok') }}}}",
             },
             {"variables": {"today": "{{ now().date().isoformat() }}"}},
             {"variables": {"current": _current_template(), "shown": _SHOWN_TEMPLATE}},
