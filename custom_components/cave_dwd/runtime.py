@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import (
     async_track_state_change_event,
@@ -59,6 +59,9 @@ STALE_AFTER: Final = timedelta(minutes=45)
 UNKNOWN_AFTER: Final = timedelta(hours=3)
 # How far the last good read may lie ahead of this clock before it counts as old.
 AHEAD_TOLERANCE: Final = timedelta(minutes=10)
+# How long the current warnings' new answer waits for the other sensor before it is read alone.
+# The DWD integration writes the two in one go, so longer means that the other one is stuck.
+ALONE_AFTER: Final = timedelta(minutes=1)
 # How long a stop waits for the messages being sent, and one call of a script.
 STOP_WAIT: Final = 30.0
 CALL_WAIT: Final = 20.0
@@ -68,6 +71,14 @@ UNREACHABLE: Final = "unreachable"
 MISSING: Final = "missing"
 
 type CaveDwdConfigEntry = ConfigEntry[DwdRuntime | None]
+
+
+def _covers(one: reader.Warn, other: reader.Warn) -> bool:
+    """``one`` says all that ``other`` says of its times and level."""
+    return (
+        (one.kind, one.level, one.advance, one.start)
+        == (other.kind, other.level, other.advance, other.start)
+    ) and one.end >= other.end
 
 
 def applied_file_path(hass: HomeAssistant) -> Path:
@@ -284,7 +295,8 @@ class DwdRuntime:
             await self._store.async_save({"events": [e.to_data() for e in events]})
 
     def _read(self, found: sources.Sources) -> bool:
-        """Take the warnings if both sensors bring a newer answer than the last good read.
+        """Take the warnings if both sensors bring a newer answer than the last good read. While
+        only the current warnings' sensor does, its warnings are added (``_add_current``).
 
         An answer's own time may lie ahead (this clock is slow, or the service's is wrong): the
         answer counts, and ``as_of`` is when it came. A stored time ahead holds back nothing."""
@@ -305,6 +317,9 @@ class DwdRuntime:
             return False
         # The two change one after the other: an answer is new once both have.
         if self._times is not None and (newer[0] == self._times[0] or newer[1] == self._times[1]):
+            current = states[0]
+            if current is not None and newer[0] > self._times[0]:
+                self._add_current(current)
             return False
         if (
             self._times is not None
@@ -318,6 +333,20 @@ class DwdRuntime:
         self.known = reader.read(first, advance=False) + reader.read(second, advance=True)
         _LOGGER.debug("Read %d warnings", len(self.known))
         return True
+
+    def _add_current(self, current: State) -> None:
+        """U7: the warnings of the current warnings' sensor alone, added to what is known. It is
+        no good read: nothing is taken away, and ``as_of`` stays."""
+        if self.known is None or dt_util.utcnow() - current.last_reported < ALONE_AFTER:
+            return
+        now = dt_util.utcnow()
+        new = [
+            warn
+            for warn in reader.read(current.attributes, advance=False)
+            if not any(_covers(old, warn) for old in self.known)
+        ]
+        kept = [old for old in self.known if not any(_covers(warn, old) for warn in new)]
+        self.known = tuple(w for w in (*kept, *new) if w.end > now)[-2 * reader.MAX_WARNINGS :]
 
     def _watch(self, found: sources.Sources) -> None:
         watched = tuple(e for e in (found.current, found.advance) if e is not None)

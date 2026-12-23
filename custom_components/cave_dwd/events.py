@@ -276,9 +276,9 @@ def again(
             for w in severe
             if w.start < event.told_start
             or (rank(w.level) >= event.sent and w.start < event.told_peak)
-            or w.start > event.told_end
+            or w.start >= event.told_end
         ]
-        longer = [event.told_end for w in severe if w.start <= event.told_end < w.end]
+        longer = [event.told_end for w in severe if w.start < event.told_end < w.end]
         since, apart = last_told, RETELL_APART
     else:
         begins, longer = [w.start for w in severe], []
