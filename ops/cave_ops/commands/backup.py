@@ -145,6 +145,10 @@ WARNINGS = {
     "backup copy failed": (
         "The copy of the backup to the second place (CAVE_BACKUP_COPY_TO) failed."
     ),
+    "archives deleted for room": (
+        "Older backups were deleted to make room, among them some that would have been kept: "
+        "the history of the backups is getting shorter."
+    ),
     "no room for the backup copy": (
         "There is not enough room at the second place: the copy of the backup was not made."
     ),
@@ -260,7 +264,19 @@ class _Backup:
     def _room(self, key: str, directory: Path, size: int) -> _places.Room:
         place = self.record.places[key]
         good = _places.find_good(directory, place, self.now)
-        room = _places.make_room(directory, size, self.wanted.keep, self.now, good, self.ctx.warn)
+        room = _places.make_room(
+            directory,
+            size,
+            self.wanted.keep,
+            self.now,
+            good,
+            self.ctx.warn,
+            place=place,
+            save=lambda: retention.write_record(self.ctx.paths, self.record),
+            sleep=self.ctx.sleep,
+        )
+        if room.held and place.held is not None:
+            self.notes.append(msg("backup.room_held", directory=directory, needed=_mib(place.held)))
         if room.none_whole:
             where = (
                 "in the backup directory" if key == retention.DIRECTORY else "at the second place"
@@ -269,6 +285,8 @@ class _Backup:
             self.notes.append(msg("backup.none_whole", directory=directory))
         if room.lost:
             place.room = True
+            if "archives deleted for room" not in self.alerts:
+                self.alerts.append("archives deleted for room")
             self.notes.append(
                 msg(
                     "backup.room_deleted",
@@ -356,7 +374,7 @@ class _Backup:
             if self.manifest["unreadable_databases"]:
                 good = _places.find_good(directory, place, self.now)
             else:
-                place.good = archive.name
+                place.good = _places.known(archive)
                 good = frozenset({archive.name})
             self._rotate(retention.DIRECTORY, directory, archive.name, good)
         except OSError as error:
@@ -368,7 +386,7 @@ class _Backup:
         directory, copy_to = self.wanted.directory, self.wanted.copy_to
         if copy_to is None:
             return
-        if not copy_to.is_dir():
+        if not _places.is_directory(copy_to):
             self.status = 1
             self.notes.append(msg("backup.no_copy_dir", directory=copy_to))
             self.alerts.append("backup copy failed")
@@ -403,7 +421,7 @@ class _Backup:
             if unreadable or not new:
                 good = _places.find_good(copy_to, place, self.now)
             else:
-                place.good = archive.name
+                place.good = _places.known(copy_to / archive.name)
                 good = frozenset({archive.name})
             self._rotate(retention.COPY, copy_to, archive.name, good)
         except (OSError, CaveError) as error:
@@ -416,7 +434,7 @@ class _Backup:
 
     def _older(self, directory: Path, copy_to: Path) -> tuple[Path, str, bool] | None:
         """The newest whole archive of the backup directory, if the second place lacks it."""
-        if not directory.is_dir():
+        if not _places.is_directory(directory):
             return None
         for one in sorted(
             _places.scan(directory),
@@ -453,7 +471,7 @@ class _Backup:
             (retention.DIRECTORY, self.wanted.directory),
             (retention.COPY, self.wanted.copy_to),
         ):
-            if directory is not None and directory.is_dir():
+            if directory is not None and _places.is_directory(directory):
                 try:
                     self.record.places[key].count = len(_places.scan(directory))
                 except OSError:

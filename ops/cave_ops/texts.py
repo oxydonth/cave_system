@@ -238,6 +238,13 @@ _add(
     " (auch {names} aus den letzten 7 Tagen musste weichen)",
 )
 _add(
+    "backup.room_held",
+    "; WARNING: deleting in {directory} did not free its space (a file system with snapshots?): "
+    "no more archives are deleted there for room until {needed:.0f} MiB are free",
+    "; WARNUNG: Löschen in {directory} hat keinen Platz freigegeben (ein Dateisystem mit "
+    "Schnappschüssen?): Dort wird für Platz nichts mehr gelöscht, bis {needed:.0f} MiB frei sind",
+)
+_add(
     "backup.none_whole",
     "; WARNING: room is short in {directory} and none of its newest archives can be read whole, "
     "so nothing was deleted there",

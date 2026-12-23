@@ -354,10 +354,12 @@ def _backup_places(ctx: Context) -> None:
             count = _places.free_and_count(path)[1]
             said.append(
                 f"{path}: cannot be read (not mounted?)"
-                if count is None or not path.is_dir()
+                if count is None or not _places.is_directory(path)
                 else f"{path}: {count} archive(s)"
             )
-            if path.is_dir() and _places.on_own_disk(path, ctx.paths.data, wanted.directory):
+            if _places.is_directory(path) and _places.on_own_disk(
+                path, ctx.paths.data, wanted.directory
+            ):
                 said.append("ON THE SERVER'S OWN DISK: it protects against nothing there")
         if place is not None and place.room:
             said.append(

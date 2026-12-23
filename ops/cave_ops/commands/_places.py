@@ -12,18 +12,22 @@ import errno
 import os
 import shutil
 import stat
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import retention
-from ..retention import Archive, Place, Record
+from ..retention import Archive, Known, Place, Record
 from . import _archives, _server
 
 MARGIN = 256 * 1024 * 1024
 """Left free beside what a backup is expected to need."""
 _LEFTOVER = f".{_archives.PREFIX}"
 _SPOOL = f".{_archives.PREFIX}spool-"
+SETTLE_TRIES = 60
+"""How often, a second apart, the free space is looked at again after a deletion that has not
+shown yet: a file system may free only at its next commit."""
 
 
 @dataclass(frozen=True)
@@ -35,6 +39,20 @@ class Keep:
 
 def full(error: BaseException) -> bool:
     return isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EDQUOT)
+
+
+def is_directory(path: Path) -> bool:
+    """Whether ``path`` is a directory that can be looked at. ``Path.is_dir`` raises on Python
+    3.11 for a share that is gone or a directory that may not be entered; this never does."""
+    try:
+        return stat.S_ISDIR(path.stat().st_mode)
+    except OSError:
+        return False
+
+
+def known(path: Path) -> Known:
+    info = path.lstat()
+    return Known(path.name, info.st_size, info.st_mtime_ns)
 
 
 def scan(directory: Path) -> list[Archive]:
@@ -78,7 +96,8 @@ def find_good(directory: Path, place: Place, now: float) -> frozenset[str]:
     names or else found by reading, newest first; with every newer one that could not be read at
     all, which may be it. ``place`` remembers what was found."""
     archives = scan(directory)
-    bad = set(place.bad) & {a.name for a in archives}
+    names = {a.name for a in archives}
+    bad = {seen.name: seen for seen in place.bad if seen.name in names}
     newest_first = sorted(
         archives,
         key=lambda a: (not retention.dated_ahead(a, now), retention.order(a.stem)),
@@ -87,21 +106,22 @@ def find_good(directory: Path, place: Place, now: float) -> frozenset[str]:
     unread: set[str] = set()
     good = None
     for archive in newest_first:
-        if archive.name in bad:
-            continue
-        if archive.name != place.good:
-            try:
+        try:
+            seen = known(directory / archive.name)
+            if bad.get(archive.name) == seen:
+                continue
+            if seen != place.good:
                 found = _archives.inspect(directory / archive.name)
-            except OSError:
-                unread.add(archive.name)
-                continue
-            if not found.whole or found.unreadable:
-                bad.add(archive.name)
-                continue
-        good = archive.name
+                if not found.whole or found.unreadable:
+                    bad[archive.name] = seen
+                    continue
+        except OSError:
+            unread.add(archive.name)
+            continue
+        good = seen
         break
-    place.good, place.bad = good, sorted(bad)
-    return frozenset(unread | ({good} if good else set()))
+    place.good, place.bad = good, [bad[name] for name in sorted(bad)]
+    return frozenset(unread | ({good.name} if good else set()))
 
 
 def measure(data: Path) -> tuple[int, int]:
@@ -156,6 +176,8 @@ class Room:
     """Of ``deleted``, what was written within the last 7 days."""
     none_whole: bool = False
     """Nothing was deleted: none of the newest archives could be read whole."""
+    held: bool = False
+    """A deletion, now or in an earlier run, has not been seen to free space: no more are made."""
 
     @property
     def fits(self) -> bool:
@@ -169,6 +191,20 @@ def _whole(path: Path) -> bool:
         return False
 
 
+def _free_after(directory: Path, wanted_bytes: int, sleep: Callable[[float], None]) -> int:
+    """The free bytes once ``wanted_bytes`` are free, or after waiting for that in vain."""
+    free = _server.free_bytes(directory)
+    if free >= wanted_bytes:
+        return free
+    os.sync()
+    for _ in range(SETTLE_TRIES):
+        free = _server.free_bytes(directory)
+        if free >= wanted_bytes:
+            break
+        sleep(1.0)
+    return free
+
+
 def make_room(
     directory: Path,
     wanted_bytes: int,
@@ -176,12 +212,26 @@ def make_room(
     now: float,
     good: frozenset[str],
     warn: Callable[[str], None],
+    *,
+    place: Place,
+    save: Callable[[], None],
+    sleep: Callable[[float], None] = time.sleep,
 ) -> Room:
     """V9: delete in ``directory``, one archive at a time, until ``wanted_bytes`` are free.
-    Nothing when deleting everything that may go would not be enough."""
+    Nothing when deleting everything that may go would not be enough.
+
+    A deletion that does not free its space (snapshots of the file system) stops it, and
+    ``place.held`` keeps it stopped in later runs until the space shows. ``save`` records that
+    before each deletion, so that a run that is killed, or cannot write afterwards, has said so
+    already; without that record nothing is deleted."""
     room = Room(wanted_bytes, _server.free_bytes(directory))
     if room.fits:
+        place.held = None
         return room
+    if place.held is not None and room.free < place.held:
+        room.held = True
+        return room
+    place.held = None
     archives = scan(directory)
     wanted = retention.keeps(archives, keep.days, keep.weeks, keep.months, now, good=good)
     candidates = retention.room_order(archives, wanted, now, good)
@@ -197,9 +247,21 @@ def make_room(
         if before >= wanted_bytes or before + remaining < wanted_bytes:
             break
         remaining -= archive.frees
+        shown = before + archive.frees // 2
+        place.held = shown
+        try:
+            save()
+        except OSError as error:
+            place.held = None
+            warn(
+                f"Nothing more is deleted for room in {directory}: it could not be recorded "
+                f"first: {error}"
+            )
+            break
         try:
             (directory / archive.name).unlink()
         except OSError as error:
+            place.held = None
             warn(f"{directory / archive.name} could not be deleted: {error}")
             continue
         room.deleted.append(archive.name)
@@ -207,10 +269,11 @@ def make_room(
             room.lost.append(archive.name)
         if archive.written > now - retention.RECENT:
             room.recent.append(archive.name)
-        # Where deleting gives nothing back (snapshots of the file system), deleting more of
-        # them would only lose them.
-        if _server.free_bytes(directory) <= before:
+        # Where deleting gives nothing back, deleting more of them would only lose them.
+        if _free_after(directory, shown, sleep) < shown:
+            room.held = True
             break
+        place.held = None
     room.free = _server.free_bytes(directory)
     return room
 

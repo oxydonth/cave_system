@@ -185,6 +185,15 @@ DIRECTORY = "directory"
 COPY = "copy"
 
 
+@dataclass(frozen=True)
+class Known:
+    """An archive as it was when it was read: another file under its name is read again."""
+
+    name: str
+    size: int
+    mtime_ns: int
+
+
 @dataclass
 class Place:
     """What was last known of one place where archives lie."""
@@ -194,10 +203,13 @@ class Place:
     """Archives that would have been kept were deleted for room in the last backup."""
     needed: int | None = None
     """The bytes the last backup needed here and did not find; ``None``: it fitted."""
-    good: str | None = None
+    good: Known | None = None
     """The newest archive whose databases could all be read."""
-    bad: list[str] = field(default_factory=list)
+    bad: list[Known] = field(default_factory=list)
     """Archives that are known not to be that, so that they are not read again."""
+    held: int | None = None
+    """Set while deleting an archive has not been seen to free space: nothing more is deleted
+    for room there until this many bytes are free."""
 
 
 @dataclass
@@ -229,6 +241,15 @@ def _name(value: Any) -> str | None:
     return value if isinstance(value, str) and _NAME.fullmatch(value) else None
 
 
+def _known(value: Any) -> Known | None:
+    if not isinstance(value, dict):
+        return None
+    name, size, mtime = _name(value.get("name")), _size(value.get("size")), value.get("mtime_ns")
+    if name is None or size is None or not isinstance(mtime, int) or not 0 <= mtime < 2**63:
+        return None
+    return Known(name, size, mtime)
+
+
 def read_record(paths: Paths) -> Record | None:
     """The record, or ``None`` when there is none that can be read. It lies in the service user's
     directory: it is read without following a link and every value is checked."""
@@ -249,8 +270,9 @@ def read_record(paths: Paths) -> Record | None:
             _size(value.get("count")) or 0,
             value.get("room") is True,
             _size(value.get("needed")),
-            _name(value.get("good")),
-            [name for name in bad if _name(name)] if isinstance(bad, list) else [],
+            _known(value.get("good")),
+            [found for one in bad if (found := _known(one))] if isinstance(bad, list) else [],
+            _size(value.get("held")),
         )
     return Record(
         _size(raw.get("state_size")),

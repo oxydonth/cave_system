@@ -7,6 +7,7 @@ be."""
 from __future__ import annotations
 
 import datetime
+import errno
 import gzip
 import io
 import json
@@ -293,7 +294,7 @@ def test_60_nights_with_a_damaged_database_stay_bounded_and_keep_the_last_good_o
 
     assert (backups / good).exists()
     assert len(names(backups)) <= 14 + 4 + 3 + 1
-    assert retention.read_record(ctx.paths).places["directory"].good == good
+    assert retention.read_record(ctx.paths).places["directory"].good.name == good
 
 
 @pytest.mark.parametrize("record", [True, False], ids=["record", "no record"])
@@ -306,7 +307,7 @@ def test_the_last_good_one_survives_a_place_that_is_too_small(
     for days in range(20, 0, -1):
         make_archive(disk, now - days * DAY, size=600 * KIB, unreadable=True)
     if record:
-        places = {"directory": retention.Place(good=good)}
+        places = {"directory": retention.Place(good=_places.known(disk / good))}
         retention.write_record(ctx.paths, retention.Record(places=places))
     else:
         retention.record_path(ctx.paths).unlink()
@@ -332,7 +333,7 @@ def test_an_archive_that_cannot_be_read_at_all_may_be_the_good_one(tmp_path, now
 
     assert older.exists()
     assert locked.exists()
-    assert locked.name not in place.bad, "not remembered as bad"
+    assert locked.name not in {seen.name for seen in place.bad}, "not remembered as bad"
 
 
 # ----------------------------------------------------------------------------- V9: making room
@@ -428,10 +429,28 @@ def test_deleting_stops_when_it_gives_nothing_back(tmp_path, now, monkeypatch):
         make_archive(tmp_path, now - days * DAY)
     monkeypatch.setattr(_server, "free_bytes", lambda path: 1000)
 
-    room = _places.make_room(tmp_path, 2000, _places.Keep(14, 4, 3), now, frozenset(), pytest.fail)
+    place = retention.Place()
 
-    assert len(room.deleted) == 1
-    assert not room.fits
+    def night() -> _places.Room:
+        return _places.make_room(
+            tmp_path,
+            2000,
+            _places.Keep(14, 4, 3),
+            now,
+            frozenset(),
+            pytest.fail,
+            place=place,
+            save=lambda: None,
+            sleep=lambda seconds: None,
+        )
+
+    first, second = night(), night()
+
+    assert len(first.deleted) == 1
+    assert second.deleted == []
+    assert first.held
+    assert second.held
+    assert not first.fits
 
 
 @pytest.mark.parametrize("third_whole", [False, True], ids=["none of three", "the third"])
@@ -454,7 +473,7 @@ def test_nothing_is_deleted_for_room_before_one_of_the_newest_is_whole(
     gone = before - names(disk)
     if third_whole:
         assert gone == set(old[:2])
-        assert headlines(receiver) == []
+        assert headlines(receiver) == ["archives deleted for room"]
     else:
         assert gone == set()
         assert headlines(receiver)[0] == "no whole backup in the backup directory"
@@ -683,6 +702,178 @@ def test_a_second_place_that_is_the_backup_directory_loses_nothing(
     assert run_cave("backup").code == 0
 
     assert set(old) <= names(disk)
+
+
+# ------------------------------------------------- V9: room that does not show (snapshots)
+def snapshots(monkeypatch, ctx, disk: Path) -> Path:
+    """``disk`` as a file system with snapshots: a deleted archive's space stays taken, in the
+    directory returned. Deleting it there later is the snapshot going."""
+    held_by = disk.parent / "snapshot"
+    held_by.mkdir()
+    real = Path.unlink
+
+    def unlink(self, missing_ok=False):
+        if self.parent != disk or not _archives._NAME.fullmatch(self.name):
+            real(self, missing_ok=missing_ok)
+            return
+        # A run killed right here has said already that no more may go.
+        assert retention.read_record(ctx.paths).places["directory"].held is not None
+        os.rename(self, held_by / self.name)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    return held_by
+
+
+def short_of_three(run_cave, disk: Path, ctx, now: float) -> list[str]:
+    old = seed(run_cave, disk, now, [200, 150, 100, 60, 40, 30, 20, 15, 10, 9, 8, 2, 1])
+    fill(disk.parent, wanted_bytes(ctx, disk) - frees(disk, old[0]) * 5 // 2)
+    return old
+
+
+def test_space_that_never_comes_back_costs_one_archive_however_many_nights(
+    server, run_cave, disk, ctx, now, monkeypatch, receiver, notifications
+):
+    old = short_of_three(run_cave, disk, ctx, now)
+    clock = [now]
+    ctx.wall = lambda: clock[0]
+    waited = []
+    ctx.sleep = waited.append
+    held_by = snapshots(monkeypatch, ctx, disk)
+
+    for night in range(6):
+        receiver.received.clear()
+
+        assert run_cave("backup").code == 1
+
+        assert set(old) - names(disk) == {old[0]}, night
+        lost = ["archives deleted for room"] if night == 0 else []
+        assert headlines(receiver) == [*lost, "no room for the backup"]
+        assert "did not free its space" in notifications()[-1]
+        clock[0] += DAY
+    assert sum(waited) == _places.SETTLE_TRIES, "waited for it once, a bounded time"
+
+    monkeypatch.undo()
+    monkeypatch.setattr(_places, "MARGIN", 8 * MIB)
+    shutil.rmtree(held_by)
+    assert run_cave("backup").code == 0
+    assert retention.read_record(ctx.paths).places["directory"].held is None
+
+
+def test_space_that_shows_late_is_waited_for(server, run_cave, disk, ctx, now, monkeypatch):
+    short_of_three(run_cave, disk, ctx, now)
+    held_by = snapshots(monkeypatch, ctx, disk)
+    before = names(disk)
+    waited = []
+
+    def commit(seconds: float) -> None:
+        waited.append(seconds)
+        if len(waited) % 3 == 0:
+            for path in held_by.iterdir():
+                os.remove(path)
+
+    ctx.sleep = commit
+
+    assert run_cave("backup").code == 0
+
+    assert len(new_ones(disk, before)) == 1
+    assert waited
+    assert retention.read_record(ctx.paths).places["directory"].held is None
+
+
+def test_nothing_is_deleted_for_room_when_that_cannot_be_recorded(
+    server, run_cave, disk, ctx, now, monkeypatch
+):
+    old = short_of_three(run_cave, disk, ctx, now)
+
+    def refused(paths, record):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(retention, "write_record", refused)
+
+    result = run_cave("backup")
+
+    assert result.code == 1
+    assert names(disk) == set(old)
+    assert "could not be recorded" in result.err
+
+
+def test_archives_deleted_for_room_are_alerted_once_for_both_places(
+    server, run_cave, disk, ctx, now, tmp_path, receiver
+):
+    old = short_of_three(run_cave, disk, ctx, now)
+    with small_disk(tmp_path / "stick", 16) as stick:
+        ctx.env["CAVE_BACKUP_COPY_TO"] = str(stick)
+        there = [make_archive(stick, now - d * DAY, size=600 * KIB).name for d in range(20, 12, -1)]
+        fill(stick, 7 * MIB)
+
+        assert run_cave("backup").code == 0
+
+        assert set(there) - names(stick)
+    assert set(old) - names(disk)
+    assert headlines(receiver) == ["archives deleted for room"]
+    body = receiver.received[0].body
+    assert "history of the backups is getting shorter" in body
+    assert str(tmp_path) not in body
+    assert "cave-backup-" not in body
+
+
+# ---------------------------------------------------------------- V11: a share that is gone
+def gone(monkeypatch, share: Path, number: int, when=lambda: True) -> None:
+    """Looking at anything of ``share`` fails, as for a network share that is away."""
+    real = Path.stat
+
+    def stat(self, *args, **kwargs):
+        if (self == share or share in self.parents) and when():
+            raise OSError(number, os.strerror(number), str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+
+
+@pytest.mark.parametrize("number", [errno.EHOSTDOWN, errno.EIO, errno.EACCES])
+@pytest.mark.parametrize("during", [False, True], ids=["before the copy", "during the copy"])
+def test_a_second_place_that_cannot_be_looked_at_is_reported_and_recorded(
+    server, run_cave, backups, ctx, tmp_path, monkeypatch, receiver, notifications, number, during
+):
+    share = tmp_path / "share"
+    share.mkdir()
+    ctx.env["CAVE_BACKUP_COPY_TO"] = str(share)
+    went = [not during]
+    if during:
+
+        def copy_archive(*args):
+            went[0] = True
+            raise OSError(number, os.strerror(number))
+
+        monkeypatch.setattr(_archives, "copy_archive", copy_archive)
+    gone(monkeypatch, share, number, lambda: went[0])
+
+    result = run_cave("backup")
+
+    assert result.code == 1
+    assert headlines(receiver) == ["backup copy failed"]
+    assert "FAILED" in notifications()[-1]
+    assert retention.read_record(ctx.paths).places["directory"].count == 1
+
+    status = run_cave("status").out
+
+    assert f"{share}: cannot be read" in status
+
+
+# ----------------------------------------------------- V8: the record and a replaced file
+@pytest.mark.parametrize("first", [True, False], ids=["was damaged", "was good"])
+def test_an_archive_replaced_under_its_name_is_read_again(ctx, tmp_path, now, first):
+    older = make_archive(tmp_path, now - 2 * DAY)
+    newest = make_archive(tmp_path, now - DAY, unreadable=first)
+    place = retention.Place()
+    _places.find_good(tmp_path, place, now)
+    retention.write_record(ctx.paths, retention.Record(places={"directory": place}))
+    make_archive(tmp_path, now - DAY, unreadable=not first, size=2000)
+
+    place = retention.read_record(ctx.paths).places["directory"]
+    good = _places.find_good(tmp_path, place, now)
+
+    assert good == {newest.name if first else older.name}
 
 
 # -------------------------------------------------------------------------- the compact copy
