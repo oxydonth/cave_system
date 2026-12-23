@@ -1,4 +1,4 @@
-"""The mould guard: rules M1 to M12 of concept section 5.12.
+"""The mould guard: rules M1 to M13 of concept section 5.12.
 
 Pure logic without Home Assistant, as ``window_reminder.py``: every function takes the time as an
 argument, so the tests drive simulated time. The controller in ``runtime.py`` gives it each room's
@@ -201,6 +201,9 @@ class MouldConfig:
 # the pre-heat's checkpoints keep it from). A level held after a restart lapses up to that much
 # early, which errs on the side of the readings.
 KNOWN_AT_STEP: Final = timedelta(minutes=15)
+
+# M13: how long a weather warning holds a due notification back at most.
+WARNING_HOLDS: Final = timedelta(hours=24)
 
 # M9: the protection temperature the first time the guard exists: the Umweltbundesamt's guide
 # finds 16 to 18 °C in a bedroom generally enough to avoid damp and mould.
@@ -511,9 +514,11 @@ class MouldGuard:
 
     # --- The notifications (M7, M8) ----------------------------------------------------------
 
-    def step(self, now: datetime) -> list[Message]:
+    def step(self, now: datetime, *, warning: bool = False) -> list[Message]:
         """The notifications due: a room high for ``high_for`` with a present reading. Returns
-        them, and the ones queued since the last step (over, removed, shown again)."""
+        them, and the ones queued since the last step (over, removed, shown again). While a
+        weather ``warning`` holds, a due one waits, since it asks to open a window, but for at
+        most ``WARNING_HOLDS`` after it was first due (M13)."""
         for room_id, room in self.rooms.items():
             if (
                 room.alerted
@@ -521,6 +526,7 @@ class MouldGuard:
                 or room.level is not Level.HIGH
                 or room.high_since is None
                 or now < room.high_since + self.config.high_for
+                or (warning and now < room.high_since + self.config.high_for + WARNING_HOLDS)
             ):
                 continue
             room.alerted = True
@@ -550,7 +556,8 @@ class MouldGuard:
                 and room.high_since is not None
                 and not (room.alerted and room.needs_protection)
             ):
-                moments.append(room.high_since + self.config.high_for)
+                due = room.high_since + self.config.high_for
+                moments += [due, due + WARNING_HOLDS]
             if room.risk is None and room.known_at is not None and room.level is not None:
                 moments.append(room.known_at + self.hold)
         future = [moment for moment in moments if moment > now]

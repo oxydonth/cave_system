@@ -37,6 +37,7 @@ DAMP_TITLE: Final = say("damp_title")
 HELD: Final = timedelta(minutes=15)  # E5: how long the comparison must hold
 FRESH: Final = timedelta(minutes=90)  # E12
 COOLED_FOR: Final = timedelta(minutes=30)  # E6
+NIGHT_END: Final = clock(7)  # E6
 AFTER_AIRING: Final = timedelta(hours=1)  # E7
 DAMP_EVERY: Final = timedelta(days=7)  # E10
 CLOSE_FROM: Final = 22.0  # E4: below this the warmth is welcome
@@ -124,7 +125,8 @@ class Inputs:
     home: bool = True
     holiday: bool = False
     cooling: bool = False  # a unit cools now
-    warning: bool = False
+    warning: bool = False  # E6: a weather warning holds or begins before 07:00
+    warning_in_force: bool = False
     cold: bool = False  # the window reminder would soon ask to close (W5)
     airing_sent: datetime | None = None
 
@@ -518,7 +520,9 @@ class SummerHints:
     def _remove(
         self, now: datetime, inputs: Inputs, sources: list[float], outcome: Outcome
     ) -> None:
-        """E15: the evening hint goes once it is warmer outside than in a room it named."""
+        """E15: the evening hint goes once it is warmer outside than in a room it named, and at
+        once when a unit cools or a warning would have held it back (E6). It is not sent again
+        that day."""
         temperatures = [
             temperature
             for room in inputs.rooms
@@ -532,7 +536,14 @@ class SummerHints:
             and all(value > min(temperatures) + _TOLERANCE for value in sources)
         )
         held = self._held("removal", holds, now)
-        if self.evening_open and (held or now >= self._removal_end(now)):
+        # E6 looks ahead to the next 07:00: for this hint that is the one after its evening, and
+        # later only a warning in force speaks against the open windows.
+        sent = self.evening_sent or self._day(now)
+        night = now < self._at(sent + timedelta(days=1), NIGHT_END)
+        warned = inputs.warning if night else inputs.warning_in_force
+        if self.evening_open and (
+            held or warned or inputs.cooling or now >= self._removal_end(now)
+        ):
             self.evening_open = False
             self._since.pop("removal", None)
             outcome.clear.append(HINT_KEY)

@@ -88,8 +88,10 @@ NOHEAT_KEY: Final = "radiator_no_heat"
 
 
 def room_key(room_id: str) -> str:
-    """The id of the room's notification below ``cave_heating_``."""
-    return f"radiator_{room_id}"
+    """The id of the room's notification below ``cave_heating_``. A room named like one of the
+    two messages of the home gets a second underscore, which no room id can hold."""
+    key = f"radiator_{room_id}"
+    return f"radiator__{room_id}" if key in (BUILDING_KEY, NOHEAT_KEY) else key
 
 
 class State(StrEnum):

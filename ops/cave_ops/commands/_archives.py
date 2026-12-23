@@ -38,7 +38,7 @@ import tarfile
 import tempfile
 import urllib.parse
 import zlib
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import IO, Any, cast
@@ -109,13 +109,40 @@ def archives(directory: Path) -> list[str]:
     return [name for _key, name in found]
 
 
-def newest(directory: Path, now: float) -> tuple[str, float] | None:
+def seen_ahead(directory: Path, now: float, before: Collection[str]) -> list[str]:
+    """The archives in ``directory`` that are dated ahead of ``now`` or were so before
+    (``before``): what ``cave watch`` remembers, so that such an archive is no backup also once
+    the clock has reached its date (issue #255). Where every archive is dated ahead, the clock is
+    more likely behind (before the first time sync), and none is added. Nothing is forgotten
+    while the directory holds no archive (a disk that is not mounted), nor a name that cannot be
+    asked for its time just now. Raises ``OSError`` when the directory cannot be read."""
+    listed = {name for name in os.listdir(directory) if _NAME.fullmatch(name)}
+    if not listed:
+        return sorted(before)
+    present: set[str] = set()
+    ahead: set[str] = set()
+    for name in listed:
+        try:
+            written = (directory / name).stat().st_mtime
+        except OSError:
+            continue
+        present.add(name)
+        if ahead_of_clock(written, now):
+            ahead.add(name)
+    if ahead == present:
+        ahead = set()
+    return sorted(ahead | listed.intersection(before))
+
+
+def newest(
+    directory: Path, now: float, not_counted: Collection[str] = ()
+) -> tuple[str, float] | None:
     """The newest archive in ``directory`` and when it was written (seconds since the epoch), or
-    ``None`` when there is none. One dated ahead of ``now`` does not count. Raises ``OSError`` when
-    the directory cannot be read."""
+    ``None`` when there is none. One dated ahead of ``now``, or named in ``not_counted``
+    (``seen_ahead``), does not count. Raises ``OSError`` when the directory cannot be read."""
     found: tuple[str, float] | None = None
     for name in os.listdir(directory):
-        if _NAME.fullmatch(name) is None:
+        if _NAME.fullmatch(name) is None or name in not_counted:
             continue
         try:
             written = (directory / name).stat().st_mtime

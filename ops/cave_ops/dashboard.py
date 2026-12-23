@@ -4,8 +4,8 @@
 release, with that release's generator (``tools/render_dashboard.py`` of the checkout, mounted at
 ``/cave/tools``), in a one-off Home Assistant container. Both pass the same files: the applied
 ``heating.yaml``, and the applied ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
-``lamps.yaml``, ``laundry.yaml`` and ``plan.yaml`` where they exist. ``demo`` passes its own
-state's.
+``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml``, ``bins.yaml``,
+``dwd.yaml``, ``tv.yaml`` and ``plan.yaml`` where they exist. ``demo`` passes its own state's.
 
 The dashboard is written in the language of the messages (``language.ENTITY``), asked once per
 run. Without an answer it keeps the language of the file there is, which the generator says in a

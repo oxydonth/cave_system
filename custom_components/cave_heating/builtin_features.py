@@ -9,13 +9,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime, time, timedelta
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import datetime, timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from homeassistant.const import ATTR_ENTITY_ID
-from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import TrackStates, async_track_state_change_filtered
 from homeassistant.helpers.storage import Store
@@ -59,6 +66,7 @@ from .stored import read_part
 from .summer import DayClock
 from .summer_hints import (
     FRESH,
+    NIGHT_END,
     DampRoom,
     SummerHints,
     SummerHintsConfig,
@@ -66,7 +74,8 @@ from .summer_hints import (
 from .summer_hints import Inputs as HintInputs
 from .summer_hints import Room as HintRoom
 from .window_guess import WindowGuess, guessed
-from .window_reminder import Conditions, WindowReminder, WindowReminderConfig, held_back
+from .window_reminder import Conditions, Message, WindowReminder, WindowReminderConfig, held_back
+from .window_reminder import room_key as window_key
 from .window_reminder import sources as reminder_sources
 
 if TYPE_CHECKING:
@@ -94,6 +103,10 @@ COOLING_PREFIX: Final = "climate.cave_cooling_"
 WARNINGS: Final = "sensor.cave_weather_warnings"
 _WARNING_KINDS: Final = frozenset({"storm", "thunderstorm", "rain"})
 _WARNINGS_MOST: Final = 100
+# How long warnings that cannot be read yet are waited for (A10, M13).
+WARNINGS_AWAITED: Final = timedelta(minutes=5)
+# M13: the level from which a warning holds the mould message back.
+MOULD_WARNING_LEVEL: Final = 2
 # The book of days, a store of its own (work package 84, concept section 5.8).
 BOOK_KEY: Final = f"{DOMAIN}.days"
 BOOK_VERSION: Final = 1
@@ -107,6 +120,10 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
     name = "the mould guard"
     key = MOULD
     host: HeatingRuntime
+
+    def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
+        super().__init__(host, stored)
+        self._awaited = _AwaitedWarnings()
 
     def block(self, config: HeatingConfig) -> MouldConfig | None:
         return config.mould
@@ -159,6 +176,7 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
         if guard is None or not host.started:
             return []
         moments: list[datetime | None] = [guard.next_deadline(now)]
+        moments += [*_warning_moments(host.hass), *self._awaited.moments()]
         stale = host.config.timing.sensor_stale
         for room_id in guard.rooms:
             sensors: tuple[str | None, ...] = ()
@@ -173,8 +191,13 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
                         moments.append(last + stale)
         return moments
 
+    def sensors(self) -> Iterable[str]:
+        """The weather warnings, whose end a held notification waits for (M13)."""
+        return (WARNINGS,) if self.instance is not None else ()
+
     def started(self, now: datetime) -> None:
         """The notifications shown before are shown again, in the UI only (M8)."""
+        self._awaited.started = now
         if self.instance is not None:
             self.instance.started(now)
 
@@ -194,12 +217,14 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
                 continue
             host.observe_mould(room.id, room.humidity_sensor, temperature, now)
         if host.started:
-            for message in guard.step(now):
+            awaited = self._awaited.holds(host.hass, now)
+            warned = awaited or _warning_in_force(host.hass, now, MOULD_WARNING_LEVEL)
+            for message in guard.step(now, warning=warned):
                 host.send_mould(message)
 
 
 class AiringFeature(OptionalFeature[Airing, AiringConfig]):
-    """The airing reminder (concept section 5.14, A1 to A9), kept across a reload: the first
+    """The airing reminder (concept section 5.14, A1 to A10), kept across a reload: the first
     feature added through the interface of ``features.py`` (work package 71)."""
 
     name = "the airing reminder"
@@ -209,6 +234,7 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
         super().__init__(host, stored)
         self.retry: datetime | None = None  # after a failure, not before
+        self._awaited = _AwaitedWarnings()
 
     def block(self, config: HeatingConfig) -> AiringConfig | None:
         return config.airing_reminder
@@ -232,10 +258,15 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
     ) -> None:
         instance.configure(block, self._covered(config), now)
 
+    def started(self, now: datetime) -> None:
+        self._awaited.started = now
+
     def sensors(self) -> Iterable[str]:
-        """The outdoor humidity sensor."""
+        """The outdoor humidity sensor, and the weather warnings (A10)."""
         humidity = self.host.config.outdoor_humidity
-        return (humidity,) if self.instance is not None and humidity is not None else ()
+        if self.instance is None or humidity is None:
+            return ()
+        return (humidity, WARNINGS)
 
     def awaits_report(self) -> bool:
         """A day waits for a reading (A3): a report of the humidity sensor, or of the outdoor
@@ -247,7 +278,8 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
         reminder = self.instance if self.host.started else None
         if reminder is None:
             return []
-        moments = [reminder.next_deadline(now)]
+        warnings = [*_warning_moments(self.host.hass), *self._awaited.moments()]
+        moments = [reminder.next_deadline(now), *warnings]
         retry = self.retry
         if retry is None:
             return moments
@@ -268,10 +300,12 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
         if reminder is None or not host.started:
             return
         holiday = host.holiday
+        awaited = self._awaited.holds(host.hass, now)
         message = reminder.step(
             now,
             home=not away,
             holiday=holiday is not None and holiday.current(now) is not None,
+            warning=awaited or _warning_in_force(host.hass, now),
             read=lambda: self._read(now),
         )
         if message is not None:
@@ -330,6 +364,11 @@ class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
         self, instance: WindowReminder, stored: Mapping[str, Any], now: datetime
     ) -> None:
         instance.restore(stored, now)
+        # W8: a reminder's copy is on the phone from before the restart, also when the window
+        # was closed meanwhile and nothing is shown again.
+        for room_id, opening in instance.openings.items():
+            if opening.sent:
+                self.host.sent_before(window_key(room_id))
 
     def reconfigure(
         self,
@@ -828,6 +867,8 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
             last = self.host.sensor_last_report(sensor)
             if last is not None:
                 moments += [last + min(FRESH, stale), last + stale]
+        # A warning that starts takes the evening hint back in the morning (E15).
+        moments += _warning_moments(self.host.hass)
         if self.retry is not None:
             moments = [None if m is None else max(m, self.retry) for m in moments]
             moments.append(self.retry)
@@ -906,24 +947,11 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
         return found
 
     def _warning(self, now: datetime) -> bool:
-        """An official warning of storm, thunderstorm or rain that holds or begins before
-        07:00 (E6); what cannot be read holds nothing back."""
-        state = self.host.hass.states.get(WARNINGS)
-        if state is None or state.state in UNAVAILABLE_STATES:
-            return False
-        warnings = state.attributes.get("warnings")
-        if not isinstance(warnings, list):
-            return False
+        """A warning that holds or begins before 07:00 (E6)."""
         local = now.astimezone(dt_util.get_default_time_zone())
-        day = local.date() if local.time() < time(7) else local.date() + timedelta(days=1)
-        seven = datetime.combine(day, time(7), tzinfo=local.tzinfo)
-        for item in warnings[:_WARNINGS_MOST]:
-            if not isinstance(item, Mapping) or item.get("kind") not in _WARNING_KINDS:
-                continue
-            start, end = (_warning_time(item.get(key)) for key in ("start", "end"))
-            if start is not None and end is not None and end > now and start < seven:
-                return True
-        return False
+        day = local.date() if local.time() < NIGHT_END else local.date() + timedelta(days=1)
+        seven = datetime.combine(day, NIGHT_END, tzinfo=local.tzinfo)
+        return any(w.end > now and w.start < seven for w in _warnings(self.host.hass))
 
     def _warm_day(self, now: datetime) -> bool:
         """E2: yesterday has a valid mean of at least ``day_from``."""
@@ -1004,6 +1032,7 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
             holiday=holiday is not None and holiday.current(now) is not None,
             cooling=bool(cooling),
             warning=self._warning(now),
+            warning_in_force=_warning_in_force(host.hass, now),
             cold=self._cold(outdoor, weather),
             airing_sent=airing.sent_at if airing is not None else None,
         )
@@ -1032,6 +1061,75 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
         if outdoor is None or temperature is None or humidity is None or not 0 < humidity <= 100:
             return None
         return "moist" if outdoor >= dew_point(temperature, humidity) else None
+
+
+class _Warning(NamedTuple):
+    start: datetime
+    end: datetime
+    level: int  # 0 where the entry gives none
+
+
+def _warnings(hass: HomeAssistant) -> list[_Warning]:
+    """Each official warning of storm, thunderstorm or rain, firm or in advance (E6). What
+    cannot be read holds nothing back, an entry at a time."""
+    state = hass.states.get(WARNINGS)
+    if state is None or state.state in UNAVAILABLE_STATES:
+        return []
+    warnings = state.attributes.get("warnings")
+    if not isinstance(warnings, list):
+        return []
+    found = []
+    for item in warnings[:_WARNINGS_MOST]:
+        try:
+            if item["kind"] not in _WARNING_KINDS:
+                continue
+            start, end = (_warning_time(item[key]) for key in ("start", "end"))
+            level = item.get("level")
+        except KeyError, TypeError, ValueError, OverflowError:
+            continue
+        if start is not None and end is not None:
+            found.append(_Warning(start, end, level if type(level) is int else 0))
+    return found
+
+
+def _warning_in_force(hass: HomeAssistant, now: datetime, level: int = 0) -> bool:
+    """Whether such a warning of at least ``level`` has begun and not ended (A10, M13)."""
+    return any(w.start <= now < w.end and w.level >= level for w in _warnings(hass))
+
+
+class _AwaitedWarnings:
+    """The wait for warnings that cannot be read yet (A10, M13): at most ``WARNINGS_AWAITED``
+    from when the sensor became ``unknown`` or ``unavailable``, a change between the two not
+    counting anew, or from the start if that came later (``cave_dwd`` reads only once Home
+    Assistant has started), and from the start while it is registered and has no state. A moment
+    that lies ahead of the clock counts as now."""
+
+    def __init__(self) -> None:
+        self.started: datetime | None = None
+        self.unreadable: datetime | None = None
+
+    def holds(self, hass: HomeAssistant, now: datetime) -> bool:
+        """Asked at every evaluation, so that a sensor read again ends its wait."""
+        if self.started is not None:
+            self.started = min(self.started, now)
+        state = hass.states.get(WARNINGS)
+        if state is not None and state.state in UNAVAILABLE_STATES:
+            self.unreadable = min(self.unreadable or state.last_changed, now)
+            since: datetime | None = max(self.unreadable, self.started or self.unreadable)
+        else:
+            self.unreadable = None
+            registered = state is None and er.async_get(hass).async_get(WARNINGS) is not None
+            since = self.started if registered else None
+        return since is not None and now < since + WARNINGS_AWAITED
+
+    def moments(self) -> list[datetime]:
+        """When a wait ends."""
+        return [s + WARNINGS_AWAITED for s in (self.started, self.unreadable) if s is not None]
+
+
+def _warning_moments(hass: HomeAssistant) -> list[datetime]:
+    """Every start and end, when what a warning holds back may change."""
+    return [moment for w in _warnings(hass) for moment in (w.start, w.end)]
 
 
 def _warning_time(value: object) -> datetime | None:
@@ -1254,7 +1352,15 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
         """The notifications it showed are removed; the lines stay, as the book's days do."""
         if instance is not None:
             for message in instance.close():
-                self.host.send_reminder(message)
+                self._tell(message, instance.config.recipients)
+
+    def _tell(self, message: Message, recipients: Sequence[str]) -> None:
+        """A message of the check, or its removal from the phones named now (5.16). The
+        removal does not ask what was sent: a message can stand longer than a restart."""
+        if message.message is None:
+            self.host.clear_hint(message.key, recipients)
+        else:
+            self.host.send_radiator(message, recipients)
 
     def quiet(self, room_id: str) -> bool:
         """Whether the pre-heat's "doubtful" for the room waits (Q9)."""
@@ -1273,7 +1379,7 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
         if self.instance is None:
             return
         for message in self.instance.reset(room_id, dt_util.utcnow()):
-            self.host.send_reminder(message)
+            self._tell(message, self.instance.config.recipients)
         self._keep()
 
     def _keep(self) -> None:
@@ -1308,12 +1414,9 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
             return
         try:
             for message in check.prune(set(host.rooms)):
-                host.send_reminder(message)
+                self._tell(message, check.config.recipients)
             for message in check.step(now, preheat, self._readings(now)):
-                if message.key.startswith("radiator_") and message.message is not None:
-                    host.send_radiator(message, check.config.recipients)
-                else:
-                    host.send_reminder(message)
+                self._tell(message, check.config.recipients)
         finally:
             self._keep()
 

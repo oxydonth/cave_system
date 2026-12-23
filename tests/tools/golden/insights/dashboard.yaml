@@ -12,8 +12,12 @@ views:
     - type: markdown
       content: |
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_living_room_problem", "Wohnzimmer"],
           ["binary_sensor.cave_bedroom_problem", "Schlafzimmer"],
@@ -320,7 +324,9 @@ views:
           'unavailable': 'unavailable'}.get(value | string, value) }}
         {%- endif -%}
         {%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set rows = [
           ["living_window", "Wohnzimmer Fenster"],
           ["bedroom_wall", "Schlafzimmer"],
@@ -367,8 +373,12 @@ views:
       content: |
         {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
           'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set scopes = [
           ["home", "Flat"],
           ["living_room", "Wohnzimmer"],
@@ -463,8 +473,12 @@ views:
           'unavailable': 'unavailable'}.get(value | string, value) }}
         {%- endif -%}
         {%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set s = 'sensor.cave_costs_week_comparison' -%}
         {% if state_attr(s, 'week_a') and state_attr(s, 'week_b') -%}
         {% set a, b = state_attr(s, 'units_a'), state_attr(s, 'units_b') -%}
@@ -497,8 +511,12 @@ views:
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
         {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
           'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set kinds = {'billed': 'billed',
           'read': 'read',
           'provisional': 'provisional',
@@ -519,8 +537,8 @@ views:
         {%- for period in ['last_month', 'this_period', 'previous_period'] %} {#
         #}{% set s = 'sensor.cave_costs_' ~ id ~ '_cost_' ~ period -%}
         {% set kind = state_attr(s, 'kind') -%}
-        {{ (cave_number(states(s)) ~ ' € ' ~ cave_word(kind, kinds)) if is_number(states(s))
-          else (cave_word(kind, kinds) if kind else '-') }} |
+        {{ (cave_number('%.2f' | format(states(s) | float)) ~ ' € ' ~ cave_word(kind, kinds))
+          if is_number(states(s)) else (cave_word(kind, kinds) if kind else '-') }} |
         {%- endfor %}
         {% endfor %}
         {% set periods = ['last_month', 'this_period', 'previous_period'] -%}
@@ -534,7 +552,7 @@ views:
         | Base share, flat only |
         {%- for period in periods %} {#
         #}{% set b = state_attr(home ~ period, 'base_share_euros') -%}
-        {{ (cave_number(b) ~ ' €') if b is not none else '-' }} |
+        {{ (cave_number('%.2f' | format(b | float)) ~ ' €') if b is not none else '-' }} |
         {%- endfor %}
         {% endif %}
 
@@ -545,7 +563,8 @@ views:
         {% set parts = state_attr(home ~ period, 'parts') or [] -%}
         {% if parts and is_number(states(home ~ period)) -%}
         {{ cave_word(period, titles) }} {% for p in parts -%}
-        {{ cave_number(p.euros) }} € {{ cave_word(p.kind, kinds) }} ({{ cave_sentence(p.source) }}){#
+        {{ cave_number('%.2f' | format(p.euros | float)) }} € {{ cave_word(p.kind, kinds) }} {#
+        #}({{ cave_sentence(p.source) }}){#
         #}{{ '; ' if not loop.last else '.' }}
         {%- endfor %}
         {% endif -%}
@@ -594,8 +613,12 @@ views:
           'unavailable': 'unavailable'}.get(value | string, value) }}
         {%- endif -%}
         {%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set kinds = {'billed': 'billed',
           'read': 'read',
           'provisional': 'provisional',
@@ -617,7 +640,8 @@ views:
         #}{% set u = 'sensor.cave_costs_' ~ id ~ '_units_' ~ period -%}
         {% set c = 'sensor.cave_costs_' ~ id ~ '_cost_' ~ period -%}
         {{ (cave_number(states(u)) ~ ' units') if is_number(states(u)) else '-' }}{#
-        #}{{ (', ' ~ cave_number(states(c)) ~ ' € ' ~ cave_word(state_attr(c, 'kind'), kinds))
+        #}{{ (', ' ~ cave_number('%.2f' | format(states(c) | float)) ~ ' € '
+            ~ cave_word(state_attr(c, 'kind'), kinds))
           if is_number(states(c)) else '' }} |
         {%- endfor %}
         {% endfor %}
@@ -716,8 +740,12 @@ views:
           'unavailable': 'unavailable'}.get(value | string, value) }}
         {%- endif -%}
         {%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set kinds = {'billed': 'billed',
           'read': 'read',
           'provisional': 'provisional',
@@ -759,9 +787,10 @@ views:
         #}to {{ cave_number(r[1]) }}) against {{ cave_number(state_attr(s, 'read_units')) }} read.{% endif %}
         {% set e = state_attr(s, 'euros_range') -%}
         {% if state_attr(s, 'euros') is not none -%}
-        In euros: **{{ cave_number(state_attr(s, 'euros')) }} €** {#
-        #}{{ cave_word(state_attr(s, 'euros_kind'), kinds) }} (from {{ cave_number(e[0]) }} to {#
-        #}{{ cave_number(e[1]) }} €).
+        In euros: **{{ cave_number('%.2f' | format(state_attr(s, 'euros') | float)) }} €** {#
+        #}{{ cave_word(state_attr(s, 'euros_kind'), kinds) }} (from {#
+        #}{{ cave_number('%.2f' | format(e[0] | float)) }} to {#
+        #}{{ cave_number('%.2f' | format(e[1] | float)) }} €).
         {% else -%}
         No euros: {#
         #}{{ cave_sentence(state_attr(s, 'not_priced'))
@@ -802,8 +831,12 @@ views:
           'unavailable': 'unavailable'}.get(value | string, value) }}
         {%- endif -%}
         {%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set s = 'sensor.cave_costs_bill_check' -%}
         {% set bills = state_attr(s, 'bills') or [] -%}
         {% if not bills %}No bill is entered yet.{% endif %}
@@ -903,7 +936,9 @@ views:
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
         {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
           'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set ns = namespace(rows=[]) %}
         {% for s in states.sensor
            | selectattr('attributes.device_class', 'defined')
@@ -940,7 +975,9 @@ views:
       icon: mdi:lan-disconnect
     - type: markdown
       content: |
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set ns = namespace(names=[]) %}
         {% for s in states | selectattr('state', 'eq', 'unavailable') %}
         {% set d = device_id(s.entity_id) %}
@@ -968,8 +1005,12 @@ views:
     - type: markdown
       content: |
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_living_room_problem", "Wohnzimmer"],
           ["binary_sensor.cave_bedroom_problem", "Schlafzimmer"],
@@ -1068,7 +1109,9 @@ views:
       content: |
         {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
           'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
-        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
         {% macro mark(unknown) -%}{{ '\\*' if unknown >= 0.1 else '' }}{%- endmacro -%}
         {% macro today(e) -%}
         {%- set s = states(e) -%}

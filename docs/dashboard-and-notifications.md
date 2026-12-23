@@ -448,6 +448,9 @@ the tablet, set `/cave-neon` as the start page instead. After an update from a r
 this look, the entry says that the page is not made yet until the update has made the file, a
 moment later, or, if the generator failed, until the next run or `./cave apply`.
 
+A dashboard that you made by hand in Home Assistant at exactly the address `/cave-neon` has to get
+another address before the update. To remove it: **Settings**, **Dashboards**, its row, **Delete**.
+
 With a [floor plan](#the-plan-view) (`cave/plan.yaml`, version 2) the look has two tabs, **Rooms**
 and **Plan** (`/cave-neon/plan`): the same plan as the Plan tab, drawn in the neon look, with the
 same taps (a tap on a room opens its page, a tap on a lamp or the guest mode switches it, a long
@@ -585,6 +588,9 @@ It needs `insights` in `heating.yaml` (without it the page says so). With costs 
 measured devices and cooling; with a laundry the machines. It asks when you open it or change the
 month, not on a timer. A tap on a day of the chart, or the arrows under it, reads out that day's
 values.
+
+A dashboard that you made by hand in Home Assistant at exactly the address `/cave-month` has to get
+another address before the update. To remove it: **Settings**, **Dashboards**, its row, **Delete**.
 
 What a comparison can say, and what it cannot:
 
@@ -1108,7 +1114,7 @@ happens from then on. The same holds for a kind of notification that a new relea
 | Low battery | A battery sensor of a device in the home, in percent or as a low-battery flag, is at or below the limit. It ends when the level is at or above the clearing level. The battery of a phone with the Home Assistant app is not checked, nor that of a device with the label "Cave ignore"; "Cave watch" has it checked (see "Which devices are watched", below) | 20 %, clears at 30 % |
 | Device unavailable | Every entity of a device that matters has been unavailable for this long: not a guest's phone or a PC that the FRITZ!Box tracks (see "Which devices are watched", below). Zigbee2MQTT itself waits 25 hours before it marks a battery device unavailable | 60 minutes |
 | Window left open | A room's `binary_sensor.cave_<room>_window_open` has been on for this long. That sensor turns on only after the room's window delay. While `switch.cave_window_reminder` is on or off, not for the rooms named in its attribute `rooms`: the window reminder (below) tells of those | 30 minutes |
-| High humidity | The humidity of a room is above the limit; it ends, and may notify again, only when it is below the second value. The room's humidity is the `current_humidity` of `climate.cave_<room>`, which is the reading of the `humidity_sensor` named for the room in `heating.yaml`, so no area has to be assigned to the sensor. A room without a thermostat (`watched_rooms` in `heating.yaml`) is told in the same way, by its name, from the reading of its own `humidity_sensor`, which the package finds in the attribute `rooms` of `sensor.cave_watched_rooms`. A room without a `humidity_sensor`, a sensor that belongs to no room (the garden, the cellar) and an unavailable sensor give no notification. A notification whose room has had no reading for an hour ends, also across a restart: the sensor was taken out of the room in `heating.yaml`, or its battery is dead. A shorter gap, such as a Zigbee sensor that reports a minute or two after a start, keeps it. While `switch.cave_mould_protection` is on or off, not for the rooms named in its attribute `rooms`: the mould guard (below) tells of those, judged by the temperature of the coldest wall | 70 %, ends below 65 % |
+| High humidity | The humidity of a room is above the limit; it ends, and may notify again, only when it is below the second value. The room's humidity is the `current_humidity` of `climate.cave_<room>`, which is the reading of the `humidity_sensor` named for the room in `heating.yaml`, so no area has to be assigned to the sensor. A room without a thermostat (`watched_rooms` in `heating.yaml`) is told in the same way, by its name, from the reading of its own `humidity_sensor`, which the package finds in the attribute `rooms` of `sensor.cave_watched_rooms`. A room without a `humidity_sensor`, a sensor that belongs to no room (the garden, the cellar) and an unavailable sensor give no notification. A notification whose room has had no reading for an hour ends, also across a restart: the sensor was taken out of the room in `heating.yaml`, or its battery is dead. A shorter gap, such as a Zigbee sensor that reports a minute or two after a start, keeps it. While `switch.cave_mould_protection` is on or off, not for the rooms named in its attribute `rooms`: the mould guard (below) tells of those, judged by the temperature of the coldest wall. A new one waits, for at most 24 hours, while a weather warning of storm, thunderstorm or rain of level 2 or above is in force (`sensor.cave_weather_warnings`) | 70 %, ends below 65 % |
 | Heating problem | A room's `binary_sensor.cave_<room>_problem` has been on for this long; the message lists what is wrong. `held` and `pending` thermostats do not turn that sensor on. The garage door's `binary_sensor.cave_garage_problem`, a cooled room's `binary_sensor.cave_cooling_<room>_problem` and a laundry plug's `binary_sensor.cave_laundry_<id>_problem` are not a heating room's and are left out: their integrations notify them themselves (below) | 10 minutes |
 
 Texts are in English and name the room by its Home Assistant area where the entity has one. On the
@@ -1240,7 +1246,7 @@ message of its own. A room without a thermostat is covered through `other_rooms`
 | `cave_heating_window_<room id>` | A window contact of the room has been open for `delay`, then every `repeat_every` | `Bad: a window has been open for 20 minutes, since 07:12, and it is 3 °C outside. Close it once the room is aired.`; the last ends `This is the last reminder until it has been closed.` |
 | `cave_heating_window_<room id>` | The same for a window found open when Home Assistant started, whose real start is not known | `Bad: a window has been open since at least 07:12, when Home Assistant started, and it is 3 °C outside. Close it once the room is aired.` |
 | `cave_heating_window_<room id>` | Only with `detection: true`, in a room without contacts: once, `delay` after the thermostat's window detection began, unless the room's sensor shows it warming again | `Bad: the thermostat noticed an open window at 07:12, 20 minutes ago, and it is 3 °C outside. It cannot tell whether the window has been closed since: if it is still open, close it.` |
-| `cave_heating_windows_away` | The home becomes away while a contact shows a window open (`on_leaving`) | `Nobody is home, and a window is open: Badezimmer since 07:12, Bad since 09:40.` |
+| `cave_heating_windows_away` | The home becomes away while a contact shows a window open (`on_leaving`) | `A window is still open: Badezimmer since 07:12, Bad since 09:40.` |
 
 Each repeat replaces the room's notification in the bell and goes to the phone again, where on
 the Home Assistant app it replaces the last one too. After a restart the last reminder of a window
@@ -1336,6 +1342,12 @@ guard. Once the risk is no longer high, one more notification says so, pushed as
 | `cave_heating_mould_<room id>` | The risk is no longer high (below 75 % at the wall) | `Schlafzimmer: the risk of mould is over. On the coldest spot of its outer walls the humidity is about 74 % now.` |
 | `cave_heating_mould_<room id>` | A room without a thermostat (`watched_rooms`) has been high for `high_for` | As the first, with the switch on or off, ending `and warm it to at least 16 °C by other means: the heating has no thermostat in it.`; its **Open dashboard** opens the start view (`/cave-heating/rooms`), whose entry to "More" leads to the mould risk |
 
+While a weather warning of storm, thunderstorm or rain of level 2 or above is
+in force (`docs/weather-warnings.md`), neither "Mould risk" nor **High humidity** is newly sent,
+since both ask you to open a window. They come afterwards if their reason still holds, and at the
+latest 24 hours after they were first due; one that already stands stays. While the warnings cannot be read
+(after a start, or while `cave_dwd` reloads) they wait up to 5 minutes. The warning changes nothing of the risk, the dashboard or the heating.
+
 After a restart a notification whose risk is not over is shown in the bell again, without a
 push. **Mould protection** (`switch.cave_mould_protection`, off until you switch it on) keeps a
 room whose risk has been high for `high_for` (2 hours) from being set back below **Mould
@@ -1368,11 +1380,15 @@ is made from the readings at the moment it is sent:
 |---|---|---|
 | `cave_heating_airing` | Once a morning, as above | `Air the rooms this morning, the walls are damp: Room A about 78 %, Room B about 72 % on the coldest spot. Outside the air is drier (dew point 1.2 °C against 9.8 °C inside at most). Open the windows wide for a few minutes.`; rooms beyond `max_rooms` are counted: `2 more rooms are damp too.` |
 
+While a weather warning of storm, thunderstorm or rain is in force, the reminder waits: it is
+sent when the warning ends, if that is before 11:00, and otherwise not that day. Every level of
+warning counts here, and a message already sent stays.
+
 The next morning's replaces it in the bell and on the phone. A quiet morning is explained by the
 attribute `last` of `switch.cave_airing_reminder` (the dashboard's "More"): `no_room` (airing
 would not have dried a room, or none was damp enough), `holiday`, `nobody_home` (nobody came
 before 11:00), `no_outdoor_reading` (the outdoor temperature or humidity was missing or stale and
-did not return before 11:00), `no_room_reading` (no room qualified and a room's sensors had no reading, until 11:00), or the same behind `waiting_` while it still tries. To send it to a
+did not return before 11:00), `no_room_reading` (no room qualified and a room's sensors had no reading, until 11:00), `warning` (a weather warning was in force until 11:00), or the same behind `waiting_` while it still tries. To send it to a
 second phone, see "Sending a copy to a second phone" above.
 
 **The summer hints** (only with `summer_hints:` in `heating.yaml`; concept section 5.15) come from
@@ -1386,7 +1402,9 @@ second phone, see "Sending a copy to a second phone" above.
 | `cave_heating_damp_<room>` | A marked room turns damp (at most once a week), or its window is open while it is | `Better not air Cellar for now: the air outside is damper (dew point 17.2 °C) than the air in it (13.1 °C). The dashboard shows when airing does no harm again.` |
 
 A message that is no longer true is removed, from the interface and the phone: the evening hint
-when it gets warmer outside than in the coolest room it named, the morning hint when it is no
+when it gets warmer outside than in the coolest room it named, or at once when a cooling unit
+starts or a storm, thunderstorm or rain warning comes for the night (it is not sent again that
+evening), the morning hint when it is no
 longer warmer outside than in the room it named (at the latest at midnight), a damp room's when
 airing has done no harm for 15 minutes or its window is closed (at the latest, a window's at the
 end of its day, the other after 7 days). The "Mould risk" and "High humidity" messages of a marked
@@ -1519,7 +1537,7 @@ wrong about others.
 
 | Notification id | When |
 |---|---|
-| `cave_heating_radiator_<room id>` | A room became `slow`; again after four weeks if it still is. No sooner than four weeks after the last one, and not in the four weeks after the building's, unless the radiator hardly ever warms. Removed when it is `ok` or the button is pressed. |
+| `cave_heating_radiator_<room id>` | A room became `slow`; again after four weeks if it still is. No sooner than four weeks after the last one, and not in the four weeks after the building's, unless the radiator hardly ever warms. Removed when it is `ok` or the button is pressed, also after a restart, from the phones named at that moment (`recipients`, or else the helper's); a phone no longer named keeps it. For a room with the id `building` or `no_heat` the id is `cave_heating_radiator__<room id>`. |
 | `cave_heating_radiator_building` | Three days within seven on which most rooms were slow. Removed when the last seven days hold judged mornings and none of them was such a day. |
 | `cave_heating_radiator_no_heat` | Nothing has warmed up two hours after several rooms began. |
 
@@ -1641,6 +1659,11 @@ each reported room has had no reading), and three automations: "Cave: notify abo
 attention", which also fires the event `cave_attention_check` once a minute that the sensors check
 on, "Cave: show reported notifications again after a restart" and "Cave: send a notification copy",
 which listens for the events `cave_notify_copy` and, for a clear on the phone, `cave_notify_clear`.
+The last one sends one copy after the other. Up to 100 copies and clears wait for it, ten messages
+at once for ten phones. What comes beyond that while a phone is slow is dropped, with the warning
+"Maximum number of runs exceeded" in the log. The ten messages at once are an assumption. A long
+queue costs time: a push may take up to 10 seconds, so while phones do not answer, a full queue
+takes up to about 17 minutes (about 3 with room for 20). A late message is better than a lost one.
 
 **Turning "Cave: notify about what needs attention" off** stops the checks as well, also the
 one at a start. Meanwhile the bell keeps what it showed: nothing new appears, nothing that ended

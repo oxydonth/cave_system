@@ -50,10 +50,13 @@ Find the start of the message in the left column.
 | `Not updating to v…: its Home Assistant rejects the configuration` | The new release's Home Assistant does not accept the configuration. | Unchanged. The release is skipped from now on. | Nothing urgent. A newer release will be tried automatically. Report the message. |
 | `Not updating to v…: it does not accept the applied heating.yaml` | The new release's validator ran and found an error in your home description. | Unchanged. The release is skipped from now on. | Fix the named room and field in `/var/lib/cave/homeassistant/cave/heating.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied laundry.yaml` | In a home with laundry, the new release's validator found an error in the laundry's configuration (concept section 17.4). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/laundry.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
+| `Not updating to v…: it does not accept the applied parcels.yaml` | In a home with parcels, the new release's validator found an error in the parcels' configuration (concept section 19.4). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/parcels.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied garage.yaml` | In a home with a garage door, the new release's validator found an error in the door's configuration (concept section 13.5). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/garage.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied cooling.yaml` | In a home with cooling, the new release's validator found an error in the cooling's configuration, or a cooled room that no longer fits the applied `heating.yaml` (concept section 14.5). | Unchanged. The release is skipped from now on. | Fix the named room and field in `/var/lib/cave/homeassistant/cave/cooling.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied lamps.yaml` | In a home with lamps, the new release's validator found an error in the lamps' configuration, or a room that no longer fits the applied `heating.yaml`. | Unchanged. The release is skipped from now on. | Fix the named lamp and field in `/var/lib/cave/homeassistant/cave/lamps.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied cameras.yaml` | In a home with an indoor camera, the new release's validator found an error in the cameras' file, or a room or entity that no longer fits the other applied files. | Unchanged. The release is skipped from now on. | Fix the named camera and field in `/var/lib/cave/homeassistant/cave/cameras.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
+| `Not updating to v…: it does not accept the applied bins.yaml` | In a home with bin days, the new release's validator found an error in the bins' configuration (concept section 21.3). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/bins.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
+| `Not updating to v…: it does not accept the applied dwd.yaml` | In a home with weather warnings, the new release's validator found an error in the warnings' configuration (concept section 22.5). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/dwd.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied tv.yaml` | In a home with a TV, the new release's validator found an error in the TV's file, or an entity that the applied `heating.yaml` now names. | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/tv.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied plan.yaml` | In a home with a plan view, the new release's validator found an error in the plan's file, or a room, lamp or machine that no longer fits the applied `heating.yaml`, `lamps.yaml` or `laundry.yaml`. | Unchanged. The release is skipped from now on. | Fix the named room or lamp and field in `/var/lib/cave/homeassistant/cave/plan.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: … heating.yaml does not exist` | The applied copy is missing. | Unchanged. | `sudo -u cave ./cave apply`. |
@@ -200,7 +203,16 @@ command's exit status.
 
 **A clock that was wrong.** A time more than five minutes ahead of the server's clock was written
 while the clock was ahead, and does not keep the watch quiet. An archive dated so is no backup
-(`cave status` says how many there are, and does not show one as the last backup). A time in the
+(`cave status` says how many there are, and does not show one as the last backup). The watch
+remembers the archives it saw dated so: they stay no backup once the clock reaches their date.
+Where every archive is dated ahead, it remembers none, because then the clock is more likely
+behind; so where the only archive is a wrongly dated one, the watch can say `a backup was made
+again` when its date is reached and report the missing backup only two nights later. Without `CAVE_ALERT_URL` there is no watch and no memory, and such an archive counts again
+from its date on. If the clock was behind for a while, the watch can remember a rightly dated
+archive and alert although a backup was made; the next backup ends that. A good backup that was
+finished while the clock was a little ahead stays not counted, so `no backup for two nights` can
+come after one failed night; the next good backup ends it. What `cave offsite` does with an
+archive made while the clock was ahead is in [offsite.md](offsite.md). A time in the
 watch's memory counts as not there: an alert remembered at one is sent once more if what it told
 of still lasts, and its all-clear may be missing. The same holds for the time of a run of
 `unattended-upgrades` or of a pending reboot, and for the record of a stack stopped on purpose while
@@ -394,9 +406,10 @@ share (concept section 4.5):
    heating dashboard (`/var/lib/cave/homeassistant/dashboards/heating.yaml`) from the applied
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
    an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml`,
-   `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml`, `laundry.yaml` and `tv.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
-   and applies nothing. The same run makes the wall's, the neon look's, the floor plan's and the month's files
-   beside it (`dashboards/wall.yaml`, `dashboards/neon.yaml`, `dashboards/floor_plan.yaml`,
+   `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`,
+   `bins.yaml`, `dwd.yaml` and `tv.yaml` where they exist), never an edit of `cave/heating.yaml`
+   that was not applied, and applies nothing. The same run makes the wall's, the neon look's, the
+   floor plan's and the month's files beside it (`dashboards/wall.yaml`, `dashboards/neon.yaml`, `dashboards/floor_plan.yaml`,
    `dashboards/month.yaml`). Each file is replaced in one step, and left untouched when it comes out
    the same. Nothing is reloaded, as after `./cave apply`: Home Assistant reads a changed
    dashboard file by itself the next time the page is opened. If the generator fails, the release
@@ -1170,6 +1183,13 @@ and after a gap of more than 45 days between the two newest archives these rules
 (making room for a new archive still may, below). Only
 regular files named `cave-backup-<time>.tar.gz` are touched.
 
+**An archive dated ahead is kept longer than newer ones that are dated right, and that is meant**
+(issue #255). Its date says nothing about its age, so it could be the only copy of what it holds,
+and keeping it costs only room. The same holds when room is made: it goes last. From its date on it
+counts as any other archive of that date, so it can take that day's, week's or month's place from a
+rightly dated one of an earlier time of that day, week or month. Remove it by hand once you know
+that you do not need it.
+
 A new archive is read back from the disk to its end before it gets its name, and the copy at the
 second place is compared with it; only then are old ones deleted there.
 
@@ -1210,6 +1230,9 @@ than twice the state's size and 1 GB for an hour.
 
 **Going back to an older release.** It keeps `CAVE_BACKUP_KEEP` archives by count (14), so its
 first backup deletes the weekly and monthly ones. Copy what you want to keep elsewhere first.
+Before you go back by hand, remove from `heating.yaml` the keys that the older release does not know
+and run `sudo -u cave ./cave apply`: `summer_hints`, `radiator_check` and `damp_in_summer` are such
+keys for a release without them. It refuses the whole file, and then no room is controlled.
 
 A backup is only useful somewhere else as well: set `CAVE_BACKUP_COPY_TO`, or copy the newest
 archive from time to time. Both stay in the home. [A backup outside the home](offsite.md) is the
@@ -1334,7 +1357,8 @@ this server.
 **The applied copies are checked.** Once the state is in place, the restore runs the validators
 that `cave apply` and `cave update` run (concept section 4.5, "Validator") on the applied
 `heating.yaml` and, where they exist, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml`,
-`cameras.yaml`, `plan.yaml` and `laundry.yaml`, with the release checked out here. An archive taken with an older release may hold a copy that this
+`cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`, `bins.yaml`, `dwd.yaml` and `tv.yaml`,
+with the release checked out here. An archive taken with an older release may hold a copy that this
 release's validator rejects. The restore does not refuse it beforehand: before the state is in
 place, the validator could only run against the state and `.env` from before (on a new server there
 are none), and with the release checked out before an interrupted update is put back; and a
@@ -1616,6 +1640,7 @@ Only in a home with `cave/dwd.yaml` ([weather-warnings.md](weather-warnings.md))
 - **A refused update** for the warnings' configuration says `it does not accept the applied dwd.yaml`:
   fix the named field in `/var/lib/cave/homeassistant/cave/dwd.yaml`, run
   `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
+- **A release without the weather warnings** leaves `dwd.yaml` unread.
 - **A home without weather warnings:** nothing of them is validated, written, generated or reloaded.
 
 ## The TV during updates, backups and restores

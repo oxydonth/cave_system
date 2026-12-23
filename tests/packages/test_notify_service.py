@@ -8,6 +8,7 @@ every notification did before. The last tests run the airing reminder of the rea
 with two recipients through the real package.
 """
 
+import asyncio
 import logging
 from typing import Any
 
@@ -314,3 +315,40 @@ async def test_without_recipients_the_airing_reminder_goes_where_every_notificat
     (call,) = helper
     assert call.data["title"] == "Airing"
     assert call.data["data"]["actions"][0]["title"] == "Open dashboard"
+
+
+@pytest.mark.parametrize("kind", ["copies", "clears"])
+async def test_ten_messages_at_once_reach_ten_slow_phones(
+    hass: HomeAssistant, shown: Shown, kind: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The limits of the two scripts and of the copies' automation: none of the 100 is dropped
+    while the phones take their time."""
+    answer = asyncio.Event()
+    received: list[tuple[str, str]] = []
+
+    async def slow(call: ServiceCall) -> None:
+        await answer.wait()
+        said = call.data["data"]["tag"] if kind == "clears" else call.data["message"]
+        received.append((call.service, said))
+
+    phones = [f"mobile_app_slow_{number}" for number in range(10)]
+    for phone in phones:
+        hass.services.async_register("notify", phone, slow)
+    messages = [f"message_{number}" for number in range(10)]
+
+    async def send(phone: str, message: str) -> None:
+        script, data = (
+            ("cave_notify_clear", {"tag": message})
+            if kind == "clears"
+            else ("cave_notify", {"title": "Title", "message": message})
+        )
+        await hass.services.async_call(
+            "script", script, {**data, "notify_service": f"notify.{phone}"}, blocking=True
+        )
+
+    await asyncio.gather(*(send(phone, message) for message in messages for phone in phones))
+    answer.set()
+    await idle(hass)
+    assert sorted(received) == sorted((phone, message) for message in messages for phone in phones)
+    assert "Maximum number of runs exceeded" not in caplog.text
+    assert "Already running" not in caplog.text

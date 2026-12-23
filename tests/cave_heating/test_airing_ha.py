@@ -859,3 +859,130 @@ async def test_the_saved_copy_is_what_was_written_not_a_second_look(
     await to(home, freezer, 8, 1)
     assert len(written) == 1
     assert controller._saved is written[0]
+
+
+# --- A10: a weather warning --------------------------------------------------------------------
+
+WARNINGS = "sensor.cave_weather_warnings"
+
+
+def storm(home: FakeHome, end: str, *, start: str = "07:00", kind: str = "storm") -> None:
+    """A warning of the day of ``START``, as cave_dwd shows it."""
+    day = "2026-12-07T"
+    warning = {
+        "kind": kind,
+        "level": 1,  # A10 counts every level
+        "start": f"{day}{start}+01:00",
+        "end": f"{day}{end}+01:00",
+    }
+    home.set(WARNINGS, "2", warnings=[warning])
+
+
+async def test_a_warning_that_ends_in_time_delays_the_message_to_its_end(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    storm(home, "09:30")
+    await to(home, freezer, 9, 29)
+    assert notes.airing() == []
+    assert home.state(SWITCH).attributes["last"]["result"] == "waiting_warning"
+    await to(home, freezer, 9, 31)
+    assert [data["message"] for data in notes.airing()] == [TEXT]
+
+
+async def test_a_warning_that_outlasts_the_window_leaves_the_day_out(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    storm(home, "12:00", kind="thunderstorm")
+    await to(home, freezer, 23, 0)
+    assert notes.airing() == []
+    assert home.state(SWITCH).attributes["last"]["result"] == "warning"
+    await keep(home, freezer, 9 * HOUR + 5 * MIN)  # 08:05 the next day
+    assert len(notes.airing()) == 1
+
+
+async def test_a_warning_taken_back_is_followed_at_once(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    storm(home, "12:00", kind="rain")
+    await to(home, freezer, 8, 30)
+    home.set(WARNINGS, "0", warnings=[])
+    await home.settle()
+    assert len(notes.airing()) == 1
+
+
+@pytest.mark.parametrize(
+    ("state", "kind", "start"),
+    [("unavailable", "storm", "07:00"), ("2", "heat", "07:00"), ("2", "storm", "08:30")],
+    ids=["unavailable", "another kind", "not yet in force"],
+)
+async def test_what_is_no_warning_in_force_holds_nothing_back(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    state: str,
+    kind: str,
+    start: str,
+) -> None:
+    await started(home)
+    warning = {
+        "kind": kind,
+        "start": f"2026-12-07T{start}+01:00",
+        "end": "2026-12-07T12:00+01:00",
+    }
+    home.set(WARNINGS, state, warnings=[warning])
+    await to(home, freezer, 8, 1)
+    assert len(notes.airing()) == 1
+
+
+@pytest.mark.parametrize("shown", ["unknown", "unavailable", "registered"])
+@pytest.mark.parametrize("returns", [True, False])
+async def test_after_a_restart_the_day_waits_up_to_5_minutes_for_the_warnings(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    shown: str,
+    returns: bool,
+) -> None:
+    await started(home)
+    storm(home, "12:00")
+    await to(home, freezer, 8, 30)
+    if shown == "registered":
+        hass.states.async_remove(WARNINGS)
+        er.async_get(hass).async_get_or_create(
+            "sensor", "cave_dwd", "weather_warnings", suggested_object_id="cave_weather_warnings"
+        )
+    else:
+        home.set(WARNINGS, shown)
+    await restart(hass, freezer, MIN)
+    await keep(home, freezer, 3 * MIN)  # the wait runs from when the sensor became unreadable
+    assert notes.airing() == []
+    if returns:
+        storm(home, "12:00")
+    await keep(home, freezer, 2 * MIN)
+    assert len(notes.airing()) == (0 if returns else 1)
+
+
+async def test_an_entry_that_cannot_be_read_holds_nothing_back_and_stops_nothing(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    end = "2026-12-07T09:00:00+01:00"
+    home.set(
+        WARNINGS,
+        "2",
+        warnings=[
+            {"kind": ["storm"], "start": end, "end": end},
+            {"kind": "storm", "start": "2026-13-45T00:00:00+01:00", "end": end},
+            "storm",
+            {"kind": "storm", "start": "2026-12-07T07:00:00+01:00", "end": end},
+        ],
+    )
+    await to(home, freezer, 8, 59)
+    assert notes.airing() == []
+    await to(home, freezer, 9, 1)
+    assert len(notes.airing()) == 1
+    assert failing(home) == {}

@@ -31,10 +31,11 @@ import socket
 import threading
 import urllib.error
 import urllib.request
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit, urlunsplit
 
+from . import retention
 from .health import Health, check_health
 from .paths import Paths
 from .records import ahead_of_clock, give_to_directory_owner, write_atomic
@@ -252,6 +253,9 @@ class Memory:
     space_alerted: float | None = None
     """When the alert that it has been short for an hour was delivered; ``None`` while none was,
     or once there was room again."""
+    ahead: list[str] = field(default_factory=list)
+    """The names of the archives that were seen dated ahead of the clock and are still there: none
+    of them counts as a backup, also once the clock has reached its date."""
 
 
 def load_memory(paths: Paths, now: float) -> Memory:
@@ -272,6 +276,7 @@ def load_memory(paths: Paths, now: float) -> Memory:
         return float(value)
 
     what = raw.get("what")
+    ahead = raw.get("ahead")
     return Memory(
         number("since"),
         number("alerted"),
@@ -288,6 +293,9 @@ def load_memory(paths: Paths, now: float) -> Memory:
         number("offsite_test_alerted"),
         number("space_low"),
         number("space_alerted"),
+        [n for n in ahead if isinstance(n, str) and retention._NAME.fullmatch(n)]
+        if isinstance(ahead, list)
+        else [],
     )
 
 

@@ -200,7 +200,7 @@ lovelace:
       type: module
     - url: /local/cave/cave-neon-plan-card.js?v=d812bc26b08c
       type: module
-    - url: /local/cave/cave-month-card.js?v=4dd729b77a13
+    - url: /local/cave/cave-month-card.js?v=5af67f063e60
       type: module
     - url: /local/cave/cave-tv-card.js?v=3eac9eced4a7
       type: module
@@ -244,10 +244,10 @@ lovelace:
 
 # The files the UI edits. Home Assistant does not create them, so `./cave init` does.
 automation: !include automations.yaml
-# The automations generated from the applied cave/lamps.yaml and cave/cameras.yaml (concept
-# sections 18.4 and 20.4): written only
+# The automations generated from the applied cave/lamps.yaml, cave/cameras.yaml and cave/tv.yaml
+# (concept sections 18.4, 20.4 and 23.3): written only
 # by tools/render_dashboard.py, which `./cave apply` and `cave update` run, never by hand, and
-# read-only in the UI. A home without either file has no file there, or no directory at all, which
+# read-only in the UI. A home without any of these files has no file there, or no directory at all, which
 # `!include_dir_merge_list` reads as an empty list: no automation.
 automation cave: !include_dir_merge_list cave/.automations
 script: !include scripts.yaml

@@ -5,6 +5,7 @@ stand-in entities that Home Assistant "knows", render the generated cards' templ
 them, and check what a person would read.
 """
 
+import string
 from pathlib import Path
 from typing import Any
 
@@ -172,8 +173,8 @@ async def test_problem_card_shows_each_rooms_messages_and_thermostats(hass: Home
         "**Wohnzimmer**: needs attention",
         "- Thermostat Fenster does not respond",
         "- Window contact is unavailable",
-        "- climate.wohnzimmer_heizung_fenster: unresponsive",
-        "- climate.wohnzimmer_heizung_tuer: ok",
+        r"- climate.wohnzimmer\_heizung\_fenster: unresponsive",
+        r"- climate.wohnzimmer\_heizung\_tuer: ok",
         "**Bad**: unavailable",
     ]
 
@@ -280,3 +281,13 @@ async def test_problem_card_separates_rooms_with_a_blank_line(hass: HomeAssistan
     for index, line in enumerate(lines):
         if line.startswith("**") and index > 0:
             assert lines[index - 1] == ""
+
+
+def test_the_costs_copy_of_markdown_text_is_the_dashboards() -> None:
+    from custom_components.cave_costs.runtime import markdown_text as copy
+    from tools.render_dashboard import markdown_text
+
+    signs = string.punctuation + string.whitespace + "\u00a0"
+    texts = [text for sign in signs for text in (sign, f"a{sign}b")]
+
+    assert [copy(text) for text in texts] == [markdown_text(text) for text in texts]

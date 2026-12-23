@@ -63,7 +63,7 @@ table, then this page.
 | {name}: the thermostat noticed an open window at {time}, {ago} ago{outside}. {ask} | {name}: Das Thermostat hat um {time} Uhr (vor {ago}) ein offenes Fenster bemerkt{outside}. {ask} |
 | {name} since {time} | {name} seit {time} Uhr |
 | {name} since at least {time} | {name} mindestens seit {time} Uhr |
-| Nobody is home, and a window is open: {rooms}. | Niemand ist zu Hause und ein Fenster ist offen: {rooms}. |
+| A window is still open: {rooms}. | Ein Fenster ist noch offen: {rooms}. |
 | Window may be open | Fenster vielleicht offen |
 | This is a guess from the room sensor: if a window is open, close it once the room is aired. | Das ist nur eine Vermutung aus den Werten des Raumfühlers. Falls ein Fenster offen ist, schließe es nach dem Lüften. |
 | This is a guess from the room sensor: if a window is open here or in {others}, close it once the room is aired. | Das ist nur eine Vermutung aus den Werten des Raumfühlers. Falls hier oder in {others} ein Fenster offen ist, schließe es nach dem Lüften. |
@@ -159,10 +159,7 @@ table, then this page.
 | Heating season: the heating is on again (home mode auto). {reason} To keep it off, set the home mode to off: the summer mode never switches an off set by hand to auto. | Heizperiode: Die Heizung ist wieder an (Modus „Automatik“). {reason} Soll sie aus bleiben, stelle den Modus auf „Aus (Sommer)“: Wenn du selbst ausschaltest, ändert der Sommermodus das nie. |
 | The heating season begins, but the heating stays off: its home mode off was set by hand, and the summer mode leaves it. {reason} Set the home mode to auto to heat. | Die Heizperiode beginnt, die Heizung bleibt aber aus: Sie wurde von Hand ausgeschaltet, und der Sommermodus ändert das nicht. {reason} Stelle den Modus auf „Automatik“, um zu heizen. |
 | No outdoor temperature for {missing}: the season is unknown, and the heating is back in auto, as it is whenever an input is missing. The summer mode switches nothing off until the outdoor temperature is back for {days}. | Seit {missing} keine Außentemperatur: Die Jahreszeit ist unbekannt und die Heizung wieder im Modus „Automatik“, wie immer, wenn ein Wert fehlt. Der Sommermodus schaltet erst wieder ab, wenn an {days} Werte da waren. |
-| No outdoor temperature for {missing}: the season is unknown. The home mode stays {mode}; the summer mode sets nothing until the outdoor temperature is back. | Seit {missing} keine Außentemperatur: Die Jahreszeit ist unbekannt. Der Modus bleibt „{mode}“; der Sommermodus stellt nichts um, bis die Außentemperatur wieder da ist. |
-| auto | Automatik |
-| away | Abwesend |
-| off | Aus (Sommer) |
+| No outdoor temperature for {missing}: the season is unknown. The home mode stays as it is; the summer mode sets nothing until the outdoor temperature is back. | Seit {missing} keine Außentemperatur: Die Jahreszeit ist unbekannt. Der Modus bleibt, wie er ist; der Sommermodus stellt nichts um, bis die Außentemperatur wieder da ist. |
 | Whole days passed without an outdoor temperature | Ganze Tage sind ohne Außentemperatur vergangen |
 | The day {day} had an outdoor temperature for {hours} of its {length} hours, too little for a daily mean | Am {day} gab es nur {hours} von {length} Std. lang eine Außentemperatur, zu wenig für ein Tagesmittel |
 | {what} (the source was unavailable, or Home Assistant was stopped). A missing day never switches the heating off; it ends the counting of warm and cold days. | {what} (die Quelle war nicht erreichbar oder Home Assistant war gestoppt). Ein fehlender Tag schaltet die Heizung nie aus; er beendet das Zählen warmer und kalter Tage. |
@@ -233,25 +230,11 @@ table, then this page.
 | unresponsive | antwortet nicht |
 | blocked | lehnt Befehle ab |
 | held | angehalten (Geräteprüfung) |
-| auto | Automatik |
-| away | Abwesend |
-| window | Fenster offen |
-| boost | Boost |
-| override | Manuell |
-| mould | Schimmelschutz |
-| holiday | Urlaub |
-| warmup | Aufheizen |
-| preheat | Vorheizen |
-| comfort | Komfort |
-| eco | Absenkung |
-| auto | Automatik |
-| away | Abwesend |
-| off | Aus (Sommer) |
 | stale | veraltet |
 | unavailable | nicht erreichbar |
 | missing | nicht vorhanden |
-| the heating room's reason is {reason}, not summer or room_off | der Raum steht in der Heizung auf „{reason}“, nicht auf „Sommer“ oder „Raum aus“ |
-| the heating's home mode is {mode}, not off | der Modus der Heizung ist „{mode}“, nicht „Aus (Sommer)“ |
+| the heating is not switched off | die Heizung ist nicht ausgeschaltet |
+| it is not known whether the heating is switched off | ob die Heizung ausgeschaltet ist, ist nicht bekannt |
 | not every radiator is confirmed off: {radiators} | nicht bestätigt aus: {radiators} |
 | {entity} is {status} | {entity}: {status} |
 | {entity} ({status}) | {entity} ({status}) |

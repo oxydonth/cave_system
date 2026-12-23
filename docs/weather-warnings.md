@@ -47,6 +47,10 @@ the dashboard may name an area.
   of slippery ice and heat.
 - **On "More"** every warning with the DWD's text (German) and "Source: Deutscher Wetterdienst".
 - `sensor.cave_weather_warnings`: the highest level of the firm warnings in force or ahead, 0 for none.
+- **No advice to open windows against a warning** of storm, thunderstorm or rain, advance information included.
+  While one is in force, "Airing" is not newly sent (any level), nor, for at most 24 hours, are "Mould risk" and
+  "High humidity" (level 2 and above). The evening summer hint is not sent, and one already sent is removed, for a
+  warning of any level in force or starting before 07:00.
 
 | Kind | A message from level |
 |---|---|

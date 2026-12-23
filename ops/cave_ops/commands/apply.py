@@ -1,6 +1,7 @@
 """``cave apply``: make an edited ``cave/heating.yaml``, and ``cave/costs.yaml``,
 ``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml``, ``cave/laundry.yaml``,
-``cave/cameras.yaml``, ``cave/tv.yaml`` and ``cave/plan.yaml`` where they exist, take effect.
+``cave/parcels.yaml``, ``cave/cameras.yaml``, ``cave/bins.yaml``, ``cave/dwd.yaml``,
+``cave/tv.yaml`` and ``cave/plan.yaml`` where they exist, take effect.
 
 It holds the lock of concept section 4.5, the same one as ``update``, ``backup`` and ``restore``,
 for its whole run. So two ``apply`` runs cannot interleave (one rendering the dashboard of a copy
@@ -8,14 +9,17 @@ the other has just replaced), and ``apply`` cannot change the applied copy betwe
 check of it against the new release and the restart that follows. When the lock is taken it says
 who holds it and changes nothing.
 
-Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 18.4 and 20.4):
+Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 18.4, 19.4, 20.4,
+21.3, 22.5 and 23.3):
 
 1. Validate the edited file, the cost configuration against it when ``cave/costs.yaml`` exists,
    the garage door's configuration when ``cave/garage.yaml`` exists, the cooling's against the
    edited heating file when ``cave/cooling.yaml`` exists, the lamps' against it when
-   ``cave/lamps.yaml`` exists, the laundry's when ``cave/laundry.yaml`` exists, the cameras'
-   against the edited files when ``cave/cameras.yaml`` exists, the TV's against the edited
-   heating file when ``cave/tv.yaml`` exists, and the floor
+   ``cave/lamps.yaml`` exists, the laundry's when ``cave/laundry.yaml`` exists, the parcels'
+   when ``cave/parcels.yaml`` exists, the cameras' against the edited files when
+   ``cave/cameras.yaml`` exists, the bins' when ``cave/bins.yaml`` exists, the weather
+   warnings' when ``cave/dwd.yaml`` exists, the TV's against the edited heating file when
+   ``cave/tv.yaml`` exists, and the floor
    plan's against the edited heating and lamps files when ``cave/plan.yaml`` exists (work package
    68); then store them as the applied copies. Before all of it, a ``www/cave`` of the owner's
    that holds anything is refused: the release's cards are mounted there (work package 70). An
@@ -23,8 +27,9 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 1
    machine or field, and the applied copies, the dashboard, the generated automations and Home
    Assistant stay as they were. Without
    ``cave/costs.yaml``, ``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml``,
-   ``cave/laundry.yaml`` or ``cave/plan.yaml`` that file's applied copy is removed, if there was
-   one: the costs, the door, the cooling, the lamps, the laundry or the plan were taken out.
+   ``cave/laundry.yaml``, ``cave/parcels.yaml``, ``cave/cameras.yaml``, ``cave/bins.yaml``,
+   ``cave/dwd.yaml``, ``cave/tv.yaml`` or ``cave/plan.yaml`` that file's applied copy is
+   removed, if there was one: that part was taken out.
    With ``cave/bins.yaml``, the calendar ``cave/bins.ics`` beside it is read and the dates taken
    from it are stored as ``cave/.applied/bins-dates.json`` (``bins.py``, concept section 21); a
    calendar that cannot be taken is a warning and changes nothing else.
@@ -36,18 +41,19 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 1
    ``tools/render_dashboard.py``, run in a one-off Home Assistant container (it needs PyYAML,
    which is there); with costs it has a costs view, with a garage door the door's card, with
    cooling the cooling card, with lamps a tile per lamp, with laundry the laundry's card, with a
-   plan the plan view; the same
-   run writes rule B3's
-   automations from the applied ``lamps.yaml`` into ``cave/.automations``, or removes them there
-   when the lamps were taken out. ``dashboard.regenerate`` does it, which ``update`` uses after an
-   install too; a dashboard that comes out the same is left untouched. What it made is recorded
+   plan the plan view; the same run writes rule B3's automations from the applied ``lamps.yaml``,
+   the cameras' from ``cameras.yaml`` and the TV's from ``tv.yaml`` into ``cave/.automations``,
+   or removes them there when that file was taken out. ``dashboard.regenerate`` does it, which
+   ``update`` uses after an install too; a dashboard that comes out the same is left untouched.
+   What it made is recorded
    in ``CAVE_DATA/.cave/dashboard.json`` (``_update_dashboard.made_by_apply``), so that the next
    run of ``cave update`` does not make it again.
 3. Tell Home Assistant to reload ``cave_heating``, ``cave_costs`` while costs are or were
    configured, ``cave_garage`` while a garage door is or was configured, ``cave_cooling`` while
    cooling is or was configured (its rooms read the heating's thermostats, so it is reloaded also
    when only ``heating.yaml`` changed), ``cave_laundry`` while laundry is or was configured (it
-   reloads only for a copy that differs from what runs), and its automations while lamps are or
+   reloads only for a copy that differs from what runs), ``cave_parcels``, ``cave_bins`` and
+   ``cave_dwd`` while their file is or was configured, and its automations while lamps are or
    were configured, or the generated automations differ from what it was last told to load (B3
    reads the heating's rooms and settings too). A reload of the automations that did not happen is
    recorded as owed, and the next run of ``cave update`` does it. ``cave_garage``'s reload restarts
@@ -95,9 +101,10 @@ from ._update_state import refused_while_pending
 HELP = (
     "Validate cave/heating.yaml (and cave/costs.yaml, cave/garage.yaml, cave/cooling.yaml, "
     "cave/lamps.yaml, cave/laundry.yaml, cave/parcels.yaml, cave/cameras.yaml, "
-    "cave/bins.yaml, cave/tv.yaml, cave/plan.yaml), then use them: regenerate the dashboard "
-    "and the generated automations and reload cave_heating (and cave_costs, cave_garage, "
-    "cave_cooling, cave_laundry, cave_parcels, cave_bins, the automations)"
+    "cave/bins.yaml, cave/dwd.yaml, cave/tv.yaml, cave/plan.yaml), then use them: regenerate "
+    "the dashboard and the generated automations and reload cave_heating (and cave_costs, "
+    "cave_garage, cave_cooling, cave_laundry, cave_parcels, cave_bins, cave_dwd, the "
+    "automations)"
 )
 
 RESTART_COMMAND = "./cave restart homeassistant"

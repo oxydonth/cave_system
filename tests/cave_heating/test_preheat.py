@@ -3054,4 +3054,4 @@ def test_the_coolings_c1_counts_a_room_in_pre_heat_as_heating() -> None:
     off = CoolingThermostat("climate.wohnzimmer", "ok", "off", None, 8.0, ("heat", "off"))
     check = radiators_off(Heating(True, "auto", Reason.PREHEAT.value, (off,)))
     assert not check.holds
-    assert "preheat" in check.why
+    assert check.why == "the heating is not switched off"

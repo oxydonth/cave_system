@@ -23,7 +23,9 @@ It is off until you set it up, and nothing leaves the server while `CAVE_OFFSITE
   clock is kept and counts for no day or month (the run says so), and on a night whose file is more
   than 45 days newer than the one before it, nothing is deleted. Such a file, like any other
   you do not want, you can delete at the provider by hand. (So a home that uploads less often
-  than every 45 days never deletes.)
+  than every 45 days never deletes.) When the clock was ahead at a backup, `cave offsite` may
+  upload that archive as the newest for one night once its date is reached, and it can take that
+  day's place among the kept copies.
 * Once a month, and after the first upload, the newest file is downloaded, decrypted and unpacked
   into a private directory, with the checks of `cave restore`: the archive's contents, Home
   Assistant's database (SQLite's integrity check), and this release's validators on the applied

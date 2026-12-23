@@ -16,14 +16,15 @@ from homeassistant.helpers.template import Template
 from tests.cave_costs import seasons
 from tests.cave_costs.rig import HEATING, call, plain, start_costs
 from tests.cave_costs.synthetic import BILL_2025, MONTHLY, REFERENCE, at, config_data, with_factors
-from tools.render_dashboard import build_dashboard, parse_costs, parse_home, render
+from tools.render_dashboard import build_dashboard, parse_costs, parse_home, render, speaking
 
 
-def _cards(costs: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+def _cards(costs: dict[str, Any], language: str = "en") -> dict[str, list[dict[str, Any]]]:
     """The markdown cards of the costs view, by the heading of their section."""
     home = parse_home(HEATING)
     data = yaml.safe_load(yaml.safe_dump(plain(costs)))
-    dashboard = yaml.safe_load(render(build_dashboard(home, parse_costs(data, home))))
+    with speaking(language):
+        dashboard = yaml.safe_load(render(build_dashboard(home, parse_costs(data, home))))
     (view,) = (view for view in dashboard["views"] if view["path"] == "costs")
     return {
         section["cards"][0]["heading"]: [c for c in section["cards"] if c["type"] == "markdown"]
@@ -110,6 +111,87 @@ async def test_the_cards_show_the_readings_units_euros_and_the_bill(hass: HomeAs
     ]
     text = " ".join(bills)
     assert "differs" not in text
+
+
+@pytest.mark.parametrize(
+    ("language", "heading", "point"), [("en", "Euros", "."), ("de", "Euro", ",")]
+)
+async def test_every_amount_of_money_has_two_decimals(
+    hass: HomeAssistant, language: str, heading: str, point: str
+) -> None:
+    costs = config_data()
+    for period in ("last_month", "this_period", "previous_period"):
+        hass.states.async_set(
+            f"sensor.cave_costs_home_cost_{period}",
+            "0.0",
+            {
+                "kind": "billed",
+                "base_share_euros": 12.5,
+                "parts": [{"euros": 7, "kind": "billed", "source": "the bill"}],
+            },
+        )
+
+    lines = _render(hass, _cards(costs, language)[heading][0])
+    text = "\n".join(lines)
+
+    zero, share, part = (f"{amount} €".replace(".", point) for amount in ("0.00", "12.50", "7.00"))
+    assert sum(line.count(zero) for line in lines if line.startswith("|")) == 3
+    assert sum(line.count(share) for line in lines if line.startswith("|")) == 3
+    assert text.count(part) == 3
+
+
+@pytest.mark.parametrize(
+    ("language", "heading", "point"),
+    [("en", "Days and weeks", "."), ("de", "Tage und Wochen", ",")],
+)
+async def test_the_estimate_prints_money_with_two_decimals(
+    hass: HomeAssistant, language: str, heading: str, point: str
+) -> None:
+    for period in ("today", "yesterday"):
+        hass.states.async_set(f"sensor.cave_costs_home_units_{period}", "1.0")
+    hass.states.async_set("sensor.cave_costs_home_cost_today", "0.0", {"kind": "rough"})
+    hass.states.async_set("sensor.cave_costs_home_cost_yesterday", "12.5", {"kind": "rough"})
+
+    lines = _render(hass, _cards(config_data(), language)[heading][0])
+
+    (flat,) = (line for line in lines if "€" in line and line.startswith("|"))
+    assert f", 0{point}00 € " in flat
+    assert f", 12{point}50 € " in flat
+
+
+@pytest.mark.parametrize(
+    ("language", "heading", "point"), [("en", "Calculator", "."), ("de", "Rechner", ",")]
+)
+async def test_the_calculator_prints_money_with_two_decimals(
+    hass: HomeAssistant, language: str, heading: str, point: str
+) -> None:
+    hass.states.async_set(
+        "sensor.cave_costs_calculator",
+        "unknown",
+        {
+            "status": "answered",
+            "change": "comfort_temperature",
+            "amount": -1,
+            "unit_of_change": "K",
+            "room": "all",
+            "period": ["2025-10-01", "2026-01-31"],
+            "basis": "kWh",
+            "units": 3,
+            "units_range": [2, 4],
+            "read_units": 100,
+            "percent": None,
+            "percent_range": None,
+            "euros": 7.0,
+            "euros_range": [0.0, 12.5],
+            "euros_kind": "rough",
+            "caveats": [],
+        },
+    )
+
+    text = " ".join(_render(hass, _cards(config_data(), language)[heading][1]))
+
+    for amount in ("7.00", "0.00", "12.50"):
+        assert amount.replace(".", point) in text, amount
 
 
 async def test_the_weeks_card_explains_itself_and_then_compares(hass: HomeAssistant) -> None:

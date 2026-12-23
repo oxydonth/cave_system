@@ -9,7 +9,7 @@ from .language import ENGLISH, Said, both, render
 
 TEXTS: Final = {
     "title": both("Cooling", "Kühlung"),
-    # A thermostat's status and the heating's words, as pieces of the sentences below.
+    # A thermostat's status, as pieces of the sentences below.
     "word_off": both("off", "aus"),
     "word_heating": both("heating", "heizt"),
     "word_unknown": both("unknown", "unbekannt"),
@@ -19,33 +19,19 @@ TEXTS: Final = {
     "word_unresponsive": both("unresponsive", "antwortet nicht"),
     "word_blocked": both("blocked", "lehnt Befehle ab"),
     "word_held": both("held", "angehalten (Geräteprüfung)"),
-    "word_auto": both("auto", "Automatik"),
-    "word_away": both("away", "Abwesend"),
-    "word_window": both("window", "Fenster offen"),
-    "word_boost": both("boost", "Boost"),
-    "word_override": both("override", "Manuell"),
-    "word_mould": both("mould", "Schimmelschutz"),
-    "word_holiday": both("holiday", "Urlaub"),
-    "word_warmup": both("warmup", "Aufheizen"),
-    "word_preheat": both("preheat", "Vorheizen"),
-    "word_comfort": both("comfort", "Komfort"),
-    "word_eco": both("eco", "Absenkung"),
-    # The heating's home mode, under the names the German Home Assistant shows.
-    "mode_auto": both("auto", "Automatik"),
-    "mode_away": both("away", "Abwesend"),
-    "mode_off": both("off", "Aus (Sommer)"),
     # The state of a room sensor.
     "sensor_stale": both("stale", "veraltet"),
     "sensor_unavailable": both("unavailable", "nicht erreichbar"),
     "sensor_missing": both("missing", "nicht vorhanden"),
     # Why the radiators are not confirmed off (C1).
-    "why_reason": both(
-        "the heating room's reason is {reason}, not summer or room_off",
-        "der Raum steht in der Heizung auf „{reason}“, nicht auf „Sommer“ oder „Raum aus“",
+    # No mode or reason of the heating is named: a locked phone shows these messages.
+    "why_heating": both(
+        "the heating is not switched off",
+        "die Heizung ist nicht ausgeschaltet",
     ),
-    "why_mode": both(
-        "the heating's home mode is {mode}, not off",
-        "der Modus der Heizung ist „{mode}“, nicht „Aus (Sommer)“",
+    "why_unknown": both(
+        "it is not known whether the heating is switched off",
+        "ob die Heizung ausgeschaltet ist, ist nicht bekannt",
     ),
     "why_radiators": both(
         "not every radiator is confirmed off: {radiators}",
@@ -150,13 +136,7 @@ def say(key: str, /, **values: object) -> Said:
     return Said(TEXTS, key, values)
 
 
-def mode(value: str) -> str:
-    """The heating's home mode as a piece of a sentence; one without a name as ``word``."""
-    key = f"mode_{value}"
-    return say(key) if key in TEXTS else word(value)
-
-
 def word(value: str) -> str:
-    """A status, a reason or a mode as a piece of a sentence; one without a word as it is."""
+    """A thermostat's status as a piece of a sentence; one without a word as it is."""
     key = f"word_{value}"
     return say(key) if key in TEXTS else value

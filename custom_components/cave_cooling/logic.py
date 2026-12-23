@@ -27,7 +27,7 @@ from typing import Any, Final
 
 from .language import Joined, Num
 from .schema import MAX_TARGET, MIN_TARGET, TARGET_STEP, RoomConfig, Timing
-from .texts import mode, say, word
+from .texts import say, word
 
 COOL: Final = "cool"
 OFF: Final = "off"
@@ -274,12 +274,9 @@ def thermostat_status(thermostat: Thermostat) -> str:
 def radiators_off(heating: Heating) -> RadiatorCheck:
     """Rule C1: whether every radiator that could warm the room is confirmed off."""
     statuses = {t.entity: thermostat_status(t) for t in heating.thermostats}
-    if heating.named:
-        side = heating.reason in HEATING_OFF_REASONS
-        why = say("why_reason", reason=word(heating.reason or "unknown"))
-    else:
-        side = heating.home_mode == OFF
-        why = say("why_mode", mode=mode(heating.home_mode or "unknown"))
+    side = heating.reason in HEATING_OFF_REASONS if heating.named else heating.home_mode == OFF
+    decides = heating.reason if heating.named else heating.home_mode
+    why = say("why_unknown" if decides is None else "why_heating")
     not_off = [entity for entity, status in statuses.items() if status != OFF]
     if side and not_off:
         why = say(

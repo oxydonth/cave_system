@@ -14,8 +14,10 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from pytest_homeassistant.common import async_fire_time_changed, async_mock_service
 
 from custom_components.cave_costs.const import POSTPONE
+from custom_components.cave_costs.language import SETTING
 from tests.cave_costs.rig import call, start_costs
 from tests.cave_costs.synthetic import at, config_data
+from tools.render_dashboard import markdown_text
 
 HELPER = "input_text.cave_notify_service"
 REMINDER = "cave_costs_readings_due"
@@ -89,6 +91,84 @@ async def test_without_a_companion_app_one_persistent_notification_links_to_the_
     # Nothing comes back for the rest of the month.
     await move_to(hass, freezer, at(2026, 2, 20, 9, 5))
     assert REMINDER not in shown(hass)
+
+
+HOSTILE = "a *b* _c_ | <b>d</b> `e` [f](http://x.invalid) \\h &amp; ~i~ #j\ng"
+
+
+def hostile_radiators() -> list[dict[str, Any]]:
+    radiators = config_data()["radiators"]
+    radiators[0]["name"] = HOSTILE
+    return radiators
+
+
+@pytest.mark.parametrize("language", ["English", "Deutsch"])
+async def test_a_name_is_text_in_the_persistent_reminder(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, language: str
+) -> None:
+    hass.states.async_set(SETTING, language)
+    await started(hass, "", radiators=hostile_radiators())
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    message = shown(hass)[REMINDER]
+    assert f"- {markdown_text(HOSTILE)}\n" in message
+    assert "*b*" not in message
+    assert "](/cave-heating/costs)" in message
+
+
+@pytest.mark.parametrize("language", ["English", "Deutsch"])
+async def test_a_name_is_as_it_is_on_the_phone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, language: str
+) -> None:
+    hass.states.async_set(SETTING, language)
+    sent = async_mock_service(hass, "notify", "mobile_app_phone")
+    await started(hass, "notify.mobile_app_phone", radiators=hostile_radiators())
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    assert any(HOSTILE in message.data["message"] for message in sent)
+
+
+async def test_a_name_is_as_it_is_in_the_phones_message_about_a_held_reading(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    sent = async_mock_service(hass, "notify", "mobile_app_phone")
+    await started(hass, "notify.mobile_app_phone", radiators=hostile_radiators())
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", "90000")
+    held = [m.data for m in sent if m.data.get("data", {}).get("url")]
+    assert [m["message"].startswith(f"{HOSTILE}: ") for m in held] == [True]
+
+
+async def test_a_name_is_as_it_is_in_the_phones_request_for_the_reference_value(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    sent = async_mock_service(hass, "notify", "mobile_app_phone")
+    hass.states.async_set(HELPER, "notify.mobile_app_phone")
+    freezer.move_to(at(2025, 12, 20, 12))
+    await start_costs(hass, config_data(radiators=hostile_radiators()))
+    first = at(2025, 12, 1).isoformat()
+    await call(hass, "record_reading", radiator="living_window", value=1380, time=first)
+    await move_to(hass, freezer, at(2026, 1, 1, 9, 5))
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-01", "4")
+    request = sent[-1].data
+    assert request["title"] == "Heating costs: reference-date value"
+    assert HOSTILE in request["message"]
+    await answer(hass, request["data"]["actions"][0]["action"], "abc")
+    assert sent[-1].data["message"].startswith("Not recorded: ")
+    assert HOSTILE in sent[-1].data["message"]
+
+
+async def test_a_name_is_text_in_the_persistent_request_for_the_reference_value(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    hass.states.async_set(HELPER, "")
+    freezer.move_to(at(2025, 12, 20, 12))
+    await start_costs(hass, config_data(radiators=hostile_radiators()))
+    first = at(2025, 12, 1).isoformat()
+    await call(hass, "record_reading", radiator="living_window", value=1380, time=first)
+    await move_to(hass, freezer, at(2026, 1, 1, 9, 5))
+    await call(hass, "record_reading", radiator="living_window", value=4)
+    await move_to(hass, freezer, at(2026, 1, 1, 12))
+    message = shown(hass)["cave_costs_reference_living_window"]
+    assert message.startswith(f"{markdown_text(HOSTILE)}: ")
 
 
 async def test_the_reminder_names_allocators_whose_last_reading_is_older_than_a_month(
