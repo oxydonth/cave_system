@@ -1,12 +1,13 @@
 """The optional files and integrations of a home, in one table (concept sections 4.2, 4.4, 4.5).
 
 Beside ``heating.yaml`` a home may have ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
-``lamps.yaml``, ``laundry.yaml`` and ``plan.yaml``. Each is one row of ``ROWS``: the file a person
-edits, its applied copy, the validator that judges both, what that validator reads beside the
-file, and, for the four that are Home Assistant integrations, the component and the repair issues
-by which it says that it refused its applied copy. The health check, ``update``'s check of a new
-release, ``restore``'s check of the applied copies, ``apply``, ``demo``, ``status`` and the
-dashboard's arguments each read the rows in order; none of them names a file. A new optional
+``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml`` and ``plan.yaml``. Each is one row of
+``ROWS``: the file a person edits, its applied copy, the validator that judges both, what that
+validator reads beside the file, and, for the five that are Home Assistant integrations, the
+component and the repair issues by which it says that it refused its applied copy. The health
+check, ``update``'s check of a new release, ``restore``'s check of the applied copies, ``apply``,
+``demo``, ``status`` and the dashboard's arguments each read the rows in order; none of them names
+a file. A new optional
 integration is a row here, plus its ``cave/<name>.yaml`` and ``.applied`` properties in
 ``paths.py`` and its module (``validate``, ``validation_result``, ``store_applied``). The
 validators' modules are imported when a row first uses them, not here: the health check, which the
@@ -213,6 +214,21 @@ LAUNDRY = Integration(
     stay="the machines stay",
     generator_flag="--laundry",
 )
+PARCELS = Integration(
+    key="parcels",
+    name="parcels.yaml",
+    component="cave_parcels",
+    edited=lambda paths: paths.parcels,
+    applied=lambda paths: paths.parcels_applied,
+    # The demo has no mailbox, so there is no such file: the demo goes without parcels.
+    demo_source=Path("sim") / "demo" / "parcels.yaml",
+    validate=_validator("parcels", with_heating=False),
+    validation_result=_result("parcels"),
+    store_applied=_store("parcels"),
+    refusals=("applied_file_invalid",),
+    stay="the parcels stay",
+    generator_flag="--parcels",
+)
 PLAN = Integration(
     key="plan",
     name="plan.yaml",
@@ -230,7 +246,7 @@ PLAN = Integration(
     generator_flag="--plan",
 )
 
-ROWS: tuple[Integration, ...] = (COSTS, GARAGE, COOLING, LAMPS, LAUNDRY, PLAN)
+ROWS: tuple[Integration, ...] = (COSTS, GARAGE, COOLING, LAMPS, LAUNDRY, PARCELS, PLAN)
 
 
 def components() -> tuple[Integration, ...]:

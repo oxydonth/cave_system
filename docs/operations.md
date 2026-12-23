@@ -215,6 +215,8 @@ The title is `<server>: <what happened>`:
 |---|---|---|
 | `the stack is stopped`, `the stack is not healthy`, `Docker does not answer` | `cave watch`, after 15 minutes | `sudo -u cave ./cave status`; see [Nothing is running](#nothing-is-running) or [The running stack is not healthy](#the-running-stack-is-not-healthy). |
 | `an update was interrupted` | `cave watch`, after 15 minutes | See [Interrupted updates](#interrupted-updates). |
+| `offsite upload waiting`, `offsite test failed`, `offsite upload works again`, `offsite test passes again`, `offsite cannot write its record`, `offsite backup time differs from its name` | `cave offsite`, at once | [What you are told](offsite.md#what-you-are-told). |
+| `the backup outside the home does not run`, `no test of the backup outside the home for 40 days`, and their all-clears | `cave watch` | [What you are told](offsite.md#what-you-are-told). |
 | `a restore stopped half-way` | `cave watch`, after 15 minutes | See [A restore that cannot finish](#a-restore-that-cannot-finish). |
 | `healthy again` | `cave watch` | Nothing. |
 | `no backup for two nights` | `cave watch`, at once | `sudo -u cave ./cave status` shows the newest archive and its age (`Last backup`); `journalctl -u cave-backup.service` shows the nightly runs. Is the timer on (`systemctl status cave-backup.timer`; `sudo systemctl enable --now cave-backup.timer` switches it on: the provisioning leaves a timer you disabled disabled)? Is the disk full? Can the service user read `CAVE_BACKUP_DIR`? Then `sudo ./cave backup` by hand. |
@@ -1084,7 +1086,8 @@ read them.
 | `CAVE_BACKUP_COPY_TO` | Optional second directory, for example storage on the FRITZ!Box mounted at `/mnt/fritz`. Each archive is copied there, with the same number kept. It must exist and be mounted: it is never created, so that an unmounted share does not fill the local disk. |
 
 A backup is only useful somewhere else as well: set `CAVE_BACKUP_COPY_TO`, or copy the newest
-archive from time to time.
+archive from time to time. Both stay in the home. [A backup outside the home](offsite.md) is the
+optional encrypted copy elsewhere (`cave offsite`), with a monthly test that it can be read back.
 
 The override goes into the archive as it is: a file, or a symbolic link, such as the Bluetooth
 guide's link to `compose.bluetooth.yaml` ([bluetooth-sensors.md](bluetooth-sensors.md)), whose
@@ -1442,6 +1445,20 @@ update, a rollback or a restore cannot stop a machine.
   [table above](#a-notification-arrived-what-now) (`it does not accept the applied laundry.yaml`).
 - **A home without laundry**, as most are: nothing of the laundry is validated, written,
   generated or reloaded, and "Healthy" does not ask for `cave_laundry`.
+
+## Parcels during updates, backups and restores
+
+Only in a home with parcels ([parcels.md](parcels.md)). The mailbox is only read, so an update, a
+rollback or a restore changes nothing in it.
+
+- **What the backup contains.** `cave/parcels.yaml`, its applied copy and `.storage/cave_parcels`
+  (the parcels' numbers and the hashes of the messages read). The IMAP entry and its password are
+  in Home Assistant's own storage, which the backup includes.
+- **After a restore** the list is the archive's; the next reading adds what arrived since.
+- **A refused update** for the parcels' configuration says `it does not accept the applied
+  parcels.yaml`: fix the named field in `/var/lib/cave/homeassistant/cave/parcels.yaml`, run
+  `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
+- **A home without parcels:** nothing of them is validated, written, generated or reloaded.
 
 ## The garage door during updates, backups and restores
 
@@ -1847,6 +1864,7 @@ long it took:
 | `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases (the first changes nothing a service runs, the last changes Home Assistant's configuration only): the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch; the release check's hourly timer of an earlier release put back. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the release notes headed by the offered and the installed release, each change after the release that brought it, the failed releases in between included; the release check's timer every 15 minutes, the earlier one counted as `ready` and renewed by the nightly unit to the release's own file, its next run within 16 minutes; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`, the dialog having said beforehand that it should not restart Home Assistant, `Nothing was restarted` and Home Assistant in the same container; what the release file says the other two restart; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
 | `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the run so far, in order (here rather than in `watch`, which a pull request may skip). |
 | `watch` | Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held, by a release check or another command), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no other alert since `down-up`. |
+| `offsite` | The backup outside the home with Debian 13's `age` and `rclone` as `provision-host.sh --offsite` installs them; the provider is a folder of the machine through rclone's local backend ([offsite.md](offsite.md); work package 75). | Nothing of it without `--offsite`; the user and the directories' owners and modes; a key made on a terminal and confirmed; the unit's run uploads, reads back and tests; the upload user can read neither the archive, `.env` nor the key; the journal lacks the key; a changed byte fails the test with one alert and the all-clear follows; a fresh checkout without `.env` fetches the archive byte for byte with the imported key, and it restores onto a new state directory. |
 | `from-release` | Last: the newest release published on GitHub (not a draft or pre-release) that is an ancestor of the commit under test, served by the machine's stand-in for GitHub as a repository of its own; the home of the parts before stopped with its timers; that release cloned into `/opt/cave-published` with its state in `/var/lib/cave-published`, `init`, the pull, `up`, `bootstrap`; the commit under test published on top of it and installed by `sudo ./cave update` (work package 62). | The checkout is the published release, whose `init` made every client's broker login; `Installed …` with the stack healthy, `status` naming the new release and a healthy stack; the password file with every login and no other; after the update the broker has Home Assistant and the health check each under its own login (since the two containers last started, so also after an update that restarts neither); the access control list in force (Home Assistant's login reads a topic of its own, the health check's does not); a clean checkout without root's files. |
 
 **How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits

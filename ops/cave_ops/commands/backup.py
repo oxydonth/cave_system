@@ -31,16 +31,17 @@ from typing import Any
 
 from .. import alert, nofollow
 from ..context import Context
-from ..errors import CaveError
+from ..errors import CaveError, worded
 from ..lock import LockBusy
 from ..notify import notify
+from ..texts import Text, join, msg, word
 from . import _archives, _releases, _server
 from ._common import require_initialised
 from ._update_state import load as load_update_record
 
 HELP = "Archive the state and .env without stopping anything (SQLite online backup)"
 
-TITLE = "cave backup"
+TITLE = msg("title.backup")
 DEFAULT_DIR = _archives.DEFAULT_DIR
 DEFAULT_KEEP = 14
 
@@ -54,7 +55,7 @@ def settings(ctx: Context) -> tuple[Path, int, Path | None]:
     except ValueError:
         keep = 0
     if keep < 1:
-        raise CaveError(f"CAVE_BACKUP_KEEP={raw_keep} in .env must be a whole number of at least 1")
+        raise CaveError(msg("backup.keep_invalid", value=raw_keep))
     copy_to = ctx.env.get("CAVE_BACKUP_COPY_TO") or None
     return directory, keep, Path(copy_to).expanduser() if copy_to else None
 
@@ -68,10 +69,10 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
             if switch is not None:
                 # The state may be half switched or half put back: archiving it now would keep a
                 # broken state and, through the retention, push out a good one.
-                message = (
-                    f"No backup was made: the update to {switch.to_release} was interrupted "
-                    f"({switch.phase}) and the state may be incomplete. `sudo ./cave update "
-                    "--recover` finishes it; the next backup then runs as usual."
+                message = msg(
+                    "backup.update_interrupted",
+                    release=switch.to_release,
+                    phase=word("phase", switch.phase),
                 )
                 ctx.warn(message)
                 notify(ctx, TITLE, message)
@@ -79,9 +80,10 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
                 return 1
             restoring = _server.restore_in_progress(ctx)
             if restoring is not None:
-                message = (
-                    f"No backup was made: a restore of {restoring} was interrupted and the state "
-                    "may be half restored. " + _server.RESTORE_WAY_OUT
+                message = msg(
+                    "backup.restore_interrupted",
+                    archive=restoring,
+                    way_out=_server.RESTORE_WAY_OUT,
                 )
                 ctx.warn(message)
                 notify(ctx, TITLE, message)
@@ -89,7 +91,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
                 return 1
             return _backup(ctx)
     except LockBusy as busy:
-        message = f"No backup was made: {busy}."
+        message = msg("backup.busy", busy=busy.text)
         ctx.warn(message)
         notify(ctx, TITLE, message)
         _alert(ctx, "no backup: another command was running")
@@ -149,8 +151,7 @@ def write_archive(ctx: Context, target: Path) -> dict[str, Any]:
             # Without `env` the archive could not be restored: no archive rather than one that
             # would push a restorable one out through the retention.
             raise CaveError(
-                f"{error}. .env is read as a regular file, as {_archives.OVERRIDE} is: put the "
-                "file itself in its place, then run `sudo ./cave backup`"
+                msg("backup.env_irregular", cause=worded(error), override=_archives.OVERRIDE)
             ) from error
         override = _archives.add_override(archive, ctx.paths.root / _archives.OVERRIDE, spool)
         entries = _server.state_entries(data)
@@ -181,7 +182,7 @@ def write_archive(ctx: Context, target: Path) -> dict[str, Any]:
             "compose_override": override if override in ("file", "link") else None,
         }
         if override is not None and override not in ("file", "link"):
-            manifest["compose_override_left_out"] = override.removeprefix("left out: ")
+            manifest["compose_override_left_out"] = override
         manifest_file = spool / "manifest.json"
         manifest_file.write_text(json.dumps(manifest, indent=2) + "\n")
         _archives.add_file(archive, "manifest.json", manifest_file, manifest_file.stat())
@@ -209,48 +210,56 @@ def _backup(ctx: Context) -> int:
     except (OSError, sqlite3.Error, tarfile.TarError, CaveError) as error:
         if partial is not None:
             partial.unlink(missing_ok=True)
-        message = f"The backup failed: {error}. No new archive was written; older ones are kept."
+        message = msg("backup.failed", cause=worded(error))
         ctx.warn(message)
         notify(ctx, TITLE, message)
         _alert(ctx, "backup failed")
         return 1
 
     size = archive.stat().st_size
-    message = (
-        f"Backup {name} written to {directory} ({size / 2**20:.1f} MiB, "
-        f"{len(manifest['databases'])} database(s) copied online)"
-    )
-    if manifest["unreadable_databases"]:
-        message += (
-            f"; WARNING: {', '.join(manifest['unreadable_databases'])} could not be read as a "
-            "SQLite database (damaged?) and was archived as it is"
+    parts: list[Text] = [
+        msg(
+            "backup.written",
+            name=name,
+            directory=directory,
+            size=size / 2**20,
+            databases=len(manifest["databases"]),
         )
+    ]
+    if manifest["unreadable_databases"]:
+        parts.append(msg("backup.unreadable", files=", ".join(manifest["unreadable_databases"])))
     if manifest.get("compose_override_left_out"):
-        message += f"; {_archives.OVERRIDE} was left out ({manifest['compose_override_left_out']})"
+        parts.append(
+            msg(
+                "backup.override_left_out",
+                file=_archives.OVERRIDE,
+                why=manifest["compose_override_left_out"],
+            )
+        )
     if manifest["links_left_out"]:
-        message += (
-            f"; {len(manifest['links_left_out'])} symbolic link(s) pointing outside their "
-            f"directory were left out ({', '.join(manifest['links_left_out'][:3])})"
+        parts.append(
+            msg(
+                "backup.links_left_out",
+                count=len(manifest["links_left_out"]),
+                links=", ".join(manifest["links_left_out"][:3]),
+            )
         )
     if removed:
-        message += f"; {len(removed)} older archive(s) removed, {keep} kept"
+        parts.append(msg("backup.pruned", removed=len(removed), keep=keep))
     status = 0
     if copy_to is not None:
         if not copy_to.is_dir():
             status = 1
-            message += (
-                f". The copy to CAVE_BACKUP_COPY_TO={copy_to} FAILED: it is not a directory (not"
-                " mounted?); nothing was created there"
-            )
+            parts.append(msg("backup.no_copy_dir", directory=copy_to))
         else:
             try:
                 _archives.copy_archive(archive, copy_to)
                 _archives.prune(copy_to, keep, protect=name)
-                message += f"; copied to {copy_to}"
+                parts.append(msg("backup.copied", directory=copy_to))
             except OSError as error:
                 status = 1
-                message += f". The copy to {copy_to} FAILED: {error}"
-    message += "."
+                parts.append(msg("backup.copy_failed", directory=copy_to, cause=worded(error)))
+    message = join([*parts, "."])
     warning = bool(manifest["unreadable_databases"])
     (ctx.say if status == 0 and not warning else ctx.warn)(message)
     notify(ctx, TITLE, message)

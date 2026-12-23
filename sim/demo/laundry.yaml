@@ -10,6 +10,8 @@
 # of the demo's washing machine is seen for up to a minute, and stop_after is longer than that.
 version: 1
 refresh: 10
+# What a run cost: the price the costs publish for the measured devices (sim/demo/costs.yaml).
+price_entity: sensor.cave_costs_electricity_price
 machines:
   - id: washing_machine
     name: Waschmaschine
