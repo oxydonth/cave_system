@@ -57,8 +57,8 @@ generator puts in front of the templates that use them: ``cave_word`` (a word fo
 ``cave_number``, ``cave_date``, ``cave_name`` (a name or identifier, as it is) and
 ``cave_sentence`` (a sentence from an integration's attribute).
 ``tests/tools/test_dashboard_texts.py`` finds a text that gets past the table. The cards that
-already hold both languages (the camera's, "Good night" and the bins') are not from the table
-yet.
+already hold both languages (those of the cameras, of "Good night", of the bins and of the lamps
+during a holiday) are not from the table yet.
 
 Built-in cards, and the system's own two (concept sections 6 and 10).
 ``ALLOWED_CARD_OPTIONS`` and its companions list every card type, option, feature and badge the
@@ -706,9 +706,9 @@ def _with_helpers(body: str) -> str:
 _SLOT = re.compile(r"@([=~]?)([A-Za-z0-9_]+)@")
 
 
-def _fill(template: str, /, **values: str) -> str:
-    """A template with its texts and the helpers they need. One pass, so that nothing inside a
-    value, such as a name, is read as a slot."""
+def _slots(template: str, /, **values: str) -> str:
+    """A template with its texts in its slots. One pass, so that nothing inside a value, such as
+    a name, is read as a slot."""
 
     def found(match: re.Match[str]) -> str:
         flag, name = match[1], match[2]
@@ -716,7 +716,12 @@ def _fill(template: str, /, **values: str) -> str:
             return values[name]
         return _expr(name) if flag == "=" else _raw(name, wrap=flag == "~")
 
-    return _with_helpers(_SLOT.sub(found, template))
+    return _SLOT.sub(found, template)
+
+
+def _fill(template: str, /, **values: str) -> str:
+    """A template with its texts and the helpers they need."""
+    return _with_helpers(_slots(template, **values))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2235,22 +2240,16 @@ _PARCEL_MACROS = """\
 def _parcel_macros() -> str:
     """The macros of both of the parcels' cards, with their texts."""
     day = "{{ day_said(p, last) }}"
-    return _SLOT.sub(
-        lambda found: (
-            _raw(found[2])
-            if found[2].islower()
-            else {
-                "BY_DATE": _raw("parcel_by_date", date="{{ date }}"),
-                "BETWEEN": _raw(
-                    "parcel_between",
-                    day=day,
-                    start="{{ cave_date(p['from']) }}",
-                    end="{{ cave_date(p.until) }}",
-                ),
-                "UNTIL": _raw("parcel_until", day=day, end="{{ cave_date(p.until) }}"),
-            }[found[2]]
-        ),
+    return _slots(
         _PARCEL_MACROS,
+        BY_DATE=_raw("parcel_by_date", date="{{ date }}"),
+        BETWEEN=_raw(
+            "parcel_between",
+            day=day,
+            start="{{ cave_date(p['from']) }}",
+            end="{{ cave_date(p.until) }}",
+        ),
+        UNTIL=_raw("parcel_until", day=day, end="{{ cave_date(p.until) }}"),
     )
 
 
@@ -3832,13 +3831,12 @@ def insights_template(rooms: Sequence[Room]) -> str:
         "YESTERDAY": "days[-1].hours",
         "WEEK": "known | sum(attribute='hours') | round(1)",
     }
-    macros = _SLOT.sub(
-        lambda found: (
-            _raw(found[2])
-            if found[2].islower()
-            else _raw("hours_value", hours=f"{{{{ cave_number({values[found[2]]}) }}}}")
-        ),
+    macros = _slots(
         INSIGHTS_MACROS,
+        **{
+            slot: _raw("hours_value", hours=f"{{{{ cave_number({value}) }}}}")
+            for slot, value in values.items()
+        },
     )
     lines = [macros.rstrip("\n"), "{% set rooms = ["]
     for room in rooms:

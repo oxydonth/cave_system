@@ -6,6 +6,7 @@ made in the guard's language renders in a real Home Assistant is
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -124,6 +125,18 @@ def _title(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(render_dashboard, "_parcels_section", changed)
 
 
+def _bilingual_word(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A word of a bilingual card on a card that is shown in every language."""
+    original = render_dashboard._parcels_section
+
+    def changed() -> dict[str, Any]:
+        section = original()
+        section["cards"][0]["heading"] = "Holiday lamps paused"
+        return section
+
+    monkeypatch.setattr(render_dashboard, "_parcels_section", changed)
+
+
 # A branch that no state of any test reaches: the season is never "frozen".
 BRANCH = "{% if season == 'frozen' %}It is frozen.{% endif %}\n{{ ns.lines"
 
@@ -158,6 +171,51 @@ BRANCH = "{% if season == 'frozen' %}It is frozen.{% endif %}\n{{ ns.lines"
             id="a raw state in a list",
         ),
         pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE", "{{ ns.lines", "{{ cave_name(s or 'nothing') }}\n{{ ns.lines"
+            ),
+            "'nothing'",
+            id="a fallback after or",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                "{{ cave_name(s | default('keine')) }}\n{{ ns.lines",
+            ),
+            "'keine'",
+            id="a fallback of default",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                "{{ cave_number(s if s else 'keine') }}\n{{ ns.lines",
+            ),
+            "'keine'",
+            id="a fallback of a condition",
+        ),
+        pytest.param(
+            _added_to("SEASON_TEMPLATE", "{{ ns.lines", "{{ cave_name(states(s)) }}\n{{ ns.lines"),
+            "a state in cave_name",
+            id="a state as a name",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                "{{ cave_sentence(states['sensor.cave_season'].state) }}\n{{ ns.lines",
+            ),
+            "a state in cave_sentence",
+            id="a state as a sentence",
+        ),
+        pytest.param(
+            _added_to("SEASON_TEMPLATE", "{{ ns.lines", "frost.risk\n{{ ns.lines"),
+            "frost.risk",
+            id="words that only look like an entity",
+        ),
+        pytest.param(_bilingual_word, "Holiday lamps paused", id="a bilingual word elsewhere"),
+        pytest.param(
             _added_to("BATTERY_TEMPLATE", "@STATES@", "{'unknown': 'gone'}"),
             "a word that is not from the table",
             id="a word of the helper",
@@ -177,6 +235,62 @@ def test_a_text_past_the_table_fails_the_guard(
     assert any(said in problem for problem in problems), problems
 
 
+# --- The exceptions -----------------------------------------------------------------------------
+
+# A home with every card that holds both languages of its own.
+BILINGUAL: Home = {
+    "heating": {
+        "version": 1,
+        "presence": ["person.guest"],
+        "holiday": {},
+        "rooms": [
+            {"id": "hall", "name": "Hall", "trvs": ["climate.a"], "windows": ["binary_sensor.w"]}
+        ],
+    },
+    "lamps": {
+        "version": 1,
+        "good_night": {"stays_on": ["hall_lamp"]},
+        "lamps": [
+            {
+                "id": "hall_lamp",
+                "name": "Hall lamp",
+                "entity": "switch.hall_lamp",
+                "lived_in": {"off_at": "23:00"},
+            }
+        ],
+    },
+    "cameras": {
+        "version": 1,
+        "cameras": [
+            {
+                "id": "hall_camera",
+                "name": "Hall camera",
+                "motion": "event.hall_motion",
+                "detection": "switch.hall_detection",
+                "live": "camera.hall_live",
+            }
+        ],
+    },
+    "bins": {"version": 1, "bins": [{"id": "paper", "name": "Paper"}]},
+}
+BILINGUAL_DIGEST = "aacd7f9eefd068fc34b9755f26e42888f61cf57b9d655fb21ec66e5954700d70"
+
+
+def test_the_bilingual_cards_are_as_they_were(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    excepted = _record_exceptions(monkeypatch)
+    render_home(BILINGUAL, tmp_path, "en")
+    templates = sorted(text for text in excepted if text)
+
+    assert len(templates) == 5
+    assert hashlib.sha256("\0".join(templates).encode()).hexdigest() == BILINGUAL_DIGEST, (
+        "A card with both languages changed, and the guard does not read it. Check that every "
+        "new word is there in English and in German (a text of one language belongs in "
+        "tools/dashboard_texts.py), then put the new digest into BILINGUAL_DIGEST."
+    )
+
+
 # --- Owner's names and the command line ---------------------------------------------------------
 
 
@@ -187,7 +301,8 @@ NAME = "{name} {{ 7 * 7 }} {% x %} \"q\" 'a' 50 % \\ Büro {#"
 def test_a_name_appears_as_the_file_has_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, language: str
 ) -> None:
-    """In every plain value; in a template it is a string of its list, escaped for Markdown."""
+    """In every plain value, the views' titles and the question of "Leaving now". The names that a
+    template shows are rendered in ``templates/test_names_render.py``."""
     mark_table(monkeypatch)
     home: Home = {
         "heating": {

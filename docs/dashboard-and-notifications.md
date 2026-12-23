@@ -636,6 +636,10 @@ python /cave/tools/render_dashboard.py /config/cave/.applied/heating.yaml /confi
 uv run python tools/render_dashboard.py path/to/heating.yaml -
 ```
 
+With `--language en` or `--language de` it writes the dashboards in that language; a text that has
+no German yet is written in English, which today is every one. `apply` and the update do not pass
+it, so their dashboards are English, but for the cards that hold both languages of their own.
+
 The output is the same for the same input, byte for byte, so a changed dashboard file always
 means a changed `heating.yaml` or a release with another generator. The file is replaced in one
 step, and when the input cannot be used the existing file stays as it was. A file that already
@@ -701,6 +705,10 @@ listed in `ALLOWED_NAME_ITEM_OPTIONS`, checked against the frontend of Home Assi
 `area`, `floor` and `text`.
 
 ### Changing the generator
+
+Every text the generator writes is in the table of `tools/dashboard_texts.py`, whose docstring says
+how to add one. `tests/tools/test_dashboard_texts.py` fails on a text past the table and on a
+state shown without a word.
 
 The expected output for four example homes is in `tests/tools/golden/<home>/dashboard.yaml`
 next to the `heating.yaml` it comes from. After a deliberate change, rewrite them, review the

@@ -18,7 +18,7 @@ import yaml
 from jinja2 import Environment, nodes
 
 from tools import dashboard_texts
-from tools.render_dashboard import BIN_WORDS, BUTTONS, markdown_text
+from tools.render_dashboard import BIN_WORDS, BUTTONS, MESSAGE_LANGUAGE, markdown_text
 
 LANGUAGE = "xx"
 # The signs the mark holds in its middle, where each place has to escape them.
@@ -31,9 +31,40 @@ DATE_STYLES = ("clock", "long", "day_month", "weekday", "as_is")
 CARRIERS = ("DHL", "Hermes", "DPD", "UPS", "Amazon")
 # Unit symbols, and the one piece of markup inside a string.
 SYMBOLS = ("kWh", "°C", "<br>")
-# An entity ID or an external statistic's ID (``cave_costs:<radiator>_units``), also escaped for
-# Markdown.
-_ENTITY = re.compile(r"\b[a-z][a-z_\\]*[.:][a-z0-9_\\]+")
+# An entity ID of a domain that a dashboard may name, or an external statistic's ID
+# (``cave_costs:<radiator>_units``), also escaped for Markdown.
+DOMAINS = (
+    "automation",
+    "binary_sensor",
+    "button",
+    "camera",
+    "climate",
+    "cover",
+    "date",
+    "datetime",
+    "device_tracker",
+    "event",
+    "input_boolean",
+    "input_button",
+    "input_datetime",
+    "input_number",
+    "input_select",
+    "light",
+    "number",
+    "person",
+    "schedule",
+    "script",
+    "select",
+    "sensor",
+    "switch",
+    "weather",
+    "zone",
+)
+_ENTITY = re.compile(
+    r"\b(?:(?:"
+    + "|".join(domain.replace("_", r"\\?_") for domain in DOMAINS)
+    + r")\.|cave\\?_costs:)[a-z0-9_\\]+"
+)
 _TAG = re.compile(
     r"</?(?:ha-alert|table|tr|th|td)"
     r'(?: (?:width|align|colspan|alert-type)="[a-z0-9%]*"| title=" *")*>'
@@ -123,18 +154,20 @@ class Guard:
         """One generated dashboard."""
         self._value("", "", yaml.safe_load(text))
 
-    def _value(self, where: str, key: str, value: Any) -> None:
+    def _value(self, where: str, key: str, value: Any, bilingual: bool = False) -> None:
+        """``bilingual``: inside a card that is shown for one message language only."""
         if isinstance(value, dict):
+            bilingual = bilingual or _names_language(value.get("visibility"))
             for name, item in value.items():
                 if name == "content" and value.get("type") == "markdown":
                     self.template(f"{where}.content", item)
                 else:
-                    self._value(f"{where}.{name}", str(name), item)
+                    self._value(f"{where}.{name}", str(name), item, bilingual)
         elif isinstance(value, list):
             for index, item in enumerate(value):
-                self._value(f"{where}[{index}]", key, item)
+                self._value(f"{where}[{index}]", key, item, bilingual)
         elif isinstance(value, str):
-            if key in TECHNICAL or value in BOTH_LANGUAGES:
+            if key in TECHNICAL or (bilingual and value in BOTH_LANGUAGES):
                 return
             if value.startswith(("mdi:", "/", "custom:")):
                 return
@@ -193,8 +226,10 @@ class _Template:
             if not (isinstance(style, nodes.Const) and style.value in DATE_STYLES):
                 self._fail(f"a style of date that is none: {_name(style)}")
         for argument in arguments:
-            if isinstance(argument, nodes.Const) and isinstance(argument.value, str):
-                self.guard._check(f"{self.where} argument of {call.node.name}", argument.value)
+            for text in _fixed(argument):
+                self.guard._check(f"{self.where} argument of {call.node.name}", text)
+            if call.node.name in ("cave_name", "cave_sentence") and _reads_state(argument):
+                self._fail(f"a state in {call.node.name}, which shows it without a word")
 
     def _strings(self, node: nodes.Node, skip: set[int]) -> None:
         """A string that reads like words (a space, a capital) is marked wherever it stands: a
@@ -288,6 +323,44 @@ class _Template:
                 value is not None and self._safe(value, seen | {name}) for value in values or []
             )
         return False
+
+
+def _names_language(conditions: Any) -> bool:
+    """Whether a card's ``visibility`` depends on the message language."""
+    if isinstance(conditions, dict):
+        return conditions.get("entity") == MESSAGE_LANGUAGE or _names_language(
+            conditions.get("conditions")
+        )
+    return isinstance(conditions, list) and any(map(_names_language, conditions))
+
+
+def _fixed(node: nodes.Node) -> Iterator[str]:
+    """The fixed strings that ``node`` can give as its value: not those of a condition."""
+    if isinstance(node, nodes.Const):
+        if isinstance(node.value, str):
+            yield node.value
+        return
+    parts: list[nodes.Node] = []
+    if isinstance(node, nodes.And | nodes.Or | nodes.Add):
+        parts = [node.left, node.right]
+    elif isinstance(node, nodes.CondExpr):
+        parts = [node.expr1, *([node.expr2] if node.expr2 is not None else [])]
+    elif isinstance(node, nodes.Concat):
+        parts = list(node.nodes)
+    elif isinstance(node, nodes.Filter) and node.name != "format" and node.node is not None:
+        parts = [node.node, *(node.args if node.name in {"default", "d"} else [])]
+    for part in parts:
+        yield from _fixed(part)
+
+
+def _reads_state(node: nodes.Node) -> bool:
+    """Whether ``node`` holds ``states(...)`` or ``.state``."""
+    found = [node, *node.find_all((nodes.Call, nodes.Getattr))]
+    return any(
+        (isinstance(item, nodes.Call) and _name(item.node) == "states")
+        or (isinstance(item, nodes.Getattr) and item.attr == "state")
+        for item in found
+    )
 
 
 def _name(node: nodes.Node) -> str:
