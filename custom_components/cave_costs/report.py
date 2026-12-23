@@ -601,7 +601,6 @@ def day_figure(
             if source is not None and rated is not None:
                 figure.consumption.append(
                     Part(
-                        f"{names[radiator_id]}, {source.label}",
                         rated * source.price,
                         max(Kind.ESTIMATED, source.kind),
                         source.label,
@@ -613,7 +612,6 @@ def day_figure(
                 assert units is not None  # noqa: S101  (checked above)
                 figure.consumption.append(
                     Part(
-                        f"{names[radiator_id]}, the advance payment",
                         units * rough.price,
                         Kind.ROUGH,
                         say("source_advance"),

@@ -382,10 +382,9 @@ def rough_scale(config: CostsConfig, all_chains: dict[str, Chain], tz: tzinfo) -
 
 @dataclass(frozen=True, slots=True)
 class Part:
-    """One part of a figure: what it is, its exact euros, its kind, and what priced it: the
-    sentence that says so and ``of``, by which parts are told apart and added up."""
+    """One part of a figure: its exact euros, its kind, and what priced it: the sentence
+    that says so and ``of``, by which parts are told apart and added up."""
 
-    label: str
     euros: Fraction
     kind: Kind
     source: Said
@@ -468,7 +467,6 @@ def _price_steps(
                 continue
             figure.consumption.append(
                 Part(
-                    f"{radiator.name}, the advance payment",
                     units * rough.price,
                     Kind.ROUGH,
                     say("source_advance"),
@@ -483,7 +481,6 @@ def _price_steps(
             continue
         figure.consumption.append(
             Part(
-                f"{radiator.name}, {source.label}",
                 step.rated * source.price,
                 source.kind,
                 source.label,
@@ -514,7 +511,7 @@ def add_base(
             previous = figure.base[-1]
             figure.base[-1] = replace(previous, euros=previous.euros + amount)
         else:
-            figure.base.append(Part(f"base share, {source}", amount, kind, source, of))
+            figure.base.append(Part(amount, kind, source, of))
         day += timedelta(days=1)
 
 

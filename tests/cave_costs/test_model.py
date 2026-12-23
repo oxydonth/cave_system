@@ -36,10 +36,17 @@ from tests.cave_costs.synthetic import (
 
 
 def month_figure(
-    config: CostsConfig, ledger: Ledger, year: int, month: int, rough: model.Rough | None = None
+    config: CostsConfig,
+    ledger: Ledger,
+    year: int,
+    month: int,
+    rough: model.Rough | None = None,
+    only: str | None = None,
 ) -> model.Figure:
     chains = model.chains(config, ledger, TZ)
     windows = model.month_windows(config, chains, year, month, TZ)
+    if only is not None:
+        windows = {only: windows[only]}
     following = model.next_month(year, month)
     days = (date(year, month, 1), date(*following, 1))
     return model.figure(config, chains, windows, days, rough, TZ)
@@ -179,8 +186,8 @@ def test_a_bill_entered_later_prices_its_period_again_and_no_other() -> None:
         assert {p.kind for p in new.consumption} == {expected_after[1]}
     # December runs from the reading of 1 December to that of 1 January: its last ten hours
     # lie in 2026, whose price is the metering company's, before and after the bill alike.
-    december = month_figure(after, ledger, 2025, 12)
-    assert [(p.kind, p.euros) for p in december.consumption if "Wohnzimmer" in p.label] == [
+    living = month_figure(after, ledger, 2025, 12, only="living_window")
+    assert [(p.kind, p.euros) for p in living.consumption] == [
         (Kind.READ, (1500 - 1380) * Fraction("1.2") * Fraction("0.0873")),
         (Kind.PROVISIONAL, 30 * Fraction("1.2") * Fraction("0.085")),
     ]
@@ -402,10 +409,11 @@ def test_a_billed_period_whose_readings_match_adds_up_to_the_heating_total_in_ce
     end = day_start(date(2026, 1, 1), TZ)
     windows = {r: model.period_window(c, start, end) for r, c in chains.items()}
     whole = model.figure(config, chains, windows, (date(2025, 1, 1), date(2026, 1, 1)), None, TZ)
-    exact = [
-        sum((p.euros for p in whole.consumption if p.label.startswith(name)), Fraction(0))
-        for name in ("Wohnzimmer", "Schlafzimmer", "Bad")
-    ] + [whole.base_euros()]
+    alone = [
+        model.figure(config, chains, {radiator: windows[radiator]}, None, None, TZ)
+        for radiator in ("living_window", "bedroom_wall", "bathroom_towel")
+    ]
+    exact = [figure.consumption_euros() for figure in alone] + [whole.base_euros()]
     total = whole.total()
     assert total is not None
     assert cents(total) == 35496
