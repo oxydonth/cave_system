@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import subprocess
 import time
@@ -421,3 +422,44 @@ def test_the_phone_layout_finds_costs_and_a_missing_banner() -> None:
     costs = ("hui-statistic-card", {"entity": "sensor.x"}, "top: 300px; width: 100px; height: 60px")
     assert [p.split(":")[0] for p in _layout([*GOOD, costs])] == ["the start view shows costs"]
     assert _layout(GOOD, banner=True) == ["the banner does not begin on the first screen"]
+
+
+# Squares of random colours, `step` pixels wide: the smaller, the less a JPEG can do.
+NOISE = """<body style="margin:0"><canvas id="c" width="390" height="6000"></canvas><script>
+  const draw = document.getElementById('c').getContext('2d');
+  let seed = 1;
+  for (let y = 0; y < 6000; y += %d) for (let x = 0; x < 390; x += %d) {
+    seed = seed * 48271 %% 2147483647;
+    draw.fillStyle = '#' + (seed %% 0xffffff).toString(16).padStart(6, '0');
+    draw.fillRect(x, y, %d, %d);
+  }
+</script>"""
+
+
+@pytest.mark.parametrize(("step", "whole"), [(60, True), (3, False)])
+def test_the_copy_for_the_log_keeps_to_its_limit(tmp_path: Path, step: int, whole: bool) -> None:
+    path = tmp_path / "copy.jpg"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page(viewport={"width": 390, "height": 6000})
+                page.set_content(NOISE % ((step,) * 4))
+                check.log_copy(page, path)
+                page.set_content(f'<img src="data:image/jpeg;base64,{_base64(path)}">')
+                height = page.evaluate(
+                    "document.images[0].decode().then(() => document.images[0].naturalHeight)"
+                )
+            finally:
+                browser.close()
+    except PlaywrightError as error:
+        if "Executable doesn't exist" in str(error):
+            pytest.skip("no browser: uv run playwright install chromium")
+        raise
+    assert path.stat().st_size <= check.LOG_COPY_LIMIT
+    assert (height == 6000) is whole
+    assert height >= 6000 // 16
+
+
+def _base64(path: Path) -> str:
+    return base64.b64encode(path.read_bytes()).decode()

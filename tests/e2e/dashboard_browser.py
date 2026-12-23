@@ -588,11 +588,23 @@ def _screenshots(page: Page, name: str, out: Path, report: Report) -> None:
     report.screenshots.append(png)
     small = out / "log" / f"{name}.jpg"
     small.parent.mkdir(parents=True, exist_ok=True)
-    for quality in (50, 35, 25, 18, 12, 6):
-        page.screenshot(path=small, type="jpeg", quality=quality)
-        if small.stat().st_size <= LOG_COPY_LIMIT:
-            break
+    log_copy(page, small)
     report.log_copies.append(small)
+
+
+def log_copy(page: Page, path: Path) -> None:
+    """The window as a JPEG of at most ``LOG_COPY_LIMIT`` bytes: at the best quality that fits, and
+    of a page too long for the lowest one the upper half, quarter and so on. The PNG has it all."""
+    for quality in (50, 35, 25, 18, 12, 6):
+        page.screenshot(path=path, type="jpeg", quality=quality)
+        if path.stat().st_size <= LOG_COPY_LIMIT:
+            return
+    size = page.viewport_size or {"width": 1280, "height": 6000}
+    for part in (2, 4, 8, 16):
+        clip = {"x": 0, "y": 0, "width": size["width"], "height": size["height"] // part}
+        page.screenshot(path=path, type="jpeg", quality=12, clip=clip)  # type: ignore[arg-type]
+        if path.stat().st_size <= LOG_COPY_LIMIT:
+            return
 
 
 def check_view(
