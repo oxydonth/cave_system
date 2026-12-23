@@ -1093,7 +1093,7 @@ Planned and built by work package 43 (10 December 2026) at the owner's request. 
 
 **How the coldest wall is estimated.** DIN 4108-2, the German standard for the minimum thermal protection of buildings, asks that the inside surface of every thermal bridge stays warm enough to avoid mould: with 20 °C and 50 % inside and -5 °C outside, at least 12.6 °C, where the air's humidity would reach 80 % (the Umweltbundesamt's guide of 2005, page 43, citing DIN 4108-2:2003-07). As a temperature factor, f_Rsi = (θsi − θe) / (θi − θe), the surface's temperature above the outside's as a share of the room's: at least 0.70 (energie-experten.org, read on 7 December 2026). The standard itself was not read: it is sold, and the sources above quote it; a 2026 edition may have replaced the 2013 one, which the guard's figures do not depend on. The guard takes the factor as given (`surface_factor`, 0.70) and computes:
 
-- the surface's temperature θsi = θe + f_Rsi · (θi − θe), from the room's temperature θi and the outdoor temperature θe;
+- the surface's temperature θsi = θe + f_Rsi · (θi − θe), from the room's temperature θi and the outdoor temperature θe, and never above θi: on a day warmer than the room the wall counts as warm as the room (a wall against the ground is colder still);
 - the vapour pressure of the room's air e = RH · e_w(θi), and the dew point from it, with the Magnus formula and the coefficients of the WMO's guide (WMO-No. 8, Annex 4.B): e_w(t) = 6.112 hPa · exp(17.62 t / (243.12 °C + t)), for -45 to 60 °C;
 - the surface's relative humidity e / e_w(θsi), at most 100 %.
 
