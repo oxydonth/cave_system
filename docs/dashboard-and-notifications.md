@@ -13,8 +13,10 @@ glance on one screen, and every detail is one tap away. Its tabs are **Home** (t
 **Costs** (only with a cost configuration, below), **Plan** (only with `cave/plan.yaml`, below)
 and **More**. Maintenance, the insights (only with `insights:` in `heating.yaml`) and each room's
 page are subviews, not tabs: each has a back arrow, maintenance and the insights to "More", a
-room's page to the start view. Every address stays as it was: `/cave-heating/rooms` (the start
-view), `/cave-heating/maintenance`, `/cave-heating/costs`, `/cave-heating/insights` and
+room's page to the start view. With parcels there is one more subview, the parcels' page
+(`/cave-heating/parcels`), whose back arrow leads back to where it was opened. Every address stays
+as it was: `/cave-heating/rooms` (the start view), `/cave-heating/maintenance`,
+`/cave-heating/costs`, `/cave-heating/insights` and
 `/cave-heating/room-<room id>`, so bookmarks and the notifications' buttons keep their targets;
 "More" is `/cave-heating/more` and the plan `/cave-heating/plan`. On a phone the cards stand in
 one column; on a wider screen the sections stand side by side. The rooms are in the order of
@@ -39,14 +41,13 @@ rooms view before:
 
 | Section | Cards |
 |---|---|
-| The ways on | **Maintenance** (a tap opens the maintenance view, below) and, with `insights:`, **Insights** (the insights view, below) |
+| The ways on | **Maintenance** (a tap opens the maintenance view, below), with `insights:` **Insights** (the insights view, below) and, with `cave/parcels.yaml`, **Parcels** (the parcels' page, below) |
 | Home | The away temperature; the outdoor temperature and the season with since when and whether a hand change holds, and the switches of the window reminder and of the airing reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); and last the holiday's card, only with `holiday:` (below) |
 | Mould risk | Only with `mould:` (below) |
 | Week plan | Only for the rooms whose `schedule` is a schedule helper (`schedule.…`): per room its comfort times, Monday to Sunday, consecutive days with the same times on one line ("Mon–Fri: 06:00–08:00, 17:00–22:00", "Sun: eco all day"), and where to change them. A room without a schedule, or whose schedule is an `input_boolean` or a binary sensor, is left out; without any such room there is no week plan |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13): a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
 | Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
 | Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17): a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy (and euros, with `price_entity`). Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
-| Parcels | Only with parcels (`cave/parcels.yaml`, concept section 19, [parcels.md](parcels.md)): the heading "Parcels" and a line per parcel with its carrier and its day and time window, or its status, and a note when the mailbox has been unreachable for more than a day |
 | Bins | Only with bin days (`cave/bins.yaml`, concept section 21, [bins.md](bins.md)): the heading "Bins", every bin's next date and until when the dates reach, or that no date is left; with the city's form also what asking it came to and the number of unknown entries, when there is something |
 | Weather warnings | Only with weather warnings (`cave/dwd.yaml`, concept section 22, [weather-warnings.md](weather-warnings.md)): the heading "Weather warnings" ("Wetterwarnungen" with the message language Deutsch), every warning with its kind, level and times, the weather service's text in German, and its source; or since when there is no news, or that the warnings are not set up |
 | TV | Only with a TV (`cave/tv.yaml`, concept section 23, [tv.md](tv.md)): what is on, or "Off", and while it is on its play, pause and volume keys (no volume keys with `receiver: true`) and "Switch off" |
@@ -67,7 +68,7 @@ nothing else changed, and no entity, setting or notification:
 | The home's section: the away temperature, the season, the switches, the holiday | "More", "Home" |
 | Mould risk, week plan | "More" |
 | Garage door, cooling, laundry | "More", complete; on the start view a line only while each has something to say |
-| Parcels (work package 72) | "More", complete; on the start view a card only while a parcel is expected or was delivered today |
+| Parcels (work package 72) | Their own page, reached from "More"; on the start view a card only while a parcel is expected or was delivered today |
 | Bin days (work package 81) | "More", complete; on the start view a line only while a collection is today or tomorrow, or no date is left |
 | Weather warnings (work package 83) | "More", complete; on the start view a card only while a line is due, or there is no news |
 | The Maintenance and Insights tabs | Subviews with the same addresses, reached from "More" (and maintenance from the banner) |
@@ -136,7 +137,21 @@ the plugs' switches are not on it, and the only action is the press of "Emptied"
 
 **The parcels' cards.** Only with `cave/parcels.yaml` (concept section 19, [parcels.md](parcels.md)):
 on the start view, only while a parcel is expected or was delivered today, a card with the number
-of parcels and the next arrival (a tap opens "More"); on "More" the list. Both are built-in cards.
+of parcels and the next arrival (a tap opens the parcels' page); on "More" the card **Parcels**,
+which opens the same page and is there also while nothing is expected. All are built-in cards.
+
+**The parcels' page** (`/cave-heating/parcels`) has one block per parcel: the carrier, then the
+expected day and time window ("today 14:00–16:00", "by Fri 25.12.", "no day known yet") and
+"announced" or "out for delivery"; or "ready for pickup", "could not be delivered", "overdue" (with
+the day it was expected) or "delivered today". What comes next stands first: today's with a time
+window, today's without one, "by" a day whose first day has come, out for delivery without a day,
+waiting in a shop, later days, no day known, not delivered, overdue and last delivered. The start
+view's card and the wall card's chip name the first of these that is still to come (the chip says
+"on the way" for one out for delivery without a day). Without a parcel the page says "No parcel is
+expected."; while the parcels are not known (the sensor missing or unavailable) it says "Nothing is
+known about the parcels at the moment.", and the card and the chip are not shown. It also says when
+the mailbox has been unreachable for more than a day. Its back arrow leads back to where it was opened (the start view,
+"More" or a wall dashboard), and to the start view when it was opened by its address.
 
 **The bin days' cards.** Only with `cave/bins.yaml` (concept section 21, [bins.md](bins.md)): on the
 start view, only while a collection is today or tomorrow, a line such as "Tomorrow: paper, organic"
@@ -409,7 +424,7 @@ switch it off, and a home without rooms gets a note there instead.
 
 | Part | What it shows and does |
 |---|---|
-| Top left | A chip per `presence` entity (its friendly name and "home" or "out"), a chip per machine of `laundry.yaml` (off, running with the time since its start, done, interrupted or not reachable; a tap opens its details, nothing switches it), and, with `cave/parcels.yaml`, one chip for the parcels while one is expected or was delivered today, with the number and the next arrival ("2 Pakete · Hermes heute 14:00–16:00"; a tap opens "More"), and, with `cave/bins.yaml`, one chip while a collection is today or tomorrow ("Tomorrow: paper, organic") or no date is left (a tap opens "More") |
+| Top left | A chip per `presence` entity (its friendly name and "home" or "out"), a chip per machine of `laundry.yaml` (off, running with the time since its start, done, interrupted or not reachable; a tap opens its details, nothing switches it), and, with `cave/parcels.yaml`, one chip for the parcels while one is expected or was delivered today, with the number and the next arrival ("2 Pakete · Hermes heute 14:00–16:00"; a tap opens the parcels' page, whose back arrow leads back to the wall), and, with `cave/bins.yaml`, one chip while a collection is today or tomorrow ("Tomorrow: paper, organic") or no date is left (a tap opens "More") |
 | Top middle | Time and date |
 | Top right | With `cave/dwd.yaml`, a chip per weather warning line as on the start view, one for the open windows, or since when there is no news (a tap opens "More"); a chip per kind of attention that is not zero (`sensor.cave_attention_*`, a tap opens the maintenance view), the weather and the outdoor values (below) |
 | Room tiles | Per room, in the order of `heating.yaml` with the watched rooms last: temperature, humidity, the last 24 hours as a line, and the target with its reason, "Window open", "High mould risk" or "Not reachable". A tap puts the room into the dial |

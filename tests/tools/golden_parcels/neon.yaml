@@ -37,7 +37,7 @@ views:
     home_mode: select.cave_home_mode
     parcels:
       entity: sensor.cave_parcels
-      path: /cave-heating/more
+      path: /cave-heating/parcels
     words:
     - - en.parcel
       - parcel

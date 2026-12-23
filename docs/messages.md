@@ -1021,7 +1021,14 @@ table, then this page.
 | {number} parcels | {number} Pakete |
 | Parcel delivered | Paket zugestellt |
 | On its way | Unterwegs |
+| What is on its way, and when it is expected. | Was unterwegs ist und wann es erwartet wird. |
+| announced | angekündigt |
+| out for delivery | in Zustellung |
+| delivered today | heute zugestellt |
+| no day known yet | noch kein Termin bekannt |
+| expected {date} | erwartet {date} |
 | No parcel is expected. | Kein Paket erwartet. |
+| Nothing is known about the parcels at the moment. | Zu den Paketen ist gerade nichts bekannt. |
 | The mailbox has not been reachable for more than a day, so the list may be out of date. | Das Postfach ist seit über einem Tag nicht erreichbar, die Liste ist vielleicht veraltet. |
 | Cameras | Kameras |
 | Not an alarm system: without power, internet or the camera maker's servers it sees nothing and says nothing. | Keine Alarmanlage: Ohne Strom, Internet oder die Server des Herstellers sieht und meldet die Kamera nichts. |

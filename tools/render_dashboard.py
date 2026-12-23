@@ -1223,6 +1223,7 @@ MORE_PATH = "more"
 PLAN_PATH = "plan"
 MAINTENANCE_PATH = "maintenance"
 INSIGHTS_PATH = "insights"
+PARCELS_PATH = "parcels"
 OCCUPIED = "binary_sensor.cave_home_occupied"
 HOME_MODE = "select.cave_home_mode"
 # The notification package's judgement of batteries and silent devices, with the thresholds
@@ -2398,7 +2399,7 @@ def load_parcels(path: Path) -> bool:
     return True
 
 
-# The words of one parcel of the list, and the list's line: its day and window, or its status.
+# The words of one parcel: its day and window, or its status.
 # A day with a `day_latest` ("1-2 Werktage") is said as "by" the last one.
 _PARCEL_MACROS = """\
 {%- set carriers = {'dhl': 'DHL', 'hermes': 'Hermes', 'dpd': 'DPD', 'ups': 'UPS',
@@ -2413,12 +2414,17 @@ _PARCEL_MACROS = """\
 {%- if p.day_latest %}@BY_DATE@{% else %}{{ date }}{% endif -%}
 {%- endif -%}
 {%- endmacro -%}
+{%- macro dated(p) -%}
+{%- set d = p.day_latest or p.day -%}
+{%- if d is string and d | as_datetime(none) is not none %}1{% endif -%}
+{%- endmacro -%}
 {%- macro when(p) -%}
-{%- set last = p.day_latest or p.day -%}
+{%- set last = (p.day_latest or p.day) if dated(p) else '' -%}
 {%- if p.status == 'ready_for_pickup' %}@parcel_ready@
 {%- elif p.status == 'not_delivered' %}@parcel_not_delivered@
 {%- elif p.status == 'delivered' %}@parcel_delivered@
 {%- elif p.overdue %}@parcel_overdue@
+{%- elif not last and p.status == 'out_for_delivery' %}@parcel_out@
 {%- elif not last %}@parcel_on_its_way@
 {%- else -%}
 {%- if p['from'] and p.until %}@BETWEEN@
@@ -2431,7 +2437,7 @@ _PARCEL_MACROS = """\
 
 
 def _parcel_macros() -> str:
-    """The macros of both of the parcels' cards, with their texts."""
+    """The macros of the start view's card and of the parcels' page, with their texts."""
     day = "{{ day_said(p, last) }}"
     return _slots(
         _PARCEL_MACROS,
@@ -2446,23 +2452,43 @@ def _parcel_macros() -> str:
     )
 
 
+# Where a parcel stands, what comes next first, for the page and for the start view's "next": due
+# today with a window (0), without (1), "by" a day with its first day come (2), out for delivery
+# without a day (3), waiting in a shop (4), later (5), no day known (6), not delivered (7),
+# overdue (8), delivered (9). Within a place the entity's order (by day and time) stays.
+_PARCEL_RANK = """\
+{%- macro rank(p) -%}
+{%- set last = (p.day_latest or p.day) if dated(p) else '' -%}
+{%- set today = now().date().isoformat() -%}
+{%- if p.status == 'delivered' %}9
+{%- elif p.status == 'not_delivered' %}7
+{%- elif p.status == 'ready_for_pickup' %}4
+{%- elif p.overdue %}8
+{%- elif not last and p.status == 'out_for_delivery' %}3
+{%- elif not last or last < today %}6
+{%- elif (p.day if p.day is string else last) > today %}5
+{%- elif p.day_latest %}2
+{%- elif p['from'] or p.until %}0
+{%- else %}1
+{%- endif -%}
+{%- endmacro -%}
+"""
+
+
 def parcels_summary_template() -> str:
     """The start view's card: the number of parcels and the next arrival."""
     return _with_helpers(
-        _parcel_macros() + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}\n"
+        _parcel_macros()
+        + _PARCEL_RANK
+        + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}\n"
         "{%- set n = states('sensor.cave_parcels') | int(0) -%}\n"
-        "{%- set today = now().date().isoformat() -%}\n"
-        "{%- set found = namespace(today=none, shop=none, later=none) -%}\n"
-        "{%- for p in list\n"
-        "      if p.status not in ['delivered', 'not_delivered'] and not p.overdue -%}\n"
-        "{%- if p.status == 'ready_for_pickup' -%}\n"
-        "{%- set found.shop = found.shop or p -%}\n"
-        "{%- elif (p.day_latest or p.day or '') >= today -%}\n"
-        "{%- if p.day <= today -%}{%- set found.today = found.today or p -%}\n"
-        "{%- else -%}{%- set found.later = found.later or p -%}{%- endif -%}\n"
-        "{%- endif -%}\n"
+        "{%- set found = namespace(next=none) -%}\n"
+        "{%- for place in '012345' -%}\n"
+        "{%- for p in list if rank(p) == place -%}\n"
+        "{%- set found.next = found.next or p -%}\n"
         "{%- endfor -%}\n"
-        "{%- set next = found.today or found.shop or found.later -%}\n"
+        "{%- endfor -%}\n"
+        "{%- set next = found.next -%}\n"
         "**{% if n > 1 %}"
         + _raw("parcels_many", number="{{ cave_number(n) }}")
         + "{% elif n %}{#\n#}"
@@ -2477,15 +2503,51 @@ def parcels_summary_template() -> str:
     )
 
 
-def parcels_list_template() -> str:
-    """The list on "More": every parcel, and the mailbox unreachable for a day."""
+def parcels_page_template() -> str:
+    """The parcels' page: a block per parcel, what comes next first, and the mailbox unreachable
+    for a day. A block says the carrier, then when (or what became of it), then how it stands."""
     return _with_helpers(
-        _parcel_macros() + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}\n"
+        _parcel_macros()
+        + _PARCEL_RANK
+        + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') -%}\n"
         "{%- set since = state_attr('sensor.cave_parcels', 'mailbox_since') -%}\n"
-        "{%- for p in list %}\n"
-        "- **{{ cave_name(carriers[p.carrier]) }}**: {{ when(p) }}\n"
-        "{%- else %}\n" + _raw("parcels_none") + "\n"
+        "{%- set shown = namespace(any=false) -%}\n"
+        "{%- set missing = list is none\n"
+        "      or states('sensor.cave_parcels') in ['unknown', 'unavailable'] -%}\n"
+        "{%- for place in '0123456789' if not missing %}\n"
+        "{%- for p in list if rank(p) == place %}\n"
+        "{%- if shown.any %}\n"
+        "\n"
+        "---\n"
+        "{%- endif %}\n"
+        "{%- set shown.any = true %}\n"
+        "\n"
+        "### {{ cave_name(carriers[p.carrier]) }}\n"
+        "\n"
+        "{%- if place == '9' %}\n"
+        "**" + _raw("parcel_delivered_today") + "**\n"
+        "{%- elif place in '3478' %}\n"
+        "**{{ when(p) }}**\n"
+        "{%- if place == '8' and dated(p) %}\n"
+        "{% set date = cave_date((p.day_latest or p.day) | as_datetime, 'weekday') %}{#\n#}"
+        + _raw("parcel_was_expected", date="{{ date }}")
+        + "\n"
+        "{%- endif %}\n"
+        "{%- else %}\n"
+        "**{% if dated(p) %}{{ when(p) }}{% else %}{#\n#}"
+        + _raw("parcel_no_day")
+        + "{% endif %}**\n"
+        "{% if p.status == 'out_for_delivery' %}{#\n#}"
+        + _raw("parcel_out")
+        + "{% else %}{#\n#}"
+        + _raw("parcel_announced")
+        + "{% endif %}\n"
+        "{%- endif %}\n"
         "{%- endfor %}\n"
+        "{%- endfor %}\n"
+        "{%- if missing %}\n" + _raw("parcels_unknown") + "\n"
+        "{%- elif not shown.any %}\n" + _raw("parcels_none") + "\n"
+        "{%- endif %}\n"
         "{%- if since and as_timestamp(now()) - as_timestamp(since) > 86400 %}\n"
         "\n" + _raw("parcels_mailbox") + "\n"
         "{%- endif %}\n"
@@ -2497,20 +2559,25 @@ def parcels_status() -> Card:
     return {
         "type": "markdown",
         "content": parcels_summary_template(),
-        "tap_action": _navigate(MORE_PATH),
+        "tap_action": _navigate(PARCELS_PATH),
         "visibility": [
             {"condition": "numeric_state", "entity": PARCELS, "attribute": "listed", "above": 0}
         ],
     }
 
 
-def _parcels_section() -> dict[str, Any]:
-    return _section(
-        [
-            {"type": "heading", "heading": _t("parcels"), "icon": "mdi:package-variant-closed"},
-            {"type": "markdown", "content": parcels_list_template()},
-        ]
-    )
+def _parcels_view() -> dict[str, Any]:
+    """The parcels' page, a subview without a ``back_path``: the back arrow then leads where the
+    tap came from (the start view, "More" or the wall dashboard), and to the start view when the
+    page was opened by its address."""
+    return {
+        "title": _t("parcels"),
+        "path": PARCELS_PATH,
+        "icon": "mdi:package-variant-closed",
+        "subview": True,
+        "type": "sections",
+        "sections": [_section([{"type": "markdown", "content": parcels_page_template()}])],
+    }
 
 
 # ---------------------------------------------------------------------------------------------
@@ -4704,6 +4771,8 @@ def _more_view(
     links = [_link(_t("title_maintenance"), _t("maintenance_link"), MAINTENANCE_PATH)]
     if home.insights:
         links.append(_link(_t("title_insights"), _t("insights_link"), INSIGHTS_PATH))
+    if parcels:
+        links.append(_link(_t("parcels"), _t("parcels_link"), PARCELS_PATH))
     week = _week_cards(home.rooms, home.preheat)
     graph = temperature_graph(home)
     seen = camera_cards(cameras.cameras if cameras is not None else ())
@@ -4721,7 +4790,6 @@ def _more_view(
             *([_garage_section(garage)] if garage is not None else []),
             *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
             *([_laundry_section(laundry)] if laundry is not None else []),
-            *([_parcels_section()] if parcels else []),
             *([_section(seen)] if seen else []),
             *([_bins_section()] if bins else []),
             *([_section(graph)] if graph else []),
@@ -4956,7 +5024,7 @@ def wall_card(
                 "rooms": len(home.room_names),
             }
     if parcels:
-        found["parcels"] = {"entity": PARCELS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
+        found["parcels"] = {"entity": PARCELS, "path": f"{DASHBOARD_URL}/{PARCELS_PATH}"}
     if bins:
         found["bins"] = {"entity": BINS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
     if tv is not None:
@@ -5225,13 +5293,14 @@ def build_dashboard(
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
     tile per lamp on the start view and on the page of the room it names, with ``laundry`` the
-    laundry's card, with ``plan`` the plan view, with ``parcels`` the parcels' cards, with
+    laundry's card, with ``plan`` the plan view, with ``parcels`` the parcels' cards and page, with
     ``cameras`` a card per camera on More and on the page of its room, and on the start view
     while nobody is home, with ``bins`` the bin days', with ``warnings`` the weather warnings'.
 
     The tabs are the start view (Home), Costs (with costs), Plan (with a plan) and More; after
-    them, as subviews, maintenance and the insights, whose back arrow leads to More, and each
-    room's page, which its line opens and whose back arrow leads to the start view.
+    them, as subviews, maintenance and the insights, whose back arrow leads to More, the parcels'
+    page, whose back arrow leads back to where it was opened, and each room's page, which its line
+    opens and whose back arrow leads to the start view.
     """
     views: list[dict[str, Any]] = [
         _start_view(home, garage, cooling, lamps, laundry, parcels, cameras, bins, warnings, tv)
@@ -5246,6 +5315,8 @@ def build_dashboard(
     views.append(_subview_of_more(_maintenance_view(home)))
     if home.insights:
         views.append(_subview_of_more(_insights_view(home)))
+    if parcels:
+        views.append(_parcels_view())
     views.extend(
         _room_view(
             room,
