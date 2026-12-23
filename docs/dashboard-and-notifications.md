@@ -370,7 +370,8 @@ cards only:
   month and radiator, and a statistic card per radiator for the last calendar month, both from
   the long-term statistics `cave_costs:<radiator>_units`.
 - **Two weeks**: the first day of each week, and the two compared from the readings taken at
-  their edges.
+  their edges, with the degree-days of each week: the percentage corrects nothing, neither for
+  the weather nor between radiators of different rating factors.
 - **Euros**: per room and for the flat, last month, this billing period and the previous one,
   each with its kind (billed, read, provisional, rough, not priced), and the rough scale's
   sentence that rough euros add up to the advance payment and cannot foretell a refund or a back
@@ -392,6 +393,11 @@ cards only:
   number box and dates), the button that calculates, and the answer with its range and what the
   model leaves out, or what readings are missing (rule K9); with `cooling`, also the cooling
   target, answered in kWh.
+- **What did it bring?**, only with `changes` in `costs.yaml`, below the calculator: a paragraph
+  per change, newest first, with whether the room's radiators counted fewer units at equal
+  weather, as a range, or why that cannot be told; with `waiting` and "cannot tell" no
+  percentage ([costs.md](costs.md#13-what-did-it-bring)). Not on the wall, not on the start view,
+  and no message.
 - **Bills**: each bill against the readings, per allocator and for the heating total (rule K6),
   and the monthly information against the radiators.
 

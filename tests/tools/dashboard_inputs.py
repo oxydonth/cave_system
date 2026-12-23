@@ -117,6 +117,7 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["costs"]["radiators"][0]["exchanges"] = [
         {"date": "2025-11-03", "serial": "90000099", "from": "2025-11-03"}
     ]
+    home["costs"]["changes"] = [{"date": "2025-11-03", "what": "A new schedule"}]
     home["cooling"] = copy.deepcopy(golden["measured_costs"]["cooling"])
     home["laundry"] = copy.deepcopy(golden["measured_costs"]["laundry"])
     for room in home["cooling"]["rooms"]:

@@ -139,6 +139,8 @@ def plan(config: CostsConfig | None, cooled: dict[str, str] | None = None) -> li
         Planned("button", "correct_reading", "correct_reading"),
         Planned("button", "confirm_reading", "confirm_reading"),
     ]
+    if config.changes:
+        planned.append(Planned("sensor", "changes", "changes"))
     return planned
 
 

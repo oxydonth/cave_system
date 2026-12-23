@@ -116,6 +116,24 @@ def test_the_two_chosen_weeks() -> None:
     ]
 
 
+def test_the_two_weeks_say_their_weather_and_correct_nothing() -> None:
+    config = load(config_data(outdoor_temperatures={"months": {"2025-02": {"mean": 2}}}))
+    ledger = Ledger()
+    for radiator in ("living_window", "bedroom_wall", "bathroom_towel"):
+        for day, value in ((3, 100), (10, 170), (17, 220)):
+            record(ledger, config, radiator, at(2025, 2, day, 8), value)
+    chosen = (date(2025, 2, 3), date(2025, 2, 10))
+    built = report.build(config, ledger, at(2025, 2, 18), TZ, weeks=chosen)
+    attributes = built.week_comparison.attributes
+    # Seven days of 20 - 2 each; the percentage is of the raw units all the same.
+    assert (attributes["degree_days_a"], attributes["degree_days_b"]) == (126, 126)
+    assert built.week_comparison.state == round((150 - 210) / 210 * 100, 1)
+    assert "Nothing is corrected for the weather." in attributes["note"]
+    # The table's long-term means are not this year's weather.
+    plain = report.build(load(config_data()), ledger, at(2025, 2, 18), TZ, weeks=chosen)
+    assert plain.week_comparison.attributes["degree_days_a"] is None
+
+
 def test_due_radiators_from_the_reminder_moment() -> None:
     config = load(config_data(reminder={"day": 3, "time": "18:30"}))
     ledger = Ledger()

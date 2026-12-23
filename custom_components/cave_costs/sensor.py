@@ -10,6 +10,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .effect import Outcome
 from .entity import CostsEntity, Planned, attributes, planned_for
 from .language import current
 from .report import Shown
@@ -32,6 +33,10 @@ async def async_setup_entry(
 
 class CostSensor(CostsEntity, SensorEntity):
     """One figure of the report."""
+
+    # The paragraphs of ``sensor.cave_costs_changes`` are computed again from the readings, so
+    # the recorder keeps none of them.
+    _unrecorded_attributes = frozenset({"changes"})
 
     def __init__(self, runtime: CostsRuntime, planned: Planned) -> None:
         super().__init__(runtime, planned)
@@ -64,6 +69,9 @@ class CostSensor(CostsEntity, SensorEntity):
             self._attr_suggested_display_precision = 1
         elif what == "calculator":
             self._attr_native_unit_of_measurement = "%"
+        elif what == "changes":
+            self._attr_device_class = SensorDeviceClass.ENUM
+            self._attr_options = [outcome.value for outcome in Outcome]
         elif what == "bill_check":
             self._attr_device_class = SensorDeviceClass.ENUM
             self._attr_options = ["no_bill", "not_compared", "matches", "differs", "incomplete"]

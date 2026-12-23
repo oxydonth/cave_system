@@ -10,7 +10,8 @@ Costs are optional. A home without `cave/costs.yaml` has no costs view, no cost 
 reading reminder; the heating does not notice either way (rule K1: the costs change nothing in
 the heating). A home with the PortaSplit can also see what its electricity costs
 ([section 11](#11-what-the-cooling-costs)), and what devices on a metering plug used and cost
-([section 12](#12-what-the-machines-cost)).
+([section 12](#12-what-the-machines-cost)). And after a change, it can tell whether the radiators
+counted less since ([section 13](#13-what-did-it-bring)).
 
 ## 1. Note the readings from this month on
 
@@ -147,7 +148,8 @@ radiators:
 
 An **exchange** is written under the radiator (there is no service or form for it): its date, the old allocator's final value, the
 new one's serial number and start value (usually 0), and, if the scale or factor changed, a new
-range under `ratings` from that date. Apply it **before** you enter the new allocator's first
+range under `ratings` from that date. A factor you do not know is left out of the new range
+(give the scale only): a guessed one would be taken for the truth. Apply it **before** you enter the new allocator's first
 reading: until then the system knows only the old allocator, refuses the new one's low value as
 lower than the one before, and says that an exchange entered and applied allows it. Then:
 
@@ -593,3 +595,100 @@ is on the laundry's card; earlier runs are in Home Assistant's history of the ma
 **Check it once.** Put your contract's working price in, run the dryer once and compare the
 figure with the counter on the plug's own page.
 
+
+## 13. What did it bring?
+
+After a change (a thermostat on a radiator, a lower temperature, a new schedule) the costs view
+can say whether the room's radiators counted fewer units at equal weather, as a range, in its
+section **What did it bring?** below the calculator (concept sections 15.6, 15.8 and 15.9).
+
+**Read on the day.** On the day of a change, read the allocators of that room and enter them
+with the form on the costs view. A reading not taken that day cannot be made up. Everything else
+can wait: the comparison is computed from stored readings, so a change of today can be entered
+in the file months later. Then read as usual; the first answer comes with the first reading
+that gives 14 days of *after*, which begins 3 to 7 days after the change: on day 17 with daily
+readings, on day 21 with weekly ones.
+
+### What can be seen at all
+
+Know this before you write the key: most small changes end in "cannot tell". These numbers
+come from a model of invented rooms with sun, habits and a building's ups and downs, not from a
+home.
+
+- A comfort temperature 1 °C lower, 16 hours a day, brings about 4 % in the simulator's room; an
+  eco temperature 2 °C lower about 3 %; six comfort hours less a day about 6 %. A radiator held
+  at 23 °C day and night that gets a schedule of 20 and 16 °C: about 20 %.
+- How often the rules then say "less":
+
+| Truly less | After 28 days | After 56 days |
+|---|---|---|
+| nothing | 1 of 50 | 1 of 80 |
+| 10 % | 1 of 9 | 1 of 5 |
+| 20 % | 1 of 2 | 7 of 10 |
+| 30 % | 9 of 10 | nearly always |
+
+The figures rest on invented homes. A home with stronger ups and downs than those sees more
+false claims until it has readings enough for its own quiet stretches to widen the range. A
+change from mid-February on is the weakest case: winter is then compared with spring, the sun
+grows, and even 30 % less shows in only about 6 of 10 homes after 28 days, in some kinds of homes
+in 3 of 10, and waiting longer does not help there. Leave four weeks between two changes: closer
+ones are judged as one.
+
+So one degree less will nearly always end in "cannot tell", with daily readings too. For that
+question the [calculator](#9-days-weeks-and-what-if) is the better tool. A thermostat on a
+radiator that used to run all day can be seen.
+
+### Enter the change
+
+In `cave/costs.yaml`, then `./cave apply`:
+
+```yaml
+changes:
+  - date: 2026-11-02
+    rooms: [living_room]        # left out: the whole flat
+    what: "Thermostat on the second radiator"
+```
+
+`date` is the day, `rooms` are rooms of this file that have a radiator, `what` is one line of at
+most 80 characters, shown as you typed it. At most 50 entries. Refused, each by its field: an
+unknown room or one without a radiator, and a room named twice for one day (a change without
+`rooms` names every room). Two changes on one day cannot be told apart.
+
+A release before this one does not know the key and refuses the file. Whoever goes back by hand
+takes `changes` out first; the update's own way back is not concerned, since it uses the file
+from before.
+
+### The answer
+
+Each change has a paragraph, newest first. Its result is one of:
+
+- **less** or **more**: a range in percent, never a single number. It is said only when the whole
+  range lies on one side of zero, also after the rooms without a change are taken into account.
+- **cannot tell**: no percentage, but one reason: too small to be seen here (a change of less
+  than about 20 % does not show), the other rooms used less too, a rating factor is not known,
+  the outdoor temperature is not known, there was no heating before, or too little time before.
+  "Yet" and a date mean a later look may still tell.
+- **waiting**: no percentage either, with the date from which a reading helps. A missing
+  reference-date value waits too, with the radiator's name: enter it (section 7).
+
+It looks at the first reading that gives 14, 28 and 56 days after the change, and at no other:
+whoever looks every day finds a saving by chance. Monthly readings with one on the day of the
+change need about four weeks before and after for a large change (30 %), two months each for 20 %
+to mostly show. Without a reading on the day, it takes 5 to 9 weeks after the change. Daily
+readings by radio (section 10) give the exact day, not a finer range.
+
+What is compared is units, the figure the bill counts, not heat and not euros.
+
+### What it cannot take out
+
+- The sun: a south room in December and in March are two rooms. The other rooms help only as far
+  as they face the same way.
+- The neighbours' heating, guests, cooking, a door now left open, a curtain in front of a
+  radiator, windows open longer.
+- Heat that moves between rooms: the room's own saving is then larger than the flat's.
+- An allocator with one sensor behind a cover or a curtain counts more, without more heat.
+- A radiator without an allocator in the file: the system does not know that it took over.
+
+The outdoor temperature has to be real: the outdoor entity, or a month's real mean under
+`outdoor_temperatures.months` (section 9). The table's long-term means are never used here, so
+without either the answer is "cannot tell".

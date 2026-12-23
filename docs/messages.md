@@ -504,7 +504,51 @@ table, then this page.
 | They spread euros over raw units, because a scale or factor is unknown. | Sie verteilen die Euro nach Roheinheiten, weil eine Skala oder ein Faktor unbekannt ist. |
 | Before a year of readings, the year is extrapolated by its degree-days. | Solange noch kein Jahr abgelesen ist, wird das Jahr nach seinen Gradtagen hochgerechnet. |
 | Shares of raw units: while a scale or rating factor is unknown, they may differ from what will be billed. | Anteile an Roheinheiten: Solange eine Skala oder ein Bewertungsfaktor unbekannt ist, können sie von der Abrechnung abweichen. |
-| Raw units of each radiator compared with itself: a real measurement in any scale. | Roheinheiten jedes Heizkörpers mit sich selbst verglichen: in jeder Skala eine echte Messung. |
+| Raw units of the radiators are added up, which is no fair sum while their rating factors differ. Nothing is corrected for the weather. | Addiert werden die Roheinheiten der Heizkörper, was bei verschiedenen Bewertungsfaktoren keine faire Summe ist. Das Wetter wird nicht herausgerechnet. |
+| The whole flat. | Die ganze Wohnung. |
+| Rooms: {rooms}. | Räume: {rooms}. |
+| Changes less than 28 days apart are judged as one: {days}. | Änderungen mit weniger als 28 Tagen Abstand werden als eine beurteilt: {days}. |
+| {low} to {high} % fewer units at equal weather. | {low} bis {high} % weniger Einheiten bei gleichem Wetter. |
+| {low} to {high} % more units at equal weather. | {low} bis {high} % mehr Einheiten bei gleichem Wetter. |
+| Waiting. | Noch offen. |
+| Cannot tell. | Nicht zu erkennen. |
+| Cannot tell yet. | Noch nicht zu erkennen. |
+| A reading on or after {day} helps. | Eine Ablesung ab dem {day} hilft weiter. |
+| The reference-date value of {radiator} is missing, the one the display shows after "M". | Für {radiator} fehlt der Stichtagswert (den das Display nach „M“ zeigt). |
+| The units of {radiator} are not known: its readings go down. | Die Einheiten von {radiator} sind unbekannt: Die Ablesungen werden kleiner. |
+| {radiator} was not read when the other radiators were. | {radiator} wurde nicht zusammen mit den anderen Heizkörpern abgelesen. |
+| Too small to be seen here: a change of less than about {percent} % does not show. The calculator says what such a change should bring. | Zu klein, um es hier zu sehen: Eine Änderung unter etwa {percent} % zeigt sich nicht. Der Rechner sagt, was so eine Änderung bringen müsste. |
+| The other rooms changed the same way, so the building or the season may be the cause. | Die anderen Räume haben sich genauso verändert. Das kann am Gebäude oder an der Jahreszeit liegen. |
+| The rating factor of {radiator} is not known. | Der Bewertungsfaktor von {radiator} ist nicht bekannt. |
+| The outdoor temperature is not known for enough of the days. Enter the month's mean in costs.yaml or name an outdoor sensor. | Die Außentemperatur ist nicht für genügend Tage bekannt. Trag das Monatsmittel in costs.yaml ein oder nenne einen Außenfühler. |
+| There was hardly any heating before the change, so there is nothing to compare with. | Vor der Änderung wurde kaum geheizt, es gibt also nichts zum Vergleichen. |
+| There are less than 14 days of readings before the change. | Vor der Änderung liegen weniger als 14 Tage Ablesungen vor. |
+| The next change, or 180 days, came before 14 days of readings after this one. | Die nächste Änderung oder die Grenze von 180 Tagen kam, bevor 14 Tage Ablesungen danach vorlagen. |
+| The heating was turned down on far more days of one side. | Auf einer Seite war die Heizung an viel mehr Tagen heruntergeregelt. |
+| Judged from the first {days} days of readings after the change. | Beurteilt anhand der ersten {days} Tage mit Ablesungen nach der Änderung. |
+| The next look is with a reading from {day}. | Die nächste Prüfung folgt mit einer Ablesung ab dem {day}. |
+| Before: {first} to {last}, {days} days, {units} units, {degree_days} degree-days. | Vorher: {first} bis {last}, Tage: {days}, Einheiten: {units}, Gradtage: {degree_days}. |
+| After: {first} to {last}, {days} days, {units} units, {degree_days} degree-days. | Nachher: {first} bis {last}, Tage: {days}, Einheiten: {units}, Gradtage: {degree_days}. |
+| These are units as the displays show them, not rated ones. | Das sind Einheiten wie auf dem Display, nicht bewertet. |
+| The two sides lie {days} days apart. | Zwischen beiden Seiten liegen {days} Tage. |
+| {name}: {before} units before, {after} after | {name}: vorher {before} Einheiten, nachher {after} |
+| {line}, {percent} % fewer. | {line}, {percent} % weniger. |
+| {line}, {percent} % more. | {line}, {percent} % mehr. |
+| {line}. | {line}. |
+| The rooms without a change, over the same days: {rooms}. | Die Räume ohne Änderung in denselben Tagen: {rooms}. |
+| In the middle they counted {percent} % fewer units. | Im mittleren Wert haben sie {percent} % weniger Einheiten gezählt. |
+| In the middle they counted {percent} % more units. | Im mittleren Wert haben sie {percent} % mehr Einheiten gezählt. |
+| Fewer than three other rooms can serve as a witness, so the range is wider. | Weniger als drei andere Räume taugen zum Vergleich, deshalb ist die Spanne breiter. |
+| The change is of the whole flat, so no other room can be a witness and the range is wider. | Die Änderung betrifft die ganze Wohnung. Deshalb kann kein anderer Raum zum Vergleich dienen, und die Spanne ist breiter. |
+| That is about {low} to {high} of 100 units of the flat less, if the other rooms stay as they are. | Das sind etwa {low} bis {high} von 100 Einheiten der Wohnung weniger, wenn die anderen Räume so bleiben. |
+| That is about {low} to {high} of 100 units of the flat more, if the other rooms stay as they are. | Das sind etwa {low} bis {high} von 100 Einheiten der Wohnung mehr, wenn die anderen Räume so bleiben. |
+| {room}: mean target {before} °C before, {after} °C after. | {room}: mittlere Zieltemperatur vorher {before} °C, nachher {after} °C. |
+| {room}: heating wanted on {before} hours a day before, {after} after. | {room}: Heizung gewollt vorher {before} Stunden am Tag, nachher {after}. |
+| {room}: the comfort temperature was different after the change. | {room}: Die Komforttemperatur war nach der Änderung anders. |
+| {room}: the eco temperature was different after the change. | {room}: Die Absenktemperatur war nach der Änderung anders. |
+| {room}: the heating hours were different after the change. | {room}: Die Heizzeiten waren nach der Änderung anders. |
+| The heating was turned down on more days before the change. | Vor der Änderung war die Heizung an mehr Tagen heruntergeregelt. |
+| The heating was turned down on more days after the change. | Nach der Änderung war die Heizung an mehr Tagen heruntergeregelt. |
 | no readings in this period | nichts in diesem Zeitraum |
 | no reading after the reference date yet | noch nichts nach dem Stichtag |
 | no reading at an edge of the period | unbekannt (am Anfang oder Ende des Zeitraums fehlt eine Ablesung) |
@@ -1119,6 +1163,10 @@ table, then this page.
 | Missing a reading at an edge of week A: {names}. | Für Woche A fehlt die Ablesung am Anfang oder am Ende: {names}. |
 | Missing a reading at an edge of week B: {names}. | Für Woche B fehlt die Ablesung am Anfang oder am Ende: {names}. |
 | Choose the first day of each week. The comparison uses the readings taken on that day and seven days later, entered with the form above. | Wähle den ersten Tag jeder Woche. Verglichen werden die Ablesungen an diesem Tag und sieben Tage später, eingetragen mit dem Formular oben. |
+| Week A had {degree_days} degree-days. | Woche A hatte {degree_days} Gradtage. |
+| Week B had {degree_days} degree-days. | Woche B hatte {degree_days} Gradtage. |
+| What did it bring? | Was hat es gebracht? |
+| No change is entered. | Keine Änderung eingetragen. |
 | Bills | Abrechnungen |
 | No bill is entered yet. | Noch keine Abrechnung eingetragen. |
 | **{period}**: heating {total} €, from the readings {readings}. | **{period}**: Heizung {total} €, nach den Ablesungen {readings}. |

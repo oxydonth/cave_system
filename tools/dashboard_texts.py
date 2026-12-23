@@ -596,6 +596,15 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Wähle den ersten Tag jeder Woche. Verglichen werden die Ablesungen an diesem Tag "
         "und sieben Tage später, eingetragen mit dem Formular oben.",
     ),
+    "week_a_degree_days": _(
+        "Week A had {degree_days} degree-days.", "Woche A hatte {degree_days} Gradtage."
+    ),
+    "week_b_degree_days": _(
+        "Week B had {degree_days} degree-days.", "Woche B hatte {degree_days} Gradtage."
+    ),
+    # --- costs: what did it bring ---
+    "changes": _("What did it bring?", "Was hat es gebracht?"),
+    "no_changes": _("No change is entered.", "Keine Änderung eingetragen."),
     # --- costs: bills and the monthly information ---
     "bills": _("Bills", "Abrechnungen"),
     "no_bill": _("No bill is entered yet.", "Noch keine Abrechnung eingetragen."),

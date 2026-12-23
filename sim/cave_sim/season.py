@@ -15,6 +15,11 @@ proportion to it (``units_per_heat``); its display shows whole units.
 Nothing here is a real flat: every figure is invented, and the weather is a seeded random
 series around a month's mean (concept section 15.10: synthetic histories only).
 
+**What a real home adds** (:class:`Upsets`, work package 89), off unless asked for: the sun through
+the window, a building whose heat loss is not the same every week (wind, the neighbours) and the
+habits of the people in a room (a curtain, a door left open). :func:`daily_heat` makes the same
+for many invented homes at the level of days, where an hour-by-hour run would take too long.
+
 **Rooms side by side, minute by minute** (:class:`MinuteHome`, work package 38): the rooms of one
 home through the same weather in steps of one minute, each with what real valves and the owner's
 home have: a valve with integral action (``cave_sim.room.IntegralValve``), a radiator that warms
@@ -146,6 +151,79 @@ class Schedule:
 
 
 @dataclass(frozen=True)
+class Upsets:
+    """What makes the same weather give different heating; all of it off by default."""
+
+    sun: float = 0.0
+    """The kelvin the sun adds to a room on a clear day."""
+    building: float = 0.0
+    """The standard deviation of the whole home's weekly ups and downs, as a share."""
+    habits: float = 0.0
+    """The same for each room's own."""
+    daily: float = 0.0
+    """The same from day to day, for each room."""
+    seed: int = 1
+
+
+def _slow(rng: random.Random, count: int, sigma: float, carried: float) -> list[float]:
+    """An AR(1) series of ``count`` values with standard deviation ``sigma``."""
+    value = rng.gauss(0.0, sigma)
+    found = []
+    for _ in range(count):
+        found.append(value)
+        value = carried * value + rng.gauss(0.0, sigma * math.sqrt(1 - carried * carried))
+    return found
+
+
+def _factor(departure: float) -> float:
+    return max(1.0 + departure, 0.1)
+
+
+@dataclass(frozen=True)
+class DailyRoom:
+    """A room of an invented home: the heat it needs per kelvin and day, and how much of the sun
+    gets in (0 to 1)."""
+
+    room_id: str
+    loss: float = 1.0
+    sun: float = 0.5
+
+
+def daily_heat(
+    rooms: Sequence[DailyRoom],
+    outdoor: Sequence[float],
+    upsets: Upsets,
+    *,
+    inside: float = 18.0,
+    less: Mapping[str, tuple[int, float]] | None = None,
+    sunlight: Sequence[float] | None = None,
+) -> dict[str, list[float]]:
+    """The heat each room's radiators give on each day of ``outdoor`` (daily means): the room's
+    loss times the kelvin below ``inside`` less the sun, times the home's, the room's and the
+    day's ups and downs. ``less``: per room the index of the day of a change and the share of
+    heat it saves at equal weather from then on. ``sunlight``: per day a factor of the sun, for
+    a sun that grows towards spring."""
+    rng = random.Random(upsets.seed)  # noqa: S311 - reproducible invented homes, not a secret
+    days = len(outdoor)
+    weeks = days // 7 + 1
+    cloud = [min(max(0.5 + value, 0.0), 1.0) for value in _slow(rng, days, 0.3, 0.5)]
+    home = _slow(rng, weeks, upsets.building, 0.6)
+    found: dict[str, list[float]] = {}
+    for room in rooms:
+        own = _slow(rng, weeks, upsets.habits, 0.6)
+        changed, saved = (less or {}).get(room.room_id, (days, 0.0))
+        values = []
+        for index in range(days):
+            bright = upsets.sun * room.sun * cloud[index] * (sunlight[index] if sunlight else 1.0)
+            need = max(inside - outdoor[index] - bright, 0.0)
+            noise = _factor(rng.gauss(0.0, upsets.daily))
+            value = room.loss * need * _factor(home[index // 7]) * _factor(own[index // 7]) * noise
+            values.append(value * (1 - saved if index >= changed else 1.0))
+        found[room.room_id] = values
+    return found
+
+
+@dataclass(frozen=True)
 class SeasonSpec:
     """One room through a stretch of days."""
 
@@ -159,6 +237,7 @@ class SeasonSpec:
     )
     units_per_heat: float = 1.0
     """Allocator units per K·h of heat (the allocator's sensitivity on this radiator)."""
+    upsets: Upsets = field(default_factory=Upsets)
     tz: tzinfo = BERLIN
 
 
@@ -266,6 +345,13 @@ def simulate(spec: SeasonSpec) -> Season:
         )
         return mean + departure - spec.weather.swing * math.cos(2 * math.pi * (hour - 5) / 24)
 
+    upsets = spec.upsets
+    rng = random.Random(upsets.seed)  # noqa: S311 - reproducible upsets, not a secret
+    cloud = [min(max(0.5 + value, 0.0), 1.0) for value in _slow(rng, spec.days + 3, 0.3, 0.5)]
+    building = _slow(rng, spec.days // 7 + 2, upsets.building, 0.6)
+    habits = _slow(rng, spec.days // 7 + 2, upsets.habits, 0.6)
+    daily = [rng.gauss(0.0, upsets.daily) for _ in range(spec.days + 3)]
+
     # Settle the room for two days before the season, so that it starts as a lived-in room.
     instant = start - timedelta(days=2)
     changes: list[Change] = []
@@ -297,8 +383,11 @@ def simulate(spec: SeasonSpec) -> Season:
         else:
             opening = 0.0
         out = outdoor(instant + STEP / 2)
+        index = max((local.date() - spec.start).days, 0)
         if instant >= start:
-            bucket["heat"] = bucket.get("heat", 0.0) + spec.parameters.heating_per_hour * (
+            felt = _factor(building[index // 7]) * _factor(habits[index // 7])
+            felt *= _factor(daily[index])
+            bucket["heat"] = bucket.get("heat", 0.0) + felt * spec.parameters.heating_per_hour * (
                 opening * seconds / 3600
             )
             bucket["room"] = bucket.get("room", 0.0) + room.temperature
@@ -307,6 +396,8 @@ def simulate(spec: SeasonSpec) -> Season:
             bucket["n"] = bucket.get("n", 0.0) + 1
             bucket_reasons[reason] = bucket_reasons.get(reason, 0.0) + 1
         room.step(seconds, out)
+        if upsets.sun and 9 <= local.hour < 16:
+            room.temperature += upsets.sun * cloud[index] * seconds / (7 * 3600)
         clock += seconds
         bias.update(clock, opening)
         instant += STEP

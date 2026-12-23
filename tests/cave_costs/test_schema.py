@@ -9,6 +9,7 @@ of the year. And a scale, factor or price left unknown is valid.
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -543,3 +544,104 @@ def test_the_monthly_service_refuses_a_month_with_a_trailing_newline() -> None:
     assert MONTHLY_SCHEMA({"month": "2025-12", "units": 410})["month"] == "2025-12"
     with pytest.raises(vol.Invalid):
         MONTHLY_SCHEMA({"month": "2025-12\n", "units": 410})
+
+
+# --- The owner's changes (work package 89, concept section 15.9) -------------------------------
+
+
+def _changes(*entries: Any) -> dict[str, Any]:
+    return config_data(changes=list(entries))
+
+
+def _change(**fields: Any) -> dict[str, Any]:
+    return {"date": "2026-11-02", "what": "A second thermostat", **fields}
+
+
+def test_a_file_without_changes_has_none() -> None:
+    assert load(config_data()).changes == ()
+    assert load(config_data(changes=[])).changes == ()
+
+
+def test_changes_are_kept_earliest_first_with_their_rooms_or_the_whole_flat() -> None:
+    config = load(
+        _changes(
+            _change(date="2026-12-01", what="New schedule"),
+            _change(date="2026-11-02", rooms=["bedroom", "living_room"]),
+        )
+    )
+    assert [(c.day.isoformat(), c.what, c.rooms) for c in config.changes] == [
+        ("2026-11-02", "A second thermostat", ("bedroom", "living_room")),
+        ("2026-12-01", "New schedule", ()),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("entry", "field", "said"),
+    [
+        ({"what": "x"}, "date", "is required"),
+        (_change(date="soon"), "date", "must be a date"),
+        (_change(date=datetime(2026, 11, 2, 10, 0)), "date", "must be a day without a time"),
+        ({"date": "2026-11-02"}, "what", "is required"),
+        (_change(what="  "), "what", "one line that says what was changed"),
+        (_change(what=12), "what", "one line that says what was changed"),
+        (_change(what="one\ntwo"), "what", "must be one line"),
+        (_change(what="a\ttab"), "what", "must be one line"),
+        (_change(what="x" * 81), "what", "at most 80 characters, but has 81"),
+        (_change(rooms=["kitchen"]), "rooms[0]", '"kitchen" is not a room of this file'),
+        (_change(rooms=["living_room", 3]), "rooms[1]", "is not a room of this file"),
+        (_change(rooms=[]), "rooms", "left out for the whole flat"),
+        (_change(rooms="bedroom"), "rooms", "must be a list of rooms"),
+        (_change(rooms=["bedroom", "bedroom"]), "rooms", '"bedroom": named twice'),
+        (_change(room="bedroom"), "room", "is not a known field"),
+    ],
+)
+def test_a_change_that_cannot_be_used_is_refused_by_its_field(
+    entry: dict[str, Any], field: str, said: str
+) -> None:
+    found = errors(_changes(entry))
+    assert len(found) == 1, found
+    assert found[0].startswith(f'Change 1 (changes[0]), field "{field}": ')
+    assert said in found[0]
+
+
+def test_a_what_of_80_characters_is_kept() -> None:
+    assert load(_changes(_change(what="x" * 80))).changes[0].what == "x" * 80
+
+
+def test_a_room_without_a_radiator_is_refused() -> None:
+    data = config_data(rooms=[{"id": "hall", "name": "Flur"}], changes=[_change(rooms=["hall"])])
+    assert 'field "rooms[0]": "hall" is not a room of this file with a radiator' in errors(data)[0]
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (["bedroom"], ["bedroom"]),
+        (["bedroom"], None),
+        (None, ["bedroom"]),
+    ],
+)
+def test_a_room_named_twice_for_one_day_in_two_changes_is_refused(
+    first: list[str] | None, second: list[str] | None
+) -> None:
+    def entry(rooms: list[str] | None) -> dict[str, Any]:
+        return _change() if rooms is None else _change(rooms=rooms)
+
+    found = errors(_changes(entry(first), entry(second)))
+    assert len(found) == 1, found
+    assert found[0].startswith('Change 2 (changes[1]), field "rooms": ')
+    assert '"bedroom"' in found[0]
+
+
+def test_two_changes_of_one_day_in_different_rooms_are_two_changes() -> None:
+    config = load(_changes(_change(rooms=["bedroom"]), _change(rooms=["living_room"])))
+    assert len(config.changes) == 2
+
+
+def test_at_most_fifty_changes_are_kept() -> None:
+    days = [date(2026, 1, 1) + timedelta(days=n) for n in range(51)]
+    fifty = [_change(date=day.isoformat()) for day in days[:50]]
+    assert len(load(_changes(*fifty)).changes) == 50
+    assert errors(_changes(*[_change(date=day.isoformat()) for day in days])) == [
+        'Field "changes": lists 51 changes; at most 50 are kept.'
+    ]

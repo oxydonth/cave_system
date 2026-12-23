@@ -17,9 +17,16 @@ from custom_components.cave_costs import calculator as calc
 from custom_components.cave_costs import cooling, report
 from custom_components.cave_costs import texts as costs_texts
 from custom_components.cave_costs.cooling import CoolingHour, CoolingQuestion
+from custom_components.cave_costs.effect import NoWitness, Outcome, Reason
 from custom_components.cave_costs.language import Said
 from custom_components.cave_costs.ledger import Ledger
-from tests.cave_costs import seasons, test_calculator, test_cooling, test_electricity
+from tests.cave_costs import (
+    changes_results,
+    seasons,
+    test_calculator,
+    test_cooling,
+    test_electricity,
+)
 from tests.cave_costs.synthetic import (
     BILL_2025,
     MONTHLY,
@@ -271,6 +278,42 @@ def device_figures() -> Iterator[Mapping[str, Any]]:
         yield one.attributes
 
 
+def changes_answers() -> Iterator[Mapping[str, Any]]:
+    """What did it bring? (work package 89): invented answers that reach each of its sentences."""
+    config = load(config_data(changes=[{"date": "2025-02-03", "what": "x"}]))
+    less = changes_results.result()
+    figure = less.radiators[0]
+    conditions = replace(less.conditions[0], eco_moved=True, hours_moved=True)
+    results = [
+        replace(less, apart_days=90, days=(date(2025, 1, 6), date(2025, 1, 20))),
+        replace(
+            less,
+            outcome=Outcome.MORE,
+            low=3,
+            high=9,
+            whole_flat=True,
+            witness_percent=4,
+            no_witness=NoWitness.FEW_ROOMS,
+            radiators=(replace(figure, percent=8), replace(figure, percent=None)),
+            before=replace(less.before, raw=True),
+            conditions=(replace(conditions, away_share_before=0.5, away_share_after=0.0),),
+        ),
+        replace(less, no_witness=NoWitness.WHOLE_FLAT, conditions=(conditions,)),
+        *(
+            changes_results.unanswered(
+                Outcome.WAITING if reason is Reason.NOT_YET else Outcome.CANNOT_TELL,
+                reason,
+                radiator="Bad",
+                smallest_percent=20,
+                final=final,
+            )
+            for reason in Reason
+            for final in (False, True)
+        ),
+    ]
+    yield report.changes_shown(config, tuple(results)).attributes
+
+
 def every_sentence() -> list[tuple[str, object]]:
     return [
         found
@@ -282,6 +325,7 @@ def every_sentence() -> list[tuple[str, object]]:
             cooling_answers,
             cooling_figures,
             device_figures,
+            changes_answers,
         )
         for attributes in source()
         for found in sentences(attributes)

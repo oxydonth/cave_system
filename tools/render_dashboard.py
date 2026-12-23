@@ -3510,6 +3510,8 @@ class Costs:
     devices: tuple[tuple[str, str], ...] = ()
     """``(id, name)`` of the measured devices (``electricity.devices``), in the order of the
     file."""
+    changes: bool = False
+    """Whether the file has ``changes``: the section "What did it bring?" (work package 89)."""
 
 
 def _text(value: Any) -> str:
@@ -3560,6 +3562,7 @@ def parse_costs(data: Any, home: Home) -> Costs:
         data.get("advance_payment") is not None,
         _costed_rooms(data),
         _measured_devices(data),
+        bool(data.get("changes")),
     )
 
 
@@ -3740,6 +3743,29 @@ EUROS_TEMPLATE = """\
 @legend_not_priced@
 """
 
+# What did it bring? (work package 89): a paragraph per change, newest first. The sentences are the
+# integration's, in the message language; names and the owner's words are escaped.
+CHANGES_TEMPLATE = """\
+{% set s = 'sensor.cave_costs_changes' -%}
+{% for change in state_attr(s, 'changes') or [] -%}
+**{{ cave_date(change.date) }}: {{ cave_name(change.what | join('; ')) }}**
+
+{% for line in change.lines %}{{ cave_sentence(line) }} {% endfor %}
+
+{% for line in change.details -%}
+- {{ cave_sentence(line) }}
+{% endfor %}
+{% else -%}
+@no_changes@
+{%- endfor %}
+"""
+
+
+def changes_template() -> str:
+    """The owner's changes and what they brought."""
+    return _fill(CHANGES_TEMPLATE)
+
+
 WEEKS_TEMPLATE = """\
 {% set s = 'sensor.cave_costs_week_comparison' -%}
 {% if state_attr(s, 'week_a') and state_attr(s, 'week_b') -%}
@@ -3747,6 +3773,14 @@ WEEKS_TEMPLATE = """\
 @WEEK_A@
 @WEEK_B@
 {% if is_number(states(s)) %}@B_AGAINST_A@{% endif %}
+{% for letter in ['a', 'b'] -%}
+{% set dd = state_attr(s, 'degree_days_' ~ letter) -%}
+{% if dd is not none %}
+{% if letter == 'a' %}{#
+#}@DEGREE_DAYS_A@{% else %}{#
+#}@DEGREE_DAYS_B@{% endif %}
+{% endif -%}
+{% endfor %}
 {% for key in ['missing_a', 'missing_b'] -%}
 {% if state_attr(s, key) %}
 {% if key == 'missing_a' %}{#
@@ -4020,6 +4054,8 @@ def weeks_template() -> str:
         B_AGAINST_A=_raw("week_b_against_a", percent="{{ cave_number(states(s)) }}"),
         MISSING_A=missing("a"),
         MISSING_B=missing("b"),
+        DEGREE_DAYS_A=_raw("week_a_degree_days", degree_days="{{ cave_number(dd) }}"),
+        DEGREE_DAYS_B=_raw("week_b_degree_days", degree_days="{{ cave_number(dd) }}"),
     )
 
 
@@ -4418,6 +4454,16 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
             },
         ]
     )
+    changes = _section(
+        [
+            {"type": "heading", "heading": _t("changes"), "icon": "mdi:compare-horizontal"},
+            {
+                "type": "markdown",
+                "content": changes_template(),
+                "entity_id": ["sensor.cave_costs_changes"],
+            },
+        ]
+    )
     return {
         "title": _t("title_costs"),
         "path": "costs",
@@ -4433,6 +4479,7 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
             *([_cooling_costs_section(cooled)] if cooled else []),
             *([_electricity_section(costs.devices)] if costs.devices else []),
             calculator,
+            *([changes] if costs.changes else []),
             bills,
         ],
     }

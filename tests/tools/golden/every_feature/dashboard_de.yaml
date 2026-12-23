@@ -783,6 +783,14 @@ views:
         Woche B ab {{ cave_date(state_attr(s, 'week_b')) }}: **{#
         #}{{ cave_number(b) if b is not none else '-' }}** Einheiten.
         {% if is_number(states(s)) %}Woche B gegenüber Woche A: **{{ cave_number(states(s)) }} %**.{% endif %}
+        {% for letter in ['a', 'b'] -%}
+        {% set dd = state_attr(s, 'degree_days_' ~ letter) -%}
+        {% if dd is not none %}
+        {% if letter == 'a' %}{#
+        #}Woche A hatte {{ cave_number(dd) }} Gradtage.{% else %}{#
+        #}Woche B hatte {{ cave_number(dd) }} Gradtage.{% endif %}
+        {% endif -%}
+        {% endfor %}
         {% for key in ['missing_a', 'missing_b'] -%}
         {% if state_attr(s, key) %}
         {% if key == 'missing_a' %}{#

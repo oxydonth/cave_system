@@ -267,6 +267,15 @@
       },
       "electricity_price": {
         "name": "Electricity price"
+      },
+      "changes": {
+        "name": "What did it bring?",
+        "state": {
+          "waiting": "Waiting",
+          "less": "Fewer units",
+          "more": "More units",
+          "cannot_tell": "Cannot tell"
+        }
       }
     }
   },
