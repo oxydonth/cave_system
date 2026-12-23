@@ -16,7 +16,9 @@ from homeassistant.helpers import issue_registry as ir
 from custom_components.cave_heating.builtin_features import BOOK_KEY
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
-from custom_components.cave_heating.radiator_check import Line, RadiatorCheck
+from custom_components.cave_heating.insights import Insights
+from custom_components.cave_heating.radiator_check import Line, RadiatorCheck, Reading
+from custom_components.cave_heating.runtime import HeatingRuntime
 from tests.cave_heating.fakes import FakeHome, config, room
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -48,14 +50,23 @@ def calls(hass: HomeAssistant) -> list[dict[str, Any]]:
     return made
 
 
-def heating(check: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
+def heating(
+    check: dict[str, Any] | None = None, *, den: dict[str, Any] | None = None, **fields: Any
+) -> dict[str, Any]:
     fields.setdefault("insights", {"summary": False})
     fields.setdefault("preheat", {})
     fields.setdefault("outdoor_temperature", OUTDOOR)
     if check is not None:
         fields["radiator_check"] = check
     return config(
-        room("den", DEN, name="Den", schedule=DEN_PLAN, temperature_sensor=DEN_SENSOR),
+        room(
+            "den",
+            DEN,
+            name="Den",
+            schedule=DEN_PLAN,
+            temperature_sensor=DEN_SENSOR,
+            **(den or {}),
+        ),
         room("study", STUDY, name="Study", schedule=STUDY_PLAN),
         timing={"debounce": 0},
         **fields,
@@ -275,6 +286,21 @@ async def test_a_failing_check_does_not_stop_the_heating(
     assert home.runtime().radiator_quiet("den") is False
 
 
+async def test_a_slow_room_holds_nothing_back_while_the_check_fails(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*_args: Any) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(RadiatorCheck, "step", fail)
+    slow_book(hass_storage)
+    await started(hass, home, heating({}))
+    assert home.runtime().radiator_quiet("den") is False
+
+
 async def test_it_sends_nothing_to_a_thermostat(
     hass: HomeAssistant,
     home: FakeHome,
@@ -331,3 +357,141 @@ async def test_a_warm_up_of_the_pre_heat_becomes_a_line_of_the_book(
     assert kept.outdoor == 1.0
     assert kept.verdict == ""  # nothing to compare with yet
     assert home.state(RADIATOR).state == "learning"
+
+
+# --- the wiring ----------------------------------------------------------------------------------
+
+
+def watched_step(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Reading]]:
+    """What the check is given at every evaluation."""
+    given: list[dict[str, Reading]] = []
+    original = RadiatorCheck.step
+
+    def step(
+        self: RadiatorCheck, now: datetime, preheat: Any, readings: dict[str, Reading]
+    ) -> list[Any]:
+        given.append(dict(readings))
+        return original(self, now, preheat, readings)
+
+    monkeypatch.setattr(RadiatorCheck, "step", step)
+    return given
+
+
+async def test_the_pre_heat_asks_whether_a_room_is_slow(
+    hass: HomeAssistant, home: FakeHome, hass_storage: dict[str, Any]
+) -> None:
+    slow_book(hass_storage)
+    await started(hass, home, heating({}))
+    quiet = home.runtime().preheat.quiet
+    assert quiet("den") is True
+    assert quiet("study") is False
+
+
+async def test_the_check_is_given_what_each_room_shows(
+    hass: HomeAssistant,
+    home: FakeHome,
+    monkeypatch: pytest.MonkeyPatch,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    given = watched_step(monkeypatch)
+    await home.thermostat(DEN, target=17.0, current=18.5)
+    await started(hass, home, heating({}))
+    home.set(DEN_SENSOR, "17.3", unit_of_measurement="°C")
+    await home.advance(freezer, timedelta(minutes=2))
+    den = given[-1]["den"]
+    assert (den.temperature, den.thermostat, den.window_open) == (17.3, 18.5, False)
+    assert den.heard is not None
+    assert den.heard >= NOW
+    assert given[-1]["study"].heard is None
+
+
+@pytest.mark.parametrize("guessed", [True, False])
+async def test_a_guessed_window_is_noted_as_open(
+    hass: HomeAssistant,
+    home: FakeHome,
+    monkeypatch: pytest.MonkeyPatch,
+    freezer: FrozenDateTimeFactory,
+    guessed: bool,
+) -> None:
+    class Guess:
+        def opened(self, _room_id: str) -> bool:
+            return guessed
+
+        def judges(self, _room_id: str) -> bool:
+            return True
+
+        def entities(self) -> set[str]:
+            return set()
+
+    given = watched_step(monkeypatch)
+    home.set("sensor.den_humidity", "55", unit_of_measurement="%")
+    humid = {"humidity_sensor": "sensor.den_humidity"}
+    await started(hass, home, heating({}, den=humid, window_reminder={"guess": True}))
+    monkeypatch.setattr(HeatingRuntime, "window_guess", property(lambda _self: Guess()))
+    home.set(DEN_SENSOR, "17.6", unit_of_measurement="°C")
+    await home.advance(freezer, timedelta(minutes=2))
+    assert given[-1]["den"].window_open is guessed
+
+
+async def test_the_controller_wakes_for_what_the_check_has_to_tell(
+    hass: HomeAssistant, home: FakeHome, hass_storage: dict[str, Any]
+) -> None:
+    slow_book(hass_storage)
+    await started(hass, home, heating({}))
+    runtime = home.runtime()
+    moments = [moment for moment in runtime._radiator.next_moments(home.now()) if moment]
+    assert moments
+
+
+async def test_nothing_is_noted_while_the_clock_is_behind(
+    hass: HomeAssistant,
+    home: FakeHome,
+    monkeypatch: pytest.MonkeyPatch,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    given = watched_step(monkeypatch)
+    paused: list[bool] = []
+    monkeypatch.setattr(RadiatorCheck, "pause", lambda _self: paused.append(True))
+    await started(hass, home, heating({}))
+    monkeypatch.setattr(Insights, "behind", lambda _self, _now: True)
+    before = len(given)
+    home.set(DEN_SENSOR, "17.8", unit_of_measurement="°C")
+    await home.advance(freezer, timedelta(minutes=2))
+    assert paused
+    assert len(given) == before
+
+
+async def test_lines_changed_by_a_step_that_then_failed_are_still_written(
+    hass: HomeAssistant,
+    home: FakeHome,
+    monkeypatch: pytest.MonkeyPatch,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    def change_and_fail(self: RadiatorCheck, *_args: Any) -> None:
+        self.rooms["den"].number = 7
+        self.changed = True
+        raise RuntimeError("boom")
+
+    slow_book(hass_storage)
+    await started(hass, home, heating({}))
+    monkeypatch.setattr(RadiatorCheck, "step", change_and_fail)
+    home.set(DEN_SENSOR, "17.9", unit_of_measurement="°C")
+    await home.advance(freezer, timedelta(minutes=2))
+    assert hass_storage[BOOK_KEY]["data"]["radiator"]["den"]["number"] == 7
+
+
+async def test_a_room_taken_out_of_the_file_leaves_the_store(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    slow_book(hass_storage)
+    stored = hass_storage[BOOK_KEY]["data"]["radiator"]
+    stored["cellar"] = dict(stored["den"])
+    await started(hass, home, heating({}))
+    await home.advance(freezer, timedelta(minutes=2))
+    assert "cellar" not in hass_storage[BOOK_KEY]["data"]["radiator"]
+    assert "den" in hass_storage[BOOK_KEY]["data"]["radiator"]

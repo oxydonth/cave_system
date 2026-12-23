@@ -1386,13 +1386,29 @@ page. The comparison begins anew.
 **"All rooms warm up more slowly"** points to the building's heating. **"Nothing has warmed up"**
 means the heating may be off: feel a radiator, and if it is cold, tell the building's management.
 
-**What it cannot know.** No device measures the radiator. A window left open that no contact
-reports looks like a weak radiator. A radiator that was weak from the beginning counts as normal.
+**`unclear`** means that the room's comparable warm-ups differ too much among themselves to say
+what is usual. Nothing is told then.
+
+**What it cannot know.** No device measures the radiator, so it misses some weak ones and can be
+wrong about others.
+
+- A window left open that no contact reports, or a door that is now left open, looks like a weak
+  radiator.
+- A room without a sensor of its own is judged by the thermostat's reading. That shows a cold
+  radiator, not a covered one.
+- A radiator that was weak from the beginning counts as normal, and so does one that weakens very
+  slowly.
+- A radiator at half its power in a room that warms up quickly (about half an hour) is often not
+  told, and so is a building whose heating gives half its heat to such rooms.
+- After the building's message no single room is told for four weeks, so a radiator that really is
+  weak may be told late. A room's message can still come before the building's, or alone, when
+  the building's heating is the cause.
+- A room's first weeks, and a first cold spell, are not judged.
 
 | Notification id | When |
 |---|---|
-| `cave_heating_radiator_<room id>` | A room became `slow`; again after four weeks if it still is. Removed when it is `ok` or the button is pressed. |
-| `cave_heating_radiator_building` | Three days within seven on which most rooms were slow. |
+| `cave_heating_radiator_<room id>` | A room became `slow`; again after four weeks if it still is. No sooner than four weeks after the last one, and not in the four weeks after the building's. Removed when it is `ok` or the button is pressed. |
+| `cave_heating_radiator_building` | Three days within seven on which most rooms were slow. Removed when the last seven days hold judged mornings and none of them was such a day. |
 | `cave_heating_radiator_no_heat` | Nothing has warmed up two hours after several rooms began. |
 
 ### Which devices are watched

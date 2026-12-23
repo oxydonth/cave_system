@@ -219,6 +219,20 @@ def test_only_like_ones_are_compared_with(change: dict[str, Any]) -> None:
         assert home.lines()[-1].verdict == ""
 
 
+@pytest.mark.parametrize(
+    ("others", "like"),
+    [(4.25, False), (4.5, True), (6.25, True), (6.5, False)],  # 90 earlier to 15 later
+)
+def test_an_earlier_one_that_began_much_later_in_the_day_is_not_like(
+    others: float, like: bool
+) -> None:
+    home = Home()
+    for day in range(8):
+        home.warmup(day, 30, hour=others)  # type: ignore[arg-type]
+    home.warmup(8, 90)
+    assert (home.lines()[-1].verdict == "s") is like
+
+
 def test_an_earlier_one_that_started_colder_than_one_kelvin_is_not_like() -> None:
     home = Home()
     for day in range(8):
@@ -671,8 +685,12 @@ def _hinted(usual: float, slow: float, *, basis: Basis = Basis.ROOM_SENSOR) -> H
     return home.view(13).hint
 
 
-def test_a_reading_that_rises_as_usual_means_covered() -> None:
-    assert _hinted(3.0, 3.0) is Hint.COVERED
+@pytest.mark.parametrize(
+    ("slow", "hint"),
+    [(2.4, Hint.COVERED), (2.0, None), (1.5, Hint.COLD)],  # of 3 K: 0.8, 0.67 and 0.5 of usual
+)
+def test_the_thermostats_reading_tells_covered_from_cold(slow: float, hint: Hint | None) -> None:
+    assert _hinted(3.0, slow) is hint
 
 
 def test_a_reading_that_hardly_rises_means_a_cold_radiator() -> None:
@@ -696,6 +714,217 @@ def test_the_hint_is_in_the_message() -> None:
     home.morning(13)
     ((_at, message),) = home.messages(room_key("den"))
     assert "seems to stay cold" in str(message.message)
+
+
+# --- what a new review found: the building's days, the wait and the rooms that left ---------------
+
+
+def _put(home: Home, room: str, days: dict[int, str], minutes: int = 70) -> None:
+    """Judged lines of ``room``, one per day of ``days``, with the verdict given."""
+    home.step(home.at(0, 1))
+    lines = home.check.rooms[room].lines
+    for day, verdict in days.items():
+        start = int(home.at(day).timestamp())
+        length = minutes if verdict.lower() == "s" else 30
+        lines[start] = Line(start, "r", 17.5, 1.0, length, False, 1.0, None, verdict, 1.0)
+    home.check._revision += 1
+
+
+def test_a_buildings_day_is_not_compared_with() -> None:
+    home = Home("den", "study")
+    home.history(8)
+    for room in ("den", "study"):
+        _put(home, room, dict.fromkeys(range(8, 18), "s"))
+    home.warmup(20, 70)
+    assert home.lines()[-1].verdict == "s"  # the median is that of the healthy mornings
+
+
+def test_the_last_five_judged_are_not_compared_with() -> None:
+    home = Home()
+    for day, minutes in enumerate((20, 20, 20, 20, 40, 40, 40, 40)):
+        home.warmup(day, minutes)
+    for day in range(8, 13):
+        home.warmup(day, 40)
+    home.warmup(13, 55)
+    assert home.lines()[-1].verdict == "s"  # against 30 minutes, not against 40
+
+
+def test_scattered_verdicts_do_not_end_slow() -> None:
+    home = Home()
+    _put(home, "den", dict(zip(range(8), "nssssNNN", strict=True)))
+    assert home.state(9) is State.SLOW
+
+
+@pytest.mark.parametrize(("days", "told"), [((0, 4, 9), False), ((4, 6, 9), True)])
+def test_the_buildings_days_are_those_of_the_last_seven(days: tuple[int, ...], told: bool) -> None:
+    home = Home("den", "study")
+    for room in ("den", "study"):
+        _put(home, room, dict.fromkeys(days, "s"))
+    home.morning(10)
+    assert bool(home.messages(BUILDING_KEY)) is told
+
+
+@pytest.mark.parametrize(("slow", "building"), [(2, False), (3, True)])
+def test_the_building_needs_more_than_half_of_the_rooms(slow: int, building: bool) -> None:
+    rooms = ("attic", "den", "nook", "study")
+    home = Home(*rooms)
+    for number, room in enumerate(rooms):
+        _put(home, room, {3: "s" if number < slow else "n"})
+    assert bool(home.check.building_days("9999")) is building
+
+
+def _building(home: Home, days: range, verdict: str = "s") -> None:
+    for room in ("den", "study"):
+        _put(home, room, dict.fromkeys(days, verdict))
+    home.morning(days[-1] + 1)
+
+
+def test_the_buildings_message_goes_once_recovered_and_comes_back_after_four_weeks() -> None:
+    home = Home("den", "study")
+    _building(home, range(0, 3))
+    assert len(home.messages(BUILDING_KEY)) == 1
+    assert home.morning(12) == []  # nothing judged says nothing about it
+    _building(home, range(12, 15), "n")
+    assert [(m.key, m.message) for _at, m in home.sent][-1] == (BUILDING_KEY, None)
+    _building(home, range(20, 23))
+    assert len(home.messages(BUILDING_KEY)) == 1  # within four weeks of the first
+    _building(home, range(32, 35))
+    assert len(home.messages(BUILDING_KEY)) == 2
+
+
+def test_no_room_is_told_for_four_weeks_after_the_buildings_message() -> None:
+    home = Home("den", "study")
+    home.history(8)
+    home.history(8, room="study")
+    for day in range(8, 11):
+        home.warmup(day, 70)
+        home.warmup(day, 70, "study")
+    home.morning(11)
+    assert home.messages(BUILDING_KEY)
+    for day in range(11, 16):
+        home.warmup(day, 70)
+        home.warmup(day, 30, "study")
+        home.morning(day + 1)
+    assert home.state(16) is State.SLOW
+    assert home.messages(room_key("den")) == []
+    home.warmup(39, 70)
+    home.morning(40)
+    assert home.messages(room_key("den"))
+
+
+@pytest.mark.parametrize("how", ["button", "another sensor"])
+def test_a_new_start_in_one_room_does_not_give_another_the_buildings_days(how: str) -> None:
+    home = Home("den", "study")
+    home.history(8)
+    home.history(8, room="study")
+    for day in range(8, 15):
+        home.warmup(day, 70)
+        home.warmup(day, 70, "study")
+        home.morning(day + 1)
+    if how == "button":
+        home.check.reset("study", home.at(15, 9))
+    else:
+        setups = dict(home.setups)
+        setups["study"] = RoomSetup("Study", Basis.ROOM_SENSOR, True, ("other",))
+        home.preheat.configure(PreheatConfig(), setups)
+    home.morning(16)
+    assert home.messages(room_key("den")) == []
+    assert home.state(16) is State.LEARNING
+
+
+def test_a_room_that_turns_ok_and_slow_again_waits_the_four_weeks_out() -> None:
+    home = weak(4)
+    home.morning(13)
+    for day in range(13, 16):
+        home.warmup(day, 30)
+    home.morning(16)
+    assert home.state(16) is State.OK
+    for day in range(16, 20):
+        home.warmup(day, 90)
+    home = restarted(home)
+    home.morning(20)
+    assert home.state(20) is State.SLOW
+    assert len(home.messages(room_key("den"))) == 1
+    home.warmup(40, 90)
+    home.morning(42)
+    assert len(home.messages(room_key("den"))) == 2
+
+
+@pytest.mark.parametrize(("minutes", "said"), [(70, "about"), (None, "at least")])
+def test_at_least_is_said_where_the_figure_is_one(minutes: int | None, said: str) -> None:
+    home = Home()
+    home.history(8)
+    home.warmup(8, 30)
+    for day in range(9, 13):
+        home.warmup(day, minutes)
+    home.morning(13)
+    ((_at, message),) = home.messages(room_key("den"))
+    assert f"has taken {said} " in str(message.message)
+
+
+def test_a_room_that_left_the_file_is_forgotten() -> None:
+    home = weak(4)
+    home.morning(13)
+    removal = home.check.prune({"study"})
+    assert [(m.key, m.message) for m in removal] == [(room_key("den"), None)]
+    assert home.check.book_data() == {}
+
+
+# --- restarts, each state that is kept ------------------------------------------------------------
+
+
+def test_after_a_restart_the_buildings_message_is_not_sent_again_and_is_removed() -> None:
+    home = Home("den", "study")
+    _building(home, range(0, 3))
+    home = restarted(home)
+    home.morning(4)
+    assert len(home.messages(BUILDING_KEY)) == 1
+    _building(home, range(12, 15), "n")
+    assert [(m.key, m.message) for _at, m in home.sent][-1] == (BUILDING_KEY, None)
+
+
+def test_after_a_restart_the_no_heat_message_still_ends() -> None:
+    home = _cold_morning()
+    assert _cold(home, 8, 31)
+    home = restarted(home)
+    assert _cold(home, 9) == []  # not a second time
+    (message,) = _cold(home, 9, 30, temperature=19.0)
+    assert "warming again" in str(message.message)
+
+
+def test_after_a_restart_a_warm_up_left_out_is_not_taken_up_again() -> None:
+    home = Home()
+    home.warmup(0, 30, during=Reading(window_open=True))
+    home = restarted(home)
+    home.step(home.at(0, 12))
+    assert home.lines() == []
+
+
+def test_after_a_restart_a_window_closed_just_before_still_counts() -> None:
+    home = Home()
+    home.step(home.at(0, 6, 0), den=Reading(window_open=True))
+    home.step(home.at(0, 6, 10), den=Reading(window_open=False))
+    home = restarted(home)
+    home.warmup(0, 30)
+    assert home.lines() == []
+
+
+def test_after_a_restart_the_old_warm_ups_stay_out_of_a_new_comparison() -> None:
+    home = Home()
+    home.history(8)
+    home.warmup(8, 30, during=Reading(window_open=True))  # left out, so without a line
+    home.check.reset("den", home.at(8, 12))
+    home = restarted(home)
+    home.step(home.at(9))  # the pre-heat still holds them
+    assert home.lines() == []
+
+
+def test_after_a_restart_the_rooms_message_is_still_taken_away() -> None:
+    home = weak(4)
+    home.morning(13)
+    home = restarted(home)
+    removal = home.check.reset("den", home.at(13, 12))
+    assert [(m.key, m.message) for m in removal] == [(room_key("den"), None)]
 
 
 # --- Q13 and restarts ----------------------------------------------------------------------------

@@ -493,7 +493,7 @@ class HeatingRuntime:
             self._outdoor,
             self._summer,
             self._presence,
-            # Before the pre-heat: a room that is slow holds its "doubtful" back (WP88).
+            # Its place in this list does not matter (WP88): the pre-heat asks it when it judges.
             self._radiator,
             # Before the insights: its step follows the rooms' decisions at once.
             self._preheat,

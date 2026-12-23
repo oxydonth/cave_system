@@ -167,6 +167,7 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | Radiator | Heizkörper |
 | {text} | {text} |
 | {name} has taken about {factor} times as long as usual to warm up, in {count} of its last {of} warm-ups. | {name} braucht etwa {factor}-mal so lange wie sonst zum Aufheizen, bei {count} der letzten {of} Aufheizvorgänge. |
+| {name} has taken at least {factor} times as long as usual to warm up, in {count} of its last {of} warm-ups. | {name} braucht mindestens {factor}-mal so lange wie sonst zum Aufheizen, bei {count} der letzten {of} Aufheizvorgänge. |
 | {name} has warmed up far more slowly than usual, in {count} of its last {of} warm-ups. | {name} heizt viel langsamer auf als sonst, bei {count} der letzten {of} Aufheizvorgänge. |
 | Feel the radiator while it heats: cold at the top means air in it; cold all over means a stuck valve or one that is turned off; hot means that something covers it or that cold air gets in. | Fühle am Heizkörper, während er heizt: Ist er oben kalt, ist Luft darin. Ist er ganz kalt, klemmt das Ventil oder es ist zugedreht. Ist er heiß, verdeckt ihn etwas oder es zieht kalte Luft herein. |
 | The thermostat at the radiator warms as it used to: perhaps something covers it, or cold air gets in. | Das Thermostat am Heizkörper erwärmt sich wie sonst: Vielleicht verdeckt etwas den Heizkörper oder es zieht kalte Luft herein. |

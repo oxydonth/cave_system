@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from typing import Final, Literal
 
+from cave_sim.room import RoomParameters
 from cave_sim.season import MinuteHome, MinuteRoom, MinuteSpec, Weather
 from custom_components.cave_heating.logic import HomeMode, Reason, RoomState, decide
 from custom_components.cave_heating.preheat import (
@@ -100,6 +101,16 @@ class Scenario:
     mode: Mode = "preheat"
     max_lead: timedelta = timedelta(hours=2)
     outdoor: bool = True  # whether the heating sees an outdoor temperature
+    parameters: RoomParameters | None = None  # how the rooms heat and lose heat
+    boiler_day: tuple[time, time] | None = BOILER_DAY  # ``None``: heat around the clock
+    night_share: float = 1.0  # the share of the heat before 06:00
+    moved: tuple[int, time] | None = None  # from this day on, the schedule's comfort start
+
+    def comfort_on(self, day: int) -> time:
+        """When the schedule's comfort period begins on ``day`` (from 0)."""
+        if self.moved is not None and day >= self.moved[0]:
+            return self.moved[1]
+        return self.comfort_start
 
 
 @dataclass
@@ -148,7 +159,11 @@ def run(scenario: Scenario, watch: Watch | None = None) -> Outcome:
         start=FIRST,
         days=scenario.days,
         weather=january(scenario.seed, scenario.days),
+        heat_hours=scenario.boiler_day,
+        night_share=scenario.night_share,
     )
+    if scenario.parameters is not None:
+        spec = replace(spec, parameters=scenario.parameters)
     home = MinuteHome(spec)
     zone = spec.tz
     config = PreheatConfig(max_lead=scenario.max_lead, heat_hours=scenario.heat_hours)
@@ -173,7 +188,7 @@ def run(scenario: Scenario, watch: Watch | None = None) -> Outcome:
         local = home.local()
         day = local.date()
         index = (day - FIRST).days
-        comfort_start = _comfort_at(home, day, scenario.comfort_start)
+        comfort_start = _comfort_at(home, day, scenario.comfort_on(index))
         if day != last_day:
             last_day = day
             preheat.day_check(home.now)
@@ -203,7 +218,7 @@ def run(scenario: Scenario, watch: Watch | None = None) -> Outcome:
                     else None
                 )
         minute = local.time()
-        schedule_on = scenario.comfort_start <= minute < COMFORT_END
+        schedule_on = scenario.comfort_on(index) <= minute < COMFORT_END
         forced = scenario.mode == "forced" and index >= 0 and forced_from <= minute < COMFORT_END
         in_window = (
             comfort_start - lead - timedelta(minutes=1)

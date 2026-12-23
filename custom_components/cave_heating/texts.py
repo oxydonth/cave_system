@@ -390,6 +390,12 @@ TEXTS: Final = {
         "{name} braucht etwa {factor}-mal so lange wie sonst zum Aufheizen, bei {count} der "
         "letzten {of} Aufheizvorgänge.",
     ),
+    "radiator_slow_least": both(
+        "{name} has taken at least {factor} times as long as usual to warm up, in {count} of its "
+        "last {of} warm-ups.",
+        "{name} braucht mindestens {factor}-mal so lange wie sonst zum Aufheizen, bei {count} der "
+        "letzten {of} Aufheizvorgänge.",
+    ),
     "radiator_stuck": both(
         "{name} has warmed up far more slowly than usual, in {count} of its last {of} warm-ups.",
         "{name} heizt viel langsamer auf als sonst, bei {count} der letzten {of} Aufheizvorgänge.",

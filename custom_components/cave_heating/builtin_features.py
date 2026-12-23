@@ -945,7 +945,8 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
         if instance is None or book is None or not instance.changed:
             return
         instance.changed = False
-        book.radiator = {**book.radiator, **instance.book_data()}
+        kept = {key: raw for key, raw in book.radiator.items() if key in self.host.rooms}
+        book.radiator = {**kept, **instance.book_data()}
         self.book.save()
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
@@ -969,6 +970,8 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
             check.pause()
             return
         try:
+            for message in check.prune(set(host.rooms)):
+                host.send_reminder(message)
             for message in check.step(now, preheat, self._readings(now)):
                 if message.key.startswith("radiator_") and message.message is not None:
                     host.send_radiator(message, check.config.recipients)

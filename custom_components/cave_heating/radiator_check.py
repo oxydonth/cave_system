@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 import statistics
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, tzinfo
 from enum import StrEnum
@@ -50,7 +50,10 @@ BEFORE: Final = timedelta(minutes=30)  # an open window this long before spoils 
 NOTED_WITHIN: Final = timedelta(minutes=5)  # a note begins within this of the warm-up's start
 LIKE_OUTDOOR: Final = 5.0  # Q3
 LIKE_COLDER: Final = 1.0
-LIKE_MINUTES: Final = 90
+# Q3: an earlier one that began up to 90 minutes earlier in the day, or at most 15 minutes later.
+# One that began later had hot water sooner after the boiler's day began, so it is no fair measure.
+LIKE_EARLIER: Final = 90
+LIKE_LATER: Final = 15
 LIKE_MIN: Final = 8
 SLOW_MARGIN: Final = 15  # Q4: and at least this many minutes more
 STUCK_RISE: Final = 0.5
@@ -253,6 +256,7 @@ class View:
     hint: Hint | None = None
     slow_of: int = 0  # of the last judged
     five: tuple[Line, ...] = ()
+    at_least: bool = False  # a slow one is "at least": so is the factor
 
 
 @dataclass(slots=True)
@@ -291,6 +295,7 @@ class RadiatorCheck:
         self.open_at: dict[str, datetime] = {}
         self.was_open: dict[str, bool] = {}
         self.told: dict[str, tuple[datetime, bool]] = {}
+        self.told_at: dict[str, datetime] = {}  # the last message about a room, also once ok
         self.building_on = False
         self.building_at: datetime | None = None
         self.no_heat: NoHeatNotice | None = None
@@ -376,6 +381,7 @@ class RadiatorCheck:
                 room_id: [moment.isoformat(), again]
                 for room_id, (moment, again) in self.told.items()
             },
+            "told_at": {room_id: moment.isoformat() for room_id, moment in self.told_at.items()},
             "building": [
                 self.building_on,
                 self.building_at.isoformat() if self.building_at else None,
@@ -411,6 +417,9 @@ class RadiatorCheck:
         for room_id, (moment, again) in (data.get("told") or {}).items():
             if (parsed := _moment(moment)) is not None:
                 self.told[room_id] = (parsed, again is True)
+        for room_id, moment in (data.get("told_at") or {}).items():
+            if (parsed := _moment(moment)) is not None:
+                self.told_at[room_id] = parsed
         on, at = data.get("building") or (False, None)
         self.building_on, self.building_at = on is True, _moment(at)
         notice = data.get("no_heat")
@@ -433,9 +442,22 @@ class RadiatorCheck:
         room.since = now
         self.notes.pop(room_id, None)
         self.skipped.pop(room_id, None)
+        self.told_at.pop(room_id, None)
         self.changed = True
         self._revision += 1
         return self._forget(room_id)
+
+    def prune(self, keep: Collection[str]) -> list[Message]:
+        """Forget the rooms that are no longer in the file."""
+        messages: list[Message] = []
+        for room_id in [room_id for room_id in self.rooms if room_id not in keep]:
+            messages += self._forget(room_id)
+            del self.rooms[room_id]
+            for part in (self.notes, self.skipped, self.open_at, self.was_open, self.told_at):
+                part.pop(room_id, None)
+            self.changed = True
+            self._revision += 1
+        return messages
 
     def _forget(self, room_id: str) -> list[Message]:
         if self.told.pop(room_id, None) is None:
@@ -690,7 +712,8 @@ class RadiatorCheck:
 
     def building_days(self, before: str) -> set[str]:
         """Q6: the days before ``before`` on which more than half of the rooms judged, and at
-        least two, were slow."""
+        least two, were slow. The lines of every comparison count: a room that begins anew does
+        not hand the building's days of the past to the others."""
         if self._building[0] != self._revision:
             self._building = (self._revision, {})
         if (found := self._building[1].get(before)) is None:
@@ -701,7 +724,7 @@ class RadiatorCheck:
         judged: dict[str, set[str]] = {}
         slow: dict[str, set[str]] = {}
         for room_id, room in self.rooms.items():
-            for line in room.current():
+            for line in room.lines.values():
                 day = self._day(line.start)
                 if line.verdict and day < before:
                     judged.setdefault(day, set()).add(room_id)
@@ -757,7 +780,9 @@ class RadiatorCheck:
             and other.outdoor is not None
             and abs(other.outdoor - line.outdoor) <= LIKE_OUTDOOR + EPSILON
             and other.t0 >= line.t0 - LIKE_COLDER - EPSILON
-            and abs(rel(minute_of_day(self._local(other.start), self.zone), minute)) <= LIKE_MINUTES
+            and -LIKE_EARLIER
+            <= rel(minute_of_day(self._local(other.start), self.zone), minute)
+            <= LIKE_LATER
             and self._day(other.start) not in building
         ]
 
@@ -847,6 +872,7 @@ class RadiatorCheck:
             since=replay.slow_since,
             hint=self._hint(lines, replay, five, building) if state is State.SLOW else None,
             slow_of=sum(item.slow for item in five),
+            at_least=any(item.censored for item in five if item.slow and item.factor is not None),
             five=five,
         )
 
@@ -903,10 +929,14 @@ class RadiatorCheck:
             if view.state is not State.SLOW:
                 messages += self._forget(room_id)
                 continue
-            if not self._hours(now):
+            if not self._hours(now) or self._building_told(now):
                 continue
             told = self.told.get(room_id)
-            if told is not None:
+            if told is None:
+                last = self.told_at.get(room_id)
+                if last is not None and now - last < TELL_AGAIN:
+                    continue  # it was ok in between: the four weeks still run
+            else:
                 at, again = told
                 recent = self._today(now - AGAIN_RECENT)
                 if (
@@ -919,15 +949,20 @@ class RadiatorCheck:
                 ):
                     continue
             self.told[room_id] = (now, told is not None)
+            self.told_at[room_id] = now
             messages.append(self._slow_message(room_id, recorded.setup.name, view, preheat))
         return messages
+
+    def _building_told(self, now: datetime) -> bool:
+        """Messages about a single room wait 28 days after the building's (Q6)."""
+        return self.building_at is not None and now - self.building_at < TELL_AGAIN
 
     def _slow_message(self, room_id: str, name: str, view: View, preheat: Preheat) -> Message:
         if view.factor is None:
             figure = say("radiator_stuck", name=name, count=view.slow_of, of=len(view.five))
         else:
             figure = say(
-                "radiator_slow",
+                "radiator_slow_least" if view.at_least else "radiator_slow",
                 name=name,
                 factor=Num(view.factor, ".1f"),
                 count=view.slow_of,
@@ -950,14 +985,19 @@ class RadiatorCheck:
         today = self._today(now)
         first = self._days_before(today, BUILDING_WINDOW)
         count = sum(day >= first for day in self.building_days(today))
-        if count < BUILDING_DAYS:
+        if self.building_on:
+            judged = {
+                day
+                for room in self.rooms.values()
+                for line in room.lines.values()
+                if line.verdict and first <= (day := self._day(line.start)) < today
+            }
+            # Recovered: days enough were judged, and none of them was the building's.
+            if count or len(judged) < BUILDING_DAYS:
+                return []
             self.building_on = False
-            return []
-        if (
-            self.building_on
-            or not self._hours(now)
-            or (self.building_at is not None and now - self.building_at < TELL_AGAIN)
-        ):
+            return [_removal(BUILDING_KEY)]
+        if count < BUILDING_DAYS or not self._hours(now) or self._building_told(now):
             return []
         self.building_on, self.building_at = True, now
         return [Message(BUILDING_KEY, say("radiator_title"), say("radiator_building"))]

@@ -371,6 +371,10 @@ class MinuteSpec:
     )
     heat_hours: tuple[time, time] | None = (time(5), time(23))
     """The boiler's day, local time: no heat outside it. ``None``: heat around the clock."""
+    night_share: float = 1.0
+    """The share of its heat that a radiator gives before ``night_until`` (a boiler that is
+    lowered at night)."""
+    night_until: time = time(6)
     temperature: float = 17.5
     """Where every room starts, and the target its thermostat has at first."""
     settle_days: int = 2
@@ -483,8 +487,10 @@ class MinuteHome:
         seconds = MINUTE.total_seconds()
         outdoor = self.outdoor()
         today = self.local().date()
+        lowered = self.local().time() < self.spec.night_until
+        boiler = self.spec.night_share if lowered else 1.0
         for state in self._rooms.values():
-            state.power = state.spec.power.get(today, 1.0)
+            state.power = state.spec.power.get(today, 1.0) * boiler
             state.cold = state.spec.cold.get(today, 1.0)
         for room_id, state in self._rooms.items():
             while state.targets and state.targets[0][0] <= self.now - state.spec.target_delay:
