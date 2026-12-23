@@ -79,6 +79,15 @@ def test_a_call_with_other_placeholders_than_the_texts_is_refused() -> None:
 # --- What the guard finds ----------------------------------------------------------------------
 
 
+def _bill(attribute: str) -> str:
+    """An attribute of the costs' comparison with the bill, as a template reads it."""
+    return f"state_attr('sensor.cave_costs_bill_check', '{attribute}')"
+
+
+def _printed(sentence: str) -> str:
+    return "{{ cave_sentence(" + sentence + ") }}"
+
+
 def _added_to(name: str, old: str, new: str) -> Callable[[pytest.MonkeyPatch], None]:
     """A template of the generator with ``new`` in place of ``old``."""
 
@@ -203,8 +212,103 @@ BRANCH = "{% if season == 'frozen' %}It is frozen.{% endif %}\n{{ ns.lines"
                 "{% for b in state_attr(s, 'bills') %}{{ cave_sentence(b.source) }}{% endfor %}"
                 "\n{{ ns.lines",
             ),
-            "from ['bills.source']",
+            'from ["another entity\'s bills.source"]',
             id="a known key at another place",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                "{% for b in "
+                + _bill("bills")
+                + " %}{{ cave_sentence(b.source) }}{% endfor %}"
+                + "\n{{ ns.lines",
+            ),
+            "from ['bills.source']",
+            id="a key at another place of the costs",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                "{{ cave_sentence(value=" + _bill("why") + ") }}" + "\n{{ ns.lines",
+            ),
+            "by position",
+            id="a sentence given by keyword",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                _printed(_bill("note") + " | default(" + _bill("why") + ", true)")
+                + "\n{{ ns.lines",
+            ),
+            "a sentence of no table",
+            id="another attribute as the default",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                _printed(_bill("note") + " | replace('a', " + _bill("why") + ")") + "\n{{ ns.lines",
+            ),
+            "a sentence of no table",
+            id="another attribute put in by replace",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                _printed(_bill("missing") + " | join(" + _bill("why") + ")") + "\n{{ ns.lines",
+            ),
+            "a sentence of no table",
+            id="another attribute between joined ones",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                _printed(_bill("missing") + " | join('; ', attribute='why')") + "\n{{ ns.lines",
+            ),
+            "a sentence of no table",
+            id="another key joined out",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                _printed(_bill("missing") + " | map(attribute='why') | join") + "\n{{ ns.lines",
+            ),
+            "a sentence of no table",
+            id="another key mapped out",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                _printed(_bill("missing") + "['why']") + "\n{{ ns.lines",
+            ),
+            "a sentence of no table",
+            id="another key by subscript",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                _printed(_bill("note") + " | replace(s, state_attr(s, 'why') or s)")
+                + "\n{{ ns.lines",
+            ),
+            "a sentence of no table",
+            id="a state for a name in a message",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                _printed("state_attr('sensor.cave_heating_problem', 'missing')") + "\n{{ ns.lines",
+            ),
+            "another entity's missing",
+            id="a costs key on another entity",
         ),
         pytest.param(
             _added_to("SEASON_TEMPLATE", "{{ ns.lines", "{{ cave_sentence(s) }}\n{{ ns.lines"),

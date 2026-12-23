@@ -32,7 +32,8 @@ DATE_STYLES = ("clock", "long", "day_month", "weekday", "duration", "as_is")
 # inside it. The costs' are held by ``tests/cave_costs/test_sentences.py``, the garage door's by
 # ``tests/cave_garage/test_language_ha.py``; the problem sensors' ``messages`` (every
 # integration's) and the attention sensors' ``entries`` (the notification package's table) by
-# the tests of work package 73.
+# the tests of work package 73. The costs' paths are accepted only from an entity of
+# ``cave_costs``; for the other three the name alone is checked.
 COSTS_SENTENCES = frozenset(
     {
         "bills.allocators.note",
@@ -46,6 +47,11 @@ COSTS_SENTENCES = frozenset(
     }
 )
 SENTENCES = COSTS_SENTENCES | {"entries", "last_refusal", "messages"}
+# The attributes a costs' path begins with, and how the entities that hold them are named.
+COSTS_ATTRIBUTES = frozenset(path.split(".")[0] for path in COSTS_SENTENCES)
+COSTS_ENTITIES = "sensor.cave_costs_"
+# The filters that hand on the sentences given to them and add none but their arguments'.
+SENTENCE_FILTERS = ("string", "upper", "sort", "join", "replace", "default", "d")
 
 # Names that are written the same in every language: the parcel carriers.
 CARRIERS = ("DHL", "Hermes", "DPD", "UPS", "Amazon")
@@ -251,6 +257,8 @@ class _Template:
             if not (isinstance(style, nodes.Const) and style.value in DATE_STYLES):
                 self._fail(f"a style of date that is none: {_name(style)}")
         if call.node.name == "cave_sentence":
+            if call.kwargs or call.dyn_args or call.dyn_kwargs:
+                self._fail("cave_sentence takes its sentence by position")
             for argument in arguments:
                 found = self._attributes(argument, set())
                 if not found or not found <= SENTENCES:
@@ -317,7 +325,10 @@ class _Template:
             return {"?"}
         if isinstance(node, nodes.Call):
             if _name(node.node) == "state_attr" and isinstance(node.args[1], nodes.Const):
-                return {str(node.args[1].value)}
+                attribute = str(node.args[1].value)
+                if attribute in COSTS_ATTRIBUTES and not self._of_costs(node.args[0], set()):
+                    return {f"another entity's {attribute}"}
+                return {attribute}
             if _name(node.node) == "cave_sentence":  # a line kept in a list, checked where made
                 return set().union(*(self._attributes(a, seen) for a in node.args))
             if isinstance(node.node, nodes.Getattr) and node.node.attr == "values":
@@ -325,8 +336,19 @@ class _Template:
             return {"?"}
         parts: list[nodes.Node]
         if isinstance(node, nodes.Filter):
-            parts = [node.node] if node.node is not None else []
+            if node.node is None or node.name not in SENTENCE_FILTERS:
+                return {"?"}
+            added = _added_by(node)
+            if added is None:
+                return {"?"}
+            parts = [node.node, *added]
         elif isinstance(node, nodes.Getitem):
+            # A slice or a position; a name would pick another key.
+            if not (
+                isinstance(node.arg, nodes.Slice)
+                or (isinstance(node.arg, nodes.Const) and isinstance(node.arg.value, int))
+            ):
+                return {"?"}
             parts = [node.node]
         elif isinstance(node, nodes.CondExpr):
             parts = [node.expr1, *([node.expr2] if node.expr2 is not None else [])]
@@ -337,6 +359,18 @@ class _Template:
         else:
             return {"?"}
         return set().union(*(self._attributes(part, seen) for part in parts))
+
+    def _of_costs(self, node: nodes.Node, seen: set[str]) -> bool:
+        """Whether ``node`` can only name an entity of the costs, by how its text begins."""
+        if isinstance(node, nodes.Const):
+            return str(node.value).startswith(COSTS_ENTITIES)
+        if isinstance(node, nodes.Concat | nodes.Add):
+            return self._of_costs(_flat(node)[0], seen)
+        name = _name(node) if isinstance(node, nodes.Name | nodes.Getattr) else ""
+        values = self.assigned.get(name)
+        if not values or name in seen:
+            return False
+        return all(value is not None and self._of_costs(value, seen | {name}) for value in values)
 
     # --- What a variable holds ------------------------------------------------------------------
 
@@ -430,6 +464,48 @@ def _reads_state(node: nodes.Node) -> bool:
         (isinstance(item, nodes.Call) and _name(item.node) == "states")
         or (isinstance(item, nodes.Getattr) and item.attr == "state")
         for item in found
+    )
+
+
+def _added_by(node: nodes.Filter) -> list[nodes.Node] | None:
+    """What a filter of ``SENTENCE_FILTERS`` can add to what it is given; ``None`` for what
+    reads another key of it."""
+    keywords = {keyword.key: keyword.value for keyword in node.kwargs}
+    if node.dyn_args or node.dyn_kwargs:
+        return None
+    if node.name == "join":
+        if len(node.args) > 1 or "attribute" in keywords:
+            return None
+        return [*node.args, *keywords.values()]
+    if node.name in ("default", "d"):
+        return [
+            *node.args[:1],
+            *([keywords["default_value"]] if "default_value" in keywords else []),
+        ]
+    if node.name == "replace":
+        return [] if _names_entities(node.args) else [*node.args, *keywords.values()]
+    return []
+
+
+def _names_entities(arguments: list[nodes.Expr]) -> bool:
+    """The attention card's one replacement, to the letter: an entity ID in a message by the
+    entity's friendly name, ``replace(id, state_attr(id, 'friendly_name') or id)``."""
+    if len(arguments) != 2:
+        return False
+    old, new = arguments
+    if not (isinstance(old, nodes.Name) and isinstance(new, nodes.Or)):
+        return False
+    read = new.left
+    return (
+        isinstance(new.right, nodes.Name)
+        and new.right.name == old.name
+        and isinstance(read, nodes.Call)
+        and _name(read.node) == "state_attr"
+        and len(read.args) == 2
+        and isinstance(read.args[0], nodes.Name)
+        and read.args[0].name == old.name
+        and isinstance(read.args[1], nodes.Const)
+        and read.args[1].value == "friendly_name"
     )
 
 
