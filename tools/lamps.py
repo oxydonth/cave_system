@@ -58,6 +58,11 @@ lamp on at sunset plus ``minutes_from_sunset`` while someone is home, the occupa
 from ``off`` to ``on`` does the same between that moment and ``off_at``, and the ``time`` trigger
 switches it off at ``off_at``. Only these edges act, so a hand change in between holds.
 
+Rules B17 to B20 and B22 (work package 80) become two automations per lamp with ``lived_in``,
+after the dusk rule's (``lived_in_automations()``): while a holiday is in effect and nobody is
+home, one draws every minute whether the lamp goes on or off, and the other switches it off at
+``off_at`` and whenever the look ends. Nothing but the first switches it on.
+
 Rules B10 to B16 (work package 76) become the automation "everything off" while the file has a
 lamp, and "good night" while it also has ``good_night`` (``button_automations()``): a press of
 ``input_button.cave_everything_off`` or ``input_button.cave_good_night`` switches off the lamps
@@ -85,11 +90,17 @@ ENTITY_ID: Final = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 LAMP_DOMAINS: Final = ("switch", "light")
 TOP_KEYS: Final = frozenset({"version", "lamps", "remote", "good_night"})
 GOOD_NIGHT_KEYS: Final = frozenset({"stays_on"})
-LAMP_KEYS: Final = frozenset({"id", "name", "entity", "room", "off_when_away", "dusk"})
+LAMP_KEYS: Final = frozenset({"id", "name", "entity", "room", "off_when_away", "dusk", "lived_in"})
 DUSK_KEYS: Final = frozenset({"minutes_from_sunset", "off_at"})
 DUSK_MINUTES: Final = 180
 """The furthest the dusk moment may be from sunset, before or after it, in minutes (rule B9): three
 hours, which keeps it in the evening wherever the sun sets in a German winter or summer."""
+LIVED_IN_MINUTES: Final = (-60, 180)
+"""The furthest the start of a ``lived_in`` evening may be from sunset, in minutes (rule B18)."""
+LIVED_IN_OFF_AT: Final = ("18:00", "23:59")
+"""The range of a ``lived_in``'s ``off_at``: the same evening, never in the night."""
+LIVED_IN_UNTIL: Final = "06:00"
+"""Until when a lamp past its ``off_at`` is switched off every minute (rule B19)."""
 CLOCK_TIME: Final = re.compile(r"^([01][0-9]|2[0-3]):([0-5][0-9])$")
 NOON: Final = 12 * 60
 """An ``off_at`` before 12:00 is after midnight, in the night after the dusk moment; one from
@@ -116,6 +127,10 @@ BUTTON_ENTITY: Final = re.compile(r"_button_(\d+)$")
 OCCUPIED: Final = "binary_sensor.cave_home_occupied"
 HOME_MODE: Final = "select.cave_home_mode"
 HOLIDAY: Final = "sensor.cave_holiday"
+HOLIDAY_IN_EFFECT: Final = ("holiday", "warmup")
+HOLIDAY_OVER: Final = ("off", "planned")
+LIVED_IN_PAUSE: Final = "input_boolean.cave_lived_in_pause"
+"""The helper "Holiday lamps paused" of packages/cave_lamps.yaml (rule B17)."""
 HOLIDAY_BEFORE: Final = ("off", "planned", "warmup")
 """The states of ``sensor.cave_holiday`` other than ``holiday`` (section 5.11): a change from one
 of them to ``holiday`` is the holiday taking effect. A change from ``unavailable`` or ``unknown``,
@@ -131,6 +146,14 @@ REMOTE_ID_PREFIX: Final = "cave_remote_"
 kind of press followed by ``_`` begins another, so two mappings never share an id."""
 DUSK_ID_PREFIX: Final = "cave_lamp_dusk_"
 """A lamp's dusk automation has the id ``cave_lamp_dusk_<lamp id>``: lamp ids are unique."""
+LIVED_IN_ID_PREFIX: Final = "cave_lamp_lived_in_"
+LIVED_IN_END_ID_PREFIX: Final = "cave_lamp_lived_in_end_"
+"""A lamp with ``lived_in`` has ``cave_lamp_lived_in_<lamp id>`` and
+``cave_lamp_lived_in_end_<lamp id>``. The validator refuses a lamp ``x`` and a lamp ``end_x``
+that both have the key, whose ids would be the same."""
+START_WAIT_MINUTES: Final = 5
+"""How long the check at a start of Home Assistant waits for the lamp's plug and the occupancy
+sensor to report (rule B19)."""
 HOME_MODES_HOME: Final = ("auto", "off")
 """The home modes in which the dusk rule takes the home as not sent away (rule B9)."""
 EVERYTHING_OFF_BUTTON: Final = "input_button.cave_everything_off"
@@ -391,6 +414,9 @@ class Lamp:
     off_when_away: bool = True
     dusk: Dusk | None = None
     """Rule B9, only for a lamp with the key."""
+    lived_in: Dusk | None = None
+    """Rules B17 to B20, only for a lamp with the key: the evening from sunset plus ``minutes``
+    to ``off_at``, which is never after midnight."""
 
     @property
     def domain(self) -> str:
@@ -462,6 +488,11 @@ class Lamps:
     def at_dusk(self) -> tuple[Lamp, ...]:
         """The lamps with ``dusk`` (rule B9), in the order of the file."""
         return tuple(lamp for lamp in self.lamps if lamp.dusk is not None)
+
+    @property
+    def lived_in(self) -> tuple[Lamp, ...]:
+        """The lamps with ``lived_in`` (rule B17), in the order of the file."""
+        return tuple(lamp for lamp in self.lamps if lamp.lived_in is not None)
 
     @property
     def off_when_away(self) -> tuple[Lamp, ...]:
@@ -589,6 +620,10 @@ def _lamp(
             where, "off_when_away", f"must be true or false, but is {_describe(off_when_away)}"
         )
     dusk = _dusk(problems, where, raw.get("dusk")) if "dusk" in raw else None
+    lived_in = None
+    if "lived_in" in raw:
+        lived_in = _lived_in(problems, where, raw.get("lived_in"))
+        _lived_in_fits(problems, where, heating, off_when_away, room, dusk, lived_in)
     if len(problems.errors) > count:
         return None
     # Every one of them was checked above to be a text.
@@ -599,7 +634,101 @@ def _lamp(
         room=room if isinstance(room, str) else None,
         off_when_away=bool(off_when_away),
         dusk=dusk,
+        lived_in=lived_in,
     )
+
+
+def _lived_in(problems: _Problems, where: str, raw: object) -> Dusk | None:
+    """A lamp's key ``lived_in`` (rule B18): ``minutes_from_sunset``, a whole number of minutes
+    from -60 to 180, default 0, and ``off_at``, a time from 18:00 to 23:59, required. Each problem
+    is named by its field, ``lived_in.<key>``."""
+    if not isinstance(raw, Mapping):
+        problems.add(
+            where,
+            "lived_in",
+            "must be a mapping with off_at and, optionally, minutes_from_sunset, but is "
+            f"{_describe(raw)}",
+        )
+        return None
+    count = len(problems.errors)
+    for key in raw:
+        if key not in DUSK_KEYS:
+            problems.add(
+                where,
+                f"lived_in.{key}",
+                f"is not a known field; the known fields are: {', '.join(sorted(DUSK_KEYS))}",
+            )
+    low, high = LIVED_IN_MINUTES
+    minutes = raw.get("minutes_from_sunset", 0)
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or not low <= minutes <= high:
+        problems.add(
+            where,
+            "lived_in.minutes_from_sunset",
+            f"must be a whole number of minutes from {low} to {high}, negative before sunset "
+            f"and positive after it, but is {_describe(minutes)}",
+        )
+    earliest, latest = LIVED_IN_OFF_AT
+    off_at = raw.get("off_at")
+    if (
+        not isinstance(off_at, str)
+        or not CLOCK_TIME.fullmatch(off_at)
+        or not earliest <= off_at <= latest
+    ):
+        problems.add(
+            where,
+            "lived_in.off_at",
+            f'is required: a time of day as HH:MM from "{earliest}" to "{latest}", such as '
+            f'"22:30", by which the lamp is off, but is {_describe(off_at)}',
+        )
+    if len(problems.errors) > count:
+        return None
+    return Dusk(minutes=int(minutes), off_at=str(off_at))
+
+
+def _lived_in_fits(
+    problems: _Problems,
+    where: str,
+    heating: Heating,
+    off_when_away: object,
+    room: object,
+    dusk: Dusk | None,
+    lived_in: Dusk | None,
+) -> None:
+    """What ``lived_in`` needs of the rest: presence and holiday mode, a lamp that B3 switches
+    off, and no ``dusk`` that would switch it off at a fixed minute before it."""
+    if not heating.presence or not heating.holiday:
+        problems.add(
+            where,
+            "lived_in",
+            'needs "presence" and "holiday" in the heating.yaml it is applied with: the lamp is '
+            "switched only during a holiday while nobody is home",
+        )
+    if off_when_away is False:
+        problems.add(
+            where,
+            "lived_in",
+            "cannot be used with off_when_away: false: the lamp must be one that is switched off "
+            "when the home becomes away",
+        )
+    elif isinstance(room, str) and not heating.rooms.get(room, True):
+        problems.add(
+            where,
+            "lived_in",
+            f'cannot be used in the room "{room}", which has follows_away: false, so its lamp is '
+            "not switched off when the home becomes away",
+        )
+    if (
+        lived_in is not None
+        and dusk is not None
+        and not dusk.after_midnight
+        and dusk.off_at < lived_in.off_at
+    ):
+        problems.add(
+            where,
+            "lived_in",
+            f"its off_at {lived_in.off_at} is later than the off_at {dusk.off_at} of dusk, which "
+            "would switch the lamp off at that same minute every evening",
+        )
 
 
 def _dusk(problems: _Problems, where: str, raw: object) -> Dusk | None:
@@ -853,6 +982,15 @@ def parse(
             owner = entities[lamp.entity]
             problems.add(where, "entity", f'"{lamp.entity}" is already lamp "{owner}"\'s entity')
         entities.setdefault(lamp.entity, lamp.id)
+    looked = {lamp.id for _, lamp in lamps if lamp.lived_in is not None}
+    for index, lamp in lamps:
+        if lamp.lived_in is not None and f"end_{lamp.id}" in looked:
+            problems.add(
+                f'lamp "{lamp.id}" (lamps[{index}])',
+                "id",
+                f'a lamp "end_{lamp.id}" has lived_in too, and the automations of the two would '
+                "share an id: rename one of them",
+            )
     remote = _remote(problems, data.get("remote"), [lamp for _, lamp in lamps], raw_lamps)
     stays_on = (
         _good_night(problems, data["good_night"], raw_lamps) if "good_night" in data else None
@@ -948,12 +1086,13 @@ def _off(lamp: Lamp) -> dict[str, Any]:
 
 def automations(lamps: Lamps) -> list[dict[str, Any]]:
     """B3's automations, then one per mapping of the remote (B4, B5), then one per lamp with
-    ``dusk`` (B9), then those of the buttons (B10 to B16), in a fixed order with stable ids; none
-    for a file without a lamp."""
+    ``dusk`` (B9), then two per lamp with ``lived_in`` (B17 to B19), then those of the buttons
+    (B10 to B16), in a fixed order with stable ids; none for a file without a lamp."""
     return (
         away_automations(lamps)
         + remote_automations(lamps)
         + dusk_automations(lamps)
+        + lived_in_automations(lamps)
         + button_automations(lamps)
     )
 
@@ -1281,6 +1420,215 @@ def dusk_automations(lamps: Lamps) -> list[dict[str, Any]]:
     ]
 
 
+# ---------------------------------------------------------------------------------------------
+# Rules B17 to B20: a lived-in look during a holiday
+# ---------------------------------------------------------------------------------------------
+
+
+def _template(text: str) -> dict[str, Any]:
+    return {"condition": "template", "value_template": text}
+
+
+def _holiday_in(states: Sequence[str]) -> str:
+    return f"states('{HOLIDAY}') in {list(states)}"
+
+
+def lived_in_allowed() -> str:
+    """Rule B17: a holiday in effect, nobody home, not paused. Read with ``states()``, so that a
+    missing entity is ``unknown``, switches nothing on and is no log line each minute."""
+    return (
+        f"{{{{ {_holiday_in(HOLIDAY_IN_EFFECT)}\n"
+        f"   and states('{OCCUPIED}') == 'off'\n"
+        f"   and states('{LIVED_IN_PAUSE}') == 'off' }}}}\n"
+    )
+
+
+def lived_in_draw(entity: str, off_at: str) -> str:
+    """Rule B18's dice, thrown once a minute of the evening: a lamp that is ``on`` goes off with
+    one chance in 90 until 40 minutes before ``off_at``, and from then on with one in the minutes
+    left, so that it is certainly off at ``off_at``; a lamp that is off goes on with one chance in
+    20, never in those last 40 minutes."""
+    hours, minutes = off_at.split(":")
+    end = f"{int(hours)} * 60 + {int(minutes)}"
+    return (
+        f"{{% set left = {end} - (now().hour * 60 + now().minute) %}}\n"
+        f"{{% if is_state('{entity}', 'on') %}}"
+        "{{ range(90 if left > 40 else left) | random == 0 }}\n"
+        "{% else %}{{ left > 40 and range(20) | random == 0 }}{% endif %}\n"
+    )
+
+
+def lived_in_automation(lamp: Lamp, evening: Dusk) -> dict[str, Any]:
+    """Rule B18: the dice of one lamp.
+
+    The dice are thrown among the automation's own conditions, so that a minute in which they say
+    no writes no state, event or logbook line. It is the only thing that switches the lamp on for
+    the look, and only while ``lived_in_allowed`` and in the evening (B20).
+    """
+    entity = lamp.entity
+    return {
+        "id": f"{LIVED_IN_ID_PREFIX}{lamp.id}",
+        "alias": f"Cave: {lamp.name} on and off during a holiday, until {evening.off_at}",
+        "description": f"B18: on and off at random on holiday, off by {evening.off_at}. {MADE}",
+        "mode": "single",
+        "max_exceeded": "silent",
+        "triggers": [{"trigger": "time_pattern", "id": "minute", "minutes": "/1"}],
+        "conditions": [
+            {
+                "alias": "A holiday in effect, nobody home, not paused",
+                **_template(lived_in_allowed()),
+            },
+            evening_condition(evening),
+            {
+                "alias": f"{lamp.name}: its plug is available",
+                "condition": "state",
+                "entity_id": entity,
+                "state": ["on", "off"],
+            },
+            {"alias": "The dice", **_template(lived_in_draw(entity, evening.off_at))},
+        ],
+        "actions": [
+            {
+                "if": [_state(entity, "on")],
+                "then": [_off(lamp)],
+                "else": [{"action": f"{lamp.domain}.turn_on", "target": {"entity_id": entity}}],
+            }
+        ],
+    }
+
+
+def lived_in_end_automation(lamp: Lamp, evening: Dusk) -> dict[str, Any]:
+    """Rule B19: the ends of the look. It only switches off.
+
+    Each edge has its own branch of conditions. Holiday and presence are read with ``states()``:
+    while one of them is missing, ``unavailable`` or ``unknown``, the off time, the pause and the
+    start still switch off. At the off time the lamp also goes off when it has been on since
+    before the holiday sensor's last change: the dice light a lamp only during a holiday, so one
+    they lit is older than the holiday's end. One lit by hand after it stays on. At a start the
+    check is in the actions, after a wait for the plug and the sensor, which may report late.
+    The mode ``parallel`` keeps that wait from holding up another edge.
+    """
+    entity = lamp.entity
+    home = f"states('{OCCUPIED}') != 'on'"
+    not_over = f"states('{HOLIDAY}') not in {list(HOLIDAY_OVER)}"
+    on = _state(entity, "on")
+
+    def edge(trigger: str, alias: str, *conditions: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "alias": alias,
+            "condition": "and",
+            "conditions": [{"condition": "trigger", "id": trigger}, on, *conditions],
+        }
+
+    return {
+        "id": f"{LIVED_IN_END_ID_PREFIX}{lamp.id}",
+        "alias": f"Cave: {lamp.name} off when the holiday look ends",
+        "description": f"B19: off at {evening.off_at} and whenever the look ends. {MADE}",
+        "mode": "parallel",
+        "triggers": [
+            {"trigger": "time", "id": "off_at", "at": f"{evening.off_at}:00"},
+            {"trigger": "time_pattern", "id": "minute", "minutes": "/1"},
+            {
+                "trigger": "state",
+                "id": "holiday_over",
+                "entity_id": HOLIDAY,
+                "from": list(HOLIDAY_IN_EFFECT),
+                "to": list(HOLIDAY_OVER),
+                # An arrival in the warm-up ends the holiday too (H5), and the sensors are
+                # written one after the other.
+                "for": {"seconds": 5},
+            },
+            {
+                "trigger": "state",
+                "id": "pause",
+                "entity_id": LIVED_IN_PAUSE,
+                "from": "off",
+                "to": "on",
+            },
+            {"trigger": "homeassistant", "id": "start", "event": "start"},
+        ],
+        "conditions": [
+            {
+                "condition": "or",
+                "conditions": [
+                    edge(
+                        "off_at",
+                        f"At {evening.off_at}",
+                        _template(
+                            f"{{{{ {not_over}\n   or {home}\n"
+                            f"   or states['{entity}'].last_changed\n"
+                            f"      < states['{HOLIDAY}'].last_changed }}}}\n"
+                        ),
+                    ),
+                    edge(
+                        "minute",
+                        f"Still on after {evening.off_at}",
+                        {
+                            "condition": "time",
+                            "after": f"{evening.off_at}:00",
+                            "before": f"{LIVED_IN_UNTIL}:00",
+                        },
+                        _template(f"{{{{ {_holiday_in(HOLIDAY_IN_EFFECT)}\n   and {home} }}}}\n"),
+                    ),
+                    edge(
+                        "holiday_over",
+                        "The holiday is over",
+                        _template(f"{{{{ states('{OCCUPIED}') == 'off' }}}}"),
+                    ),
+                    edge("pause", "Paused", _template(f"{{{{ {not_over}\n   and {home} }}}}\n")),
+                    {"alias": "A start", "condition": "trigger", "id": "start"},
+                ],
+            }
+        ],
+        "actions": [
+            {
+                "choose": [
+                    {
+                        "alias": "At a start, once the plug and the sensor report",
+                        "conditions": [{"condition": "trigger", "id": "start"}],
+                        "sequence": [
+                            {
+                                "wait_template": (
+                                    f"{{{{ states('{entity}') in ['on', 'off']\n"
+                                    f"   and states('{OCCUPIED}') in ['on', 'off'] }}}}\n"
+                                ),
+                                "timeout": {"minutes": START_WAIT_MINUTES},
+                                "continue_on_timeout": True,
+                            },
+                            {
+                                "alias": "On, nobody known to be home, outside its evening",
+                                "if": [
+                                    on,
+                                    _template(f"{{{{ {home} }}}}"),
+                                    {
+                                        "condition": "not",
+                                        "conditions": [evening_condition(evening)],
+                                    },
+                                ],
+                                "then": [_off(lamp)],
+                            },
+                        ],
+                    }
+                ],
+                "default": [_off(lamp)],
+            }
+        ],
+    }
+
+
+def lived_in_automations(lamps: Lamps) -> list[dict[str, Any]]:
+    """Two automations per lamp with ``lived_in``, in the order of the file."""
+    return [
+        automation
+        for lamp in lamps.lamps
+        if lamp.lived_in is not None
+        for automation in (
+            lived_in_automation(lamp, lamp.lived_in),
+            lived_in_end_automation(lamp, lamp.lived_in),
+        )
+    ]
+
+
 class _Dumper(yaml.SafeDumper):
     """Block style, no aliases, a text of several lines as a literal block."""
 
@@ -1367,6 +1715,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     lit = len(lamps.at_dusk)
     dusk = f" {lit} switched on at dusk while someone is home." if lit else ""
+    looked = len(lamps.lived_in)
+    lived = f" {looked} with a lived-in look during a holiday." if looked else ""
     night = (
         f" Good night leaves {count - len(lamps.good_night)} on."
         if lamps.stays_on is not None
@@ -1374,7 +1724,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     sys.stdout.write(
         f"{path} is valid: version {lamps.version}, {count} lamp{'s' if count != 1 else ''} "
-        f"({names}), {switched} switched off when the home is away.{remote}{dusk}{night}\n"
+        f"({names}), {switched} switched off when the home is away.{remote}{dusk}{lived}{night}\n"
     )
     return EXIT_VALID
 

@@ -104,6 +104,10 @@ camera and has Home Assistant reload. An error names the camera and the field, a
   switch coming back.
 - **It only looks:** no siren, no lamp, no recording, and it never opens the live picture itself.
   A movement never counts as somebody being home.
+- **A lamp of the lived-in look** ([lamps.md](lamps.md#8-a-lived-in-look-during-a-holiday)) can
+  look like a movement. It is told all the same; if such a lamp changed in the 60 seconds before,
+  the message ends "A lamp was switched shortly before.", does not replace the message of another
+  movement and does not begin the quiet time.
 
 **The limits.**
 

@@ -832,7 +832,56 @@ def _holiday_cards(home: Home) -> list[Card]:
     ]
 
 
-def _home_section(home: Home) -> dict[str, Any]:
+def _lived_in_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
+    """The lamps with a lived-in look during a holiday (concept section 18.3, B17), with the
+    holiday's card: a line per lamp, and the pause's tile; nothing without such a lamp. The words
+    follow the message language; a tile cannot change its name, so it is two tiles."""
+    if lamps is None or not lamps.lived_in:
+        return []
+    rows = []
+    for lamp in lamps.lived_in:
+        evening = cast(lamp_file.Dusk, lamp.lived_in)
+        count = abs(evening.minutes)
+        if count == 0:
+            english, german = "sunset", "Sonnenuntergang"
+        else:
+            after = evening.minutes > 0
+            english = evening.words
+            german = (
+                f"{count} {'Minute' if count == 1 else 'Minuten'} "
+                f"{'nach' if after else 'vor'} Sonnenuntergang"
+            )
+        name = json.dumps(markdown_text(lamp.name), ensure_ascii=False)
+        rows.append(
+            f"- {{{{ {name} }}}}:\n"
+            f"  {{{{ 'ab {german}, spätestens um {evening.off_at} aus' if de\n"
+            f"     else 'from {english}, off by {evening.off_at} at the latest' }}}}"
+        )
+    content = (
+        f"{{% set de = is_state('{MESSAGE_LANGUAGE}', 'Deutsch') -%}}\n"
+        "**{{ 'Lampen im Urlaub' if de else 'Lamps during a holiday' }}**\n\n"
+        + "\n".join(rows)
+        + "\n"
+    )
+    tiles: list[Card] = [
+        {
+            "type": "tile",
+            "entity": lamp_file.LIVED_IN_PAUSE,
+            "name": name,
+            "icon": "mdi:lightbulb-off-outline",
+            "tap_action": {"action": "toggle"},
+            "icon_tap_action": {"action": "toggle"},
+            "hold_action": {"action": "more-info"},
+            "double_tap_action": dict(NO_ACTION),
+            "grid_options": {"columns": "full"},
+            "visibility": [_language_condition(german)],
+        }
+        for name, german in (("Holiday lamps paused", False), ("Urlaubslampen pausiert", True))
+    ]
+    return [{"type": "markdown", "content": content}, *tiles]
+
+
+def _home_section(home: Home, lamps: lamp_file.Lamps | None = None) -> dict[str, Any]:
     """The home's settings on the "More" view: the away temperature, the outdoor temperature and
     the season while configured, the switches of the reminder and the pre-heat, and the holiday's
     card. The home mode, whether the home is occupied and who is home are on the start view."""
@@ -850,6 +899,7 @@ def _home_section(home: Home) -> dict[str, Any]:
     if home.preheat:
         cards.append({"type": "tile", "entity": PREHEAT_SWITCH, "name": dict(OWN_NAME)})
     cards += _holiday_cards(home)
+    cards += _lived_in_cards(lamps)
     return _section(cards)
 
 
@@ -3660,6 +3710,7 @@ def _more_view(
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
+    lamps: lamp_file.Lamps | None = None,
 ) -> dict[str, Any]:
     """What moved off the start view, each section as it was: the ways to maintenance and the
     insights, the home's settings, the mould risk, the week plan, the garage door, the cooled
@@ -3690,7 +3741,7 @@ def _more_view(
         "type": "sections",
         "sections": [
             _section(links),
-            _home_section(home),
+            _home_section(home, lamps),
             *_mould_sections(home),
             *([_section(week)] if week else []),
             *([_garage_section(garage)] if garage is not None else []),
@@ -4097,7 +4148,7 @@ def build_dashboard(
         views.append(_costs_view(costs, cooling))
     if plan is not None:
         views.append(_plan_view(plan, home, lamps, laundry))
-    views.append(_more_view(home, garage, cooling, laundry, parcels, cameras, bins))
+    views.append(_more_view(home, garage, cooling, laundry, parcels, cameras, bins, lamps))
     views.append(_subview_of_more(_maintenance_view(home)))
     if home.insights:
         views.append(_subview_of_more(_insights_view(home)))
@@ -4396,13 +4447,16 @@ def automation_files(
     and the buttons' in ``lamps.yaml`` while the file has a lamp; the cameras' rules C1 to C5 in
     ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera."""
     files: dict[str, str] = {}
+    looked: tuple[str, ...] = ()
     if lamps is not None:
-        found = lamp_file.automations(load_lamps(lamps, source, garage, laundry))
+        applied = load_lamps(lamps, source, garage, laundry)
+        looked = tuple(lamp.entity for lamp in applied.lived_in)
+        found = lamp_file.automations(applied)
         if found:
             files[lamp_file.AUTOMATIONS_FILE] = lamp_file.render_automations(found)
     if cameras is not None:
         seen = load_cameras(cameras, source, garage, lamps, laundry)
-        if items := camera_file.automations(seen):
+        if items := camera_file.automations(seen, looked):
             files[camera_file.AUTOMATIONS_FILE] = camera_file.render_automations(items)
     return files
 
