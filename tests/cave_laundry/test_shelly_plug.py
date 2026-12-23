@@ -4,6 +4,7 @@ real Shelly integration makes for the simulated plug of work package 64, and its
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,27 @@ def _write(name: str) -> None:
     path.write_text(yaml.safe_dump(LAUNDRY), encoding="utf-8")
 
 
+async def _settle(hass: HomeAssistant, switch: str) -> None:
+    """Without moving the clock, until the plug's message about its switch has come: it comes
+    through a socket, which ``async_block_till_done`` does not wait for."""
+    for _ in range(2000):
+        if hass.states.get(f"switch.{PLUG}").state == switch:
+            return
+        await asyncio.sleep(0)
+        await hass.async_block_till_done()
+    raise AssertionError(f"the plug did not say that it is {switch}")
+
+
+async def _advance(hass: HomeAssistant, freezer: Any, seconds: int) -> None:
+    """Ten seconds at a time, and after each step the event loop runs until the plug's traffic is
+    over: a step that came before the answer to a heartbeat would count it as missing."""
+    for _ in range(seconds // 10):
+        await async_advance(hass, freezer, 10, step=10)
+        for _ in range(20):
+            await asyncio.sleep(0)
+            await hass.async_block_till_done()
+
+
 async def test_a_shelly_plugs_power_and_switch_are_read(
     hass: HomeAssistant, simulated_home: Any, freezer: Any
 ) -> None:
@@ -51,13 +73,15 @@ async def test_a_shelly_plugs_power_and_switch_are_read(
     assert hass.states.get("sensor.cave_laundry_dryer").state == "idle"
 
     sim.home.press_plug_button(PLUG)  # the dryer gets power: 900 W
-    await async_advance(hass, freezer, 120, step=10)
+    await _settle(hass, "on")
+    await _advance(hass, freezer, 120)
     state = hass.states.get("sensor.cave_laundry_dryer")
     assert state.attributes["power"] == 900.0
     assert state.state == "running"
 
     sim.home.press_plug_button(PLUG)  # switched off at the plug's own button
-    await async_advance(hass, freezer, 600, step=10)
+    await _settle(hass, "off")
+    await _advance(hass, freezer, 600)
     state = hass.states.get("sensor.cave_laundry_dryer")
     assert state.state == "stopped"
     assert state.attributes["reason"] == "switched_off"
