@@ -97,8 +97,8 @@ backups.
 `apply` warns, says why, keeps the dates it had and applies everything else. A calendar is taken only when it is a
 complete calendar file (it ends with `END:VCALENDAR`), is UTF-8, has at most 2 MB, 2,000 entries and 10,000
 characters a line, and holds a date from today on for every bin that is not `seasonal`. A link is not followed. Its
-dates replace the stored ones from its own first date on (that of any entry); earlier ones from today on stay, so a new calendar that
-begins where the old one ends loses nothing.
+dates replace the stored ones from its own first date on (that of any entry; beside `form`, that of its first
+collection); earlier ones from today on stay, so a new calendar that begins where the old one ends loses nothing.
 
 An entry with a time whose time zone has a Windows name (such as `W. Europe Standard Time`) counts as one without
 a readable date: `apply` counts it and it is no reminder. All-day entries, the usual kind, have no time zone.
