@@ -11,7 +11,7 @@ from typing import Any
 
 import yaml
 
-from tools.render_dashboard import render_file, render_plan_file, render_wall_file
+from tools.render_dashboard import NEON, render_file, render_plan_file, render_wall_file
 
 TOOLS = Path(__file__).parent
 # Each file of a home, by the argument of the generator that takes it.
@@ -139,9 +139,9 @@ def inputs() -> dict[str, Home]:
     return found
 
 
-def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str]:
-    """The heating, the wall and the floor plan's dashboard of ``home``, its files written into
-    ``folder``."""
+def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str, str]:
+    """The heating, the wall, the floor plan's and the neon dashboard of ``home``, its files
+    written into ``folder``."""
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in home.items():
         (folder / f"{name}.yaml").write_text(
@@ -150,17 +150,15 @@ def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str]
     paths = {name: folder / f"{name}.yaml" for name in FILES if name in home}
     source = folder / "heating.yaml"
     heating = render_file(source, language=language, **paths)
-    wall = render_wall_file(
-        source,
-        language=language,
-        **{name: path for name, path in paths.items() if name in WALL_FILES},
-    )
+    wall_files = {name: path for name, path in paths.items() if name in WALL_FILES}
+    wall = render_wall_file(source, language=language, **wall_files)
+    neon = render_wall_file(source, language=language, look=NEON, **wall_files)
     plan = render_plan_file(
         source,
         language=language,
         **{name: path for name, path in paths.items() if name in PLAN_FILES},
     )
-    return heating, wall, plan
+    return heating, wall, plan, neon
 
 
 def owner_strings(home: Home) -> set[str]:

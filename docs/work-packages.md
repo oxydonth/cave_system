@@ -199,7 +199,7 @@ flowchart LR
 | 82 | The TV | 70, 72, 73, 76, 79, 81 | Sonnet 5.6, medium | Opus 5.6, medium | A tile and an off that is one toggle key, so a second press would switch the TV on; a TV that is off looks like one that is gone and must raise nothing, and a title from outside reaches a card, and a closed list of messages the screen. On and the playlist wait for a measurement. Planned |
 | 83 | Official weather warnings | 72, 73, 76 | Sonnet 5.6, medium | Opus 5.6, medium | Warnings without an identity that are changed, split and extended: one message per event, none missed at night and none twice, and the region they are asked for must stay on the server. Planned |
 | 84 | The month in numbers | 76, 77, 79 | Sonnet 5.6, medium | Opus 5.6, medium | Comparing two months honestly: days missing, a month not over, an outage that the statistics show as a steady value, and costs that must equal the costs view to the cent. Its first step keeps what is lost every day today. Planned |
-| 85 | The neon look of the wall dashboard | 70, 72, 74, 76 | Sonnet 5.6, medium | Opus 5.6, medium | A second look that may only draw: it lives in the owner's browser and session, so a check has to prove that it calls, switches and loads nothing of its own. In work |
+| 85 | The neon look of the wall dashboard | 70, 72, 74, 76 | Sonnet 5.6, medium | Opus 5.6, medium | A second look that may only draw: it lives in the owner's browser and session, so a check has to prove that it calls, switches and loads nothing of its own. In review |
 | 86 | The floor plan in the neon look | 85; issue #253 | Sonnet 5.6, medium | Opus 5.6, medium | A style again, but the two base cards learn two more addresses to go to, and a drawing in few colours must still tell every state. Planned |
 | 87 | Summer heat | 71, 73, 76 | Sonnet 5.6, medium | Opus 5.6, medium | Few rules, but each compares two readings of which one may be old or in the sun, beside a cooling unit, a window reminder and an airing reminder that must not say the opposite; and the guard's wall is wrong for a basement in summer. Planned |
 | 88 | Weak radiator check | 38, 73, 76, 84 (step 1) | Sonnet 5.6, medium | Opus 5.6, medium | The warm-ups exist, but the weather, a window, a late boiler and a cold building all look like a weak radiator: a healthy room must never be told, and nothing may be claimed that no device measures. Planned |
@@ -3784,7 +3784,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP85 — The neon look of the wall dashboard
 
-**State:** in work since 23 December 2026, on `wp/85-neon-look`. The owner approved the design that day. One pull request.
+**State:** built on 23 December 2026, in review. The owner approved the design that day. One pull request.
 
 **Waits for:** work package 70 (the wall card), and what its branch is built on (72, 74 and 76, which changed the wall card).
 

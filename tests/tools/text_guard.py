@@ -88,6 +88,7 @@ BOTH_LANGUAGES = frozenset(
 )
 # The words the wall card's configuration may hold (work packages 72, 81 and 83): both languages of
 # a ``wall_`` entry of the table, by the browser's language.
+WALL_CARDS = ("custom:cave-wall-card", "custom:cave-neon-card")
 WALL_PAIRS = frozenset(
     (f"{language}.{key.removeprefix('wall_')}", dashboard_texts.text(key, language))
     for key in dashboard_texts.TEXTS
@@ -176,7 +177,7 @@ class Guard:
             for name, item in value.items():
                 if name == "content" and value.get("type") == "markdown":
                     self.template(f"{where}.content", item)
-                elif name == "words" and value.get("type") == "custom:cave-wall-card":
+                elif name == "words" and value.get("type") in WALL_CARDS:
                     self.problems += [
                         f"{where}.words: not from the table: {pair!r}"
                         for pair in item

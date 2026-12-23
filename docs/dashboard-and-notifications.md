@@ -432,6 +432,30 @@ Open `http://<server>:8123/cave-wall` on the tablet, sign in, and set that addre
 of the browser or of the app. Each user can also choose it as their default dashboard in their
 profile. Nothing else has to be registered on the tablet.
 
+#### The neon look
+
+The same home has a second view of the wall dashboard, **Neon** in the sidebar, at `/cave-neon`:
+a screen like a glowing terminal. It is a choice beside `/cave-wall`, which stays as it is, and it is
+made from the same files (`dashboards/neon.yaml`), so there is nothing to configure. To use it on
+the tablet, set `/cave-neon` as the start page instead. After an update from a release without
+this look, the entry says that the page is not made yet until the update has made the file, a
+moment later, or, if the generator failed, until the next run or `./cave apply`.
+
+It shows and switches what the wall dashboard does, arranged differently:
+
+- tabs for the rooms, the settings and maintenance (the settings button among the other buttons is
+  the tab instead);
+- the rooms as a list with their last 24 hours; the chosen room as a record with its name (a tap
+  opens its page), status, target and humidity;
+- minus and plus and a gauge instead of the dial, the presets, "Schedule" (only after a change by
+  hand or a boost), and the day's temperature as bars.
+
+A watched room's status is "OK" only while its values are there, otherwise "Not reachable". Where
+it does not fit, the screen scrolls. Nothing on it moves for longer than a moment, and nothing
+moves where the device asks for reduced motion. The font is Rajdhani by the Indian Type Foundry,
+under the [SIL Open Font License](../homeassistant/www/fonts/OFL.txt), served by your own Home
+Assistant; if it does not load, the usual font is used.
+
 ### The plan view
 
 With `cave/plan.yaml` (work packages 68 and 70, concept sections 4.2 and 6) the dashboard has the
@@ -575,8 +599,9 @@ cards cannot be mounted on a file, so the new release would not start.
 ### Why a custom card, and what it may do
 
 The built-in cards cannot draw a dial that only its knob moves, or a floor plan from geometry, so
-the release carries two cards of its own, `homeassistant/www/cave-wall-card.js` and
-`cave-plan-card.js`. They are plain JavaScript without a dependency, served from the release (no
+the release carries cards of its own, `homeassistant/www/cave-wall-card.js`,
+`cave-plan-card.js` and `cave-neon-card.js` (the wall card drawn in [the neon look](#the-neon-look)).
+They are plain JavaScript without a dependency, served from the release (no
 internet, no HACS, no build step), and they run in your browser with your session, so what they may
 do is fixed and checked:
 
@@ -589,7 +614,11 @@ do is fixed and checked:
 - one websocket call, the 24 hours of history of the wall's rooms;
 - navigation only to pages of `/cave-heating`;
 - no `fetch`, WebSocket, `eval`, storage or anything from another host, and every name and state is
-  escaped.
+  escaped;
+- the neon card only draws: it may not override, assign or call what calls a service, holds the
+  list of what may be switched or handles a tap; nor listen for an event, press an element, write
+  markup other than through the wall card's one way, navigate, set a timer or name another element.
+  It loads its font from `/local/cave/fonts/`.
 
 `tests/tools/test_cards.py` reads the files and fails on a line that uses a way to these things
 it knows: it allows the few forms the cards use (a member named by an expression, `window`,
@@ -629,8 +658,9 @@ With `cave/cameras.yaml` it validates that file too, adds the line `Applied came
 the cameras' automations ([cameras.md](cameras.md#3-describe-it-and-apply)).
 With `cave/plan.yaml` it validates that file too, after the lamps' and the laundry's files, and
 adds the line `Applied plan:` ([the plan view](#the-plan-view)). The same run writes
-`dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)) and
-`dashboards/floor_plan.yaml` ([the plan in the sidebar](#the-plan-in-the-sidebar)).
+`dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)) and `dashboards/neon.yaml`
+([the neon look](#the-neon-look)) and `dashboards/floor_plan.yaml`
+([the plan in the sidebar](#the-plan-in-the-sidebar)).
 
 Once the applied copy is stored, a later failure cannot undo it, so the command carries on and
 reports exactly what is left, and exits with status 1:

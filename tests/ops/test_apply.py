@@ -274,6 +274,7 @@ def test_apply_records_the_dashboard_it_made_so_that_the_update_finds_nothing_ow
         "floor_plan": hashlib.sha256(
             (home.ha_config / "dashboards/floor_plan.yaml").read_bytes()
         ).hexdigest(),
+        "neon": hashlib.sha256((home.ha_config / "dashboards/neon.yaml").read_bytes()).hexdigest(),
     }
 
 

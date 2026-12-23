@@ -329,11 +329,12 @@ def test_a_name_appears_as_the_file_has_it(
         }
     }
 
-    heating, wall, _plan = render_home(home, tmp_path, language)
+    heating, wall, _plan, neon = render_home(home, tmp_path, language)
 
     dashboard = yaml.safe_load(heating)
     assert NAME in [view["title"] for view in dashboard["views"]]
-    assert yaml.safe_load(wall)["views"][0]["cards"][0]["rooms"][0]["name"] == NAME
+    for file in (wall, neon):
+        assert yaml.safe_load(file)["views"][0]["cards"][0]["rooms"][0]["name"] == NAME
     leaving = dashboard["views"][0]["sections"][0]["cards"][3]["tap_action"]["confirmation"]
     assert NAME in leaving["text"]
 
@@ -345,7 +346,7 @@ def test_the_command_line_takes_the_language(tmp_path: Path) -> None:
     for name, arguments in {"none": [], "de": ["--language", "de"]}.items():
         assert main([str(source), str(tmp_path / name / "heating.yaml"), *arguments]) == 0
 
-    for file in ("heating.yaml", "wall.yaml", "floor_plan.yaml"):
+    for file in ("heating.yaml", "wall.yaml", "neon.yaml", "floor_plan.yaml"):
         assert (tmp_path / "de" / file).read_bytes() == (tmp_path / "none" / file).read_bytes()
     golden = (source.parent / "dashboard.yaml").read_bytes()
     assert (tmp_path / "none" / "heating.yaml").read_bytes() == golden

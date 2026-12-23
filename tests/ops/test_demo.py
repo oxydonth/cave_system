@@ -136,6 +136,8 @@ def test_the_demo_home_is_validated_and_stored_before_the_stack_starts(
     applied = demo_data / "homeassistant" / "cave" / ".applied" / "heating.yaml"
     assert applied.read_bytes() == demo_heating
     assert (demo_data / "homeassistant" / "cave" / "heating.yaml").read_bytes() == demo_heating
+    for name in ("heating", "wall", "neon"):  # declared in configuration.yaml: none may be missing
+        assert (demo_data / "homeassistant" / "dashboards" / f"{name}.yaml").is_file(), name
     order = [call.args[6] for call in fake_runner.calls if call.args[:6] == COMPOSE]
     assert order.index("run") < order.index("up")  # validated before Home Assistant starts
     (validation,) = fake_runner.matching(*VALIDATE)
