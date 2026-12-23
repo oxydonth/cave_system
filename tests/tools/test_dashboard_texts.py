@@ -188,6 +188,30 @@ BRANCH = "{% if season == 'frozen' %}It is frozen.{% endif %}\n{{ ns.lines"
             id="a state as a sentence",
         ),
         pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                "{{ cave_sentence(state_attr(s, 'why')) }}\n{{ ns.lines",
+            ),
+            "a sentence of no table",
+            id="an attribute that no test knows as a sentence",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                "{% for b in state_attr(s, 'bills') %}{{ cave_sentence(b.source) }}{% endfor %}"
+                "\n{{ ns.lines",
+            ),
+            "from ['bills.source']",
+            id="a known key at another place",
+        ),
+        pytest.param(
+            _added_to("SEASON_TEMPLATE", "{{ ns.lines", "{{ cave_sentence(s) }}\n{{ ns.lines"),
+            "a sentence of no table",
+            id="a variable as a sentence",
+        ),
+        pytest.param(
             _added_to("SEASON_TEMPLATE", "{{ ns.lines", "frost.risk\n{{ ns.lines"),
             "frost.risk",
             id="words that only look like an entity",

@@ -3,18 +3,23 @@ change of language, a restart and an older release's stored problem do."""
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+from pytest_homeassistant.common import async_capture_events
 
-from custom_components.cave_garage import binary_sensor
+from custom_components.cave_garage import binary_sensor, logic
+from custom_components.cave_garage import texts as garage_texts
 from custom_components.cave_garage.const import DOMAIN
 from custom_components.cave_garage.language import written
 from tests.cave_garage.fakes import BASE, Garage
 from tests.cave_garage.test_integration import (
     BUTTON,
+    COVER,
     PROBLEM,
     garage,  # noqa: F401  (fixture)
     state,
@@ -105,3 +110,42 @@ async def test_a_problem_an_older_release_stored_blocks_stays_single_and_clears(
     await hass.async_block_till_done()
     assert state(hass, PROBLEM) == "off"
     assert garage.stored(STATE)["problem"] == []
+
+
+async def test_the_last_refusal_follows_the_setting(
+    hass: HomeAssistant,
+    garage: Garage,  # noqa: F811
+) -> None:
+    """Work package 79, step 3: the cover's sentence, written once, with nothing else."""
+    await garage.async_start(BASE)
+    garage.contact(closed=False)
+    await hass.async_block_till_done()
+    with pytest.raises(ServiceValidationError):
+        await garage.open()
+    english = dict(hass.states.get(COVER).attributes)
+    assert english["last_refusal"] == (
+        "The contact says the door is not closed, so opening is not carried out (rule G2)."
+    )
+    events = async_capture_events(hass, "state_changed")
+    pushed, relay = list(garage.notified), garage.relay.on_commands
+
+    hass.states.async_set(SETTING, "Deutsch")
+    await hass.async_block_till_done()
+
+    assert dict(hass.states.get(COVER).attributes) == english | {
+        "last_refusal": "Der Kontakt meldet, dass das Tor nicht geschlossen ist, deshalb wird "
+        "nicht geöffnet (Regel G2)."
+    }
+    assert [e.data["entity_id"] for e in events].count(COVER) == 1
+    assert (garage.notified, garage.relay.on_commands) == (pushed, relay)
+    hass.states.async_set(SETTING, "English")
+    await hass.async_block_till_done()
+    assert dict(hass.states.get(COVER).attributes) == english
+
+
+@pytest.mark.parametrize("key", [key for key in garage_texts.TEXTS if key.startswith("refusal_")])
+def test_every_refusal_has_a_sentence_of_its_own_key(key: str) -> None:
+    """The reason a command is refused is one of the table, under the translations' key."""
+    source = Path(logic.__file__).read_text(encoding="utf-8")
+    name = key.removeprefix("refusal_")
+    assert re.search(rf'Refusal\(\s*"{name}",\s*say\("{key}"', source), name

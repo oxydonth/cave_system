@@ -27,6 +27,26 @@ _MARKED = re.compile(r"⟦[^⟦⟧]*⟧")
 HELPERS = ("cave_word", "cave_number", "cave_date", "cave_name", "cave_sentence")
 DATE_STYLES = ("clock", "long", "day_month", "weekday", "duration", "as_is")
 
+# What the sentence helper may print: an attribute that a test knows to be written from a table
+# of sentences, in the setting's language. A path is the attribute and, after dots, the keys
+# inside it. The costs' are held by ``tests/cave_costs/test_sentences.py``, the garage door's by
+# ``tests/cave_garage/test_language_ha.py``; the problem sensors' ``messages`` (every
+# integration's) and the attention sensors' ``entries`` (the notification package's table) by
+# the tests of work package 73.
+COSTS_SENTENCES = frozenset(
+    {
+        "bills.allocators.note",
+        "bills.note",
+        "caveats",
+        "how",
+        "missing",
+        "not_priced",
+        "note",
+        "parts.source",
+    }
+)
+SENTENCES = COSTS_SENTENCES | {"entries", "last_refusal", "messages"}
+
 # Names that are written the same in every language: the parcel carriers.
 CARRIERS = ("DHL", "Hermes", "DPD", "UPS", "Amazon")
 # Names that are written the same in every language: the apps a TV can name (concept section 23).
@@ -230,6 +250,11 @@ class _Template:
             style = arguments.pop()
             if not (isinstance(style, nodes.Const) and style.value in DATE_STYLES):
                 self._fail(f"a style of date that is none: {_name(style)}")
+        if call.node.name == "cave_sentence":
+            for argument in arguments:
+                found = self._attributes(argument, set())
+                if not found or not found <= SENTENCES:
+                    self._fail(f"a sentence of no table: {_name(argument)} from {sorted(found)}")
         for argument in arguments:
             for text in _fixed(argument):
                 self.guard._check(f"{self.where} argument of {call.node.name}", text)
@@ -271,10 +296,57 @@ class _Template:
         ):
             self._fail(f"a string that is not from the table: {words!r}")
 
+    def _attributes(self, node: nodes.Node, seen: set[str]) -> set[str]:
+        """The attributes whose value ``node`` can give, as paths; ``?`` for what it can give
+        that is no attribute. Empty strings and the table's texts add nothing."""
+        if isinstance(node, nodes.Const):
+            return set()
+        if isinstance(node, nodes.Name | nodes.Getattr | nodes.NSRef):
+            name = _name(node)
+            if name in seen:
+                return set()
+            if name in self.assigned:
+                return set().union(
+                    *(
+                        {"?"} if value is None else self._attributes(value, seen | {name})
+                        for value in self.assigned[name]
+                    )
+                )
+            if isinstance(node, nodes.Getattr):
+                return {f"{path}.{node.attr}" for path in self._attributes(node.node, seen)}
+            return {"?"}
+        if isinstance(node, nodes.Call):
+            if _name(node.node) == "state_attr" and isinstance(node.args[1], nodes.Const):
+                return {str(node.args[1].value)}
+            if _name(node.node) == "cave_sentence":  # a line kept in a list, checked where made
+                return set().union(*(self._attributes(a, seen) for a in node.args))
+            if isinstance(node.node, nodes.Getattr) and node.node.attr == "values":
+                return self._attributes(node.node.node, seen)
+            return {"?"}
+        parts: list[nodes.Node]
+        if isinstance(node, nodes.Filter):
+            parts = [node.node] if node.node is not None else []
+        elif isinstance(node, nodes.Getitem):
+            parts = [node.node]
+        elif isinstance(node, nodes.CondExpr):
+            parts = [node.expr1, *([node.expr2] if node.expr2 is not None else [])]
+        elif isinstance(node, nodes.Or | nodes.Concat | nodes.Add):
+            parts = _flat(node) if not isinstance(node, nodes.Or) else [node.left, node.right]
+        elif isinstance(node, nodes.List | nodes.Tuple):
+            parts = list(node.items)
+        else:
+            return {"?"}
+        return set().union(*(self._attributes(part, seen) for part in parts))
+
     # --- What a variable holds ------------------------------------------------------------------
 
     def _assignments(self) -> None:
+        # Not the helpers' own variables: they are no card's.
+        helpers = [m for m in self.tree.find_all(nodes.Macro) if m.name in HELPERS]
+        inside = {id(node) for macro in helpers for node in macro.find_all(nodes.Node)}
         for assign in self.tree.find_all(nodes.Assign):
+            if id(assign) in inside:
+                continue
             target, value = assign.target, assign.node
             if isinstance(value, nodes.Call) and _name(value.node) == "namespace":
                 for keyword in value.kwargs:

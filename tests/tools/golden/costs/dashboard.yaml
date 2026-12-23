@@ -607,7 +607,7 @@ views:
         Not estimated: {{ cave_sentence(missing | join('; ')) }}.
         {% endif %}
         {% for how in state_attr('sensor.cave_costs_home_units_this_week', 'how') or [] -%}
-        - {{ cave_sentence(how | capitalize) }}.
+        - {{ cave_sentence((how[:1] | upper) ~ how[1:]) }}.
         {% endfor %}
         *{{ cave_sentence(state_attr('sensor.cave_costs_home_units_yesterday', 'note') or '') }}*
       entity_id:
