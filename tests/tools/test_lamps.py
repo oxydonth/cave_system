@@ -659,7 +659,11 @@ def test_without_the_directory_option_no_automation_is_written(tmp_path: Path) -
     """The option of a release before the lamps, or a look at the dashboard alone."""
     assert generate(tmp_path) == 0
 
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["dashboard.yaml", "wall.yaml"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "dashboard.yaml",
+        "floor_plan.yaml",
+        "wall.yaml",
+    ]
 
 
 def test_write_automations_makes_no_directory_for_nothing(tmp_path: Path) -> None:

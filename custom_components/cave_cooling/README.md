@@ -237,6 +237,12 @@ Concept section 14.3 is the contract; in short, as built:
   back), `unresponsive`, `stopped` (the unit stopped while the system cooled: the tank may be
   full). Nothing is notified when cooling simply starts or ends.
 
+**A clock put back while Home Assistant runs** (issue #255). A moment reckoned from the clock that
+was ahead comes later by the step, and Home Assistant's `schedule` helpers wait the same way. This
+is accepted: a shorter timer alone would not help, since the rules compare their moments with the
+same clock. Restart Home Assistant after a large correction. The restart sets every timer anew and
+cuts the kept moments as in C5.
+
 ## Why the rules are copied, not shared with the heating
 
 The heating's controller solves similar problems (confirmation, a hand change against a late

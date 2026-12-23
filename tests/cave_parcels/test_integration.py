@@ -245,6 +245,22 @@ async def test_a_delivered_parcel_leaves_at_midnight(
     assert home.listed() == []
 
 
+async def test_midnight_after_the_clock_was_put_back(
+    home: Home, freezer: FrozenDateTimeFactory
+) -> None:
+    """The timer at midnight waits after the correction for the night the wrong clock expected
+    (issue #255); the hourly reading of the mailbox shows the list anew without it."""
+    freezer.move_to(m.SENT + timedelta(days=10))
+    await home.start()
+    freezer.move_to(m.SENT + timedelta(hours=1))
+    await home.arrive(raw(m.DHL_DELIVERED))
+    assert home.listed() == [("dhl", "delivered")]
+    freezer.move_to(m.SENT + timedelta(days=1) - timedelta(hours=9, minutes=29))  # 00:01
+    async_fire_time_changed(home.hass, fire_all=True)
+    await home.settle()
+    assert home.listed() == []
+
+
 async def test_a_restart_keeps_the_list_and_reads_nothing_twice(home: Home) -> None:
     home.server.folder = [raw(m.DHL_TODAY), raw(m.DPD_TODAY), raw(m.HERMES_TODAY)]
     await home.start()

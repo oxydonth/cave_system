@@ -379,6 +379,13 @@ whose next moment or part of the state file fails while the controller runs: it 
 asked again five minutes later or kept as written last (before the first write of a run, as the
 file held it; never written as null), and the timer runs for everything else.
 
+`clock_step` says that the server's clock was changed, or that the server slept, since the check a
+minute before (by more than five minutes): timers, the weekly schedules among them, may switch at
+the wrong time. One notification (`cave_heating_clock_step`) goes with it, once until Home
+Assistant starts again. Check that the server's clock is right, then restart Home Assistant; the
+restart removes the notice (`clock_watch.py`, concept section 5.4). Not seen: two steps that cancel
+out within a minute, and a change made of parts of at most five minutes each.
+
 `applied_file_missing`, `applied_file_invalid` and `reload_invalid` are a contract (concept
 section 4.5, "Healthy"): `cave` reads them over the REST API, and while one of them is open the
 stack is not healthy. `applied_file_missing` (the applied copy, which `cave init` already writes,
@@ -1301,3 +1308,12 @@ forgotten. The window-open reminder and the mould guard bound their kept moments
 (below).
 Nothing is sent to the thermostats until Home Assistant has finished starting, so a restart sends
 nothing to a thermostat that is where it should be.
+
+**A clock put back while Home Assistant runs** (issue #255). A timer waits for the moment it was set
+to. A moment reckoned from the clock that was ahead therefore comes later by the step. Home
+Assistant's own `schedule` helpers wait the same way, so a room can stay on the period of the wrong
+time until the next start or end of a period that the wrong clock expected. A step forward delays
+too, by what the old period had left. This is accepted: a shorter timer alone would not help, since
+the rules compare their moments with the same clock. Restart Home Assistant after a large
+correction, as the repair notice `clock_step` asks. The restart sets every timer anew and cuts the
+kept moments as above.

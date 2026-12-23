@@ -717,6 +717,7 @@ def run(
 CARD_PAGES = {
     "wall": ("cave-wall/wall", "cave-wall-card"),
     "plan": (f"{DASHBOARD}/plan", "cave-plan-card"),
+    "floor": ("cave-plan/plan", "cave-plan-card"),
 }
 CARD_VIEWPORTS: dict[str, dict[str, Any]] = {
     "phone": VIEWPORTS["phone"],

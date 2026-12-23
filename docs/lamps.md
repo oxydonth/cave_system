@@ -442,6 +442,10 @@ forward, an `off_at` from 02:00 to 02:59 does not exist; Home Assistant then swi
 that time the next night, so it stays on a day longer. On the night they go back, such a time comes
 twice and may act twice, which switches off a lamp that is already off: nothing happens.
 
+**When the server's clock was put back** while Home Assistant ran, the dusk moment and `off_at`
+wait until the clock has caught up with the time it had reached (issue #255). Until then a lamp
+is not switched off at `off_at`. Restart Home Assistant after a large correction.
+
 **A hand change holds.** Only the three moments act: the dusk moment, an arrival and `off_at`.
 Switched off by hand after dusk, the lamp stays off for the evening, unless someone comes home.
 Switched on by hand after `off_at`, it stays on until the next `off_at`.

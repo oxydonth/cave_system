@@ -3,12 +3,13 @@ by hand as ``cave_heating`` would show them, with an outdoor temperature entity.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.cave_costs.const import DOMAIN
@@ -194,3 +195,41 @@ async def test_after_a_start_the_counters_are_shown_at_once(
     state = hass.states.get("sensor.cave_costs_living_room_degree_hours")
     assert state is not None
     assert float(state.state) == pytest.approx(2 * 20.1, abs=0.01)
+
+
+async def test_a_clock_put_back_books_no_hour_twice_and_skips_none(
+    hass: HomeAssistant, clock: FrozenDateTimeFactory
+) -> None:
+    """The clock is five hours ahead at the start and is put right half an hour later. The
+    hourly booking waits for the hour already reached (issue #255): until then nothing is
+    counted again, and from then on every hour is, with no state changing."""
+    ahead = START + timedelta(hours=5)
+    clock.move_to(ahead)
+    for room in ("living_room", "bedroom", "bathroom"):
+        heating(hass, room, "comfort", 21.0)
+    await start_costs(hass, config_data())
+
+    async def run(until: datetime) -> None:
+        # Every timer is run at every step: one at a time of day arms itself anew while the
+        # clock has not reached its moment, an interval one acts, as after a real correction.
+        while dt_util.utcnow() < until:
+            clock.tick(timedelta(minutes=5))
+            async_fire_time_changed(hass, fire_all=True)
+            await hass.async_block_till_done()
+
+    await run(ahead + timedelta(minutes=30))
+    clock.move_to(START)
+    heating(hass, "living_room", "eco", 17.0)
+    await hass.async_block_till_done()
+    heating(hass, "living_room", "comfort", 21.0)
+    await run(ahead + timedelta(hours=3, minutes=5))
+
+    hours = runtime(hass).counters.hours["living_room"]
+    full = [hour_key(ahead) + i for i in range(3)]
+    assert sorted(hours)[:3] == full
+    assert [hours[key].seen for key in full] == [pytest.approx(1.0)] * 3
+    # The fourth is the running hour, begun by the booking at its start.
+    assert sorted(hours)[3:] == [full[-1] + 1]
+    assert hours[full[-1] + 1].seen < 0.1
+    degree_hours = runtime(hass).counters.degree_hours("living_room")
+    assert degree_hours == pytest.approx(3 * 20.1, abs=0.01)
