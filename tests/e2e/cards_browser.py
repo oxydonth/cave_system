@@ -15,7 +15,14 @@ from playwright.sync_api import Browser, Page
 
 from tools import lamps as lamp_file
 from tools import plan as plan_file
-from tools.render_dashboard import parse_home, parse_laundry, plan_card, wall_card
+from tools.render_dashboard import (
+    NEON,
+    parse_home,
+    parse_laundry,
+    plan_card,
+    wall_card,
+    wall_dashboard,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 WWW = REPO / "homeassistant" / "www"
@@ -107,10 +114,38 @@ def wall_config(count: int = 3, good_night: bool = False) -> dict[str, Any]:
     return wall_card(home(), lamps(count, good_night), machines, parcels=True, bins=True)
 
 
-def plan_config() -> dict[str, Any]:
+def floor_plan(floors: int = 2) -> plan_file.Plan:
+    """The invented plan, with the first floor alone, both, or more copies of the second."""
+    data = yaml.safe_load(PLAN)
+    first, second = data["floors"]
+    names = ["Cellar", "Upper floor", "Attic", "Loft", "Garden house"]
+    data["floors"] = [first]
+    for number in range(floors - 1):  # a room is on one floor only: the copies name theirs
+        rooms = second["rooms"]
+        if number:
+            rooms = [{"name": f"Store room {number}", "shape": r["shape"]} for r in rooms]
+        data["floors"].append(
+            {**second, "id": f"floor_{number}", "name": names[number], "rooms": rooms}
+        )
     heating = lamp_file.heating_of(yaml.safe_load(HEATING))
-    plan = plan_file.parse(yaml.safe_load(PLAN), heating, ["lamp_1"], ["dryer"])
-    return plan_card(plan, home(), lamps(1), parse_laundry(yaml.safe_load(LAUNDRY)))
+    return plan_file.parse(data, heating, ["lamp_1"], ["dryer"])
+
+
+def plan_config(floors: int = 2) -> dict[str, Any]:
+    return plan_card(floor_plan(floors), home(), lamps(1), parse_laundry(yaml.safe_load(LAUNDRY)))
+
+
+def neon_views(floors: int = 2) -> dict[str, dict[str, Any]]:
+    """The cards of the neon dashboard of a home with a plan, by their views' addresses, as the
+    generator writes them."""
+    dashboard = wall_dashboard(
+        home(),
+        lamps(1),
+        parse_laundry(yaml.safe_load(LAUNDRY)),
+        look=NEON,
+        plan=floor_plan(floors),
+    )
+    return {f"/cave-neon/{view['path']}": view["cards"][0] for view in dashboard["views"]}
 
 
 # A stub of what a card uses of Home Assistant: states, callService, callWS, the locale.
@@ -189,6 +224,17 @@ class Card:
         self.page.wait_for_timeout(milliseconds)
 
 
+#: The neon cards' base cards.
+BASES = {"neon": "wall", "neon-plan": "plan"}
+CARD_FILES = ("wall", "plan", "neon", "neon-plan")
+#: A dashboard as Home Assistant runs it, in the small: a change of the address shows the view.
+VIEWS = """([views, start]) => {
+  window.show = () => { const config = views[location.pathname]; if (!config) return;
+    window.card?.remove(); mount(config.type.slice(7), config); };
+  window.addEventListener("location-changed", () => show());
+  history.pushState(null, "", start); show(); }"""
+
+
 def open_card(
     browser: Browser,
     name: str,
@@ -198,12 +244,12 @@ def open_card(
     touch: bool = False,
     before: str = "",
     fonts: bool = True,
-    wall_card_first: bool = True,
+    base_first: bool = True,
 ) -> Card:
-    """The card ``name`` (``wall``, ``plan`` or ``neon``) with ``config``; ``None`` loads the file
-    only. The neon card stands on the wall card, which is loaded before it unless
-    ``wall_card_first`` is off. Its font is served from the release's files, or with ``fonts``
-    off is not there."""
+    """The card ``name`` (``wall``, ``plan``, ``neon`` or ``neon-plan``) with ``config``; ``None``
+    loads the file only. A neon card stands on its base card (the wall's or the plan's), which is
+    loaded before it unless ``base_first`` is off. Its font is served from the release's files,
+    or with ``fonts`` off is not there."""
     context = browser.new_context(
         viewport={"width": size[0], "height": size[1]}, has_touch=touch, is_mobile=touch
     )
@@ -247,10 +293,11 @@ def open_card(
     page.goto("http://cards.invalid/")
     page.add_script_tag(content=STUB)
     # As a classic script, so that the tests can read the card's tables.
-    if name == "neon" and wall_card_first:
-        page.add_script_tag(content=(WWW / "cave-wall-card.js").read_text(encoding="utf-8"))
+    base = BASES.get(name)
+    if base and base_first:
+        page.add_script_tag(content=(WWW / f"cave-{base}-card.js").read_text(encoding="utf-8"))
     page.add_script_tag(content=(WWW / f"cave-{name}-card.js").read_text(encoding="utf-8"))
-    if name != "neon" or wall_card_first:
+    if not base or base_first:
         page.wait_for_function(f"!!customElements.get('cave-{name}-card')")
     card = Card(page, requests, errors, served)
     if config is not None:
@@ -260,4 +307,31 @@ def open_card(
         card.js("window.before = live.listeners")
         card.js(f"c => mount('cave-{name}-card', c)", config)
         card.wait(150)
+    return card
+
+
+def open_views(
+    browser: Browser,
+    views: dict[str, dict[str, Any]],
+    *,
+    size: tuple[int, int] = (1280, 800),
+    touch: bool = False,
+    start: str = "/cave-neon/neon",
+    before: str = "",
+) -> Card:
+    """The views of a dashboard, with every card of the system loaded as Home Assistant loads its
+    resources: as modules, all of them on one page."""
+    card = open_card(browser, "wall", None, size=size, touch=touch)
+    for name in CARD_FILES[1:]:
+        source = (WWW / f"cave-{name}-card.js").read_text(encoding="utf-8")
+        card.page.add_script_tag(content=source, type="module")
+    for name in CARD_FILES:
+        card.page.wait_for_function(f"!!customElements.get('cave-{name}-card')")
+    card.js(STATES, [{**views[start], "rooms": views["/cave-neon/neon"]["rooms"]}, None])
+    if "/cave-neon/plan" in views:
+        card.js(STATES, [views["/cave-neon/plan"], None])
+    if before:
+        card.js(before)
+    card.js(VIEWS, [views, start])
+    card.wait(250)
     return card

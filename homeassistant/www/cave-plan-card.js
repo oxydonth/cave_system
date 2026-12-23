@@ -20,7 +20,7 @@ const WEATHER = {"clear-night": "mdi:weather-night", cloudy: "mdi:weather-cloudy
   sunny: "mdi:weather-sunny", windy: "mdi:weather-windy", "windy-variant": "mdi:weather-windy-variant", exceptional: "mdi:alert"};
 const MACHINE = ["running", "done", "stopped", "idle"];
 const COLD = 12, WARM = 24, HOLD_MS = 500;
-const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/, PATH = /^\/cave-heating(\/[a-z0-9_-]+)*$/;
+const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/, PATH = /^(\/cave-heating(\/[a-z0-9_-]+)*|\/cave-neon\/(neon|plan))$/;
 const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const boxOf = s => { if (s.rect) return s.rect.map(Number);
@@ -69,6 +69,8 @@ button.r{pointer-events:auto}
 .dev b{display:block;font-weight:600;color:var(--ink)}.dev.running i{border-color:#ffb45c;box-shadow:0 0 18px rgba(255,180,92,.6)}.dev.running ha-icon{color:#ffb45c;animation:turn 3s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
 .dev.done i{background:#5fe3a1;border-color:#b6f5d3}.dev.done ha-icon{color:#06281a}.dev.stopped i{border-color:#ff7b86}.dev.stopped ha-icon{color:#ff9ea6}@media (prefers-reduced-motion:reduce){.dev.running ha-icon{animation:none}}
 @container (min-width:900px){.grid.two{grid-template-columns:minmax(0,58%) minmax(0,1fr)}}
+.p.full{position:fixed;inset:0 0 0 var(--left,0);height:100vh;height:100dvh;border-radius:0;z-index:5;overflow-y:auto}
+@media (max-aspect-ratio:1/1),(max-height:500px){.p.full{position:relative;inset:auto;height:auto;z-index:0;overflow-y:visible}}
 @media (max-width:600px){.p{padding:8px}.fl{padding:10px 8px}.chip{padding:0 12px;font-size:13px}}
 `;
 
@@ -97,8 +99,15 @@ class CavePlanCard extends HTMLElement {
     this._up = () => { clearTimeout(this._hold); setTimeout(() => { this._down = 0; this._draw(); }, 80); };
     for (const n of ["pointerup", "pointercancel"]) window.addEventListener(n, this._up);
     if (this._h) this._draw();
+    // Only with tabs (the neon look): the whole screen on a touch device, as the wall card does.
+    if (this._c?.tabs) { this._full(); this._loc = () => this._full(); window.addEventListener("location-changed", this._loc);
+      this._ro = new ResizeObserver(() => this._size()); this._ro.observe(this); }
   }
-  disconnectedCallback() { clearInterval(this._tm); clearTimeout(this._hold); this._down = 0; for (const n of ["pointerup", "pointercancel"]) window.removeEventListener(n, this._up); }
+  _full() { if (!this.$) return;   // a computer keeps the header and the sidebar
+    this.$(".p").classList.toggle("full", matchMedia("(pointer: coarse)").matches && !/[?&]edit=1/.test(location.search)); this._size(); }
+  _size() { this.$(".p").style.setProperty("--left", `${Math.max(0, this.getBoundingClientRect().left)}px`); }   // beside a docked sidebar
+  disconnectedCallback() { if (this._loc) { window.removeEventListener("location-changed", this._loc); this._loc = null; this._ro.disconnect(); }
+    clearInterval(this._tm); clearTimeout(this._hold); this._down = 0; for (const n of ["pointerup", "pointercancel"]) window.removeEventListener(n, this._up); }
   _st(e) { return e && this._h ? this._h.states[e] : undefined; }
   _n(e) { const s = this._st(e); return s ? num(s.state) : null; }
 
@@ -127,8 +136,9 @@ class CavePlanCard extends HTMLElement {
         <radialGradient id="glow"><stop offset="0" stop-color="#ffd884" stop-opacity=".6"/><stop offset="1" stop-color="#ffc44d" stop-opacity="0"/></radialGradient></defs>${svg}${glows}${lines}</svg>${html}</div></section>`;
     };
     const F = this._c.floors.map(floor);
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="p"><div class="chips"></div><div class="grid ${F.length > 1 ? "two" : ""}">${F[0]}${F.length > 1 ? `<div class="side">${F.slice(1).join("")}</div>` : ""}</div></div>`;
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="p">${this._c.tabs ? `<div class="nav"></div>` : ""}<div class="chips"></div><div class="grid ${F.length > 1 ? "two" : ""}">${F[0]}${F.length > 1 ? `<div class="side">${F.slice(1).join("")}</div>` : ""}</div></div>`;
     this.$ = q => this.shadowRoot.querySelector(q); this.$$ = q => [...this.shadowRoot.querySelectorAll(q)];
+    if (this._c.tabs && this.isConnected) this._full();
   }
   _put(key, el, html) { if (this._sig[key] !== html) { this._sig[key] = html; el.innerHTML = html; } }
 
@@ -169,7 +179,7 @@ class CavePlanCard extends HTMLElement {
     if (!this._may[`${domain}.${service}`]?.includes(data.entity_id)) return Promise.reject(new Error(`not allowed: ${domain}.${service}`));
     return this._h.callService(domain, service, data).catch(e => this.dispatchEvent(new CustomEvent("hass-notification", {bubbles: true, composed: true, detail: {message: `${this._t("failed")}: ${e.message || e}`}})));
   }
-  _go(path) {       // only to the heating dashboard's own pages
+  _go(path) {       // only to the heating's and the neon dashboard's pages
     if (!PATH.test(path)) return;
     history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", {detail: {replace: false}, bubbles: true, composed: true}));
   }
