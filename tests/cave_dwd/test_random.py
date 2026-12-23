@@ -107,6 +107,7 @@ def week(seed: int) -> int:
 
 
 def test_no_severe_warning_is_hidden_and_the_messages_stay_bounded() -> None:
-    # What these made-up weeks reach. No bound of the rules: the ceiling is one per answer.
+    # What these made-up weeks reach. No bound of the rules: the ceiling is one per event and
+    # answer.
     most = max(week(seed) for seed in range(80))
     assert most <= 30, most

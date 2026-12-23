@@ -427,6 +427,33 @@ def test_a_higher_level_is_told_at_once_and_a_chain_of_level_two_is_not_told_aga
     assert [m.level for _, m in days.sent] == [2, 3]
 
 
+@pytest.mark.parametrize("minutes", [0, 1])
+def test_a_period_that_starts_at_the_named_end_is_a_beginning(minutes: int) -> None:
+    days = Days()
+    first = storm(3, at(1, 12), at(1, 18))
+    days.read(at(1, 12, 30), first)
+    second = storm(3, at(1, 18, minutes), at(1, 23))
+    days.read(at(1, 13), first, second)
+    days.tick(at(1, 16, 59))
+    assert len(days.sent) == 1
+    # An hour before it begins, not only when it begins.
+    days.tick(at(1, 17, minutes))
+    assert [(m.start, m.end) for _, m in days.sent][1:] == [(at(1, 12), at(1, 23))]
+
+
+def test_an_extension_issued_as_a_new_warning_gives_one_further_message() -> None:
+    days = Days()
+    first = storm(3, at(1, 12), at(1, 14))
+    days.read(at(1, 11), first)
+    second = storm(3, at(1, 14), at(1, 23))
+    now = at(1, 12, 30)
+    while now < at(1, 23):
+        days.read(now, *(w for w in (first, second) if w.end > now))
+        now += timedelta(minutes=15)
+    assert days.messages() == [(3, at(1, 12), at(1, 14)), (3, at(1, 12), at(1, 23))]
+    assert days.sent[-1][0] <= at(1, 13)
+
+
 # --- a further severe time is never hidden (rule U4) ------------------------------------------
 
 

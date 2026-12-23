@@ -281,6 +281,44 @@ async def test_a_warning_without_an_end_leaves_the_old_state_and_no_fresh_look(
     assert home.state == "unknown"
 
 
+async def test_a_stuck_advance_sensor_does_not_hide_a_new_current_warning(home: Home) -> None:
+    await home.start(at(1, 8))
+    await home.poll(storm(2, 9, 12))
+    assert len(home.calls) == 1
+    # Advance information without an end: its sensor is no longer updated.
+    endless = warning(52, 3, at(1, 20), None, advance=True)
+    severe = warning(52, 4, at(1, 9), at(1, 13))
+    await home.poll(severe, endless, now=at(1, 8, 30))
+    await home.go(at(1, 8, 32))
+    assert [call.data["notification_id"] for call in home.calls] == ["cave_dwd_storm"] * 2
+    assert home.state == "4"
+    # A warning taken back while only one sensor answers takes nothing away.
+    await home.poll(endless, now=at(1, 8, 45))
+    await home.poll(endless, now=at(1, 9))
+    await home.go(at(1, 9, 2))
+    assert (home.state, home.cleared) == ("4", [])
+    # It was no good read: the service counts as unreachable in time.
+    await home.go(at(1, 9, 1 + 45))
+    assert home.attribute("service") == "unreachable"
+    assert home.attribute("as_of").startswith("2030-07-01T08:00")
+    assert len(home.calls) == 2
+    # Once both answer again, what is gone is taken away.
+    await home.poll(now=at(1, 10))
+    await home.poll()
+    assert (home.state, home.attribute("service")) == ("0", "ok")
+    assert [call.data["notification_id"] for call in home.cleared] == ["cave_dwd_storm"]
+
+
+async def test_a_new_answer_of_both_sensors_is_not_read_from_one_first(home: Home) -> None:
+    await home.start(at(1, 8))
+    await home.poll(storm(3, 9, 20))
+    # The two sensors change one after the other within one answer: a message made in between
+    # would still name the end of the warning that this answer replaces.
+    await home.poll(storm(4, 9, 12), now=at(1, 8, 15))
+    assert "12:00" in home.messages[-1]
+    assert "20:00" not in home.messages[-1]
+
+
 async def test_after_a_restart_without_the_service_a_sent_message_still_ends(
     home: Home, weather: Service, hass_storage: dict[str, Any]
 ) -> None:

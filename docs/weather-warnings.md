@@ -56,7 +56,7 @@ the dashboard may name an area.
 | Snow, thaw, everything else (such as fog or UV) | 3 |
 
 - One event, one message. A new one comes for a higher level. For level 3 and 4 also when the message no longer
-  says enough: a further period or an earlier start is told 6 hours after the last such message and one hour before
+  says enough: a further period (one that starts when the named one ends counts too) or an earlier start is told 6 hours after the last such message and one hour before
   it begins at the latest, a longer end 6 hours after it and when the named end is reached at the latest. From 22:00
   to 07:00 only if that time is at most 6 hours away. A warning whose end is moved on again and again is told each
   time the named end is reached.
@@ -77,8 +77,10 @@ The dashboard keeps showing what it knows. After 3 hours without a newer answer 
 firm warning still holds, and the dashboard says since when there is no news. It never says "no warnings" then: it
 says "No warnings as of" the last time it knew. No message says so, and "Device unavailable" never names the DWD.
 
-A warning without an end (coast, sea and lake warnings) stops Home Assistant's DWD integration from updating, also
-for every other warning: this shows only after 45 minutes, as a service that cannot be reached.
+A warning without an end (coast, sea and lake warnings) stops Home Assistant's DWD integration from updating the
+sensor that carries it. This shows after 45 minutes, as a service that cannot be reached. If it is advance
+information, new warnings are still read and told, but none is taken away until the endless one is gone. If it is a
+firm warning, or after a restart with such a warning, new warnings are not seen.
 
 ## Repair issues
 
