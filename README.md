@@ -129,5 +129,6 @@ Contributors and coding agents: see [CLAUDE.md](CLAUDE.md) for the delivery rule
 
 ## Licence
 
-[Apache License 2.0](LICENSE). Security problems: see [SECURITY.md](SECURITY.md); please do not open a public issue
+[Apache License 2.0](LICENSE). The font of the wall dashboard's neon look, Rajdhani by the Indian Type Foundry, is
+under the [SIL Open Font License 1.1](homeassistant/www/fonts/OFL.txt). Security problems: see [SECURITY.md](SECURITY.md); please do not open a public issue
 for one.

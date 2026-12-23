@@ -365,6 +365,7 @@ def test_a_plan_the_generator_cannot_use_is_refused_in_one_line(
     assert "lies outside the floor's view_box" in error
     assert output.read_text() == "before\n"
     assert not output.with_name("wall.yaml").exists()
+    assert not output.with_name("neon.yaml").exists()
     with pytest.raises(DashboardError, match=r"has no lamps\.yaml"):
         render_file(HOME / "heating.yaml", plan=HOME / "plan.yaml")
 

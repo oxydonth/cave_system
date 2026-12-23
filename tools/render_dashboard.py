@@ -32,7 +32,8 @@ and the problem), a card per cooled room (concept section 14), the laundry's car
 ``--costs`` the Costs tab is the costs view of concept section 15.8; with ``--plan`` the Plan tab
 is the floor plan card with the geometry of the applied ``plan.yaml`` (work package 70). Beside
 the output the generator writes ``wall.yaml``, the wall dashboard: one card that fills the
-screen, with the rooms, the lamps and the machines of the same files; and ``floor_plan.yaml``,
+screen, with the rooms, the lamps and the machines of the same files; ``neon.yaml``, the same
+card in the neon look; and ``floor_plan.yaml``,
 the floor plan as a dashboard of its own in the sidebar: the plan card alone, or what is missing.
 Maintenance and, while ``insights`` is configured, the insights view of concept section
 5.8 are subviews with their back arrow to "More"; each room has a page of its own (a subview whose
@@ -61,7 +62,7 @@ generator puts in front of the templates that use them: ``cave_word`` (a word fo
 already hold both languages (those of the cameras, of "Good night", of the bins and of the lamps
 during a holiday) are not from the table yet.
 
-Built-in cards, and the system's own two (concept sections 6 and 10).
+Built-in cards, and the system's own three (concept sections 6 and 10).
 ``ALLOWED_CARD_OPTIONS`` and its companions list every card type, option, feature and badge the
 generator may emit, taken from the Home Assistant 2026.10 frontend documentation (2026.11 for the
 statistics cards) and from ``homeassistant/www``; ``check_dashboard`` verifies a dashboard
@@ -121,6 +122,14 @@ HEADER = (
 
 _ACTION_OPTIONS = {"tap_action", "hold_action", "double_tap_action"}
 
+# The wall card's configuration; the neon card's is the same.
+_WALL_OPTIONS = frozenset(
+    {"type", "rooms", "people", "machines", "weather", "outdoor_temperature"}
+    | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
+    | {"maintenance_path", "everything_off", "good_night", "parcels"}
+    | {"cameras", "occupied", "camera_pause", "bins"}
+)
+
 ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     "entities": frozenset(
         {"type", "entities", "title", "icon", "show_header_toggle", "theme", "color"}
@@ -164,14 +173,10 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
         | {"icon_tap_action", "icon_hold_action", "icon_double_tap_action"}
         | {"visibility", "grid_options"}
     ),
-    # The system's own two cards (work package 70, concept sections 6 and 10): their
+    # The system's own cards (work packages 70 and 85, concept sections 6 and 10): their
     # configuration as this generator writes it, homeassistant/www.
-    "custom:cave-wall-card": frozenset(
-        {"type", "rooms", "people", "machines", "weather", "outdoor_temperature"}
-        | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
-        | {"maintenance_path", "everything_off", "good_night", "parcels"}
-        | {"cameras", "occupied", "camera_pause", "bins"}
-    ),
+    "custom:cave-wall-card": _WALL_OPTIONS,
+    "custom:cave-neon-card": _WALL_OPTIONS,
     "custom:cave-plan-card": frozenset(
         {"type", "floors", "people", "outdoor_temperature", "outdoor_humidity", "weather"}
         | {"grid_options"}
@@ -4274,11 +4279,25 @@ def _more_view(
 
 WALL_URL = "/cave-wall"
 """The wall dashboard's address (``configuration.yaml``)."""
-WALL_FILE = "wall.yaml"
-"""The wall dashboard's file, written beside the heating dashboard's."""
 FLOOR_PLAN_FILE = "floor_plan.yaml"
 """The file of the floor plan's own dashboard, written beside the others. Not ``plan.yaml``, the
 name of the owner's file."""
+
+
+@dataclass(frozen=True)
+class Look:
+    """A dashboard of the wall card: its file beside the heating dashboard's, the key of its
+    title's text, its view's path and the card that draws it."""
+
+    file: str
+    title: str
+    path: str
+    card: str
+
+
+WALL = Look("wall.yaml", "title_wall", "wall", "custom:cave-wall-card")
+NEON = Look("neon.yaml", "title_neon", "neon", "custom:cave-neon-card")
+"""The same card in another look (``/cave-neon``): the configuration differs in the type only."""
 # The attention sensors of packages/cave_notifications.yaml, by the kind the card words.
 ATTENTION_KINDS = ("problems", "windows", "humidity", "battery", "unavailable")
 # Met.no's entity, which `cave bootstrap` sets up: the weather chip where heating.yaml takes the
@@ -4448,18 +4467,20 @@ def wall_dashboard(
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
+    look: Look = WALL,
 ) -> dict[str, Any]:
-    """The wall dashboard: one card that fills the screen, or a note in a home without rooms."""
+    """The wall dashboard, or the same in another ``look``: one card that fills the screen, or a
+    note in a home without rooms."""
     if home.rooms or home.watched_rooms:
-        card = wall_card(home, lamps, laundry, parcels, cameras, bins)
+        card = wall_card(home, lamps, laundry, parcels, cameras, bins) | {"type": look.card}
     else:
         card = {
             "type": "markdown",
             "content": _as_is(_t("no_rooms_wall")),
         }
     dashboard: dict[str, Any] = {
-        "title": _t("title_wall"),
-        "views": [{"title": _t("title_wall"), "path": "wall", "type": "panel", "cards": [card]}],
+        "title": _t(look.title),
+        "views": [{"title": _t(look.title), "path": look.path, "type": "panel", "cards": [card]}],
     }
     problems = check_dashboard(dashboard)
     if problems:
@@ -4968,8 +4989,9 @@ def render_wall_file(
     cameras: Path | None = None,
     bins: Path | None = None,
     language: str = texts.ENGLISH,
+    look: Look = WALL,
 ) -> str:
-    """The text of ``dashboards/wall.yaml`` for the same files."""
+    """The text of ``dashboards/wall.yaml``, or of the ``look``'s file, for the same files."""
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
     mail = load_parcels(parcels) if parcels is not None else False
@@ -4977,7 +4999,7 @@ def render_wall_file(
     days = load_bins(bins) if bins is not None else False
     home = load_home(source)
     with speaking(language):
-        dashboard = wall_dashboard(home, lit, machines, mail, seen, days)
+        dashboard = wall_dashboard(home, lit, machines, mail, seen, days, look)
     return render(dashboard, WALL_HEADER)
 
 
@@ -5182,17 +5204,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         if str(args.output) == "-":
             sys.stdout.write(text)
         else:
-            # All are made before any is written; the other two lie beside the heating's.
-            wall = render_wall_file(
-                source,
-                cast(Path | None, args.garage),
-                lamps,
-                cast(Path | None, args.laundry),
-                cast(Path | None, args.parcels),
-                cast(Path | None, args.cameras),
-                cast(Path | None, args.bins),
-                language,
-            )
+            # All are made before any is written; the wall card's lie beside the heating's.
+            walls = {
+                look.file: render_wall_file(
+                    source,
+                    cast(Path | None, args.garage),
+                    lamps,
+                    cast(Path | None, args.laundry),
+                    cast(Path | None, args.parcels),
+                    cast(Path | None, args.cameras),
+                    cast(Path | None, args.bins),
+                    language,
+                    look,
+                )
+                for look in (WALL, NEON)
+            }
             floor_plan = render_plan_file(
                 source,
                 cast(Path | None, args.garage),
@@ -5201,7 +5227,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.plan),
                 language,
             )
-            _write_atomically(args.output.with_name(WALL_FILE), wall)
+            for name, wall in walls.items():
+                _write_atomically(args.output.with_name(name), wall)
             _write_atomically(args.output.with_name(FLOOR_PLAN_FILE), floor_plan)
             _write_atomically(args.output, text)
     except DashboardError as err:
