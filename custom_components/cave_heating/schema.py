@@ -24,6 +24,7 @@ from .holiday import WAIT_MOST, HolidayConfig
 from .insights import InsightsConfig
 from .mould import MouldConfig
 from .preheat import PreheatConfig, parse_heat_hours
+from .radiator_check import SLOWER_RANGE, RadiatorConfig
 from .summer import DAYS_SHOWN, FORECAST_DAYS_MOST, SummerConfig
 from .window_reminder import OtherRoom, WindowReminderConfig
 
@@ -205,6 +206,8 @@ class HeatingConfig:
     watched_rooms: tuple[WatchedRoomConfig, ...] = ()
     # Concept section 5.14: the airing reminder.
     airing_reminder: AiringConfig | None = None
+    # Concept section 5.15: the weak radiator check.
+    radiator_check: RadiatorConfig | None = None
 
 
 def _sentence(text: str) -> str:
@@ -590,6 +593,7 @@ _TOP_KEYS: Final = {
     "mould",
     "watched_rooms",
     "airing_reminder",
+    "radiator_check",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
 _WINDOW_DOMAINS: Final = ("binary_sensor", "input_boolean")
@@ -1408,18 +1412,35 @@ def _airing(err: _Collector, value: object) -> AiringConfig | None:
     return AiringConfig(**values)
 
 
-def _recipients(err: _Collector, raw: object) -> tuple[str, ...]:
+def _radiator(err: _Collector, value: object) -> RadiatorConfig | None:
+    """The ``radiator_check:`` block (concept section 5.15); an empty mapping means every
+    default."""
+    data = _mapping(err, "radiator_check", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "radiator_check.", data, {f.name for f in fields(RadiatorConfig)})
+    values: dict[str, Any] = {}
+    if "slower" in data:
+        number = _number_in(err, "radiator_check.slower", data["slower"], SLOWER_RANGE, "")
+        if number is not None:
+            values["slower"] = number
+    if "recipients" in data:
+        values["recipients"] = _recipients(err, data["recipients"], "radiator_check")
+    return RadiatorConfig(**values)
+
+
+def _recipients(err: _Collector, raw: object, block: str = "airing_reminder") -> tuple[str, ...]:
     """A list of Home Assistant notify actions such as ``notify.mobile_app_<phone>``."""
     if not isinstance(raw, list):
         err.add(
-            "airing_reminder.recipients",
+            f"{block}.recipients",
             f"must be a list of notify actions such as notify.mobile_app_pixel_8, but is "
             f"{_describe(raw)}",
         )
         return ()
     result: list[str] = []
     for index, item in enumerate(raw):
-        path = f"airing_reminder.recipients[{index}]"
+        path = f"{block}.recipients[{index}]"
         action = _entity(err, path, item, ("notify",))
         if action is None:
             continue
@@ -1800,6 +1821,18 @@ def parse(data: object) -> HeatingConfig:
                 'walls: add "mould: {}"',
             )
 
+    radiator_check: RadiatorConfig | None = None
+    if data.get("radiator_check") is not None:
+        radiator_check = _radiator(err, data["radiator_check"])
+        for key, why in (
+            ("preheat", "it reads the pre-heat's warm-ups"),
+            ("insights", "it keeps its lines in the book of days"),
+            ("outdoor_temperature", "it compares warm-ups at a like outdoor temperature"),
+        ):
+            if data.get(key) is None:
+                add = key if key == "outdoor_temperature" else f"{key}: {{}}"
+                err.add("radiator_check", f'needs {key}: {why}; add "{add}"')
+
     holiday: HolidayConfig | None = None
     if data.get("holiday") is not None:
         holiday = _holiday(err, data["holiday"])
@@ -1874,5 +1907,6 @@ def parse(data: object) -> HeatingConfig:
         mould=mould,
         watched_rooms=watched,
         airing_reminder=airing,
+        radiator_check=radiator_check,
         **{key: value for key, value in top.items() if value is not None},
     )

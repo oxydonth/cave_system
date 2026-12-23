@@ -1,0 +1,333 @@
+"""The weak radiator check in Home Assistant (work package 88, concept section 5.15). The rules
+are tested in ``test_radiator_check.py``. All names, readings and dates here are invented."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+
+from custom_components.cave_heating.builtin_features import BOOK_KEY
+from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
+from custom_components.cave_heating.radiator_check import Line, RadiatorCheck
+from tests.cave_heating.fakes import FakeHome, config, room
+
+BERLIN = ZoneInfo("Europe/Berlin")
+DEN, STUDY = "climate.den_trv", "climate.study_trv"
+DEN_PLAN, STUDY_PLAN = "schedule.den", "schedule.study"
+DEN_SENSOR = "sensor.den_temperature"
+OUTDOOR = "sensor.outdoor_temperature"
+RADIATOR = "sensor.cave_den_radiator"
+BUTTON = "button.cave_den_radiator_reset"
+NOW = datetime(2027, 1, 20, 8, 30, tzinfo=BERLIN)
+ID = "cave_heating_radiator_den"
+
+
+@pytest.fixture(autouse=True)
+async def berlin(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to(NOW)
+
+
+@pytest.fixture
+def calls(hass: HomeAssistant) -> list[dict[str, Any]]:
+    made: list[dict[str, Any]] = []
+
+    async def record(call: ServiceCall) -> None:
+        made.append(dict(call.data))
+
+    hass.services.async_register("script", "cave_notify", record)
+    hass.services.async_register("script", "cave_notify_clear", record)
+    return made
+
+
+def heating(check: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
+    fields.setdefault("insights", {"summary": False})
+    fields.setdefault("preheat", {})
+    fields.setdefault("outdoor_temperature", OUTDOOR)
+    if check is not None:
+        fields["radiator_check"] = check
+    return config(
+        room("den", DEN, name="Den", schedule=DEN_PLAN, temperature_sensor=DEN_SENSOR),
+        room("study", STUDY, name="Study", schedule=STUDY_PLAN),
+        timing={"debounce": 0},
+        **fields,
+    )
+
+
+def line(days_ago: int, minutes: int, verdict: str = "") -> str:
+    start = (NOW - timedelta(days=days_ago)).replace(hour=6, minute=30)
+    return Line(
+        int(start.timestamp()),
+        "r",
+        17.5,
+        1.0,
+        minutes,
+        False,
+        1.0,
+        verdict=verdict,
+        factor=None if not verdict else minutes / 30,
+    ).pack()
+
+
+def slow_book(hass_storage: dict[str, Any], identity: tuple[str, ...] = (DEN_SENSOR, DEN)) -> None:
+    """Eight healthy mornings, one healthy and four slow ones judged: ``den`` is slow."""
+    lines = [line(days, 30) for days in range(14, 6, -1)]
+    lines += [line(6, 30, "n")] + [line(days, 70, "s") for days in range(5, 1, -1)]
+    hass_storage[BOOK_KEY] = {
+        "version": 1,
+        "key": BOOK_KEY,
+        "data": {
+            "rooms": {},
+            "days": {},
+            "radiator": {
+                "den": {"identity": list(identity), "number": 0, "since": None, "lines": lines}
+            },
+        },
+    }
+
+
+async def started(hass: HomeAssistant, home: FakeHome, cfg: dict[str, Any]) -> None:
+    for trv in (DEN, STUDY):
+        if hass.states.get(trv) is None:
+            await home.thermostat(trv, target=17.0, current=17.5)
+    home.set(DEN_SENSOR, "17.5", unit_of_measurement="°C")
+    home.set(OUTDOOR, "1.0", unit_of_measurement="°C")
+    for plan in (DEN_PLAN, STUDY_PLAN):
+        home.set(plan, "off", next_event=(NOW + timedelta(days=1)).isoformat())
+    await home.start(cfg)
+    await home.settle()
+
+
+def told(calls: list[dict[str, Any]], key: str = ID) -> list[dict[str, Any]]:
+    return [data for data in calls if data.get("notification_id") == key]
+
+
+async def test_a_home_without_the_block_has_nothing_of_it(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+) -> None:
+    await started(hass, home, heating())
+    assert hass.states.get(RADIATOR) is None
+    assert hass.states.get(BUTTON) is None
+    assert told(calls) == []
+    assert "radiator_check" not in hass_storage.get(STORAGE_KEY, {}).get("data", {})
+
+
+async def test_the_entities_show_a_slow_room_and_it_is_told_with_its_page(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+) -> None:
+    slow_book(hass_storage)
+    await started(hass, home, heating({}))
+    state = home.state(RADIATOR)
+    assert state.state == "slow"
+    assert state.attributes["factor"] == 2.3
+    assert state.attributes["judged"] == 5
+    assert state.attributes["since"] == "2027-01-18"
+    assert state.attributes["hint"] is None
+    assert home.state("sensor.cave_study_radiator").state == "learning"
+    assert home.state(BUTTON).state != "unavailable"
+    (note,) = told(calls)
+    assert note["message"].startswith("Den has taken about 2.3 times as long as usual")
+    assert note["title"] == "Radiator"
+    assert note["actions"] == [
+        {"action": "URI", "title": "Open the room", "uri": "/cave-heating/room-den"}
+    ]
+    assert note["tag"] == ID
+
+
+async def test_it_is_said_in_german(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+) -> None:
+    home.set("input_select.cave_message_language", "Deutsch")
+    slow_book(hass_storage)
+    await started(hass, home, heating({}))
+    (note,) = told(calls)
+    assert note["title"] == "Heizkörper"
+    assert note["message"].startswith("Den braucht etwa 2,3-mal so lange wie sonst")
+    assert note["actions"][0]["title"] == "Raum öffnen"
+
+
+async def test_each_recipient_gets_the_message(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+) -> None:
+    slow_book(hass_storage)
+    await started(
+        hass, home, heating({"recipients": ["notify.mobile_app_a", "notify.mobile_app_b"]})
+    )
+    assert [n["notify_service"] for n in told(calls)] == [
+        "notify.mobile_app_a",
+        "notify.mobile_app_b",
+    ]
+
+
+async def test_the_button_begins_anew_and_takes_the_message_away(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    slow_book(hass_storage)
+    await started(hass, home, heating({}))
+    calls.clear()
+    await hass.services.async_call("button", "press", {"entity_id": BUTTON}, blocking=True)
+    await home.settle()
+    assert home.state(RADIATOR).state == "learning"
+    assert told(calls) == [{"notification_id": ID, "tag": ID}]  # the removal
+    await home.advance(freezer, timedelta(seconds=10))
+    assert hass_storage[BOOK_KEY]["data"]["radiator"]["den"]["number"] == 1
+
+
+async def test_a_reload_without_the_block_removes_the_entities_and_keeps_the_lines(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+) -> None:
+    slow_book(hass_storage)
+    await started(hass, home, heating({}))
+    calls.clear()
+    await home.reload(heating())
+    assert hass.states.get(RADIATOR) is None
+    registry = er.async_get(hass)
+    assert registry.async_get(RADIATOR) is None
+    assert registry.async_get(BUTTON) is None
+    assert told(calls) == [{"notification_id": ID, "tag": ID}]
+    assert hass_storage[BOOK_KEY]["data"]["radiator"]["den"]["lines"]
+    await home.reload(heating({}))
+    assert home.state(RADIATOR).state == "slow"
+    assert home.state(BUTTON).state != "unavailable"
+
+
+async def test_a_restart_does_not_tell_it_again(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    slow_book(hass_storage)
+    await started(hass, home, heating({}))
+    assert len(told(calls)) == 1
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(minutes=5))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert home.state(RADIATOR).state == "slow"
+    assert len(told(calls)) == 1
+
+
+async def test_lines_that_cannot_be_read_are_set_aside_and_the_heating_goes_on(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+) -> None:
+    slow_book(hass_storage)
+    hass_storage[BOOK_KEY]["data"]["radiator"]["den"]["lines"] = ["nonsense"]
+    await started(hass, home, heating({}))
+    assert home.state(RADIATOR).state == "learning"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "stored_state_unreadable") is not None
+    assert home.state("climate.cave_den").attributes["temperature"] == 17.5
+    assert told(calls) == []
+
+
+async def test_a_failing_check_does_not_stop_the_heating(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    def fail(*_args: Any) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(RadiatorCheck, "step", fail)
+    monkeypatch.setattr(RadiatorCheck, "view", fail)
+    slow_book(hass_storage)
+    await started(hass, home, heating({}))
+    home.set(DEN_PLAN, "on", next_event=(NOW + timedelta(hours=2)).isoformat())
+    await home.advance(freezer, timedelta(minutes=2))
+    assert home.state("climate.cave_den").attributes["temperature"] == 21.0
+    assert home.state(RADIATOR).state == "unknown"
+    assert "the radiator check: its evaluation after the rooms" in home.runtime()._failing
+    assert home.runtime().radiator_quiet("den") is False
+
+
+async def test_it_sends_nothing_to_a_thermostat(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    hass_storage: dict[str, Any],
+) -> None:
+    slow_book(hass_storage)
+    thermostat = await home.thermostat(DEN, target=17.0, current=17.5)
+    await started(hass, home, heating())
+    without = list(thermostat.sent)
+    await home.reload(heating({}))
+    assert thermostat.sent == without
+    assert told(calls)
+
+
+async def test_diagnostics_leave_the_lines_and_the_notes_out(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+) -> None:
+    slow_book(hass_storage)
+    await started(hass, home, heating({}))
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    text = str(await async_get_config_entry_diagnostics(hass, entry))
+    for stored in hass_storage[BOOK_KEY]["data"]["radiator"]["den"]["lines"]:
+        assert stored not in text
+    assert "lines" not in text
+    assert "notes" not in text
+
+
+async def test_a_warm_up_of_the_pre_heat_becomes_a_line_of_the_book(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    freezer.move_to(datetime(2027, 1, 20, 6, 0, tzinfo=BERLIN))
+    await started(hass, home, heating({}))
+    await home.advance(freezer, timedelta(minutes=5))
+    home.set(DEN_PLAN, "on", next_event=(NOW + timedelta(hours=8)).isoformat())
+    await home.settle()
+    began = home.now()
+    for tenth in range(1, 36):
+        await home.advance(freezer, timedelta(minutes=4))
+        home.set(DEN_SENSOR, f"{17.5 + tenth / 10:.1f}", unit_of_measurement="°C")
+        home.set(OUTDOOR, "1.0", unit_of_measurement="°C")
+        await home.settle()
+    await home.advance(freezer, timedelta(hours=2))
+    (stored,) = hass_storage[BOOK_KEY]["data"]["radiator"]["den"]["lines"]
+    kept = Line.unpack(stored)
+    assert kept.start == int(began.timestamp())
+    assert kept.basis == "r"
+    assert kept.minutes == 40
+    assert kept.outdoor == 1.0
+    assert kept.verdict == ""  # nothing to compare with yet
+    assert home.state(RADIATOR).state == "learning"

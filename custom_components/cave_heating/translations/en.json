@@ -51,6 +51,9 @@
       },
       "end_holiday": {
         "name": "End holiday"
+      },
+      "radiator_reset": {
+        "name": "This is the new normal"
       }
     },
     "climate": {
@@ -414,6 +417,15 @@
           "watched": {
             "name": "Watched rooms"
           }
+        }
+      },
+      "radiator": {
+        "name": "Radiator",
+        "state": {
+          "learning": "Learning",
+          "ok": "OK",
+          "slow": "Slow",
+          "unclear": "Unclear"
         }
       }
     },

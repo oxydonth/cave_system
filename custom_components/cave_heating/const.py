@@ -60,6 +60,7 @@ ATTR_PRESENCE: Final = "presence"
 HOLIDAY: Final = "holiday"
 INSIGHTS: Final = "insights"
 MOULD: Final = "mould"
+RADIATOR_CHECK: Final = "radiator_check"
 WINDOW_REMINDER: Final = "window_reminder"
 AIRING_REMINDER: Final = "airing_reminder"
 

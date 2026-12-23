@@ -28,6 +28,7 @@ from .logic import Reason
 from .mould import Level
 from .preheat import ROUNDING
 from .preheat import State as PreheatState
+from .radiator_check import State as RadiatorState
 from .runtime import (
     HOLIDAY,
     MOULD_RISK,
@@ -109,6 +110,13 @@ async def async_setup_entry(
         runtime.preheat_sensors |= room_ids
         async_add_entities(entities)
 
+    def add_radiator(room_ids: set[str]) -> None:
+        async_add_entities(
+            RadiatorSensor(runtime, runtime.rooms[room_id])
+            for room_id in sorted(room_ids)
+            if room_id in runtime.rooms
+        )
+
     def add_mould(room_ids: set[str]) -> None:
         entities: list[SensorEntity] = [
             MouldRiskSensor(runtime, runtime.rooms[room_id])
@@ -128,6 +136,9 @@ async def async_setup_entry(
     add_insights(runtime.wanted_insight_entities())
     add_preheat(runtime.wanted_preheat_sensors())
     add_mould(runtime.wanted_mould_sensors())
+    add_radiator(runtime.wanted_radiator_rooms())
+    runtime.radiator_rooms |= runtime.wanted_radiator_rooms()
+    runtime.register_radiator_adder(add_radiator)
     runtime.register_room_adder(add)
     runtime.register_home_adder(add_home)
     runtime.register_insight_adder(add_insights)
@@ -544,6 +555,44 @@ class PreheatSensor(RoomEntity, SensorEntity):
         """``basis``, ``samples``, ``minutes_per_kelvin``, ``reach_level``, ``no_heat``,
         ``earliest_start``, ``next_comfort``, ``start``, ``lead``, ``because`` and ``warmups``."""
         return dict(self._shown[1]) if self._shown is not None else {}
+
+
+class RadiatorSensor(RoomEntity, SensorEntity):
+    """``sensor.cave_<room>_radiator``: whether the room warms up clearly slower than it used to
+    (concept section 5.15)."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [state.value for state in RadiatorState]
+    _attr_translation_key = "radiator"
+
+    def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
+        """Set ``sensor.cave_<room>_radiator``."""
+        super().__init__(runtime, room, "sensor", "radiator")
+
+    @property
+    def available(self) -> bool:
+        """Only while the file asks for the check and the room takes part in the pre-heat."""
+        return super().available and self.room_id in self.runtime.wanted_radiator_rooms()
+
+    @property
+    def native_value(self) -> str | None:
+        """``learning``, ``ok``, ``slow`` or ``unclear``."""
+        shown = self.runtime.radiator_shown(self.room_id)
+        return None if shown is None else shown.state.value
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``factor``, ``judged``, ``compared_with``, ``since`` and ``hint``."""
+        shown = self.runtime.radiator_shown(self.room_id)
+        if shown is None:
+            return {}
+        return {
+            "factor": shown.factor,
+            "judged": shown.judged,
+            "compared_with": shown.compared_with,
+            "since": shown.since,
+            "hint": None if shown.hint is None else shown.hint.value,
+        }
 
 
 class _MouldRisk(HeldEntity, SensorEntity):

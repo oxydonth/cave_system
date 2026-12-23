@@ -28,6 +28,7 @@ from .const import (
     HOLIDAY,
     ISSUE_BOOK_WAITS,
     MOULD,
+    RADIATOR_CHECK,
     WINDOW_REMINDER,
 )
 from .features import Feature, OptionalFeature
@@ -49,6 +50,7 @@ from .logic import HomeMode, contact_of
 from .mould import Level, MouldConfig, MouldGuard
 from .open_windows import CONTACT, DETECTION, GUESS, WindowSource, decided
 from .open_windows import sources as window_sources
+from .radiator_check import RadiatorCheck, RadiatorConfig, Reading, View
 from .stored import read_part
 from .summer import DayClock
 from .window_guess import WindowGuess, guessed
@@ -736,6 +738,10 @@ class BookFeature(Feature[Book]):
             )
             if day:
                 book.days[label] = day
+        if "radiator" in data:
+            book.radiator = dict(
+                self._part("the radiators' warm-ups", lambda: _mapping(data["radiator"]), _nothing)
+            )
 
     def _part[T](self, part: str, read: Callable[[], T], first: Callable[[], T]) -> T:
         return read_part(self.host.hass, DOMAIN, BOOK_KEY, part, read, first)
@@ -850,8 +856,152 @@ class BookFeature(Feature[Book]):
         names.update({room.id: room.name for room in window_sources(config)})
         names.update({room.id: room.name for room in config.rooms})
         if book.add(running, rooms, names, heat=HEAT_CALL):
-            data = book.to_dict()
+            self.save()
+
+    def save(self) -> None:
+        """Write the book's store."""
+        if self.instance is not None:
+            data = self.instance.to_dict()
             self.store_of_days.async_delay_save(lambda: data, 0)
+
+
+class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
+    """The weak radiator check (work package 88, concept section 5.15). Its lines are in the book's
+    store, the rest in the state file. It only tells (Q12): it reads and never sends a command."""
+
+    name = "the radiator check"
+    key = RADIATOR_CHECK
+    host: HeatingRuntime
+
+    def __init__(
+        self, host: HeatingRuntime, book: BookFeature, stored: Mapping[str, Any] | None = None
+    ) -> None:
+        super().__init__(host, stored)
+        self.book = book
+        self.failed = False  # the last step failed: it holds back nothing of the pre-heat's
+
+    def block(self, config: HeatingConfig) -> RadiatorConfig | None:
+        return config.radiator_check
+
+    def create(self, block: RadiatorConfig, config: HeatingConfig, now: datetime) -> RadiatorCheck:
+        check = RadiatorCheck(block, dt_util.get_default_time_zone())
+        book = self.book.instance
+        for room_id, raw in (book.radiator if book is not None else {}).items():
+            # A room that cannot be read is set aside (concept section 11); it learns again.
+            read_part(
+                self.host.hass,
+                DOMAIN,
+                BOOK_KEY,
+                f"the radiator of room {room_id}",
+                partial(check.load, room_id, raw),
+                lambda: None,
+            )
+        return check
+
+    def restore_into(
+        self, instance: RadiatorCheck, stored: Mapping[str, Any], now: datetime
+    ) -> None:
+        instance.restore(stored)
+
+    def reconfigure(
+        self,
+        instance: RadiatorCheck,
+        block: RadiatorConfig,
+        config: HeatingConfig,
+        now: datetime,
+    ) -> None:
+        instance.config = block
+        instance.zone = dt_util.get_default_time_zone()
+
+    def drop(self, instance: RadiatorCheck | None, now: datetime) -> None:
+        """The notifications it showed are removed; the lines stay, as the book's days do."""
+        if instance is not None:
+            for message in instance.close():
+                self.host.send_reminder(message)
+
+    def quiet(self, room_id: str) -> bool:
+        """Whether the room is ``slow``, so that the pre-heat's "doubtful" waits (Q9)."""
+        if self.instance is None or self.failed:
+            return False
+        return self.instance.slow(room_id, dt_util.utcnow())
+
+    def shown(self, room_id: str) -> View | None:
+        preheat = self.host.preheat
+        if self.instance is None or preheat is None or room_id not in preheat.rooms:
+            return None
+        return self.instance.view(room_id, dt_util.utcnow())
+
+    def reset(self, room_id: str) -> None:
+        """ "This is the new normal" (Q13)."""
+        if self.instance is None:
+            return
+        for message in self.instance.reset(room_id, dt_util.utcnow()):
+            self.host.send_reminder(message)
+        self._keep()
+
+    def _keep(self) -> None:
+        """Hand the changed lines to the book's store."""
+        instance, book = self.instance, self.book.instance
+        if instance is None or book is None or not instance.changed:
+            return
+        instance.changed = False
+        book.radiator = {**book.radiator, **instance.book_data()}
+        self.book.save()
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        if self.instance is None or self.host.preheat is None or not self.host.started:
+            return []
+        return self.instance.moments(now, self.host.preheat)
+
+    def step_failed(self, now: datetime) -> None:
+        self.failed = True
+
+    def step_ok(self, now: datetime) -> None:
+        self.failed = False
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        check, host = self.instance, self.host
+        preheat, insights = host.preheat, host.insights
+        if check is None or preheat is None or insights is None or not host.started:
+            return
+        # While the clock is behind what was counted, nothing is noted or judged (I8).
+        if insights.behind(now):
+            check.pause()
+            return
+        try:
+            for message in check.step(now, preheat, self._readings(now)):
+                if message.key.startswith("radiator_") and message.message is not None:
+                    host.send_radiator(message, check.config.recipients)
+                else:
+                    host.send_reminder(message)
+        finally:
+            self._keep()
+
+    def _readings(self, now: datetime) -> dict[str, Reading]:
+        host = self.host
+        guess = host.window_guess
+        sources = {source.id: source for source in window_sources(host.config)}
+
+        def state(entity_id: str) -> Any:
+            found = host.hass.states.get(entity_id)
+            return contact_of(found.state if found else None)
+
+        readings: dict[str, Reading] = {}
+        for room_id, room in host.rooms.items():
+            found = decided(sources[room_id], state, guess) if room_id in sources else None
+            values = [
+                driver.report.current
+                for driver in room.drivers
+                if driver.available and driver.report and driver.report.current is not None
+            ]
+            sensor = room.config.temperature_sensor
+            readings[room_id] = Reading(
+                window_open=room.windows.paused or (found is not None and found[1]),
+                temperature=room.temperature,
+                thermostat=sum(values) / len(values) if values else None,
+                heard=host.sensor_last_report(sensor) if sensor else None,
+            )
+        return readings
 
 
 def _nothing() -> Mapping[str, Any]:
