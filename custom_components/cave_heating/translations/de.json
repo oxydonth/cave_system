@@ -608,7 +608,7 @@
     },
     "month": {
       "name": "Monat in Zahlen",
-      "description": "Antwortet für einen Monat und die beiden, mit denen er verglichen wird: Wetter, Heizbedarf, Temperatur, Luftfeuchte, Schimmelrisiko und offene Fenster. Ändert nichts.",
+      "description": "Antwortet für einen Monat und die beiden, mit denen er verglichen wird: Wetter, Heizbedarf, Temperatur, Luftfeuchte, Schimmelgefahr und offene Fenster. Ändert nichts.",
       "fields": {
         "month": {
           "name": "Monat",

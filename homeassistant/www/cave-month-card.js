@@ -25,7 +25,7 @@ const TEXT = {
     weather: "Wetter draußen", heat: "Heizen", rooms: "Räume", windows: "Fenster", devices: "Gemessene Geräte", cooling: "Kühlen", machines: "Waschen & Co.",
     mean: "Mittel", low: "Tiefster", high: "Höchster", degree_days: "Gradtage", heatTotal: "Heizbedarf, alle Räume", units: "Einheiten", euros: "Kosten",
     hours: "Std.", chartHeat: "Heizbedarf (Std. pro Tag)", chartOutside: "Außen (°C)", unknownDay: "unbekannt", chartHint: "Tippe auf einen Tag für seine Werte.",
-    temperature: "Temperatur", humidity: "Luftfeuchte", mould: "Tage mit Schimmelrisiko", openings: "Geöffnet", openFor: "Offen", times: "×",
+    temperature: "Temperatur", humidity: "Luftfeuchte", mould: "Tage mit Schimmelgefahr", openings: "Geöffnet", openFor: "Offen", times: "×",
     contact: "vom Fensterkontakt", sensor: "vom Raumsensor oder Thermostat", mixed: "aus verschiedenen Quellen", thermostat: "Temperatur am Thermostat, kein Raumsensor.",
     runs: "Läufe", kwh: "Strom", allDevices: "Alle gemessenen Geräte", notFlat: "Nicht die ganze Wohnung.",
     aDay: "pro Tag", demand: "Heizbedarf", dayBefore: "Tag davor", dayAfter: "Tag danach", busy: "Zu viele Anfragen auf einmal. Versuche es gleich nochmal.",

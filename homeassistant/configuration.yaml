@@ -188,7 +188,7 @@ lovelace:
       type: module
     - url: /local/cave/cave-neon-plan-card.js?v=d812bc26b08c
       type: module
-    - url: /local/cave/cave-month-card.js?v=9bbf04036921
+    - url: /local/cave/cave-month-card.js?v=cddd82eb8c21
       type: module
   dashboards:
     cave-heating:
