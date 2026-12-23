@@ -1073,6 +1073,44 @@ A restore, on the other hand, supersedes an interrupted update: see
 [Restoring](#restoring-a-backup). The lock is released by the operating system when its holder dies, so a lock file left
 behind blocks nothing.
 
+## What the database holds
+
+Home Assistant's database is `/var/lib/cave/homeassistant/home-assistant_v2.db`, and every backup
+archive holds a copy of it. `homeassistant/configuration.yaml` says what is recorded, each setting
+with its reason; `homeassistant/packages/cave_history.yaml` thins it.
+
+| What | How long |
+|---|---|
+| Measured numbers: every sensor with a state class, and the mould risk sensors | 30 days |
+| Every other recorded state, the events and the logbook, `climate.cave_<room>` among them | 90 days |
+| Hourly long-term statistics | for good |
+| Cameras, trackers (`device_tracker`), radio quality, the router's throughput, "Last seen" sensors | not recorded |
+
+The automation "Cave: thin the history" runs at 04:05 every night, before Home Assistant's own
+purge. A night missed is made up the next. Switched off, everything stays 90 days. The database
+file itself shrinks only when Home Assistant repacks it, after the purge of the second Sunday of
+each month.
+
+**A database from before this release** needs nothing done. The first night removes the rows of
+what is no longer recorded, and numbers older than 30 days; hourly statistics stay. The rest ages
+out, so the database is above its later size for up to 90 days. To thin the room thermostats' old
+history at once, call the action under Developer tools › Actions:
+
+```yaml
+action: recorder.purge_entities
+data:
+  entity_globs:
+    - climate.cave_*
+  keep_days: 30
+```
+
+It costs the targets, modes and actions of the room thermostats (and of
+`climate.cave_cooling_<room>`) older than 30 days; the reasons and windows stay. It cannot be
+undone, except from a backup.
+
+**After going back to an older release** the older one reads the same database and keeps
+everything for 90 days again.
+
 ## Backups
 
 `cave-backup.timer` runs `cave backup` at 02:30. It archives `/var/lib/cave` (without the update's
@@ -1085,7 +1123,7 @@ SQLite's own online backup, which gives a consistent copy while Home Assistant w
 copy is checked before it goes into the archive. A database that cannot be read that way (a
 damaged one) is archived as it is and named in the notification, so that it cannot stop the
 backup of everything else. Other files are copied as they are at that moment. The database
-holds the last 90 days of states (`purge_keep_days` in `homeassistant/configuration.yaml`), the
+holds the last 90 days of states, measured numbers for 30 days ([what the database holds](#what-the-database-holds)), the
 home's mode, the holiday mode and, where `presence` is configured, who was at home among them: every archive kept,
 and every copy in `CAVE_BACKUP_COPY_TO`, holds them too, so keep the archives where only you can
 read them.

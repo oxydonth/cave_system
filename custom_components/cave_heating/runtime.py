@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.climate import DATA_COMPONENT as CLIMATE_COMPONENT
 from homeassistant.config_entries import ConfigEntry
@@ -166,6 +166,9 @@ from .texts import say
 from .values import number as _float
 from .window_guess import WindowGuess
 from .window_reminder import Message, WindowReminder
+
+if TYPE_CHECKING:
+    from .entity import RoomDisplay
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -437,6 +440,8 @@ class HeatingRuntime:
         self._resubscribe = False
         self._sensor_report_due = False
         self._listeners: list[CALLBACK_TYPE] = []
+        # Rule V1 (work package 78): each room's snapshot that its entities show, ``entity.py``'s.
+        self.displays: dict[str, RoomDisplay] = {}
         self._room_adders: list[Callable[[list[RoomRuntime]], None]] = []
         self._unsub_events: list[CALLBACK_TYPE] = []
         self._unsub_started: CALLBACK_TYPE | None = None

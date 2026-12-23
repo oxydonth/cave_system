@@ -346,4 +346,4 @@ def test_the_recorder_leaves_out_the_cameras() -> None:
     text = (ROOT / "homeassistant" / "configuration.yaml").read_text(encoding="utf-8")
     configuration = yaml.load(text, Loader)  # noqa: S506
 
-    assert configuration["recorder"]["exclude"]["domains"] == ["camera"]
+    assert "camera" in configuration["recorder"]["exclude"]["domains"]

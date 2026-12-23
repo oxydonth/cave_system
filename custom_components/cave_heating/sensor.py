@@ -22,7 +22,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from .entity import HomeEntity, RoomEntity, WatchedEntity
+from .entity import HeldEntity, HomeEntity, RoomEntity, View, WatchedEntity
 from .holiday import Phase
 from .logic import Reason
 from .mould import Level
@@ -245,7 +245,7 @@ class ReasonSensor(RoomEntity, SensorEntity):
             self.async_write_ha_state()
 
 
-class RoomTemperatureSensor(RoomEntity, SensorEntity):
+class RoomTemperatureSensor(HeldEntity, RoomEntity, SensorEntity):
     """``sensor.cave_<room>_temperature``: the number ``climate.cave_<room>`` shows as its
     ``current_temperature``, as a state, so that a history graph draws one line per room (work
     package 50).
@@ -255,8 +255,7 @@ class RoomTemperatureSensor(RoomEntity, SensorEntity):
     readings. Rounded to tenths, as the climate entity rounds it in a home that uses °C (its
     precision is tenths), and shown to a tenth, Home Assistant's own display precision for a
     temperature. Unknown while the room has no temperature, unavailable while the
-    climate entity is. It is written after every evaluation, as the climate entity is, and Home
-    Assistant records a state only when the number changes.
+    climate entity is. It shows the room's snapshot, as the climate entity does (rule V1).
     """
 
     _attr_translation_key = "temperature"
@@ -267,20 +266,26 @@ class RoomTemperatureSensor(RoomEntity, SensorEntity):
     def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
         """Set ``sensor.cave_<room>_temperature``."""
         super().__init__(runtime, room, "sensor", "temperature")
+        self.view = self.live_view()
+
+    def live_view(self) -> View:
+        """The room's temperature, a measured number that may wait."""
+        room = self.room
+        return View(
+            {"available": room is not None and room.available},
+            temperature=room.temperature if room is not None else None,
+        )
 
     @property
     def available(self) -> bool:
         """As the room's climate entity: while one of the room's thermostats is available."""
-        room = self.room
-        return room is not None and room.available
+        return bool(self.view.fixed["available"])
 
     @property
     def native_value(self) -> float | None:
         """The room's temperature in °C, to a tenth."""
-        room = self.room
-        if room is None or room.temperature is None:
-            return None
-        return round(room.temperature, 1)
+        temperature = self.view.temperature
+        return None if temperature is None else round(temperature, 1)
 
 
 class _HomeExtra(HomeEntity, SensorEntity):
@@ -541,39 +546,73 @@ class PreheatSensor(RoomEntity, SensorEntity):
         return dict(self._shown[1]) if self._shown is not None else {}
 
 
-class _MouldRisk(SensorEntity):
+class _MouldRisk(HeldEntity, SensorEntity):
     """``sensor.cave_<room>_mould_risk``: ``low``, ``elevated`` or ``high`` (concept section
     5.12, M5, M6), with the dew point, the surface's temperature and humidity and what they come
     from. Unavailable while the room's readings are not known. Of a heated room's device or a
-    watched room's."""
+    watched room's. It shows the room's snapshot (rule V1 of work package 78); the recorder
+    leaves out what is measured or computed from it (V3)."""
 
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = [level.value for level in Level]
     _attr_translation_key = MOULD_RISK
-    runtime: HeatingRuntime
-    room_id: str
+    _unrecorded_attributes = frozenset(
+        {
+            "dew_point",
+            "surface_humidity",
+            "surface_temperature",
+            "temperature",
+            "humidity",
+            "outdoor",
+        }
+    )
+    # Computed from the readings: held however far they move; the readings and the level decide.
+    _DERIVED: Final = ("dew_point", "surface_humidity", "surface_temperature", "outdoor")
+
+    def live_view(self) -> View:
+        """The guard's assessment as it is now."""
+        shown = self.runtime.mould_shown(self.room_id)
+        fixed: dict[str, Any] = {
+            "available": bool(
+                super().available
+                and self.room_id in self.runtime.wanted_mould_sensors()
+                and shown is not None
+            ),
+            "level": shown[0] if shown is not None else None,
+        }
+        if shown is None:
+            return View(fixed)
+        attributes = dict(shown[1])
+        temperature = attributes.pop("temperature")
+        humidity = attributes.pop("humidity")
+        derived = {key: attributes.pop(key) for key in self._DERIVED}
+        fixed["attributes"] = attributes
+        return View(fixed, temperature=temperature, humidity=humidity, derived=derived)
 
     @property
     def available(self) -> bool:
         """Only while the room takes part and its readings are known."""
-        return (
-            super().available
-            and self.room_id in self.runtime.wanted_mould_sensors()
-            and self.runtime.mould_shown(self.room_id) is not None
-        )
+        return bool(self.view.fixed["available"])
 
     @property
     def native_value(self) -> str | None:
         """The level."""
-        shown = self.runtime.mould_shown(self.room_id)
-        return shown[0] if shown is not None else None
+        level: str | None = self.view.fixed["level"]
+        return level
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """``dew_point``, ``surface_humidity``, ``surface_temperature``, ``temperature``,
         ``humidity``, ``outdoor``, ``outdoor_assumed``, ``high_since`` and ``protection``."""
-        shown = self.runtime.mould_shown(self.room_id)
-        return dict(shown[1]) if shown is not None else {}
+        view = self.view
+        if view.fixed["level"] is None:
+            return {}
+        return {
+            **view.derived,
+            "temperature": view.temperature,
+            "humidity": view.humidity,
+            **view.fixed["attributes"],
+        }
 
 
 class MouldRiskSensor(_MouldRisk, RoomEntity):
@@ -582,6 +621,7 @@ class MouldRiskSensor(_MouldRisk, RoomEntity):
     def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
         """Set ``sensor.cave_<room>_mould_risk``."""
         RoomEntity.__init__(self, runtime, room, "sensor", MOULD_RISK)
+        self.view = self.live_view()
 
 
 class WatchedMouldRiskSensor(_MouldRisk, WatchedEntity):
@@ -590,6 +630,7 @@ class WatchedMouldRiskSensor(_MouldRisk, WatchedEntity):
     def __init__(self, runtime: HeatingRuntime, room: WatchedRoomConfig) -> None:
         """Set ``sensor.cave_<room>_mould_risk``."""
         WatchedEntity.__init__(self, runtime, room, "sensor", MOULD_RISK)
+        self.view = self.live_view()
 
 
 class LinkLossSensor(RoomEntity, SensorEntity):
