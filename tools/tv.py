@@ -68,10 +68,12 @@ MESSAGE_ID: Final = "cave_tv_message"
 PARCELS_ID: Final = "cave_tv_parcels"
 
 CHECK_SECONDS: Final = 5
+"""How long the TV must have reported ``on`` anew before the second key, and how long the run
+rests after it (rule F1)."""
 # More than the 16 seconds after which androidtvremote2 closes a connection gone silent.
 PROOF_SECONDS: Final = 20
-"""How long after an off the TV's state is read (rule F1): the state follows about 2 seconds
-later, and a second key sent too early would switch the TV on again."""
+"""How long the run waits for that report: the state follows about 2 seconds after a key, and a
+second key sent too early would switch the TV on again."""
 SHOWN_SECONDS: Final = 12
 TITLE_LIMIT: Final = 40
 TEXT_LIMIT: Final = 160
