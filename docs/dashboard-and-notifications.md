@@ -1509,7 +1509,7 @@ wrong about others.
 
 | Notification id | When |
 |---|---|
-| `cave_heating_radiator_<room id>` | A room became `slow`; again after four weeks if it still is. No sooner than four weeks after the last one, and not in the four weeks after the building's. Removed when it is `ok` or the button is pressed. |
+| `cave_heating_radiator_<room id>` | A room became `slow`; again after four weeks if it still is. No sooner than four weeks after the last one, and not in the four weeks after the building's, unless the radiator hardly ever warms. Removed when it is `ok` or the button is pressed. |
 | `cave_heating_radiator_building` | Three days within seven on which most rooms were slow. Removed when the last seven days hold judged mornings and none of them was such a day. |
 | `cave_heating_radiator_no_heat` | Nothing has warmed up two hours after several rooms began. |
 

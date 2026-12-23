@@ -854,9 +854,10 @@ def _after_the_building() -> Home:
     return home
 
 
-def _then(home: Home, den: int | None) -> None:
-    for day in range(11, 16):
-        home.warmup(day, den)
+def _then(home: Home, *den: int | None) -> None:
+    """Five more days: ``den`` as given (one figure: the same each day), the study healthy."""
+    for day, minutes in zip(range(11, 16), den if len(den) > 1 else den * 5, strict=True):
+        home.warmup(day, minutes)
         home.warmup(day, 30, "study")
         home.morning(day + 1)
     assert home.state(16) is State.SLOW
@@ -867,6 +868,25 @@ def test_a_radiator_that_hardly_warms_is_told_in_spite_of_the_wait() -> None:
     _then(home, None)
     assert home.messages(room_key("den"))
     assert home.check.quiet("den", home.at(16, 12))
+
+
+@pytest.mark.parametrize(("never", "told"), [(1, False), (3, False), (4, True)])
+def test_the_wait_ends_early_only_when_four_of_the_last_five_never_rose(
+    never: int, told: bool
+) -> None:
+    home = _after_the_building()
+    _then(home, *[70] * (5 - never), *[None] * never)
+    assert bool(home.messages(room_key("den"))) is told
+
+
+def test_the_pre_heats_doubt_waits_from_midnight_for_the_rooms_message_at_eight() -> None:
+    home = weak(4)
+    midnight = home.at(13, 0, 5)
+    assert home.check.view("den", midnight).state is State.SLOW
+    assert home.sent == []
+    assert home.check.quiet("den", midnight)
+    home.morning(13)
+    assert home.messages(room_key("den"))
 
 
 @pytest.mark.parametrize(("den", "quiet"), [(70, False), (None, True)])

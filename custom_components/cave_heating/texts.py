@@ -498,7 +498,7 @@ TEXTS: Final = {
         "Frühmorgens geben die Heizkörper keine Wärme ab, das zeigen die Aufheizvorgänge. Das "
         "Vorheizen startet deshalb erst ab der Zeit, ab der sie heizen. {rooms}.",
     ),
-    # --- the weak radiator check (5.15, Q9, Q10) ---
+    # --- the weak radiator check (5.16, Q9, Q10) ---
     "radiator_title": both("Radiator", "Heizkörper"),
     "radiator_message": both("{text}", "{text}"),
     "radiator_slow": both(
