@@ -23,7 +23,7 @@ const TEXT = {
     allOff: "Everything off", goodNight: "Good night", lampsOn: "On", noLamp: "No lamp is on.", noneReached: "No reachable lamp is on.",
     stays: "stays on", lampsLost: "Not reachable", winOpen: "Window open", winMaybe: "Maybe open", winNone: "No open window known.", winSeen: "Watched: {n} of {m} rooms.",
     watching: "watching", notWatching: "not watching", paused: "paused"},
-  de: {comfort: "Komfort", eco: "Eco", boost: "Boost", override: "Von Hand", away: "Abwesend", window: "Fenster offen",
+  de: {comfort: "Komfort", eco: "Absenkung", boost: "Boost", override: "Manuell", away: "Abwesend", window: "Fenster offen",
     room_off: "Aus", summer: "Sommer", mould: "Schimmelschutz", holiday: "Urlaub", warmup: "Aufheizen", preheat: "Vorheizen",
     parcel: "Paket", parcels: "Pakete", parcelDone: "Paket zugestellt", onWay: "unterwegs", today: "heute", tomorrow: "morgen", by: "bis", pickup: "abholbereit",
     noBins: "Keine Abholtermine mehr",
@@ -31,12 +31,12 @@ const TEXT = {
     "clear-night": "Klar", cloudy: "Bewölkt", fog: "Nebel", hail: "Hagel", lightning: "Gewitter", "lightning-rainy": "Gewitter",
     partlycloudy: "Leicht bewölkt", pouring: "Starkregen", rainy: "Regen", snowy: "Schnee", "snowy-rainy": "Schneeregen", sunny: "Sonnig",
     windy: "Windig", "windy-variant": "Windig", exceptional: "Unwetter",
-    problems: "Störung", windows: "Fenster offen", humidity: "Zu feucht", battery: "Batterie leer", unavailable: "Nicht erreichbar",
+    problems: "Problem", windows: "Fenster offen", humidity: "Zu feucht", battery: "Batterie schwach", unavailable: "Nicht erreichbar",
     home: "da", out: "weg", unknown: "?", outside: "Außen", target: "Ziel", to: "bis", now: "Raum", unreachable: "Nicht erreichbar",
-    thermostat: "Thermostat nicht erreichbar", roomOff: "Raum ist ausgeschaltet", setting: "wird eingestellt", highRisk: "Schimmelrisiko hoch",
+    thermostat: "Thermostat nicht erreichbar", roomOff: "Raum ausgeschaltet", setting: "wird eingestellt", highRisk: "Hohe Schimmelgefahr",
     temperature: "Temperatur", airHumidity: "Luftfeuchte", dayAgo: "vor 24 Std.", nowShort: "jetzt", colder: "Kälter", warmer: "Wärmer",
     resume: "Zurück zum Zeitplan", on: "An", off: "Aus", heating: "Heizung", heatingOff: "Heizung aus", leaving: "Wir gehen",
-    back: "Wieder da", lowered: "Heizung ist abgesenkt", lower: "Heizung absenken", settings: "Einstellungen", cancel: "Abbrechen",
+    back: "Wieder da", lowered: "Heizung abgesenkt", lower: "Heizung absenken", settings: "Einstellungen", cancel: "Abbrechen",
     confirm: "Bitte bestätigen", ok: "OK", askAway: "Heizung absenken? Sie bleibt niedrig, bis jemand „Wieder da“ drückt.",
     askBack: "Heizung wieder nach Zeitplan laufen lassen?", failed: "Hat nicht geklappt", minutes: "Min.", hours: "Std.",
     off_off: "Aus", unit: "°C", page: "Seite des Raums öffnen",
@@ -150,7 +150,7 @@ class CaveWallCard extends HTMLElement {
   getCardSize() { return 12; }
   set hass(h) { const first = !this._h; this._h = h; if (first) this._load();
     if (!this._down || Date.now() - this._down > 5000) this._draw(); }   // nothing is redrawn under a finger
-  get _lang() { return String(this._c?.language || this._h?.locale?.language || "en").startsWith("de") ? "de" : "en"; }
+  get _lang() { return /^de/.test(this._c?.language || this._h?.locale?.language) ? "de" : "en"; }
   _t(key) { return TEXT[this._lang][key] ?? TEXT.en[key] ?? key; }
   _fmt(n, d = 1) { return n === null || n === undefined ? "–" : n.toLocaleString(this._lang === "de" ? "de-DE" : "en-GB", {minimumFractionDigits: d, maximumFractionDigits: d}); }
   _since(s) { const m = Math.max(0, Math.round((Date.now() - Date.parse(s)) / 60000)); return !Number.isFinite(m) ? "" : m < 60 ? `${m} ${this._t("minutes")}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} ${this._t("hours")}`; }

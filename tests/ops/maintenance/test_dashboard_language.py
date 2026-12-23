@@ -8,11 +8,15 @@ line that names a language that is not English.
 from __future__ import annotations
 
 import json
+import socket
+import threading
+import time
 
 import pytest
 
 from cave_ops import dashboard, language
 from cave_ops.commands import update
+from cave_ops.ha import urllib_transport
 
 from .conftest import FIRST, FIRST_GENERATOR, fake_dashboard
 from .test_update_dashboard import (
@@ -244,6 +248,44 @@ def test_a_rollback_keeps_german(server, run_cave, fake_ha, german_home):
 
     assert text(server) == german()
     assert server.stack.generated == []
+
+
+def test_an_answer_that_trickles_in_is_given_up_on_after_the_time_limit(
+    request, server, ctx, monkeypatch
+):
+    """A byte every tenth of a second keeps every single read inside its timeout."""
+    if request.config.pluginmanager.hasplugin("socket"):  # as `alert_endpoint` does
+        request.getfixturevalue("socket_enabled")
+    before = set(threading.enumerate())
+    listener = socket.create_server(("127.0.0.1", 0))
+    stop = threading.Event()
+
+    def serve():
+        connection, _address = listener.accept()
+        with connection:
+            connection.recv(4096)
+            body = b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n"
+            connection.sendall(body)
+            while not stop.wait(0.1):
+                try:
+                    connection.sendall(b" ")
+                except OSError:
+                    return
+
+    receiver = threading.Thread(target=serve, daemon=True)
+    receiver.start()
+    monkeypatch.setattr(language, "TIMEOUT", 0.5)
+    monkeypatch.setattr(ctx, "transport", urllib_transport)
+    monkeypatch.setattr(ctx, "ha_url", f"http://127.0.0.1:{listener.getsockname()[1]}")
+    started = time.monotonic()
+    try:
+        assert language.answered_language(ctx) is None
+        assert time.monotonic() - started < 3
+    finally:
+        stop.set()
+        listener.close()
+        for thread in set(threading.enumerate()) - before:  # the question ends with the answer
+            thread.join(5)
 
 
 def test_without_a_file_and_without_an_answer_it_is_english(server, run_cave, fake_ha):

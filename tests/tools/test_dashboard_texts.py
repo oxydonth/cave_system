@@ -260,6 +260,62 @@ def test_every_text_has_both_languages() -> None:
         assert entry["de"].strip(), key
 
 
+#: The texts that are the same in German: names, units, months and lines that are only values.
+SAME_IN_BOTH = {
+    "calculator_change",
+    "laundry_line",
+    "month_4",
+    "month_8",
+    "month_9",
+    "month_11",
+    "more_sentence",
+    "problem",
+    "remote_line",
+    "remote_line_press",
+    "room_line",
+    "title_neon",
+    "unit_kelvin",
+    "units_kwh",
+}
+
+
+def test_no_text_is_left_in_english() -> None:
+    same = {key for key, entry in dashboard_texts.TEXTS.items() if entry["en"] == entry["de"]}
+
+    assert same == SAME_IN_BOTH
+
+
+#: English texts that German writes too, or that a file holds as something else: an owner's name
+#: in the inputs, a technical word.
+ALSO_GERMAN = {"Boost", "Status", "Plan", "Laundry", "not priced", "h a day"}
+
+
+def test_no_german_dashboard_holds_an_english_text(tmp_path: Path) -> None:
+    """Also not in a branch of the generator that only German takes, where the made-up language of
+    the guard does not look."""
+    english = {
+        entry["en"]
+        for key, entry in dashboard_texts.TEXTS.items()
+        if key not in SAME_IN_BOTH
+        and "{" not in entry["en"]
+        and len(entry["en"]) > 3
+        # A single word in lower case is also a state or a key of a template.
+        and (" " in entry["en"] or entry["en"][0].isupper())
+    } - ALSO_GERMAN
+    found = set()
+    for name, home in inputs().items():
+        owners = " ".join(sorted(owner_strings(home)))
+        for text in render_home(home, tmp_path / name, "de"):
+            text = text.replace("Home Assistant", "")  # the product's name
+            found |= {
+                (name, one)
+                for one in english
+                if re.search(rf"(?<![\w.]){re.escape(one)}(?![\w.])", text) and one not in owners
+            }
+
+    assert found == set()
+
+
 def test_the_command_line_refuses_another_language(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

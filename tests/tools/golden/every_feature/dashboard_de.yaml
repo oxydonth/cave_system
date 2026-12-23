@@ -36,7 +36,7 @@ views:
            if said.texts else 'bitte nachsehen')] -%}
         {% elif s != 'off' -%}
         {% set ns.lines = ns.lines + ['**' ~ cave_name(name) ~ '**: ' ~ cave_word(s, {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'})] -%}
+          'unavailable': 'nicht erreichbar'})] -%}
         {% endif -%}
         {% endfor -%}
         {% if is_state("automation.cave_notify_about_what_needs_attention", 'on') -%}
@@ -50,7 +50,7 @@ views:
         {% endfor -%}
         {% endif -%}
         {% if ns.lines -%}
-        <ha-alert alert-type="warning" title="Bitte ansehen">
+        <ha-alert alert-type="warning" title="Bitte nachsehen">
 
         {% for line in ns.lines -%}
         - {{ line }}
@@ -117,7 +117,7 @@ views:
         data:
           option: away
         confirmation:
-          text: Auf Abwesend stellen? Alle Räume heizen nur noch auf Abwesenheitstemperatur, bis du „Wieder da“ wählst.
+          text: Auf „Abwesend“ stellen? Alle Räume heizen auf Abwesenheitstemperatur, bis du „Wieder da“ wählst.
       icon_tap_action:
         action: perform-action
         perform_action: select.select_option
@@ -126,7 +126,7 @@ views:
         data:
           option: away
         confirmation:
-          text: Auf Abwesend stellen? Alle Räume heizen nur noch auf Abwesenheitstemperatur, bis du „Wieder da“ wählst.
+          text: Auf „Abwesend“ stellen? Alle Räume heizen auf Abwesenheitstemperatur, bis du „Wieder da“ wählst.
       hold_action:
         action: none
       visibility:
@@ -148,7 +148,7 @@ views:
         data:
           option: auto
         confirmation:
-          text: Auf Automatik stellen? Alle Räume folgen wieder ihrem Zeitplan.
+          text: Auf „Automatik“ stellen? Alle Räume folgen wieder ihrem Zeitplan.
       icon_tap_action:
         action: perform-action
         perform_action: select.select_option
@@ -157,7 +157,7 @@ views:
         data:
           option: auto
         confirmation:
-          text: Auf Automatik stellen? Alle Räume folgen wieder ihrem Zeitplan.
+          text: Auf „Automatik“ stellen? Alle Räume folgen wieder ihrem Zeitplan.
       hold_action:
         action: none
       visibility:
@@ -301,7 +301,7 @@ views:
       content: |
         {%- macro cave_number(value) -%}{%- set s = value | string -%}
         {{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(s,
+          'unavailable': 'nicht erreichbar'}.get(s,
           s | regex_replace('^(-?\\d+)\\.(\\d+)$', '\\1,\\2')) }}{%- endmacro -%}
         {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {% set ns = namespace(on=[], lost=[]) -%}
@@ -477,11 +477,11 @@ views:
       content: |
         {%- macro cave_number(value) -%}{%- set s = value | string -%}
         {{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(s,
+          'unavailable': 'nicht erreichbar'}.get(s,
           s | regex_replace('^(-?\\d+)\\.(\\d+)$', '\\1,\\2')) }}{%- endmacro -%}
         {%- macro cave_date(value, style='as_is') -%}
         {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
-        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') }}
+        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}
         {%- elif style == 'day_month' %}
         {{- value.day ~ '. ' ~ ['Januar',
           'Februar',
@@ -499,10 +499,11 @@ views:
         {{- ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}
         {%- elif style == 'duration' %}
         {%- set m = value | int(-1) -%}
-        {%- if m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
+        {%- if m >= 60 and m % 60 == 0 %}{{ m // 60 }} Std.
+        {%- elif m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
         {%- elif m >= 0 %}{{ m }} Min.
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(value | string, value) }}{% endif -%}
+          'unavailable': 'nicht erreichbar'}.get(value | string, value) }}{% endif -%}
         {%- else %}
         {%- set s = value | string -%}
         {%- if s | regex_match('^\\d{4}-(0[1-9]|1[0-2])$') %}
@@ -524,7 +525,7 @@ views:
         {%- set p = d.split(' to ') -%}
         {%- if p | count == 2 %}{{ p[0] ~ ' bis ' ~ p[1] }}
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(d, d) }}
+          'unavailable': 'nicht erreichbar'}.get(d, d) }}
         {%- endif -%}
         {%- endif -%}
         {%- endif -%}
@@ -534,7 +535,7 @@ views:
           ["kitchen_wall", "Kitchen"],
           ["study_wall", "Study"]
         ] %}
-        | Heizkörper | Letzter Wert | Abgelesen am | Einheiten im Zeitraum |
+        | Heizkörper | Letzter Wert | Abgelesen am | Einheiten, laufender Zeitraum |
         |:--|--:|:--|--:|
         {% for id, name in rows -%}
         {% set s = 'sensor.cave_costs_' ~ id ~ '_reading' -%}
@@ -546,8 +547,8 @@ views:
         {% for id, name in rows -%}
         {% set s = 'sensor.cave_costs_' ~ id ~ '_reading' -%}
         {% if state_attr(s, 'held') %}
-        - **{{ cave_name(name) }}**: {{ cave_number(state_attr(s, 'held')) }} ist unplausibel und {#
-        #}zurückgehalten: oben bestätigen oder korrigieren.
+        - **{{ cave_name(name) }}**: Der Wert {{ cave_number(state_attr(s, 'held')) }} ist {#
+        #}unplausibel und wird zurückgehalten. Bestätige oder korrigiere ihn oben.
         {% endif -%}
         {% if state_attr(s, 'reference_value_needed') %}
         - **{{ cave_name(name) }}**: Trage den Stichtagswert vom {#
@@ -574,11 +575,11 @@ views:
       content: |
         {%- macro cave_number(value) -%}{%- set s = value | string -%}
         {{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(s,
+          'unavailable': 'nicht erreichbar'}.get(s,
           s | regex_replace('^(-?\\d+)\\.(\\d+)$', '\\1,\\2')) }}{%- endmacro -%}
         {%- macro cave_date(value, style='as_is') -%}
         {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
-        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') }}
+        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}
         {%- elif style == 'day_month' %}
         {{- value.day ~ '. ' ~ ['Januar',
           'Februar',
@@ -596,10 +597,11 @@ views:
         {{- ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}
         {%- elif style == 'duration' %}
         {%- set m = value | int(-1) -%}
-        {%- if m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
+        {%- if m >= 60 and m % 60 == 0 %}{{ m // 60 }} Std.
+        {%- elif m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
         {%- elif m >= 0 %}{{ m }} Min.
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(value | string, value) }}{% endif -%}
+          'unavailable': 'nicht erreichbar'}.get(value | string, value) }}{% endif -%}
         {%- else %}
         {%- set s = value | string -%}
         {%- if s | regex_match('^\\d{4}-(0[1-9]|1[0-2])$') %}
@@ -621,7 +623,7 @@ views:
         {%- set p = d.split(' to ') -%}
         {%- if p | count == 2 %}{{ p[0] ~ ' bis ' ~ p[1] }}
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(d, d) }}
+          'unavailable': 'nicht erreichbar'}.get(d, d) }}
         {%- endif -%}
         {%- endif -%}
         {%- endif -%}
@@ -635,10 +637,10 @@ views:
         ] %}
         {% set home = 'sensor.cave_costs_home_units_last_month' -%}
         {% if state_attr(home, 'period') %}{#
-        #}**{{ cave_date(state_attr(home, 'period')) }}**, Einheiten zwischen den Ablesungen, die {#
-        #}den Monat und den nächsten beginnen.{% else %}{#
-        #}**Noch kein Monat an beiden Enden abgelesen**, Einheiten zwischen den Ablesungen, die den {#
-        #}Monat und den nächsten beginnen.{% endif %}
+        #}**{{ cave_date(state_attr(home, 'period')) }}**: Einheiten von der Ablesung am {#
+        #}Monatsanfang bis zur Ablesung am Anfang des nächsten Monats.{% else %}{#
+        #}**Noch kein Monat vollständig abgelesen.** Gezählt wird von der Ablesung am Monatsanfang {#
+        #}bis zur Ablesung am Anfang des nächsten Monats.{% endif %}
 
         | Raum | Einheiten | Anteil | Vormonat | Änderung |
         |:--|--:|--:|--:|--:|
@@ -702,11 +704,11 @@ views:
       content: |
         {%- macro cave_number(value) -%}{%- set s = value | string -%}
         {{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(s,
+          'unavailable': 'nicht erreichbar'}.get(s,
           s | regex_replace('^(-?\\d+)\\.(\\d+)$', '\\1,\\2')) }}{%- endmacro -%}
         {%- macro cave_date(value, style='as_is') -%}
         {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
-        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') }}
+        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}
         {%- elif style == 'day_month' %}
         {{- value.day ~ '. ' ~ ['Januar',
           'Februar',
@@ -724,10 +726,11 @@ views:
         {{- ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}
         {%- elif style == 'duration' %}
         {%- set m = value | int(-1) -%}
-        {%- if m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
+        {%- if m >= 60 and m % 60 == 0 %}{{ m // 60 }} Std.
+        {%- elif m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
         {%- elif m >= 0 %}{{ m }} Min.
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(value | string, value) }}{% endif -%}
+          'unavailable': 'nicht erreichbar'}.get(value | string, value) }}{% endif -%}
         {%- else %}
         {%- set s = value | string -%}
         {%- if s | regex_match('^\\d{4}-(0[1-9]|1[0-2])$') %}
@@ -749,7 +752,7 @@ views:
         {%- set p = d.split(' to ') -%}
         {%- if p | count == 2 %}{{ p[0] ~ ' bis ' ~ p[1] }}
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(d, d) }}
+          'unavailable': 'nicht erreichbar'}.get(d, d) }}
         {%- endif -%}
         {%- endif -%}
         {%- endif -%}
@@ -759,15 +762,17 @@ views:
         {% set s = 'sensor.cave_costs_week_comparison' -%}
         {% if state_attr(s, 'week_a') and state_attr(s, 'week_b') -%}
         {% set a, b = state_attr(s, 'units_a'), state_attr(s, 'units_b') -%}
-        Woche A, {{ cave_date(state_attr(s, 'week_a')) }}: **{{ cave_number(a) if a is not none else '-' }}** Einheiten.
-        Woche B, {{ cave_date(state_attr(s, 'week_b')) }}: **{{ cave_number(b) if b is not none else '-' }}** Einheiten.
+        Woche A ab {{ cave_date(state_attr(s, 'week_a')) }}: **{#
+        #}{{ cave_number(a) if a is not none else '-' }}** Einheiten.
+        Woche B ab {{ cave_date(state_attr(s, 'week_b')) }}: **{#
+        #}{{ cave_number(b) if b is not none else '-' }}** Einheiten.
         {% if is_number(states(s)) %}Woche B gegenüber Woche A: **{{ cave_number(states(s)) }} %**.{% endif %}
         {% for key in ['missing_a', 'missing_b'] -%}
         {% if state_attr(s, key) %}
         {% if key == 'missing_a' %}{#
-        #}An einem Ende von Woche A fehlt eine Ablesung: {#
+        #}Für Woche A fehlt die Ablesung am Anfang oder am Ende: {#
         #}{{ cave_name(state_attr(s, 'missing_a') | join(', ')) }}.{% else %}{#
-        #}An einem Ende von Woche B fehlt eine Ablesung: {#
+        #}Für Woche B fehlt die Ablesung am Anfang oder am Ende: {#
         #}{{ cave_name(state_attr(s, 'missing_b') | join(', ')) }}.{% endif %}
         {% endif -%}
         {% endfor %}
@@ -788,7 +793,7 @@ views:
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
         {%- macro cave_number(value) -%}{%- set s = value | string -%}
         {{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(s,
+          'unavailable': 'nicht erreichbar'}.get(s,
           s | regex_replace('^(-?\\d+)\\.(\\d+)$', '\\1,\\2')) }}{%- endmacro -%}
         {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
@@ -850,8 +855,9 @@ views:
         *{{ cave_sentence(state_attr(s, 'note')) }}*
         {% endif -%}
         {% endfor %}
-        *Abgerechnet*: aus der Abrechnung. *Abgelesen*: Ablesungen zum Preis der Abrechnung ihres Zeitraums.
-        *Vorläufig*: Ablesungen zu einem Preis, der nicht aus der Abrechnung ihres Zeitraums stammt.
+        *Abgerechnet*: steht so in der Abrechnung. *Abgelesen*: Ablesungen, berechnet mit dem {#
+        #}Preis aus der Abrechnung desselben Zeitraums.
+        *Vorläufig*: Ablesungen, berechnet mit einem Preis, der nicht aus der Abrechnung ihres Zeitraums stammt.
         *Grob*: aus der Vorauszahlung verteilt.
         *Ohne Preis*: Es fehlt ein Preis, oder ein Skalen- oder Bewertungsfaktor ist noch unbekannt.
       entity_id:
@@ -874,11 +880,11 @@ views:
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
         {%- macro cave_number(value) -%}{%- set s = value | string -%}
         {{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(s,
+          'unavailable': 'nicht erreichbar'}.get(s,
           s | regex_replace('^(-?\\d+)\\.(\\d+)$', '\\1,\\2')) }}{%- endmacro -%}
         {%- macro cave_date(value, style='as_is') -%}
         {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
-        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') }}
+        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}
         {%- elif style == 'day_month' %}
         {{- value.day ~ '. ' ~ ['Januar',
           'Februar',
@@ -896,10 +902,11 @@ views:
         {{- ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}
         {%- elif style == 'duration' %}
         {%- set m = value | int(-1) -%}
-        {%- if m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
+        {%- if m >= 60 and m % 60 == 0 %}{{ m // 60 }} Std.
+        {%- elif m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
         {%- elif m >= 0 %}{{ m }} Min.
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(value | string, value) }}{% endif -%}
+          'unavailable': 'nicht erreichbar'}.get(value | string, value) }}{% endif -%}
         {%- else %}
         {%- set s = value | string -%}
         {%- if s | regex_match('^\\d{4}-(0[1-9]|1[0-2])$') %}
@@ -921,7 +928,7 @@ views:
         {%- set p = d.split(' to ') -%}
         {%- if p | count == 2 %}{{ p[0] ~ ' bis ' ~ p[1] }}
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(d, d) }}
+          'unavailable': 'nicht erreichbar'}.get(d, d) }}
         {%- endif -%}
         {%- endif -%}
         {%- endif -%}
@@ -1003,7 +1010,7 @@ views:
         **Was wäre gewesen**, wenn du in einem vergangenen Zeitraum anders geheizt hättest? Wähle {#
         #}den Raum (oder alle), was sich ändert und um wie viel (Kelvin, Stunden am Tag oder Tage; {#
         #}negativ heißt weniger) und den Zeitraum (leer: die letzte vollständige Heizperiode mit {#
-        #}Ablesungen), dann *Berechnen*. An der Heizung ändert sich dadurch nichts.
+        #}Ablesungen). Tippe dann auf *Berechnen*. An der Heizung ändert sich dadurch nichts.
     - type: entities
       show_header_toggle: false
       entities:
@@ -1030,11 +1037,11 @@ views:
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
         {%- macro cave_number(value) -%}{%- set s = value | string -%}
         {{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(s,
+          'unavailable': 'nicht erreichbar'}.get(s,
           s | regex_replace('^(-?\\d+)\\.(\\d+)$', '\\1,\\2')) }}{%- endmacro -%}
         {%- macro cave_date(value, style='as_is') -%}
         {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
-        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') }}
+        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}
         {%- elif style == 'day_month' %}
         {{- value.day ~ '. ' ~ ['Januar',
           'Februar',
@@ -1052,10 +1059,11 @@ views:
         {{- ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}
         {%- elif style == 'duration' %}
         {%- set m = value | int(-1) -%}
-        {%- if m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
+        {%- if m >= 60 and m % 60 == 0 %}{{ m // 60 }} Std.
+        {%- elif m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
         {%- elif m >= 0 %}{{ m }} Min.
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(value | string, value) }}{% endif -%}
+          'unavailable': 'nicht erreichbar'}.get(value | string, value) }}{% endif -%}
         {%- else %}
         {%- set s = value | string -%}
         {%- if s | regex_match('^\\d{4}-(0[1-9]|1[0-2])$') %}
@@ -1077,7 +1085,7 @@ views:
         {%- set p = d.split(' to ') -%}
         {%- if p | count == 2 %}{{ p[0] ~ ' bis ' ~ p[1] }}
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(d, d) }}
+          'unavailable': 'nicht erreichbar'}.get(d, d) }}
         {%- endif -%}
         {%- endif -%}
         {%- endif -%}
@@ -1103,24 +1111,25 @@ views:
         {% set bases = {'kWh': 'kWh',
           'raw': 'Roheinheiten',
           'rated': 'bewertete Einheiten'} -%}
+        {% set names = {"kitchen": "Kitchen",
+          "study": "Study"} -%}
         {% set s = 'sensor.cave_costs_calculator' -%}
         {% set status = state_attr(s, 'status') -%}
         {% if status == 'answered' -%}
         {% set r, p = state_attr(s, 'units_range'), state_attr(s, 'percent_range') -%}
         {% set rooms = 'alle Räume' if state_attr(s, 'room') == 'all'
-          else 'Raum ' ~ cave_name(state_attr(s, 'room')) -%}
+          else 'Raum ' ~ cave_name(names.get(state_attr(s, 'room'), state_attr(s, 'room'))) -%}
         {% set period = cave_date(state_attr(s, 'period')[0]) ~ ' bis ' ~ cave_date(state_attr(s, 'period')[1]) -%}
         **{{ cave_word(state_attr(s, 'change'), changes) }} {{ cave_number(state_attr(s, 'amount')) }} {#
         #}{{ cave_word(state_attr(s, 'unit_of_change'), units) }}**, {{ rooms }}, {#
         #}{{ period }}:
         {% set basis = cave_word(state_attr(s, 'basis'), bases) -%}
         {% if p %}**{{ cave_number(state_attr(s, 'units')) }}** {{ basis }} (von {{ cave_number(r[0]) }} {#
-        #}bis {{ cave_number(r[1]) }}) gegenüber {{ cave_number(state_attr(s, 'read_units')) }} {#
-        #}abgelesenen, **{{ cave_number(states(s)) }} %** (von {{ cave_number(p[0]) }} bis {#
+        #}bis {{ cave_number(r[1]) }}), abgelesen: {{ cave_number(state_attr(s, 'read_units')) }}. {#
+        #}Das sind **{{ cave_number(states(s)) }} %** (von {{ cave_number(p[0]) }} bis {#
         #}{{ cave_number(p[1]) }} %).{% else %}{#
         #}**{{ cave_number(state_attr(s, 'units')) }}** {{ basis }} (von {{ cave_number(r[0]) }} {#
-        #}bis {{ cave_number(r[1]) }}) gegenüber {{ cave_number(state_attr(s, 'read_units')) }} {#
-        #}abgelesenen.{% endif %}
+        #}bis {{ cave_number(r[1]) }}), abgelesen: {{ cave_number(state_attr(s, 'read_units')) }}.{% endif %}
         {% set e = state_attr(s, 'euros_range') -%}
         {% if state_attr(s, 'euros') is not none -%}
         In Euro: **{{ cave_number(state_attr(s, 'euros')) }} €** {#
@@ -1138,7 +1147,7 @@ views:
         {% endfor %}
         {% elif status == 'refused' -%}
         {% set cooling = state_attr(s, 'change') == 'cooling_target' -%}
-        {% if cooling %}**Noch keine Antwort**: Für diesen Zeitraum reicht der geprüfte Zähler nicht.{% else %}{#
+        {% if cooling %}**Noch keine Antwort**: Für diesen Zeitraum gibt es zu wenige geprüfte Zählerwerte.{% else %}{#
         #}**Noch keine Antwort**: Für diesen Zeitraum reichen die Ablesungen nicht.{% endif %}
         {% for m in state_attr(s, 'missing') or [] -%}
         - {{ cave_sentence(m) }}
@@ -1157,11 +1166,11 @@ views:
       content: |
         {%- macro cave_number(value) -%}{%- set s = value | string -%}
         {{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(s,
+          'unavailable': 'nicht erreichbar'}.get(s,
           s | regex_replace('^(-?\\d+)\\.(\\d+)$', '\\1,\\2')) }}{%- endmacro -%}
         {%- macro cave_date(value, style='as_is') -%}
         {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
-        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') }}
+        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}
         {%- elif style == 'day_month' %}
         {{- value.day ~ '. ' ~ ['Januar',
           'Februar',
@@ -1179,10 +1188,11 @@ views:
         {{- ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}
         {%- elif style == 'duration' %}
         {%- set m = value | int(-1) -%}
-        {%- if m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
+        {%- if m >= 60 and m % 60 == 0 %}{{ m // 60 }} Std.
+        {%- elif m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
         {%- elif m >= 0 %}{{ m }} Min.
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(value | string, value) }}{% endif -%}
+          'unavailable': 'nicht erreichbar'}.get(value | string, value) }}{% endif -%}
         {%- else %}
         {%- set s = value | string -%}
         {%- if s | regex_match('^\\d{4}-(0[1-9]|1[0-2])$') %}
@@ -1204,7 +1214,7 @@ views:
         {%- set p = d.split(' to ') -%}
         {%- if p | count == 2 %}{{ p[0] ~ ' bis ' ~ p[1] }}
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(d, d) }}
+          'unavailable': 'nicht erreichbar'}.get(d, d) }}
         {%- endif -%}
         {%- endif -%}
         {%- endif -%}
@@ -1218,9 +1228,9 @@ views:
         {% set readings = (cave_number(bill.from_readings) ~ ' €') if bill.from_readings
           else (cave_sentence(bill.note) if bill.note else 'unbekannt') -%}
         {% if bill.difference and bill.difference != '0.00' %}{#
-        #}**{{ cave_date(bill.period) }}**: Heizung {{ cave_number(bill.heating_total) }} €, aus {#
+        #}**{{ cave_date(bill.period) }}**: Heizung {{ cave_number(bill.heating_total) }} €, nach {#
         #}den Ablesungen {{ readings }}, Differenz {{ cave_number(bill.difference) }} €.{#
-        #}{% else %}**{{ cave_date(bill.period) }}**: Heizung {{ cave_number(bill.heating_total) }} €, aus {#
+        #}{% else %}**{{ cave_date(bill.period) }}**: Heizung {{ cave_number(bill.heating_total) }} €, nach {#
         #}den Ablesungen {{ readings }}.{% endif %}
         {% for line in bill.allocators -%}
         {% set read = cave_number(line.read) if line.read is not none
@@ -1260,7 +1270,7 @@ views:
       content: |
         **Wartung** ›
 
-        Batterien, ausgefallene Geräte, Räume mit Problemen und Verbindungsabbrüche der Thermostate.
+        Batterien, nicht erreichbare Geräte, Räume mit Problemen und Verbindungsabbrüche der Thermostate.
       tap_action:
         action: navigate
         navigation_path: /cave-heating/maintenance
@@ -1290,7 +1300,7 @@ views:
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
         {%- macro cave_date(value, style='as_is') -%}
         {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
-        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') }}
+        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}
         {%- elif style == 'day_month' %}
         {{- value.day ~ '. ' ~ ['Januar',
           'Februar',
@@ -1308,10 +1318,11 @@ views:
         {{- ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}
         {%- elif style == 'duration' %}
         {%- set m = value | int(-1) -%}
-        {%- if m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
+        {%- if m >= 60 and m % 60 == 0 %}{{ m // 60 }} Std.
+        {%- elif m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
         {%- elif m >= 0 %}{{ m }} Min.
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(value | string, value) }}{% endif -%}
+          'unavailable': 'nicht erreichbar'}.get(value | string, value) }}{% endif -%}
         {%- else %}
         {%- set s = value | string -%}
         {%- if s | regex_match('^\\d{4}-(0[1-9]|1[0-2])$') %}
@@ -1333,7 +1344,7 @@ views:
         {%- set p = d.split(' to ') -%}
         {%- if p | count == 2 %}{{ p[0] ~ ' bis ' ~ p[1] }}
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(d, d) }}
+          'unavailable': 'nicht erreichbar'}.get(d, d) }}
         {%- endif -%}
         {%- endif -%}
         {%- endif -%}
@@ -1395,7 +1406,7 @@ views:
         entity: binary_sensor.cave_garage_problem
         show_state: true
     - type: markdown
-      content: 'Öffnen darf nur, wer das Tor sieht: Nur die Kraftbegrenzung des Antriebs hält es an.'
+      content: 'Öffne das Tor nur, wenn du es siehst: Nur die Kraftbegrenzung des Antriebs kann es anhalten.'
     - type: tile
       entity: cover.cave_garage_door
       name: Öffnen
@@ -1448,27 +1459,27 @@ views:
         target:
           entity_id: button.cave_garage_clear_problem
         confirmation:
-          text: Störung löschen? Erst, nachdem du nach dem Tor gesehen hast.
+          text: Problem quittieren? Erst, wenn du nach dem Tor gesehen hast.
       icon_tap_action:
         action: perform-action
         perform_action: button.press
         target:
           entity_id: button.cave_garage_clear_problem
         confirmation:
-          text: Störung löschen? Erst, nachdem du nach dem Tor gesehen hast.
+          text: Problem quittieren? Erst, wenn du nach dem Tor gesehen hast.
       hold_action:
         action: none
     - type: markdown
       content: |
         {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
         {% if is_state("binary_sensor.cave_garage_problem", 'on') -%}
-        **Störung:**
+        **Problem:**
         {% for message in state_attr("binary_sensor.cave_garage_problem", 'messages') or [] -%}
         - {{ cave_sentence(message) }}
         {% endfor %}
-        Sieh nach dem Tor und drücke dann „Störung löschen“.
+        Sieh nach dem Tor und drücke dann „Problem quittieren“.
         {% else -%}
-        Keine Störung.
+        Keine Probleme.
         {% endif %}
         {% set refusal = state_attr("cover.cave_garage_door", 'last_refusal') -%}
         {% if refusal -%}
@@ -1492,11 +1503,11 @@ views:
       content: |
         {%- macro cave_number(value) -%}{%- set s = value | string -%}
         {{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(s,
+          'unavailable': 'nicht erreichbar'}.get(s,
           s | regex_replace('^(-?\\d+)\\.(\\d+)$', '\\1,\\2')) }}{%- endmacro -%}
         {%- macro cave_date(value, style='as_is') -%}
         {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
-        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') }}
+        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}
         {%- elif style == 'day_month' %}
         {{- value.day ~ '. ' ~ ['Januar',
           'Februar',
@@ -1514,10 +1525,11 @@ views:
         {{- ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}
         {%- elif style == 'duration' %}
         {%- set m = value | int(-1) -%}
-        {%- if m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
+        {%- if m >= 60 and m % 60 == 0 %}{{ m // 60 }} Std.
+        {%- elif m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
         {%- elif m >= 0 %}{{ m }} Min.
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(value | string, value) }}{% endif -%}
+          'unavailable': 'nicht erreichbar'}.get(value | string, value) }}{% endif -%}
         {%- else %}
         {%- set s = value | string -%}
         {%- if s | regex_match('^\\d{4}-(0[1-9]|1[0-2])$') %}
@@ -1539,7 +1551,7 @@ views:
         {%- set p = d.split(' to ') -%}
         {%- if p | count == 2 %}{{ p[0] ~ ' bis ' ~ p[1] }}
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(d, d) }}
+          'unavailable': 'nicht erreichbar'}.get(d, d) }}
         {%- endif -%}
         {%- endif -%}
         {%- endif -%}
@@ -1555,25 +1567,25 @@ views:
         {% set source = state_attr(climate, 'source') -%}
         - **Maßgebliche Temperatur**: {% if temperature is number %}{{ cave_number(temperature) }} °C{#
         #}{% else %}keine{% endif %}
-        {%- if source == "climate.study_air_conditioner" %}, vom Klimagerät selbst gemessen
+        {%- if source == "climate.study_air_conditioner" %}, Messwert der Klimaanlage
         {%- elif source %}, {{ cave_name(state_attr(source, 'friendly_name') or source) }}
         {%- endif %}
         {% set sent = state_attr(climate, 'unit_target') -%}
         {% set shown = state_attr(climate, 'unit_reported_target') -%}
         {% if state_attr(climate, 'cooling') -%}
         {%- if sent is number and shown is number and shown != sent %}{#
-        #}- **Das Klimagerät kühlt** auf {{ cave_number(sent) }} °C (es zeigt {{ cave_number(shown) }} °C)
-        {%- elif sent is number %}- **Das Klimagerät kühlt** auf {{ cave_number(sent) }} °C
+        #}- **Die Klimaanlage kühlt** auf {{ cave_number(sent) }} °C (sie zeigt {{ cave_number(shown) }} °C)
+        {%- elif sent is number %}- **Die Klimaanlage kühlt** auf {{ cave_number(sent) }} °C
         {%- elif shown is number and shown != sent %}{#
-        #}- **Das Klimagerät kühlt** (es zeigt {{ cave_number(shown) }} °C)
-        {%- else %}- **Das Klimagerät kühlt**
+        #}- **Die Klimaanlage kühlt** (sie zeigt {{ cave_number(shown) }} °C)
+        {%- else %}- **Die Klimaanlage kühlt**
         {%- endif %}
         {% else -%}
-        - **Das Klimagerät kühlt nicht**
+        - **Die Klimaanlage kühlt nicht**
         {% endif -%}
         {% set until = as_datetime(state_attr(climate, 'override_until'), none) -%}
         {% if until -%}
-        - Eine Änderung am Klimagerät gilt bis {{ cave_date(until | as_local, 'clock') }} Uhr
+        - Eine Änderung an der Klimaanlage gilt bis {{ cave_date(until | as_local, 'clock') }} Uhr
         {% endif -%}
         {% set until = as_datetime(state_attr(climate, 'protection_until'), none) -%}
         {% if until -%}
@@ -1581,12 +1593,12 @@ views:
         {% endif %}
         {% endif %}
         {% if is_state(problem, 'on') -%}
-        **Störung:**
+        **Problem:**
         {% for message in state_attr(problem, 'messages') or [] -%}
         - {{ cave_sentence(message) }}
         {% endfor %}
         {% else -%}
-        Keine Störung.
+        Keine Probleme.
         {% endif -%}
     - type: entities
       show_header_toggle: false
@@ -1635,11 +1647,11 @@ views:
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
         {%- macro cave_number(value) -%}{%- set s = value | string -%}
         {{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(s,
+          'unavailable': 'nicht erreichbar'}.get(s,
           s | regex_replace('^(-?\\d+)\\.(\\d+)$', '\\1,\\2')) }}{%- endmacro -%}
         {%- macro cave_date(value, style='as_is') -%}
         {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
-        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') }}
+        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}
         {%- elif style == 'day_month' %}
         {{- value.day ~ '. ' ~ ['Januar',
           'Februar',
@@ -1657,10 +1669,11 @@ views:
         {{- ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}
         {%- elif style == 'duration' %}
         {%- set m = value | int(-1) -%}
-        {%- if m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
+        {%- if m >= 60 and m % 60 == 0 %}{{ m // 60 }} Std.
+        {%- elif m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
         {%- elif m >= 0 %}{{ m }} Min.
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(value | string, value) }}{% endif -%}
+          'unavailable': 'nicht erreichbar'}.get(value | string, value) }}{% endif -%}
         {%- else %}
         {%- set s = value | string -%}
         {%- if s | regex_match('^\\d{4}-(0[1-9]|1[0-2])$') %}
@@ -1682,7 +1695,7 @@ views:
         {%- set p = d.split(' to ') -%}
         {%- if p | count == 2 %}{{ p[0] ~ ' bis ' ~ p[1] }}
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(d, d) }}
+          'unavailable': 'nicht erreichbar'}.get(d, d) }}
         {%- endif -%}
         {%- endif -%}
         {%- endif -%}
@@ -1692,7 +1705,7 @@ views:
           'done': 'fertig',
           'stopped': 'unterbrochen',
           'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'} -%}
+          'unavailable': 'nicht erreichbar'} -%}
         {% set s = states["sensor.cave_laundry_washing_machine"] -%}
         - **Washing machine**: {{ cave_word(s.state, words) if s else 'nicht geladen' }}
           {%- if s and s.attributes.since %} seit {#
@@ -1730,7 +1743,7 @@ views:
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
         {%- macro cave_number(value) -%}{%- set s = value | string -%}
         {{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(s,
+          'unavailable': 'nicht erreichbar'}.get(s,
           s | regex_replace('^(-?\\d+)\\.(\\d+)$', '\\1,\\2')) }}{%- endmacro -%}
         {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {% set ns = namespace(rows=[]) %}
@@ -1754,10 +1767,10 @@ views:
         - {{ cave_name(row[1]) }}: **{% if row[3] is none %}{{ cave_word(row[2], {'on': 'schwach',
           'off': 'in Ordnung',
           'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}) }}{#
+          'unavailable': 'nicht erreichbar'}) }}{#
         #}{% elif row[3] %}{{ cave_number(row[2]) }} {{ cave_name(row[3]) }}{#
         #}{% else %}{{ cave_word(row[2], {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}) }}{% endif %}**
+          'unavailable': 'nicht erreichbar'}) }}{% endif %}**
         {% endfor %}
         {% else %}
         Home Assistant kennt keine Batteriesensoren.
@@ -1804,10 +1817,10 @@ views:
           ["binary_sensor.cave_study_problem", "Study"],
         ] -%}
         {% set words = {'ok': 'in Ordnung',
-          'pending': 'wartet',
+          'pending': 'wartet auf Bestätigung',
           'unresponsive': 'antwortet nicht',
-          'blocked': 'blockiert',
-          'held': 'Einstellung von Hand',
+          'blocked': 'lehnt Befehle ab',
+          'held': 'angehalten (Geräteprüfung)',
           'unavailable': 'nicht erreichbar',
           'missing': 'fehlt'} -%}
         {% set ns = namespace(shown=0) -%}
@@ -1825,7 +1838,7 @@ views:
         {% endfor -%}
         {% else -%}
         **{{ cave_name(name) }}**: {{ cave_word(s, {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}) }}
+          'unavailable': 'nicht erreichbar'}) }}
         {% endif -%}
         {{ "\n" }}{% endif -%}
         {% endfor -%}
@@ -1979,7 +1992,7 @@ views:
         {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
         {%- macro cave_date(value, style='as_is') -%}
         {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
-        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') }}
+        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}
         {%- elif style == 'day_month' %}
         {{- value.day ~ '. ' ~ ['Januar',
           'Februar',
@@ -1997,10 +2010,11 @@ views:
         {{- ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}
         {%- elif style == 'duration' %}
         {%- set m = value | int(-1) -%}
-        {%- if m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
+        {%- if m >= 60 and m % 60 == 0 %}{{ m // 60 }} Std.
+        {%- elif m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
         {%- elif m >= 0 %}{{ m }} Min.
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(value | string, value) }}{% endif -%}
+          'unavailable': 'nicht erreichbar'}.get(value | string, value) }}{% endif -%}
         {%- else %}
         {%- set s = value | string -%}
         {%- if s | regex_match('^\\d{4}-(0[1-9]|1[0-2])$') %}
@@ -2022,7 +2036,7 @@ views:
         {%- set p = d.split(' to ') -%}
         {%- if p | count == 2 %}{{ p[0] ~ ' bis ' ~ p[1] }}
         {%- else %}{{ {'unknown': 'unbekannt',
-          'unavailable': 'nicht verfügbar'}.get(d, d) }}
+          'unavailable': 'nicht erreichbar'}.get(d, d) }}
         {%- endif -%}
         {%- endif -%}
         {%- endif -%}

@@ -171,11 +171,11 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=4b437580d392
+    - url: /local/cave/cave-wall-card.js?v=649f0d5238a9
       type: module
-    - url: /local/cave/cave-plan-card.js?v=327b58068480
+    - url: /local/cave/cave-plan-card.js?v=4fb134e3eddc
       type: module
-    - url: /local/cave/cave-neon-card.js?v=1d4034620b76
+    - url: /local/cave/cave-neon-card.js?v=1e8f93636eac
       type: module
   dashboards:
     cave-heating:

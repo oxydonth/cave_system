@@ -873,12 +873,14 @@ views:
         {% set bases = {'kWh': 'kWh',
           'raw': 'raw units',
           'rated': 'rated units'} -%}
+        {% set names = {"kitchen": "Kitchen",
+          "study": "Study"} -%}
         {% set s = 'sensor.cave_costs_calculator' -%}
         {% set status = state_attr(s, 'status') -%}
         {% if status == 'answered' -%}
         {% set r, p = state_attr(s, 'units_range'), state_attr(s, 'percent_range') -%}
-        {% set rooms = 'all rooms or room' if state_attr(s, 'room') == 'all'
-          else cave_name(state_attr(s, 'room')) ~ ' rooms or room' -%}
+        {% set rooms = 'all rooms' if state_attr(s, 'room') == 'all'
+          else 'room ' ~ cave_name(names.get(state_attr(s, 'room'), state_attr(s, 'room'))) -%}
         {% set period = cave_date(state_attr(s, 'period')[0]) ~ ' to ' ~ cave_date(state_attr(s, 'period')[1]) -%}
         **{{ cave_word(state_attr(s, 'change'), changes) }} {{ cave_number(state_attr(s, 'amount')) }} {#
         #}{{ cave_word(state_attr(s, 'unit_of_change'), units) }}**, {{ rooms }}, {#

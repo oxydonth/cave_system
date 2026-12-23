@@ -18,7 +18,7 @@ TEXTS: Final = {
     "word_pending": both("pending", "noch nicht bestätigt"),
     "word_unresponsive": both("unresponsive", "antwortet nicht"),
     "word_blocked": both("blocked", "verweigert Befehle"),
-    "word_held": both("held", "von Hand verstellt"),
+    "word_held": both("held", "angehalten (Geräteprüfung)"),
     "word_auto": both("auto", "Automatik"),
     "word_away": both("away", "Abwesend"),
     "word_window": both("window", "Fenster offen"),

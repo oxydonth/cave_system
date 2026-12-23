@@ -48,6 +48,11 @@ REMOVED = {
     "sensor.cave_outdoor_temperature": "the list at a glance: each room's line shows the number",
     "heading: Quick actions": "Leaving now and Back home are under who is home",
 }
+#: Cards of before whose words changed on purpose: the card as it was, and as it is now.
+REWRITTEN = {
+    # The calculator names the room and says "all rooms" (work package 79).
+    "markdown: 397d88ed4cd3bb42": "markdown: 5ce323d2511451c5",
+}
 #: Cards of before whose entities are chips of who is home now: whether the home is occupied, and
 #: the list of who is home.
 CHIPS = {
@@ -128,7 +133,7 @@ def test_no_card_of_before_is_missing(home: str) -> None:
     missing = []
     for entry in BEFORE[home]:
         _, key = entry.split(" | ", 1)
-        if key in today or key in REMOVED:
+        if REWRITTEN.get(key, key) in today or key in REMOVED:
             continue
         if key in CHIPS and set(CHIPS[key]) <= chips:
             continue

@@ -63,36 +63,34 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "leaving_now": _("Leaving now", "Wir gehen"),
     "back_home": _("Back home", "Wieder da"),
     "leaving_confirmation": _(
-        "Set the home to away? Every room heats to the away temperature until you choose "
-        "Back home.",
-        "Auf Abwesend stellen? Alle Räume heizen nur noch auf Abwesenheitstemperatur, bis du "
+        "Set the home to away? Every room heats to the away temperature until you choose Back "
+        "home.",
+        "Auf „Abwesend“ stellen? Alle Räume heizen auf Abwesenheitstemperatur, bis du "
         "„Wieder da“ wählst.",
     ),
     "leaving_all_keep_one": _(
         "Set the home to away? {names} keeps its schedule: no room heats to the away temperature.",
-        "Auf Abwesend stellen? {names} bleibt beim Zeitplan: Kein Raum heizt auf "
-        "Abwesenheitstemperatur.",
+        "Auf „Abwesend“ stellen? {names} bleibt beim Zeitplan: Kein Raum wird abgesenkt.",
     ),
     "leaving_all_keep_many": _(
         "Set the home to away? {names} keep their schedule: no room heats to the away temperature.",
-        "Auf Abwesend stellen? {names} bleiben beim Zeitplan: Kein Raum heizt auf "
-        "Abwesenheitstemperatur.",
+        "Auf „Abwesend“ stellen? {names} bleiben beim Zeitplan: Kein Raum wird abgesenkt.",
     ),
     "leaving_some_keep_one": _(
         "Set the home to away? Every room but {names} heats to the away temperature until you "
         "choose Back home; {names} keeps its schedule.",
-        "Auf Abwesend stellen? Alle Räume außer {names} heizen nur noch auf "
+        "Auf „Abwesend“ stellen? Alle Räume außer {names} heizen nur noch auf "
         "Abwesenheitstemperatur, bis du „Wieder da“ wählst; {names} bleibt beim Zeitplan.",
     ),
     "leaving_some_keep_many": _(
         "Set the home to away? Every room but {names} heats to the away temperature until you "
         "choose Back home; {names} keep their schedule.",
-        "Auf Abwesend stellen? Alle Räume außer {names} heizen nur noch auf "
+        "Auf „Abwesend“ stellen? Alle Räume außer {names} heizen nur noch auf "
         "Abwesenheitstemperatur, bis du „Wieder da“ wählst; {names} bleiben beim Zeitplan.",
     ),
     "back_confirmation": _(
         "Set the home to auto? Every room follows its schedule again.",
-        "Auf Automatik stellen? Alle Räume folgen wieder ihrem Zeitplan.",
+        "Auf „Automatik“ stellen? Alle Räume folgen wieder ihrem Zeitplan.",
     ),
     "rooms": _("Rooms", "Räume"),
     "no_rooms_start": _(
@@ -110,7 +108,10 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "garage_door": _("Garage door", "Garagentor"),
     # --- the entry to More and the views it opens ---
     "more_settings": _("settings", "Einstellungen"),
-    "more_mould_risk": _("mould risk", "Schimmelrisiko"),
+    "more_mould_risk": _(
+        "mould risk",
+        "Schimmelgefahr",
+    ),
     "more_week_plan": _("week plan", "Wochenplan"),
     "more_garage_door": _("garage door", "Garagentor"),
     "more_cooling": _("cooling", "Kühlung"),
@@ -123,14 +124,14 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "more_insights": _("insights", "Auswertung"),
     "more_sentence": _("{parts}.", "{parts}."),
     "maintenance_link": _(
-        "Batteries, unavailable devices, the rooms that need attention and the thermostats' link "
-        "losses.",
-        "Batterien, ausgefallene Geräte, Räume mit Problemen und Verbindungsabbrüche "
-        "der Thermostate.",
+        "Batteries, unavailable devices, the rooms that need attention and the thermostats' "
+        "link losses.",
+        "Batterien, nicht erreichbare Geräte, Räume mit Problemen und Verbindungsabbrüche der "
+        "Thermostate.",
     ),
     "insights_link": _(
         "The hours each room called for heat and had its windows open, per day.",
-        "Wie viele Stunden pro Tag jeder Raum Wärme angefordert und Fenster offen hatte.",
+        "Pro Tag und Raum: Stunden mit Wärmeanforderung und Stunden mit offenem Fenster.",
     ),
     "graph_title": _("Temperatures, 24 hours", "Temperaturen, 24 Stunden"),
     # --- the season ---
@@ -138,27 +139,36 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "season_not_judged": _("Not judged yet.", "Noch nicht beurteilt."),
     "season_changes_nothing": _(
         "Without a season the summer mode changes nothing.",
-        "Ohne Saison ändert der Sommerbetrieb nichts.",
+        "Solange die Jahreszeit unbekannt ist, ändert der Sommermodus nichts.",
     ),
     "season_off_by_hand": _(
         "**The home mode off was set by hand**: the summer mode never switches it to auto.",
-        "**Der Modus Aus wurde von Hand gesetzt**: Der Sommerbetrieb stellt nie auf Automatik um.",
+        "**Von Hand ausgeschaltet**: Der Sommermodus ändert das nie.",
     ),
     "season_away": _(
         "**The home mode is away**: the summer mode never changes it.",
-        "**Der Modus ist Abwesend**: Der Sommerbetrieb ändert ihn nie.",
+        "**Der Modus ist „Abwesend“**: Der Sommermodus ändert ihn nie.",
     ),
     "season_held": _(
-        "**A hand change holds**: the summer mode leaves the home mode as it is until the season "
-        "changes.",
-        "**Deine Einstellung von Hand gilt**: Der Sommerbetrieb lässt den Modus, bis die "
-        "Saison wechselt.",
+        "**A hand change holds**: the summer mode leaves the home mode as it is until the "
+        "season changes.",
+        "**Von Hand eingestellt**: Der Sommermodus ändert den Modus nicht, bis die Jahreszeit "
+        "wechselt.",
     ),
-    "season_nothing_held": _("No hand change holds.", "Keine Einstellung von Hand gilt."),
-    "season_not_available": _("The season is not available.", "Die Saison ist nicht verfügbar."),
+    "season_nothing_held": _(
+        "No hand change holds.",
+        "Nichts von Hand eingestellt.",
+    ),
+    "season_not_available": _(
+        "The season is not available.",
+        "Keine Angabe zur Jahreszeit.",
+    ),
     # --- the holiday ---
     "holiday": _("Holiday", "Urlaub"),
-    "holiday_time_on_day": _("{time} on {day}", "{day} um {time} Uhr"),
+    "holiday_time_on_day": _(
+        "{time} on {day}",
+        "{day}, {time} Uhr",
+    ),
     "holiday_unknown_time": _("an unknown time", "unbekannt"),
     "holiday_none": _("No holiday is set or planned.", "Kein Urlaub eingestellt oder geplant."),
     "holiday_planned": _("**Planned** from {start} to {end}.", "**Geplant**: {start} bis {end}."),
@@ -181,7 +191,7 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     ),
     "holiday_from_calendar": _("From the calendar.", "Aus dem Kalender."),
     "holiday_from_dashboard": _("Set on this dashboard.", "In diesem Dashboard eingestellt."),
-    "holiday_not_available": _("The holiday is not available.", "Der Urlaub ist nicht verfügbar."),
+    "holiday_not_available": _("The holiday is not available.", "Keine Angabe zum Urlaub."),
     # --- the week plan ---
     "week_plan": _("Week plan", "Wochenplan"),
     "day_monday": _("Mon", "Mo"),
@@ -208,11 +218,20 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Mit Vorheizen kann ein Raum früher anfangen aufzuheizen.",
     ),
     # --- the mould guard ---
-    "mould_risk": _("Mould risk", "Schimmelrisiko"),
-    "mould_wall_humidity": _("Humidity at the coldest wall", "Feuchte an der kältesten Wand"),
+    "mould_risk": _(
+        "Mould risk",
+        "Schimmelgefahr",
+    ),
+    "mould_wall_humidity": _(
+        "Humidity at the coldest wall",
+        "Luftfeuchte an der kältesten Wand",
+    ),
     "mould_dew_point": _("Dew point", "Taupunkt"),
     # --- the banner and the maintenance view ---
-    "needs_attention_title": _("Needs attention", "Bitte ansehen"),
+    "needs_attention_title": _(
+        "Needs attention",
+        "Bitte nachsehen",
+    ),
     "needs_attention": _("needs attention", "bitte nachsehen"),
     "room_line": _("**{room}**: {what}", "**{room}**: {what}"),
     "banner_tap": _("Tap here for the maintenance view.", "Tippe hier für die Wartung."),
@@ -238,18 +257,31 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     ),
     # --- words of states and attributes (rule N5); an unknown one is shown as it comes ---
     "state_unknown": _("unknown", "unbekannt"),
-    "state_unavailable": _("unavailable", "nicht verfügbar"),
+    "state_unavailable": _(
+        "unavailable",
+        "nicht erreichbar",
+    ),
     "thermostat_ok": _("ok", "in Ordnung"),
-    "thermostat_pending": _("pending", "wartet"),
+    "thermostat_pending": _(
+        "pending",
+        "wartet auf Bestätigung",
+    ),
     "thermostat_unresponsive": _("unresponsive", "antwortet nicht"),
-    "thermostat_blocked": _("blocked", "blockiert"),
-    "thermostat_held": _("held", "Einstellung von Hand"),
+    "thermostat_blocked": _(
+        "blocked",
+        "lehnt Befehle ab",
+    ),
+    "thermostat_held": _(
+        "held",
+        "angehalten (Geräteprüfung)",
+    ),
     "thermostat_unavailable": _("unavailable", "nicht erreichbar"),
     "thermostat_missing": _("missing", "fehlt"),
     # --- the garage door ---
     "garage_sight": _(
         "Opening is for a person who sees the door: nothing but the opener's force limit stops it.",
-        "Öffnen darf nur, wer das Tor sieht: Nur die Kraftbegrenzung des Antriebs hält es an.",
+        "Öffne das Tor nur, wenn du es siehst: Nur die Kraftbegrenzung des Antriebs kann es "
+        "anhalten.",
     ),
     "open_confirmation": _(
         "Open the garage door? Only if you see it and nothing is in its way.",
@@ -261,7 +293,7 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     ),
     "clear_confirmation": _(
         "Clear the problem? Only after you have looked at the door.",
-        "Störung löschen? Erst, nachdem du nach dem Tor gesehen hast.",
+        "Problem quittieren? Erst, wenn du nach dem Tor gesehen hast.",
     ),
     "switch_confirmation": _(
         "Switch arrival opening? When on, the door opens by itself on arrival.",
@@ -270,12 +302,18 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     ),
     "garage_open": _("Open", "Öffnen"),
     "garage_close": _("Close", "Schließen"),
-    "problem": _("**Problem:**", "**Störung:**"),
+    "problem": _(
+        "**Problem:**",
+        "**Problem:**",
+    ),
     "garage_how_to_clear": _(
         "Look at the door, then press “Clear problem”.",
-        "Sieh nach dem Tor und drücke dann „Störung löschen“.",
+        "Sieh nach dem Tor und drücke dann „Problem quittieren“.",
     ),
-    "no_problem": _("No problem.", "Keine Störung."),
+    "no_problem": _(
+        "No problem.",
+        "Keine Probleme.",
+    ),
     "garage_refused": _("**Last refused**: {why}", "**Zuletzt abgelehnt**: {why}"),
     # --- the laundry ---
     "laundry": _("Laundry", "Wäsche"),
@@ -314,8 +352,8 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "cameras_note": _(
         "Not an alarm system: without power, internet or the camera maker's servers it sees "
         "nothing and says nothing.",
-        "Keine Alarmanlage: Ohne Strom, Internet oder die Server des Kameraherstellers sieht "
-        "und meldet sie nichts.",
+        "Keine Alarmanlage: Ohne Strom, Internet oder die Server des Herstellers sieht und "
+        "meldet die Kamera nichts.",
     ),
     "camera_paused": _("Camera paused", "Kamera pausiert"),
     # --- the remote ---
@@ -335,26 +373,33 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "- **Deciding temperature**: {temperature}", "- **Maßgebliche Temperatur**: {temperature}"
     ),
     "cooling_no_temperature": _("none", "keine"),
-    "cooling_own_reading": _("the air conditioner's own reading", "vom Klimagerät selbst gemessen"),
-    "cooling_cools": _("- **The air conditioner cools**", "- **Das Klimagerät kühlt**"),
+    "cooling_own_reading": _(
+        "the air conditioner's own reading",
+        "Messwert der Klimaanlage",
+    ),
+    "cooling_cools": _(
+        "- **The air conditioner cools**",
+        "- **Die Klimaanlage kühlt**",
+    ),
     "cooling_cools_at": _(
         "- **The air conditioner cools** at {target} °C",
-        "- **Das Klimagerät kühlt** auf {target} °C",
+        "- **Die Klimaanlage kühlt** auf {target} °C",
     ),
     "cooling_cools_shows": _(
         "- **The air conditioner cools** (it shows {shown} °C)",
-        "- **Das Klimagerät kühlt** (es zeigt {shown} °C)",
+        "- **Die Klimaanlage kühlt** (sie zeigt {shown} °C)",
     ),
     "cooling_cools_at_shows": _(
         "- **The air conditioner cools** at {target} °C (it shows {shown} °C)",
-        "- **Das Klimagerät kühlt** auf {target} °C (es zeigt {shown} °C)",
+        "- **Die Klimaanlage kühlt** auf {target} °C (sie zeigt {shown} °C)",
     ),
     "cooling_does_not_cool": _(
-        "- **The air conditioner does not cool**", "- **Das Klimagerät kühlt nicht**"
+        "- **The air conditioner does not cool**",
+        "- **Die Klimaanlage kühlt nicht**",
     ),
     "cooling_holds": _(
         "- A change at the air conditioner holds until {time}",
-        "- Eine Änderung am Klimagerät gilt bis {time} Uhr",
+        "- Eine Änderung an der Klimaanlage gilt bis {time} Uhr",
     ),
     "cooling_rests": _(
         "- The compressor rests until {time}", "- Der Kompressor macht Pause bis {time} Uhr"
@@ -367,12 +412,12 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     ),
     "plan_outdated": _(
         "**The floor plan is not shown.** `cave/plan.yaml` is version 1 (a picture with "
-        "positions in percent), which this release does not draw any more. Rewrite it as version "
-        '2 (the guide, "The plan view"), or move it away, and run `./cave apply`.',
-        "**Der Grundriss wird nicht angezeigt.** `cave/plan.yaml` hat Version 1 (ein Bild "
-        "mit Positionen in Prozent), die diese Ausgabe nicht mehr zeichnet. Schreibe die "
-        "Datei als Version 2 neu (Anleitung: „The plan view“) oder lege sie weg und führe "
-        "`./cave apply` aus.",
+        "positions in percent), which this release does not draw any more. Rewrite it as "
+        'version 2 (the guide, "The plan view"), or move it away, and run `./cave apply`.',
+        "**Der Grundriss wird nicht angezeigt.** `cave/plan.yaml` hat Version 1 (ein Bild mit "
+        "Positionen in Prozent), die diese Ausgabe nicht mehr zeichnet. Schreibe die Datei als "
+        "Version 2 neu (Anleitung: „The plan view“) oder verschiebe sie und führe `./cave "
+        "apply` aus.",
     ),
     # --- costs: the form and the allocators ---
     "enter_reading": _("Enter a reading", "Ablesung eintragen"),
@@ -398,11 +443,14 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "head_radiator": _("Radiator", "Heizkörper"),
     "head_last_reading": _("Last reading", "Letzter Wert"),
     "head_read_on": _("Read on", "Abgelesen am"),
-    "head_units_this_period": _("Units this period", "Einheiten im Zeitraum"),
+    "head_units_this_period": _(
+        "Units this period",
+        "Einheiten, laufender Zeitraum",
+    ),
     "reading_held": _(
         "- **{name}**: {value} is held as implausible: confirm or correct it above.",
-        "- **{name}**: {value} ist unplausibel und zurückgehalten: oben bestätigen oder "
-        "korrigieren.",
+        "- **{name}**: Der Wert {value} ist unplausibel und wird zurückgehalten. Bestätige "
+        "oder korrigiere ihn oben.",
     ),
     "reading_reference": _(
         "- **{name}**: enter the reference-date value of {days}.",
@@ -421,13 +469,14 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     ),
     "units_intro": _(
         "**{period}**, units between the readings that open the month and the next one.",
-        "**{period}**, Einheiten zwischen den Ablesungen, die den Monat und den nächsten beginnen.",
+        "**{period}**: Einheiten von der Ablesung am Monatsanfang bis zur Ablesung am Anfang "
+        "des nächsten Monats.",
     ),
     "units_intro_none": _(
-        "**No month read at both edges yet**, units between the readings that open the month and "
-        "the next one.",
-        "**Noch kein Monat an beiden Enden abgelesen**, Einheiten zwischen den Ablesungen, "
-        "die den Monat und den nächsten beginnen.",
+        "**No month read at both edges yet**, units between the readings that open the month "
+        "and the next one.",
+        "**Noch kein Monat vollständig abgelesen.** Gezählt wird von der Ablesung am "
+        "Monatsanfang bis zur Ablesung am Anfang des nächsten Monats.",
     ),
     "flat": _("Flat", "Wohnung"),
     "head_room": _("Room", "Raum"),
@@ -449,13 +498,13 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     ),
     "legend_billed_read": _(
         "*Billed*: from the bill. *Read*: readings priced at the bill of their period.",
-        "*Abgerechnet*: aus der Abrechnung. *Abgelesen*: Ablesungen zum Preis der Abrechnung "
-        "ihres Zeitraums.",
+        "*Abgerechnet*: steht so in der Abrechnung. *Abgelesen*: Ablesungen, berechnet mit dem "
+        "Preis aus der Abrechnung desselben Zeitraums.",
     ),
     "legend_provisional": _(
         "*Provisional*: readings priced at a price that is not their period's bill.",
-        "*Vorläufig*: Ablesungen zu einem Preis, der nicht aus der Abrechnung ihres "
-        "Zeitraums stammt.",
+        "*Vorläufig*: Ablesungen, berechnet mit einem Preis, der nicht aus der Abrechnung "
+        "ihres Zeitraums stammt.",
     ),
     "legend_rough": _(
         "*Rough*: spread from the advance payment.", "*Grob*: aus der Vorauszahlung verteilt."
@@ -474,18 +523,24 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "kind_not_priced": _("not priced", "ohne Preis"),
     # --- costs: two weeks ---
     "two_weeks": _("Two weeks", "Zwei Wochen"),
-    "week_a": _("Week A from {day}: **{units}** units.", "Woche A, {day}: **{units}** Einheiten."),
-    "week_b": _("Week B from {day}: **{units}** units.", "Woche B, {day}: **{units}** Einheiten."),
+    "week_a": _(
+        "Week A from {day}: **{units}** units.",
+        "Woche A ab {day}: **{units}** Einheiten.",
+    ),
+    "week_b": _(
+        "Week B from {day}: **{units}** units.",
+        "Woche B ab {day}: **{units}** Einheiten.",
+    ),
     "week_b_against_a": _(
         "Week B against week A: **{percent} %**.", "Woche B gegenüber Woche A: **{percent} %**."
     ),
     "week_a_missing": _(
         "Missing a reading at an edge of week A: {names}.",
-        "An einem Ende von Woche A fehlt eine Ablesung: {names}.",
+        "Für Woche A fehlt die Ablesung am Anfang oder am Ende: {names}.",
     ),
     "week_b_missing": _(
         "Missing a reading at an edge of week B: {names}.",
-        "An einem Ende von Woche B fehlt eine Ablesung: {names}.",
+        "Für Woche B fehlt die Ablesung am Anfang oder am Ende: {names}.",
     ),
     "week_choose": _(
         "Choose the first day of each week. The comparison uses the readings taken on that day "
@@ -498,11 +553,12 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "no_bill": _("No bill is entered yet.", "Noch keine Abrechnung eingetragen."),
     "bill_line": _(
         "**{period}**: heating {total} €, from the readings {readings}.",
-        "**{period}**: Heizung {total} €, aus den Ablesungen {readings}.",
+        "**{period}**: Heizung {total} €, nach den Ablesungen {readings}.",
     ),
     "bill_line_difference": _(
         "**{period}**: heating {total} €, from the readings {readings}, difference {difference} €.",
-        "**{period}**: Heizung {total} €, aus den Ablesungen {readings}, Differenz {difference} €.",
+        "**{period}**: Heizung {total} €, nach den Ablesungen {readings}, Differenz "
+        "{difference} €.",
     ),
     "not_known": _("not known", "unbekannt"),
     "allocator_line": _(
@@ -531,14 +587,14 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "calculator": _("Calculator", "Rechner"),
     "calculator_text": _(
         "**What if** the heating had been set differently over a past period? Choose the room "
-        "(or all), what changes and by how much (kelvin, hours a day or days; negative is less), "
-        "and the period (left empty: the last complete heating season with readings), then "
-        "*Calculate*. It changes nothing in the heating.",
+        "(or all), what changes and by how much (kelvin, hours a day or days; negative is "
+        "less), and the period (left empty: the last complete heating season with readings), "
+        "then *Calculate*. It changes nothing in the heating.",
         "**Was wäre gewesen**, wenn du in einem vergangenen Zeitraum anders geheizt hättest? "
         "Wähle den Raum (oder alle), was sich ändert und um wie viel (Kelvin, Stunden am Tag "
         "oder Tage; negativ heißt weniger) und den Zeitraum (leer: die letzte vollständige "
-        "Heizperiode mit Ablesungen), dann *Berechnen*. An der Heizung ändert sich dadurch "
-        "nichts.",
+        "Heizperiode mit Ablesungen). Tippe dann auf *Berechnen*. An der Heizung ändert sich "
+        "dadurch nichts.",
     ),
     "calculator_cooling_text": _(
         "For the cooling, choose *cooling target* and a cooled room (or all): +2 is cooling to "
@@ -558,8 +614,14 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "unit_kelvin": _("K", "K"),
     "unit_hours_a_day": _("h a day", "Std. am Tag"),
     "unit_days": _("days", "Tage"),
-    "calculator_all_rooms": _("all rooms or room", "alle Räume"),
-    "calculator_one_room": _("{room} rooms or room", "Raum {room}"),
+    "calculator_all_rooms": _(
+        "all rooms",
+        "alle Räume",
+    ),
+    "calculator_one_room": _(
+        "room {room}",
+        "Raum {room}",
+    ),
     "period_from_to": _("{start} to {end}", "{start} bis {end}"),
     "calculator_change": _(
         "**{change} {amount} {unit}**, {rooms}, {period}:",
@@ -570,13 +632,13 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "units_rated": _("rated units", "bewertete Einheiten"),
     "calculator_result": _(
         "**{units}** {basis} (from {low} to {high}) against {read} read.",
-        "**{units}** {basis} (von {low} bis {high}) gegenüber {read} abgelesenen.",
+        "**{units}** {basis} (von {low} bis {high}), abgelesen: {read}.",
     ),
     "calculator_result_percent": _(
-        "**{units}** {basis} (from {low} to {high}) against {read} read, **{percent} %** "
-        "(from {low_percent} to {high_percent} %).",
-        "**{units}** {basis} (von {low} bis {high}) gegenüber {read} abgelesenen, "
-        "**{percent} %** (von {low_percent} bis {high_percent} %).",
+        "**{units}** {basis} (from {low} to {high}) against {read} read, **{percent} %** (from "
+        "{low_percent} to {high_percent} %).",
+        "**{units}** {basis} (von {low} bis {high}), abgelesen: {read}. Das sind **{percent} "
+        "%** (von {low_percent} bis {high_percent} %).",
     ),
     "calculator_euros": _(
         "In euros: **{euros} €** {kind} (from {low} to {high} €).",
@@ -589,7 +651,7 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     ),
     "calculator_no_answer_counter": _(
         "**No answer yet**: not enough of the verified counter for this period.",
-        "**Noch keine Antwort**: Für diesen Zeitraum reicht der geprüfte Zähler nicht.",
+        "**Noch keine Antwort**: Für diesen Zeitraum gibt es zu wenige geprüfte Zählerwerte.",
     ),
     "calculator_no_answer_readings": _(
         "**No answer yet**: not enough readings for this period.",
@@ -604,21 +666,21 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "head_last_year": _("Last year", "Letztes Jahr"),
     "held_hours": _(
         "**Held** (not counted, see the problem): {hours}.",
-        "**Zurückgehalten** (nicht gezählt, siehe Störung): {hours}.",
+        "**Zurückgehalten** (nicht gezählt, siehe Problem): {hours}.",
     ),
     "held_hours_listed": _(
         "**Held** (not counted, see the problem): {hours}",
-        "**Zurückgehalten** (nicht gezählt, siehe Störung): {hours}",
+        "**Zurückgehalten** (nicht gezählt, siehe Problem): {hours}",
     ),
     "electricity": _("Electricity", "Strom"),
     "measured_devices": _("Measured devices", "Gemessene Geräte"),
     "electricity_footer": _(
-        "*Read* from each plug's counter. Only the devices measured by a plug, dearest first this "
-        "year. Left out: the basic charge of the electricity contract, and the cooling, which is "
-        "counted on its own. So this is not the flat's electricity.",
+        "*Read* from each plug's counter. Only the devices measured by a plug, dearest first "
+        "this year. Left out: the basic charge of the electricity contract, and the cooling, "
+        "which is counted on its own. So this is not the flat's electricity.",
         "*Abgelesen* vom Zähler jeder Steckdose. Nur die Geräte mit Messsteckdose, die "
-        "teuersten dieses Jahres zuerst. Nicht enthalten: der Grundpreis des Stromvertrags "
-        "und die Kühlung, die eigens gezählt wird. Das ist also nicht der Strom der Wohnung.",
+        "teuersten dieses Jahres zuerst. Nicht enthalten: der Grundpreis des Stromvertrags und "
+        "die Kühlung, die getrennt gezählt wird. Das ist also nicht der Strom der Wohnung.",
     ),
     # --- the insights ---
     "called_for_heat": _("Called for heat", "Wärme angefordert"),
@@ -626,21 +688,21 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "last_days": _("Last days", "Letzte Tage"),
     "hours_per_day": _("Hours per day and room", "Stunden pro Tag und Raum"),
     "insights_text": _(
-        "These are **durations, not energy**: how much heat a radiator gave is not known.\n"
-        "A room calls for heat while one of its thermostats says it heats, or, where none says\n"
-        "what it does (a FRITZ! thermostat), while the room's temperature is below its target;\n"
-        "a thermostat's own reading sits next to the radiator. Windows are open while a window\n"
-        "contact, or a thermostat's own window detection, says so; a detection lasts as long as\n"
-        "the thermostat's window mode, not as long as the window was open.\n\n"
-        "\\* means that some hours of the day or week were not known.\n",
-        "Das sind **Zeiten, keine Energie**: Wie viel Wärme ein Heizkörper abgegeben hat, "
-        "ist nicht bekannt.\nEin Raum fordert Wärme an, solange eines seiner Thermostate "
-        "sagt, dass es heizt, oder, wo keines sagt,\nwas es tut (ein FRITZ!-Thermostat), "
-        "solange der Raum kälter ist als sein Ziel;\nder Wert eines Thermostats wird direkt "
+        "These are **durations, not energy**: how much heat a radiator gave is not known.\nA "
+        "room calls for heat while one of its thermostats says it heats, or, where none "
+        "says\nwhat it does (a FRITZ! thermostat), while the room's temperature is below its "
+        "target;\na thermostat's own reading sits next to the radiator. Windows are open while "
+        "a window\ncontact, or a thermostat's own window detection, says so; a detection lasts "
+        "as long as\nthe thermostat's window mode, not as long as the window was open.\n\n\\* "
+        "means that some hours of the day or week were not known.\n",
+        "Das sind **Zeiten, kein Verbrauch**: Wie viel Wärme ein Heizkörper abgegeben hat, ist "
+        "nicht bekannt.\nEin Raum fordert Wärme an, solange eines seiner Thermostate meldet, "
+        "dass es heizt. Meldet keines,\nwas es tut (FRITZ!-Thermostate), zählt die Zeit, in der "
+        "der Raum kälter ist als seine Zieltemperatur;\nder Wert eines Thermostats wird direkt "
         "am Heizkörper gemessen. Fenster sind offen, solange ein\nFensterkontakt oder die "
-        "Fenstererkennung eines Thermostats es meldet; eine Erkennung dauert so lange\nwie "
-        "der Fenstermodus des Thermostats, nicht so lange, wie das Fenster offen war.\n\n\\* "
-        "heißt, dass einige Stunden des Tages oder der Woche unbekannt waren.\n",
+        "Fenstererkennung eines Thermostats es meldet; eine Erkennung dauert so lange\nwie der "
+        "Fenstermodus des Thermostats, nicht so lange, wie das Fenster offen war.\n\n\\* heißt, "
+        "dass einige Stunden des Tages oder der Woche unbekannt waren.\n",
     ),
     "head_last_7_days": _("Last 7 days", "Letzte 7 Tage"),
     "head_windows_7_days": _("Windows, last 7 days", "Fenster, letzte 7 Tage"),
@@ -671,23 +733,23 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "lived_title": _("**Lamps during a holiday**", "**Lampen im Urlaub**"),
     "lived_at_sunset": _(
         "from sunset, off by {off_at} at the latest",
-        "ab Sonnenuntergang, spätestens um {off_at} aus",
+        "ab Sonnenuntergang, spätestens um {off_at} Uhr aus",
     ),
     "lived_after_one": _(
         "from {number} minute after sunset, off by {off_at} at the latest",
-        "ab {number} Minute nach Sonnenuntergang, spätestens um {off_at} aus",
+        "ab {number} Minute nach Sonnenuntergang, spätestens um {off_at} Uhr aus",
     ),
     "lived_after_many": _(
         "from {number} minutes after sunset, off by {off_at} at the latest",
-        "ab {number} Minuten nach Sonnenuntergang, spätestens um {off_at} aus",
+        "ab {number} Minuten nach Sonnenuntergang, spätestens um {off_at} Uhr aus",
     ),
     "lived_before_one": _(
         "from {number} minute before sunset, off by {off_at} at the latest",
-        "ab {number} Minute vor Sonnenuntergang, spätestens um {off_at} aus",
+        "ab {number} Minute vor Sonnenuntergang, spätestens um {off_at} Uhr aus",
     ),
     "lived_before_many": _(
         "from {number} minutes before sunset, off by {off_at} at the latest",
-        "ab {number} Minuten vor Sonnenuntergang, spätestens um {off_at} aus",
+        "ab {number} Minuten vor Sonnenuntergang, spätestens um {off_at} Uhr aus",
     ),
     "lived_pause": _("Holiday lamps paused", "Urlaubslampen pausiert"),
     # --- the bin days ---
@@ -729,6 +791,10 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "month_10": _("October", "Oktober"),
     "month_11": _("November", "November"),
     "month_12": _("December", "Dezember"),
+    "duration_full_hours": _(
+        "{hours} h",
+        "{hours} Std.",
+    ),
     "duration_minutes": _("{minutes} min", "{minutes} Min."),
     "duration_hours": _("{hours} h {minutes} min", "{hours} Std. {minutes} Min."),
 }

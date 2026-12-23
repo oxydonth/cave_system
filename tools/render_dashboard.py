@@ -705,14 +705,16 @@ def _date_bodies() -> tuple[str, str]:
     date = "".join(
         (
             "\n{%- if style == 'clock' %}{{ value.strftime('%H:%M') }}",
-            "\n{%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') }}",
+            "\n{%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}",
             "\n{%- elif style == 'day_month' %}",
             f"\n{{{{- value.day ~ '. ' ~ {months}[value.month - 1] }}}}",
             "\n{%- elif style == 'weekday' %}",
             f"\n{{{{- {days}[value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}}}",
             "\n{%- elif style == 'duration' %}",
             "\n{%- set m = value | int(-1) -%}",
-            "\n{%- if m >= 60 %}",
+            "\n{%- if m >= 60 and m % 60 == 0 %}",
+            _raw("duration_full_hours", hours="{{ m // 60 }}"),
+            "\n{%- elif m >= 60 %}",
             _raw("duration_hours", hours="{{ m // 60 }}", minutes="{{ m % 60 }}"),
             "\n{%- elif m >= 0 %}",
             _raw("duration_minutes", minutes="{{ m }}"),
@@ -3088,7 +3090,7 @@ EUROS_TEMPLATE = """\
 *{{ cave_sentence(state_attr(s, 'note')) }}*
 {% endif -%}
 {% endfor %}
-@legend_billed_read@
+@~legend_billed_read@
 @legend_provisional@
 @legend_rough@
 @legend_not_priced@
@@ -3189,6 +3191,7 @@ CALCULATOR_TEMPLATE = """\
 {% set changes = @CHANGES@ -%}
 {% set units = @UNITS_OF_CHANGE@ -%}
 {% set bases = @BASES@ -%}
+{% set names = @NAMES@ -%}
 {% set s = 'sensor.cave_costs_calculator' -%}
 {% set status = state_attr(s, 'status') -%}
 {% if status == 'answered' -%}
@@ -3357,6 +3360,8 @@ def weeks_template() -> str:
             f"week_{letter}",
             day=f"{{{{ cave_date(state_attr(s, 'week_{letter}')) }}}}",
             units=f"{{{{ cave_number({letter}) if {letter} is not none else '-' }}}}",
+            # The German line with its values is longer than a line of the file may be.
+            wrap=_LANGUAGE.get() != texts.ENGLISH,
         )
 
     def missing(letter: str) -> str:
@@ -3430,8 +3435,14 @@ _UNITS_OF_CHANGE = {"K": "unit_kelvin", "h a day": "unit_hours_a_day", "days": "
 _BASES = {"kWh": "units_kwh", "raw": "units_raw", "rated": "units_rated"}
 
 
-def calculator_template() -> str:
-    """The calculator's answer."""
+def calculator_template(rooms: Sequence[tuple[str, str]] = ()) -> str:
+    """The calculator's answer; ``rooms`` is ``(id, name)``, a room without a name is shown by
+    its ID."""
+    names = ",\n  ".join(
+        f"{json.dumps(room_id)}: {json.dumps(markdown_text(name), ensure_ascii=False)}"
+        for room_id, name in dict(rooms).items()
+        if name != room_id
+    )
     result = {
         "units": "{{ cave_number(state_attr(s, 'units')) }}",
         "basis": "{{ basis }}",
@@ -3446,7 +3457,11 @@ def calculator_template() -> str:
         CHANGES=_words(_CHANGES),
         UNITS_OF_CHANGE=_words(_UNITS_OF_CHANGE),
         BASES=_words(_BASES),
-        ONE_ROOM=_expr("calculator_one_room", room="cave_name(state_attr(s, 'room'))"),
+        NAMES=f"{{{names}}}",
+        ONE_ROOM=_expr(
+            "calculator_one_room",
+            room="cave_name(names.get(state_attr(s, 'room'), state_attr(s, 'room')))",
+        ),
         PERIOD=_expr("period_from_to", start=start, end=end),
         HEADING=_raw(
             "calculator_change",
@@ -3750,7 +3765,7 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
             },
             {
                 "type": "markdown",
-                "content": calculator_template(),
+                "content": calculator_template((*cooled, *costs.rooms)),
                 "entity_id": ["sensor.cave_costs_calculator"],
             },
         ]
