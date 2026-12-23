@@ -24,17 +24,28 @@ SIZES = [PHONE, TABLET, DESKTOP, (360, 640), (915, 412), (1280, 800), (1024, 640
 MARKUP = '"><img src=x onerror="window.pwned=1"><b>&\''
 
 
+NO_BROWSER = "no browser installed: uv run playwright install chromium"
+#: Whether a launch in this process found no browser. Playwright alone takes about half a second
+#: of the processor to start and say so, and `make test` in the pipeline, which has no browser,
+#: would ask again for each of some six hundred tests.
+_absent: list[bool] = []
+
+
 @pytest.fixture
 def browser() -> Iterator[Browser]:
+    if _absent and not os.environ.get("CAVE_E2E"):
+        pytest.skip(NO_BROWSER)
     with sync_playwright() as playwright:
         try:
             found = playwright.chromium.launch(
                 channel=os.environ.get("CAVE_E2E_BROWSER_CHANNEL") or None
             )
-        except PlaywrightError:
+        except PlaywrightError as error:
             if os.environ.get("CAVE_E2E"):
                 raise
-            pytest.skip("no browser installed: uv run playwright install chromium")
+            if "Executable doesn't exist" in str(error):
+                _absent.append(True)
+            pytest.skip(NO_BROWSER)
         yield found
         found.close()
 

@@ -6,7 +6,11 @@ Home Assistant-free unit tests). Home Assistant's fixtures are set up in the con
 each directory that needs them, for example tests/cave_heating/conftest.py.
 """
 
+import asyncio
+import math
+import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -22,3 +26,26 @@ def hass_config_dir(tmp_path: Path) -> str:
     loaded here.
     """
     return str(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+async def enable_event_loop_debug() -> None:
+    """asyncio's debug mode for every test: its checks, without what only its messages need.
+
+    Overrides the fixture of the test library ``pytest-homeassistant``, which turns the whole mode
+    on. The checks stay on: a callback scheduled from another thread, one that is a coroutine or
+    not callable, a socket that blocks. Left out are two things that no test looks at, and that
+    took about half the time of many tests that lead a simulated home through days:
+
+    * The stack that made each task, future, callback and timer, kept for the message about one
+      that is left over or fails (whoever asks ``get_debug`` keeps it: asyncio and aiohttp). Such
+      a test fails as before; to see where the thing was made, run it with
+      ``PYTHONASYNCIODEBUG=1``, asyncio's own variable.
+    * The warning of a callback that took 0.1 seconds or more by the loop's clock. That clock is
+      the one the tests hold and move, so each step of simulated time was a "slow callback".
+    """
+    loop: Any = asyncio.get_running_loop()
+    loop.set_debug(True)
+    loop.slow_callback_duration = math.inf
+    if not os.environ.get("PYTHONASYNCIODEBUG"):
+        loop.get_debug = lambda: False

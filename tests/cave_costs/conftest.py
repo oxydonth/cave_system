@@ -3,8 +3,8 @@
 The same two load-bearing things as in ``tests/cave_heating/conftest.py`` (see CLAUDE.md):
 ``custom_components.cave_heating`` and ``custom_components.cave_costs`` are imported at import
 time, before any ``hass`` fixture runs, and ``enable_custom_integrations`` is active for every
-test, or Home Assistant's loader reports "Integration not found". The pure modules' tests ignore
-both.
+test that uses ``hass``, or Home Assistant's loader reports "Integration not found". The pure
+modules' tests use no Home Assistant, so none is set up for them.
 """
 
 from collections.abc import Iterator
@@ -21,8 +21,10 @@ from tests.from_tables import watch_german, watch_problems
 
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
-    """Let every test in this directory load the integrations in this repository."""
+def auto_enable_custom_integrations(request: pytest.FixtureRequest) -> None:
+    """Let every test that uses Home Assistant load the integrations in this repository."""
+    if "hass" in request.fixturenames:
+        request.getfixturevalue("enable_custom_integrations")
 
 
 @pytest.fixture
