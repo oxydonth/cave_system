@@ -46,6 +46,8 @@ its text, which could hold the address). Open the file to see what that entry is
 After a change of `match`, `seasonal` or the bins, keep the calendar there and run `./cave apply`: without
 `cave/bins.ics` the new setting has no dates until you fetch it again.
 
+You may delete `cave/bins.ics` once `./cave status` shows until when its dates reach (the line `bins.yaml`).
+
 ## The city's form
 
 Optional. The server then fetches the calendar by itself. Only one kind of form is read: the servlet
@@ -80,12 +82,13 @@ backups.
 - **Unknown entries.** When a fetched calendar has new entries that fit no bin, one message names their dates. Add
   them to `match` or `ignore` and run `./cave apply`.
 - **Running out.** The message about dates running out then comes at 10 days, not 14.
+- **One period is asked for.** Where the form offers several periods, only the chosen (or else the first) one is
+  asked for: if the next year is a second choice, the dates may run out here although the city has new ones.
 - **A shift can be missed:** one that the city publishes after the last monthly fetch is not seen until the next.
 - **After a move** the old address's dates give reminders until the first calendar for the new one is taken.
 - **A calendar by hand** still works beside the form. One that ends more than a week earlier than the dates the
   server has is not taken; to force it, take `form` out and run `./cave apply`.
-
-You may delete `cave/bins.ics` once `./cave status` shows until when its dates reach (the line `bins.yaml`).
+  Without `form` the server has the calendar by hand only, so keep `cave/bins.ics` there for that.
 
 ## When a calendar is not taken
 
