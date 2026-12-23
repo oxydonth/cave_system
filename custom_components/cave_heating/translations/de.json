@@ -150,7 +150,7 @@
             "name": "Gesetzt",
             "state": {
               "hand": "Von Hand",
-              "summer": "Sommerbetrieb"
+              "summer": "Sommermodus"
             }
           }
         }
@@ -202,7 +202,7 @@
         "name": "Temperatur"
       },
       "season": {
-        "name": "Saison",
+        "name": "Jahreszeit",
         "state": {
           "heating": "Heizperiode",
           "summer": "Sommer",
@@ -356,7 +356,7 @@
         }
       },
       "mould_risk": {
-        "name": "Schimmelrisiko",
+        "name": "Schimmelgefahr",
         "state": {
           "low": "Gering",
           "elevated": "Erhöht",

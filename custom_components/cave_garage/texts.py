@@ -164,6 +164,56 @@ TEXTS: Final = {
         "the arrival rule opened the door less than {span} before (the repeat lock)",
         "die Ankunftsregel hat das Tor vor weniger als {span} geöffnet (Wiederholsperre)",
     ),
+    # --- why the last command was refused (the card's sentence, work package 79) ---
+    "refusal_problem": both(
+        "The garage door has a problem that a person has to look at and clear first: {problems}",
+        "Das Garagentor hat ein Problem, das sich zuerst jemand ansehen und quittieren muss: "
+        "{problems}",
+    ),
+    "refusal_no_close": both(
+        "Closing is not offered: the configuration names no light barrier (rule G9).",
+        "Schließen wird nicht angeboten: In der Konfiguration steht keine Lichtschranke (Regel "
+        "G9).",
+    ),
+    "refusal_starting": both(
+        "Home Assistant is still starting (rule G6).",
+        "Home Assistant startet noch (Regel G6).",
+    ),
+    "refusal_contact_unknown": both(
+        "The Shelly cannot be reached or the door's contact has not reported, so the state of "
+        "the door is not known (rule G5).",
+        "Der Shelly ist nicht erreichbar oder der Torkontakt hat sich nicht gemeldet, deshalb "
+        "ist der Zustand des Tors unbekannt (Regel G5).",
+    ),
+    "refusal_travel_time": both(
+        "An impulse was sent less than one travel time ago; the next one is possible from "
+        "{until} (rule G1).",
+        "Der letzte Impuls ist weniger als eine Fahrzeit her. Der nächste ist ab {until} Uhr "
+        "möglich (Regel G1).",
+    ),
+    "refusal_waiting": both(
+        "After a start, or after the Shelly was unreachable, no impulse is sent for one travel "
+        "time, until {until} (rule G6).",
+        "Nach einem Start oder nachdem der Shelly nicht erreichbar war, wird eine Fahrzeit lang "
+        "kein Impuls gesendet, bis {until} Uhr (Regel G6).",
+    ),
+    "refusal_not_closed": both(
+        "The contact says the door is not closed, so opening is not carried out (rule G2).",
+        "Der Kontakt meldet, dass das Tor nicht geschlossen ist, deshalb wird nicht geöffnet "
+        "(Regel G2).",
+    ),
+    "refusal_closed": both(
+        "The contact says the door is closed, so closing is not carried out (rule G2).",
+        "Der Kontakt meldet, dass das Tor geschlossen ist, deshalb wird nicht geschlossen "
+        "(Regel G2).",
+    ),
+    "refusal_no_phone_home": both(
+        "No phone named in the configuration is at home, so the door is not opened or closed by "
+        "command (rule G9). A phone whose state is unknown or unavailable counts as not at home.",
+        "Keines der Handys aus der Konfiguration ist zu Hause, deshalb wird das Tor nicht per "
+        "Befehl geöffnet oder geschlossen (Regel G9). Ein Handy mit unbekanntem oder nicht "
+        "erreichbarem Zustand gilt als nicht zu Hause.",
+    ),
 }
 
 

@@ -584,55 +584,26 @@ class GarageLogic:
         if self.problem:
             return Refusal(
                 "problem",
-                "The garage door has a problem that a person has to look at and clear first: "
-                + " ".join(self.problem),
+                say("refusal_problem", problems=Joined(self.problem, " ")),
                 messages=" ".join(self.problem),
             )
         if kind == "close" and not config.light_barrier:
-            return Refusal(
-                "no_close",
-                "Closing is not offered: the configuration names no light barrier (rule G9).",
-            )
+            return Refusal("no_close", say("refusal_no_close"))
         if not self.running:
-            return Refusal("starting", "Home Assistant is still starting (rule G6).")
+            return Refusal("starting", say("refusal_starting"))
         if not self.reachable or self.contact is Contact.UNKNOWN or self.relay is Relay.UNKNOWN:
-            return Refusal(
-                "contact_unknown",
-                "The Shelly cannot be reached or the door's contact has not reported, so the "
-                "state of the door is not known (rule G5).",
-            )
+            return Refusal("contact_unknown", say("refusal_contact_unknown"))
         if now < self.blocked_until:
             until = self._format_time(self.blocked_until)
             if self.blocked_by == "travel":
-                return Refusal(
-                    "travel_time",
-                    f"An impulse was sent less than one travel time ago; the next one is "
-                    f"possible from {until} (rule G1).",
-                    until=until,
-                )
-            return Refusal(
-                "waiting",
-                f"After a start, or after the Shelly was unreachable, no impulse is sent for one "
-                f"travel time, until {until} (rule G6).",
-                until=until,
-            )
+                return Refusal("travel_time", say("refusal_travel_time", until=until), until=until)
+            return Refusal("waiting", say("refusal_waiting", until=until), until=until)
         if kind == "open" and self.contact is not Contact.CLOSED:
-            return Refusal(
-                "not_closed",
-                "The contact says the door is not closed, so opening is not carried out (rule G2).",
-            )
+            return Refusal("not_closed", say("refusal_not_closed"))
         if kind == "close" and self.contact is Contact.CLOSED:
-            return Refusal(
-                "closed",
-                "The contact says the door is closed, so closing is not carried out (rule G2).",
-            )
+            return Refusal("closed", say("refusal_closed"))
         if self.phones and not self.any_phone_home():
-            return Refusal(
-                "no_phone_home",
-                "No phone named in the configuration is at home, so the door is not opened or "
-                "closed by command (rule G9). A phone whose state is unknown or unavailable "
-                "counts as not at home.",
-            )
+            return Refusal("no_phone_home", say("refusal_no_phone_home"))
         return None
 
     def command(self, now: float, kind: Kind) -> list[Action]:

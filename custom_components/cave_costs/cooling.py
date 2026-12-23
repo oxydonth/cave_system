@@ -43,7 +43,7 @@ from typing import Any, Final, Protocol
 
 from .const import HOME
 from .counters import hour_key, hour_start
-from .language import Num, Stamp
+from .language import Date, Joined, Num, Stamp
 from .ledger import day_start
 from .model import Kind, weakest
 from .money import cents, distribute, largest_remainder
@@ -59,11 +59,8 @@ COOLING_PERIODS: Final = (
     "this_year",
     "last_year",
 )
-UNVERIFIED_NOTE: Final = (
-    "Unverified: the unit's own energy counter, not yet compared with a metering plug or the "
-    "flat's meter (the hardware acceptance checklist; cooling.verified in costs.yaml)."
-)
-HOURLY_NOTE: Final = "Counted up to the last full hour, from Home Assistant's hourly statistics."
+UNVERIFIED_NOTE: Final = say("note_unverified")
+HOURLY_NOTE: Final = say("note_hourly")
 PROBLEM_DAYS: Final = 31
 """A held hour keeps the problem sensor on for this many days; it stays listed under ``held``."""
 MAX_HELD_LISTED: Final = 10
@@ -387,11 +384,11 @@ def local_hour(hour: int, tz: tzinfo) -> str:
 
 def not_priced(priced: bool, unpriced: list[int], tz: tzinfo, section: str = "cooling") -> str:
     if not priced:
-        return f"no electricity price is configured ({section}.prices or {section}.price_entity)"
+        return say("no_price_configured", section=section)
     first = hour_start(min(unpriced)).astimezone(tz).date()
     last = hour_start(max(unpriced)).astimezone(tz).date()
-    span = str(first) if first == last else f"{first} to {last}"
-    return f"no electricity price covers {len(unpriced)} hour(s) with energy, {span}"
+    span = Date(first) if first == last else say("span", first=Date(first), last=Date(last))
+    return say("no_price_hours", count=len(unpriced), span=span)
 
 
 def split_cents(total: int, euros: Sequence[Fraction]) -> list[int]:
@@ -484,10 +481,10 @@ def build(
                 "held_kwh": _kwh(found.held) if found.held else None,
                 "held": [local_hour(h, tz) for h in sorted(found.held_hours)][-MAX_HELD_LISTED:],
                 "hours": found.hours,
-                "note": " ".join(
-                    part
-                    for part in (HOURLY_NOTE, UNVERIFIED_NOTE if kind == Kind.UNVERIFIED else "")
-                    if part
+                "note": (
+                    say("sentences", parts=Joined([HOURLY_NOTE, UNVERIFIED_NOTE], " "))
+                    if kind == Kind.UNVERIFIED
+                    else HOURLY_NOTE
                 ),
             }
             if scope == HOME:
@@ -495,7 +492,7 @@ def build(
             else:
                 attributes["room"] = names.get(scope, scope)
             if not priced and cooling.priced and found.unpriced == [] and total.unpriced:
-                attributes["not_priced"] = "another room's hours have no price"
+                attributes["not_priced"] = say("other_rooms_unpriced")
             shown[(scope, period)] = Shown(scopes[scope].kwh, attributes)
     return shown
 
@@ -696,21 +693,9 @@ class CoolingHours:
 
 COOLING_TARGET: Final = "cooling_target"
 MIN_VERIFIED_DAYS: Final = 30
-CAVEAT_COARSE: Final = (
-    "Coarser than the heating's answer: the PortaSplit regulates on its own sensor near the "
-    "floor, and the sun on the room, the window kept ajar for the refrigerant line and the hours "
-    "it runs decide more of its electricity than the outdoor temperature does."
-)
-CAVEAT_TABLE: Final = (
-    "For some of the hours cooled the outdoor temperature is the table's long-term monthly mean, "
-    "not a measured one: name the outdoor unit's temperature sensor (outdoor_temperature under "
-    "cooling.rooms) for a better answer."
-)
-CAVEATS_COOLING: Final = (
-    "The same hours are recomputed with the changed target: a higher target would also have "
-    "started the unit later and less often, which this does not model.",
-    "The counter is the unit's own; it was compared with a meter on the checklist's day only.",
-)
+CAVEAT_COARSE: Final = say("cool_coarse")
+CAVEAT_TABLE: Final = say("cool_table")
+CAVEATS_COOLING: Final = (say("cool_recomputed"), say("cool_own_counter"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -785,31 +770,24 @@ def calculate_cooling(
     missing: list[str] = answer["missing"]
     cooling = config.cooling
     if cooling is None:
-        missing.append("no cooling costs are configured (cooling in costs.yaml)")
+        missing.append(say("cool_not_configured"))
         return answer
     rooms = [room.room for room in cooling.rooms if question.room in (None, room.room)]
     if not rooms:
-        missing.append(f'"{question.room}" is not a cooled room of the cost configuration')
+        missing.append(say("cool_unknown_room", room=question.room))
         return answer
     if cooling.verified is None:
-        missing.append(
-            "the energy counter has not been compared with a meter yet (the hardware acceptance "
-            "checklist; cooling.verified in costs.yaml): the calculator needs "
-            f"{MIN_VERIFIED_DAYS} days of verified counter"
-        )
+        missing.append(say("cool_not_verified", days=MIN_VERIFIED_DAYS))
         return answer
     if question.start is None and question.end is not None:
-        missing.append(
-            f"the period ends on {question.end} but has no first day: give the first day "
-            "(from) too, or neither for the default period"
-        )
+        missing.append(say("calc_no_first_day", end=Date(question.end)))
         return answer
     if question.start is not None:
         start, end = question.start, question.end or now.astimezone(tz).date()
     else:
         start, end = default_cooling_period(config, figures, now, tz)
     if end < start:
-        missing.append(f"the period's end {end} lies before its start {start}")
+        missing.append(say("calc_end_before_start", end=Date(end), start=Date(start)))
         return answer
     answer["period"] = [start.isoformat(), end.isoformat()]
     first = max(start, cooling.verified)
@@ -829,8 +807,14 @@ def calculate_cooling(
         name = names.get(room, room)
         if len(good_days) < MIN_VERIFIED_DAYS:
             missing.append(
-                f"{name}: {len(good_days)} day(s) of verified counter without a held hour from "
-                f"{first} to {end}; the calculator needs at least {MIN_VERIFIED_DAYS}"
+                say(
+                    "cool_too_few",
+                    name=name,
+                    count=len(good_days),
+                    first=Date(first),
+                    end=Date(end),
+                    least=MIN_VERIFIED_DAYS,
+                )
             )
             continue
         assert figure is not None  # noqa: S101  (it has days)
@@ -852,10 +836,7 @@ def calculate_cooling(
             pair[0] += float(counted.kwh)
             pair[1] += base
         if dh_total <= 0 or kwh_total <= 0:
-            missing.append(
-                f"{name}: the unit cooled no hour with the outdoor temperature above the target "
-                f"from {first} to {end}, so the counter cannot be related to the weather"
-            )
+            missing.append(say("cool_no_hour", name=name, first=Date(first), end=Date(end)))
             continue
         factor = kwh_total / dh_total
         weighted = sum(dh * (kwh / dh - factor) ** 2 for kwh, dh in day_pairs.values() if dh > 0)
@@ -918,9 +899,7 @@ def calculate_cooling(
         answer["percent"] = round(total / read * 100, 1)
         answer["percent_range"] = [round(low / read * 100, 1), round(high / read * 100, 1)]
     if not cooling.priced:
-        answer["not_priced"] = (
-            "no electricity price is configured (cooling.prices or cooling.price_entity)"
-        )
+        answer["not_priced"] = say("no_price_configured", section="cooling")
     elif unpriced:
         answer["not_priced"] = not_priced(cooling.priced, unpriced, tz)
     else:
