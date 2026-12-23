@@ -14,12 +14,14 @@ from collections.abc import AsyncGenerator
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components import persistent_notification as pn
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
@@ -89,10 +91,15 @@ async def test_a_door_removed_from_the_configuration_leaves_nothing(
 ) -> None:
     await garage.async_start(WITH_ARRIVAL)
     assert ours(hass) == [PROBLEM, BUTTON, COVER, SWITCH]
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    assert len(dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)) == 1
     garage.write(None)
-    await hass.services.async_call(DOMAIN, "reload", blocking=True)
-    await hass.async_block_till_done()
+    # Deprecated, and gone with Home Assistant 2027.8: the lookup names the config entry.
+    with patch.object(dr.DeviceRegistry, "async_get_device", side_effect=AssertionError):
+        await hass.services.async_call(DOMAIN, "reload", blocking=True)
+        await hass.async_block_till_done()
     assert ours(hass) == []
+    assert dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id) == []
     assert hass.states.get(COVER) is None
     assert garage.relay.on_commands == 0
 

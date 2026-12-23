@@ -967,6 +967,79 @@ def test_every_chip_that_opens_something_is_high_enough_for_a_finger(
 # ----------------------------------------------------------------- the plan
 
 
+# What a machine's symbol and words cover of a room's temperature and target.
+HIDDEN_BY_A_MACHINE = """() => all('.r:not(.other) .v span').flatMap(t => all('.dev i, .dev span')
+  .filter(x => { const a = t.getBoundingClientRect(), b = x.getBoundingClientRect();
+    return a.width && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+      && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1; }).map(() => t.textContent))"""
+
+
+@pytest.mark.parametrize("height", [370, 90], ids=["low in the room", "high in the room"])
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_a_machine_covers_no_rooms_target_on_a_narrow_phone(
+    browser: Browser, name: str, height: int
+) -> None:
+    config = config_of(name)
+    config["floors"][0]["machines"][0]["at"] = [820, height]
+    card = cards.open_card(
+        browser,
+        name,
+        config,
+        size=(360, 640),
+        before="S('sensor.cave_laundry_dryer', 'running', {started: new Date().toISOString()})",
+    )
+    assert "Target 18°" in card.texts(".r .v .s span")
+    assert card.js(HIDDEN_BY_A_MACHINE) == []
+
+
+# The temperature, target and humidity that a symbol or a switch covers, as the card draws them,
+# and then with every room's values back in the middle.
+HIDDEN_AND_CENTRED = """() => { const covered = () => all('.r:not(.other)').flatMap((room, n) =>
+    [...room.querySelectorAll('.t, .s span')].filter(t => all('.dev i, .dev span, .sw').some(x => {
+      const a = t.getBoundingClientRect(), b = x.getBoundingClientRect();
+      return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+        && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1; }))
+      .map(t => n + ' ' + t.textContent));
+  const now = covered(); all('.r').forEach(r => r.classList.remove('up', 'down'));
+  return [now, covered()]; }"""
+# The invented bedroom is [520, 20, 460, 420]: what stands in it.
+BEDROOMS = {
+    "a machine high, the guest switch at its default place": {
+        "machines": [[820, 90]],
+        "switch": True,
+    },
+    "a machine low, the guest switch at its default place": {
+        "machines": [[820, 370]],
+        "switch": True,
+    },
+    "a machine high, a lamp low": {"machines": [[820, 90]], "lamp": [640, 360]},
+    "a machine low, a lamp high": {"machines": [[820, 370]], "lamp": [640, 80]},
+    "two machines, high and low": {"machines": [[820, 90], [640, 370]]},
+}
+
+
+@pytest.mark.parametrize("size", [(360, 640), (412, 915), (1024, 640), (1280, 800)])
+@pytest.mark.parametrize("room", BEDROOMS)
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_moving_a_rooms_values_covers_nothing_more(
+    browser: Browser, name: str, room: str, size: tuple[int, int]
+) -> None:
+    config = config_of(name)
+    floor, there = config["floors"][0], BEDROOMS[room]
+    machine = floor["machines"][0]
+    floor["machines"] = [
+        {**machine, "at": at, "entity": f"{machine['entity']}{'_2' * number}"}
+        for number, at in enumerate(there["machines"])
+    ]
+    if "lamp" in there:
+        floor["lamps"][0]["at"] = there["lamp"]
+    if "switch" in there:
+        floor["rooms"][1]["switch"] = {"entity": "input_boolean.made_up_guest"}
+    card = cards.open_card(browser, name, config, size=size)
+    now, centred = card.js(HIDDEN_AND_CENTRED)
+    assert set(now) <= set(centred)
+
+
 @pytest.mark.parametrize("name", ["plan", "neon-plan"])
 def test_a_tap_on_a_room_of_the_plan_opens_its_page(browser: Browser, name: str) -> None:
     card = made(browser, name)
@@ -1714,6 +1787,30 @@ def test_a_watched_room_is_ok_only_with_its_values(
     assert card.text(".pre") == "Display only"
     assert card.js("all('.f2, [data-step]').length") == 0
     quiet(card)
+
+
+@pytest.mark.parametrize("rooms", [4, 10])
+@pytest.mark.parametrize("size", [(1280, 800), (1024, 640)], ids=lambda s: f"{s[0]}x{s[1]}")
+def test_no_line_of_the_neon_room_list_is_cut(
+    browser: Browser, size: tuple[int, int], rooms: int
+) -> None:
+    config = cards.wall_config()
+    made_up = config["rooms"]
+    config["rooms"] = [made_up[i % len(made_up)] for i in range(rooms)]
+    mould = "\n".join(
+        f"S('{r['climate']}', 'heat', {{temperature: 21.5, reason: 'mould'}});"
+        for r in made_up
+        if r.get("climate")
+    )
+    card = cards.open_card(browser, "neon", config, size=size, before=f"language = 'de';\n{mould}")
+    assert "Ziel 21,5 · Schimmelschutz" in card.texts(".list .sub")
+    cut = card.js(
+        """() => all('.list .room').filter(room => { const s = room.querySelector('.sub'),
+          a = s.getBoundingClientRect(), b = room.getBoundingClientRect();
+          return s.scrollWidth > s.clientWidth + 1 || a.top < b.top || a.bottom > b.bottom; })
+          .map(room => room.textContent)"""
+    )
+    assert cut == []
 
 
 def test_before_there_is_a_history_the_neon_card_shows_none(browser: Browser) -> None:

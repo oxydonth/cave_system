@@ -485,6 +485,62 @@ def test_a_member_by_a_composed_name_is_refused(name: str, member: str) -> None:
     assert any("is not allowed" in problem for problem in found), found
 
 
+#: The end of an allowed chain on another object: the card, the member, the chain that is named.
+OTHER_CHAINS = [
+    (WALL, "o._hist[id]", "o._hist"),
+    (WALL, "this._c._hist[id]", "this._c._hist"),
+    (WALL, "f().this._hist[id]", ".this._hist"),
+    (WALL, "o.rooms[this._sel]", "o.rooms"),
+    (WALL, "o.states[e]", "o.states"),
+    (WALL, "this._h.x.states[e]", "this._h.x.states"),
+    (WALL, "o._may[`${domain} ${service}`]", "o._may"),
+    (WALL, "o.sum[k]", "o.sum"),
+    (WALL, "f().sum[k]", ".sum"),
+    (WALL, "f()?.sum[k]", ".sum"),
+    (WALL, "o[0]\n.cnt[k]", ".cnt"),
+    ("cave-plan-card.js", "o._sig[key]", "o._sig"),
+    ("cave-plan-card.js", "o.polygon[i]", "o.polygon"),
+    (NEON, "o._hist[id]", "o._hist"),
+    (NEON, "this.rooms[this._sel]", "this.rooms"),
+    (card_check.MONTH_CARD, "o._data[part]", "o._data"),
+    (card_check.MONTH_CARD, "o.low[side]", "o.low"),
+    (card_check.TV, "o.states[e]", "o.states"),
+]
+
+
+@pytest.mark.parametrize(("name", "member", "chain"), OTHER_CHAINS)
+def test_the_end_of_a_longer_chain_is_not_the_allowed_member(
+    name: str, member: str, chain: str
+) -> None:
+    found = card_check.problems(name, source(name) + f"\n{member};\n")
+    assert any(f"the computed member `{chain}[...]`" in problem for problem in found), found
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "(may, key) => may[key]",
+        'const may = {"lock.unlock": []}; may[key]',
+        "let may = o; may[key]",
+        "const {may} = o",
+        "may = o",
+        "send(...may)",
+        'may[key] = ["lock.x"]',
+        'may[key].push("lock.door")',
+        "const list = may[key]",
+    ],
+)
+def test_another_table_of_what_may_be_controlled_is_refused(added: str) -> None:
+    found = card_check.problems(WALL, source(WALL) + f"\n{added};\n")
+    assert any("this use of `may` is not allowed" in problem for problem in found), found
+
+
+@pytest.mark.parametrize("name", CARDS)
+def test_no_card_reads_or_writes_json(name: str) -> None:
+    found = card_check.problems(name, source(name) + "\nJSON.parse(x);\n")
+    assert any("`JSON` is not allowed" in problem for problem in found), found
+
+
 def test_every_look_is_one_of_a_card_that_is_checked() -> None:
     for name, look in card_check.LOOKS.items():
         assert card_check.SERVICES[name] == frozenset()

@@ -45,7 +45,7 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     ),
     # --- the dashboards' and their views' titles ---
     "title_heating": _("Heating", "Heizung"),
-    "title_wall": _("Wall", "Wandanzeige"),
+    "title_wall": _("Dashboard", "Dashboard"),
     "title_month": _("Trends", "Trends"),
     "title_neon": _("Neon", "Neon"),
     "title_home": _("Home", "Zuhause"),

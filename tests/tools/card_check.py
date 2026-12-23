@@ -136,6 +136,7 @@ FORBIDDEN_CODE = (
     r"\bcaches\b",
     r"\bpostMessage\b",
     r"\bnavigator\b",
+    r"\bJSON\b",
     r"\bglobalThis\b",
     r"\bdocument\b",
     r"\bFontFace\b",
@@ -210,15 +211,16 @@ def _look_only_as(look: Look) -> dict[str, str]:
     }
 
 
-# Computed member access, `base[index]`: a number, or one of these (the last name before the
-# bracket, and the index as the code has it, strings blanked). `[key]` is named by the whole
-# table before it (:data:`TABLES`), never by a bracket alone.
+# Computed member access, `base[index]`: a number, or one of these (the whole chain of names before
+# the bracket, `?.` read as `.`, and the index as the code has it, strings blanked). A chain that
+# goes on from anything but a name (`f().x`, `a[0].x`) starts with a dot and matches none. `[key]`
+# is named by the whole table before it (:data:`TABLES`), never by a bracket alone.
 INDEXED: dict[str, frozenset[tuple[str, str]]] = {
     TV: frozenset(
         {
-            ("_may", "`${domain} ${service}`"),
+            ("this._may", "`${domain} ${service}`"),
             ("a", "0"),
-            ("states", "e"),
+            ("this._h.states", "e"),
             ("}", "c"),
         }
     ),
@@ -227,29 +229,28 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
         {
             ("WORDS", "this._lang"),
             ("WORDS[this._lang]", "key"),
-            ("_hist", "id"),
+            ("this._hist", "id"),
             ("d", "2 * i"),
             ("d", "2 * i + 1"),
-            ("rooms", "this._sel"),
+            ("this._c.rooms", "this._sel"),
         }
     ),
     "cave-wall-card.js": frozenset(
         {
             ("ALERTS", "a.kind"),
-            ("CARRIERS", "next.carrier"),
             ("TEXT", "this._lang"),
             ("WEATHER", "w.state"),
             ("TEXT[this._lang]", "key"),
-            ("_hist", "id"),
-            ("_may", "`${domain} ${service}`"),
+            ("this._hist", "id"),
+            ("this._may", "`${domain} ${service}`"),
             ("cnt", "k"),
             ("TEXT.en", "key"),
             ("end_", "k"),
             ("may", "key"),
             ("res", "id"),
-            ("rooms", "this._sel"),
+            ("this._c.rooms", "this._sel"),
             ("spans", "i"),
-            ("states", "e"),
+            ("this._h.states", "e"),
             ("sum", "k"),
             ("}", "c"),
             ("}", "s.state"),
@@ -261,13 +262,13 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("TEXT[this._lang]", "key"),
             ("TEXT.en", "key"),
             ("}", "c"),
-            ("_data", "part"),
-            ("_first", "part"),
+            ("this._data", "part"),
+            ("this._first", "part"),
             ("fig", "this._compare"),
             ("count", "this._compare"),
             ("ranges", "this._compare"),
-            ("low", "side"),
-            ("high", "side"),
+            ("levels.low", "side"),
+            ("levels.high", "side"),
         }
     ),
     "cave-plan-card.js": frozenset(
@@ -275,12 +276,12 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("TEXT", "this._lang"),
             ("WEATHER", "w.state"),
             ("TEXT[this._lang]", "key"),
-            ("_may", "`${domain} ${service}`"),
-            ("_sig", "key"),
+            ("this._may", "`${domain} ${service}`"),
+            ("this._sig", "key"),
             ("TEXT.en", "key"),
-            ("polygon", "i"),
-            ("polygon", "j"),
-            ("states", "e"),
+            ("s.polygon", "i"),
+            ("s.polygon", "j"),
+            ("this._h.states", "e"),
             ("}", "c"),
         }
     ),
@@ -450,9 +451,10 @@ def _computed(name: str, code: str) -> list[tuple[int, str]]:
         opening = match.start()
         closing = _closing(code, opening)
         before = code[:opening].rstrip().removesuffix("?.").rstrip()
+        before = re.sub(r"(?<=[\w$)\]}])\s*\??\.\s*(?=[\w$])", ".", before)
         base = re.search(
             rf"(?<![.\w$])(?:(?:{'|'.join(TABLES)})(?:\[this\._lang\]|\.en))$"
-            r"|([\w$]+|[\)\]\}\"'`/])$",
+            r"|((?<![\w$])(?:[\w$]+\.)*[\w$]+|[\)\]\}\"'`/])$",
             before,
         )
         if base is None or base.group() in ("const", "let", "of", "return", "in"):
@@ -461,8 +463,12 @@ def _computed(name: str, code: str) -> list[tuple[int, str]]:
                 found.append((opening, "a computed key"))
             continue
         index = code[opening + 1 : closing]
-        if not re.fullmatch(r"\s*\d+\s*", index) and (base.group(), index) not in INDEXED[name]:
-            found.append((opening, f"the computed member `{base.group()}[...]`"))
+        chain = base.group()
+        # The end of a longer chain is not the name it looks like; `...name` only spreads it.
+        if re.search(r"(?<!\.\.)[.#]$", before[: base.start()]):
+            chain = f".{chain}"
+        if not re.fullmatch(r"\s*\d+\s*", index) and (chain, index) not in INDEXED[name]:
+            found.append((opening, f"the computed member `{chain}[...]`"))
     return found
 
 
@@ -480,6 +486,24 @@ def _tables(name: str, code: str) -> list[tuple[int, str]]:
             declared += code[: m.start()].endswith("const ")
             if m.start() not in allowed or declared > 1:
                 found.append((m.start(), f"this use of `{table}`"))
+    return found
+
+
+def _may_table(name: str, code: str) -> list[tuple[int, str]]:
+    """Where `may[key]` is allowed, `may` is the one object literal declared as ``const may``, and
+    the name is used in the wall card's three forms only: another could put another object there,
+    or write an entry."""
+    if ("may", "key") not in INDEXED[name]:
+        return []
+    found: list[tuple[int, str]] = []
+    declared = 0
+    form = r"const may = \{|may\[key\]\.push\(entity\);|this\._may = may;"
+    # `this._may = may` holds the name twice: the last one is the variable.
+    allowed = {m.start() + m.group().rfind("may") for m in re.finditer(form, code)}
+    for m in re.finditer(r"(?<![.\w$])may(?![\w$])|(?<=\.\.\.)may(?![\w$])", code):
+        declared += code.startswith("may = {", m.start()) and code[: m.start()].endswith("const ")
+        if m.start() not in allowed or declared > 1:
+            found.append((m.start(), "this use of `may`"))
     return found
 
 
@@ -530,7 +554,11 @@ def _general(name: str, text: str, source: Source) -> list[str]:
             if match := re.search(pattern, string, re.IGNORECASE):
                 found.append(f"{name}:{line}: `{match.group().strip()}` in a string is not allowed")
 
-    for position, what in [*_computed(name, source.code), *_tables(name, source.code)]:
+    for position, what in [
+        *_computed(name, source.code),
+        *_tables(name, source.code),
+        *_may_table(name, source.code),
+    ]:
         found.append(f"{at(position)}: {what} is not allowed")
     if name == TV:
         forms = TV_ONLY_AS
