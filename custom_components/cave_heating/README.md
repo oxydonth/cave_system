@@ -346,6 +346,7 @@ fixed per brand:
 | `cave_heating.boost` | target: room thermostats (entity, device or area); `duration`, `temperature` optional | Boosts the rooms; a `temperature` outside what a room's thermostats accept is refused for every room with the accepted range in the message, and one within is rounded to their step, half up. A target that is not a room thermostat, or that reaches none, is refused with a message. |
 | `cave_heating.resume_schedule` | target: room thermostats, refused like `boost` | Ends a boost or override. |
 | `cave_heating.reload` | none | Reads the applied copy again. Fails with the problems in its message (HTTP 400 over the REST API) if the file is not valid; the running configuration stays. |
+| `cave_heating.month` | `month` (`"2026-11"`, optional: the month of yesterday) | Answers the month in numbers and changes nothing; every user may call it. Needs `insights`. A month before the first day of the book or after the running one is refused. The rules and what each figure means are in section 5.8 of the concept. |
 | `cave_heating.hold` | `entity_id`: a thermostat named in the file; `duration` optional, 15 minutes by default, more than zero and at most 4 hours | The controller sends the thermostat nothing and adopts nothing from it. Not kept across a restart. |
 | `cave_heating.release` | `entity_id` | Ends a hold (also one that has already ended); the thermostat is brought in line with its room. |
 

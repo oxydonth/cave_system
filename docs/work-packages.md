@@ -3671,7 +3671,7 @@ A lamp that was off when the film began is never switched on. A restart or a rel
 
 ### WP84 — The month in numbers
 
-**State:** planned on 22 December 2026 and revised the same day after its review; not started. Two pull requests. Step 1 goes first: part of what it keeps is lost every day until it runs.
+**State:** planned on 22 December 2026 and revised the same day after its review; both steps built, in review. Two pull requests. Step 1 goes first: part of what it keeps is lost every day until it runs.
 
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, who reads every comparison of two periods.
 

@@ -31,6 +31,7 @@ def test_creates_state_secrets_and_env(run_cave, fake_runner, checkout):
         "dashboards/wall.yaml",
         "dashboards/floor_plan.yaml",
         "dashboards/neon.yaml",
+        "dashboards/month.yaml",
         ".cave",
     ):
         assert (ha / relative).exists(), relative

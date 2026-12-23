@@ -140,6 +140,14 @@ takes the time and the readings. All times count from the readings' changes, nev
 Each machine is a device of its own, named as the file names it. Another entity that already has
 one of these IDs makes the repair notice `entity_id_taken`.
 
+## The month in numbers
+
+The action `cave_laundry.month` (`month`, `"2026-11"`, optional: the month of yesterday) answers, per
+machine, the runs, their kWh and euros for the month, the month before and the same month a year
+earlier, and changes nothing. Every user may call it. A run counts to the day it finished, runs count
+from the day the list of runs began, a run without a kWh or a price is left out of that sum and the
+answer says of how many it is known. No time of a run is in the answer.
+
 ## Notifications
 
 Through `script.cave_notify` with the title "Laundry", or a persistent notification while the

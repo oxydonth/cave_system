@@ -486,3 +486,36 @@ def test_the_banners_kinds_are_the_attention_sensors() -> None:
     package = (REPO / "homeassistant" / "packages" / "cave_notifications.yaml").read_text()
     sensors = re.findall(r"unique_id: cave_attention_(\w+)", package)
     assert sorted(kinds) == sorted(ATTENTION_KINDS) == sorted(sensors)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "said"),
+    [
+        (
+            card_check.ASKED,
+            'const PARTS = ["cave_heating", "cave_costs", "cave_laundry", "lock"];',
+            "PARTS",
+        ),
+        ("if (!PARTS.includes(domain))", "if (false && !PARTS.includes(domain))", "`_ask`"),
+        ('callService(domain, "month"', 'callService(domain, "reload"', "`_ask`"),
+        ("  _wanted() {", "  _open() { this._h.callService('lock', 'unlock'); }\n  _wanted() {", "`callService`"),  # noqa: E501
+        ("  _wanted() {", "  _hook() { this._ask = x => x; }\n  _wanted() {", "replaced"),
+        (r"PATH = /^\/cave-heating(", r"PATH = /^\/(", "own pages"),
+        ("  _wanted() {", "  _more() { this._h.callWS({type: 'x'}); }\n  _wanted() {", "websocket"),
+    ],
+)  # fmt: skip
+def test_a_weakened_month_card_is_refused(old: str, new: str, said: str) -> None:
+    text = source(MONTH)
+    assert old in text
+    found = card_check.problems(MONTH, text.replace(old, new))
+    assert any(said in problem for problem in found), found
+
+
+def test_the_month_dashboard_is_declared_in_the_sidebar() -> None:
+    assert _configuration()["lovelace"]["dashboards"]["cave-month"] == {
+        "mode": "yaml",
+        "title": "Trends",
+        "icon": "mdi:chart-bar",
+        "show_in_sidebar": True,
+        "filename": "dashboards/month.yaml",
+    }

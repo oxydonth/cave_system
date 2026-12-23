@@ -33,8 +33,10 @@ and the problem), a card per cooled room (concept section 14), the laundry's car
 is the floor plan card with the geometry of the applied ``plan.yaml`` (work package 70). Beside
 the output the generator writes ``wall.yaml``, the wall dashboard: one card that fills the
 screen, with the rooms, the lamps and the machines of the same files; ``neon.yaml``, the same
-card in the neon look; and ``floor_plan.yaml``,
-the floor plan as a dashboard of its own in the sidebar: the plan card alone, or what is missing.
+card in the neon look; ``floor_plan.yaml``,
+the floor plan as a dashboard of its own in the sidebar: the plan card alone, or what is missing;
+and ``month.yaml``, the month in numbers (work package 84): the month card alone, or what is
+missing.
 Maintenance and, while ``insights`` is configured, the insights view of concept section
 5.8 are subviews with their back arrow to "More"; each room has a page of its own (a subview whose
 back arrow leads to the start view) with its full card, its warm-up buttons, its week and the lamps

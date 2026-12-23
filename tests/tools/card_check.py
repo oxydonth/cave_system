@@ -515,9 +515,7 @@ def _month(name: str, text: str) -> list[str]:
     if re.search(r"(?<![\w$])_ask\s*=", source.code):
         found.append(f"{name}: `_ask` may not be replaced")
     uses = len(re.findall(r"\bPARTS\b", source.code))
-    allowed = sum(
-        text.count(form) for form in (ASKED, "PARTS.includes(domain)", "PARTS.filter(")
-    )
+    allowed = sum(text.count(form) for form in (ASKED, "PARTS.includes(domain)", "PARTS.filter("))
     if text.count(ASKED) != 1 or uses != allowed:
         found.append(f"{name}: PARTS is the three services, written once and only read")
     if re.search(r"\bcallWS\b", source.code):

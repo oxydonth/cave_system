@@ -19,7 +19,6 @@ from custom_components.cave_laundry import month as laundry_month
 from custom_components.cave_laundry.runs import Run
 from tests.cave_costs.synthetic import TZ, at, config_data, load, record, year_of_readings
 from tests.cave_costs.test_electricity import DRYER, LAMP, changes
-from tests.cave_costs.test_electricity import RANGES as PRICES
 from tests.cave_costs.test_month import ALL, LANDLORD
 from tests.e2e import cards_browser as cards
 
@@ -137,7 +136,13 @@ def heating_answer() -> dict[str, Any]:
 
 
 def costs_answer(language: str = "en") -> dict[str, Any]:
-    data = config_data(prices=LANDLORD, electricity={"devices": [DRYER, LAMP], "prices": [{"from": "2025-01-01", "price_per_kwh": "0.34"}]})
+    data = config_data(
+        prices=LANDLORD,
+        electricity={
+            "devices": [DRYER, LAMP],
+            "prices": [{"from": "2025-01-01", "price_per_kwh": "0.34"}],
+        },
+    )
     for radiator in data["radiators"]:
         radiator["ratings"] = [
             {"from": radiator["allocator"]["from"], "scale": "unit", "factor": "1.1"}
