@@ -906,3 +906,14 @@ def test_a_switch_that_was_off_stays_off_after_a_restart() -> None:
     after = hints()
     after.restore(before.to_dict(), at(12))
     assert after.switch_on is False
+
+
+@pytest.mark.parametrize("moment", [at(8, 5), at(8, 15), at(9)])
+def test_a_restart_before_during_and_after_the_morning_hint_sends_exactly_one(
+    moment: datetime,
+) -> None:
+    given = inputs(25.0, (room("a", 24.0, open="contact"),))
+    first = run(at(8)).until(moment, given)
+    again = restarted_at(first, moment + MIN)
+    again.until(at(11), given)
+    assert len(first.messages) + len(again.messages) == 1
