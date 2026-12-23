@@ -1019,3 +1019,34 @@ async def test_a_reload_keeps_owed_settings_only_while_the_file_lists_them(
     await home.reload(config(room("living_room", trv)))
     owed = home.runtime().diagnostics()["rooms"]["living_room"]["pending_settings"]
     assert owed == {"switch.a_window": "climate.a"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "key", "name"),
+    [
+        ("sensor.season", "name", "Jahreszeit"),
+        ("sensor.mould_risk", "name", "Schimmelgefahr"),
+        ("select.home_mode", "state_attributes.set_by.state.summer", "Sommermodus"),
+    ],
+)
+async def test_the_german_names_are_the_dashboards_words(
+    hass: HomeAssistant, kind: str, key: str, name: str
+) -> None:
+    translations = await async_get_translations(hass, "de", "entity", [DOMAIN])
+    assert translations[f"component.{DOMAIN}.entity.{kind}.{key}"] == name
+
+
+async def test_entity_ids_do_not_come_from_the_names(hass: HomeAssistant, home: FakeHome) -> None:
+    """A new installation in German forms the same entity IDs: the code sets them."""
+    hass.config.language = "de"
+    await home.thermostat("climate.living_trv", target=21.0)
+    home.set("sensor.outdoor", "8", unit_of_measurement="°C", device_class="temperature")
+    await home.start(
+        config(
+            room("living_room", "climate.living_trv"),
+            outdoor_temperature="sensor.outdoor",
+            summer={},
+        )
+    )
+    season = home.state("sensor.cave_season")
+    assert season.attributes["friendly_name"].endswith("Jahreszeit")
