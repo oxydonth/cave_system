@@ -145,8 +145,8 @@ when the dates reach. Built-in cards.
 **The weather warnings' cards.** Only with `cave/dwd.yaml` (concept section 22.6,
 [weather-warnings.md](weather-warnings.md)): on the start view one line per kind, such as "Storm, level 3,
 today 18:00 to 23:00", one per event, and the open windows once while a storm, a thunderstorm or heavy rain has a line (a tap opens "More");
-on "More" every warning with the weather service's text and "Source: Deutscher Wetterdienst". These words follow
-the message language too. Built-in cards.
+on "More" every warning with the weather service's text and "Source: Deutscher Wetterdienst".
+Built-in cards.
 
 **Everything off and Good night.** With a lamp in `cave/lamps.yaml`, after the tiles: the button
 "Everything off" and, with the key `good_night`, "Good night"; a tap acts at once. Under them one

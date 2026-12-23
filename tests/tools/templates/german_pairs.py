@@ -1,6 +1,7 @@
 """Every template of the guard's inputs as a pair, English and German, to be rendered in the
-states that a template test leaves behind (work package 79: every template renders in German with
-the values it has in English)."""
+states that a template test leaves behind (work package 79). What is checked: where the English
+renders, the German renders too, and it writes no decimal point before a unit. That the German says
+the same values is what the golden file and the tests of the single cards check."""
 
 from __future__ import annotations
 

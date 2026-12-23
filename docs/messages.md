@@ -190,9 +190,9 @@ checked against them by
 | unknown | unbekannt |
 | unavailable | nicht erreichbar |
 | missing | nicht vorhanden |
-| pending | noch nicht bestätigt |
+| pending | wartet auf Bestätigung |
 | unresponsive | antwortet nicht |
-| blocked | verweigert Befehle |
+| blocked | lehnt Befehle ab |
 | held | angehalten (Geräteprüfung) |
 | auto | Automatik |
 | away | Abwesend |
