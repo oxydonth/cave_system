@@ -22,20 +22,17 @@ from . import model
 from .const import BASE, HOME
 from .counters import Hour
 from .estimate import HOW_TEXT, Days, IntervalCache, radiator_days
+from .language import Date
 from .ledger import Ledger, day_start, number_text
 from .model import Chain, Figure, Kind, Part, Rough
 from .money import cents, distribute, euros_text
 from .schema import CostsConfig
+from .texts import say
 
 PERIODS: Final = ("last_month", "this_period", "previous_period")
 # The estimate's periods (rule K7, concept section 15.7): days and weeks have no readings.
 ESTIMATE_PERIODS: Final = ("today", "yesterday", "this_week", "last_week")
-ESTIMATE_NOTE: Final = (
-    "Estimated: the units read between two readings spread over the days by the room's "
-    "degree-hours, and after the last reading the allocator's factor times the degree-hours. "
-    "The days add up to each reading exactly; a single day can be off by half or more when its "
-    "weather differs from the month's mean."
-)
+ESTIMATE_NOTE: Final = say("note_estimate")
 DAYS_SHOWN: Final = 14
 
 
@@ -144,20 +141,21 @@ def _parts(figure: Figure, total_cents: int | None) -> list[dict[str, Any]]:
     """Each part of a figure with its source and kind (rule K2). With a total, the parts get the
     total's cents by the largest-remainder method, so they add up to it exactly (rule K5);
     without one (not priced), each is rounded on its own."""
-    merged: dict[tuple[str, Kind], Fraction] = {}
-    for parts, prefix in ((figure.consumption, ""), (figure.base, "base share, ")):
+    merged: dict[tuple[bool, str, Kind], Fraction] = {}
+    said: dict[tuple[bool, str, Kind], str] = {}
+    for parts, base in ((figure.consumption, False), (figure.base, True)):
         for part in parts:
-            label = part.label.split(", ", 1)[1] if ", " in part.label else part.label
-            key = (f"{prefix}{label}", part.kind)
+            key = (base, part.of, part.kind)
             merged[key] = merged.get(key, Fraction(0)) + part.euros
+            said[key] = say("source_base_share", source=part.source) if base else part.source
     keys = list(merged)
     exact = [merged[key] for key in keys]
     shares = (
         distribute(total_cents, exact) if total_cents is not None else [cents(e) for e in exact]
     )
     return [
-        {"source": label, "kind": kind.label, "euros": _euros(amount)}
-        for (label, kind), amount in zip(keys, shares, strict=True)
+        {"source": said[key], "kind": key[2].label, "euros": _euros(amount)}
+        for key, amount in zip(keys, shares, strict=True)
     ]
 
 
@@ -284,7 +282,7 @@ def _period_report(
             )
             # The state is the bill's; `parts` are the bill's parts and add up to it, and the
             # readings' own figure stands beside it as `read`, with its parts in `read_parts`.
-            source = f"the bill {period.bill.start} to {period.bill.end}"
+            source = say("source_bill", start=Date(period.bill.start), end=Date(period.bill.end))
             if scope == HOME:
                 heating = cents(period.bill.heating_total)
                 # One base share in `parts` and in `base_share_euros`: the share of the bill's
@@ -293,7 +291,7 @@ def _period_report(
                 billed_parts = [
                     {"source": source, "kind": Kind.BILLED.label, "euros": _euros(heating - base)},
                     {
-                        "source": f"base share, {source}",
+                        "source": say("source_base_share", source=source),
                         "kind": Kind.BILLED.label,
                         "euros": _euros(base),
                     },
@@ -461,9 +459,7 @@ def _weeks(
         ]
     a, b = totals[0].units_raw, totals[1].units_raw
     change = None if a is None or b is None or a == 0 else round(float((b - a) / a * 100), 1)
-    result["note"] = (
-        "Raw units of each radiator compared with itself: a real measurement in any scale."
-    )
+    result["note"] = say("note_week")
     return Shown(change, result)
 
 
@@ -570,14 +566,22 @@ def day_figure(
         day = first
         while day <= last:
             if found is None or day not in found.raw or day in found.unknown:
-                reason = f"{names[radiator_id]} has no estimate for {day}"
+                name = names[radiator_id]
+                reason = say("no_estimate_for", name=name, day=Date(day))
                 if found is not None and found.first is None:
-                    reason = f"{names[radiator_id]} has no readings yet"
+                    reason = say("no_readings_yet", name=name)
                 elif found is not None and found.first is not None and day < found.first:
-                    reason = f"{names[radiator_id]} has no readings before {found.first}"
+                    reason = say("no_readings_before", name=name, day=Date(found.first))
                 elif found is not None and day in found.unknown:
-                    reason = f"{names[radiator_id]} has no estimate for all of {day}" + (
-                        f": {found.problems[0]}" if found.problems else ""
+                    reason = (
+                        say(
+                            "no_estimate_all_why",
+                            name=name,
+                            day=Date(day),
+                            why=found.problems[0],
+                        )
+                        if found.problems
+                        else say("no_estimate_all", name=name, day=Date(day))
                     )
                 if reason not in figure.missing:
                     figure.missing.append(reason)
@@ -600,6 +604,8 @@ def day_figure(
                         f"{names[radiator_id]}, {source.label}",
                         rated * source.price,
                         max(Kind.ESTIMATED, source.kind),
+                        source.label,
+                        source.of,
                     )
                 )
             elif source is None and rough is not None and (rated is not None or not rough.rated):
@@ -610,13 +616,15 @@ def day_figure(
                         f"{names[radiator_id]}, the advance payment",
                         units * rough.price,
                         Kind.ROUGH,
+                        say("source_advance"),
+                        "advance",
                     )
                 )
             else:
                 reason = (
-                    f"{names[radiator_id]}: the scale or rating factor is unknown"
+                    say("factor_unknown", name=names[radiator_id])
                     if source is not None or rough is not None
-                    else f"{names[radiator_id]}: no price for {day}"
+                    else say("no_price_day", name=names[radiator_id], day=Date(day))
                 )
                 if reason not in figure.not_priced:
                     figure.not_priced.append(reason)

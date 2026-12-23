@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import calendar
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, tzinfo
 from enum import IntEnum
 from fractions import Fraction
@@ -32,23 +32,15 @@ from typing import Final
 
 from . import outdoor
 from .const import BASE
-from .language import Date, Num, Said
+from .language import Date, Joined, Num, Said
 from .ledger import Ledger, Reading, boundaries, boundary, day_start, number_text, show
 from .money import cents, distribute, euros_text
 from .schema import Bill, CostsConfig, Device, Radiator
 from .texts import say
 
-ROUGH_NOTE: Final = (
-    "Rough euros spread the advance payment over the months, rooms and radiators by their "
-    "units; they add up to the advance payments and cannot foretell a refund or a back payment."
-)
-HOT_WATER_NOTE: Final = (
-    "The advance payment also covers hot water, so these rough euros are rougher still."
-)
-RAW_NOTE: Final = (
-    "Shares of raw units: while a scale or rating factor is unknown, they may differ from what "
-    "will be billed."
-)
+ROUGH_NOTE: Final = say("note_rough")
+HOT_WATER_NOTE: Final = say("note_hot_water")
+RAW_NOTE: Final = say("note_raw")
 
 
 class Kind(IntEnum):
@@ -239,7 +231,9 @@ class PriceSource:
 
     kind: Kind
     price: Fraction
-    label: str
+    label: Said
+    of: str
+    """What it is, to tell sources apart without reading the sentence."""
 
 
 def consumption_price(config: CostsConfig, first: date, last: date) -> PriceSource | None:
@@ -248,14 +242,14 @@ def consumption_price(config: CostsConfig, first: date, last: date) -> PriceSour
     (both provisional). ``None`` when there is none: never a price outside its range."""
     for bill in config.bills:
         if bill.covers(first) and bill.covers(last):
-            return PriceSource(
-                Kind.READ, bill.price_per_unit, f"the bill {bill.start} to {bill.end}"
-            )
+            return PriceSource(Kind.READ, bill.price_per_unit, *_bill_source(bill))
     for price in config.prices:
         if price.covers(first) and price.covers(last):
-            source = price.source.replace("_", " ")
             return PriceSource(
-                Kind.PROVISIONAL, price.price_per_unit, f"the price from the {source}"
+                Kind.PROVISIONAL,
+                price.price_per_unit,
+                say(f"source_price_{price.source}"),
+                f"price:{price.source}",
             )
     older = [bill for bill in config.bills if bill.end < first]
     if older:
@@ -263,28 +257,32 @@ def consumption_price(config: CostsConfig, first: date, last: date) -> PriceSour
         return PriceSource(
             Kind.PROVISIONAL,
             bill.price_per_unit,
-            f"the price of the bill {bill.start} to {bill.end}",
+            say("source_older_bill", start=Date(bill.start), end=Date(bill.end)),
+            f"older_bill:{bill.start}:{bill.end}",
         )
     return None
 
 
+def _bill_source(bill: Bill) -> tuple[Said, str]:
+    return (
+        say("source_bill", start=Date(bill.start), end=Date(bill.end)),
+        f"bill:{bill.start}:{bill.end}",
+    )
+
+
 def base_share_per_day(
     config: CostsConfig, day: date, rough: Rough | None
-) -> tuple[Kind, Fraction, str] | None:
+) -> tuple[Kind, Fraction, Said, str] | None:
     """The flat's base share of one day: its bill's, an older bill's, or the rough one."""
     for bill in config.bills:
         if bill.covers(day):
-            return Kind.READ, bill.base_share / bill.days, f"the bill {bill.start} to {bill.end}"
+            return (Kind.READ, bill.base_share / bill.days, *_bill_source(bill))
     older = [bill for bill in config.bills if bill.end < day]
     if older:
         bill = older[-1]
-        return (
-            Kind.PROVISIONAL,
-            bill.base_share / bill.days,
-            f"the bill {bill.start} to {bill.end}",
-        )
+        return (Kind.PROVISIONAL, bill.base_share / bill.days, *_bill_source(bill))
     if rough is not None:
-        return Kind.ROUGH, rough.base_per_day, "the advance payment"
+        return Kind.ROUGH, rough.base_per_day, say("source_advance"), "advance"
     return None
 
 
@@ -362,20 +360,20 @@ def rough_scale(config: CostsConfig, all_chains: dict[str, Chain], tz: tzinfo) -
         return "the flat has counted no units yet"
     as_of = max(_local_day(last.at, tz) for _, _, last in per_radiator)
     days = (as_of - _year_before(as_of)).days
-    note = ROUGH_NOTE
+    notes: list[str] = [ROUGH_NOTE]
     if advance.includes_hot_water:
-        note = f"{note} {HOT_WATER_NOTE}"
+        notes.append(HOT_WATER_NOTE)
     if not rated:
-        note = f"{note} They spread euros over raw units, because a scale or factor is unknown."
+        notes.append(say("note_rough_raw"))
     if extrapolated:
-        note = f"{note} Before a year of readings, the year is extrapolated by its degree-days."
+        notes.append(say("note_extrapolated"))
     return Rough(
         price=yearly * advance.consumption_share / total,
         base_per_day=yearly * (1 - advance.consumption_share) / days,
         rated=rated,
         yearly_units=total,
         extrapolated=extrapolated,
-        note=note,
+        note=say("sentences", parts=Joined(notes, " ")),
     )
 
 
@@ -384,11 +382,14 @@ def rough_scale(config: CostsConfig, all_chains: dict[str, Chain], tz: tzinfo) -
 
 @dataclass(frozen=True, slots=True)
 class Part:
-    """One part of a figure: what it is, its exact euros, its kind."""
+    """One part of a figure: what it is, its exact euros, its kind, and what priced it: the
+    sentence that says so and ``of``, by which parts are told apart and added up."""
 
     label: str
     euros: Fraction
     kind: Kind
+    source: Said
+    of: str
 
 
 @dataclass
@@ -457,25 +458,37 @@ def _price_steps(
             continue
         if source is None:
             if rough is None:
-                reason = f"{radiator.name}: no price for {first} to {last}"
+                reason = say("no_price_for", name=radiator.name, first=Date(first), last=Date(last))
                 if reason not in figure.not_priced:
                     figure.not_priced.append(reason)
                 continue
             units = step.rated if rough.rated else step.raw
             if units is None:
-                figure.not_priced.append(f"{radiator.name}: scale or factor unknown")
+                figure.not_priced.append(say("factor_unknown_short", name=radiator.name))
                 continue
             figure.consumption.append(
-                Part(f"{radiator.name}, the advance payment", units * rough.price, Kind.ROUGH)
+                Part(
+                    f"{radiator.name}, the advance payment",
+                    units * rough.price,
+                    Kind.ROUGH,
+                    say("source_advance"),
+                    "advance",
+                )
             )
             continue
         if step.rated is None:
-            reason = f"{radiator.name}: the scale or rating factor is unknown"
+            reason = say("factor_unknown", name=radiator.name)
             if reason not in figure.not_priced:
                 figure.not_priced.append(reason)
             continue
         figure.consumption.append(
-            Part(f"{radiator.name}, {source.label}", step.rated * source.price, source.kind)
+            Part(
+                f"{radiator.name}, {source.label}",
+                step.rated * source.price,
+                source.kind,
+                source.label,
+                source.of,
+            )
         )
 
 
@@ -495,17 +508,13 @@ def add_base(
             figure.base_known = False
             day += timedelta(days=1)
             continue
-        kind, per_day, label = found
+        kind, per_day, source, of = found
         amount = per_day * share
-        if (
-            figure.base
-            and figure.base[-1].kind == kind
-            and figure.base[-1].label == f"base share, {label}"
-        ):
+        if figure.base and figure.base[-1].kind == kind and figure.base[-1].of == of:
             previous = figure.base[-1]
-            figure.base[-1] = Part(previous.label, previous.euros + amount, kind)
+            figure.base[-1] = replace(previous, euros=previous.euros + amount)
         else:
-            figure.base.append(Part(f"base share, {label}", amount, kind))
+            figure.base.append(Part(f"base share, {source}", amount, kind, source, of))
         day += timedelta(days=1)
 
 
@@ -527,7 +536,7 @@ def figure(
         radiator_chain = all_chains[radiator_id]
         radiator = radiator_chain.radiator
         if window is None:
-            result.missing.append(f"{radiator.name} has no readings at the edges of this period")
+            result.missing.append(say("no_edges", name=radiator.name))
             result.units_raw = None
             result.units_rated = None
             result.by_radiator[radiator_id] = (None, None)
@@ -775,18 +784,18 @@ def check_bill(
         note = ""
         if not radiator_chain.links or radiator_chain.links[0].at >= end:
             read = None
-            note = "no readings in this period"
+            note = say("bill_no_readings")
         elif in_service and not reaches_end:
             read = None
-            note = "no reading after the reference date yet"
+            note = say("bill_no_reading_after")
         elif straddles:
-            note = "no reading at an edge of the period"
+            note = say("bill_no_reading_edge")
         elif read is None:
             problems = [step.problem for step in steps if step.problem]
-            note = problems[0] if problems else "the scale or rating factor is unknown"
+            note = problems[0] if problems else say("bill_factor_unknown")
         elif not steps:
             read = None
-            note = "no readings in the period"
+            note = say("bill_nothing_read")
         difference = None if read is None else read - line.rated_units
         counts = difference is not None and abs(difference) > line.tolerance
         lines.append(
@@ -811,9 +820,10 @@ def check_bill(
     compared = any(c.links and c.links[0].at < end for c in all_chains.values())
     note = ""
     if not compared:
-        note = "no readings in this period: the bill gives its price to the periods after it"
+        note = say("bill_price_only")
     elif read_total is None:
-        note = "; ".join([*read_figure.missing, *read_figure.not_priced])
+        reasons = [*read_figure.missing, *read_figure.not_priced]
+        note = say("reasons", parts=Joined(reasons, "; "))
     return BillCheck(
         bill,
         tuple(lines),

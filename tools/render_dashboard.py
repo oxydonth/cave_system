@@ -3802,9 +3802,9 @@ def estimate_template(scopes: str) -> str:
         SCOPES=scopes,
         UNITS=_expr("number_of_units", number="cave_number(states(u))"),
         NOT_ESTIMATED=_raw("not_estimated", what="{{ cave_sentence(missing | join('; ')) }}"),
-        HOW="how | capitalize"
-        if _LANGUAGE.get() == texts.ENGLISH
-        else "(how[:1] | upper) ~ how[1:]",
+        # A capital first letter and nothing else: a German sentence keeps its nouns, also while
+        # an English dashboard still shows it after the setting changed.
+        HOW="(how[:1] | upper) ~ how[1:]",
     )
 
 

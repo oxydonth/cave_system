@@ -346,6 +346,335 @@ TEXTS: Final = {
         "{name}: a value received by radio could not be recorded: {reason}",
         "{name}: Ein per Funk empfangener Wert wurde nicht gespeichert: {reason}",
     ),
+    # --- the sentences in attributes that a card prints (work package 79, step 3) ---
+    # Several sentences in a row, and several reasons.
+    "sentences": both("{parts}", "{parts}"),
+    "reasons": both("{parts}", "{parts}"),
+    "span": both("{first} to {last}", "{first} bis {last}"),
+    # What a figure was priced with (rule K2's parts).
+    "source_bill": both("the bill {start} to {end}", "Abrechnung {start} bis {end}"),
+    "source_older_bill": both(
+        "the price of the bill {start} to {end}", "Preis der Abrechnung {start} bis {end}"
+    ),
+    "source_price_landlord": both("the price from the landlord", "Preis vom Vermieter"),
+    "source_price_metering_company": both(
+        "the price from the metering company", "Preis vom Messdienstleister"
+    ),
+    "source_advance": both("the advance payment", "Vorauszahlung"),
+    "source_base_share": both("base share, {source}", "Grundkosten, {source}"),
+    # The estimate (rule K7).
+    "note_estimate": both(
+        "Estimated: the units read between two readings spread over the days by the room's "
+        "degree-hours, and after the last reading the allocator's factor times the degree-hours. "
+        "The days add up to each reading exactly; a single day can be off by half or more when "
+        "its weather differs from the month's mean.",
+        "Geschätzt: Die Einheiten zwischen zwei Ablesungen sind nach den Gradstunden des Raums "
+        "auf die Tage verteilt, nach der letzten Ablesung gilt der Faktor des Verteilers mal die "
+        "Gradstunden. Die Tage ergeben zusammen genau jede Ablesung. Ein einzelner Tag kann um "
+        "die Hälfte oder mehr danebenliegen, wenn sein Wetter vom Monatsmittel abweicht.",
+    ),
+    "how_distributed": both(
+        "spread over the days by the room's degree-hours",
+        "nach den Gradstunden des Raums auf die Tage verteilt",
+    ),
+    "how_evenly": both(
+        "spread evenly: the radiators were off throughout and the allocator still counted",
+        "gleichmäßig verteilt: Die Heizkörper waren durchgehend aus und der Verteiler hat "
+        "trotzdem gezählt",
+    ),
+    "how_degree_days": both(
+        "spread by the table's degree-days: the heating's hours are not known for it",
+        "nach den Gradtagen der Tabelle verteilt: Die Heizstunden sind dafür nicht bekannt",
+    ),
+    "how_factor": both(
+        "after the last reading: the allocator's factor times the degree-hours",
+        "nach der letzten Ablesung: Faktor des Verteilers mal Gradstunden",
+    ),
+    # Why a figure is missing or not priced.
+    "no_estimate_yet": both(
+        "no estimate after the last reading yet: it needs an interval between two readings with "
+        "known degree-hours",
+        "nach der letzten Ablesung noch keine Schätzung: Dafür braucht es einen Abschnitt "
+        "zwischen zwei Ablesungen mit bekannten Gradstunden",
+    ),
+    "units_unknown": both(
+        "the units of this interval are not known",
+        "die Einheiten dieses Abschnitts sind nicht bekannt",
+    ),
+    "no_edges": both(
+        "{name} has no readings at the edges of this period",
+        "{name}: keine Ablesungen an Anfang und Ende dieses Zeitraums",
+    ),
+    "no_price_for": both(
+        "{name}: no price for {first} to {last}", "{name}: kein Preis für {first} bis {last}"
+    ),
+    "no_price_day": both("{name}: no price for {day}", "{name}: kein Preis für den {day}"),
+    "factor_unknown_short": both(
+        "{name}: scale or factor unknown", "{name}: Skala oder Faktor unbekannt"
+    ),
+    "factor_unknown": both(
+        "{name}: the scale or rating factor is unknown",
+        "{name}: Die Skala oder der Bewertungsfaktor ist unbekannt",
+    ),
+    "no_estimate_for": both(
+        "{name} has no estimate for {day}", "{name}: keine Schätzung für den {day}"
+    ),
+    "no_readings_yet": both("{name} has no readings yet", "{name}: noch keine Ablesungen"),
+    "no_readings_before": both(
+        "{name} has no readings before {day}", "{name}: keine Ablesungen vor dem {day}"
+    ),
+    "no_estimate_all": both(
+        "{name} has no estimate for all of {day}",
+        "{name}: keine Schätzung für den ganzen {day}",
+    ),
+    "no_estimate_all_why": both(
+        "{name} has no estimate for all of {day}: {why}",
+        "{name}: keine Schätzung für den ganzen {day}: {why}",
+    ),
+    # The notes of the rough scale, of raw units and of the two weeks.
+    "note_rough": both(
+        "Rough euros spread the advance payment over the months, rooms and radiators by their "
+        "units; they add up to the advance payments and cannot foretell a refund or a back "
+        "payment.",
+        "Grobe Euro verteilen die Vorauszahlung nach den Einheiten auf Monate, Räume und "
+        "Heizkörper. Sie ergeben zusammen die Vorauszahlungen und sagen keine Rückzahlung oder "
+        "Nachzahlung voraus.",
+    ),
+    "note_hot_water": both(
+        "The advance payment also covers hot water, so these rough euros are rougher still.",
+        "Die Vorauszahlung enthält auch das Warmwasser, deshalb sind diese groben Euro noch "
+        "gröber.",
+    ),
+    "note_rough_raw": both(
+        "They spread euros over raw units, because a scale or factor is unknown.",
+        "Sie verteilen die Euro nach rohen Einheiten, weil eine Skala oder ein Faktor unbekannt "
+        "ist.",
+    ),
+    "note_extrapolated": both(
+        "Before a year of readings, the year is extrapolated by its degree-days.",
+        "Solange noch kein Jahr abgelesen ist, wird das Jahr nach seinen Gradtagen hochgerechnet.",
+    ),
+    "note_raw": both(
+        "Shares of raw units: while a scale or rating factor is unknown, they may differ from "
+        "what will be billed.",
+        "Anteile an rohen Einheiten: Solange eine Skala oder ein Bewertungsfaktor unbekannt ist, "
+        "können sie von der Abrechnung abweichen.",
+    ),
+    "note_week": both(
+        "Raw units of each radiator compared with itself: a real measurement in any scale.",
+        "Rohe Einheiten jedes Heizkörpers mit sich selbst verglichen: in jeder Skala eine echte "
+        "Messung.",
+    ),
+    # The bill's comparison (rule K6).
+    "bill_no_readings": both("no readings in this period", "keine Ablesungen in diesem Zeitraum"),
+    "bill_no_reading_after": both(
+        "no reading after the reference date yet", "noch keine Ablesung nach dem Stichtag"
+    ),
+    "bill_no_reading_edge": both(
+        "no reading at an edge of the period",
+        "keine Ablesung am Anfang oder Ende des Zeitraums",
+    ),
+    "bill_factor_unknown": both(
+        "the scale or rating factor is unknown",
+        "die Skala oder der Bewertungsfaktor ist unbekannt",
+    ),
+    "bill_nothing_read": both("no readings in the period", "keine Ablesungen im Zeitraum"),
+    "bill_price_only": both(
+        "no readings in this period: the bill gives its price to the periods after it",
+        "keine Ablesungen in diesem Zeitraum: Die Abrechnung liefert ihren Preis für die "
+        "Zeiträume danach",
+    ),
+    # --- the calculator (rule K9): what is missing ---
+    "calc_unknown_change": both(
+        '"{change}" is not a change the calculator knows',
+        "„{change}“ ist keine Änderung, die der Rechner kennt",
+    ),
+    "calc_unknown_room": both(
+        '"{room}" is not a room of the cost configuration',
+        "„{room}“ ist kein Raum der Kostenkonfiguration",
+    ),
+    "calc_no_first_day": both(
+        "the period ends on {end} but has no first day: give the first day (from) too, or "
+        "neither for the default period",
+        "der Zeitraum endet am {end}, hat aber keinen ersten Tag: Gib auch den ersten Tag (von) "
+        "an, oder keinen der beiden für den Standardzeitraum",
+    ),
+    "calc_end_before_start": both(
+        "the period's end {end} lies before its start {start}",
+        "das Ende des Zeitraums {end} liegt vor seinem Anfang {start}",
+    ),
+    "calc_not_driven": both(
+        "{room} ({radiators}): the system does not drive its radiators, so it has no degree-hours",
+        "{room} ({radiators}): Das System steuert die Heizkörper dort nicht, deshalb gibt es "
+        "keine Gradstunden",
+    ),
+    "calc_too_few": both(
+        "{name}: {count} reading interval(s) with positive degree-hours covering {days} days "
+        "from {start} to {end}; the calculator needs at least {least} covering {span} days",
+        "{name}: Ableseabschnitte mit Gradstunden: {count}, zusammen {days} Tage von {start} bis "
+        "{end}. Der Rechner braucht mindestens {least} mit zusammen {span} Tagen",
+    ),
+    "calc_no_readings": both(
+        "no radiator in the chosen rooms has readings",
+        "kein Heizkörper in den gewählten Räumen hat Ablesungen",
+    ),
+    # --- the calculator: what the answer leaves out ---
+    "calc_follows_away": both(
+        "{name} keeps its schedule while the home is away (follows_away: false in "
+        "heating.yaml), so days away change nothing in it.",
+        "{name} behält bei Abwesenheit den Wochenplan (follows_away: false in heating.yaml), "
+        "deshalb ändern Tage unterwegs dort nichts.",
+    ),
+    "caveat_outdoor": both(
+        "The outdoor temperature is the table's long-term monthly mean for some of these "
+        "months, not the real one: a month 2 K colder than its mean, at about 15 K between "
+        "inside and outside, makes the factor and the stated saving about 13 % too large. "
+        "Entering the real monthly values (outdoor_temperatures.months in costs.yaml) removes "
+        "most of it.",
+        "Als Außentemperatur gilt für einige dieser Monate das langjährige Monatsmittel der "
+        "Tabelle, nicht der echte Wert: Ein Monat, der 2 K kälter als sein Mittel war, macht "
+        "bei etwa 15 K zwischen innen und außen den Faktor und die genannte Ersparnis um etwa "
+        "13 % zu groß. Mit den echten Monatswerten (outdoor_temperatures.months in costs.yaml) "
+        "verschwindet das meiste davon.",
+    ),
+    "caveat_setback": both(
+        "This is a longer or deeper setback: it saves less than its degree-hours say, because "
+        "the room and its walls keep heat through the setback and are warmed again afterwards.",
+        "Das ist eine längere oder tiefere Absenkung: Sie spart weniger, als ihre Gradstunden "
+        "sagen, weil Raum und Wände während der Absenkung Wärme halten und danach wieder "
+        "aufgeheizt werden.",
+    ),
+    "caveat_walls": both(
+        "Heat stored in the walls is not modelled: the room follows a changed target with a delay.",
+        "Die in den Wänden gespeicherte Wärme ist nicht berücksichtigt: Der Raum folgt einer "
+        "geänderten Solltemperatur mit Verzögerung.",
+    ),
+    "caveat_neighbours": both(
+        "Heat from and to the neighbours' flats is not modelled.",
+        "Wärme aus den Nachbarwohnungen und dorthin ist nicht berücksichtigt.",
+    ),
+    "caveat_sun": both(
+        "The sun, cooking and people are not modelled.",
+        "Sonne, Kochen und Personen sind nicht berücksichtigt.",
+    ),
+    "caveat_start": both(
+        "The allocators' start temperature is not modelled: a lukewarm radiator may count nothing.",
+        "Die Starttemperatur der Verteiler ist nicht berücksichtigt: An einem lauwarmen "
+        "Heizkörper zählen sie womöglich nichts.",
+    ),
+    "caveat_flow": both(
+        "The building's own regulation of the flow temperature is not modelled.",
+        "Die Regelung der Vorlauftemperatur durch das Haus ist nicht berücksichtigt.",
+    ),
+    "caveat_building": both(
+        "The price per unit depends on the whole building's consumption, so a saving of the "
+        "flat changes the price only a little and the units a lot.",
+        "Der Preis je Einheit hängt vom Verbrauch des ganzen Hauses ab. Sparst du in der "
+        "Wohnung, ändert sich der Preis nur wenig, die Einheiten aber deutlich.",
+    ),
+    "caveat_base": both(
+        "A saving reduces only the consumption share of the bill; the base share stays.",
+        "Sparen senkt nur den Verbrauchsanteil der Abrechnung, die Grundkosten bleiben.",
+    ),
+    "caveat_rule_of_thumb": both(
+        "A widely repeated rule of thumb says each kelvin less saves about 6 % of the heating "
+        "energy (BUND Naturschutz); the Umweltbundesamt says only that every degree less saves "
+        "energy. The figure above is this flat's own.",
+        "Eine oft genannte Faustregel sagt, jedes Grad weniger spare etwa 6 % Heizenergie (BUND "
+        "Naturschutz). Das Umweltbundesamt sagt nur, dass jedes Grad weniger Energie spart. Die "
+        "Zahl oben ist die eigene dieser Wohnung.",
+    ),
+    # --- the calculator: why there are no euros ---
+    "calc_factor_unknown": both(
+        "the scale or rating factor of an allocator is unknown",
+        "die Skala oder der Bewertungsfaktor eines Verteilers ist unbekannt",
+    ),
+    "calc_no_price_day": both("no price covers {day}", "kein Preis gilt für den {day}"),
+    "calc_no_price_days": both(
+        "no price covers {first} to {last} ({count} days with a change)",
+        "kein Preis gilt für {first} bis {last} (Tage mit einer Änderung: {count})",
+    ),
+    # --- the cooling's and the devices' electricity (rules K8 and K13) ---
+    "note_hourly": both(
+        "Counted up to the last full hour, from Home Assistant's hourly statistics.",
+        "Gezählt bis zur letzten vollen Stunde, aus den Stundenstatistiken von Home Assistant.",
+    ),
+    "note_unverified": both(
+        "Unverified: the unit's own energy counter, not yet compared with a metering plug or "
+        "the flat's meter (the hardware acceptance checklist; cooling.verified in costs.yaml).",
+        "Ungeprüft: der eigene Energiezähler des Geräts, noch nicht mit einer Messsteckdose "
+        "oder dem Wohnungszähler verglichen (Hardware-Abnahmeliste; cooling.verified in "
+        "costs.yaml).",
+    ),
+    "no_price_configured": both(
+        "no electricity price is configured ({section}.prices or {section}.price_entity)",
+        "es ist kein Strompreis eingetragen ({section}.prices oder {section}.price_entity)",
+    ),
+    "no_price_hours": both(
+        "no electricity price covers {count} hour(s) with energy, {span}",
+        "für Stunden mit Verbrauch gilt kein Strompreis (Anzahl: {count}), {span}",
+    ),
+    "other_rooms_unpriced": both(
+        "another room's hours have no price", "Stunden eines anderen Raums haben keinen Preis"
+    ),
+    "cool_coarse": both(
+        "Coarser than the heating's answer: the PortaSplit regulates on its own sensor near the "
+        "floor, and the sun on the room, the window kept ajar for the refrigerant line and the "
+        "hours it runs decide more of its electricity than the outdoor temperature does.",
+        "Gröber als die Antwort für die Heizung: Die PortaSplit regelt nach ihrem eigenen "
+        "Fühler in Bodennähe, und die Sonne im Raum, das für die Kältemittelleitung gekippte "
+        "Fenster und die Laufzeit bestimmen ihren Stromverbrauch stärker als die "
+        "Außentemperatur.",
+    ),
+    "cool_table": both(
+        "For some of the hours cooled the outdoor temperature is the table's long-term monthly "
+        "mean, not a measured one: name the outdoor unit's temperature sensor "
+        "(outdoor_temperature under cooling.rooms) for a better answer.",
+        "Für einige der gekühlten Stunden gilt als Außentemperatur das langjährige Monatsmittel "
+        "der Tabelle, kein gemessener Wert: Trage den Temperaturfühler des Außengeräts ein "
+        "(outdoor_temperature unter cooling.rooms), dann wird die Antwort besser.",
+    ),
+    "cool_recomputed": both(
+        "The same hours are recomputed with the changed target: a higher target would also "
+        "have started the unit later and less often, which this does not model.",
+        "Es werden dieselben Stunden mit der geänderten Solltemperatur neu berechnet: Bei "
+        "höherer Solltemperatur wäre das Gerät auch später und seltener angelaufen, das ist "
+        "nicht berücksichtigt.",
+    ),
+    "cool_own_counter": both(
+        "The counter is the unit's own; it was compared with a meter on the checklist's day only.",
+        "Der Zähler ist der des Geräts. Er wurde nur am Tag der Abnahme mit einem Messgerät "
+        "verglichen.",
+    ),
+    "cool_not_configured": both(
+        "no cooling costs are configured (cooling in costs.yaml)",
+        "es sind keine Kühlkosten eingerichtet (cooling in costs.yaml)",
+    ),
+    "cool_unknown_room": both(
+        '"{room}" is not a cooled room of the cost configuration',
+        "„{room}“ ist kein gekühlter Raum der Kostenkonfiguration",
+    ),
+    "cool_not_verified": both(
+        "the energy counter has not been compared with a meter yet (the hardware acceptance "
+        "checklist; cooling.verified in costs.yaml): the calculator needs {days} days of "
+        "verified counter",
+        "der Energiezähler wurde noch nicht mit einem Messgerät verglichen "
+        "(Hardware-Abnahmeliste; cooling.verified in costs.yaml): Der Rechner braucht {days} "
+        "Tage mit geprüftem Zähler",
+    ),
+    "cool_too_few": both(
+        "{name}: {count} day(s) of verified counter without a held hour from {first} to {end}; "
+        "the calculator needs at least {least}",
+        "{name}: Tage mit geprüftem Zähler ohne zurückgehaltene Stunde von {first} bis {end}: "
+        "{count}. Der Rechner braucht mindestens {least}",
+    ),
+    "cool_no_hour": both(
+        "{name}: the unit cooled no hour with the outdoor temperature above the target from "
+        "{first} to {end}, so the counter cannot be related to the weather",
+        "{name}: Von {first} bis {end} hat das Gerät in keiner Stunde gekühlt, in der es "
+        "draußen wärmer als die Solltemperatur war. Der Zähler lässt sich so nicht mit dem "
+        "Wetter verbinden",
+    ),
 }
 
 

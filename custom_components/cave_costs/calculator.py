@@ -31,10 +31,12 @@ from typing import Any, Final
 
 from . import estimate, model
 from .counters import Hour, hour_key, hour_start
+from .language import Date, Num
 from .ledger import day_start
 from .model import Chain, Kind, Rough
 from .money import cents
 from .schema import CostsConfig
+from .texts import say
 
 COMFORT_TEMPERATURE: Final = "comfort_temperature"
 ECO_TEMPERATURE: Final = "eco_temperature"
@@ -71,30 +73,12 @@ _AWAY_INSTEAD: Final = ("comfort", "preheat", "eco")
 MIN_INTERVALS: Final = 3
 MIN_DAYS: Final = 90
 
-CAVEAT_OUTDOOR: Final = (
-    "The outdoor temperature is the table's long-term monthly mean for some of these months, not "
-    "the real one: a month 2 K colder than its mean, at about 15 K between inside and outside, "
-    "makes the factor and the stated saving about 13 % too large. Entering the real monthly "
-    "values (outdoor_temperatures.months in costs.yaml) removes most of it."
-)
-CAVEAT_SETBACK: Final = (
-    "This is a longer or deeper setback: it saves less than its degree-hours say, because the "
-    "room and its walls keep heat through the setback and are warmed again afterwards."
-)
-CAVEAT_WALLS: Final = (
-    "Heat stored in the walls is not modelled: the room follows a changed target with a delay."
-)
-CAVEATS_ALWAYS: Final = (
-    "Heat from and to the neighbours' flats is not modelled.",
-    "The sun, cooking and people are not modelled.",
-    "The allocators' start temperature is not modelled: a lukewarm radiator may count nothing.",
-    "The building's own regulation of the flow temperature is not modelled.",
-    "The price per unit depends on the whole building's consumption, so a saving of the flat "
-    "changes the price only a little and the units a lot.",
-    "A saving reduces only the consumption share of the bill; the base share stays.",
-    "A widely repeated rule of thumb says each kelvin less saves about 6 % of the heating energy "
-    "(BUND Naturschutz); the Umweltbundesamt says only that every degree less saves energy. The "
-    "figure above is this flat's own.",
+CAVEAT_OUTDOOR: Final = say("caveat_outdoor")
+CAVEAT_SETBACK: Final = say("caveat_setback")
+CAVEAT_WALLS: Final = say("caveat_walls")
+CAVEATS_ALWAYS: Final = tuple(
+    say(f"caveat_{what}")
+    for what in ("neighbours", "sun", "start", "flow", "building", "base", "rule_of_thumb")
 )
 
 
@@ -347,11 +331,11 @@ def calculate(
     """Answer the question, or say what is missing (rule K9)."""
     answer = Answer(question, answered=False)
     if question.change not in CHANGES:
-        answer.missing.append(f'"{question.change}" is not a change the calculator knows')
+        answer.missing.append(say("calc_unknown_change", change=question.change))
         return answer
     rooms = [room for room in config.rooms if question.room in (None, room.id)]
     if not rooms:
-        answer.missing.append(f'"{question.room}" is not a room of the cost configuration')
+        answer.missing.append(say("calc_unknown_room", room=question.room))
         return answer
     start, end = (
         (question.start, question.end)
@@ -361,13 +345,10 @@ def calculate(
     if question.start is not None and question.end is None:
         start, end = question.start, now.astimezone(tz).date()
     if question.start is None and question.end is not None:
-        answer.missing.append(
-            f"the period ends on {question.end} but has no first day: give the first day "
-            "(from) too, or neither for the default period"
-        )
+        answer.missing.append(say("calc_no_first_day", end=Date(question.end)))
         return answer
     if end < start:
-        answer.missing.append(f"the period's end {end} lies before its start {start}")
+        answer.missing.append(say("calc_end_before_start", end=Date(end), start=Date(start)))
         return answer
     answer.period = (start, end)
     begins = day_start(start, tz)
@@ -385,10 +366,7 @@ def calculate(
         records = hours.get(room.id)
         if room.own or records is None:
             names = ", ".join(chain.radiator.name for chain in radiators)
-            answer.excluded.append(
-                f"{room.name} ({names}): the system does not drive its radiators, so it has no "
-                "degree-hours"
-            )
+            answer.excluded.append(say("calc_not_driven", room=room.name, radiators=names))
             continue
         for radiator_chain in radiators:
             found = estimate.intervals(radiator_chain, records, config.outdoor, tz)
@@ -398,9 +376,16 @@ def calculate(
             name = radiator_chain.radiator.name
             if len(fitted) < MIN_INTERVALS or days < MIN_DAYS:
                 answer.missing.append(
-                    f"{name}: {len(fitted)} reading interval(s) with positive degree-hours "
-                    f"covering {days:.1f} days from {start} to {end}; the calculator needs at "
-                    f"least {MIN_INTERVALS} covering {MIN_DAYS} days"
+                    say(
+                        "calc_too_few",
+                        name=name,
+                        count=len(fitted),
+                        days=Num(days, ".1f"),
+                        start=Date(start),
+                        end=Date(end),
+                        least=MIN_INTERVALS,
+                        span=MIN_DAYS,
+                    )
                 )
                 continue
             found_fit = estimate.fit(fitted)
@@ -410,7 +395,7 @@ def calculate(
                 still_rooms.append(room.name)
             chosen.append((radiator_chain, records, fitted, found_fit, still))
     if not chosen and not answer.missing:
-        answer.missing.extend(answer.excluded or ["no radiator in the chosen rooms has readings"])
+        answer.missing.extend(answer.excluded or [say("calc_no_readings")])
     if answer.missing:
         return answer
 
@@ -464,11 +449,7 @@ def calculate(
         answer.percent = _round(total / read * 100, 1)
         answer.percent_range = (_round(low / read * 100, 1), _round(high / read * 100, 1))
     _price(config, answer, rated, rough, parts)
-    answer.caveats.extend(
-        f"{name} keeps its schedule while the home is away (follows_away: false in heating.yaml), "
-        "so days away change nothing in it."
-        for name in still_rooms
-    )
+    answer.caveats.extend(say("calc_follows_away", name=name) for name in still_rooms)
     if seen and real < seen:
         answer.caveats.append(CAVEAT_OUTDOOR)
     setback = _is_setback(question) and not all(still for *_, still in chosen)
@@ -519,14 +500,14 @@ def _price(
             low += ends[0]
             high += ends[1]
     if unknown_factor:
-        answer.not_priced = "the scale or rating factor of an allocator is unknown"
+        answer.not_priced = say("calc_factor_unknown")
         return
     if no_price:
         first, last = min(no_price), max(no_price)
         answer.not_priced = (
-            f"no price covers {first}"
+            say("calc_no_price_day", day=Date(first))
             if first == last
-            else f"no price covers {first} to {last} ({len(no_price)} days with a change)"
+            else say("calc_no_price_days", first=Date(first), last=Date(last), count=len(no_price))
         )
         return
     if not kinds:

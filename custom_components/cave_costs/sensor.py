@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .entity import CostsEntity, Planned, attributes, planned_for
+from .language import current
 from .report import Shown
 
 if TYPE_CHECKING:
@@ -127,4 +128,4 @@ class CostSensor(CostsEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         shown = self._shown()
-        return attributes(shown.attributes) if shown else None
+        return attributes(shown.attributes, current(self.hass)) if shown else None
