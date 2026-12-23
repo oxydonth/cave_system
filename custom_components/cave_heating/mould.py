@@ -297,8 +297,8 @@ class MouldGuard:
         self.hold = hold
         # The language a warning is written in: the kept text is shown again as it was sent.
         self.language: Callable[[], str] = lambda: ENGLISH
-        # E16 of concept section 5.15: what to say in place of the advice to air while airing
-        # the room would bring damp in: ``damp`` for a marked room, ``moist`` for another one.
+        # E16 of concept section 5.15: what to say in place of the advice to air: ``damp`` for
+        # a marked room, ``moist`` for another one while airing would bring damp in.
         self.no_airing: Callable[[str], str | None] = lambda _room: None
         self.switch_on = False
         self.protection_temperature = PROTECTION_TEMPERATURE

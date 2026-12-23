@@ -1322,8 +1322,9 @@ second phone, see "Sending a copy to a second phone" above.
 A message that is no longer true is removed, from the interface and the phone: the evening hint
 when it gets warmer outside than in the coolest room it named, the morning hint when it is no
 longer warmer outside than in the room it named (at the latest at midnight), a damp room's when
-airing does no harm again or its window is closed. While a marked room is damp, its "Mould risk"
-and "High humidity" messages say when airing would have brought damp in, instead of advising it.
+airing has done no harm for 15 minutes or its window is closed (at the latest, a window's at the
+end of its day, the other after 7 days). The "Mould risk" and "High humidity" messages of a marked
+room always say to air briefly only while the dashboard shows that airing does no harm.
 
 **Where to hang the outdoor sensor:** on the north side, in the shade, in free air. A sensor in the
 sun reads several degrees high; in its graph a sunny hour shows as a sharp rise that a shaded one

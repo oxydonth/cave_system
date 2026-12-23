@@ -189,20 +189,16 @@ async def test_without_the_list_nothing_reads_the_sensor(
     assert shown.messages == []
 
 
-@pytest.mark.parametrize(
-    ("sensor", "advice"),
-    [
-        ("on", "airing would probably have brought damp in. Air it only while the dashboard"),
-        ("off", "time to air the room"),
-        ("unavailable", "time to air the room"),
-    ],
-)
-async def test_while_airing_brings_damp_in_it_is_not_advised(
-    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory, sensor: str, advice: str
+@pytest.mark.parametrize("sensor", ["on", "off", "unavailable"])
+async def test_a_room_with_an_airing_sensor_is_told_to_air_only_while_it_does_no_harm(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory, sensor: str
 ) -> None:
-    """Work package 87 (E16). The level (when it is told) is the same in all three."""
+    """Work package 87 (E16): one sentence in every state, so that the message, which stays,
+    never says the opposite of the room's other message."""
     listed(hass)
     hass.states.async_set("binary_sensor.cave_bathroom_airing_damp", sensor)
     humidity(hass, "75")
     await advance(hass, freezer, 1)
-    assert [advice in message for message in shown.messages] == [True], shown.messages
+    (message,) = shown.messages
+    assert "but only while the dashboard shows that airing does no harm." in message
+    assert "time to air the room" not in message

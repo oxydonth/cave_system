@@ -278,6 +278,7 @@ class SummerHints:
             moments.append(self._removal_end(now))
         if self.morning_room:
             moments.append(self._morning_end(now))
+        moments += [self._damp_end(room_id, now) for room_id in self.damp_stands]
         future = [moment for moment in moments if moment > now]
         return min(future) if future else None
 
@@ -290,6 +291,15 @@ class SummerHints:
         """E15: the end of the day of the morning hint."""
         sent = self.morning_sent or self._day(now)
         return self._at(sent + timedelta(days=1), clock(0, 0))
+
+    def _damp_end(self, room_id: str, now: datetime) -> datetime:
+        """E15: a window's message ends at the latest with its day, the change's when the next
+        one may be told."""
+        window = self.damp_stands[room_id] == "window"
+        sent = (self.window_sent if window else self.damp_sent).get(room_id)
+        if sent is None:
+            return now
+        return self._at(sent + (timedelta(days=1) if window else DAMP_EVERY), clock(0, 0))
 
     def _clamp(self, now: datetime) -> None:
         """A date or moment ahead of now was noted by a clock that was ahead and counts as now:
@@ -336,6 +346,7 @@ class SummerHints:
             "removal",
             "morning_removal",
         }
+        known |= {f"damp:{room.id}" for room in inputs.damp}
         for key in set(self._since) - known:  # a room gone from the file
             del self._since[key]
         sources = [
@@ -559,6 +570,9 @@ class SummerHints:
     def _damp(self, now: datetime, inputs: Inputs, outcome: Outcome) -> None:
         today = self._day(now)
         self.now_damp = {}
+        for room_id in list(self.damp_stands):
+            if now >= self._damp_end(room_id, now):
+                self._unstand(room_id, outcome)
         for room in inputs.damp:
             # E15: the message of a window goes once no source says it is open.
             if self.damp_stands.get(room.id) == "window" and room.open is None and room.watched:
@@ -572,14 +586,16 @@ class SummerHints:
                 inputs.humidity,
                 self.config.wall_below,
             )
+            # E15: after 15 minutes without a break, as the hints' removals.
+            harmless = judged is not None and not judged.damp and room.id in self.damp_stands
+            if self._held(f"damp:{room.id}", harmless, now):
+                self._unstand(room.id, outcome)
             if judged is None:
                 continue
             self.now_damp[room.id] = judged.damp
             self.damp[room.id] = judged.damp
             if not judged.damp:
                 self.pending.discard(room.id)
-                if room.id in self.damp_stands:
-                    self._unstand(room.id, outcome)
             elif previous is False:
                 self.pending.add(room.id)
             if not self.switch_on:

@@ -657,7 +657,7 @@ def cellar_window(window: str | None) -> DampRoom:
 @pytest.mark.parametrize("window", [None, "contact"])
 def test_the_damp_message_goes_when_airing_does_no_harm_again(window: str | None) -> None:
     clock = told_damp(cellar_window(window))
-    clock.until(at(9, 20), damp_inputs(dry=True, cellar=cellar_window(window)))
+    clock.until(at(9, 30), damp_inputs(dry=True, cellar=cellar_window(window)))
     assert [key for _, key in clock.cleared] == ["damp_cellar"]
 
 
@@ -681,7 +681,7 @@ def test_a_message_that_stood_before_a_restart_still_goes() -> None:
     first = told_damp()
     restarted = run(at(9, 11))
     restarted.module.restore(first.module.to_dict(), at(9, 11))
-    restarted.until(at(9, 20), damp_inputs(dry=True))
+    restarted.until(at(9, 30), damp_inputs(dry=True))
     assert [key for _, key in restarted.cleared] == ["damp_cellar"]
 
 
@@ -690,6 +690,59 @@ def test_a_room_that_loses_its_mark_loses_its_message() -> None:
     clock.module.configure(SummerHintsConfig(), set())
     clock.until(at(9, 20), Inputs(sensor=20.0))
     assert [key for _, key in clock.cleared] == ["damp_cellar"]
+
+
+def test_the_damp_message_goes_only_after_15_minutes_of_no_harm() -> None:
+    clock = told_damp(cellar_window(None))
+    clock.until(at(9, 20), damp_inputs(dry=True, cellar=cellar_window(None)))
+    clock.until(at(9, 40), damp_inputs(cellar=cellar_window(None)))
+    assert clock.cleared == [], "damp again within the 15 minutes"
+    start = clock.now
+    clock.until(start + 20 * MIN, damp_inputs(dry=True, cellar=cellar_window(None)))
+    assert clock.cleared == [(start + 15 * MIN, "damp_cellar")]
+
+
+DEAD = Inputs(sensor=None, damp=(replace(CELLAR_DRY, temperature=None, humidity=None),))
+
+
+@pytest.mark.parametrize(
+    ("window", "end"), [("contact", at(0, 0, day=13)), (None, at(0, 0, day=19))]
+)
+def test_a_damp_rooms_message_ends_also_with_dead_sensors_and_after_a_restart(
+    window: str | None, end: datetime
+) -> None:
+    """A window's message at the end of its day, the change's 7 days after it was sent."""
+    first = told_damp(replace(CELLAR_DRY, open=window))
+    assert len(first.messages) == 1
+    for start in (first, restarted_at(first, at(9, 11))):
+        module = start.module
+        module.step(start.now, DEAD)
+        deadlines = []
+        moment = start.now
+        while (moment := module.next_deadline(moment)) is not None and moment <= end:
+            deadlines.append(moment)
+        assert end in deadlines
+        start.now = end - 2 * MIN
+        start.until(end - MIN, DEAD)
+        assert start.cleared == []
+        start.until(end + MIN, DEAD)
+        assert start.cleared == [(end, "damp_cellar")]
+
+
+@pytest.mark.parametrize("field", ["damp_sent", "morning_sent", "cooled_at"])
+def test_a_clock_back_while_running_clamps_every_stored_moment(field: str) -> None:
+    module = hints()
+    ahead = at(9).replace(year=2028)
+    module.damp_sent = {"cellar": ahead.date()}
+    module.morning_sent = ahead.date()
+    module.cooled_at = ahead
+    module.step(at(9), Inputs(sensor=20.0))
+    expected = {
+        "damp_sent": {"cellar": at(9).date()},
+        "morning_sent": at(9).date(),
+        "cooled_at": at(9),
+    }
+    assert getattr(module, field) == expected[field]
 
 
 def told_morning(temperature: float = 24.0) -> Run:

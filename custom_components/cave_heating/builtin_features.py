@@ -60,7 +60,6 @@ from .summer_hints import (
     DampRoom,
     SummerHints,
     SummerHintsConfig,
-    judge_damp,
 )
 from .summer_hints import Inputs as HintInputs
 from .summer_hints import Room as HintRoom
@@ -127,8 +126,8 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
         return guard
 
     def _no_airing(self, room_id: str) -> str | None:
-        """E16 of concept section 5.15: whether "Mould risk" says not to air now. A failure
-        leaves the message as it was."""
+        """E16 of concept section 5.15: what "Mould risk" says in place of the advice to air. A
+        failure leaves the message as it was."""
         try:
             return self.host.airing_brings_damp(room_id)
         except Exception:  # the guard's message must not be lost to the summer hints
@@ -1010,9 +1009,10 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
     # --- E16 and the entities ---------------------------------------------------------------
 
     def airing_brings_damp(self, room_id: str, now: datetime) -> str | None:
-        """E16: ``damp`` for a marked room while its sensor is on; ``moist`` for another one,
-        while the block and the outdoor humidity are configured and the outdoor dew point is at
-        or above the room's (A4's two values). None whenever a value is missing."""
+        """E16: ``damp`` for a marked room, whatever its sensor says now, for its message stands
+        for days; ``moist`` for another one while the block and the outdoor humidity are
+        configured and the outdoor dew point is at or above the room's (A4's two values). None
+        otherwise, and whenever a value is missing."""
         host, hints = self.host, self.instance
         if hints is None:
             return None
@@ -1021,19 +1021,11 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
         room = rooms.get(room_id)
         if room is None:
             return None
+        if room.damp_in_summer:
+            return "damp"
         temperature = self._reading(room.temperature_sensor, now, config.timing.sensor_stale)
         humidity = self._reading(room.humidity_sensor, now, config.timing.sensor_stale)
         outside = self._reading(config.outdoor_humidity, now, config.timing.sensor_stale)
-        if room.damp_in_summer:
-            judged = judge_damp(
-                hints.damp.get(room_id),
-                temperature,
-                humidity,
-                self._outdoor(config.outdoor_temperature, now),
-                self._reading(config.outdoor_humidity, now, FRESH),
-                hints.config.wall_below,
-            )
-            return "damp" if judged is not None and judged.damp else None
         outdoor = outdoor_dew_point(host.outdoor, outside)
         if outdoor is None or temperature is None or humidity is None or not 0 < humidity <= 100:
             return None

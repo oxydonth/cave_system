@@ -564,23 +564,39 @@ async def test_without_the_block_the_mould_message_is_as_before(
     assert "Air the room briefly" in mould_text(notes, "room_a")
 
 
-@pytest.mark.parametrize(
-    ("outdoor", "advice"),
-    [
-        ("28.0", "airing would probably have brought damp in. Air it only while the dashboard"),
-        ("2.0", "Air the room briefly"),
-    ],
-)
-async def test_the_mould_message_of_a_marked_room_follows_its_sensor(
-    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes, outdoor: str, advice: str
+CONDITION = "but only while the dashboard shows that airing does no harm."
+
+
+@pytest.mark.parametrize("outdoor", [("28.0", "60"), ("2.0", "60"), ("28.0", "unavailable")])
+async def test_the_mould_message_of_a_marked_room_is_one_sentence_in_every_state(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes, outdoor: tuple[str, str]
 ) -> None:
     await mould_after_two_hours(
         home,
         freezer,
         heating(mould={}),
-        **{CELLAR_H: "88", OUTDOOR_T: outdoor, OUTDOOR_H: "60"},
+        **{CELLAR_H: "88", OUTDOOR_T: outdoor[0], OUTDOOR_H: outdoor[1]},
     )
-    assert advice in mould_text(notes, "cellar")
+    state = {"28.0": "on", "2.0": "off"}[outdoor[0]] if outdoor[1] == "60" else "unavailable"
+    assert home.state(DAMP).state == state
+    text = mould_text(notes, "cellar")
+    assert CONDITION in text
+    assert "Air the room briefly" not in text
+
+
+async def test_the_two_messages_of_a_marked_room_never_advise_the_opposite(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """A mould warning on a dry day still stands when the air outside turns damp."""
+    simulated = await mould_after_two_hours(
+        home, freezer, heating(mould={}), **{CELLAR_H: "88", OUTDOOR_T: "10.0", OUTDOOR_H: "60"}
+    )
+    assert notes.of(DAMP_ID) == []
+    await simulated.set(OUTDOOR_T, "28.0")
+    await simulated.to(11, 8)
+    damp = texts(notes.of(DAMP_ID))[-1]
+    assert damp.startswith("Better not air Cellar")
+    assert CONDITION in mould_text(notes, "cellar")
 
 
 async def test_a_weather_second_source_is_read(
@@ -656,7 +672,7 @@ async def test_the_marked_rooms_advice_holds_with_the_switch_off(
     await hass.services.async_call("switch", "turn_off", {"entity_id": SWITCH}, blocking=True)
     simulated.values.update({CELLAR_H: "88", OUTDOOR_T: "28.0", OUTDOOR_H: "60"})
     await simulated.to(11, 4)
-    assert "airing would probably have brought damp in" in mould_text(notes, "cellar")
+    assert CONDITION in mould_text(notes, "cellar")
 
 
 async def test_a_silent_outdoor_humidity_says_nothing_after_90_minutes(
@@ -765,5 +781,16 @@ async def test_the_damp_message_is_removed_from_the_phone(
     await simulated.to(12, 8)
     assert len(notes.of(DAMP_ID)) == 1
     await simulated.set(OUTDOOR_H, "20")
-    await simulated.to(12, 8, 20)
+    await simulated.to(12, 8, 30)
     assert [call["notification_id"] for call in notes.cleared] == [DAMP_ID]
+
+
+async def test_the_hints_own_second_source_counts_for_the_window_reminder(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The reminder's own reading is 21.5 °C; the hints' weather says 14 °C, below 15."""
+    simulated = await started(home, freezer, heating(hints={"weather": WEATHER}))
+    simulated.weather = 14.0
+    await cool_evening(simulated)
+    assert notes.of(HINT_ID) == []
+    assert home.state(SWITCH).attributes["last"]["evening"]["result"] == "cold_outside"

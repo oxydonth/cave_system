@@ -112,14 +112,13 @@ TEXTS: Final = {
         "{advice}, and heat it to at least {warmth}.",
         "{advice} und heize auf mindestens {warmth}.",
     ),
-    # E16: in place of the advice to air while airing would bring damp in.
+    # E16: in place of the advice to air, for a marked room (damp) or a damp day (moist).
     "mould_unheated_damp": both(
-        "When this was written, airing would probably have brought damp in. Air it only while the "
-        "dashboard says that airing does no harm. "
+        "Air it briefly with the window wide open, but only while the dashboard shows that "
+        "airing does no harm. "
         "Warm it to at least {warmth} by other means: the heating has no thermostat in it.",
-        "Als diese Meldung entstand, hätte Lüften wahrscheinlich Feuchte hineingebracht. "
-        "Lüfte nur, "
-        "solange das Dashboard zeigt, dass Lüften nicht schadet. "
+        "Lüfte kurz mit weit geöffnetem Fenster, aber nur, solange das Dashboard zeigt, dass "
+        "Lüften nicht schadet. "
         "Wärme den Raum auf andere Weise auf mindestens {warmth}: Die Heizung hat dort "
         "kein Thermostat.",
     ),
@@ -131,12 +130,11 @@ TEXTS: Final = {
         "kein Thermostat.",
     ),
     "mould_protecting_damp": both(
-        "When this was written, airing would probably have brought damp in. Air it only while the "
-        "dashboard says that airing does no harm. "
+        "Air it briefly with the window wide open, but only while the dashboard shows that "
+        "airing does no harm. "
         "The mould protection heats it to at least {warmth} until the risk is low.",
-        "Als diese Meldung entstand, hätte Lüften wahrscheinlich Feuchte hineingebracht. "
-        "Lüfte nur, "
-        "solange das Dashboard zeigt, dass Lüften nicht schadet. "
+        "Lüfte kurz mit weit geöffnetem Fenster, aber nur, solange das Dashboard zeigt, dass "
+        "Lüften nicht schadet. "
         "Der Schimmelschutz heizt auf mindestens {warmth}, bis die Gefahr gering ist.",
     ),
     "mould_protecting_moist": both(
@@ -146,12 +144,11 @@ TEXTS: Final = {
         "Der Schimmelschutz heizt auf mindestens {warmth}, bis die Gefahr gering ist.",
     ),
     "mould_heat_damp": both(
-        "When this was written, airing would probably have brought damp in. Air it only while the "
-        "dashboard says that airing does no harm. "
+        "Air it briefly with the window wide open, but only while the dashboard shows that "
+        "airing does no harm. "
         "Heat it to at least {warmth}.",
-        "Als diese Meldung entstand, hätte Lüften wahrscheinlich Feuchte hineingebracht. "
-        "Lüfte nur, "
-        "solange das Dashboard zeigt, dass Lüften nicht schadet. "
+        "Lüfte kurz mit weit geöffnetem Fenster, aber nur, solange das Dashboard zeigt, dass "
+        "Lüften nicht schadet. "
         "Heize auf mindestens {warmth}.",
     ),
     "mould_heat_moist": both(
