@@ -221,9 +221,10 @@ def test_a_weakened_guard_is_refused(old: str, new: str, said: str) -> None:
     assert any(said in problem for problem in found), found
 
 
-def test_a_card_over_the_size_bound_is_refused() -> None:
-    text = source(WALL) + "\n" * card_check.MAX_LINES
-    assert any("larger than" in problem for problem in card_check.problems(WALL, text))
+def test_a_card_over_either_size_bound_is_refused() -> None:
+    text = source(WALL)
+    for over in (text + "\n" * card_check.MAX_LINES, text + " " * card_check.MAX_BYTES):
+        assert any("larger than" in problem for problem in card_check.problems(WALL, over))
 
 
 def test_another_file_is_not_a_card() -> None:

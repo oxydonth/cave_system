@@ -4,12 +4,10 @@ Beside ``heating.yaml`` a home may have ``costs.yaml``, ``garage.yaml``, ``cooli
 ``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml``, ``bins.yaml`` and
 ``plan.yaml``. Each is one row of ``ROWS``: the file a person edits, its applied copy, the
 validator that judges both, what that validator reads beside the file, and, for the six that are
-Home Assistant integrations, the
-component and the repair issues by which it says that it refused its applied copy. The health
-check, ``update``'s check of a new release, ``restore``'s check of the applied copies, ``apply``,
+Home Assistant integrations, the component and the repair issues by which it says that it refused
+its applied copy. The health check, ``update``'s check of a new release, ``restore``'s check of the applied copies, ``apply``,
 ``demo``, ``status`` and the dashboard's arguments each read the rows in order; none of them names
-a file. A new optional
-integration is a row here, plus its ``cave/<name>.yaml`` and ``.applied`` properties in
+a file. A new optional integration is a row here, plus its ``cave/<name>.yaml`` and ``.applied`` properties in
 ``paths.py`` and its module (``validate``, ``validation_result``, ``store_applied``). The
 validators' modules are imported when a row first uses them, not here: the health check, which the
 watch runs, reads this table, and the validators are not the watch's code.
