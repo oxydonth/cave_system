@@ -3308,7 +3308,7 @@ The recorder at the pinned version (2026.12.2), read in its source; the builder 
 - **Two generated automations per such lamp,** after those of `dusk` in the same file: `cave_lamp_lived_in_<lamp id>` (B18) and `cave_lamp_lived_in_end_<lamp id>` (B19).
 - **The helper** `input_boolean.cave_lived_in_pause` ("Holiday lamps paused") in the package `cave_lamps.yaml`, without `initial`.
 - **The dashboard:** with the holiday's card on "More", only while a lamp has the key, a line per lamp (name, from when, until when) and the helper's tile. Nothing elsewhere.
-- **The documents:** concept sections 4.5 ("Generated automations"), 5.11 (one bullet), 18.3 (B17 to B22, and B1 and B9, by which only B9 switches a lamp on), 18.4 and 19.3 (C4 and C5); `cameras.md` and `messages.md` (B21); a section of `docs/lamps.md` (below).
+- **The documents:** concept sections 4.5 ("Generated automations"), 5.11 (one bullet), 18.3 (B17 to B22, and B1 and B9, by which only B9 switches a lamp on), 18.4 and 20.3 (C4 and C5); `cameras.md` and `messages.md` (B21); a section of `docs/lamps.md` (below).
 
 **The key**
 
@@ -3355,7 +3355,7 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 - **B20 Never on outside the evening,** whatever happens. A plug that comes back on by "restore last" (B2) is switched off by B3 as before.
 - **B21 The camera.** A camera may take the change of light for a movement. It is told all the same, and if a lamp with `lived_in` changed in the 60 seconds before the movement, the message
   - ends with "A lamp was switched shortly before." ("Kurz davor wurde eine Lampe geschaltet.") and nothing else about it;
-  - has a tag and a `notification_id` of its own, `cave_camera_<camera id>_lamp`, so that it never replaces a real movement's;
+  - has a tag and a `notification_id` of its own, `cave_camera_motion_<camera id>-lamp` (no camera id has a `-`), so that it never replaces a real movement's;
   - does not begin the quiet time (`quiet_for`).
 
   This is worked out from the event's time and the lamps' `last_changed` in the first action, before `wait_for_arrival`. The generator gives the cameras' automations the lamps of the applied `lamps.yaml`. A movement during the wait is not told by itself, as today (C4).

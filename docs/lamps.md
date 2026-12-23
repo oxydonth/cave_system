@@ -557,8 +557,10 @@ until you switch it back, also across restarts.
 
 **Limits with somebody home.**
 
-- A restart of Home Assistant after you have come home can leave a lamp of the look on past
-  `off_at`, or switch off once at `off_at` one that was switched on by hand before the restart.
+- A restart of Home Assistant on the evening you come home, before or after you do, can leave a
+  lamp of the look on past `off_at`, or switch off once at `off_at` one that was switched on by
+  hand before the restart.
+- Entering, changing or deleting a holiday while a lamp is on can switch it off once at `off_at`.
 - A reload or a failure of `cave_heating`, a phone that is not recognised, or a holiday still in
   effect can switch a lamp off once at `off_at`; a failure and such a phone also once after a
   start. Switched on again, it stays on.
