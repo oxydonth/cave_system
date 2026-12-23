@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave Bins",
+        "description": "Cave Bins sets itself up from the file cave/bins.yaml on the server."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave Bins is already set up.",
+      "configured_by_file": "Cave Bins is configured through the file cave/bins.yaml on the server and applied with ./cave apply. It sets itself up when Home Assistant starts; there is nothing to add here."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Cave Bins is not loaded."
+    },
+    "reload_failed": {
+      "message": "The applied bins.yaml is not valid, so the running configuration stays: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "The bins' configuration is not valid",
+      "description": "{path} cannot be used, so no collection is shown or announced:\n{errors}\n\nCorrect cave/bins.yaml and run ./cave apply."
+    },
+    "entity_id_taken": {
+      "title": "The bins' entity did not get its ID",
+      "description": "{expected} is taken by another entity, so this one is {actual}; the dashboard uses {expected}. Rename or remove the other entity, then reload Cave Bins."
+    },
+    "stored_state_unreadable": {
+      "title": "Cave Bins could not read part of its stored state",
+      "description": "These parts could not be read and started from their first-start values:\n{parts}"
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Reload",
+      "description": "Reads the applied bins.yaml and the dates again."
+    }
+  }
+}

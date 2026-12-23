@@ -174,6 +174,28 @@ class Paths:
         return self.ha_config / "cave" / ".applied" / "parcels.yaml"
 
     @property
+    def bins(self) -> Path:
+        """``cave/bins.yaml``: the bins, as edited; optional (concept 21.3)."""
+        return self.ha_config / "cave" / "bins.yaml"
+
+    @property
+    def bins_applied(self) -> Path:
+        """``cave/.applied/bins.yaml``: the last version that passed validation; only in a home
+        with bins."""
+        return self.ha_config / "cave" / ".applied" / "bins.yaml"
+
+    @property
+    def bins_calendar(self) -> Path:
+        """``cave/bins.ics``: the city's calendar, which holds the home's address; read by
+        ``apply`` only (concept 21.3)."""
+        return self.ha_config / "cave" / "bins.ics"
+
+    @property
+    def bins_dates(self) -> Path:
+        """``cave/.applied/bins-dates.json``: bin ids and dates taken from the calendar."""
+        return self.ha_config / "cave" / ".applied" / "bins-dates.json"
+
+    @property
     def plan(self) -> Path:
         """``cave/plan.yaml``: the floor plan, as edited; optional (concept 4.2 and 6)."""
         return self.ha_config / "cave" / "plan.yaml"

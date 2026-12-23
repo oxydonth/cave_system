@@ -284,6 +284,18 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | the contact says the door is not closed | der Kontakt meldet, dass das Tor nicht geschlossen ist |
 | the arrival rule opened the door less than {span} before (the repeat lock) | die Ankunftsregel hat das Tor vor weniger als {span} geöffnet (Wiederholsperre) |
 
+## Bins
+
+| English | Deutsch |
+|---|---|
+| Bins | Müll |
+| Tomorrow: {names}. | Morgen: {names}. |
+| The bin calendar reaches until {date}. Fetch the new one from the city's page, put it on the server as cave/bins.ics and run ./cave apply. | Der Abfallkalender reicht bis zum {date}. Lade den neuen von der Seite der Stadt, lege ihn auf dem Server als cave/bins.ics ab und führe ./cave apply aus. |
+| The city's calendar has entries that fit no bin, on {dates}. Add them to match or ignore in cave/bins.yaml and run ./cave apply. | Der Kalender der Stadt hat Einträge, die zu keiner Tonne passen, am {dates}. Ergänze sie in cave/bins.yaml bei match oder ignore und führe ./cave apply aus. |
+| {count} more days | {count} weiteren Tagen |
+| and | und |
+| The bin calendar ends today. Fetch the new one from the city's page, put it on the server as cave/bins.ics and run ./cave apply. | Der Abfallkalender endet heute. Lade den neuen von der Seite der Stadt, lege ihn auf dem Server als cave/bins.ics ab und führe ./cave apply aus. |
+
 ## Costs
 
 | English | Deutsch |
@@ -587,6 +599,7 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | laundry validator | der Wäschedatei |
 | parcels validator | der Paketdatei |
 | cameras validator | der Kameradatei |
+| bins validator | der Mülltonnendatei |
 | plan validator | der Grundrissdatei |
 | CAVE_BACKUP_KEEP={value} in .env must be a whole number of at least 1 | CAVE_BACKUP_KEEP={value} in .env muss eine ganze Zahl ab 1 sein |
 | CAVE_BACKUP_KEEP_WEEKS={value} in .env must be a whole number of at least 0 | CAVE_BACKUP_KEEP_WEEKS={value} in .env muss eine ganze Zahl ab 0 sein |

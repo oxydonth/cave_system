@@ -10,6 +10,7 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--cameras /config/cave/.applied/cameras.yaml] \\
         [--laundry /config/cave/.applied/laundry.yaml] \\
         [--parcels /config/cave/.applied/parcels.yaml] \\
+        [--bins /config/cave/.applied/bins.yaml] \\
         [--plan /config/cave/.applied/plan.yaml]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6), laid out for a phone by
@@ -18,7 +19,8 @@ matters at a glance: a banner while something needs attention, who is home with 
 "Leaving now" and "Back home", every room on one line (an open window shown on it), the lamps'
 tiles with ``--lamps`` and under them, with a remote, what each of its buttons does (B7), the
 garage door (``--garage``), each cooled room (``--cooling``), each machine (``--laundry``) and
-the parcels (``--parcels``) only while they have something to say, and one entry to "More". The
+the parcels (``--parcels``) and the next bin day (``--bins``) only while they have something to
+say, and one entry to "More". The
 "More" view (``more``) has the rest,
 each section as it was: the ways to maintenance and to the insights, the home's settings (the away
 temperature, the outdoor temperature while ``outdoor_temperature`` is configured, the season while
@@ -108,7 +110,12 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
         {"type", "entities", "title", "icon", "show_header_toggle", "theme", "color"}
         | {"header", "footer"}
     ),
-    "heading": frozenset({"type", "heading", "heading_style", "icon", "badges"} | {"tap_action"}),
+    "heading": frozenset(
+        {"type", "heading", "heading_style", "icon", "badges", "tap_action"}
+        # A bins' heading shows in one language only, as any card can (the sections view's
+        # "Card conditions", below).
+        | {"visibility"}
+    ),
     "history-graph": frozenset(
         {"type", "entities", "hours_to_show", "title", "show_names", "logarithmic_scale"}
         | {"min_y_axis", "max_y_axis", "fit_y_data", "expand_legend"}
@@ -147,7 +154,7 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
         {"type", "rooms", "people", "machines", "weather", "outdoor_temperature"}
         | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
         | {"maintenance_path", "everything_off", "good_night", "parcels"}
-        | {"cameras", "occupied", "camera_pause"}
+        | {"cameras", "occupied", "camera_pause", "bins"}
     ),
     "custom:cave-plan-card": frozenset(
         {"type", "floors", "people", "outdoor_temperature", "outdoor_humidity", "weather"}
@@ -2016,6 +2023,198 @@ def _parcels_section() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------
+# Bin days (concept section 21)
+# ---------------------------------------------------------------------------------------------
+
+BINS = "sensor.cave_bins"
+MESSAGE_LANGUAGE = "input_select.cave_message_language"
+# The version of bins.yaml this generator reads; the names come from the entity.
+BINS_VERSION = 1
+
+# Every word of the bins' cards, in English and German. Which one shows follows the message
+# language, as the "Good night" buttons do (the wall card has its own table, by the browser's).
+BIN_WORDS: dict[str, tuple[str, str]] = {
+    "heading": ("Bins", "Müll"),
+    "today": ("Today", "Heute"),
+    "tomorrow": ("Tomorrow", "Morgen"),
+    "none_left": ("No bin dates left", "Keine Abholtermine mehr"),
+    "no_date": ("no date", "kein Termin"),
+    "until": ("The dates reach until", "Die Termine reichen bis"),
+    # What asking the city's form came to (rule T11), only while there is something to say.
+    "form": ("City form", "Formular der Stadt"),
+    "unreachable": ("it could not be reached", "nicht erreichbar"),
+    "refused": ("it refused to answer", "Antwort verweigert"),
+    "form_changed": ("it is not as expected", "anders als erwartet"),
+    "street_unknown": ("the street is not in its list", "die Straße steht nicht in seiner Liste"),
+    "not_a_calendar": ("it gave out no calendar", "es kam kein Kalender"),
+    "bin_missing": ("its calendar lacks a bin", "in seinem Kalender fehlt eine Tonne"),
+    "ends_earlier": (
+        "a calendar ends earlier than the dates before it, not taken",
+        "ein Kalender endet früher als die bisherigen Termine, nicht übernommen",
+    ),
+    "unknown_entries": ("Entries ahead that fit no bin", "Kommende Einträge ohne passende Tonne"),
+}
+# The words of rule T11.
+_PROBLEMS = (
+    "unreachable",
+    "refused",
+    "form_changed",
+    "street_unknown",
+    "not_a_calendar",
+    "bin_missing",
+    "ends_earlier",
+)
+_WEEKDAYS = (
+    ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+    ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"),
+)
+
+_GERMAN = f"{{%- set de = is_state('{MESSAGE_LANGUAGE}', 'Deutsch') -%}}\n"
+
+
+def _word(key: str) -> str:
+    english, german = BIN_WORDS[key]
+    return f"{{{{ '{german}' if de else '{english}' }}}}"
+
+
+# A day of the entity as a person reads it: "Tue 5 Mar", or "Di 05.03."; today and tomorrow.
+_BIN_DAY = (
+    "{%- set days = "
+    + str(list(_WEEKDAYS[1]))
+    + "\n  if de else "
+    + str(list(_WEEKDAYS[0]))
+    + " -%}\n"
+    "{%- set soon = (now() + timedelta(days=1)).date().isoformat() -%}\n"
+    "{%- macro day(d) -%}\n"
+    "{%- set at = as_datetime(d) -%}\n"
+    "{%- if d == now().date().isoformat() %}" + _word("today") + "\n"
+    "{%- elif d == soon %}" + _word("tomorrow") + "\n"
+    "{%- elif de %}{{ days[at.weekday()] }} {{ at.strftime('%d.%m.') }}\n"
+    "{%- else %}{{ days[at.weekday()] }} {{ at.day }} {{ at.strftime('%b') }}\n"
+    "{%- endif -%}\n"
+    "{%- endmacro -%}\n"
+)
+
+
+def load_bins(path: Path) -> bool:
+    """Read a ``bins.yaml``: a home with bin days."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise DashboardError(f"{path}: no such file") from None
+    except (OSError, UnicodeDecodeError) as err:
+        raise DashboardError(f"{path}: cannot be read: {type(err).__name__}") from None
+    except yaml.YAMLError:
+        raise DashboardError(f"{path}: not valid YAML") from None
+    if not isinstance(data, Mapping) or data.get("version") != BINS_VERSION:
+        raise DashboardError(f"{path}: not a bins.yaml of version {BINS_VERSION}")
+    return True
+
+
+def bins_summary_template() -> str:
+    """The start view's line: the bins of today or tomorrow, or that no date is left."""
+    return (
+        _GERMAN + _BIN_DAY + f"{{%- set next = states('{BINS}') -%}}\n"
+        f"{{%- set bins = state_attr('{BINS}', 'bins') or [] -%}}\n"
+        "{%- if next in ['unknown', 'unavailable'] -%}\n"
+        "**" + _word("none_left") + "** \u203a\n"
+        "{%- else -%}\n"
+        "**{{ day(next) }}: {{ bins | selectattr('date', 'eq', next)\n"
+        "  | map(attribute='name') | join(', ') }}** \u203a\n"
+        "{%- endif %}\n"
+    )
+
+
+def bins_list_template() -> str:
+    """The list on "More": every bin's next date, and until when the dates reach."""
+    return (
+        _GERMAN + _BIN_DAY + f"{{%- set bins = state_attr('{BINS}', 'bins') or [] -%}}\n"
+        f"{{%- set last = state_attr('{BINS}', 'last_date') -%}}\n"
+        "{%- for b in bins %}\n"
+        "- **{{ b.name }}**: {% if b.date\n"
+        "  %}{{ day(b.date) }}{% else %}" + _word("no_date") + "{% endif %}\n"
+        "{%- endfor %}\n"
+        "\n"
+        f"{{% if states('{BINS}') == 'unknown' -%}}\n" + _word("none_left") + ".\n"
+        "{%- else -%}\n"
+        "{%- set at = as_datetime(last) -%}\n"
+        + _word("until")
+        + " {{ at.strftime('%d.%m.%Y') if de\n"
+        "  else at.day ~ ' ' ~ at.strftime('%b %Y') }}.\n"
+        "{%- endif %}\n" + _bin_form_lines()
+    )
+
+
+def _bin_form_lines() -> str:
+    """With the city's form: how asking it went, and the entries that fit no bin (T11)."""
+    words = "".join(
+        f"  '{key}': '{BIN_WORDS[key][1]}'\n  if de else '{BIN_WORDS[key][0]}',\n"
+        for key in _PROBLEMS
+    )
+    return (
+        f"{{%- set problem = state_attr('{BINS}', 'problem') %}}\n"
+        "{%- if problem %}\n"
+        "{%- set problems = {\n" + words + "} %}\n"
+        "\n" + _word("form") + ": {{ problems.get(problem, problem) }}.\n"
+        "{%- endif %}\n"
+        f"{{%- set unfit = state_attr('{BINS}', 'unknown_entries') %}}\n"
+        "{%- if unfit %}\n"
+        "\n" + _word("unknown_entries") + ": {{ unfit }}.\n"
+        "{%- endif %}\n"
+    )
+
+
+def bins_status() -> Card:
+    """The start view's card, only while a collection is today or tomorrow, or no date is
+    left."""
+    return {
+        "type": "markdown",
+        "content": bins_summary_template(),
+        "tap_action": _navigate(MORE_PATH),
+        "visibility": [
+            {
+                "condition": "or",
+                "conditions": [
+                    {
+                        "condition": "numeric_state",
+                        "entity": BINS,
+                        "attribute": "days_until",
+                        "below": 2,
+                    },
+                    {"condition": "state", "entity": BINS, "state": "unknown"},
+                ],
+            }
+        ],
+    }
+
+
+def _bins_heading(*, german: bool) -> Card:
+    # A heading cannot change its words, so there are two of which one is shown.
+    return {
+        "type": "heading",
+        "heading": BIN_WORDS["heading"][german],
+        "icon": "mdi:trash-can-outline",
+        "visibility": [
+            {
+                "condition": "state",
+                "entity": MESSAGE_LANGUAGE,
+                ("state" if german else "state_not"): "Deutsch",
+            }
+        ],
+    }
+
+
+def _bins_section() -> dict[str, Any]:
+    return _section(
+        [
+            _bins_heading(german=False),
+            _bins_heading(german=True),
+            {"type": "markdown", "content": bins_list_template()},
+        ]
+    )
+
+
+# ---------------------------------------------------------------------------------------------
 # Cooling (concept section 14)
 # ---------------------------------------------------------------------------------------------
 
@@ -3375,6 +3574,7 @@ def more_words(
     laundry: Laundry | None,
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
+    bins: bool = False,
 ) -> str:
     """What the "More" view holds, in the order it shows it, for the entry that opens it."""
     # Short words: the card's line stays within the generated file's lines (yamllint, 120).
@@ -3393,6 +3593,8 @@ def more_words(
         parts.append("parcels")
     if cameras is not None and cameras.cameras:
         parts.append("cameras")
+    if bins:
+        parts.append("bins")
     if home.rooms or home.watched_rooms:
         parts.append("temperatures")
     parts.append("maintenance")
@@ -3410,6 +3612,7 @@ def _start_view(
     laundry: Laundry | None,
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
+    bins: bool = False,
 ) -> dict[str, Any]:
     """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
     every room on one line with its open window, the lamps, what has something to say now (the
@@ -3421,7 +3624,11 @@ def _start_view(
     to_say.extend(laundry_status(machine) for machine in (laundry.machines if laundry else ()))
     if parcels:
         to_say.append(parcels_status())
-    more = _link("More", more_words(home, garage, cooling, laundry, parcels, cameras), MORE_PATH)
+    if bins:
+        to_say.append(bins_status())
+    more = _link(
+        "More", more_words(home, garage, cooling, laundry, parcels, cameras, bins), MORE_PATH
+    )
     watching = away_camera_cards(cameras.cameras if cameras is not None else ())
     # Under the lamps' tiles the two buttons with their lines (B13, B14), and what the remote's
     # buttons do (B7).
@@ -3452,6 +3659,7 @@ def _more_view(
     laundry: Laundry | None,
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
+    bins: bool = False,
 ) -> dict[str, Any]:
     """What moved off the start view, each section as it was: the ways to maintenance and the
     insights, the home's settings, the mould risk, the week plan, the garage door, the cooled
@@ -3490,6 +3698,7 @@ def _more_view(
             *([_laundry_section(laundry)] if laundry is not None else []),
             *([_parcels_section()] if parcels else []),
             *([_section(seen)] if seen else []),
+            *([_bins_section()] if bins else []),
             *([_section(graph)] if graph else []),
         ],
     }
@@ -3598,6 +3807,7 @@ def wall_card(
     laundry: Laundry | None = None,
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
+    bins: bool = False,
 ) -> Card:
     """The wall card's configuration: the rooms in the file's order, then the watched ones."""
     rooms: list[Card] = []
@@ -3663,6 +3873,8 @@ def wall_card(
             }
     if parcels:
         found["parcels"] = {"entity": PARCELS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
+    if bins:
+        found["bins"] = {"entity": BINS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
     return found
 
 
@@ -3672,10 +3884,11 @@ def wall_dashboard(
     laundry: Laundry | None = None,
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
+    bins: bool = False,
 ) -> dict[str, Any]:
     """The wall dashboard: one card that fills the screen, or a note in a home without rooms."""
     if home.rooms or home.watched_rooms:
-        card = wall_card(home, lamps, laundry, parcels, cameras)
+        card = wall_card(home, lamps, laundry, parcels, cameras, bins)
     else:
         card = {
             "type": "markdown",
@@ -3864,26 +4077,27 @@ def build_dashboard(
     plan: plan_file.Plan | None = None,
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
+    bins: bool = False,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
     tile per lamp on the start view and on the page of the room it names, with ``laundry`` the
     laundry's card, with ``plan`` the plan view, with ``parcels`` the parcels' cards, with
     ``cameras`` a card per camera on More and on the page of its room, and on the start view
-    while nobody is home.
+    while nobody is home, with ``bins`` the bin days'.
 
     The tabs are the start view (Home), Costs (with costs), Plan (with a plan) and More; after
     them, as subviews, maintenance and the insights, whose back arrow leads to More, and each
     room's page, which its line opens and whose back arrow leads to the start view.
     """
     views: list[dict[str, Any]] = [
-        _start_view(home, garage, cooling, lamps, laundry, parcels, cameras)
+        _start_view(home, garage, cooling, lamps, laundry, parcels, cameras, bins)
     ]
     if costs is not None:
         views.append(_costs_view(costs, cooling))
     if plan is not None:
         views.append(_plan_view(plan, home, lamps, laundry))
-    views.append(_more_view(home, garage, cooling, laundry, parcels, cameras))
+    views.append(_more_view(home, garage, cooling, laundry, parcels, cameras, bins))
     views.append(_subview_of_more(_maintenance_view(home)))
     if home.insights:
         views.append(_subview_of_more(_insights_view(home)))
@@ -4130,6 +4344,7 @@ def render_file(
     plan: Path | None = None,
     parcels: Path | None = None,
     cameras: Path | None = None,
+    bins: Path | None = None,
 ) -> str:
     """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
     ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``, a ``cameras.yaml``) and return the
@@ -4143,7 +4358,10 @@ def render_file(
     placed = load_plan(plan, source, lamps, laundry) if plan is not None else None
     mail = load_parcels(parcels) if parcels is not None else False
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
-    dashboard = build_dashboard(home, cost_view, door, cooled, lit, machines, placed, mail, seen)
+    days = load_bins(bins) if bins is not None else False
+    dashboard = build_dashboard(
+        home, cost_view, door, cooled, lit, machines, placed, mail, seen, days
+    )
     return render(dashboard)
 
 
@@ -4154,13 +4372,16 @@ def render_wall_file(
     laundry: Path | None = None,
     parcels: Path | None = None,
     cameras: Path | None = None,
+    bins: Path | None = None,
 ) -> str:
     """The text of ``dashboards/wall.yaml`` for the same files."""
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
     mail = load_parcels(parcels) if parcels is not None else False
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
-    return render(wall_dashboard(load_home(source), lit, machines, mail, seen), WALL_HEADER)
+    days = load_bins(bins) if bins is not None else False
+    home = load_home(source)
+    return render(wall_dashboard(home, lit, machines, mail, seen, days), WALL_HEADER)
 
 
 def automation_files(
@@ -4287,6 +4508,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the applied parcels.yaml: adds the parcels' cards (concept section 19)",
     )
     parser.add_argument(
+        "--bins",
+        type=Path,
+        help="the applied bins.yaml: adds the bin days' cards (concept section 21)",
+    )
+    parser.add_argument(
         "--plan",
         type=Path,
         help="the applied plan.yaml: adds the plan view, the floor plan card",
@@ -4314,6 +4540,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cast(Path | None, args.plan),
             cast(Path | None, args.parcels),
             cast(Path | None, args.cameras),
+            cast(Path | None, args.bins),
         )
         files = (
             automation_files(
@@ -4337,6 +4564,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.laundry),
                 cast(Path | None, args.parcels),
                 cast(Path | None, args.cameras),
+                cast(Path | None, args.bins),
             )
             _write_atomically(args.output.with_name(WALL_FILE), wall)
             _write_atomically(args.output, text)

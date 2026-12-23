@@ -1,0 +1,18 @@
+# The demo home's bins (concept section 21). `./cave demo` makes the calendar beside it itself,
+# with dates counted from the day it runs, so that it never runs out. Invented.
+version: 1
+bins:
+  - id: paper
+    name: Paper
+    match: Paper
+  - id: organic
+    name: Organic
+    match: Organic bin
+  - id: residual
+    name: Residual waste
+    match: Residual waste
+  - id: recycling
+    name: Recycling
+    match: [Recycling bag, Recycling bin]
+ignore:
+  - New calendar
