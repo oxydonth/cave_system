@@ -88,6 +88,7 @@ holiday: {}                     # optional; see "Holiday mode" below
 mould: {}                       # optional; see "The mould guard" below
 outdoor_humidity: sensor.balcony_humidity   # optional, the same place as the temperature; see "The airing reminder"
 airing_reminder: {}             # optional, needs outdoor_humidity and mould; see "The airing reminder"
+summer_hints: {}                # optional, needs outdoor_temperature; see "The summer hints"
 timing: {}                      # optional; see below
 ```
 
@@ -164,6 +165,16 @@ timing: {}                      # optional; see below
 | `airing_reminder.surface_from` | 70.0 | A room is named only when the estimated humidity on the coldest spot of its outer walls (the mould guard's) is at least this, in %; 50.0 to 95.0. 70 is where the guard's level `elevated` begins. |
 | `airing_reminder.max_rooms` | 3 | The most rooms the message names; the others are counted. A whole number from 1 to 10. |
 | `airing_reminder.recipients` | none | A list of Home Assistant notify actions such as `notify.mobile_app_pixel_8` that each get the message. Empty: the one action of `input_text.cave_notify_service`, as every notification goes. A list replaces that default, so name every phone, the first one included. Each action once. |
+| `summer_hints` | none | The summer hints (below). Needs `outdoor_temperature`. Without it no entity exists, nothing is stored and no message is sent. `{}` takes every default. Its keys: |
+| `summer_hints.room_from` | 25.0 | The room temperature from which the evening hint names a room, in °C; 15 to 35. |
+| `summer_hints.cooler_by` | 2.0 | How much cooler than that room it must be outside, in K; 0.5 to 10. |
+| `summer_hints.day_from` | 18.0 | Yesterday's mean outdoor temperature from which a day counts as warm, in °C; 5 to 30. |
+| `summer_hints.evening` | `"18:00-22:30"` | The hours of the hint to open, local time. |
+| `summer_hints.morning` | `"06:30-12:00"` | The hours of the hint to close, local time. |
+| `summer_hints.weather` | none | A second outdoor source (`weather` or `sensor`), not `outdoor_temperature`: with it both must agree. |
+| `summer_hints.wall_below` | 2.0 | How much colder than a marked room's air its coldest wall is assumed, in K; 0 to 6. |
+| `summer_hints.recipients` | none | As `airing_reminder.recipients`. |
+| `damp_in_summer` (a room of `rooms` or `watched_rooms`) | false | A room where airing in summer can bring damp in, such as a basement. Needs `temperature_sensor`, `humidity_sensor`, `outdoor_humidity` and `summer_hints`. |
 | `rooms[].sensor_correction` | `false` | `true`: the target sent to the room's thermostats is corrected from its `temperature_sensor`, so that the room reaches its target where the sensor is (below). Needs `temperature_sensor`; refused where a thermostat of the room has an `external_temperature`. |
 | `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 5. It is sent in whole steps of the room's thermostats, so a maximum below their step, such as 0.5 for thermostats that take whole degrees, sends nothing; the correction reaches the maximum and holds there (`holding`). |
 | `watched_rooms` | none | Rooms without a thermostat, watched and never heated (below, "Rooms without a thermostat"), each with `id` (as a room's, distinct from every room's and each other's; an entry of `window_reminder.other_rooms` with the same id holds the same room's window contacts), `name`, `temperature_sensor` (required; not a heated room's `sensor.cave_<room>_temperature`) and `humidity_sensor` (optional; not the `temperature_sensor` and not another watched room's), both `sensor` entities, and `mould` (optional, only with the `mould` block: `false` leaves the room out of the guard, `true` needs its `humidity_sensor`). Without it nothing of it exists. |
@@ -266,6 +277,8 @@ home). Each room is a device in the area named like the room.
 | `sensor.cave_<room>_mould_risk` | Only while `mould` is configured, for a room that takes part, one of `watched_rooms` too. `low`, `elevated` or `high` (shown "Low", "Elevated", "High"; German "Gering", "Erhöht", "Hoch"), with the attributes listed below under "The mould guard"; unavailable while the room's temperature or humidity has no fresh reading. Named "Mould risk" ("Schimmelrisiko"). |
 | `switch.cave_mould_protection` | Only while `mould` is configured. On: a room whose risk has been high for `high_for` is not set back below `number.cave_mould_protection_temperature` until its risk is low (reason `mould`), also during a holiday. Off: the guard only shows and notifies. Off the first time it appears; kept across restarts. Attribute `rooms`: the ids of the rooms the guard covers, which the notification package's "High humidity" leaves out while the switch is on or off. Named "Mould protection" ("Schimmelschutz"). |
 | `switch.cave_airing_reminder` | Only while `airing_reminder` is configured. On: the reminder judges each morning and notifies. Off: nothing is sent and no day is counted. On the first time it appears (it only governs messages); kept across restarts. Attributes `rooms`, the ids of the rooms that take part (those the mould guard covers), and `last`, what it judged last: `date`, `result` (`sent`, `no_room`, `holiday`, `nobody_home`, `no_outdoor_reading`, `no_room_reading`, `failed`, or one of the last four behind `waiting_` while the day waits for someone to come home or for a reading), `rooms`, `outdoor_dew_point` and `inside_dew_point`. Named "Airing reminder" ("Lüftungs-Erinnerung"). |
+| `switch.cave_summer_hints` | Only while `summer_hints` is configured. On: the summer hints and the messages about a damp room are sent. It governs messages only; on the first time it appears, kept across restarts. Attribute `last`: what each hint found. Named "Summer hints" ("Sommerhinweise"). |
+| `binary_sensor.cave_<room>_airing_damp` | Only for a room with `damp_in_summer: true`. On while airing would bring damp in; unavailable while a reading is missing. Named "Airing brings damp in" ("Lüften bringt Feuchte"). |
 | `number.cave_mould_protection_temperature` | Only while `mould` is configured. The protection temperature, within what the thermostats of the rooms the guard covers accept; 16 °C the first time it appears, kept across restarts. Named "Mould protection temperature" ("Schimmelschutz-Temperatur"). |
 | `sensor.cave_watched_rooms` | Only while `watched_rooms` lists a room: how many it lists. Attribute `rooms` (not recorded): each one's `id`, `name`, `temperature_sensor` and `humidity_sensor` (null without one), in the order of the file, for the notification package's "High humidity". Named "Rooms without a thermostat" ("Räume ohne Thermostat"). |
 | `sensor.cave_season` | Only while `summer` is configured. `heating`, `summer` or `unknown`; attributes `since`, `streak` (the days counted towards the next change), `held` (a hand change of the home mode holds) and `weather` (`ok`, or `missing` after a day without a valid mean). |
@@ -1121,6 +1134,30 @@ to air, and says nothing on a morning when airing would bring moisture in.
 
 To switch it off: `switch.cave_airing_reminder`, or remove the block (the entity and what was
 stored go with it).
+
+## The summer hints
+
+Concept section 5.15 has the rules E1 to E16; in short. They only tell: nothing is switched, heated
+or cooled.
+
+- **In the evening** (18:00 to 22:30): "Open the windows" once it is cooler outside than in a room
+  that is 25 °C or warmer, for 15 minutes, after a warm day (yesterday's mean at least 18 °C).
+- **In the morning** (06:30 to 12:00): "Close them" once it is warmer outside than in a room with an
+  open window that is 22 °C or warmer. Only a window contact says "open"; a guess, a detection or a
+  room without a source is "perhaps still open". A room that is still warmer than it is outside may
+  keep its window open.
+- **A damp room** (`damp_in_summer: true`): `binary_sensor.cave_<room>_airing_damp` says whether
+  airing would bring damp in. You are told at the change to damp (at most once a week) and when the
+  window is open while it is damp (once a day), between 07:00 and 21:00.
+- **A message that is no longer true is removed**, from the interface and the phone.
+- **Silent** when nobody is home or in a holiday, while a cooling unit cools and 30 minutes after,
+  with a storm, thunderstorm or rain warning until 07:00, and while the window reminder would ask to
+  close again.
+- **Where the outdoor sensor hangs matters:** north side, shade, free air. In the sun it reads
+  several degrees high, which shows in its graph as a sharp rise on sunny mornings.
+  **If your sensor gets any sun, set `weather`** (such as `weather.cave_outdoor`). Both sources
+  must then agree, so the sun delays a hint but does not cause a wrong one. Without it a sensor in
+  the sun tells you early in the morning to close the windows while it is still cool outside.
 
 ## Thermostat link losses
 

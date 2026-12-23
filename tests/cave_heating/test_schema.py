@@ -260,7 +260,8 @@ def test_file_level_problems(data: Any, message: str) -> None:
             _room(temprature_sensor="sensor.t"),
             'Room "living_room" (rooms[0]), field "temprature_sensor": is not a known field; the '
             "known fields are: boost_duration, boost_temperature, comfort_temperature, "
-            "eco_temperature, follows_away, humidity_sensor, id, mould, name, override_max, "
+            "damp_in_summer, eco_temperature, follows_away, humidity_sensor, id, mould, name, "
+            "override_max, "
             "preheat, schedule, "
             "sensor_correction, sensor_correction_max, temperature_sensor, trvs, "
             "window_close_delay, window_detection, window_open_delay, window_reminder, windows.",
@@ -399,7 +400,8 @@ def test_room_problems_name_the_room_and_the_field(room: Any, message: str) -> N
             'Field "romos": is not a known field; the known fields '
             "are: airing_reminder, away_delay, away_temperature, defaults, holiday, insights, "
             "mould, outdoor_humidity, outdoor_temperature, "
-            "preheat, presence, rooms, summer, timing, version, watched_rooms, window_reminder.",
+            "preheat, presence, rooms, summer, summer_hints, timing, version, watched_rooms, "
+            "window_reminder.",
         ),
     ],
 )
