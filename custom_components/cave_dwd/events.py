@@ -335,21 +335,19 @@ def _merged(events: Sequence[Event], now: datetime) -> tuple[Event | None, list[
     a severe message that had not ended is among those."""
     if not events:
         return None, [], False
+    # The level and the times are what one message said, that of the event that stays: a level
+    # from another one would count the times of this one as told with it.
     lead = max(events, key=lambda e: (e.shown, e.sent))
-    sent = max(e.sent for e in events)
     spare = [e for e in events if e.shown and e.slot != lead.slot]
     rejoined = any(e.severe and e.end > now for e in spare)
     found = replace(
         lead,
-        sent=sent,
         start=min(e.start for e in events),
         end=max(e.end for e in events),
         severe_at=max((e.severe_at for e in events if e.severe_at), default=None),
         missing=min(e.missing for e in events),
-        # The message that stays may say less than what was sent.
-        unsure=any(e.unsure for e in events)
-        or rejoined
-        or (lead.sent < sent and sent >= rank(NIGHT_LEVEL)),
+        # A severe message that is taken away is told again, under the id that stays.
+        unsure=any(e.unsure for e in events) or rejoined,
     )
     return found, [tag_of(e.kind, e.slot) for e in spare], rejoined
 

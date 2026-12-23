@@ -369,6 +369,41 @@ def test_a_lesser_one_waits_for_a_free_id_and_a_severe_one_never_takes_a_severe_
     assert sum(e.shown for e in days.events) == 6
 
 
+# --- joined with advance information (rules U3 and U4) ----------------------------------------
+
+
+@pytest.mark.parametrize("restarts", [False, True])
+@pytest.mark.parametrize("end", [12, 14])
+@pytest.mark.parametrize("level", [3, 4])
+def test_advance_information_joined_to_an_ended_severe_event_is_not_told_as_severe(
+    level: int, end: int, restarts: bool
+) -> None:
+    days = Days()
+
+    def read(now: datetime, *warnings: Warn) -> None:
+        if restarts:
+            days.events = tuple(Event.from_data(e.to_data()) for e in days.events)
+        days.read(now, *warnings)
+
+    today = storm(level, at(1, 11), at(1, 16))
+    ahead = storm(level, at(2, 8), at(2, 14), advance=True)
+    read(at(1, 9), today, ahead)
+    assert [m.level for _, m in days.sent] == [level, None]
+    read(at(1, 16, 15), ahead)  # today's has ended and its message is taken away
+    assert days.tags == ["cave_dwd_storm"]
+    # Lower warnings link the two.
+    link = storm(2, at(1, 16, 30), at(2, 9))
+    read(at(1, 17), link, ahead)
+    # The advance information becomes a firm warning, for no longer than it named.
+    firm = storm(level, at(2, 8), at(2, end))
+    for now in (at(1, 19), at(1, 21), at(2, 2), at(2, 7)):
+        read(now, link, firm)
+    # The linking warning, which no message named, and then the firm one; each once.
+    assert [m.level for _, m in days.sent[2:]] == [2, level]
+    message = days.sent[-1][1]
+    assert (message.severe_from, message.end) == (at(2, 8), at(2, end))
+
+
 # --- a chain of severe periods (rule U4) ------------------------------------------------------
 
 
