@@ -23,8 +23,9 @@ TOOLS = Path(__file__).parent
 # Each file of a home, by the argument of the generator that takes it.
 FILES = (
     "costs", "garage", "cooling", "lamps", "laundry", "plan", "parcels", "cameras", "bins", "dwd",
+    "tv",
 )  # fmt: skip
-WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "dwd")
+WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "dwd", "tv")
 PLAN_FILES = ("garage", "lamps", "laundry", "plan")
 
 type Home = dict[str, Any]
@@ -41,7 +42,7 @@ def _files(folder: Path) -> Home:
 
 def _golden() -> dict[str, Home]:
     folders = [path for path in (TOOLS / "golden").iterdir() if (path / "heating.yaml").is_file()]
-    more = ("golden_airing", "golden_bins", "golden_hints", "golden_parcels")
+    more = ("golden_airing", "golden_bins", "golden_hints", "golden_parcels", "golden_tv")
     folders += [TOOLS / name for name in more]
     return {path.name: _files(path) for path in sorted(folders)}
 
@@ -84,6 +85,13 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["lamps"]["remote"] = [
         {"event": "event.remote_button_1", "press": press, "lamp": "hall_lamp"} for press in presses
     ] + [{"event": "event.renamed_key", "press": "press", "lamp": "kitchen_lamp"}]
+    home["tv"] = {
+        "version": 1,
+        "name": "Living room TV",
+        "tv": "media_player.living_room_tv",
+        "cast": "media_player.living_room_cast",
+        "notify": "notify.living_room_tv",
+    }
     # The lived-in look (B17) before, at and after sunset, one minute and more.
     for number, minutes in enumerate((0, 1, -1, 30, -30)):
         home["lamps"]["lamps"].append(

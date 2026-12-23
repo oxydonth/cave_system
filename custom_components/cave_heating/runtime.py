@@ -2236,6 +2236,7 @@ class HeatingRuntime:
                     {"action": button.action, "title": button.title} for button in message.buttons
                 ],
                 tag=True,
+                tv=message.tv,
             )
 
     # --- Concept section 5.12: the mould guard ---------------------------------------------------
@@ -2449,6 +2450,7 @@ class HeatingRuntime:
         actions: Sequence[Mapping[str, str]] = (),
         tag: bool = False,
         notify_service: str | None = None,
+        tv: bool = False,
     ) -> None:
         """Through ``script.cave_notify``, or in the UI while that script does not exist (S9).
 
@@ -2459,6 +2461,7 @@ class HeatingRuntime:
         notification id as its field ``tag``, which the phone app replaces and clears by.
         ``notify_service`` names the notify action that gets the copy instead of the one in
         ``input_text.cave_notify_service`` (the script's field of that name, section 6).
+        ``tv`` asks the script to show the copy on the TV too (section 23.2, F14).
         """
         notification_id = f"{DOMAIN}_{note.key}"
         # In the setting's language, read as the message is made. A plain text (a kept one) goes
@@ -2483,6 +2486,8 @@ class HeatingRuntime:
                         script_data = {**script_data, "tag": notification_id}
                     if notify_service:
                         script_data = {**script_data, "notify_service": notify_service}
+                    if tv and copy:
+                        script_data = {**script_data, "tv": True}
                     await self.hass.services.async_call(
                         "script", NOTIFY_SCRIPT, script_data, blocking=True
                     )

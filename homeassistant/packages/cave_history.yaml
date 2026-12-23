@@ -41,6 +41,12 @@ automation cave_history:
           domains:
             - camera
             - device_tracker
+            - media_player
+            - remote
+            - notify
+          entity_id:
+            - input_text.cave_tv_parcels
+            - automation.cave_tv_shows_today_s_parcels
           entity_globs:
             - sensor.*_last_seen
             - sensor.*_signal_strength

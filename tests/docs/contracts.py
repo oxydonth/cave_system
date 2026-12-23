@@ -1,9 +1,9 @@
 """The contracts of the concept against the code, as a table (work package 52, area 2).
 
 The concept calls these sections contracts, which are read here: 4.1, 4.2, 4.4, 4.5, 5.1, 5.2,
-13.5, 14.5, 15.9, 19.4, 20.4, 21.3 and 22.5. This script reads the names those sections give and the
-names the code has, and prints which are on both sides and which on one only. Run it from the
-repository root:
+13.5, 14.5, 15.9, 19.4, 20.4, 21.3, 22.5 and 23.3. This script reads the names those sections give
+and the names the code has, and prints which are on both sides and which on one only. Run it
+from the repository root:
 
     uv run python tests/docs/contracts.py            the counts, and the names on one side only
     uv run python tests/docs/contracts.py --all      every name
@@ -22,10 +22,10 @@ column of its tables:
   is a variable of ``.env`` or the identifier of a notification's action;
 * a key of ``heating.yaml`` (5.1), ``garage.yaml`` (13.5), ``cooling.yaml`` (14.5) or
   ``costs.yaml`` (15.9) or ``parcels.yaml`` (19.4) or
-  ``bins.yaml`` (21.3) or ``dwd.yaml`` (22.5), read up to the paragraph "**The entities**" of its
-  section: a key of a ``yaml`` block, the first column of a table headed "Key", and a code span
-  that is one lower-case word (``open_check``, ``timing:``). A word without an underscore
-  (``delay``, ``off``), the name
+  ``bins.yaml`` (21.3), ``dwd.yaml`` (22.5) or ``tv.yaml`` (23.3), read up to the paragraph
+  "**The entities**" of its section: a key of a ``yaml`` block, the first column of a table headed
+  "Key", and a code span that is one lower-case word (``open_check``, ``timing:``). A word without
+  an underscore (``delay``, ``off``), the name
   of a Home Assistant domain and the name of an integration cannot be told from a value, so
   they count only where the code has a key of that name and are never reported as missing in
   the code. A word with an underscore that is a value (``total_increasing``) is reported as a
@@ -87,6 +87,7 @@ CONTRACT_SECTIONS = (
     "20.4",
     "21.3",
     "22.5",
+    "23.3",
 )
 # The configuration file a section describes, and the integration whose schema reads it.
 FILES = {
@@ -97,6 +98,7 @@ FILES = {
     "19.4": "parcels.yaml",
     "21.3": "bins.yaml",
     "22.5": "dwd.yaml",
+    "23.3": "tv.yaml",
 }
 INTEGRATIONS = {
     "cave_heating": "heating.yaml",

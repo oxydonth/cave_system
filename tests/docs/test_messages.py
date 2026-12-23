@@ -17,6 +17,7 @@ import yaml
 
 from tools.cameras import TEXTS as CAMERA_TEXTS
 from tools.dashboard_texts import TEXTS as DASHBOARD_TEXTS
+from tools.tv import TEXTS as TV_TEXTS
 
 ROOT = Path(__file__).parents[2]
 PAGE = ROOT / "docs" / "messages.md"
@@ -41,9 +42,9 @@ The last part lists the words of the dashboards (the heating's, the wall's, the 
 the floor plan's); the same setting decides them.
 
 This page is written from the tables the system reads (`texts.py` of each integration and of the
-`cave` command, the notification package, `tools/cameras.py` and `tools/dashboard_texts.py`) and
-checked against them by
-`tests/docs/test_messages.py`: change a table, then this page.
+`cave` command, the notification package, `tools/cameras.py`, `tools/tv.py` and
+`tools/dashboard_texts.py`) and checked against them by `tests/docs/test_messages.py`: change a
+table, then this page.
 """
 
 
@@ -86,6 +87,7 @@ def page() -> str:
     parts = [HEAD, section("Notification package", package_table())]
     parts += [section(title, tables_of(ROOT / folder)) for folder, title in SECTIONS]
     parts.append(section("Indoor camera", CAMERA_TEXTS))
+    parts.append(section("The TV (on its screen)", TV_TEXTS))
     parts.append(section("Dashboards", DASHBOARD_TEXTS))
     return "".join(parts)
 

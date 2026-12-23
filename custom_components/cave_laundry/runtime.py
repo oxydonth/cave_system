@@ -453,18 +453,16 @@ class LaundryRuntime:
                 for action, title in notify.buttons
             ]
         shown = False
-        for service in self.config.recipients or (None,):
+        for index, service in enumerate(self.config.recipients or (None,)):
+            sent = script_data
+            if service is not None:
+                sent = {**sent, "notify_service": service, "tag": notification_id}
+            if notify.tv and not index:
+                sent = {**sent, "tv": True}  # once per message, whatever the number of phones
             try:
                 if not self.hass.services.has_service("script", NOTIFY_SCRIPT):
                     break
-                await self.hass.services.async_call(
-                    "script",
-                    NOTIFY_SCRIPT,
-                    script_data
-                    if service is None
-                    else {**script_data, "notify_service": service, "tag": notification_id},
-                    blocking=True,
-                )
+                await self.hass.services.async_call("script", NOTIFY_SCRIPT, sent, blocking=True)
                 shown = True
             except Exception as err:  # a notification never stops the rules
                 _LOGGER.warning("script.%s failed (%s)", NOTIFY_SCRIPT, err)
