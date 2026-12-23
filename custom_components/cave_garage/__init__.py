@@ -146,6 +146,6 @@ def _remove_entities(hass: HomeAssistant, entry: CaveGarageConfigEntry, keep: se
             registry.async_remove(entity.entity_id)
     if not keep:
         devices = dr.async_get(hass)
-        device = devices.async_get_device(identifiers={(DOMAIN, DEVICE_ID)})
+        device = devices.async_get_device_by_identifier((DOMAIN, DEVICE_ID), entry.entry_id)
         if device is not None:
             devices.async_remove_device(device.id)

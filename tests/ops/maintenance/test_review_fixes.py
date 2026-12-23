@@ -1,5 +1,6 @@
-"""Tests added for the review of pull request #10, beyond the reviewer's own (test_zz_review.py):
-the breakages that survived the first suite, and further cases for each finding."""
+"""Tests added for the review of pull request #10, beyond the reviewer's own
+(test_update_restore_recovery.py): the breakages that survived the first suite, and further cases
+for each finding."""
 
 from __future__ import annotations
 

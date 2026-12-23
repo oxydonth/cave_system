@@ -53,8 +53,9 @@ async def _settle(hass: HomeAssistant, switch: str) -> None:
 
 
 async def _advance(hass: HomeAssistant, freezer: Any, seconds: int) -> None:
-    """Ten seconds at a time, and after each step the event loop runs until the plug's traffic is
-    over: a step that came before the answer to a heartbeat would count it as missing."""
+    """Ten seconds at a time, and after each step the event loop gets twenty turns for the plug's
+    traffic, which ``async_block_till_done`` does not wait for: a step that came before the answer
+    to a heartbeat would count it as missing. Nothing proves that the traffic is over then."""
     for _ in range(seconds // 10):
         await async_advance(hass, freezer, 10, step=10)
         for _ in range(20):

@@ -2597,7 +2597,7 @@ These are defined so that they can be started without another round of planning.
 
 ### WP71 — Airing reminder
 
-**State:** in review. Built on 22 December 2026 on top of work package 57, which is merged; the pull request records every deviation from this plan.
+**State:** built on 22 December 2026 on top of work package 57 and merged the same day (#232); the pull request records every deviation from this plan.
 
 **Waits for:** work package 57 (one interface for the heating's features), which is merged. The owner decided the parameters of this package on 22 December 2026; the package is built as the first feature added through 57's interface, to show that a feature is one module and one line of a list. Should the owner want it before 57, the same module is built against today's `runtime.py` and moved later; that is a decision for him, not an assumption of this plan.
 
@@ -2663,7 +2663,7 @@ These are defined so that they can be started without another round of planning.
 
 ### WP72 — Expected parcels
 
-**State:** built on 22 December 2026; in review.
+**State:** built on 22 December 2026; merged on 23 December 2026 (#238).
 
 **Waits for:** work package 70 (the wall card, which gets one chip) and work package 58 (the table of the optional integrations, merged).
 
@@ -2747,7 +2747,7 @@ What the messages hold, from the owner's examples (they stay private, see "Rules
 
 ### WP73 — Messages in the household's language
 
-**State:** planned on 22 December 2026; not started.
+**State:** planned on 22 December 2026; both steps merged (#241 on 22 and #240 on 23 December 2026).
 
 **Waits for:** nothing; work package 71 (`notify_service`) is merged. It runs beside work package 72, which sends no message; both add to `docs/concept.md`.
 
@@ -2797,7 +2797,7 @@ What the messages hold, from the owner's examples (they stay private, see "Rules
 
 ### WP74 — The indoor camera
 
-**State:** planned on 22 December 2026; not started.
+**State:** planned on 22 December 2026; built and merged on 23 December 2026 (#250).
 
 **Waits for:** work package 70 (the wall card, which gets one tile) and the first step of work package 73 (the messages' language and how several phones are named). The real camera is needed for the owner's checklist only, not for the build.
 
@@ -2877,7 +2877,7 @@ What the messages hold, from the owner's examples (they stay private, see "Rules
 
 ### WP75 — A backup outside the home
 
-**State:** planned on 22 December 2026; not started.
+**State:** planned on 22 December 2026; built and merged on 22 December 2026 (#237).
 
 **Goal.** Every night an encrypted copy of the newest backup goes to a storage place outside the home, and once a month the system proves by itself that such a copy can be read back. After a fire, a theft or a power surge the home can be set up again from it.
 
@@ -2936,7 +2936,7 @@ What the messages hold, from the owner's examples (they stay private, see "Rules
 
 ### WP76 — Good night and everything off
 
-**State:** planned on 22 December 2026; not started.
+**State:** planned on 22 December 2026; built and merged on 23 December 2026 (#248).
 
 **Waits for:** work package 64 (the lamps, merged), work package 70 (the wall dashboard) and the first step of work package 73 (the language).
 
@@ -2986,7 +2986,7 @@ The remote stays as it is: a mapping of `remote` still names one lamp (B4). Whet
 
 ### WP77 — What the machines cost
 
-**State:** planned on 22 December 2026; not started.
+**State:** planned on 22 December 2026; built and merged on 23 December 2026 (#246).
 
 **Waits for:** the first step of work package 73 (the laundry's messages).
 
@@ -3033,7 +3033,7 @@ The remote stays as it is: a mapping of `remote` still names one lamp (B4). Whet
 
 ### WP78 — Less history, and backups that always fit
 
-**State:** planned on 22 December 2026 and revised the same day after two reviews; step 1 and step 2 built, in review. Two pull requests, built at the same time by two builders: step 1 the recorder, step 2 the backups. Each block below is complete in itself, and the two share no code.
+**State:** planned on 22 December 2026 and revised the same day after two reviews; step 1 and step 2 built and merged on 23 December 2026 (#262). Two pull requests, built at the same time by two builders: step 1 the recorder, step 2 the backups. Each block below is complete in itself, and the two share no code.
 
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium; for step 2 with a read of every way in which an archive can be deleted.
 
@@ -3175,7 +3175,7 @@ The recorder at the pinned version (2026.12.2), read in its source; the builder 
 
 ### WP81 — A reminder of the bin day
 
-**State:** planned on 22 December 2026 and revised the same day after two reviews. Step 1 built, in review; step 2 built, in review. Two pull requests; the builder of step 1 need not read step 2.
+**State:** planned on 22 December 2026 and revised the same day after two reviews. Both steps built and merged on 23 December 2026 (#265). Two pull requests; the builder of step 1 need not read step 2.
 
 **Waits for:** work package 72 (branch `wp/72-parcels`: the pattern of the integration, and the wall card's chips) and both steps of work package 73 (the messages' language).
 
@@ -3294,7 +3294,7 @@ The recorder at the pinned version (2026.12.2), read in its source; the builder 
 
 ### WP80 — A lived-in look during a holiday
 
-**State:** planned on 22 December 2026 and revised the same day after its review; not started.
+**State:** planned on 22 December 2026 and revised the same day after its review; built and merged on 23 December 2026 (#266).
 
 **Waits for:** work package 74 (branch `wp/74-indoor-camera`). It can be built beside 78 and 81. If step 1 of 79 is merged first, its texts go into the table there.
 

@@ -44,7 +44,7 @@ const NEON = `
 .list{grid-row:2/5;display:grid;grid-auto-rows:minmax(44px,1fr);gap:.32em;padding:.7em .6em;border-right:1px solid var(--tl2)}
 .list .room{width:auto;min-height:44px;max-height:6em;display:grid;grid-template-columns:auto minmax(0,1fr) 3.4em 4.3em;align-items:center;gap:.7em;padding:0 .7em;border:1px solid transparent;border-bottom-color:var(--tl2);border-radius:0;box-shadow:none;background:none;transition:none;overflow:hidden}
 .room .ic{width:1.9em;height:2.2em;border:0;border-radius:0;background:var(--tl);color:var(--dark);clip-path:polygon(0 0,70% 0,100% 24%,100% 100%,0 100%)}.room .ic ha-icon{--mdc-icon-size:1.25em}
-.room .nm b{font-size:1.04em;font-weight:600;text-transform:uppercase;letter-spacing:.05em;line-height:1.15}.room .nm span{font-size:.86em;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;display:block}
+.room .nm b{font-size:1.04em;font-weight:600;text-transform:uppercase;letter-spacing:.05em;line-height:1.15}.room .nm span{font-size:.86em;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;display:block;white-space:normal;line-height:1.15}
 .room svg{position:static;width:100%;height:1.9em}.room svg path:first-child{fill:var(--tl);opacity:.12}.room svg path:last-child{stroke:var(--tl2);stroke-width:1.3}
 .room .val b{font-size:1.32em;font-weight:600;color:var(--ink)}.room .val span{font-size:.84em}.room .val ha-icon{color:inherit;--mdc-icon-size:.95em}
 .room.sel{border-color:var(--tl);background:linear-gradient(90deg,#6fe6e2,#3fb6b4);color:var(--dark);box-shadow:0 0 1.1em rgba(88,220,217,.28)}
