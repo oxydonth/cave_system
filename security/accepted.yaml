@@ -285,11 +285,12 @@ accepted:
     reason: >-
       zeep before 5.0.0 (CVE-2026-150361, advisory of 22 December 2026): its check of a signature
       in a SOAP message (zeep.wsse.signature) accepts a message whose signed part was moved and
-      another body put in. Only Home Assistant's integration onvif brings zeep, through
-      onvif-zeep-async 4.3.0, which allows no zeep 5; both were read on 23 December 2026: they
-      name themselves to a camera by user name and password (zeep.wsse.username) and use no
-      signature, so the flawed check never runs. The system does not set up onvif and its own
-      code does not use zeep. Removed once Home Assistant's image brings zeep 5.0.0 or newer.
+      another body put in. Two of Home Assistant's integrations bring zeep: onvif (through
+      onvif-zeep-async 4.3.0 and onvif_parsers 3.3.1) and noaa_tides (through noaa-coops 0.4.0).
+      Read on 23 December 2026: none of them uses a signature (onvif names itself to a camera by
+      user name and password, zeep.wsse.username), so the flawed check never runs. The system
+      sets up neither and its own code does not use zeep. onvif-zeep-async and noaa-coops allow
+      no zeep 5 yet; removed once Home Assistant's image brings zeep 5.0.0 or newer.
     date: 2026-12-23
     review: 2027-03-23
   - scanner: grype
