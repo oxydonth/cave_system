@@ -104,7 +104,9 @@ def lamps(count: int = 3, good_night: bool = False) -> lamp_file.Lamps:
 
 def wall_config(count: int = 3, good_night: bool = False) -> dict[str, Any]:
     machines = parse_laundry(yaml.safe_load(LAUNDRY))
-    return wall_card(home(), lamps(count, good_night), machines, parcels=True, bins=True)
+    return wall_card(
+        home(), lamps(count, good_night), machines, parcels=True, bins=True, warnings=True
+    )
 
 
 def plan_config() -> dict[str, Any]:
@@ -187,6 +189,12 @@ class Card:
 
     def wait(self, milliseconds: int) -> None:
         self.page.wait_for_timeout(milliseconds)
+
+    def settled(self) -> None:
+        """Until no animation of the card runs. An animation goes on only with the frames a page
+        draws, and a loaded machine draws them late: no fixed wait proves that one is over. It
+        times out on a card whose animation never ends."""
+        self.page.wait_for_function("!card.shadowRoot.getAnimations().length")
 
 
 def open_card(

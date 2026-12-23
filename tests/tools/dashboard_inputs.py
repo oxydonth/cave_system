@@ -21,8 +21,10 @@ from tools.render_dashboard import (
 
 TOOLS = Path(__file__).parent
 # Each file of a home, by the argument of the generator that takes it.
-FILES = ("costs", "garage", "cooling", "lamps", "laundry", "plan", "parcels", "cameras", "bins")
-WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins")
+FILES = (
+    "costs", "garage", "cooling", "lamps", "laundry", "plan", "parcels", "cameras", "bins", "dwd",
+)  # fmt: skip
+WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "dwd")
 PLAN_FILES = ("garage", "lamps", "laundry", "plan")
 
 type Home = dict[str, Any]
@@ -88,6 +90,7 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["laundry"] = copy.deepcopy(golden["measured_costs"]["laundry"])
     home["parcels"] = copy.deepcopy(golden["golden_parcels"]["parcels"])
     home["bins"] = copy.deepcopy(golden["golden_bins"]["bins"])
+    home["dwd"] = {"version": 1}
     home["cameras"] = {
         "version": 1,
         "cameras": [
