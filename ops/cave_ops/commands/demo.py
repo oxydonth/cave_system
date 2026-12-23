@@ -275,7 +275,8 @@ def prepare_state(ctx: Context) -> None:
     if (paths.root / integrations.BINS.demo_source).is_file():
         paths.bins_calendar.write_bytes(demo_calendar(dt.date.today()))
         paths.bins_calendar.chmod(0o600)
-    write_demo_history(paths, dt.date.today())
+    if (problem := write_demo_history(paths, dt.date.today())) is not None:
+        ctx.warn(f"The demo's invented past could not be written and is left out: {problem}")
 
 
 # The demo's bins (sim/demo/bins.yaml): the title of the entries, the days from today to the
@@ -368,16 +369,22 @@ def demo_runs(today: dt.date) -> dict[str, Any]:
     return {"since": since.isoformat(), "runs": lines}
 
 
-def write_demo_history(paths: Paths, today: dt.date) -> None:
-    """The two stores, written once: what is there stays."""
+def write_demo_history(paths: Paths, today: dt.date) -> str | None:
+    """The two stores, written once: what is there stays. They are only there to have something
+    to show: ``None``, or why they could not be written (``.storage`` belongs to Home Assistant's
+    container, which may run as another user)."""
     storage = paths.ha_config / ".storage"
-    storage.mkdir(parents=True, exist_ok=True)
-    for key, data in (
-        ("cave_heating.days", demo_book(today)),
-        ("cave_laundry.runs", demo_runs(today)),
-    ):
-        wrapped = {"version": 1, "minor_version": 1, "key": key, "data": data}
-        _write_if_missing(storage / key, json.dumps(wrapped), 0o600)
+    try:
+        storage.mkdir(parents=True, exist_ok=True)
+        for key, data in (
+            ("cave_heating.days", demo_book(today)),
+            ("cave_laundry.runs", demo_runs(today)),
+        ):
+            wrapped = {"version": 1, "minor_version": 1, "key": key, "data": data}
+            _write_if_missing(storage / key, json.dumps(wrapped), 0o600)
+    except OSError as error:
+        return str(error)
+    return None
 
 
 def home_stack_running(ctx: Context) -> bool:

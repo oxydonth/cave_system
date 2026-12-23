@@ -565,16 +565,22 @@ running counts up to yesterday and is compared with the same days; both ranges a
 
 It needs `insights` in `heating.yaml` (without it the page says so). With costs it adds units, euros,
 measured devices and cooling; with a laundry the machines. It asks when you open it or change the
-month, not on a timer.
+month, not on a timer. A tap on a day of the chart, or the arrows under it, reads out that day's
+values.
 
 What a comparison can say, and what it cannot:
 
 - **A figure** is what was measured. Days of which less than three quarters are known are left out,
   and the card says how many days count ("26 of 28 days"). Nothing is filled in or scaled up.
-- **A change** (▲ ▼ =) compares the average per counted day, so months of different length can be
-  compared. It is left out, with the reason, when a side has fewer than 7 days, too many gaps, a
-  zero to compare with, raw beside rated units, hours held back, other devices, or windows told by
-  another source. Lowest and highest have no change.
+- **A change** (▲ ▼ =) stands under its figure. A percentage is "per day": it compares the average
+  per counted day, so months of different length can be compared, and can say "= 0 % per day" beside
+  two different totals. Temperatures and humidity change by the difference of the two values shown.
+  A change is left out, with the reason, when a side has fewer than 7 days, too many gaps, a zero to
+  compare with, raw beside rated units, hours held back, other devices or rooms, or windows told by
+  another source. Lowest and highest, runs and days with a mould risk have no change.
+- **A sum** of all devices, of the cooling or of all rooms is compared only when the same ones,
+  counted for the same days, make up both months. So a new plug or room leaves the sum without a
+  change until both sides have it.
 - **It does not say why.** A colder month, a changed schedule, a holiday and a new radiator all
   change the figures. The degree-days show how cold it was; nothing is corrected by them.
 - **Temperatures** of a room without a sensor are the thermostat's, which sits at the radiator; the

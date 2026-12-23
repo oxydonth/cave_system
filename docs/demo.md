@@ -338,7 +338,11 @@ part's job log). Every wait is printed with how long it took (`pytest -s`).
 `./cave demo` validates and applies with the other files
 ([the plan view](dashboard-and-notifications.md#the-plan-view)). The wall dashboard is at
 `/cave-wall`, its neon look at `/cave-neon`, the floor plan alone at `/cave-plan` (**Plan** in the
-sidebar).
+sidebar) and the month in numbers at `/cave-month` (**Trends**,
+[what it shows](dashboard-and-notifications.md#the-month-in-numbers)). So that the month has
+something to show, `./cave demo` writes an invented past of three months (the book of days and the
+laundry's list of runs) into the demo's state, once; where it cannot write there, it says so and goes
+on without it.
 
 ## The browser check
 
@@ -364,7 +368,8 @@ The same test then opens `/cave-wall`, `/cave-neon` and the Plan tab at a phone'
 lamp, the dial and the way back to the schedule, a tap on a room, an open window. It then makes
 the Home Assistant container anew and opens all three again. `tests/e2e/test_cards_browser.py` tries the
 cards alone, against a stand-in for Home Assistant. The screenshots are `<size>-wall.png`,
-`<size>-neon.png`, `<size>-plan.png` and the same with `-recreated`.
+`<size>-neon.png`, `<size>-plan.png` and the same with `-recreated`. It visits `/cave-month` the same
+way, which shows the three actions' answers in the real frontend (`<size>-month.png`).
 
 To run it yourself against a running demo, after `uv run playwright install chromium` once:
 
