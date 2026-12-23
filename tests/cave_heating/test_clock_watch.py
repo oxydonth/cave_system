@@ -10,12 +10,14 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import async_fire_time_changed, async_mock_service
 
+from custom_components import cave_heating
 from custom_components.cave_heating import clock_watch
 from custom_components.cave_heating.const import DOMAIN
+from custom_components.cave_heating.link_watch import LinkWatch
 from tests.cave_heating.fakes import FakeHome, config, room
 
 NOON = datetime(2026, 1, 20, 12, tzinfo=UTC)
-FIVE = timedelta(minutes=5)
+ONE = timedelta(minutes=1)
 
 
 class Clocks:
@@ -27,9 +29,9 @@ class Clocks:
         self.steady = 1000.0
 
     async def pass_interval(self, step: timedelta = timedelta()) -> None:
-        """Five minutes pass for both clocks, and the wall clock is moved by ``step``."""
-        self.steady += FIVE.total_seconds()
-        self.freezer.tick(FIVE + step)
+        """A minute passes for both clocks, and the wall clock is moved by ``step``."""
+        self.steady += ONE.total_seconds()
+        self.freezer.tick(ONE + step)
         # Every timer, the check's interval among them: the others arm themselves again.
         async_fire_time_changed(self.hass, fire_all=True)
         await self.hass.async_block_till_done()
@@ -86,7 +88,7 @@ async def test_a_step_is_told_once(
     await clocks.pass_interval()
     await clocks.pass_interval(step)
     [message] = told(sent)
-    assert "Restart Home Assistant" in message
+    assert "clock is right, then restart Home Assistant" in message
 
 
 @pytest.mark.parametrize("step", [timedelta(minutes=-4), timedelta(minutes=4)])
@@ -124,6 +126,36 @@ async def test_a_clock_changed_before_the_start_is_not_told(
     await clocks.pass_interval()
     assert notice(hass) is None
     assert told(sent) == []
+
+
+async def test_a_step_before_a_reload_of_the_entry_is_told(
+    hass: HomeAssistant, home: FakeHome, clocks: Clocks
+) -> None:
+    sent = await started(hass, home)
+    await clocks.pass_interval()
+    clocks.freezer.tick(timedelta(hours=11))  # no check runs before the reload
+    [entry] = hass.config_entries.async_entries(DOMAIN)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await clocks.pass_interval()
+    assert notice(hass) is not None
+    assert len(told(sent)) == 1
+
+
+async def test_a_step_while_the_entry_is_set_up_is_told(
+    hass: HomeAssistant, home: FakeHome, clocks: Clocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first reading is taken before the entry, its schedules' listeners among it, is set up."""
+    original = cave_heating.async_get_link_watch
+
+    async def stepping(found: HomeAssistant) -> LinkWatch:
+        clocks.freezer.tick(timedelta(hours=11))
+        return await original(found)
+
+    monkeypatch.setattr(cave_heating, "async_get_link_watch", stepping)
+    sent = await started(hass, home)
+    await clocks.pass_interval()
+    assert len(told(sent)) == 1
 
 
 async def test_a_reload_of_the_entry_tells_nothing_again(

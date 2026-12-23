@@ -940,11 +940,13 @@ running once you have dismissed it, unless the condition ends and starts again. 
 different: see "Restarts" below, where what you dismissed comes back.
 
 **After the server's clock was put back** while Home Assistant ran, the check of every minute waits
-until the clock has caught up with the time it had reached (issue #255). Until then these five
-kinds of notification do not appear and do not end. Home Assistant has no trigger that repeats at
-an interval without following the clock, so this is accepted. **Restart Home Assistant after a large correction**; the
-checks then run again at once. The heating tells you when to: a repair notice and one notification
-("Server clock changed") after a step of more than five minutes, also after the server slept.
+until the clock has caught up with the time it had reached (issue #255). Until then these five kinds
+of notification do not appear and do not end. Home Assistant has no trigger that repeats at an
+interval without following the clock, so this is accepted. **Restart Home Assistant after a large
+correction**; the checks then run again at once. The heating tells you when to: a repair notice and
+one notification ("Server clock changed", id `cave_heating_clock_step`) after a step of more than
+five minutes, also after the server slept. Check that the server's clock is right before the
+restart.
 
 **A first install pushes nothing** for conditions that already exist when the package starts
 for the first time: a battery that is already low, a device that is already gone. They have
@@ -1037,6 +1039,13 @@ not through these sensors (concept section 5.7, rule S9):
 
 A change of the home mode by hand is not notified. While `script.cave_notify` does not exist, each
 appears as a persistent notification in the UI only.
+
+**A changed server clock** (issue #259) is told by `cave_heating` itself, with the title "Server
+clock changed" (concept section 5.4):
+
+| Notification id | When |
+|---|---|
+| `cave_heating_clock_step` | The server's clock was changed by more than five minutes, or the server slept. Once until Home Assistant starts again |
 
 **The learning pre-heat** (only with `preheat:` in `heating.yaml`) notifies through the same
 script, titled "Heating pre-heat", with the id `cave_heating_preheat`, from `cave_heating` itself

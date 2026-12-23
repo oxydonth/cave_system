@@ -9,7 +9,8 @@ keeps Home Assistant from starting.
 
 from __future__ import annotations
 
-from typing import Any
+import logging
+from typing import Any, Final
 
 from homeassistant.config_entries import SOURCE_IMPORT
 from homeassistant.const import Platform
@@ -18,13 +19,15 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .clock_watch import async_watch_clock
+from .clock_watch import async_read_clocks, async_watch_clock
 from .const import DOMAIN, STORAGE_KEY, STORAGE_VERSION
 from .hiding import async_get_hider, async_unhide_all
 from .link_watch import async_get_link_watch
 from .runtime import CaveHeatingConfigEntry, HeatingRuntime, applied_file_path, read_applied_file
 from .services import async_setup_services
 from .stored import async_load, release
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 # Nothing is configured in configuration.yaml: rooms come from the applied heating.yaml. Content
 # under the key is logged as an error and otherwise ignored, so it cannot stop Home Assistant.
@@ -45,6 +48,11 @@ PLATFORMS = [
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services and create the config entry on first start."""
     async_setup_services(hass)
+    # Where the clocks stand before any schedule arms its timer (issue #259, ``clock_watch.py``).
+    try:
+        async_read_clocks(hass)
+    except Exception:  # the check of the clock never stops the heating
+        _LOGGER.exception("The server's clocks could not be read")
     if not hass.config_entries.async_entries(DOMAIN, include_ignore=True):
         hass.async_create_task(
             hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_IMPORT}, data={}),

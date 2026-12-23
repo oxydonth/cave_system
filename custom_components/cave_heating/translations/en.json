@@ -532,7 +532,7 @@
     },
     "clock_step": {
       "title": "The server's clock was changed, or the server slept",
-      "description": "Home Assistant's timers, the weekly schedules among them, may now switch at the wrong time: a room can stay on comfort or on eco for hours, and notifications can come late or not at all.\n\nRestart Home Assistant. That sets every timer anew and removes this notice."
+      "description": "Home Assistant's timers, the weekly schedules among them, may now switch at the wrong time: a room can stay on comfort or on eco for hours, and notifications can come late or not at all.\n\nCheck that the server's clock is right, then restart Home Assistant. That sets every timer anew and removes this notice."
     },
     "missing_calendar": {
       "title": "Holiday calendar {entity} does not exist",

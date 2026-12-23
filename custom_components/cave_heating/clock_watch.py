@@ -7,10 +7,16 @@ Home Assistant is restarted, and nothing else tells the owner.
 Every ``INTERVAL`` the time that the wall clock moved is compared with the time that the event
 loop's monotonic clock moved. The interval is one of that monotonic clock, so it keeps running
 whatever the wall clock does. Each check compares with the check before, never with the start:
-the small corrections of time synchronisation (at most 0.2 seconds in five minutes) would add up
-over weeks to a step that never happened. Both clocks are of UTC, so daylight saving time is no
-step. On Linux the monotonic clock stops while the server sleeps, so waking counts, rightly: the
-timers are late then too.
+against the start, many small corrections or steps would add up over weeks to a step that
+never happened. Both clocks are of UTC, so daylight saving time is no step. On Linux the
+monotonic clock stops while the server sleeps, so waking counts, rightly: the timers are late
+then too.
+
+The first reading is taken when the integration is set up, before the schedules arm their
+timers, and the last one is kept in ``hass.data``, so a reload of the config entry loses no step.
+
+What stays unseen: two steps that cancel out between two checks, and a change made of parts that
+are each no more than ``STEP``. The timers of the time between are wrong all the same.
 
 Nothing is stored and nothing is switched. The repair notice is not persistent, so the restart it
 asks for removes it. A failure here reaches no other part of the heating.
@@ -26,6 +32,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN
 from .summer import Notification
@@ -36,10 +43,12 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-INTERVAL: Final = timedelta(minutes=5)
+INTERVAL: Final = timedelta(minutes=1)
 STEP: Final = timedelta(minutes=5)
-"""More than this between the two clocks within one interval is a step."""
+"""More than this between the two clocks from one check to the next is a step."""
 ISSUE: Final = "clock_step"
+READING: Final[HassKey[tuple[float, float]]] = HassKey(f"{DOMAIN}_clock_reading")
+"""Where both clocks stood at the last check: wall, monotonic."""
 
 
 def monotonic(hass: HomeAssistant) -> float:
@@ -48,31 +57,33 @@ def monotonic(hass: HomeAssistant) -> float:
 
 
 @callback
+def async_read_clocks(hass: HomeAssistant) -> tuple[float, float] | None:
+    """Keep where both clocks stand now; returns where they stood before, if anywhere."""
+    before = hass.data.get(READING)
+    hass.data[READING] = (dt_util.utcnow().timestamp(), monotonic(hass))
+    return before
+
+
+@callback
 def async_watch_clock(hass: HomeAssistant, runtime: HeatingRuntime) -> CALLBACK_TYPE:
-    """Check from now on; returns the function that stops it."""
-
-    def read() -> tuple[float, float]:
-        return dt_util.utcnow().timestamp(), monotonic(hass)
-
-    before: tuple[float, float] | None = None
+    """Check every ``INTERVAL`` from now on; returns the function that stops it."""
     failed = False
 
     @callback
-    def check(_now: datetime | None = None) -> None:
-        nonlocal before, failed
+    def check(_now: datetime) -> None:
+        nonlocal failed
         try:
-            wall, steady = read()
-            last, before = before, (wall, steady)
-            if last is None:
+            before = async_read_clocks(hass)
+            if before is None:
                 return
-            if abs((wall - last[0]) - (steady - last[1])) > STEP.total_seconds():
+            wall, steady = hass.data[READING]
+            if abs((wall - before[0]) - (steady - before[1])) > STEP.total_seconds():
                 _tell(hass, runtime)
         except Exception:  # never disturbs the heating; logged once
             if not failed:
                 failed = True
                 _LOGGER.exception("The check for a step of the server's clock failed")
 
-    check()  # where both clocks stand now
     return async_track_time_interval(hass, check, INTERVAL, cancel_on_shutdown=True)
 
 
