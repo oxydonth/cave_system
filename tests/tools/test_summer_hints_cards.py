@@ -20,7 +20,6 @@ from tools.render_dashboard import (
     parse_home,
     render,
     render_file,
-    speaking,
 )
 
 HINTS = Path(__file__).parent / "golden_hints"
@@ -77,12 +76,12 @@ def test_a_block_that_is_not_a_mapping_is_refused() -> None:
         ),
     ],
 )
-async def test_the_line_says_it_in_the_dashboards_language(
+async def test_the_line_says_it_in_the_message_language(
     hass: HomeAssistant, state: str, english: str, german: str
 ) -> None:
     room = parse_home(_data()).watched_rooms[0]
+    content = damp_line(room)["content"]
     hass.states.async_set("binary_sensor.cave_cellar_airing_damp", state)
-    for language, words in (("en", english), ("de", german)):
-        with speaking(language):
-            content = damp_line(room)["content"]
-        assert Template(content, hass).async_render() == words
+    assert Template(content, hass).async_render() == english
+    hass.states.async_set("input_select.cave_message_language", "Deutsch")
+    assert Template(content, hass).async_render() == german

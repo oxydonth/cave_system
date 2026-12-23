@@ -118,18 +118,11 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "insights_link": _en("The hours each room called for heat and had its windows open, per day."),
     "graph_title": _en("Temperatures, 24 hours"),
     # --- a marked room's sentence about airing ---
-    "airing_damp_on": {
-        ENGLISH: "Airing brings damp in now",
-        GERMAN: "Lüften bringt jetzt Feuchte hinein",
-    },
-    "airing_damp_off": {
-        ENGLISH: "Airing does no harm now",
-        GERMAN: "Lüften schadet jetzt nicht",
-    },
-    "airing_damp_unknown": {
-        ENGLISH: "Whether airing does harm is not known",
-        GERMAN: "Ob Lüften schadet, ist nicht bekannt",
-    },
+    "airing_damp_on": _both("Airing brings damp in now", "Lüften bringt jetzt Feuchte hinein"),
+    "airing_damp_off": _both("Airing does no harm now", "Lüften schadet jetzt nicht"),
+    "airing_damp_unknown": _both(
+        "Whether airing does harm is not known", "Ob Lüften schadet, ist nicht bekannt"
+    ),
     # --- the season ---
     "season_since": _en("Since {since}."),
     "season_not_judged": _en("Not judged yet."),

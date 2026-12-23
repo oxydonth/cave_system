@@ -1342,15 +1342,18 @@ def temperature_graph(home: Home) -> list[Card]:
 
 
 def damp_line(room: Room | WatchedRoom) -> Card:
-    """A marked room's sentence about airing (concept section 5.15); "not known" while a reading
-    is missing."""
+    """A marked room's sentence about airing (concept section 5.15), in the message language as
+    the warnings' cards; "not known" while a reading is missing."""
     entity = f"binary_sensor.cave_{room.id}_airing_damp"
-    content = _slots(
-        "{%- set s = states('@ENTITY@') -%}\n"
-        "{% if s == 'on' %}@airing_damp_on@\n"
-        "{%- elif s == 'off' %}@airing_damp_off@\n"
-        "{%- else %}@airing_damp_unknown@{% endif %}\n",
-        ENTITY=entity,
+    on, off, unknown = (
+        f"'{texts.text(key, texts.GERMAN)}' if de else '{texts.text(key, texts.ENGLISH)}'"
+        for key in ("airing_damp_on", "airing_damp_off", "airing_damp_unknown")
+    )
+    content = (
+        _GERMAN + f"{{%- set s = states('{entity}') -%}}\n"
+        f"{{% if s == 'on' %}}{{{{ {on} }}}}\n"
+        f"{{%- elif s == 'off' %}}{{{{ {off} }}}}\n"
+        f"{{%- else %}}{{{{ {unknown} }}}}{{% endif %}}\n"
     )
     return {"type": "markdown", "content": content, "entity_id": [entity]}
 

@@ -242,8 +242,8 @@ look when a morning was quiet. Without the key there is no tile.
 has a tile of `switch.cave_summer_hints` after the airing reminder's. It governs the messages only;
 the tile's dialog shows the attribute `last`, which says what each hint found. A room marked
 `damp_in_summer` has a line on the start view, and on its page if it is heated: "Airing brings damp
-in now", "Airing does no harm now" or that it is not known. Like the other words of the dashboard the
-line is in the dashboard's language, not in that of the messages.
+in now", "Airing does no harm now" or that it is not known. Like the warnings' cards the line
+is in the language of the messages.
 
 **The holiday's card.** With `holiday` in `heating.yaml` (also `holiday: {}`; concept section
 5.11) the home's section on "More" ends with a heading "Holiday" and:
