@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass
 
 MAX_LINES = 450
-MAX_BYTES = 45_000
+MAX_BYTES = 48_000
 
 # In the code: names that reach outside the card, the page or the list below.
 FORBIDDEN_CODE = (

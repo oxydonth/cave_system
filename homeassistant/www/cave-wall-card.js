@@ -128,6 +128,8 @@ button:active{filter:brightness(1.25)}
   .top{grid-template-columns:1fr}.chips,.chips.r{flex-wrap:wrap;justify-content:flex-start}.main{grid-template-columns:1fr;justify-items:center}.main{row-gap:1.1em}.col,.col.rt,.mid,.night{grid-column:auto;grid-row:auto}.mid,.night{order:-1}.night{width:100%;max-width:30em}.night:not(:empty){margin-top:0}.col{width:100%;grid-auto-rows:6.6em}.dial{container-type:normal}.disc{font-size:1em}.pre{top:82%;bottom:auto}.res{top:91.5%;bottom:auto;height:auto}.room{width:100%}}
 `;
 
+const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(v => String(v).padStart(2, "0")).join("-"); };   // the date n days from today
+const goChip = (cls, path, icon, text) => `<button class="chip glass ${cls}" data-go="${esc(path)}"><ha-icon icon="${icon}"></ha-icon><span>${esc(text)}</span></button>`;
 class CaveWallCard extends HTMLElement {
   setConfig(c) {
     if (!c || !Array.isArray(c.rooms) || !c.rooms.length) throw new Error("rooms is missing");
@@ -258,7 +260,6 @@ class CaveWallCard extends HTMLElement {
   _parcels() {
     const s = this._c.parcels && this._st(this._c.parcels.entity), list = s?.attributes.parcels;
     if (!list?.length) return [];
-    const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(v => String(v).padStart(2, "0")).join("-"); };
     const n = num(s.state) || 0, live = list.filter(p => !["delivered", "not_delivered"].includes(p.status) && !p.overdue);
     const due = p => p.status !== "ready_for_pickup" && (p.day_latest || p.day) >= day(0);
     // Today's arrival before what waits in a shop, and that before a later day.
@@ -272,13 +273,12 @@ class CaveWallCard extends HTMLElement {
     }
     const head = n ? `${n} ${this._t(n === 1 ? "parcel" : "parcels")}` : this._t("parcelDone");
     const tail = next ? `${CARRIERS[next.carrier] || next.carrier} ${when}` : n ? this._t("onWay") : "";
-    return [`<button class="chip glass pk" data-go="${esc(this._c.parcels.path)}"><ha-icon icon="mdi:package-variant-closed"></ha-icon><span>${esc(head)}${tail ? ` · ${esc(tail)}` : ""}</span></button>`];
+    return [goChip("pk", this._c.parcels.path, "mdi:package-variant-closed", tail ? `${head} · ${tail}` : head)];
   }
   // One chip while a collection is today or tomorrow, or no date is left (concept section 21.3): the bins' names.
   _bins() {
     const s = this._c.bins && this._st(this._c.bins.entity);
     if (!s || s.state === "unavailable") return [];
-    const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(v => String(v).padStart(2, "0")).join("-"); };
     let text = "";
     if (s.state === "unknown") text = this._t("noBins");
     else if (s.state === day(0) || s.state === day(1)) {
@@ -286,7 +286,7 @@ class CaveWallCard extends HTMLElement {
       const when = this._t(s.state === day(0) ? "today" : "tomorrow");
       text = `${when[0].toUpperCase()}${when.slice(1)}: ${names}`;
     }
-    return text ? [`<button class="chip glass bins" data-go="${esc(this._c.bins.path)}"><ha-icon icon="mdi:trash-can-outline"></ha-icon><span>${esc(text)}</span></button>`] : [];
+    return text ? [goChip("bins", this._c.bins.path, "mdi:trash-can-outline", text)] : [];
   }
   _chips() {
     const c = this._c;
