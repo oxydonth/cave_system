@@ -492,15 +492,23 @@ def _body(code: str, after: int) -> str:
     return code[after:end]
 
 
+def _uses(word: str) -> str:
+    """The name itself, not a property of that name; `...word` spreads it and is a use."""
+    return rf"(?:(?<![.\w$])|(?<=\.\.\.)){word}\b"
+
+
 def _handed(name: str, source: Source) -> list[str]:
     """The TV card gets ``hass`` by ``show(h, c)``: there it may only be kept as ``this._h``,
     as a statement of its own; what is read is read from ``this._h``, whose forms are fixed."""
     shows = list(re.finditer(r"\bshow\(h, c\) \{", source.code))
-    if len(shows) != 1:
+    # A second one, of any form, would replace the one that is read here.
+    named = len(re.findall(r"(?<![\w$])show(?![\w$])", source.code))
+    named += sum(string.strip() == "show" for _, string in source.strings)
+    if len(shows) != 1 or named != 1:
         return [f"{name}: `show(h, c)` must be there once, by that signature"]
     body = "{" + _body(source.code, shows[0].end())
     left = re.sub(r"(?<=[{;])(\s*)this\._h = h;", r"\1", body)
-    if re.search(r"(?<![.\w$])h\b|(?<![.\w$])arguments\b", left):
+    if re.search(f"{_uses('h')}|{_uses('arguments')}", left):
         return [f"{name}: `show` may only keep `hass` as `this._h`"]
     return []
 
@@ -542,7 +550,7 @@ def _general(name: str, text: str, source: Source) -> list[str]:
                 found.append(f"{at(m.start())}: this use of `{word}` is not allowed")
     for match in re.finditer(r"\bset hass\(h\) \{", source.code):
         setter = _body(source.code, match.end()).replace("this._h = h;", "")
-        if re.search(r"(?<![.\w$])h\b", setter):
+        if re.search(_uses("h"), setter):
             found.append(f"{at(match.start())}: `hass` may only be kept as `this._h`")
     if name == TV:
         found += _handed(name, source)

@@ -675,7 +675,14 @@ def test_only_the_tv_card_may_call_the_media_players_services() -> None:
         ("this._h = h;", "this._h = h; this.parentElement.x = h;", "may only keep `hass`"),
         ("this._h = h;", "this.parentElement.x = this._h = h;", "may only keep `hass`"),
         ("this._h = h;", "this._h = h; other(arguments[0]);", "may only keep `hass`"),
+        ("this._h = h;", "this._h = h; other(...arguments);", "may only keep `hass`"),
+        ("this._h = h;", "this._h = h; other(...h);", "may only keep `hass`"),
         ("show(h, c) {", "show(x, c) { other(x);", "by that signature"),
+        # The later of two replaces the one that is checked.
+        ("handleEvent(e) {", "show(x, c) { other(x); }\n handleEvent(e) {", "by that signature"),
+        ("handleEvent(e) {", "async show(x) { other(x); }\n handleEvent(e) {", "by that signature"),
+        ("handleEvent(e) {", '"show"(x) { other(x); }\n handleEvent(e) {', "by that signature"),
+        ("handleEvent(e) {", "show = x => other(x);\n handleEvent(e) {", "by that signature"),
     ],
 )
 def test_the_tv_card_is_refused_anything_more(old: str, new: str, said: str) -> None:
