@@ -490,13 +490,14 @@ def _tables(name: str, code: str) -> list[tuple[int, str]]:
 
 
 def _may_table(name: str, code: str) -> list[tuple[int, str]]:
-    """Where `may[key]` is allowed, `may` is the one object literal declared as ``const may``:
-    every other use of the name could put another object there."""
+    """Where `may[key]` is allowed, `may` is the one object literal declared as ``const may``, and
+    the name is used in the wall card's three forms only: another could put another object there,
+    or write an entry."""
     if ("may", "key") not in INDEXED[name]:
         return []
     found: list[tuple[int, str]] = []
     declared = 0
-    form = r"const may = \{|may\[|this\._may = may;"
+    form = r"const may = \{|may\[key\]\.push\(entity\);|this\._may = may;"
     # `this._may = may` holds the name twice: the last one is the variable.
     allowed = {m.start() + m.group().rfind("may") for m in re.finditer(form, code)}
     for m in re.finditer(r"(?<![.\w$])may(?![\w$])|(?<=\.\.\.)may(?![\w$])", code):

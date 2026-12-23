@@ -525,6 +525,9 @@ def test_the_end_of_a_longer_chain_is_not_the_allowed_member(
         "const {may} = o",
         "may = o",
         "send(...may)",
+        'may[key] = ["lock.x"]',
+        'may[key].push("lock.door")',
+        "const list = may[key]",
     ],
 )
 def test_another_table_of_what_may_be_controlled_is_refused(added: str) -> None:
