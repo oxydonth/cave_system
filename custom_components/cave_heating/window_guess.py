@@ -531,6 +531,7 @@ class WindowGuess:
                 room_key(room.id),
                 TITLE,
                 self.text(room, fall, ago, conditions, self._others(room.id)),
+                tv=True,
             )
         )
 
