@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from custom_components.cave_bins import texts as bins
 from custom_components.cave_cooling import texts as cooling
 from custom_components.cave_costs import texts as costs
+from custom_components.cave_dwd import texts as dwd
 from custom_components.cave_garage import texts as garage
 from custom_components.cave_heating import texts as heating
 from custom_components.cave_heating.language import (
@@ -41,6 +42,7 @@ INTEGRATIONS = (
     "cave_garage",
     "cave_laundry",
     "cave_bins",
+    "cave_dwd",
 )
 TABLES: dict[str, Table] = {
     "heating": heating.TEXTS,
@@ -49,6 +51,7 @@ TABLES: dict[str, Table] = {
     "garage": garage.TEXTS,
     "laundry": laundry.TEXTS,
     "bins": bins.TEXTS,
+    "dwd": dwd.TEXTS,
 }
 # Words that no German sentence of this system has and most English ones do.
 ENGLISH_WORDS = re.compile(

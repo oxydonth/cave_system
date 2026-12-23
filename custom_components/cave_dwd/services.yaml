@@ -1,0 +1,29 @@
+reload:
+test:
+  fields:
+    kind:
+      required: true
+      example: storm
+      selector:
+        select:
+          options:
+            - storm
+            - thunderstorm
+            - rain
+            - ice
+            - frost
+            - heat
+            - snow
+            - thaw
+            - other
+    level:
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 4
+          mode: box
+    advance:
+      default: false
+      selector:
+        boolean:

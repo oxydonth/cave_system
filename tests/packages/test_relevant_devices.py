@@ -661,3 +661,28 @@ async def test_after_the_update_a_guests_phone_reported_before_is_gone_and_nothi
     assert entries(hass) == [gone("Heizung")]
     assert shown.messages == [gone("Heizung")]
     assert phone == []
+
+
+async def test_the_weather_services_device_is_never_reported(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, shown: Shown, phone: list[ServiceCall]
+) -> None:
+    """The DWD's device is named after the place, and cave_dwd says itself since when there is no
+    news (concept section 22.3, U7). Its entities are unavailable while the service is."""
+    home = Home(hass)
+    entry = home._entry("dwd_weather_warnings")
+    device = home.devices.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("dwd_weather_warnings", "899999999")},
+        name="Zzyzxingen",
+    )
+    home._entity(entry, device, "sensor", "dwd_current", "unavailable")
+    other = home.devices.async_get_or_create(
+        config_entry_id=home.fritz.entry_id, identifiers={("fritz", "plug")}, name="Plug"
+    )
+    home._entity(home.fritz, other, "switch", "plug", "unavailable")
+
+    await advance(hass, freezer, minutes=62)
+
+    state = hass.states.get(UNAVAILABLE)
+    assert list(state.attributes["entries"].values()) == [gone("Plug")]
+    assert not [call for call in phone if "Zzyzxingen" in str(call.data)]
