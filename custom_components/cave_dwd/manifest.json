@@ -1,0 +1,14 @@
+{
+  "domain": "cave_dwd",
+  "name": "Cave DWD",
+  "after_dependencies": ["dwd_weather_warnings", "input_select"],
+  "codeowners": ["@oxydonth"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/oxydonth/cave_system/blob/main/docs/weather-warnings.md",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/oxydonth/cave_system/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

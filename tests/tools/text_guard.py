@@ -29,6 +29,8 @@ DATE_STYLES = ("clock", "long", "day_month", "weekday", "duration", "as_is")
 
 # Names that are written the same in every language: the parcel carriers.
 CARRIERS = ("DHL", "Hermes", "DPD", "UPS", "Amazon")
+# The cards whose ``words`` are pairs of ``<language>.<key>`` and a word of the table.
+WALL_CARDS = ("custom:cave-wall-card", "custom:cave-neon-card")
 # Unit symbols, and the one piece of markup inside a string.
 SYMBOLS = ("kWh", "°C", "<br>")
 # An entity ID of a domain that a dashboard may name, or an external statistic's ID
@@ -150,6 +152,8 @@ class Guard:
             for name, item in value.items():
                 if name == "content" and value.get("type") == "markdown":
                     self.template(f"{where}.content", item)
+                elif name == "words" and value.get("type") in WALL_CARDS:
+                    self._words(f"{where}.words", item)
                 else:
                     self._value(f"{where}.{name}", str(name), item)
         elif isinstance(value, list):
@@ -161,6 +165,12 @@ class Guard:
             if value.startswith(("mdi:", "/", "custom:")):
                 return
             self._check(where, value)
+
+    def _words(self, where: str, pairs: list[list[str]]) -> None:
+        for key, word in pairs:
+            if not key.startswith(f"{LANGUAGE}."):
+                self.problems.append(f"{where}: not in the file's language: {key!r}")
+            self._check(where, word)
 
     # --- One template ---------------------------------------------------------------------------
 
@@ -298,7 +308,9 @@ class _Template:
         if isinstance(node, nodes.Filter):
             if node.name == "join":
                 return all(self._safe(part, seen) for part in [node.node, *node.args])
-            return node.name in {"e", "escape"} and self._safe(node.node, seen)
+            # Trimming the white space takes text away, never adds any.
+            trims = node.name == "trim" and not node.args and not node.kwargs
+            return (trims or node.name in {"e", "escape"}) and self._safe(node.node, seen)
         if isinstance(node, nodes.List | nodes.Tuple):
             return all(self._safe(item, seen) for item in node.items)
         if isinstance(node, nodes.Name | nodes.Getattr):

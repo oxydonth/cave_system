@@ -101,6 +101,20 @@ def _title(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(render_dashboard, "_parcels_section", changed)
 
 
+def _wall_word(key: str, word: str) -> Callable[[pytest.MonkeyPatch], None]:
+    """The wall card's ``words`` with one pair more."""
+
+    def change(monkeypatch: pytest.MonkeyPatch) -> None:
+        original = render_dashboard._wall_words
+        monkeypatch.setattr(
+            render_dashboard,
+            "_wall_words",
+            lambda chips: [*original(chips), [key, word]],
+        )
+
+    return change
+
+
 # A branch that no state of any test reaches: the season is never "frozen".
 BRANCH = "{% if season == 'frozen' %}It is frozen.{% endif %}\n{{ ns.lines"
 
@@ -177,6 +191,21 @@ BRANCH = "{% if season == 'frozen' %}It is frozen.{% endif %}\n{{ ns.lines"
             _added_to("SEASON_TEMPLATE", "{{ ns.lines", "frost.risk\n{{ ns.lines"),
             "frost.risk",
             id="words that only look like an entity",
+        ),
+        pytest.param(
+            _added_to("SEASON_TEMPLATE", "{{ ns.lines", "{{ states(s) | trim }}\n{{ ns.lines"),
+            "printed without a helper",
+            id="a raw state, trimmed",
+        ),
+        pytest.param(
+            _wall_word("en.storm", "Storm"),
+            "not in the file's language",
+            id="a word of another language on the wall card",
+        ),
+        pytest.param(
+            _wall_word("xx.storm", "Storm"),
+            "words: not from the table",
+            id="a word of the wall card past the table",
         ),
         pytest.param(
             _added_to("BATTERY_TEMPLATE", "@STATES@", "{'unknown': 'gone'}"),
@@ -276,6 +305,12 @@ SAME_IN_BOTH = {
     "title_neon",
     "unit_kelvin",
     "units_kwh",
+    "wall_amazon",
+    "wall_dhl",
+    "wall_dpd",
+    "wall_frost",
+    "wall_hermes",
+    "wall_ups",
 }
 
 

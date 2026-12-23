@@ -38,3 +38,30 @@ views:
     parcels:
       entity: sensor.cave_parcels
       path: /cave-heating/more
+    words:
+    - - en.parcel
+      - parcel
+    - - en.parcels
+      - parcels
+    - - en.parcelDone
+      - Parcel delivered
+    - - en.onWay
+      - on the way
+    - - en.today
+      - today
+    - - en.tomorrow
+      - tomorrow
+    - - en.by
+      - by
+    - - en.pickup
+      - ready for pickup
+    - - en.dhl
+      - DHL
+    - - en.hermes
+      - Hermes
+    - - en.dpd
+      - DPD
+    - - en.ups
+      - UPS
+    - - en.amazon
+      - Amazon

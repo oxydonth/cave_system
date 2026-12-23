@@ -73,6 +73,10 @@ dev = [
     # (homeassistant/components/imap/manifest.json). The parcels' tests run Home Assistant's own
     # imap.fetch and its parser of messages (work package 72).
     "aioimaplib==2.0.3",
+    # The client library of Home Assistant's DWD integration, pinned the same way
+    # (homeassistant/components/dwd_weather_warnings/manifest.json). The weather warnings' tests
+    # set up the real integration and answer it in the service's format (work package 83).
+    "dwdwfsapi==1.2.0",
     # The Shelly integration depends on Bluetooth. Two of Bluetooth's client libraries the test
     # library's extra does not pin, so they are pinned the same way
     # (homeassistant/components/bluetooth/manifest.json): bleak (the resolution picks a newer one)

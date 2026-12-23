@@ -38,3 +38,10 @@ views:
     bins:
       entity: sensor.cave_bins
       path: /cave-heating/more
+    words:
+    - - en.noBins
+      - No bin dates left
+    - - en.today
+      - today
+    - - en.tomorrow
+      - tomorrow

@@ -15,7 +15,13 @@ from playwright.sync_api import Browser, Page
 
 from tools import lamps as lamp_file
 from tools import plan as plan_file
-from tools.render_dashboard import parse_home, parse_laundry, plan_card, wall_card
+from tools.render_dashboard import (
+    parse_home,
+    parse_laundry,
+    plan_card,
+    speaking,
+    wall_card,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 WWW = REPO / "homeassistant" / "www"
@@ -104,8 +110,12 @@ def lamps(count: int = 3, good_night: bool = False) -> lamp_file.Lamps:
 
 def wall_config(count: int = 3, good_night: bool = False) -> dict[str, Any]:
     machines = parse_laundry(yaml.safe_load(LAUNDRY))
-    card = wall_card(home(), lamps(count, good_night), machines, parcels=True, bins=True)
-    return without_language(card)
+    card = wall_card(
+        home(), lamps(count, good_night), machines, parcels=True, bins=True, warnings=True
+    )
+    with speaking("de"):  # a card without ``language`` follows the profile: it needs both
+        german = wall_card(home(), parcels=True, bins=True, warnings=True)["words"]
+    return without_language(card | {"words": card["words"] + german})
 
 
 def without_language(card: dict[str, Any]) -> dict[str, Any]:
@@ -197,6 +207,12 @@ class Card:
 
     def wait(self, milliseconds: int) -> None:
         self.page.wait_for_timeout(milliseconds)
+
+    def settled(self) -> None:
+        """Until no animation of the card runs. An animation goes on only with the frames a page
+        draws, and a loaded machine draws them late: no fixed wait proves that one is over. It
+        times out on a card whose animation never ends."""
+        self.page.wait_for_function("!card.shadowRoot.getAnimations().length")
 
 
 def open_card(
