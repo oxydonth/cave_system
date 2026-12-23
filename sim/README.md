@@ -251,6 +251,11 @@ day: `washing_machine` (64 minutes: water and a first wash at 150 W, heating at 
 hours), and the demo's short `washing_machine_demo` and `dryer_demo` of the same shapes. Switching
 a plug off ends its machine's cycle, as it ends a real machine's program.
 
+`cave demo` also writes a book of days and a list of runs of the three months before today into the
+demo's state, once, so that the month in numbers (`/cave-month`) has something to show: invented
+rooms `living_room`, `bedroom`, `bathroom` and `hall`, windows and runs, with no past statistics, so
+the past months have no temperatures. Nothing else in the demo reads them.
+
 The demo home also has a garage door: the Shelly `Garage` (ID `shelly1g4-02ca0e000021`, an invented,
 locally administered MAC address), with the settings rule G7 asks for and a travel time of 10 s.
 Home Assistant's Shelly integration (2026.12.2) creates these entities for it, recorded by

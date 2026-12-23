@@ -17,8 +17,8 @@ itself. It is not part of "Healthy": the home works without it, and the nightly 
 
 ## The dashboards' placeholders
 
-At its setup the integration also writes `dashboards/floor_plan.yaml`, `dashboards/wall.yaml` and
-`dashboards/neon.yaml` in the configuration directory, each where nothing is there: a placeholder, so that the dashboard
+At its setup the integration also writes `dashboards/floor_plan.yaml`, `dashboards/wall.yaml`,
+`dashboards/neon.yaml` and `dashboards/month.yaml` in the configuration directory, each where nothing is there: a placeholder, so that the dashboard
 never leads to a missing file. It is needed after an update from a release without such a file
 ([the guide](../../docs/dashboard-and-notifications.md#the-plan-in-the-sidebar)). A file that is
 there is never touched. A failure to write one is ignored and leaves no half-written file.

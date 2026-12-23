@@ -495,6 +495,18 @@
     "holiday_over": {
       "message": "Dieser Urlaub ist vorbei: Er endete {end}. Setze zuerst neue Daten."
     },
+    "month_before": {
+      "message": "Für diesen Monat gibt es keine Daten: Das Tagebuch beginnt später."
+    },
+    "month_future": {
+      "message": "Dieser Monat hat noch nicht begonnen."
+    },
+    "month_busy": {
+      "message": "Zu viele Fragen nach einem Monat auf einmal. Versuche es gleich nochmal."
+    },
+    "month_off": {
+      "message": "Für den Monat braucht es die Auswertung der Heizung. Ergänze insights in cave/heating.yaml und führe ./cave apply aus."
+    },
     "no_room": {
       "message": "Das Ziel enthält kein Raumthermostat von Cave Heating. Wähle ein Raumthermostat (climate.cave_ gefolgt von der Raum-ID) oder das Gerät oder den Bereich eines Raums."
     },
@@ -608,6 +620,16 @@
     "resume_schedule": {
       "name": "Zeitplan fortsetzen",
       "description": "Beendet einen Boost oder eine manuelle Einstellung in den gewählten Räumen."
+    },
+    "month": {
+      "name": "Monat in Zahlen",
+      "description": "Antwortet für einen Monat und die beiden, mit denen er verglichen wird: Wetter, Heizbedarf, Temperatur, Luftfeuchte, Schimmelgefahr und offene Fenster. Ändert nichts.",
+      "fields": {
+        "month": {
+          "name": "Monat",
+          "description": "Als 2026-11. Vorgabe: der Monat von gestern."
+        }
+      }
     }
   }
 }

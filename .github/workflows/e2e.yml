@@ -362,7 +362,8 @@ jobs:
         # dashboard from a working one, and that the screenshots survive the job log.
         run: |
           uv run --locked pytest tests/e2e/test_dashboard_browser.py \
-            tests/e2e/test_cards_browser.py tests/e2e/test_extract_screenshots.py -v -s -p no:cacheprovider
+            tests/e2e/test_cards_browser.py tests/e2e/test_month_card_browser.py \
+            tests/e2e/test_extract_screenshots.py -v -s -p no:cacheprovider
 
       - name: Upload the screenshots
         id: upload_screenshots

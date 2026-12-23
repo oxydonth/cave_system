@@ -44,6 +44,7 @@ SERVICE_CONFIRM_READING: Final = "confirm_reading"
 SERVICE_RECORD_MONTHLY_INFORMATION: Final = "record_monthly_information"
 SERVICE_RELOAD: Final = "reload"
 SERVICE_CALCULATE: Final = "calculate"
+SERVICE_MONTH: Final = "month"
 
 # The companion app's notification actions: <prefix><radiator>|<month asked for>.
 ACTION_READING: Final = "CAVE_COSTS_READING:"

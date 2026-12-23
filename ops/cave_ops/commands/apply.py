@@ -30,8 +30,8 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 1
    When the cost configuration has a ``radio`` block, write wmbusmeters' configuration and
    meter files into the state directory and restart the service if it runs; when the block was
    removed, remove them and stop it (``radio.py``, work package 30).
-2. Regenerate ``dashboards/heating.yaml``, ``dashboards/wall.yaml``, ``dashboards/neon.yaml`` and
-   ``dashboards/floor_plan.yaml`` from the applied copies with
+2. Regenerate ``dashboards/heating.yaml``, ``dashboards/wall.yaml``, ``dashboards/neon.yaml``,
+   ``dashboards/floor_plan.yaml`` and ``dashboards/month.yaml`` from the applied copies with
    ``tools/render_dashboard.py``, run in a one-off Home Assistant container (it needs PyYAML,
    which is there); with costs it has a costs view, with a garage door the door's card, with
    cooling the cooling card, with lamps a tile per lamp, with laundry the laundry's card, with a

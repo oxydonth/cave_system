@@ -5,6 +5,7 @@ Docker and Home Assistant are faked. The demo running for real is the ``e2e`` jo
 
 from __future__ import annotations
 
+import errno
 import json
 import shutil
 import stat
@@ -136,12 +137,72 @@ def test_the_demo_home_is_validated_and_stored_before_the_stack_starts(
     applied = demo_data / "homeassistant" / "cave" / ".applied" / "heating.yaml"
     assert applied.read_bytes() == demo_heating
     assert (demo_data / "homeassistant" / "cave" / "heating.yaml").read_bytes() == demo_heating
-    for name in ("heating", "wall", "neon"):  # declared in configuration.yaml: none may be missing
+    for name in (
+        "heating",
+        "wall",
+        "neon",
+        "month",
+    ):  # declared in configuration.yaml: none may be missing
         assert (demo_data / "homeassistant" / "dashboards" / f"{name}.yaml").is_file(), name
     order = [call.args[6] for call in fake_runner.calls if call.args[:6] == COMPOSE]
     assert order.index("run") < order.index("up")  # validated before Home Assistant starts
     (validation,) = fake_runner.matching(*VALIDATE)
     assert "custom_components.cave_heating.validate" in validation.args
+
+
+def test_the_demo_writes_an_invented_past_once_before_the_stack_starts(
+    run_cave, docker_works, demo_data
+):
+    storage = demo_data / "homeassistant" / ".storage"
+    assert run_cave("demo").code == 0
+    book, runs = storage / "cave_heating.days", storage / "cave_laundry.runs"
+    for store in (book, runs):
+        assert json.loads(store.read_text())["key"] == store.name
+        assert store.stat().st_mode & 0o777 == 0o600
+    # What the demo's Home Assistant made of them since stays.
+    book.write_text('{"kept": true}')
+    assert run_cave("demo").code == 0
+    assert book.read_text() == '{"kept": true}'
+
+
+def test_a_past_that_cannot_be_written_is_left_out_with_a_warning(
+    run_cave, docker_works, demo_data
+):
+    # .storage belongs to Home Assistant's container; here a file stands in its way.
+    assert run_cave("demo").code == 0
+    storage = demo_data / "homeassistant" / ".storage"
+    shutil.rmtree(storage)
+    storage.write_text("")
+
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    assert "invented past could not be written and is left out" in result.out + result.err
+    assert "The demo is running" in result.out
+
+
+def test_a_past_that_stops_halfway_leaves_nothing_and_is_written_next_time(
+    run_cave, docker_works, demo_data, monkeypatch
+):
+    real = Path.write_bytes
+
+    def full_disk(path, data):
+        if "cave_heating.days" not in path.name:
+            return real(path, data)
+        real(path, data[: len(data) // 2])
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    storage = demo_data / "homeassistant" / ".storage"
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "write_bytes", full_disk)
+        result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    assert "left out" in result.out + result.err
+    assert [path.name for path in storage.iterdir() if "cave_heating" in path.name] == []
+
+    assert run_cave("demo").code == 0
+    assert json.loads((storage / "cave_heating.days").read_text())["data"]["days"]
 
 
 def test_the_demos_floor_plan_dashboard_has_a_file_before_the_stack_starts(
