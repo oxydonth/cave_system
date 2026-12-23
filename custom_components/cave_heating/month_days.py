@@ -128,18 +128,24 @@ def _enough(measure: Measure, span: Range) -> str | None:
 
 
 def difference(
-    now: Measure, then: Measure, spans: Mapping[str, Range], key: str, *, amount: bool
+    now: Measure,
+    then: Measure,
+    spans: Mapping[str, Range],
+    key: str,
+    *,
+    amount: bool,
+    digits: int = 1,
 ) -> tuple[float | None, str | None]:
     """Y11: the change from ``then`` to ``now`` of the range ``key``, or why there is none. An
     ``amount`` is a sum, compared per counted day and in percent; otherwise the values are means
-    already, and the change is their difference."""
+    already, and the change is the difference of the two as they are shown, to ``digits``."""
     why = _enough(now, spans[NOW]) or _enough(then, spans[key])
     if why is not None:
         return None, why
     assert now.value is not None  # noqa: S101  (checked above)
     assert then.value is not None  # noqa: S101  (checked above)
     if not amount:
-        return round(now.value - then.value, 1), None
+        return round(round(now.value, digits) - round(then.value, digits), digits) + 0.0, None
     mine, theirs = now.value / now.days, then.value / then.days
     if theirs == 0:
         return None, ZERO
@@ -165,7 +171,9 @@ def figure(
         value = None if measure.value is None else round(measure.value, digits)
         entry: dict[str, Any] = {"value": value, "days": measure.days}
         if key != NOW and compare:
-            change, why = difference(measures[NOW], measure, spans, key, amount=amount)
+            change, why = difference(
+                measures[NOW], measure, spans, key, amount=amount, digits=digits
+            )
             reason = (blocked or {}).get(key)
             if reason is not None and why != UNKNOWN:
                 change, why = None, reason

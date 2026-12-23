@@ -39,6 +39,7 @@ SENSOR: Final = "sensor"  # the room sensor's guess or the thermostat's detectio
 MIXED: Final = "mixed"
 THERMOSTAT: Final = "thermostat"
 DIFFERENT_SOURCES: Final = "source"
+OTHER_ROOMS: Final = "rooms"  # a total made of other rooms is not compared
 HOUR: Final = 3600.0
 
 
@@ -139,7 +140,10 @@ def _counted(
 
 
 def _levels(
-    spans: Mapping[str, Range], hours: Mapping[str, Mapping[date, Hours]], book: _Book
+    spans: Mapping[str, Range],
+    hours: Mapping[str, Mapping[date, Hours]],
+    book: _Book,
+    digits: int = 1,
 ) -> dict[str, dict[str, Any]] | None:
     """Mean, lowest and highest of one sensor; ``None`` when no range has a day."""
     counted = {key: _counted(spans[key].days(), hours.get(key, {}), book) for key in RANGES}
@@ -158,9 +162,9 @@ def _levels(
         for key, found in counted.items()
     }
     return {
-        "mean": figure(means, spans, amount=False),
-        "low": figure(lows, spans, amount=False, compare=False),
-        "high": figure(highs, spans, amount=False, compare=False),
+        "mean": figure(means, spans, amount=False, digits=digits),
+        "low": figure(lows, spans, amount=False, compare=False, digits=digits),
+        "high": figure(highs, spans, amount=False, compare=False, digits=digits),
     }
 
 
@@ -187,9 +191,11 @@ def _heat_days(book: _Book, room_id: str, days: Sequence[date]) -> dict[date, in
 
 def _total_days(
     book: _Book, rooms: Collection[Room], removed: Collection[str], days: Sequence[date]
-) -> dict[date, int]:
-    """The days on which every heated room there was is known, and their heat demand together."""
+) -> tuple[dict[date, int], set[frozenset[str]]]:
+    """The days on which every heated room there was is known, their heat demand together, and
+    which rooms those days were made of."""
     found = {}
+    made_of = set()
     for day in days:
         if day.isoformat() not in book.days:
             continue
@@ -205,17 +211,20 @@ def _total_days(
         known = [_heat_days(book, room_id, [day]).get(day) for room_id in expected]
         if expected and None not in known:
             found[day] = sum(seconds for seconds in known if seconds is not None)
-    return found
+            made_of.add(frozenset(expected))
+    return found, made_of
 
 
 def _hours_figure(
-    spans: Mapping[str, Range], found: Mapping[str, Mapping[date, int]]
+    spans: Mapping[str, Range],
+    found: Mapping[str, Mapping[date, int]],
+    blocked: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     measures = {
         key: Measure(sum(found[key].values()) / HOUR if found[key] else None, len(found[key]))
         for key in RANGES
     }
-    return figure(measures, spans, amount=True)
+    return figure(measures, spans, amount=True, blocked=blocked)
 
 
 def _heat(
@@ -244,7 +253,10 @@ def _heat(
         listed.append(
             {"id": room_id, "name": names.get(room_id, room_id), **_hours_figure(spans, found)}
         )
-    total = {key: _total_days(book, rooms, removed, spans[key].days()) for key in RANGES}
+    summed = {key: _total_days(book, rooms, removed, spans[key].days()) for key in RANGES}
+    total = {key: days for key, (days, _made_of) in summed.items()}
+    # A room added or taken out, within a range or between two, makes the totals not comparable.
+    blocked = {key: OTHER_ROOMS for key in COMPARED if len(summed[NOW][1] | summed[key][1]) > 1}
     bars = []
     for day in spans[NOW].days():
         seconds = total[NOW].get(day)
@@ -257,7 +269,7 @@ def _heat(
                 "outdoor": round(values.mean, 1) if values is not None and shown else None,
             }
         )
-    return {"total": _hours_figure(spans, total), "rooms": listed, "days": bars}
+    return {"total": _hours_figure(spans, total, blocked), "rooms": listed, "days": bars}
 
 
 def _mould(book: _Book, spans: Mapping[str, Range], room: str) -> dict[str, Any] | None:
@@ -271,7 +283,7 @@ def _mould(book: _Book, spans: Mapping[str, Range], room: str) -> dict[str, Any]
         measures[key] = Measure(value, len(counted))
     if all(measure.value is None for measure in measures.values()):
         return None
-    return figure(measures, spans, amount=True, digits=0)
+    return figure(measures, spans, amount=True, compare=False, digits=0)
 
 
 def _climate(
@@ -292,7 +304,9 @@ def _climate(
             ("humidity", room.humidity if room else None),
         ):
             hours = {key: statistics.get(key, {}).get(statistic or "", {}) for key in RANGES}
-            entry[part] = _levels(spans, hours, book) if statistic else None
+            # Humidity is shown in whole percent, so its difference is of those.
+            digits = 0 if part == "humidity" else 1
+            entry[part] = _levels(spans, hours, book, digits) if statistic else None
         entry["thermostat"] = bool(room and room.thermostat)
         entry["mould"] = _mould(book, spans, room_id)
         # A room's source says nothing until it has a figure; a room with a source and no figure

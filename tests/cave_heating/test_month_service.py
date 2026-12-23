@@ -3,6 +3,9 @@ it refuses, and an outage as the real recorder compiles it."""
 
 from __future__ import annotations
 
+import asyncio
+import threading
+import time
 from datetime import date, datetime, timedelta
 from typing import Any
 from unittest.mock import patch
@@ -20,12 +23,13 @@ from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockUser
+from pytest_homeassistant.common import MockUser, async_fire_time_changed
 from pytest_homeassistant.components.recorder.common import (
     async_wait_recording_done,
     do_adhoc_statistics,
 )
 
+from custom_components.cave_heating import services
 from custom_components.cave_heating.book import RoomDay
 from custom_components.cave_heating.const import DOMAIN
 from tests.cave_heating.fakes import FakeHome, config, room
@@ -245,3 +249,77 @@ async def test_without_insights_it_is_refused(
         await month(hass)
 
     assert refused.value.translation_key == "month_off"
+
+
+async def test_one_month_is_answered_at_a_time_and_only_eight_wait(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    store(hass_storage, book(date(2027, 2, 1), date(2027, 3, 9)))
+    await start(hass, home, freezer)
+    real = services.answer
+    release = threading.Event()
+    running: list[None] = []
+    together: list[int] = []
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        running.append(None)
+        together.append(len(running))
+        release.wait(5)
+        running.pop()
+        return real(*args, **kwargs)
+
+    with patch.object(services, "answer", slow):
+        asked = [hass.async_create_task(month(hass)) for _ in range(10)]
+        refused, _ = await asyncio.wait(asked, return_when=asyncio.FIRST_COMPLETED)
+        release.set()
+        outcomes = await asyncio.gather(*asked, return_exceptions=True)
+
+    errors = [item for item in outcomes if isinstance(item, BaseException)]
+    assert [getattr(item, "translation_key", item) for item in errors] == ["month_busy"]
+    assert len(refused) == 1  # at once, not after the one in front
+    assert together == [1] * 9
+    assert (await month(hass))["month"] == "2027-03"  # nothing stays counted
+
+
+async def test_the_heating_goes_on_while_a_month_is_worked_out(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Worked out on the event loop, the calculation would hold the command below until its wait
+    ran out, and it would not have been released."""
+    store(hass_storage, book(date(2027, 2, 1), date(2027, 3, 9)))
+    await start(hass, home, freezer)
+    thermostat = home.hass.data["entity_components"]["climate"].get_entity(TRV)
+    real = services.answer
+    entered, release = threading.Event(), threading.Event()
+    released: list[bool] = []
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        entered.set()
+        released.append(release.wait(5))
+        return real(*args, **kwargs)
+
+    with patch.object(services, "answer", slow):
+        asked = hass.async_create_task(month(hass))
+        assert await hass.async_add_executor_job(entered.wait, 5)
+        before = len(thermostat.commands)
+        await hass.services.async_call(
+            DOMAIN, "boost", {"entity_id": "climate.cave_living_room"}, blocking=True
+        )
+        for _ in range(100):
+            if len(thermostat.commands) > before:
+                break
+            freezer.tick(timedelta(seconds=1))
+            async_fire_time_changed(hass)
+            await hass.async_add_executor_job(time.sleep, 0.01)  # the loop's clock stands
+        sent = thermostat.commands[before:]
+        release.set()
+        await asked
+
+    assert [name for name, _data in sent] == ["set_temperature"]
+    assert released == [True]

@@ -8,6 +8,8 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from custom_components.cave_heating.book import Book, RoomDay
 from custom_components.cave_heating.month import Room, answer
 from custom_components.cave_heating.month_days import day_seconds, midnight, ranges
@@ -169,6 +171,9 @@ def test_a_room_added_taken_out_and_renamed() -> None:
     # Before its first day the new room was not expected: every day counts, as the rooms were.
     assert heat["total"]["now"] == {"value": 42.0, "days": 28}
     assert heat["total"]["before"]["value"] == 62.0
+    # 42 h of one or two rooms in February against 62 h of two in January: not comparable.
+    before = heat["total"]["before"]
+    assert (before["change"], before["why"]) == (None, "rooms")
 
 
 def test_the_first_month_of_all_compares_with_nothing() -> None:
@@ -376,3 +381,120 @@ def test_the_hours_are_local_days_over_the_clock_change() -> None:
 
     assert found["weather"]["mean"]["now"] == {"value": 3.0, "days": 31}
     assert datetime.fromtimestamp(statistics["now"][OUT][0]["start"], TZ).hour == 0
+
+
+@pytest.mark.parametrize(
+    ("added", "removed"), [("bed", None), (None, "gone")], ids=["added", "taken out"]
+)
+def test_the_total_of_other_rooms_is_not_compared(added: str | None, removed: str | None) -> None:
+    january = {"living": line(3600)}
+    february = {"living": line(3600)}
+    if added:
+        february[added] = line(3600)
+    if removed:
+        january[removed] = line(3600)
+    book = book_of({**every("2027-01-01", "2027-01-31", **january),
+                    **every("2027-02-01", "2027-02-28", **february)})  # fmt: skip
+    book.names = {}
+
+    heat = asked(book, rooms=[LIVING, BED] if added else [LIVING])["heat"]
+
+    # The room that stayed asked for an hour a day in both months: 0 % per day. The total doubled
+    # or halved only because the rooms are others.
+    living = next(room for room in heat["rooms"] if room["id"] == "living")
+    assert living["before"]["change"] == 0.0
+    assert (heat["total"]["before"]["change"], heat["total"]["before"]["why"]) == (None, "rooms")
+
+
+def test_the_change_of_a_mean_is_that_of_the_two_values_shown() -> None:
+    book = book_of(every("2027-01-01", "2027-02-28", living=line()))
+    statistics = {
+        "now": {OUT: rows("2027-02-01", "2027-02-28", 5.84)},
+        "before": {OUT: rows("2027-01-01", "2027-01-31", 2.76)},
+    }
+
+    mean = asked(book, statistics=statistics)["weather"]["mean"]
+
+    # Shown are 5.8 and 2.8: the change is 3.0, not the 3.1 of the values before rounding.
+    assert (mean["now"]["value"], mean["before"]["value"]) == (5.8, 2.8)
+    assert mean["before"]["change"] == 3.0
+
+
+def test_humidity_is_given_in_whole_percent_with_the_change_of_those() -> None:
+    room = Room("living", "Living room", heated=True, humidity="sensor.h")
+    book = book_of(every("2027-01-01", "2027-02-28", living=line()))
+    statistics = {
+        "now": {"sensor.h": rows("2027-02-01", "2027-02-28", 47.6)},
+        "before": {"sensor.h": rows("2027-01-01", "2027-01-31", 47.4)},
+    }
+
+    (climate,) = asked(book, rooms=[room], statistics=statistics)["climate"]
+
+    mean = climate["humidity"]["mean"]
+    assert (mean["now"]["value"], mean["before"]["value"]) == (48, 47)
+    assert mean["before"]["change"] == 1
+
+
+def test_days_with_a_mould_risk_are_numbers_without_a_change() -> None:
+    watched = Room("living", "Living room", heated=True, mould=True)
+    book = book_of(every("2027-01-01", "2027-02-28", living=line(mould_known=FULL, mould_alarm=1)))
+
+    (climate,) = asked(book, rooms=[watched])["climate"]
+
+    assert climate["mould"]["now"]["value"] == 28
+    assert "change" not in climate["mould"]["before"]
+
+
+@pytest.mark.parametrize(("hours", "counted"), [(19, 1), (18, 0)])
+def test_a_day_of_25_hours_needs_three_quarters_of_25(hours: int, counted: int) -> None:
+    # 31 October 2027: 25 hours, three quarters are 18.75.
+    book = book_of(every("2027-10-01", "2027-10-31", living=line()))
+    statistics = {"now": {OUT: rows("2027-10-31", "2027-10-31", 8.0, hours=hours)}}
+
+    found = asked(book, month="2027-10", today=date(2027, 11, 10), statistics=statistics)
+
+    weather = found["weather"]
+    assert (0 if weather is None else weather["mean"]["now"]["days"]) == counted
+
+
+def test_a_room_without_a_sensor_says_its_temperature_is_the_thermostats() -> None:
+    bed = Room("bed", "Bedroom", heated=True, temperature="sensor.b", thermostat=True)
+    book = book_of(every("2027-02-01", "2027-02-28", living=line(), bed=line()))
+    statistics = {"now": {"sensor.b": rows("2027-02-01", "2027-02-28", 18.0)}}
+
+    climate = asked(book, rooms=[LIVING, bed], statistics=statistics)["climate"]
+
+    assert {room["id"]: room["thermostat"] for room in climate}["bed"] is True
+
+
+def test_openings_the_thermostat_detected_count() -> None:
+    book = book_of(every("2027-02-01", "2027-02-28", living=line(openings_known=FULL, detection=2)))
+
+    (living,) = asked(book)["windows"]
+
+    assert living["openings"]["now"] == {"value": 56, "days": 28}
+
+
+def test_two_months_of_mixed_sources_are_not_compared() -> None:
+    both = line(openings_known=FULL, contact=1, guess=1, contact_known=FULL, contact_open=60)
+    book = book_of(every("2027-01-01", "2027-02-28", living=both))
+
+    (living,) = asked(book)["windows"]
+
+    assert living["source"] == "mixed"
+    before = living["openings"]["before"]
+    assert (before["change"], before["why"]) == (None, "source")
+
+
+def test_a_day_of_a_group_needs_all_its_rooms_known() -> None:
+    known, unknown = opened(guess=1), line(openings_known=3600, guess=1)
+    book = book_of(
+        {
+            **every("2027-02-01", "2027-02-20", living=known, bed=known),
+            **every("2027-02-21", "2027-02-28", living=known, bed=unknown),
+        }
+    )
+
+    (group,) = asked(book, rooms=[LIVING, BED], groups=(("living", "bed"),))["windows"]
+
+    assert group["openings"]["now"] == {"value": 40, "days": 20}

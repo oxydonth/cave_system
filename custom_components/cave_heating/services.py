@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import date, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import probatio as vol
@@ -23,6 +24,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.util import dt as dt_util
 
+from .book import Book
 from .const import (
     ATTR_DURATION,
     DOMAIN,
@@ -79,6 +81,31 @@ MONTH_SCHEMA = vol.Schema({vol.Optional(ATTR_MONTH): vol.Match(MONTH_PATTERN)})
 STATISTICS_TIMEOUT = 60
 
 _LOGGER = logging.getLogger(__name__)
+
+# How many calls of ``month`` may wait while one is answered: one more is refused.
+MONTH_WAITING = 8
+
+
+class Turns:
+    """One month at a time, and no queue without end (Y15)."""
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._asked = 0
+
+    async def __aenter__(self) -> None:
+        if self._asked > MONTH_WAITING:  # one is answered and MONTH_WAITING wait
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="month_busy")
+        self._asked += 1
+        try:
+            await self._lock.acquire()
+        except BaseException:
+            self._asked -= 1
+            raise
+
+    async def __aexit__(self, *_: object) -> None:
+        self._asked -= 1
+        self._lock.release()
 
 
 def _runtime(hass: HomeAssistant) -> HeatingRuntime:
@@ -185,7 +212,7 @@ async def _statistics(
 
 
 async def async_month(
-    hass: HomeAssistant, runtime: HeatingRuntime, month: str | None
+    hass: HomeAssistant, runtime: HeatingRuntime, month: str | None, turns: Turns
 ) -> dict[str, Any]:
     """The answer of ``cave_heating.month``."""
     book = runtime.book
@@ -214,16 +241,24 @@ async def async_month(
     if outdoor is not None:
         wanted.add(outdoor)
     reminder = runtime.config.window_reminder
-    return answer(
-        book,
-        spans,
-        dt_util.get_default_time_zone(),
-        today=today,
-        rooms=rooms,
-        groups=reminder.guess_shared if reminder is not None else (),
-        outdoor=outdoor,
-        statistics=await _statistics(hass, spans, wanted),
-    )
+    async with turns:
+        statistics = await _statistics(hass, spans, wanted)
+        # Off the event loop, on a copy: the book gets its next day while this runs.
+        seen = Book()
+        seen.names, seen.days = dict(book.names), dict(book.days)
+        return await hass.async_add_executor_job(
+            partial(
+                answer,
+                seen,
+                spans,
+                dt_util.get_default_time_zone(),
+                today=today,
+                rooms=rooms,
+                groups=reminder.guess_shared if reminder is not None else (),
+                outdoor=outdoor,
+                statistics=statistics,
+            )
+        )
 
 
 @callback
@@ -270,8 +305,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
         for room in rooms:
             runtime.boost(room, call.data.get(ATTR_DURATION), call.data.get(ATTR_TEMPERATURE))
 
+    turns = Turns()
+
     async def month(call: ServiceCall) -> ServiceResponse:
-        return await async_month(hass, _runtime(hass), call.data.get(ATTR_MONTH))
+        return await async_month(hass, _runtime(hass), call.data.get(ATTR_MONTH), turns)
 
     async def resume_schedule(call: ServiceCall) -> None:
         runtime = _runtime(hass)

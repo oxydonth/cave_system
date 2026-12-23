@@ -49,21 +49,22 @@ def test_a_run_counts_to_the_local_day_it_finished() -> None:
     assert found["runs"]["before"]["value"] == 1
 
 
-def test_one_run_a_day_is_no_difference_between_months_of_different_length() -> None:
+def test_one_run_a_day_is_the_same_use_in_months_of_different_length() -> None:
     found = asked(daily("2026-02-01", 28) + daily("2027-01-01", 31) + daily("2027-02-01", 28))
 
     assert [found["runs"][key]["value"] for key in ("now", "before", "year")] == [28, 31, 28]
     for key in ("before", "year"):
-        assert found["runs"][key]["change"] == 0
+        assert "change" not in found["runs"][key]  # runs are numbers, with no percentage
         assert found["kwh"][key]["change"] == 0
 
 
 def test_runs_count_from_the_day_their_list_began() -> None:
     found = asked(daily("2027-01-20", 12) + daily("2027-02-01", 28), since="2027-01-20")
 
-    assert found["runs"]["before"] == {"value": 12, "days": 12, "change": None, "why": "gaps"}
-    assert found["runs"]["year"]["value"] is None
-    assert found["runs"]["year"]["why"] == "unknown"
+    assert found["runs"]["before"] == {"value": 12, "days": 12}
+    assert found["runs"]["year"] == {"value": None, "days": 0}
+    assert found["kwh"]["before"]["why"] == "gaps"
+    assert found["kwh"]["year"]["why"] == "unknown"
 
 
 def test_a_run_without_kwh_blocks_the_difference_and_says_how_many_are_known() -> None:
@@ -75,7 +76,31 @@ def test_a_run_without_kwh_blocks_the_difference_and_says_how_many_are_known() -
     assert found["kwh"]["now"] == {"value": 27.0, "days": 28, "known": 27}
     assert found["kwh"]["before"]["why"] == "incomplete"
     assert found["euros"]["before"]["why"] == "incomplete"
-    assert found["runs"]["before"]["change"] == 0
+    assert found["runs"]["before"]["value"] == 31
+
+
+def test_a_compared_month_that_lacks_a_runs_kwh_is_not_compared() -> None:
+    before = [*daily("2027-01-01", 30), run("2027-01-31", kwh=None, euros=None)]
+
+    found = asked(before + daily("2027-02-01", 28))
+
+    assert found["kwh"]["before"]["known"] == 30
+    for part in ("kwh", "euros"):
+        assert (found[part]["before"]["change"], found[part]["before"]["why"]) == (
+            None,
+            "incomplete",
+        )
+
+
+def test_a_machine_no_longer_in_the_file_keeps_its_runs() -> None:
+    gone = [Run("old_dryer", r.finished, 60, 2.0, 0.6) for r in daily("2027-02-01", 3)]
+
+    machines = answer(MACHINES, gone, "2026-01-01", ranges("2027-02", TODAY), TZ)["machines"]
+
+    assert [(m["name"], m["runs"]["now"]["value"]) for m in machines] == [
+        ("Washer", 0),
+        ("old_dryer", 3),
+    ]
 
 
 def test_a_range_whose_runs_have_no_price_has_no_euros_and_not_zero() -> None:

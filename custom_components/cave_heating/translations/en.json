@@ -486,6 +486,9 @@
     "month_future": {
       "message": "This month has not begun yet."
     },
+    "month_busy": {
+      "message": "Too many questions about a month at once. Try again in a moment."
+    },
     "month_off": {
       "message": "The month needs the heating insights. Add insights to cave/heating.yaml and run ./cave apply."
     },

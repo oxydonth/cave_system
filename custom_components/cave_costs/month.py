@@ -226,6 +226,21 @@ def _one(
     )
 
 
+def _other_parts(made_of: Mapping[str, Mapping[str, int]]) -> dict[str, str]:
+    """Which comparisons of a sum are of other parts: ``made_of`` is per range the counted days
+    of each part with a figure. Parts counted for unequal days within a range, or other parts in
+    one of two ranges, make the sums not comparable."""
+
+    def uneven(key: str) -> bool:
+        return len(set(made_of[key].values())) > 1
+
+    return {
+        key: CHANGED
+        for key in COMPARED
+        if uneven(NOW) or uneven(key) or made_of[key].keys() != made_of[NOW].keys()
+    }
+
+
 def devices(
     config: CostsConfig,
     measured: Mapping[str, RoomFigures],
@@ -244,7 +259,7 @@ def devices(
         for key, span in spans.items()
     }
     listed: list[dict[str, Any]] = []
-    present: dict[str, set[str]] = {key: set() for key in RANGES}
+    present: dict[str, dict[str, int]] = {key: {} for key in RANGES}
     for device in settings.devices:
         if device.id not in measured:
             continue
@@ -258,7 +273,7 @@ def devices(
                 else _one(scope.sum, days, scope.kwh, scope.cents, scope.kind)
             )
             if found[key].kwh is not None:
-                present[key].add(device.id)
+                present[key][device.id] = found[key].days
         listed.append({"name": device.name, **_energy_figures(found, spans, {})})
     listed.sort(
         key=lambda entry: (
@@ -272,14 +287,13 @@ def devices(
     total: dict[str, _Energy] = {}
     for key in RANGES:
         scope = scopes[key].get(HOME)
-        days = max((_days_since(spans[key], since[d]) for d in present[key]), default=0)
+        days = max(present[key].values(), default=0)
         total[key] = (
             _Energy(None, None, 0, False, None)
             if scope is None
             else _one(scope.sum, days, scope.kwh, scope.cents, scope.kind)
         )
-    changed = {key: CHANGED for key in COMPARED if present[key] != present[NOW]}
-    return listed, _energy_figures(total, spans, changed)
+    return listed, _energy_figures(total, spans, _other_parts(present))
 
 
 def cooled(
@@ -292,9 +306,10 @@ def cooled(
     settings = config.cooling
     if settings is None or not measured:
         return None
-    firsts = [day for figures in measured.values() if (day := _first_day(figures, tz))]
-    since = min(firsts, default=None)
+    firsts = {room: _first_day(figures, tz) for room, figures in measured.items()}
+    since = min((day for day in firsts.values() if day), default=None)
     found: dict[str, _Energy] = {}
+    present: dict[str, dict[str, int]] = {key: {} for key in RANGES}
     for key, span in spans.items():
         days = _days_since(span, since)
         if not len(span) or not days:
@@ -303,7 +318,14 @@ def cooled(
         _counted, scopes = cooling.period_scopes(settings, measured, span.first, span.last, tz)
         scope = scopes[HOME]
         found[key] = _one(scope.sum, days, scope.kwh, scope.cents, scope.kind)
-    return _energy_figures(found, spans, {})
+        present[key] = {
+            room: counted
+            for room in firsts
+            if room in scopes
+            and scopes[room].kwh is not None
+            and (counted := _days_since(span, firsts[room]))
+        }
+    return _energy_figures(found, spans, _other_parts(present))
 
 
 def first_month(

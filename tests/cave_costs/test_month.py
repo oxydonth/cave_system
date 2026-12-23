@@ -4,6 +4,7 @@ a month that is over shows the figures of "last month", and a constant use shows
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from fractions import Fraction
 from typing import Any
 
 import pytest
@@ -13,9 +14,10 @@ from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant.common import MockUser
 
-from custom_components.cave_costs import electricity, month, report
+from custom_components.cave_costs import cooling, electricity, month, report
 from custom_components.cave_costs.const import DOMAIN
-from custom_components.cave_costs.cooling import PriceTimeline
+from custom_components.cave_costs.cooling import CountedHour, PriceTimeline
+from custom_components.cave_costs.counters import hour_key
 from custom_components.cave_costs.ledger import Ledger
 from custom_components.cave_costs.month_days import ranges
 from custom_components.cave_costs.schema import CostsConfig
@@ -30,7 +32,7 @@ from tests.cave_costs.synthetic import (
     with_factors,
     year_of_readings,
 )
-from tests.cave_costs.test_electricity import DRYER, changes
+from tests.cave_costs.test_electricity import DRYER, LAMP, changes
 from tests.cave_costs.test_electricity import RANGES as PRICES
 
 ALL = ("living_window", "bedroom_wall", "bathroom_towel")
@@ -268,3 +270,175 @@ async def test_a_month_before_the_first_data_or_after_the_running_one_is_refused
         await call_month(hass, when)
 
     assert refused.value.translation_key == key
+
+
+# --- a sum is compared only when the same parts make it up --------------------------------------
+
+
+def daily_kwh(first: datetime, days: int, kwh: float) -> list[tuple[datetime, float]]:
+    return [(first + timedelta(days=n), kwh) for n in range(days)]
+
+
+def two_devices(**per_device: list[tuple[datetime, float]]) -> tuple[CostsConfig, Any]:
+    config = load(config_data(electricity={"devices": [DRYER, LAMP]}))
+    settings = config.electricity
+    assert settings is not None
+    measured = electricity.figures(
+        settings,
+        PriceTimeline([]),
+        {
+            device: {f"sensor.{device}_energy": changes(*hours)}
+            for device, hours in per_device.items()
+        },
+        {},
+        TZ,
+    )
+    return config, measured
+
+
+def test_a_device_counted_for_fewer_days_leaves_the_sum_without_a_change() -> None:
+    # 0.03 kWh a day each. The lamp is counted from 20 January: 12 of January's 31 days. A sum of
+    # January would be 31 x 0.03 + 12 x 0.03 over "31 days" against 28 x 0.06 over 28: +44 %
+    # where nothing changed.
+    config, measured = two_devices(
+        dryer=daily_kwh(at(2026, 1, 1, 12), 59, 0.03),
+        lamp=daily_kwh(at(2026, 1, 20, 12), 40, 0.03),
+    )
+    found, _ = asked(config, Ledger(), at(2026, 3, 2, 12), "2026-02", measured=measured)
+
+    total = found["devices_total"]["kwh"]["before"]
+    assert (total["change"], total["why"]) == (None, "changed")
+
+
+def test_the_same_devices_for_the_same_days_are_compared() -> None:
+    config, measured = two_devices(
+        dryer=daily_kwh(at(2026, 1, 1, 12), 31, 0.04) + daily_kwh(at(2026, 2, 1, 12), 28, 0.06),
+        lamp=daily_kwh(at(2026, 1, 1, 12), 59, 0.02),
+    )
+    found, _ = asked(config, Ledger(), at(2026, 3, 2, 12), "2026-02", measured=measured)
+
+    # January 0.06 a day, February 0.08 a day: 0.08 / 0.06 - 1 = +33 %.
+    total = found["devices_total"]["kwh"]["before"]
+    assert (total["change"], total["why"]) == (33.0, None)
+
+
+def test_a_device_only_one_month_had_leaves_the_sum_without_a_change() -> None:
+    config, measured = two_devices(
+        dryer=daily_kwh(at(2026, 1, 1, 12), 59, 0.03),
+        lamp=daily_kwh(at(2026, 2, 1, 12), 28, 0.03),
+    )
+    found, _ = asked(config, Ledger(), at(2026, 3, 2, 12), "2026-02", measured=measured)
+
+    assert found["devices_total"]["kwh"]["before"]["why"] == "changed"
+
+
+def test_days_before_a_devices_first_hour_are_not_counted_and_dearest_stands_first() -> None:
+    config, measured = two_devices(
+        dryer=daily_kwh(at(2026, 2, 1, 12), 28, 0.03),
+        lamp=daily_kwh(at(2026, 2, 20, 12), 9, 0.02),
+    )
+    found, _ = asked(config, Ledger(), at(2026, 3, 2, 12), "2026-02", measured=measured)
+
+    assert [(d["name"], d["kwh"]["now"]["days"]) for d in found["devices"]] == [
+        ("Trockner", 28),
+        ("Leselampe", 9),
+    ]
+
+
+def cooling_home(since: datetime) -> tuple[CostsConfig, Any]:
+    rooms = [
+        {"room": room, "energy": f"sensor.{room}_unit_energy", "rated_input": "1.5"}
+        for room in ("bedroom", "living_room")
+    ]
+    config = load(config_data(cooling={"rooms": rooms}))
+    settings = config.cooling
+    assert settings is not None
+
+    def room(hours: list[tuple[datetime, float]]) -> Any:
+        counted = [CountedHour(hour_key(when), Fraction(str(kwh))) for when, kwh in hours]
+        return cooling.room_figures(settings, PriceTimeline([]), counted, {}, TZ)
+
+    days = (at(2026, 3, 1, 12) - since).days
+    return config, {
+        "bedroom": room(daily_kwh(at(2026, 1, 1, 12), 59, 0.3)),
+        "living_room": room(daily_kwh(since, days, 0.3)),
+    }
+
+
+@pytest.mark.parametrize(
+    ("since", "change", "why"),
+    [(at(2026, 1, 1, 12), 0.0, None), (at(2026, 1, 20, 12), None, "changed")],
+    ids=["both rooms all along", "one room since 20 January"],
+)
+def test_the_cooled_rooms_together(since: datetime, change: float | None, why: str | None) -> None:
+    config, cooled = cooling_home(since)
+    found, _ = asked(config, Ledger(), at(2026, 3, 2, 12), "2026-02", cooled=cooled)
+
+    total = found["cooling"]["kwh"]
+    # 0.3 kWh a day and room: 28 x 0.6 in February; no change while both rooms ran all along.
+    assert total["now"]["value"] == 16.8
+    assert (total["before"]["change"], total["before"]["why"]) == (change, why)
+
+
+def test_euros_that_miss_a_base_share_on_one_side_are_not_compared() -> None:
+    # A bill gives the base share of 2025 only.
+    prices = [{"from": "2025-01-01", "price_per_unit": "0.085", "source": "landlord"}]
+    config = load(with_factors(config_data(prices=prices)))
+    ledger = february(config)
+    heat, _ = asked(config, ledger, at(2026, 2, 3, 12), "2026-01")
+    sides = heat["heating"]["euros"]
+    assert sides["now"]["base_known"] == sides["before"]["base_known"]
+
+    built = report.build(config, ledger, at(2026, 2, 3, 12), TZ)
+    spans = ranges("2026-01", date(2026, 2, 3))
+    original = month._estimated
+
+    def figure_of(known: bool) -> Any:
+        def read(*args: Any) -> Any:
+            found = original(config, built.days, args[2], built.rough)
+            assert found.figure is not None
+            found.figure.base_known = known and args[2].first.month == 1
+            return found.figure
+
+        return read
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(month, "_read_month", figure_of(True))
+        shown, _found = month.heating(config, built.chains, built.days, built.rough, spans, TZ)
+
+    assert (shown["euros"]["before"]["change"], shown["euros"]["before"]["why"]) == (
+        None,
+        "base_share",
+    )
+
+
+def running(config: CostsConfig) -> Ledger:
+    """February so far, read again on the 25th: its days are estimated between the readings."""
+    ledger = february(config)
+    for radiator, value in zip(ALL, (500, 250, 150), strict=True):
+        record(ledger, config, radiator, at(2026, 2, 25), value)
+    return ledger
+
+
+def test_a_change_between_an_estimate_and_a_reading_has_the_weaker_kind() -> None:
+    config = load(with_factors(config_data(prices=LANDLORD)))
+    # February is over and was not read on 1 March: it is the estimate, January is read.
+    found, _ = asked(config, running(config), at(2026, 3, 2, 12), "2026-02")
+
+    units = found["heating"]["units"]
+    assert (units["now"]["kind"], units["before"]["kind"]) == ("estimated", "read")
+    assert units["before"]["change_kind"] == "estimated"
+
+
+def test_a_day_the_estimate_does_not_know_is_not_counted() -> None:
+    config = load(with_factors(config_data(prices=LANDLORD)))
+    built = report.build(config, running(config), at(2026, 2, 20, 12), TZ)
+    spans = ranges("2026-02", date(2026, 2, 20))
+    before, _ = month.heating(config, built.chains, built.days, built.rough, spans, TZ)
+    days = before["units"]["now"]["days"]
+    built.days["bedroom_wall"].unknown.add(date(2026, 2, 5))
+
+    after, _ = month.heating(config, built.chains, built.days, built.rough, spans, TZ)
+
+    assert days > 0
+    assert after["units"]["now"]["days"] == days - 1

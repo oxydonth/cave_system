@@ -67,7 +67,7 @@ def answer(
         }
         entry: dict[str, Any] = {
             "name": machines.get(machine, machine),
-            "runs": figure(counts, spans, amount=True, digits=0),
+            "runs": figure(counts, spans, amount=True, compare=False, digits=0),
         }
         for part, value in (("kwh", lambda run: run.kwh), ("euros", lambda run: run.euros)):
             measures, known, blocked = _amounts(of_machine, value, days)
