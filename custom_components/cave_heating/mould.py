@@ -93,8 +93,10 @@ def dew_point(temperature: float, humidity: float) -> float:
 
 def surface_temperature(room: float, outdoor: float, factor: float) -> float:
     """The temperature of the coldest spot of the outer walls, from the temperature factor
-    f_Rsi = (θsi - θe) / (θi - θe) of DIN 4108-2: θsi = θe + f_Rsi · (θi - θe)."""
-    return outdoor + factor * (room - outdoor)
+    f_Rsi = (θsi - θe) / (θi - θe) of DIN 4108-2: θsi = θe + f_Rsi · (θi - θe). Never warmer than
+    the room: on a day warmer than the room the formula would call the wall warm and dry, and a
+    wall against the ground is colder than the room just then."""
+    return min(room, outdoor + factor * (room - outdoor))
 
 
 def surface_humidity(temperature: float, humidity: float, surface: float) -> float:

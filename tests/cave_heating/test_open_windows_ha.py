@@ -225,6 +225,34 @@ async def test_the_guess_counts_also_while_w16a_holds_it_back_and_a_stale_sensor
     assert "Bad" in shown(home)[2]
 
 
+async def test_a_guessed_opening_counts_while_its_sensor_is_silent_until_it_is_dropped(
+    home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    air(home, "bad", 50.0)
+    air(home, "dining", 50.0)
+    await started(home, guessing(window_reminder={"guess": True}))
+    await steady(home, freezer, 30, 50.0, 50.0)
+    air(home, "bad", 44.0)
+    await home.advance(freezer, 5 * MIN)
+    assert shown(home)[:2] == ("1", [("Bad", "guess")])
+
+    home.set("sensor.bad_humidity", "unavailable")
+    await home.advance(freezer, MIN)
+    assert shown(home) == ("1", [("Bad", "guess")], ["Bad", "Dining Room"])
+
+    # A break (W17): the opening goes on through it.
+    for _ in range(3):
+        air(home, "dining", 50.0)
+        await home.advance(freezer, 10 * MIN)
+    assert shown(home) == ("1", [("Bad", "guess")], ["Bad", "Dining Room"])
+
+    # No report for as long as sensor_stale: the guess drops it, and the room is not watched.
+    for _ in range(30):
+        air(home, "dining", 50.0)
+        await home.advance(freezer, 10 * MIN)
+    assert shown(home) == ("0", [], ["Dining Room"])
+
+
 async def test_without_guess_true_there_is_no_guess(
     home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:

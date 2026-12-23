@@ -54,6 +54,7 @@ class Thresholds:
     min_run: timedelta
     ignore_short: timedelta
     remind_after: timedelta | None = None
+    off_power: float | None = None  # W
 
 
 # The defaults, set from the simulated cycles (sim/cave_sim/fritz/cycles.py), to be adjusted from
@@ -363,6 +364,7 @@ _MACHINE_KEYS: Final = {
     "min_run",
     "ignore_short",
     "remind_after",
+    "off_power",
 }
 
 
@@ -426,10 +428,15 @@ def _machine(err: _Collector, where: str, raw: object, refresh: timedelta) -> Ma
         "min_run": base.min_run,
         "ignore_short": base.ignore_short,
         "remind_after": None,
+        "off_power": None,
     }
     for key in ("start_power", "stop_power"):
         if key in raw:
             values[key] = _watts(err, f"{where}.{key}", raw[key], 0.0, MAX_PLUG_POWER)
+    if raw.get("off_power") is not None:
+        values["off_power"] = _watts(
+            err, f"{where}.off_power", raw["off_power"], 0.0, MAX_PLUG_POWER
+        )
     for key, (least, most) in _BOUNDS.items():
         if raw.get(key) is not None:
             values[key] = _duration(err, f"{where}.{key}", raw[key], least, most)
@@ -438,6 +445,12 @@ def _machine(err: _Collector, where: str, raw: object, refresh: timedelta) -> Ma
         err.add(
             f"{where}.start_power",
             f"must be above stop_power ({stop:g} W), but is {start:g} W",
+        )
+    off = values["off_power"]
+    if off is not None and stop is not None and off >= stop:
+        err.add(
+            f"{where}.off_power",
+            f"must be below stop_power ({stop:g} W), but is {off:g} W",
         )
     if start is not None and max_power is not None and start >= max_power:
         err.add(

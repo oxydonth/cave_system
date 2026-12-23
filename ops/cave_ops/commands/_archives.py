@@ -40,6 +40,7 @@ from typing import Any
 
 from .. import nofollow
 from ..errors import CaveError
+from ..records import ahead_of_clock
 from ..texts import msg
 from ._server import safe_link_target, touches_reserved
 
@@ -101,9 +102,10 @@ def archives(directory: Path) -> list[str]:
     return [name for _key, name in found]
 
 
-def newest(directory: Path) -> tuple[str, float] | None:
+def newest(directory: Path, now: float) -> tuple[str, float] | None:
     """The newest archive in ``directory`` and when it was written (seconds since the epoch), or
-    ``None`` when there is none. Raises ``OSError`` when the directory cannot be read."""
+    ``None`` when there is none. One dated ahead of ``now`` does not count. Raises ``OSError`` when
+    the directory cannot be read."""
     found: tuple[str, float] | None = None
     for name in os.listdir(directory):
         if _NAME.fullmatch(name) is None:
@@ -111,6 +113,8 @@ def newest(directory: Path) -> tuple[str, float] | None:
         try:
             written = (directory / name).stat().st_mtime
         except OSError:
+            continue
+        if ahead_of_clock(written, now):
             continue
         if found is None or written > found[1]:
             found = (name, written)

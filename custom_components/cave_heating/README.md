@@ -931,9 +931,10 @@ Concept section 5.12 has the rules M1 to M12, the physics and its sources; in sh
   sensor), and the outdoor temperature: `sensor.cave_outdoor_temperature` while
   `outdoor_temperature` is configured and has a value, otherwise the month's long-term mean in
   Germany less 5 K (-4.1 °C in January). The coldest wall's surface is at outdoor +
-  `surface_factor` × (room − outdoor); its humidity is the room air's vapour pressure over the
-  saturation pressure at that temperature (the Magnus formula of the WMO). `high` from 80 % at the
-  surface, `elevated` from 70 %, `low` below; a level is left only 5 points below where it begins.
+  `surface_factor` × (room − outdoor), never warmer than the room; its humidity is the room air's
+  vapour pressure over the saturation pressure at that temperature (the Magnus formula of the WMO).
+  `high` from 80 % at the surface, `elevated` from 70 %, `low` below; a level is left only 5 points
+  below where it begins.
   Configure `outdoor_temperature` (the table of the file, above) with the guard: the assumption
   errs on the cold side, and in January it makes 20 °C and 51 % in a room already `high` (about
   81 % at the wall), which with 5 °C outside would be `low` (about 68 %).

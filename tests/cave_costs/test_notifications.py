@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import persistent_notification as pn
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, callback
 from pytest_homeassistant.common import async_fire_time_changed, async_mock_service
 
 from custom_components.cave_costs.const import POSTPONE
@@ -257,7 +257,8 @@ async def test_the_costs_call_no_service_but_the_notify_action_and_notifications
     """Rule K1: nothing in the heating, a thermostat or any other device is called."""
     calls: list[tuple[str, str]] = []
     hass.bus.async_listen(
-        "call_service", lambda event: calls.append((event.data["domain"], event.data["service"]))
+        "call_service",
+        callback(lambda event: calls.append((event.data["domain"], event.data["service"]))),
     )
     async_mock_service(hass, "notify", "mobile_app_pixel")
     await started(hass, "notify.mobile_app_pixel")

@@ -10,12 +10,20 @@ part down-up
 DATA=$(state_dir)
 
 # hold_the_lock SINCE: hold the lock as the service user under a name written at SINCE
-# (hold-lock.sh), and print what cave status says about it meanwhile.
+# (hold-lock.sh), and print what cave status says about it meanwhile. It looks once the holder has
+# said that it has the lock, and the holder keeps it until the look is over.
 hold_the_lock() {
   vm_put "${SERVER_TESTS}/hold-lock.sh" /tmp/hold-lock.sh &&
-    vm "sudo -u cave bash /tmp/hold-lock.sh '$1' ${DATA}/.cave/lock & sleep 3
-        cd /opt/cave && sudo -u cave ./cave status | grep '^Running now'; status=\$?
-        wait; exit \$status"
+    vm "release=/tmp/rehearsal-lock-release
+        sudo rm -f \$release \$release.held
+        sudo -u cave bash /tmp/hold-lock.sh '$1' ${DATA}/.cave/lock 120 update \$release &
+        for _ in \$(seq 300); do test -e \$release.held && break; sleep 0.1; done
+        if test -e \$release.held; then
+          cd /opt/cave && sudo -u cave ./cave status | grep '^Running now'; status=\$?
+        else
+          echo 'the lock was not held after 30 s'; status=1
+        fi
+        touch \$release; wait; exit \$status"
 }
 
 alerts_before=$(alert_count)
@@ -26,7 +34,7 @@ check "cave status says the stack was stopped on purpose" \
 check "cave status exits 1 (the stack does not run)" exits 1 cave status
 check "the watch, run by its unit, has nothing to report" \
   contains '^The stack is stopped on purpose: nothing to report\.$' \
-  vm 'sudo systemctl start cave-watch.service; sudo journalctl -u cave-watch.service -n 3 --no-pager -o cat'
+  run_the_watch
 step "cave up" cave up
 check "the record of the stop is gone" vm "sudo test ! -e ${DATA}/.cave/stopped.json"
 check "cave status exits 0" exits 0 cave status

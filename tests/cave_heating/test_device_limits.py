@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
@@ -528,6 +528,7 @@ def watch(hass: HomeAssistant, *entity_ids: str) -> list[Any]:
     """Every state the entities take from now on."""
     seen: list[Any] = []
 
+    @callback
     def record(event: Any) -> None:
         if event.data["entity_id"] in entity_ids and event.data["new_state"] is not None:
             seen.append(event.data["new_state"])

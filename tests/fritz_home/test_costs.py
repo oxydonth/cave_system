@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from homeassistant.components.recorder import Recorder, get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -78,7 +78,9 @@ async def test_the_costs_beside_the_heating_change_nothing_in_it(home: FritzHome
     every service called meanwhile is the costs' own."""
     await start(home, with_factors(config_data()), at=local(2026, 2, 3, 10))
     calls: list[str] = []
-    home.hass.bus.async_listen("call_service", lambda event: calls.append(event.data["domain"]))
+    home.hass.bus.async_listen(
+        "call_service", callback(lambda event: calls.append(event.data["domain"]))
+    )
     home.mark_sent()
     await year_of_readings(home.hass)
     await call(home.hass, "correct_reading", radiator="bedroom_wall", value=21)

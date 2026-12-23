@@ -40,6 +40,16 @@ from .paths import Paths
 
 LEGACY_NOT_STARTED = Path("ops") / "not-started.json"
 """Where v2026.11.22.1 noted a ``--no-start``, relative to ``CAVE_DATA/.cave``."""
+CLOCK_SLACK = 5 * 60
+"""How far ahead of the clock a stored time may be and still count: the clock is corrected by
+seconds or minutes all the time."""
+
+
+def ahead_of_clock(when: float, now: float) -> bool:
+    """Whether ``when``, a time read from a record or a file, was written by a clock that was
+    ahead. Such a time says nothing: taken as it is, what it stands for would count as just done,
+    and nothing would be said or done about it until the clock has reached it."""
+    return when > now + CLOCK_SLACK
 
 
 def write_atomic(path: Path, data: bytes, mode: int = 0o644, writer: str = "") -> None:

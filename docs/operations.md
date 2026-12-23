@@ -154,7 +154,8 @@ proxy from the environment is used, and a redirect is not followed (it counts as
   newest archive in
   `CAVE_BACKUP_DIR` was written more than 50 hours ago (the nightly backup runs at 02:30, up to ten
   minutes late, so two nights are 48 hours, 49 across a change from summer time, plus the
-  difference between the two backups' durations), or there is none. A home without an archive
+  difference between the two backups' durations), or there is none. An archive dated ahead of the
+  server's clock does not count (below). A home without an archive
   yet, and a server that was off for more than six hours, are measured from when the watch began
   to look, so a new home or a server switched on after a long break hears of it only after two
   nights without a backup. A backup directory that the service user cannot read counts as one
@@ -189,6 +190,14 @@ backup that was not made, does not: the watch still reports the stack. What the 
 in `/var/lib/cave/.cave/watch.json`; an alert that could not be delivered is tried again at its
 next run. A send takes at most 10 seconds, whatever the receiver does, and never changes a
 command's exit status.
+
+**A clock that was wrong.** A time more than five minutes ahead of the server's clock was written
+while the clock was ahead, and does not keep the watch quiet. An archive dated so is no backup
+(`cave status` says how many there are, and does not show one as the last backup). A time in the
+watch's memory counts as not there: an alert remembered at one is sent once more if what it told
+of still lasts, and its all-clear may be missing. The same holds for the time of a run of
+`unattended-upgrades` or of a pending reboot, and for the record of a stack stopped on purpose while
+containers run.
 
 **When the watch cannot write its memory** (a full disk, or `/var/lib/cave/.cave` not writable by
 the service user), it trusts nothing it has remembered, because it could not remember what it does

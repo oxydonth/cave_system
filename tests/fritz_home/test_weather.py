@@ -18,7 +18,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_STATE_CHANGED
-from homeassistant.core import Event
+from homeassistant.core import Event, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -180,6 +180,7 @@ async def test_the_pre_heat_asks_met_no_nothing_more(
 
     reasons: list[str] = []
 
+    @callback
     def record(event: Event[Any]) -> None:
         if event.data["entity_id"] == reason and event.data["new_state"] is not None:
             reasons.append(event.data["new_state"].state)

@@ -14,6 +14,7 @@ Assistant).
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
@@ -260,8 +261,12 @@ class CoolingRig(Rig):
         await self.settle()
 
     async def after_step(self) -> None:
-        """A connection attempt the unit answers ends before the clock moves on."""
-        await self.attempts.let_end(self.unit)
+        """What is on its way arrives, and a connection attempt the unit answers ends, before the
+        clock moves on (``tests/devices/midea_link.py``)."""
+        if not self.attempts.settled():
+            await self.attempts.let_end(
+                self.unit, partial(self.hass.async_block_till_done, wait_background_tasks=True)
+            )
 
     async def settle(self) -> None:
         """Let the unit's pushes, which come through a socket, reach Home Assistant."""
@@ -269,11 +274,13 @@ class CoolingRig(Rig):
             for _ in range(20):
                 await asyncio.sleep(0)
             await self.hass.async_block_till_done(wait_background_tasks=True)
-        await self.attempts.let_end(self.unit)
+        await self.after_step()
         await self.hass.async_block_till_done(wait_background_tasks=True)
 
     async def advance(self, seconds: float, step: float = 10 * SEC) -> None:
         """Move time in steps of at most ``step`` and let the unit's replies arrive after each."""
+        # What the test's last action sent arrives before the first step.
+        await self.after_step()
         remaining = seconds
         while remaining > 0:
             delta = min(step, remaining)

@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 import pytest
-from homeassistant.core import Event
+from homeassistant.core import Event, callback
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -123,7 +123,7 @@ async def test_the_calculator_answers_and_the_heating_receives_nothing(home: Fri
     found.refresh()
 
     calls: list[Event[Any]] = []
-    home.hass.bus.async_listen("call_service", calls.append)
+    home.hass.bus.async_listen("call_service", callback(lambda event: calls.append(event)))
     home.mark_sent()
     answer = await call(
         home.hass,

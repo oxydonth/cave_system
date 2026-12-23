@@ -37,7 +37,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 from .health import Health, check_health
 from .paths import Paths
-from .records import give_to_directory_owner, write_atomic
+from .records import ahead_of_clock, give_to_directory_owner, write_atomic
 from .texts import msg
 
 if TYPE_CHECKING:
@@ -248,7 +248,10 @@ class Memory:
     """When the alert that no test of the copy succeeded for 40 days was delivered."""
 
 
-def load_memory(paths: Paths) -> Memory:
+def load_memory(paths: Paths, now: float) -> Memory:
+    """The memory, without the times that are ahead of ``now`` (``ahead_of_clock``): an alert
+    remembered at such a time counts as not sent, so that it cannot keep the next one silent. At
+    worst it is sent once more, at the time the clock then has."""
     try:
         raw = json.loads(paths.watch_record.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -258,7 +261,9 @@ def load_memory(paths: Paths) -> Memory:
 
     def number(name: str) -> float | None:
         value = raw.get(name)
-        return float(value) if isinstance(value, int | float) else None
+        if not isinstance(value, int | float) or ahead_of_clock(value, now):
+            return None
+        return float(value)
 
     what = raw.get("what")
     return Memory(
@@ -278,15 +283,15 @@ def load_memory(paths: Paths) -> Memory:
     )
 
 
-def save_memory(paths: Paths, memory: Memory, keep_marked: bool = False) -> None:
+def save_memory(paths: Paths, memory: Memory, keep_marked: float | None = None) -> None:
     """Write the memory. Two writers share it: the watch (the service user) and the commands'
-    ``mark_alerted`` (root). ``keep_marked`` reads the file again right before writing and keeps an
-    alert marked there since ``memory`` was loaded; the watch passes it unless its own run changed
-    what was alerted. Each writer has its own temporary file. What can still be lost is a mark made
-    in the instant between that read and the rename: then the watch alerts the incident once
-    more, which is the worst case."""
-    if keep_marked and memory.alerted is None:
-        on_disk = load_memory(paths)
+    ``mark_alerted`` (root). ``keep_marked`` (the time now) reads the file again right before
+    writing and keeps an alert marked there since ``memory`` was loaded; the watch passes it unless
+    its own run changed what was alerted. Each writer has its own temporary file. What can still be
+    lost is a mark made in the instant between that read and the rename: then the watch alerts
+    the incident once more, which is the worst case."""
+    if keep_marked is not None and memory.alerted is None:
+        on_disk = load_memory(paths, keep_marked)
         if on_disk.alerted is not None:
             memory.alerted, memory.what = on_disk.alerted, on_disk.what
     text = (json.dumps(asdict(memory)) + "\n").encode()
@@ -297,8 +302,8 @@ def save_memory(paths: Paths, memory: Memory, keep_marked: bool = False) -> None
 def mark_alerted(ctx: Context, what: str) -> None:
     """A command's alert went out while the stack was not healthy: the watch treats that
     incident as alerted."""
-    memory = load_memory(ctx.paths)
     now = ctx.wall()
+    memory = load_memory(ctx.paths, now)
     if memory.alerted is None:
         memory.since = memory.since if memory.since is not None else now
         memory.alerted = now

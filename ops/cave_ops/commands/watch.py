@@ -34,6 +34,11 @@ removed: the stop did not happen, or the stack was started without ``cave``.
 Two runs more than ``GAP`` apart (the server was off, the clock jumped) start the count afresh,
 so that a stack that is still starting after a power cut is not reported for the hours it was off.
 
+A time ahead of the clock was written by a clock that was wrong (``records.ahead_of_clock``; a
+few minutes are allowed). The memory's times count as not there, so that an alert remembered at
+one is sent again, once, rather than never; an archive dated ahead is no backup; and such a time
+of the operating system's files or of the stopped record does not keep the watch quiet.
+
 Each run that is not skipped also looks at the backups (concept section 4.5, "Alerts without Home
 Assistant"): when the newest archive in ``CAVE_BACKUP_DIR`` was written more than
 ``BACKUP_MAX_AGE`` (50 hours) ago, it alerts once, at once, that no backup was made for two
@@ -77,6 +82,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -84,7 +90,7 @@ from .. import alert, offsite
 from ..context import Context
 from ..health import Health, check_health
 from ..lock import held_by
-from ..records import clear_stopped, stopped
+from ..records import ahead_of_clock, clear_stopped, stopped
 from . import _archives, _server
 from . import _host_files as host_files
 from . import _os_updates as os_updates
@@ -206,7 +212,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         ctx.say(f"{alert.VARIABLE} is not set: nothing is watched, and nothing leaves the server.")
         return 0
     now = ctx.wall()
-    memory = alert.load_memory(ctx.paths)
+    memory = alert.load_memory(ctx.paths, now)
     watched = memory.last is not None and 0 <= now - memory.last <= GAP
     afresh = memory.last is None or not 0 <= now - memory.last <= BACKUP_GAP
     if memory.watching is None or afresh:
@@ -282,9 +288,10 @@ def overdue_backup(
     directory cannot be read). ``trusted``: the memory can be written, so ``Memory.watching`` may
     keep the watch silent."""
     directory = _archives.backup_dir(ctx.env)
-    unreadable = False
+    unreadable = dated_ahead = False
     try:
-        newest = _archives.newest(directory)
+        newest = _archives.newest(directory, now)
+        dated_ahead = newest is None and _archives.newest(directory, math.inf) is not None
     except FileNotFoundError:
         newest = None
     except OSError:
@@ -308,6 +315,11 @@ def overdue_backup(
         return (
             "cave watch cannot read the backup directory (CAVE_BACKUP_DIR), so it cannot see "
             "whether a backup was made in two nights."
+        ), written
+    if dated_ahead:
+        return (
+            "Every backup archive is dated ahead of the server's clock, so none counts, and cave "
+            "watch has looked for two nights: no backup was made. Check the server's clock."
         ), written
     return (
         "There is no backup archive, and cave watch has looked for two nights: the nightly backup "
@@ -606,7 +618,10 @@ def _drop_a_stale_record(ctx: Context, finding: Finding, now: float) -> None:
     """Containers run an interval after the stack was stopped on purpose: the stop did not happen
     (Docker failed under `cave down`), or the stack was started without `cave`."""
     record = stopped(ctx.paths)
-    if record is None or not finding.health.running or now - (record.at or 0.0) <= INTERVAL:
+    if record is None or not finding.health.running:
+        return
+    at = record.at or 0.0
+    if not ahead_of_clock(at, now) and now - at <= INTERVAL:
         return
     try:
         clear_stopped(ctx.paths, now)
@@ -630,7 +645,7 @@ def _try_save(ctx: Context, memory: alert.Memory, alert_changed: bool = False) -
     """Write the memory; what went wrong, or ``None``. Unless this run changed what was alerted,
     an alert a command marked meanwhile is kept (``alert.save_memory``)."""
     try:
-        alert.save_memory(ctx.paths, memory, keep_marked=not alert_changed)
+        alert.save_memory(ctx.paths, memory, keep_marked=None if alert_changed else ctx.wall())
     except OSError as error:
         return str(error)
     return None
