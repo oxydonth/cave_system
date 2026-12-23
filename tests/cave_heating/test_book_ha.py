@@ -517,7 +517,8 @@ async def test_a_clock_that_was_ahead_leaves_no_day_that_was_not_over(
         freezer.move_to(at("2026-12-02 12:30"))
         home.set(CONTACT, "on")
         await home.settle()
-    await home.advance(freezer, MIN)
+    # The book is written after the copy of its file, a job of another thread.
+    await home.advance(freezer, 2 * MIN, step=MIN)
     assert list(days(hass_storage)) == ["2026-12-01"], "the day of the jump is taken out too"
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "stored_state_unreadable")
     assert issue is not None, "the file as it was is kept, and said"
