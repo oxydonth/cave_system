@@ -351,6 +351,11 @@ class MinuteRoom:
     """K the thermostat's own reading shows above the air while the radiator is fully warm."""
     no_heat_until: Mapping[date, time] = field(default_factory=dict)
     """Local days on which the radiator gives no heat until the time given (a stuck valve pin)."""
+    power: Mapping[date, float] = field(default_factory=dict)
+    """Local days on which the radiator gives the room only this share of its heat."""
+    cold: Mapping[date, float] = field(default_factory=dict)
+    """Local days on which the radiator itself is only this warm, as the thermostat's own reading
+    shows it (air in it, a stuck valve). Without it, a weak radiator reads as a covered one."""
 
 
 @dataclass(frozen=True)
@@ -366,6 +371,10 @@ class MinuteSpec:
     )
     heat_hours: tuple[time, time] | None = (time(5), time(23))
     """The boiler's day, local time: no heat outside it. ``None``: heat around the clock."""
+    night_share: float = 1.0
+    """The share of its heat that a radiator gives before ``night_until`` (a boiler that is
+    lowered at night)."""
+    night_until: time = time(6)
     temperature: float = 17.5
     """Where every room starts, and the target its thermostat has at first."""
     settle_days: int = 2
@@ -381,6 +390,8 @@ class _MinuteRoomState:
         self.valve = IntegralValve()
         self.radiator = DelayedRadiator()
         self.window = False
+        self.power = 1.0
+        self.cold = 1.0
         self.targets: deque[tuple[datetime, float]] = deque()
         self.target = home.temperature
         self.room = Room(
@@ -389,7 +400,7 @@ class _MinuteRoomState:
             temperature=home.temperature,
             humidity=50.0,
             parameters=home.parameters,
-            valve_openings=[lambda: self.radiator.warmth],
+            valve_openings=[lambda: self.radiator.warmth * self.power],
             window_states=[lambda: self.window],
         )
 
@@ -441,7 +452,7 @@ class MinuteHome:
     def reading(self, room_id: str) -> float:
         """What the thermostat reports as its own reading: next to the radiator, in 0.5 K."""
         state = self._rooms[room_id]
-        true = state.room.temperature + state.spec.bias * state.radiator.warmth
+        true = state.room.temperature + state.spec.bias * state.radiator.warmth * state.cold
         return round(true / READING_STEP) * READING_STEP
 
     def target(self, room_id: str) -> float:
@@ -475,6 +486,12 @@ class MinuteHome:
         """One minute: each thermostat regulates, each radiator and room follows."""
         seconds = MINUTE.total_seconds()
         outdoor = self.outdoor()
+        today = self.local().date()
+        lowered = self.local().time() < self.spec.night_until
+        boiler = self.spec.night_share if lowered else 1.0
+        for state in self._rooms.values():
+            state.power = state.spec.power.get(today, 1.0) * boiler
+            state.cold = state.spec.cold.get(today, 1.0)
         for room_id, state in self._rooms.items():
             while state.targets and state.targets[0][0] <= self.now - state.spec.target_delay:
                 state.target = state.targets.popleft()[1]

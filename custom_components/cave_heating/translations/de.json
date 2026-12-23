@@ -58,6 +58,9 @@
       },
       "end_holiday": {
         "name": "Urlaub beenden"
+      },
+      "radiator_reset": {
+        "name": "So ist es jetzt normal"
       }
     },
     "climate": {
@@ -421,6 +424,15 @@
           "watched": {
             "name": "Überwachte Räume"
           }
+        }
+      },
+      "radiator": {
+        "name": "Heizkörper",
+        "state": {
+          "learning": "Lernt",
+          "ok": "In Ordnung",
+          "slow": "Langsam",
+          "unclear": "Unklar"
         }
       }
     },

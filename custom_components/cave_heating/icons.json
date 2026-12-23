@@ -47,6 +47,9 @@
     "button": {
       "end_holiday": {
         "default": "mdi:home-import-outline"
+      },
+      "radiator_reset": {
+        "default": "mdi:restart"
       }
     },
     "sensor": {
@@ -71,6 +74,12 @@
       },
       "open_windows": {
         "default": "mdi:window-open-variant"
+      },
+      "radiator": {
+        "default": "mdi:radiator",
+        "state": {
+          "slow": "mdi:radiator-off"
+        }
       }
     }
   }

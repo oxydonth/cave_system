@@ -57,6 +57,7 @@ def _everything(golden: dict[str, Home]) -> Home:
     heating.update(
         insights={},
         preheat={},
+        radiator_check={},
         mould={},
         summer={},
         window_reminder={},
