@@ -70,7 +70,7 @@ Optional, after step 6: [parcels](docs/parcels.md), the dashboard shows which pa
 way, from the carriers' e-mails; a home without a parcels configuration has none of it. And
 [bin days](docs/bins.md): a message the evening before a collection, from the city's calendar file. And
 [weather warnings](docs/weather-warnings.md): the German weather service's warnings on the phone and the
-dashboard, with the open windows before a storm;
+dashboard, with the open windows before a storm, and, if you like, the pollen forecast;
 [the TV](docs/tv.md): what is on, off with "Good night", and short messages on the screen while it
 is on.
 

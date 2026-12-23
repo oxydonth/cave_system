@@ -25,6 +25,7 @@ from .airing import outdoor_dew_point
 from .language import Joined, Said
 from .mould import TEMPERATURE_RANGE, celsius_text, dew_point, open_room
 from .open_windows import CONTACT
+from .pollen_line import with_line
 from .texts import say
 from .window_reminder import Message
 
@@ -129,6 +130,8 @@ class Inputs:
     warning_in_force: bool = False
     cold: bool = False  # the window reminder would soon ask to close (W5)
     airing_sent: datetime | None = None
+    #: The finished line about a high day of pollen (U18 of concept section 22.7), or "".
+    pollen: object = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -445,7 +448,7 @@ class SummerHints:
         self.evening_open = True
         self.morning_room = ""  # replaced: the same id
         self._note("evening", now, SENT, self.evening_rooms)
-        outcome.messages.append(Message(HINT_KEY, TITLE, text))
+        outcome.messages.append(Message(HINT_KEY, TITLE, with_line(text, inputs.pollen)))
 
     @staticmethod
     def _alone(inputs: Inputs) -> bool:

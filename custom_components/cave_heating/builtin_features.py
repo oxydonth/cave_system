@@ -66,6 +66,9 @@ from .logic import UNAVAILABLE_STATES, Contact, HomeMode, contact_of
 from .mould import Level, MouldConfig, MouldGuard, dew_point
 from .open_windows import CONTACT, DETECTION, GUESS, WindowSource, decided
 from .open_windows import sources as window_sources
+from .pollen_line import AIRING as AIRING_LINE
+from .pollen_line import EVENING as EVENING_LINE
+from .pollen_line import pollen_line
 from .radiator_check import RadiatorCheck, RadiatorConfig, Reading, View
 from .stored import read_part
 from .summer import DayClock
@@ -344,7 +347,8 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
                     notified=guard.in_force(room_id),
                 )
             )
-        return Inputs(outdoor_dew_point(host.outdoor, humidity), tuple(rooms), unknown)
+        line = pollen_line(host.hass, AIRING_LINE)
+        return Inputs(outdoor_dew_point(host.outdoor, humidity), tuple(rooms), unknown, line)
 
 
 class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
@@ -1034,6 +1038,7 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
             warning_in_force=_warning_in_force(host.hass, now),
             cold=self._cold(outdoor, weather),
             airing_sent=airing.sent_at if airing is not None else None,
+            pollen=pollen_line(host.hass, EVENING_LINE),
         )
 
     # --- E16 and the entities ---------------------------------------------------------------

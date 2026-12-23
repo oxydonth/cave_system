@@ -27,6 +27,7 @@ from typing import Any, Final
 
 from .language import Joined
 from .mould import TEMPERATURE_RANGE, celsius_text, dew_point, open_room, percent_text
+from .pollen_line import with_line
 from .texts import say
 from .window_reminder import Message
 
@@ -92,6 +93,8 @@ class Inputs:
     rooms: Sequence[Candidate] = ()
     #: How many rooms that take part have no known reading (M2) now.
     unknown_rooms: int = 0
+    #: The finished line about a high day of pollen (U18 of concept section 22.7), or "".
+    pollen: object = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,9 +152,9 @@ def judge(config: AiringConfig, inputs: Inputs) -> Judgement | None:
     )
 
 
-def message(judgement: Judgement) -> Message:
+def message(judgement: Judgement, pollen: object = "") -> Message:
     """A7: the notification, its numbers rounded as the guard rounds them, with the guard's
-    button to the first room's page."""
+    button to the first room's page; on a high day of pollen it ends with the line given."""
     rooms = Joined(
         [
             say("airing_room", name=room.name, surface=percent_text(room.surface_humidity))
@@ -172,7 +175,9 @@ def message(judgement: Judgement) -> Message:
         advice=ADVICE,
     )
     first = judgement.named[0]
-    return Message(KEY, TITLE, text, buttons=(open_room(first.id, heated=first.heated),))
+    return Message(
+        KEY, TITLE, with_line(text, pollen), buttons=(open_room(first.id, heated=first.heated),)
+    )
 
 
 def _date(value: object) -> date | None:
@@ -400,7 +405,7 @@ class Airing:
             inside=judgement.inside_dew_point,
         )
         self.sent_at = now
-        return message(judgement)
+        return message(judgement, inputs.pollen)
 
     def _wait(self, day: date, why: str, can_wait: bool) -> None:
         """The day is not judged: it waits while ``catch_up_until`` is ahead, else it is lost."""

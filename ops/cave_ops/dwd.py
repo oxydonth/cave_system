@@ -2,7 +2,9 @@
 
 Concept sections 4.2, 4.5 and 22.5: the edited file is ``cave/dwd.yaml``, optional; the
 applied copy ``cave/.applied/dwd.yaml`` is the only file ``cave_dwd`` reads, and a home
-without weather warnings has neither. The validator is
+without weather warnings has neither. With ``pollen:`` the file names a region together with
+kinds of pollen (rule U21 of section 22.7): the file, its applied copy and the copy that is
+validated have mode 0600, as the bins' files (``bins.py``). The validator is
 ``python -m custom_components.cave_dwd.validate <file>``, run in a one-off Home Assistant
 container with ``/config`` as the working directory. This module only runs it through the runner
 and never imports it.
@@ -10,9 +12,10 @@ and never imports it.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from . import nofollow
+from .bins import left_to_root, tighten
 from .container import run_in_homeassistant
 from .heating import refused
 from .nofollow import NotRegularFile
@@ -24,6 +27,8 @@ if TYPE_CHECKING:
 
 VALIDATOR_MODULE = "custom_components.cave_dwd.validate"
 STAGED_PREFIX = ".validating-"
+# Said of a ``dwd.yaml`` that others may read: it is not for every user of the server.
+HOLDS: Final = "may hold private settings"
 
 
 def validate(ctx: Context, content: bytes, label: str) -> tuple[Result, tuple[str, ...]]:
@@ -33,12 +38,13 @@ def validate(ctx: Context, content: bytes, label: str) -> tuple[Result, tuple[st
     so that the file a person saves meanwhile is not the one judged. Returns the validator's
     result and its messages, with the staged name replaced by ``label``.
     """
+    tighten(ctx, ctx.paths.dwd, HOLDS)
     try:
         staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
     except NotRegularFile as error:
         return refused(error)
     with staging:
-        name = staging.add(content, STAGED_PREFIX, ".yaml", 0o644)
+        name = staging.add(content, STAGED_PREFIX, ".yaml", 0o600)
         container_file = f"{CONTAINER_CONFIG}/cave/{name}"
         result = run_in_homeassistant(
             ctx, ["-m", VALIDATOR_MODULE, container_file], workdir=CONTAINER_CONFIG
@@ -64,7 +70,10 @@ def store_applied(ctx: Context, content: bytes | None) -> bool:
     target = ctx.paths.dwd_applied
     if content is None:
         return nofollow.remove(target, ctx.paths.data)
-    if nofollow.holds(target, ctx.paths.data, content):
+    unchanged = nofollow.holds(target, ctx.paths.data, content)
+    if unchanged and not left_to_root(ctx, target):
+        # One an earlier release wrote, readable for every user of the server.
+        tighten(ctx, target, HOLDS)
         return False
-    nofollow.replace(target, ctx.paths.data, content, 0o644, ".dwd-")
-    return True
+    nofollow.replace(target, ctx.paths.data, content, 0o600, ".dwd-", directory_owner=True)
+    return not unchanged

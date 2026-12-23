@@ -50,6 +50,7 @@ rooms view before:
 | Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17): a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy (and euros, with `price_entity`); with `care`, per entry a line "Clean the lint screen: 12 of 30 runs since 3 May", marked "due now" when it is, and a button **Done** that asks first. Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
 | Bins | Only with bin days (`cave/bins.yaml`, concept section 21, [bins.md](bins.md)): the heading "Bins", every bin's next date and until when the dates reach, or that no date is left; with the city's form also what asking it came to and the number of unknown entries, when there is something |
 | Weather warnings | Only with weather warnings (`cave/dwd.yaml`, concept section 22, [weather-warnings.md](weather-warnings.md)): the heading "Weather warnings" ("Wetterwarnungen" with the message language Deutsch), every warning with its kind, level and times, the weather service's text in German, and its source; or since when there is no news, or that the warnings are not set up |
+| Pollen | Only with `pollen:` in `cave/dwd.yaml` (concept section 22.7): the heading "Pollen", every chosen kind for today and tomorrow, the date of the DWD's file, what is wrong with the service, and "Source: Deutscher Wetterdienst" |
 | TV | Only with a TV (`cave/tv.yaml`, concept section 23, [tv.md](tv.md)): what is on, or "Off", and while it is on its play, pause and volume keys (no volume keys with `receiver: true`) and "Switch off" |
 | Temperatures, 24 hours | The flat's temperatures over the last 24 hours (below) |
 
@@ -167,6 +168,12 @@ when the dates reach. Built-in cards.
 today 18:00 to 23:00", one per event, and the open windows once while a storm, a thunderstorm or heavy rain has a line (a tap opens "More");
 on "More" every warning with the weather service's text and "Source: Deutscher Wetterdienst".
 Built-in cards.
+
+**The pollen cards.** Only with `pollen:` in `cave/dwd.yaml` (concept section 22.7,
+[weather-warnings.md](weather-warnings.md#pollen)): on the start view today and tomorrow by kind, without the kinds
+at 0, such as "Pollen today: birch high, ash not known. Tomorrow: birch medium.", hidden while every chosen kind is 0
+on both days (a tap opens "More"); on "More" every chosen kind. The wall dashboards show nothing of pollen. Built-in
+cards.
 
 **The TV's card.** Only with `cave/tv.yaml` (concept section 23, [tv.md](tv.md)): on the start view the TV's name and what is on, in the dashboard's language. While the TV is `on`, a tile with volume down, play, pause and volume up (with `receiver: true` play and pause only), and "Switch off". No tap or hold action: the dialog behind them has a power key. The wall card has the same. With `welcome` in `tv.yaml`, "More" also has the switch "Music when coming home" ("Musik beim Heimkommen"), in the home's section: a tap turns it on or off ([tv.md](tv.md#4-music-when-coming-home)). A home without `tv.yaml` has none of this.
 

@@ -34,9 +34,11 @@ recipients:
 |---|---|
 | `version` | Required, `1`. |
 | `recipients` | Optional: up to 10 notify actions, as the airing reminder's. |
+| `pollen` | Optional: the pollen forecast ("Pollen" below). |
 
 **Never share the DWD integration's diagnostics download** or a screenshot of its entry: they name your
-municipality. The system itself puts no place into its files, logs, messages or repair issues. The DWD's own text on
+municipality. The system itself puts no municipality into its files, logs, messages or repair issues (the pollen
+region, if you set one, is in `dwd.yaml`; see "Pollen" below). The DWD's own text on
 the dashboard may name an area.
 
 ## What you get
@@ -74,6 +76,84 @@ the dashboard may name an area.
 - When a warning has ended or the DWD takes it back, its message disappears from the phone. No new message comes.
 - A message of level 3 or 4 also asks for the TV.
 - Advance information sends nothing once a firm message of the same event was sent.
+
+## Pollen
+
+Optional: today's and tomorrow's pollen load of the German weather service on the dashboard, for the kinds you name
+(concept section 22.7). It is a forecast for a large region, not a measurement at your window, and no medical advice.
+It needs the weather warnings set up as above.
+
+Add to `cave/dwd.yaml` and run `./cave apply`:
+
+```yaml
+version: 1
+pollen:
+  # An example: the first number that can be entered. The list is below.
+  region: 11
+  # An example too: the first two of the eight kinds.
+  kinds: [hazel, alder]
+```
+
+| Field | Meaning |
+|---|---|
+| `pollen.region` | Required: the number of your region, or of your part of it (the list below). |
+| `pollen.kinds` | Required: 1 to 8 of `hazel`, `alder`, `ash`, `birch`, `grasses`, `rye`, `mugwort`, `ragweed`. |
+| `pollen.from_level` | From which level a day counts as high: 1, 1.5, 2, 2.5 (default, "medium to high") or 3. |
+| `pollen.message` | `true`: one message in the morning of a high day. Default `false`. |
+
+Try the message with **Developer tools → Actions**: `cave_dwd.test` with `kind: pollen`.
+
+**What you get**
+
+- **On the start view** today and tomorrow by kind, without the kinds at 0; nothing while all of yours are 0.
+  "Not known" is said as such and is never "none".
+- **On "More"** every kind of yours for both days, the date of the DWD's file, what is wrong with the service if
+  something is, and "Source: Deutscher Wetterdienst" (CC BY 4.0).
+- `sensor.cave_pollen`: today's highest level of your kinds, 0 to 3 in half steps.
+- **On a high day** the messages "Airing" and the evening summer hint end with one line. Nothing is held back or
+  moved.
+- **With `message: true`** one message at 07:00 (or when first known, until 10:00), removed when the day is over. It
+  names the level and no kind.
+
+**What is told to whom.** The file is fetched once a day, after 11:00, the same from every home: the DWD learns your
+public IP address, neither your region nor your kinds. The region stays in `cave/dwd.yaml` and its applied copy,
+which `apply` makes readable for their owner only (mode 0600), and so in your backups. The kinds you chose may say
+something about a person: no message names one, but they stand on the dashboard, which everybody with a login can
+open, and from a wall tablet's buttons one gets to it. Home Assistant's own log at debug level writes every state,
+the kinds among them.
+
+**Going back to a release without pollen:** remove the `pollen` block and run `./cave apply` first. That release
+refuses the whole file, and with it the warnings.
+
+| Number | Region, or part of one |
+|---|---|
+| 11 | Schleswig-Holstein und Hamburg: Inseln und Marschen |
+| 12 | Schleswig-Holstein und Hamburg: Geest |
+| 20 | Mecklenburg-Vorpommern |
+| 31 | Niedersachsen und Bremen: westliches Niedersachsen und Bremen |
+| 32 | Niedersachsen und Bremen: östliches Niedersachsen |
+| 41 | Nordrhein-Westfalen: Rheinisch-Westfälisches Tiefland |
+| 42 | Nordrhein-Westfalen: Ostwestfalen |
+| 43 | Nordrhein-Westfalen: Mittelgebirge |
+| 50 | Brandenburg und Berlin |
+| 61 | Sachsen-Anhalt: Tiefland |
+| 62 | Sachsen-Anhalt: Harz |
+| 71 | Thüringen: Tiefland |
+| 72 | Thüringen: Mittelgebirge |
+| 81 | Sachsen: Tiefland |
+| 82 | Sachsen: Mittelgebirge |
+| 91 | Hessen: Nordhessen und hessische Mittelgebirge |
+| 92 | Hessen: Rhein-Main |
+| 101 | Rheinland-Pfalz und Saarland: Rhein, Pfalz, Nahe und Mosel |
+| 102 | Rheinland-Pfalz und Saarland: Mittelgebirge Rheinland-Pfalz |
+| 103 | Rheinland-Pfalz und Saarland: Saarland |
+| 111 | Baden-Württemberg: Oberrhein und unteres Neckartal |
+| 112 | Baden-Württemberg: Hohenlohe, mittlerer Neckar, Oberschwaben |
+| 113 | Baden-Württemberg: Mittelgebirge |
+| 121 | Bayern: Allgäu, Oberbayern, Bayerischer Wald |
+| 122 | Bayern: Donauniederungen |
+| 123 | Bayern: nördlich der Donau, ohne Bayerischen Wald und Mainfranken |
+| 124 | Bayern: Mainfranken |
 
 ## When the service cannot be reached
 

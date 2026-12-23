@@ -21,6 +21,7 @@ import base64
 import json
 import os
 import secrets
+import shlex
 import stat
 from typing import TYPE_CHECKING, Any, Final
 
@@ -44,25 +45,61 @@ AGAIN: Final = "a changed `match` or a new bin needs the calendar again"
 FROM_FORM: Final = "the server fetches the dates from the city's form by itself"
 
 
-def _tighten(ctx: Context, path: Path, holds: str) -> None:
-    """Take from others what may hold the home's address: mode 0600, never through a link. A
-    file that is not there or cannot be opened is left to whoever reads it."""
+def _stranger_to_its_directory(ctx: Context, path: Path, fd: int) -> tuple[int, int] | None:
+    """The owner of ``path``'s directory when the opened file ``fd`` is another user's."""
+    directory = nofollow.open_directory(path.parent, ctx.paths.data)
+    try:
+        owner = os.fstat(directory)
+    finally:
+        os.close(directory)
+    return None if os.fstat(fd).st_uid == owner.st_uid else (owner.st_uid, owner.st_gid)
+
+
+def left_to_root(ctx: Context, path: Path) -> bool:
+    """Whether this command runs as root and ``path`` is a file of another user than its
+    directory: what an earlier release left there after ``sudo ./cave apply``."""
+    if os.geteuid() != 0:
+        return False
+    try:
+        fd = nofollow.open_file(path, ctx.paths.data)
+    except OSError:
+        return False
+    try:
+        return _stranger_to_its_directory(ctx, path, fd) is not None
+    finally:
+        os.close(fd)
+
+
+def tighten(ctx: Context, path: Path, holds: str) -> None:
+    """Take from others a file that ``holds`` what is not theirs: mode 0600, never through a
+    link. A file of another user than its directory keeps its mode: at 0600 the service user
+    could not read it, and no ``apply`` would run. A file that is not there or cannot be opened
+    is left to whoever reads it."""
     try:
         fd = nofollow.open_file(path, ctx.paths.data)
     except OSError:
         return
     try:
-        if stat.S_IMODE(os.fstat(fd).st_mode) & 0o177:
-            try:
-                os.fchmod(fd, 0o600)
-            except OSError as error:
-                ctx.warn(
-                    f"{path} {holds} the home's address and others may read it, but its mode "
-                    f"could not be changed ({error.strerror}). Run `chmod 600` on it as its "
-                    "owner."
-                )
-            else:
-                ctx.say(f"{path} {holds} the home's address: its mode is now 0600.")
+        if not stat.S_IMODE(os.fstat(fd).st_mode) & 0o177:
+            return
+        owner = _stranger_to_its_directory(ctx, path, fd)
+        if owner is not None:
+            ctx.warn(
+                f"{path} {holds} and others may read it. Its mode stays, because it belongs to "
+                "another user than its directory. Run "
+                f"`sudo chown {owner[0]}:{owner[1]} {shlex.quote(str(path))}`, then "
+                "`./cave apply`."
+            )
+            return
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError as error:
+            ctx.warn(
+                f"{path} {holds} and others may read it, but its mode could not be changed "
+                f"({error.strerror}). Run `chmod 600` on it as its owner."
+            )
+        else:
+            ctx.say(f"{path} {holds}: its mode is now 0600.")
     finally:
         os.close(fd)
 
@@ -70,7 +107,7 @@ def _tighten(ctx: Context, path: Path, holds: str) -> None:
 def validate(ctx: Context, content: bytes, label: str) -> tuple[Result, tuple[str, ...]]:
     """Validate exactly these bytes of ``bins.yaml`` (``parcels.validate``'s way). The calendar
     is not looked at."""
-    _tighten(ctx, ctx.paths.bins, "may hold")
+    tighten(ctx, ctx.paths.bins, "may hold the home's address")
     try:
         staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
     except NotRegularFile as error:
@@ -109,9 +146,12 @@ def store_applied(ctx: Context, content: bytes | None) -> bool:
         # Before the copy is replaced: after a stop in between, the next run sees the difference
         # again.
         marked = _set_mark(ctx, content)
-        nofollow.replace(paths.bins_applied, paths.data, content, 0o600, ".bins-", keep_owner=True)
+    if changed or left_to_root(ctx, paths.bins_applied):
+        nofollow.replace(
+            paths.bins_applied, paths.data, content, 0o600, ".bins-", directory_owner=True
+        )
     else:
-        _tighten(ctx, paths.bins_applied, "may hold")
+        tighten(ctx, paths.bins_applied, "may hold the home's address")
     return _take_calendar(ctx, changed) or marked or changed
 
 
@@ -120,7 +160,7 @@ def _read_calendar(ctx: Context) -> bytes:
     path = ctx.paths.bins_calendar
     fd = nofollow.open_file(path, ctx.paths.data)
     with os.fdopen(fd, "rb") as handle:
-        _tighten(ctx, path, "holds")
+        tighten(ctx, path, "holds the home's address")
         return handle.read(READ_AT_MOST)
 
 

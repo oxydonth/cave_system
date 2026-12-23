@@ -1151,6 +1151,11 @@ to air, and says nothing on a morning when airing would bring moisture in.
 To switch it off: `switch.cave_airing_reminder`, or remove the block (the entity and what was
 stored go with it).
 
+**Pollen** (concept section 22.7, U18 and U19): with `pollen:` in `cave/dwd.yaml` and a high day, "Airing" ends with
+"Pollen load today: medium to high. Shut the windows fully afterwards.", and the evening summer hint with "Pollen load
+today: medium to high.". It is read from `sensor.cave_pollen` when the message is made (`pollen_line.py`); it moves,
+holds back and changes nothing else.
+
 ## The summer hints
 
 Concept section 5.15 has the rules E1 to E16; in short. They only tell: nothing is switched, heated

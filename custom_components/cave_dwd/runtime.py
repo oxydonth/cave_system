@@ -44,6 +44,7 @@ from .const import (
 )
 from .language import current, written
 from .messages import body, windows_of
+from .pollen_runtime import PollenRuntime
 from .schema import ConfigError, DwdConfig, load_file
 from .stored import async_load, read_part
 from .texts import say
@@ -124,6 +125,8 @@ class DwdRuntime:
         """Take what was stored; a part that cannot be read starts empty, reported."""
         self.hass = hass
         self.config = config
+        # Set beside the warnings where the file has ``pollen:`` (concept section 22.7).
+        self.pollen: PollenRuntime | None = None
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
 
         def events() -> tuple[rules.Event, ...]:
@@ -280,7 +283,7 @@ class DwdRuntime:
             listener()
         # Taken away before the store says so, so that a stop in between takes it away again.
         for tag in done.clear:
-            await self._clear(tag)
+            await self.async_clear(tag)
         # Stored before it is sent, so that a stop between the two repeats nothing; a severe
         # message counts as sent only once it was: told twice is better than not at all.
         if changed:
@@ -417,13 +420,21 @@ class DwdRuntime:
             "notification_id": tag,
             "tag": tag,
         }
+        await self._notify(data, asks_tv=message.tv)
+
+    async def async_send(self, title: str, message: str, tag: str) -> None:
+        """One message under ``tag`` to the recipients; it asks for no TV."""
+        data = {"title": title, "message": message, "notification_id": tag, "tag": tag}
+        await self._notify(data, asks_tv=False)
+
+    async def _notify(self, data: dict[str, Any], *, asks_tv: bool) -> None:
         for index, service in enumerate(self.config.recipients or (None,)):
             extra: dict[str, Any] = {} if service is None else {"notify_service": service}
-            if message.tv and not index:
+            if asks_tv and not index:
                 extra["tv"] = True
             await self._call(NOTIFY_SCRIPT, {**data, **extra})
 
-    async def _clear(self, tag: str) -> None:
+    async def async_clear(self, tag: str) -> None:
         """Take the message with ``tag`` from the interface and from every recipient's phone."""
         for service in self.config.recipients or (None,):
             extra = {} if service is None else {"notify_service": service}

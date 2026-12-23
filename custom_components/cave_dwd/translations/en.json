@@ -17,6 +17,9 @@
     },
     "reload_failed": {
       "message": "The applied dwd.yaml is not valid, so the running configuration stays: {errors}"
+    },
+    "no_pollen": {
+      "message": "The pollen forecast is not set up: cave/dwd.yaml has no pollen block, or it could not be started."
     }
   },
   "issues": {
@@ -51,6 +54,10 @@
     "dwd_device_name": {
       "title": "The DWD's device has no name of its own",
       "description": "The device of the German weather service is named after your place, and Home Assistant shows that name in several places. Under Settings, Devices & services, open the device and give it a name without the place, such as DWD."
+    },
+    "pollen_entity_id_taken": {
+      "title": "The pollen forecast's entity did not get its ID",
+      "description": "{expected} is taken by another entity, so this one is {actual}; the dashboard uses {expected}. Rename or remove the other entity, then reload Cave DWD."
     }
   },
   "services": {
@@ -59,8 +66,8 @@
       "description": "Reads the applied dwd.yaml again."
     },
     "test": {
-      "name": "Send a test warning",
-      "description": "Sends the message of such a warning at once, with the windows as they are.",
+      "name": "Send a test message",
+      "description": "Sends the message of such a warning at once, with the windows as they are; with the kind pollen, the pollen message.",
       "fields": {
         "kind": {
           "name": "Kind",

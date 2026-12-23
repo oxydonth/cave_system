@@ -220,6 +220,14 @@ table, then this page.
 | {entity} ({field}) does not exist | {entity} ({field}) existiert nicht |
 | window contact {entity} stopped reporting while open; the window pause has ended | Fensterkontakt {entity} meldet seit dem Öffnen nichts mehr; die Fensterpause ist beendet |
 | setting {entity} was refused: {error} | die Einstellung {entity} wurde abgelehnt: {error} |
+| {text} {pollen} | {text} {pollen} |
+| Pollen load today: {level}. Shut the windows fully afterwards. | Pollenbelastung heute: {level}. Schließe die Fenster danach ganz. |
+| Pollen load today: {level}. | Pollenbelastung heute: {level}. |
+| low | gering |
+| low to medium | gering bis mittel |
+| medium | mittel |
+| medium to high | mittel bis hoch |
+| high | hoch |
 
 ## Cooling
 
@@ -390,6 +398,14 @@ table, then this page.
 | Allow more time on the way. | Plane unterwegs mehr Zeit ein. |
 | Water can stand: look at drains and the cellar. | Wasser kann stehen: sieh nach Abflüssen und Keller. |
 | See the dashboard. | Sieh ins Dashboard. |
+| Pollen | Pollen |
+| Test: pollen | Test: Pollen |
+| Pollen load today: {level}. The dashboard shows which kinds. | Pollenbelastung heute: {level}. Welche Arten, zeigt das Dashboard. |
+| low | gering |
+| low to medium | gering bis mittel |
+| medium | mittel |
+| medium to high | mittel bis hoch |
+| high | hoch |
 
 ## Costs
 
@@ -967,6 +983,7 @@ table, then this page.
 | cameras | Kameras |
 | bins | Müll |
 | weather warnings | Wetterwarnungen |
+| pollen | Pollen |
 | temperatures | Temperaturen |
 | maintenance | Wartung |
 | insights | Auswertung |
@@ -1287,6 +1304,31 @@ table, then this page.
 | {hours} h | {hours} Std. |
 | {minutes} min | {minutes} Min. |
 | {hours} h {minutes} min | {hours} Std. {minutes} Min. |
+| Pollen | Pollen |
+| hazel | Hasel |
+| alder | Erle |
+| ash | Esche |
+| birch | Birke |
+| grasses | Gräser |
+| rye | Roggen |
+| mugwort | Beifuß |
+| ragweed | Ambrosia |
+| none | keine |
+| none to low | keine bis gering |
+| low | gering |
+| low to medium | gering bis mittel |
+| medium | mittel |
+| medium to high | mittel bis hoch |
+| high | hoch |
+| not known | nicht bekannt |
+| Pollen: not known. | Pollen: nicht bekannt. |
+| The last forecast is of {date}. | Die letzte Vorhersage ist vom {date}. |
+| Pollen today: {today}. Tomorrow: {tomorrow}. | Pollen heute: {today}. Morgen: {tomorrow}. |
+| Today: {items} | Heute: {items} |
+| Tomorrow: {items} | Morgen: {items} |
+| Forecast of {date}. | Vorhersage vom {date}. |
+| The DWD's pollen forecast cannot be reached. | Die Pollenvorhersage des DWD ist nicht erreichbar. |
+| The DWD's pollen forecast cannot be read. | Die Pollenvorhersage des DWD ist nicht lesbar. |
 | Weather warnings | Wetterwarnungen |
 | Storm | Sturm |
 | Thunderstorm | Gewitter |

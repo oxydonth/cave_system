@@ -1247,7 +1247,9 @@ def test_the_weather_warnings_guides_file_is_valid() -> None:
     from custom_components.cave_dwd import schema
 
     guide = (ROOT / "docs" / "weather-warnings.md").read_text(encoding="utf-8")
-    (block,) = yaml_blocks(guide)
+    block, with_pollen = yaml_blocks(guide)
+    found = schema.load_text(with_pollen).pollen
+    assert found == schema.PollenConfig(11, ("hazel", "alder"))
     assert schema.load_text(block).recipients == (
         "notify.mobile_app_pixel_8",
         "notify.mobile_app_sm_a556b",

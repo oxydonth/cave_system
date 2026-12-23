@@ -3111,6 +3111,117 @@ def warnings_list_template() -> str:
     )
 
 
+# ---------------------------------------------------------------------------------------------
+# The pollen forecast (concept section 22.7), where dwd.yaml has ``pollen:``
+# ---------------------------------------------------------------------------------------------
+
+POLLEN = "sensor.cave_pollen"
+
+# The kinds the integration names, each with its word.
+_POLLEN_KINDS = {
+    kind: f"pollen_{kind}"
+    for kind in ("hazel", "alder", "ash", "birch", "grasses", "rye", "mugwort", "ragweed")
+}
+# The words of the scale, by twice the level.
+_POLLEN_LEVELS = {str(number): f"pollen_level_{number}" for number in range(7)}
+
+
+def _pollen_head() -> str:
+    """The words, a day's list (``every`` kind, or without those at 0) and what the entity
+    holds. ``any_value`` is false while no chosen kind has a value for either day."""
+    return (
+        f"{{%- set kinds = {_words(_POLLEN_KINDS)} -%}}\n"
+        f"{{%- set levels = {_words(_POLLEN_LEVELS)} -%}}\n"
+        "{%- macro listed(found, every) -%}\n"
+        "{%- set day = namespace(items=[]) -%}\n"
+        "{%- for p in found if every or p.level is none or p.level > 0 -%}\n"
+        "{%- set word = " + _expr("pollen_not_known_level") + " if p.level is none\n"
+        "  else cave_word((p.level * 2) | int, levels) -%}\n"
+        "{%- set day.items = day.items + [cave_word(p.kind, kinds) ~ ' ' ~ word] -%}\n"
+        "{%- endfor -%}\n"
+        "{%- if not day.items %}"
+        "{% set day.items = [" + _expr("pollen_level_0") + "] %}{% endif -%}\n"
+        "{{ day.items | join(', ') }}\n"
+        "{%- endmacro -%}\n"
+        f"{{%- set today = state_attr('{POLLEN}', 'today') or [] -%}}\n"
+        f"{{%- set tomorrow = state_attr('{POLLEN}', 'tomorrow') or [] -%}}\n"
+        f"{{%- set as_of = state_attr('{POLLEN}', 'as_of') -%}}\n"
+        "{%- set both = today + tomorrow -%}\n"
+        "{%- set any_value = both | rejectattr('level', 'none') | list | count > 0 -%}\n"
+        "{%- set nothing = " + _expr("pollen_not_known") + " -%}\n"
+        "{%- if as_of and (now().date() - as_datetime(as_of).date()).days > 2 -%}\n"
+        "{%- set last = cave_date(as_datetime(as_of), 'day_month') -%}\n"
+        "{%- set nothing = nothing ~ ' ' ~ " + _expr("pollen_last", date="last") + " -%}\n"
+        "{%- endif -%}\n"
+    )
+
+
+def pollen_summary_template() -> str:
+    """The start view's card: today and tomorrow by kind, without the kinds at 0. Empty, and so
+    hidden, while every chosen kind is known to be 0 on both days."""
+    days = _expr("pollen_summary", today="listed(today, false)", tomorrow="listed(tomorrow, false)")
+    return _with_helpers(
+        _pollen_head() + "{%- if not any_value -%}\n"
+        "{{ nothing }}\n"
+        "{%- elif both | rejectattr('level', 'eq', 0) | list -%}\n"
+        "{{ " + days + " }}\n"
+        "{%- endif -%}\n"
+    )
+
+
+def pollen_list_template() -> str:
+    """The list on "More": every chosen kind for both days, the file's date, what is wrong with
+    the service, and the source."""
+    return _with_helpers(
+        _pollen_head() + "{%- set ns = namespace(lines=[]) -%}\n"
+        "{%- if as_of -%}\n"
+        "{%- set ns.lines = ["
+        + _expr("pollen_today", items="listed(today, true)")
+        + ",\n  "
+        + _expr("pollen_tomorrow", items="listed(tomorrow, true)")
+        + ",\n  "
+        + _expr("pollen_date", date="cave_date(as_datetime(as_of), 'day_month')")
+        + "] -%}\n"
+        "{%- else -%}\n"
+        "{%- set ns.lines = [nothing] -%}\n"
+        "{%- endif -%}\n"
+        f"{{%- set service = state_attr('{POLLEN}', 'service') -%}}\n"
+        "{%- if service == 'unreachable' -%}\n"
+        "{%- set ns.lines = ns.lines + [" + _expr("pollen_unreachable") + "] -%}\n"
+        "{%- elif service == 'changed' -%}\n"
+        "{%- set ns.lines = ns.lines + [" + _expr("pollen_changed") + "] -%}\n"
+        "{%- endif -%}\n"
+        "{{ (ns.lines + [" + _expr("warnings_source") + "]) | join('\\n\\n') }}\n"
+    )
+
+
+def pollen_status() -> Card:
+    """The start view's card, hidden while it has nothing to say."""
+    return {
+        "type": "markdown",
+        "content": pollen_summary_template(),
+        "show_empty": False,
+        "tap_action": _navigate(MORE_PATH),
+    }
+
+
+def _pollen_section() -> dict[str, Any]:
+    return _section(
+        [
+            {"type": "heading", "heading": _t("pollen_heading"), "icon": "mdi:flower-pollen"},
+            {"type": "markdown", "content": pollen_list_template()},
+        ]
+    )
+
+
+def load_pollen(path: Path) -> bool:
+    """Whether a ``dwd.yaml`` that ``load_dwd`` took has ``pollen:``. Nothing of the block is
+    read: the cards show what the entity holds, and the region is in no dashboard."""
+    load_dwd(path)
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return "pollen" in data
+
+
 def load_dwd(path: Path) -> bool:
     """Read a ``dwd.yaml``: a home with weather warnings."""
     try:
@@ -4853,12 +4964,15 @@ def more_words(
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
     warnings: bool = False,
+    pollen: bool = False,
 ) -> str:
     """What the "More" view holds, in the order it shows it, for the entry that opens it."""
     # Short words: the card's line stays within the generated file's lines (yamllint, 120).
     parts = [_t("more_settings")]
     if warnings:
         parts.append(_t("more_warnings"))
+    if pollen:
+        parts.append(_t("more_pollen"))
     if home.mould:
         parts.append(_t("more_mould_risk"))
     if any(has_week(room) for room in home.rooms):
@@ -4895,6 +5009,7 @@ def _start_view(
     bins: bool = False,
     warnings: bool = False,
     tv: tv_file.Tv | None = None,
+    pollen: bool = False,
 ) -> dict[str, Any]:
     """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
     every room on one line with its open window, the lamps, what has something to say now (the
@@ -4902,6 +5017,8 @@ def _start_view(
     to_say: list[Card] = []
     if warnings:
         to_say.append(warnings_status(home))
+    if pollen:
+        to_say.append(pollen_status())
     if garage is not None:
         to_say.append(garage_status(garage))
     for room in cooling.rooms if cooling else ():
@@ -4924,7 +5041,7 @@ def _start_view(
         to_say.append(bins_status())
     more = _link(
         _t("title_more"),
-        more_words(home, garage, cooling, laundry, parcels, cameras, bins, warnings),
+        more_words(home, garage, cooling, laundry, parcels, cameras, bins, warnings, pollen),
         MORE_PATH,
     )
     watching = away_camera_cards(cameras.cameras if cameras is not None else ())
@@ -4962,6 +5079,7 @@ def _more_view(
     lamps: lamp_file.Lamps | None = None,
     warnings: bool = False,
     tv: tv_file.Tv | None = None,
+    pollen: bool = False,
 ) -> dict[str, Any]:
     """What moved off the start view, each section as it was: the ways to maintenance and the
     insights, the home's settings, the mould risk, the week plan, the garage door, the cooled
@@ -4982,6 +5100,7 @@ def _more_view(
         "sections": [
             _section(links),
             *([_warnings_section()] if warnings else []),
+            *([_pollen_section()] if pollen else []),
             _home_section(home, lamps, tv),
             *_mould_sections(home),
             *([_section(week)] if week else []),
@@ -5488,13 +5607,15 @@ def build_dashboard(
     warnings: bool = False,
     tv: tv_file.Tv | None = None,
     parcel_details: bool = False,
+    pollen: bool = False,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
     tile per lamp on the start view and on the page of the room it names, with ``laundry`` the
     laundry's card, with ``plan`` the plan view, with ``parcels`` the parcels' cards and page, with
     ``cameras`` a card per camera on More and on the page of its room, and on the start view
-    while nobody is home, with ``bins`` the bin days', with ``warnings`` the weather warnings'.
+    while nobody is home, with ``bins`` the bin days', with ``warnings`` the weather warnings',
+    with ``pollen`` the pollen forecast's.
 
     The tabs are the start view (Home), Costs (with costs), Plan (with a plan) and More; after
     them, as subviews, maintenance and the insights, whose back arrow leads to More, the parcels'
@@ -5502,14 +5623,18 @@ def build_dashboard(
     opens and whose back arrow leads to the start view.
     """
     views: list[dict[str, Any]] = [
-        _start_view(home, garage, cooling, lamps, laundry, parcels, cameras, bins, warnings, tv)
+        _start_view(
+            home, garage, cooling, lamps, laundry, parcels, cameras, bins, warnings, tv, pollen
+        )
     ]
     if costs is not None:
         views.append(_costs_view(costs, cooling))
     if plan is not None:
         views.append(_plan_view(plan, home, lamps, laundry))
     views.append(
-        _more_view(home, garage, cooling, laundry, parcels, cameras, bins, lamps, warnings, tv)
+        _more_view(
+            home, garage, cooling, laundry, parcels, cameras, bins, lamps, warnings, tv, pollen
+        )
     )
     views.append(_subview_of_more(_maintenance_view(home)))
     if home.insights:
@@ -5831,6 +5956,7 @@ def render_file(
     days = load_bins(bins) if bins is not None else False
     screen = load_tv(tv, source) if tv is not None else None
     warned = load_dwd(dwd) if dwd is not None else False
+    forecast = load_pollen(dwd) if dwd is not None else False
     with speaking(language):
         dashboard = build_dashboard(
             home,
@@ -5846,6 +5972,7 @@ def render_file(
             warned,
             screen,
             named,
+            forecast,
         )
         return render(dashboard)
 

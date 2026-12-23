@@ -203,6 +203,7 @@ def replace(
     prefix: str,
     *,
     keep_owner: bool = False,
+    directory_owner: bool = False,
     regular_only: bool = False,
     make: bool = True,
 ) -> None:
@@ -213,6 +214,7 @@ def replace(
 
     ``keep_owner``, as root: the new file gets the owner of the one it replaces, or of its
     directory when there is none, both taken without following a link and set on the open file.
+    ``directory_owner``, as root: the owner of its directory, whoever had the replaced file.
     """
     directory = open_directory(path.parent, top, make=make)
     try:
@@ -225,8 +227,8 @@ def replace(
                 info = None
             if regular_only and info is not None and not stat.S_ISREG(info.st_mode):
                 raise NotRegularFile(msg("error.not_replaced", path=path))
-        if keep_owner and os.geteuid() == 0:
-            known = info if info is not None else os.fstat(directory)
+        if (keep_owner or directory_owner) and os.geteuid() == 0:
+            known = os.fstat(directory) if directory_owner or info is None else info
             owner = (known.st_uid, known.st_gid)
         fd, name = _create(directory, prefix, ".tmp")
         try:
