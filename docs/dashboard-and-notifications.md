@@ -1359,6 +1359,34 @@ and with it every nightly update, empties the bell. What happens next:
 sensors. That is treated like a start: what they list is shown, nothing is dismissed and nothing
 is sent to the phone.
 
+### A weak radiator
+
+With `radiator_check:` in `heating.yaml` (concept section 5.15) the maintenance view has a line per
+room: `learning`, `ok`, `slow` or `unclear`. A `slow` room also shows on its page, with a button.
+The message says how many times as long as usual the room took.
+
+**What to do.** Feel the radiator while it heats.
+
+- Cold at the top: there is air in it. Bleed it.
+- Cold all over: the valve is stuck or turned off. Check the valve and the thermostat's fit. If
+  that does not help, tell the building's management.
+- Hot: something covers it (a curtain, a sofa), or cold air gets in (a window or a door).
+
+Has the room changed for good, so that this is the new normal? Press **the button** on the room's
+page. The comparison begins anew.
+
+**"All rooms warm up more slowly"** points to the building's heating. **"Nothing has warmed up"**
+means the heating may be off: feel a radiator, and if it is cold, tell the building's management.
+
+**What it cannot know.** No device measures the radiator. A window left open that no contact
+reports looks like a weak radiator. A radiator that was weak from the beginning counts as normal.
+
+| Notification id | When |
+|---|---|
+| `cave_heating_radiator_<room id>` | A room became `slow`; again after four weeks if it still is. Removed when it is `ok` or the button is pressed. |
+| `cave_heating_radiator_building` | Three days within seven on which most rooms were slow. |
+| `cave_heating_radiator_no_heat` | Nothing has warmed up two hours after several rooms began. |
+
 ### Which devices are watched
 
 **Device unavailable** names only devices that matter to the home. Without any setting, that is

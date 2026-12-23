@@ -1167,6 +1167,27 @@ that is what is counted.
 The maintenance view lists each room's sensor (`docs/dashboard-and-notifications.md`); its history
 shows when the count rose.
 
+## The weak radiator check
+
+`radiator_check: {}` in `heating.yaml` turns it on (concept section 5.15, rules Q1 to Q13). It needs
+`preheat`, `insights` and `outdoor_temperature`. It tells when a room warms up clearly slower than it
+used to, and when nothing warms up at all. It only tells.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `slower` | `1.6` | How many times as long as usual a warm-up takes to count as slow (1.3 to 3). Lower tells earlier and is wrong more often. |
+| `recipients` | none | Notify actions that get the messages instead of the default phone. |
+
+Every room the pre-heat records gets `sensor.cave_<room>_radiator` (`learning`, `ok`, `slow`,
+`unclear`) and `button.cave_<room>_radiator_reset`. Press the button when the room has changed for
+good, for example after moving furniture: the comparison begins anew. It needs 8 comparable warm-ups
+before it judges, so the first weeks say `learning`.
+
+The lines per warm-up are kept in `.storage/cave_heating.days` for two years. A release without this
+check that writes that file drops them; they are then refilled from the pre-heat's last warm-ups, as
+comparison only. They are not in the diagnostics download. What to do about a weak radiator:
+`docs/dashboard-and-notifications.md`.
+
 ## The room-sensor correction
 
 A thermostat without an input for the room's temperature, such as a FRITZ!Smart Thermo 302,

@@ -3951,7 +3951,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP88 — Weak radiator check
 
-**State:** planned on 23 December 2026; not started. One pull request.
+**State:** planned on 23 December 2026; built, in review. One pull request.
 
 **Waits for:** work packages 38 (the warm-ups), 73 (the messages' language), 76 (`sensor.cave_open_windows`) and step 1 of 84 (the store of the book of days).
 
