@@ -1,5 +1,6 @@
-"""Reviewer's scratch tests for PR #10. Each test asserts the CORRECT behaviour, so a failing test
-demonstrates a defect. Not for merging."""
+"""`cave update` and `cave restore` when something goes wrong: cut power, too little space, a
+corrupt database, an archive or a release tag that must not be trusted, and a rollback that fails.
+The cases come from the review of pull request #10."""
 
 from __future__ import annotations
 

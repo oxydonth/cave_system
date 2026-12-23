@@ -23,9 +23,9 @@ views:
 
 PLACEHOLDER_WALL = """\
 # Placeholder until `./cave apply` generates the wall dashboard from cave/heating.yaml.
-title: Wall
+title: Dashboard
 views:
-  - title: Wall
+  - title: Dashboard
     cards:
       - type: markdown
         content: >-

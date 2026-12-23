@@ -792,8 +792,8 @@ pull has.
 
 **F9.5 — Nine test files are named after the review that asked for them, and four say "Not for merging"**
 (low, a fix).
-*Evidence.* `find tests -name '*review*'` lists nine files; `tests/ops/maintenance/test_zz_review.py:1-2`, its
-two successors and `tests/ops/maintenance/test_restore_repeats.py:1-2` open with "Not for merging". Those four hold 26
+*Evidence.* `find tests -name '*review*'` lists nine files; `test_zz_review.py` (since renamed
+`tests/ops/maintenance/test_update_restore_recovery.py`), its two successors and `tests/ops/maintenance/test_restore_repeats.py:1-2` open with "Not for merging". Those four hold 26
 tests, which run in every pipeline.
 *Cost.* A reader cannot tell from the name what a test protects.
 *Recommendation.* Move each test to the file of what it tests when that file is next touched.
