@@ -320,6 +320,12 @@ class WindowGuess:
             and track.dew_point() is not None
         )
 
+    def warmed(self, room_id: str) -> bool:
+        """Whether the room's median holds enough readings to see a window (W14a, W17), as of
+        the last step."""
+        track = self.tracks.get(room_id)
+        return track is not None and track.warm
+
     # --- The readings (W14, W17) -----------------------------------------------------------------
 
     def observe(

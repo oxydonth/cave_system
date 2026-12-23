@@ -18,6 +18,9 @@ APPLIED_FILE_PARTS: Final = ("cave", ".applied", "laundry.yaml")
 # the energy reading at that start, and what the run has seen so far.
 STORAGE_KEY: Final = DOMAIN
 STORAGE_VERSION: Final = 1
+# Every run that ended, kept for good in a store of its own (work package 84, rule Y6).
+RUNS_KEY: Final = f"{DOMAIN}.runs"
+RUNS_VERSION: Final = 1
 
 # The entity IDs of concept section 17.4, by the machine's id.
 SENSOR_ENTITY: Final = "sensor.cave_laundry_{}"
