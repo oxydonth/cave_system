@@ -29,7 +29,18 @@ views:
     cards:
       - type: markdown
         content: >-
-          No rooms yet. Describe them in `cave/heating.yaml` and run `./cave apply`.
+          This page is not made yet. With rooms in `cave/heating.yaml`, `./cave apply` makes it.
+"""
+
+PLACEHOLDER_FLOOR_PLAN = """\
+# Placeholder until `./cave apply` generates the floor plan's dashboard.
+title: Plan
+views:
+  - title: Plan
+    cards:
+      - type: markdown
+        content: >-
+          This page is not made yet. With `cave/plan.yaml` (version 2), `./cave apply` makes it.
 """
 
 # Files Home Assistant includes but does not create (concept section 4.2).

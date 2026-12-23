@@ -24,7 +24,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,6 +33,7 @@ from . import nofollow
 from .errors import CaveError
 from .paths import Paths
 from .records import give_to_directory_owner, write_atomic
+from .retention import FUTURE, in_the_future, kept, newest_name, order, stamp
 
 TO = "CAVE_OFFSITE_TO"
 KEEP_DAYS = "CAVE_OFFSITE_KEEP_DAYS"
@@ -50,10 +51,6 @@ where a download lies while it is checked. Outside ``CAVE_DATA`` and ``CAVE_BACK
 nothing of it can be in a backup."""
 KEYS_BELOW = "etc/cave/offsite"
 """Root's keys, below ``Context.host``. In no backup."""
-FUTURE = 3600.0
-"""A time stamp this far ahead of the clock is a wrong clock's, not a newer file."""
-_GAP = 45 * 86400
-"""A newest file this much later than the one before it: nothing is deleted on its account."""
 _LATEST = 2**33
 """No time stamp of a record is at or after this (the year 2242)."""
 
@@ -101,6 +98,8 @@ _TEMPORARY = re.compile(rf"upload-{_STAMP}\.partial")
 _TARGET = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]*):([^\x00-\x1f\x7f]+)")
 _SHA = re.compile(r"[0-9a-f]{64}")
 RECIPIENT = re.compile(r"age1[0-9a-z]{58}")
+__all__ = ["FUTURE", "in_the_future", "kept", "newest_name", "order", "stamp"]
+"""The retention's names, moved to ``retention`` (both backups use it); here as before."""
 
 
 @dataclass(frozen=True)
@@ -152,67 +151,6 @@ def is_final(name: str) -> bool:
 
 def is_temporary(name: str) -> bool:
     return _TEMPORARY.fullmatch(name) is not None
-
-
-def order(name: str) -> tuple[str, int]:
-    """The sort key of a final name: its time, then its counter."""
-    stem = name.removesuffix(".age")
-    stamp, _, counter = stem.partition("-")
-    return stamp, int(counter or 1)
-
-
-def stamp(name: str) -> float | None:
-    """The time in a final name, seconds since the epoch."""
-    try:
-        made = datetime.datetime.strptime(name[:16], "%Y%m%dT%H%M%SZ")
-    except ValueError:
-        return None
-    return made.replace(tzinfo=datetime.UTC).timestamp()
-
-
-def in_the_future(name: str, now: float) -> bool:
-    made = stamp(name)
-    return made is None or made > now + FUTURE
-
-
-def newest_name(names: Iterable[str], now: float) -> str | None:
-    """The newest of ``names`` that is not dated ahead of the clock; only where every one is, the
-    newest of all."""
-    every = list(names)
-    past = [name for name in every if not in_the_future(name, now)]
-    return max(past or every, key=order, default=None)
-
-
-def kept(names: Iterable[str], days: int, months: int, now: float) -> set[str]:
-    """What the retention keeps: the newest file of each of the last ``days`` days that have one,
-    and the newest of each of the last ``months`` calendar months that have one, the current one
-    included. Days and months are UTC's, read from the names.
-
-    Where in doubt, more is kept: a name dated ahead of the clock is kept and counts for no day or
-    month, and months are counted among the files, not back from the clock, so that a clock that is
-    ahead cannot age the files out. Where the newest file is more than 45 days later than the one
-    before it (a long pause, or a wrong clock), everything is kept."""
-    every = list(names)
-    ahead = {name for name in every if in_the_future(name, now)}
-    newest_first = sorted(set(every) - ahead, key=order, reverse=True)
-    # A name dated ahead does not count here: it would hold off every deletion for good.
-    times = [stamp(name) or 0.0 for name in newest_first]
-    if len(times) > 1 and times[0] - times[1] > _GAP:
-        return set(every)
-    result = set(ahead)
-    seen_days: set[str] = set()
-    seen_months: set[str] = set()
-    for name in newest_first:
-        day, month = name[:8], name[:6]
-        if day not in seen_days:
-            if len(seen_days) < days:
-                result.add(name)
-            seen_days.add(day)
-        if month not in seen_months:
-            if len(seen_months) < months:
-                result.add(name)
-            seen_months.add(month)
-    return result
 
 
 # --------------------------------------------------------------------------------------- record

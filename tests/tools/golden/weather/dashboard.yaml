@@ -11,6 +11,9 @@ views:
     cards:
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_office_problem", "Office"],
         ] -%}
@@ -24,19 +27,23 @@ views:
         {% for id in m.text | regex_findall('[a-z_]+\\.[a-z0-9_]+') | unique | sort(reverse=true) -%}
         {% set m.text = m.text | replace(id, state_attr(id, 'friendly_name') or id) -%}
         {% endfor -%}
-        {% set said.texts = said.texts + [m.text] -%}
+        {% set said.texts = said.texts + [cave_sentence(m.text)] -%}
         {% endfor -%}
-        {% set ns.lines = ns.lines + ['**' ~ name ~ '**: '
-           ~ (said.texts | join('; ') if said.texts else 'needs attention')] -%}
+        {% set ns.lines = ns.lines + [
+           '**' ~ cave_name(name) ~ '**: ' ~ (said.texts | join('; ')
+           if said.texts else 'needs attention')] -%}
         {% elif s != 'off' -%}
-        {% set ns.lines = ns.lines + ['**' ~ name ~ '**: ' ~ s] -%}
+        {% set ns.lines = ns.lines + ['**' ~ cave_name(name) ~ '**: ' ~ cave_word(s, {'unknown': 'unknown',
+          'unavailable': 'unavailable'})] -%}
         {% endif -%}
         {% endfor -%}
         {% if is_state("automation.cave_notify_about_what_needs_attention", 'on') -%}
         {% for sensor in ["sensor.cave_attention_battery", "sensor.cave_attention_unavailable"] -%}
         {% set entries = state_attr(sensor, 'entries') -%}
         {% if entries is mapping -%}
-        {% set ns.lines = ns.lines + (entries.values() | sort) -%}
+        {% for entry in entries.values() | sort -%}
+        {% set ns.lines = ns.lines + [cave_sentence(entry)] -%}
+        {% endfor -%}
         {% endif -%}
         {% endfor -%}
         {% endif -%}
@@ -221,6 +228,15 @@ views:
         type: entity
     - type: markdown
       content: |
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
         {% set s = 'sensor.cave_season' -%}
         {% set season = states.sensor.cave_season.state if states.sensor.cave_season else 'missing' -%}
         {% set ns = namespace(lines=[]) -%}
@@ -228,7 +244,7 @@ views:
         {% set since = as_datetime(state_attr(s, 'since'), none) -%}
         {% if since -%}
         {% set since = since | as_local -%}
-        {% set ns.lines = ns.lines + ['Since ' ~ since.day ~ ' ' ~ since.strftime('%B %Y, %H:%M') ~ '.'] -%}
+        {% set ns.lines = ns.lines + ['Since ' ~ cave_date(since, 'long') ~ '.'] -%}
         {% else -%}
         {% set ns.lines = ns.lines + ['Not judged yet.'] -%}
         {% endif -%}
@@ -237,13 +253,14 @@ views:
         {% endif -%}
         {% set mode = states('select.cave_home_mode') -%}
         {% if mode == 'off' and state_attr('select.cave_home_mode', 'set_by') == 'hand' -%}
-        {% set ns.lines = ns.lines + ['**The home mode off was set by hand**: the summer mode never'
-           ~ ' switches it to auto.'] -%}
+        {% set ns.lines = ns.lines + ['**The home mode off was set by hand**: the summer mode ' ~
+           'never switches it to auto.'] -%}
         {% elif mode == 'away' -%}
-        {% set ns.lines = ns.lines + ['**The home mode is away**: the summer mode never changes it.'] -%}
+        {% set ns.lines = ns.lines + ['**The home mode is away**: the summer mode never ' ~
+           'changes it.'] -%}
         {% elif state_attr(s, 'held') -%}
-        {% set held = '**A hand change holds**: the summer mode leaves the home mode as it is'
-           ~ ' until the season changes.' -%}
+        {% set held = '**A hand change holds**: the summer mode leaves the ' ~
+           'home mode as it is until the season changes.' -%}
         {% set ns.lines = ns.lines + [held] -%}
         {% else -%}
         {% set ns.lines = ns.lines + ['No hand change holds.'] -%}
@@ -276,26 +293,35 @@ views:
       icon: mdi:battery-heart
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {% set ns = namespace(rows=[]) %}
         {% for s in states.sensor
            | selectattr('attributes.device_class', 'defined')
            | selectattr('attributes.device_class', 'eq', 'battery') %}
         {% if is_number(s.state) %}
         {% set unit = s.attributes.unit_of_measurement | default('%', true) %}
-        {% set ns.rows = ns.rows + [[s.state | float(0), s.name, s.state ~ ' ' ~ unit]] %}
+        {% set ns.rows = ns.rows + [[s.state | float(0), s.name, s.state, unit]] %}
         {% else %}
-        {% set ns.rows = ns.rows + [[101, s.name, s.state]] %}
+        {% set ns.rows = ns.rows + [[101, s.name, s.state, '']] %}
         {% endif %}
         {% endfor %}
         {% for s in states.binary_sensor
            | selectattr('attributes.device_class', 'defined')
            | selectattr('attributes.device_class', 'eq', 'battery') %}
-        {% set ns.rows = ns.rows + [[0 if s.state == 'on' else 102, s.name,
-           'low' if s.state == 'on' else ('ok' if s.state == 'off' else s.state)]] %}
+        {% set ns.rows = ns.rows + [[0 if s.state == 'on' else 102, s.name, s.state, none]] %}
         {% endfor %}
         {% if ns.rows %}
         {% for row in ns.rows | sort(attribute='0') -%}
-        - {{ row[1] }}: **{{ row[2] }}**
+        - {{ cave_name(row[1]) }}: **{% if row[3] is none %}{{ cave_word(row[2], {'on': 'low',
+          'off': 'ok',
+          'unknown': 'unknown',
+          'unavailable': 'unavailable'}) }}{#
+        #}{% elif row[3] %}{{ cave_number(row[2]) }} {{ cave_name(row[3]) }}{#
+        #}{% else %}{{ cave_word(row[2], {'unknown': 'unknown',
+          'unavailable': 'unavailable'}) }}{% endif %}**
         {% endfor %}
         {% else %}
         No battery sensors known to Home Assistant.
@@ -307,6 +333,7 @@ views:
       icon: mdi:lan-disconnect
     - type: markdown
       content: |
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {% set ns = namespace(names=[]) %}
         {% for s in states | selectattr('state', 'eq', 'unavailable') %}
         {% set d = device_id(s.entity_id) %}
@@ -321,7 +348,7 @@ views:
         {% endfor %}
         {% if ns.names %}
         {% for name in ns.names | sort -%}
-        - {{ name }}
+        - {{ cave_name(name) }}
         {% endfor %}
         {% else %}
         All devices are available.
@@ -333,24 +360,35 @@ views:
       icon: mdi:alert-circle
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_office_problem", "Office"],
         ] -%}
+        {% set words = {'ok': 'ok',
+          'pending': 'pending',
+          'unresponsive': 'unresponsive',
+          'blocked': 'blocked',
+          'held': 'held',
+          'unavailable': 'unavailable',
+          'missing': 'missing'} -%}
         {% set ns = namespace(shown=0) -%}
         {% for entity, name in rooms -%}
         {% set s = states(entity) -%}
         {% if s != 'off' -%}
         {% set ns.shown = ns.shown + 1 -%}
         {% if s == 'on' -%}
-        **{{ name }}**: needs attention
+        **{{ cave_name(name) }}**: needs attention
         {% for message in state_attr(entity, 'messages') or [] -%}
-        - {{ message }}
+        - {{ cave_sentence(message) }}
         {% endfor -%}
         {% for thermostat, status in (state_attr(entity, 'thermostats') or {}).items() -%}
-        - {{ thermostat }}: {{ status }}
+        - {{ cave_name(thermostat) }}: {{ cave_word(status, words) }}
         {% endfor -%}
         {% else -%}
-        **{{ name }}**: {{ s }}
+        **{{ cave_name(name) }}**: {{ cave_word(s, {'unknown': 'unknown',
+          'unavailable': 'unavailable'}) }}
         {% endif -%}
         {{ "\n" }}{% endif -%}
         {% endfor -%}

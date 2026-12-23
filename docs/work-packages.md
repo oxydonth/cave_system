@@ -3033,7 +3033,7 @@ The remote stays as it is: a mapping of `remote` still names one lamp (B4). Whet
 
 ### WP78 — Less history, and backups that always fit
 
-**State:** planned on 22 December 2026 and revised the same day after two reviews; step 1 built, in review. Two pull requests, built at the same time by two builders: step 1 the recorder, step 2 the backups. Each block below is complete in itself, and the two share no code.
+**State:** planned on 22 December 2026 and revised the same day after two reviews; step 1 and step 2 built, in review. Two pull requests, built at the same time by two builders: step 1 the recorder, step 2 the backups. Each block below is complete in itself, and the two share no code.
 
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium; for step 2 with a read of every way in which an archive can be deleted.
 
@@ -4024,7 +4024,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP79 — The dashboard in the household's language
 
-**State:** planned on 22 December 2026 and revised the same day after its review; not started. Three pull requests, one after the other. A builder reads this head and the block of his step.
+**State:** planned on 22 December 2026 and revised the same day after its review; step 1 built, in review. Three pull requests, one after the other. A builder reads this head and the block of his step.
 
 **Goal.** The heating dashboard and the wall dashboard are in the language the household chose for its messages, English or German.
 

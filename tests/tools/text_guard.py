@@ -1,0 +1,409 @@
+"""The guard of work package 79 (rule N7): finds a text of the generated dashboards that is not
+from the table of ``tools/dashboard_texts.py``, and a state printed on a card without a word.
+
+It is static. The dashboards are made in a language made up for the tests, in which every literal
+piece of every text is marked. Each string of the files and each template is then read: whatever is
+raw text of a template or a string in an output position has to be marked, and whatever else is
+printed has to go through one of the generator's five helpers. What may stand beside the texts is
+listed here: what the owner's files say, entity IDs, unit symbols, HTML tags and a few names.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Iterator
+from typing import Any
+
+import yaml
+from jinja2 import Environment, nodes
+
+from tools import dashboard_texts
+from tools.render_dashboard import BIN_WORDS, BUTTONS, MESSAGE_LANGUAGE, markdown_text
+
+LANGUAGE = "xx"
+# The signs the mark holds in its middle, where each place has to escape them.
+HARD = "'\"\\{%ü"
+_MARKED = re.compile(r"⟦[^⟦⟧]*⟧")
+HELPERS = ("cave_word", "cave_number", "cave_date", "cave_name", "cave_sentence")
+DATE_STYLES = ("clock", "long", "day_month", "weekday", "as_is")
+
+# Names that are written the same in every language: the parcel carriers.
+CARRIERS = ("DHL", "Hermes", "DPD", "UPS", "Amazon")
+# Unit symbols, and the one piece of markup inside a string.
+SYMBOLS = ("kWh", "°C", "<br>")
+# An entity ID of a domain that a dashboard may name, or an external statistic's ID
+# (``cave_costs:<radiator>_units``), also escaped for Markdown.
+DOMAINS = (
+    "automation",
+    "binary_sensor",
+    "button",
+    "camera",
+    "climate",
+    "cover",
+    "date",
+    "datetime",
+    "device_tracker",
+    "event",
+    "input_boolean",
+    "input_button",
+    "input_datetime",
+    "input_number",
+    "input_select",
+    "light",
+    "number",
+    "person",
+    "schedule",
+    "script",
+    "select",
+    "sensor",
+    "switch",
+    "weather",
+    "zone",
+)
+_ENTITY = re.compile(
+    r"\b(?:(?:"
+    + "|".join(domain.replace("_", r"\\?_") for domain in DOMAINS)
+    + r")\.|cave\\?_costs:)[a-z0-9_\\]+"
+)
+_TAG = re.compile(
+    r"</?(?:ha-alert|table|tr|th|td)"
+    r'(?: (?:width|align|colspan|alert-type)="[a-z0-9%]*"| title=" *")*>'
+)
+_STRFTIME = re.compile(r"%[a-zA-Z]")
+
+# The exceptions of this step, removed by the later ones: the plain values of the cards of work
+# packages 74, 76, 80 and 81 that hold both languages already (step 2).
+BOTH_LANGUAGES = frozenset(
+    [word for _, english, german, _ in BUTTONS for word in (english, german)]
+    + list(BIN_WORDS["heading"])
+    # The two names of the pause's tile, one per language (work package 80).
+    + ["Holiday lamps paused", "Urlaubslampen pausiert"]
+)
+# The keys of a card whose value is a word of Home Assistant or of a card, not a text.
+TECHNICAL = frozenset(
+    {
+        "type",
+        "action",
+        "perform_action",
+        "condition",
+        "state",
+        "state_not",
+        "style",
+        "chart_type",
+        "stat_types",
+        "stat_type",
+        "period",
+        "columns",
+        "attribute",
+        "state_content",
+        "theme_mode",
+        "option",
+        "kind",
+        "color",
+        "id",
+        "path",
+    }
+)
+
+
+def mark_table(monkeypatch: Any) -> dict[str, str]:
+    """Add the made-up language to every entry of the table; the number in each mark by key."""
+    numbers: dict[str, str] = {}
+    for number, (key, entry) in enumerate(dashboard_texts.TEXTS.items()):
+        pieces = re.split(r"(\{[a-z_]+\})", entry["en"])
+        marked = "".join(
+            piece if index % 2 else f"⟦{number}:{HARD} {piece}⟧" if piece else ""
+            for index, piece in enumerate(pieces)
+        )
+        monkeypatch.setitem(entry, LANGUAGE, marked)
+        numbers[key] = f"⟦{number}:"
+    return numbers
+
+
+class Guard:
+    """One home's files against the guard."""
+
+    def __init__(self, owner: Iterable[str], excepted: set[str]) -> None:
+        shown = {form for name in owner for form in (name, " ".join(name.split()))}
+        shown |= {markdown_text(name) for name in shown}
+        self.owner = sorted((name for name in shown if len(name) > 1), key=len, reverse=True)
+        self.excepted = excepted
+        """The templates of this step's exceptions: the cards that hold both languages."""
+        self.problems: list[str] = []
+
+    def loose(self, text: str) -> str:
+        """What is left of ``text`` without everything that may stand in it: empty of letters,
+        or a text past the table."""
+        rest = _MARKED.sub(" ", text)
+        rest = _TAG.sub(" ", rest)
+        rest = _ENTITY.sub(" ", rest)
+        for name in (*self.owner, *CARRIERS):
+            rest = re.sub(rf"(?<![^\W_]){re.escape(name)}(?![^\W_])", " ", rest)
+        for symbol in SYMBOLS:
+            rest = rest.replace(symbol, " ")
+        return rest
+
+    def _check(self, where: str, text: str) -> None:
+        rest = self.loose(text)
+        if any(char.isalpha() for char in rest):
+            self.problems.append(f"{where}: not from the table: {' '.join(rest.split())!r}")
+
+    # --- The files ------------------------------------------------------------------------------
+
+    def file(self, text: str) -> None:
+        """One generated dashboard."""
+        self._value("", "", yaml.safe_load(text))
+
+    def _value(self, where: str, key: str, value: Any, bilingual: bool = False) -> None:
+        """``bilingual``: inside a card that is shown for one message language only."""
+        if isinstance(value, dict):
+            bilingual = bilingual or _names_language(value.get("visibility"))
+            for name, item in value.items():
+                if name == "content" and value.get("type") == "markdown":
+                    self.template(f"{where}.content", item)
+                else:
+                    self._value(f"{where}.{name}", str(name), item, bilingual)
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                self._value(f"{where}[{index}]", key, item, bilingual)
+        elif isinstance(value, str):
+            if key in TECHNICAL or (bilingual and value in BOTH_LANGUAGES):
+                return
+            if value.startswith(("mdi:", "/", "custom:")):
+                return
+            self._check(where, value)
+
+    # --- One template ---------------------------------------------------------------------------
+
+    def template(self, where: str, source: str) -> None:
+        if source in self.excepted:
+            return
+        # Parsed only, never rendered here, so escaping does not come into it.
+        tree = Environment(autoescape=True).parse(source)
+        _Template(self, where, tree).check()
+
+
+class _Template:
+    def __init__(self, guard: Guard, where: str, tree: nodes.Template) -> None:
+        self.guard = guard
+        self.where = where
+        self.tree = tree
+        self.macros = {macro.name for macro in tree.find_all(nodes.Macro)}
+        self.assigned: dict[str, list[nodes.Node | None]] = {}
+        self._assignments()
+
+    def check(self) -> None:
+        helpers = [m for m in self.tree.find_all(nodes.Macro) if m.name in HELPERS]
+        # The helpers print what they are given; only the words they hold are read.
+        inside = {id(node) for macro in helpers for node in macro.find_all(nodes.Node)}
+        own = [name for name in self.macros if name.startswith("cave_") and name not in HELPERS]
+        if own:
+            self._fail(f"a macro that passes for a helper: {own}")
+        for output in self.tree.find_all(nodes.Output):
+            if id(output) in inside:
+                continue
+            for run, node in _runs(output.nodes):
+                if node is None:
+                    self.guard._check(f"{self.where} raw text", run)
+                elif not self._safe(node, set()):
+                    self._fail(f"printed without a helper: {_name(node)}")
+        for pair in self.tree.find_all(nodes.Pair):
+            if not self._safe(pair.value, set()):
+                self._fail(f"a word that is not from the table: {_name(pair.value)}")
+        for call in self.tree.find_all(nodes.Call):
+            self._helper_call(call)
+        self._strings(self.tree, inside)
+
+    def _fail(self, message: str) -> None:
+        self.guard.problems.append(f"{self.where}: {message}")
+
+    def _helper_call(self, call: nodes.Call) -> None:
+        if not (isinstance(call.node, nodes.Name) and call.node.name in HELPERS):
+            return
+        arguments = list(call.args)
+        if call.node.name == "cave_date" and len(arguments) > 1:
+            style = arguments.pop()
+            if not (isinstance(style, nodes.Const) and style.value in DATE_STYLES):
+                self._fail(f"a style of date that is none: {_name(style)}")
+        for argument in arguments:
+            for text in _fixed(argument):
+                self.guard._check(f"{self.where} argument of {call.node.name}", text)
+            if call.node.name in ("cave_name", "cave_sentence") and _reads_state(argument):
+                self._fail(f"a state in {call.node.name}, which shows it without a word")
+
+    def _strings(self, node: nodes.Node, skip: set[int]) -> None:
+        """A string that reads like words (a space, a capital) is marked wherever it stands: a
+        list may carry it into a helper, which would print it."""
+        if id(node) in skip:
+            return
+        if isinstance(node, nodes.Concat | nodes.Add):
+            for run, rest in _runs(_flat(node)):
+                if rest is None:
+                    self._prose(run)
+                else:
+                    self._strings(rest, skip)
+            return
+        if isinstance(node, nodes.Output):
+            for _run, rest in _runs(node.nodes):
+                if rest is not None:
+                    self._strings(rest, skip)
+            return
+        if isinstance(node, nodes.Pair):  # a key of a mapping is the raw word it stands for
+            self._strings(node.value, skip)
+            return
+        if isinstance(node, nodes.Const) and isinstance(node.value, str):
+            self._prose(node.value)
+        for child in node.iter_child_nodes():
+            self._strings(child, skip)
+
+    def _prose(self, text: str) -> None:
+        rest = _STRFTIME.sub("", self.guard.loose(text))
+        words = rest.strip()
+        if words in {"", "T"}:  # the separator of an ISO 8601 time
+            return
+        if any(char.isalpha() for char in rest) and (
+            any(char.isspace() for char in words) or any(char.isupper() for char in rest)
+        ):
+            self._fail(f"a string that is not from the table: {words!r}")
+
+    # --- What a variable holds ------------------------------------------------------------------
+
+    def _assignments(self) -> None:
+        for assign in self.tree.find_all(nodes.Assign):
+            target, value = assign.target, assign.node
+            if isinstance(value, nodes.Call) and _name(value.node) == "namespace":
+                for keyword in value.kwargs:
+                    self._assign(f"{_name(target)}.{keyword.key}", keyword.value)
+            elif isinstance(target, nodes.Tuple):
+                for item in target.items:
+                    self._assign(_name(item), None)
+            else:
+                self._assign(_name(target), value)
+        for loop in self.tree.find_all(nodes.For):
+            if isinstance(loop.target, nodes.Tuple):
+                for item in loop.target.items:
+                    self._assign(_name(item), None)
+            else:
+                self._assign(_name(loop.target), loop.iter)
+
+    def _assign(self, name: str, value: nodes.Node | None) -> None:
+        self.assigned.setdefault(name, []).append(value)
+
+    def _safe(self, node: nodes.Node, seen: set[str]) -> bool:
+        """Whether whatever ``node`` gives is a text of the table or comes from a helper."""
+        if isinstance(node, nodes.Const):
+            return not isinstance(node.value, str) or not any(
+                char.isalpha() for char in self.guard.loose(node.value)
+            )
+        if isinstance(node, nodes.Concat | nodes.Add):
+            return all(
+                not any(char.isalpha() for char in self.guard.loose(run))
+                if rest is None
+                else self._safe(rest, seen)
+                for run, rest in _runs(_flat(node))
+            )
+        if isinstance(node, nodes.CondExpr):
+            return self._safe(node.expr1, seen) and (
+                node.expr2 is None or self._safe(node.expr2, seen)
+            )
+        if isinstance(node, nodes.Call):
+            return isinstance(node.node, nodes.Name) and node.node.name in {*HELPERS, *self.macros}
+        if isinstance(node, nodes.Filter):
+            if node.name == "join":
+                return all(self._safe(part, seen) for part in [node.node, *node.args])
+            return node.name in {"e", "escape"} and self._safe(node.node, seen)
+        if isinstance(node, nodes.List | nodes.Tuple):
+            return all(self._safe(item, seen) for item in node.items)
+        if isinstance(node, nodes.Name | nodes.Getattr):
+            name = _name(node)
+            if name in seen:
+                return True
+            values = self.assigned.get(name)
+            return bool(values) and all(
+                value is not None and self._safe(value, seen | {name}) for value in values or []
+            )
+        return False
+
+
+def _names_language(conditions: Any) -> bool:
+    """Whether a card's ``visibility`` depends on the message language."""
+    if isinstance(conditions, dict):
+        return conditions.get("entity") == MESSAGE_LANGUAGE or _names_language(
+            conditions.get("conditions")
+        )
+    return isinstance(conditions, list) and any(map(_names_language, conditions))
+
+
+def _fixed(node: nodes.Node) -> Iterator[str]:
+    """The fixed strings that ``node`` can give as its value: not those of a condition."""
+    if isinstance(node, nodes.Const):
+        if isinstance(node.value, str):
+            yield node.value
+        return
+    parts: list[nodes.Node] = []
+    if isinstance(node, nodes.And | nodes.Or | nodes.Add):
+        parts = [node.left, node.right]
+    elif isinstance(node, nodes.CondExpr):
+        parts = [node.expr1, *([node.expr2] if node.expr2 is not None else [])]
+    elif isinstance(node, nodes.Concat):
+        parts = list(node.nodes)
+    elif isinstance(node, nodes.Filter) and node.name != "format" and node.node is not None:
+        parts = [node.node, *(node.args if node.name in {"default", "d"} else [])]
+    for part in parts:
+        yield from _fixed(part)
+
+
+def _reads_state(node: nodes.Node) -> bool:
+    """Whether ``node`` holds ``states(...)`` or ``.state``."""
+    found = [node, *node.find_all((nodes.Call, nodes.Getattr))]
+    return any(
+        (isinstance(item, nodes.Call) and _name(item.node) == "states")
+        or (isinstance(item, nodes.Getattr) and item.attr == "state")
+        for item in found
+    )
+
+
+def _name(node: nodes.Node) -> str:
+    if isinstance(node, nodes.Name):
+        return node.name
+    if isinstance(node, nodes.NSRef):
+        return f"{node.name}.{node.attr}"
+    if isinstance(node, nodes.Getattr):
+        return f"{_name(node.node)}.{node.attr}"
+    if isinstance(node, nodes.Filter):
+        return f"{_name(node.node)} | {node.name}"
+    if isinstance(node, nodes.Call):
+        return f"{_name(node.node)}(...)"
+    if isinstance(node, nodes.Const):
+        return repr(node.value)
+    return type(node).__name__
+
+
+def _flat(node: nodes.Node) -> list[nodes.Expr]:
+    """The parts of a chain of ``~`` or ``+``."""
+    if isinstance(node, nodes.Concat):
+        return [part for item in node.nodes for part in _flat(item)]
+    if isinstance(node, nodes.Add):
+        return [*_flat(node.left), *_flat(node.right)]
+    assert isinstance(node, nodes.Expr)
+    return [node]
+
+
+def _runs(parts: Iterable[nodes.Node]) -> Iterator[tuple[str, nodes.Node | None]]:
+    """Neighbouring constant strings and raw text joined, as they are printed: a long text is
+    written in pieces. ``(text, None)`` for such a run, ``("", node)`` for anything else."""
+    run = ""
+    for part in parts:
+        constants = _flat(part) if isinstance(part, nodes.Concat) else [part]
+        for item in constants:
+            if isinstance(item, nodes.TemplateData):
+                run += item.data
+            elif isinstance(item, nodes.Const) and isinstance(item.value, str):
+                run += item.value
+            else:
+                if run:
+                    yield run, None
+                    run = ""
+                yield "", item
+    if run:
+        yield run, None

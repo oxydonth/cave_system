@@ -11,7 +11,7 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--laundry /config/cave/.applied/laundry.yaml] \\
         [--parcels /config/cave/.applied/parcels.yaml] \\
         [--bins /config/cave/.applied/bins.yaml] \\
-        [--plan /config/cave/.applied/plan.yaml]
+        [--plan /config/cave/.applied/plan.yaml] [--language en]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6), laid out for a phone by
 work package 68. Its first tab, the start view (path ``rooms``, title "Home"), shows only what
@@ -32,7 +32,8 @@ and the problem), a card per cooled room (concept section 14), the laundry's car
 ``--costs`` the Costs tab is the costs view of concept section 15.8; with ``--plan`` the Plan tab
 is the floor plan card with the geometry of the applied ``plan.yaml`` (work package 70). Beside
 the output the generator writes ``wall.yaml``, the wall dashboard: one card that fills the
-screen, with the rooms, the lamps and the machines of the same files.
+screen, with the rooms, the lamps and the machines of the same files; and ``floor_plan.yaml``,
+the floor plan as a dashboard of its own in the sidebar: the plan card alone, or what is missing.
 Maintenance and, while ``insights`` is configured, the insights view of concept section
 5.8 are subviews with their back arrow to "More"; each room has a page of its own (a subview whose
 back arrow leads to the start view) with its full card, its warm-up buttons, its week and the lamps
@@ -50,6 +51,16 @@ and ignores the rest, so a newer ``heating.yaml`` with more options still render
 import either integration: the entity IDs below are the contracts of concept sections 5.2 and
 15.9.
 
+Every text the generator writes comes from the table of ``tools/dashboard_texts.py``, as a whole
+sentence, in the language of ``--language`` (English without it). In a template, whatever is
+printed and is not a text of the table goes through one of five helpers, Jinja macros that the
+generator puts in front of the templates that use them: ``cave_word`` (a word for a state),
+``cave_number``, ``cave_date``, ``cave_name`` (a name or identifier, as it is) and
+``cave_sentence`` (a sentence from an integration's attribute).
+``tests/tools/test_dashboard_texts.py`` finds a text that gets past the table. The cards that
+already hold both languages (those of the cameras, of "Good night", of the bins and of the lamps
+during a holiday) are not from the table yet.
+
 Built-in cards, and the system's own two (concept sections 6 and 10).
 ``ALLOWED_CARD_OPTIONS`` and its companions list every card type, option, feature and badge the
 generator may emit, taken from the Home Assistant 2026.10 frontend documentation (2026.11 for the
@@ -58,12 +69,15 @@ against them and the generator runs it before writing anything.
 """
 
 import argparse
+import html
 import json
 import os
 import re
 import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
@@ -76,11 +90,13 @@ import yaml
 # it is the file beside this one.
 if __package__:
     from tools import cameras as camera_file
+    from tools import dashboard_texts as texts
     from tools import lamps as lamp_file
     from tools import plan as plan_file
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import cameras as camera_file  # type: ignore[import-not-found, no-redef]
+    import dashboard_texts as texts  # type: ignore[import-not-found, no-redef]
     import lamps as lamp_file  # type: ignore[import-not-found, no-redef]
     import plan as plan_file  # type: ignore[import-not-found, no-redef]
 
@@ -557,6 +573,159 @@ def load_home(path: Path) -> Home:
 
 
 # ---------------------------------------------------------------------------------------------
+# The texts (work package 79): every one from the table, put into the file by a helper that
+# escapes it for its place, and in a template whatever else is printed through a macro
+# ---------------------------------------------------------------------------------------------
+
+_LANGUAGE: ContextVar[str] = ContextVar("dashboard_language", default=texts.ENGLISH)
+
+
+@contextmanager
+def speaking(language: str) -> Iterator[None]:
+    """The language of every text made inside the block."""
+    before = _LANGUAGE.set(language)
+    try:
+        yield
+    finally:
+        _LANGUAGE.reset(before)
+
+
+def _t(key: str, /, **values: str) -> str:
+    """A text as a plain YAML value."""
+    return texts.fill(key, _LANGUAGE.get(), **values)
+
+
+# The longest piece of one string in a template and of one line of raw text, so that the lines of
+# the generated files stay within yamllint's 120 characters.
+_STRING_WIDTH = 56
+_RAW_WIDTH = 90
+
+
+def _quoted(piece: str) -> str:
+    """One Jinja string literal."""
+    if any(char in piece for char in "'\\\n\r"):
+        return json.dumps(piece, ensure_ascii=False)
+    return f"'{piece}'"
+
+
+def _string(text: str) -> str:
+    """``text`` as a string of a Jinja expression, a long one in several pieces joined by ``~``."""
+    pieces: list[str] = [""]
+    for word in re.split(r"(?<= )", text):
+        if pieces[-1] and len(pieces[-1]) + len(word) > _STRING_WIDTH:
+            pieces.append("")
+        pieces[-1] += word
+    return " ~\n   ".join(_quoted(piece) for piece in pieces)
+
+
+def _as_is(text: str) -> str:
+    """``text`` as raw text of a template, which the markdown card renders whatever it holds: as
+    it is, or as a string where Jinja would read something of it."""
+    if any(opening in text for opening in ("{{", "{%", "{#")) or text.endswith("{"):
+        return "{{ " + _string(text) + " }}"
+    return text
+
+
+def _raw(key: str, /, wrap: bool = False, **values: str) -> str:
+    """A text as raw text of a template, each value a piece of template that prints it. With
+    ``wrap`` a long one goes on in the next line inside a Jinja comment, ``{#`` at the end and
+    ``#}`` at the start, which renders as nothing (the markdown card renders every line break)."""
+    lines: list[list[tuple[bool, str]]] = [[]]
+    width = 0
+    for is_value, piece in texts.split(key, _LANGUAGE.get(), set(values)):
+        atoms = [values[piece]] if is_value else re.split(r"(?<= )", piece) if wrap else [piece]
+        for atom in atoms:
+            if wrap and width and width + len(atom) > _RAW_WIDTH:
+                lines.append([])
+                width = 0
+            lines[-1].append((is_value, atom))
+            width += len(atom)
+    written = []
+    for line in lines:
+        found, literal = "", ""
+        for is_value, atom in line:
+            if is_value:
+                found += (_as_is(literal) if literal else "") + atom
+                literal = ""
+            else:
+                literal += atom
+        written.append(found + (_as_is(literal) if literal else ""))
+    return "{#\n#}".join(written)
+
+
+def _expr(key: str, /, **values: str) -> str:
+    """A text as a Jinja expression, each value an expression that gives it."""
+    return " ~ ".join(
+        values[piece] if is_value else _string(piece)
+        for is_value, piece in texts.split(key, _LANGUAGE.get(), set(values))
+    )
+
+
+def _words(words: Mapping[str, str]) -> str:
+    """A Jinja mapping of each raw word of a state or attribute to the table's word for it."""
+    return "{" + ",\n  ".join(f"{_quoted(raw)}: {_expr(key)}" for raw, key in words.items()) + "}"
+
+
+# The words of a state that has no value (rule N5), for the helpers of numbers and dates.
+_NO_VALUE = {"unknown": "state_unknown", "unavailable": "state_unavailable"}
+
+
+def _macros() -> dict[str, str]:
+    """The five helpers by name. ``cave_word`` shows a word it does not have as it comes."""
+    no_value = _words(_NO_VALUE)
+    bodies = {
+        "cave_word": ("value, words", "{{ words.get(value | string, value) }}"),
+        "cave_number": ("value", f"{{{{ {no_value}.get(value | string, value) }}}}"),
+        "cave_date": (
+            "value, style='as_is'",
+            "\n{%- if style == 'clock' %}{{ value.strftime('%H:%M') }}"
+            "\n{%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}"
+            "\n{%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}"
+            "\n{%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}"
+            f"\n{{%- else %}}{{{{ {no_value}.get(value | string, value) }}}}"
+            "\n{%- endif -%}\n",
+        ),
+        "cave_name": ("value", "{{ value }}"),
+        "cave_sentence": ("value", "{{ value }}"),
+    }
+    return {
+        name: f"{{%- macro {name}({arguments}) -%}}{body}{{%- endmacro -%}}\n"
+        for name, (arguments, body) in bodies.items()
+    }
+
+
+def _with_helpers(body: str) -> str:
+    """A template with the helpers it calls in front of it."""
+    return (
+        "".join(macro for name, macro in _macros().items() if re.search(rf"\b{name}\(", body))
+        + body
+    )
+
+
+# Where a template takes a text: ``@key@`` as raw text, ``@~key@`` as raw text that may go on in
+# the next line, ``@=key@`` as a string of an expression, ``@NAME@`` as the caller gives it.
+_SLOT = re.compile(r"@([=~]?)([A-Za-z0-9_]+)@")
+
+
+def _slots(template: str, /, **values: str) -> str:
+    """A template with its texts in its slots. One pass, so that nothing inside a value, such as
+    a name, is read as a slot."""
+
+    def found(match: re.Match[str]) -> str:
+        flag, name = match[1], match[2]
+        if name in values:
+            return values[name]
+        return _expr(name) if flag == "=" else _raw(name, wrap=flag == "~")
+
+    return _SLOT.sub(found, template)
+
+
+def _fill(template: str, /, **values: str) -> str:
+    """A template with its texts and the helpers they need."""
+    return _with_helpers(_slots(template, **values))
+
+
+# ---------------------------------------------------------------------------------------------
 # Building the dashboard
 # ---------------------------------------------------------------------------------------------
 
@@ -611,9 +780,9 @@ def window_rows(windows: Sequence[str]) -> list[Card]:
     contact on a balcony door is a window contact to the heating as well, and is shown as one.
     """
     if len(windows) == 1:
-        return [{"entity": windows[0], "name": "Window contact"}]
+        return [{"entity": windows[0], "name": _t("window_contact")}]
     return [
-        {"entity": window, "name": f"Window contact {number}"}
+        {"entity": window, "name": _t("window_contact_number", number=str(number))}
         for number, window in enumerate(windows, start=1)
     ]
 
@@ -697,31 +866,34 @@ SEASON_TEMPLATE = """\
 {% set since = as_datetime(state_attr(s, 'since'), none) -%}
 {% if since -%}
 {% set since = since | as_local -%}
-{% set ns.lines = ns.lines + ['Since ' ~ since.day ~ ' ' ~ since.strftime('%B %Y, %H:%M') ~ '.'] -%}
+{% set ns.lines = ns.lines + [@SINCE@] -%}
 {% else -%}
-{% set ns.lines = ns.lines + ['Not judged yet.'] -%}
+{% set ns.lines = ns.lines + [@=season_not_judged@] -%}
 {% endif -%}
 {% if season == 'unknown' -%}
-{% set ns.lines = ns.lines + ['Without a season the summer mode changes nothing.'] -%}
+{% set ns.lines = ns.lines + [@=season_changes_nothing@] -%}
 {% endif -%}
 {% set mode = states('select.cave_home_mode') -%}
 {% if mode == 'off' and state_attr('select.cave_home_mode', 'set_by') == 'hand' -%}
-{% set ns.lines = ns.lines + ['**The home mode off was set by hand**: the summer mode never'
-   ~ ' switches it to auto.'] -%}
+{% set ns.lines = ns.lines + [@=season_off_by_hand@] -%}
 {% elif mode == 'away' -%}
-{% set ns.lines = ns.lines + ['**The home mode is away**: the summer mode never changes it.'] -%}
+{% set ns.lines = ns.lines + [@=season_away@] -%}
 {% elif state_attr(s, 'held') -%}
-{% set held = '**A hand change holds**: the summer mode leaves the home mode as it is'
-   ~ ' until the season changes.' -%}
+{% set held = @=season_held@ -%}
 {% set ns.lines = ns.lines + [held] -%}
 {% else -%}
-{% set ns.lines = ns.lines + ['No hand change holds.'] -%}
+{% set ns.lines = ns.lines + [@=season_nothing_held@] -%}
 {% endif -%}
 {% else -%}
-{% set ns.lines = ['The season is not available.'] -%}
+{% set ns.lines = [@=season_not_available@] -%}
 {% endif -%}
 {{ ns.lines | join('\\n\\n') }}
 """
+
+
+def season_template() -> str:
+    """The season's card."""
+    return _fill(SEASON_TEMPLATE, SINCE=_expr("season_since", since="cave_date(since, 'long')"))
 
 
 def _weather_cards(home: Home) -> list[Card]:
@@ -732,7 +904,7 @@ def _weather_cards(home: Home) -> list[Card]:
     if home.summer:
         cards += [
             {"type": "tile", "entity": SEASON, "name": dict(OWN_NAME)},
-            {"type": "markdown", "content": SEASON_TEMPLATE, "entity_id": [SEASON]},
+            {"type": "markdown", "content": season_template(), "entity_id": [SEASON]},
         ]
     return cards
 
@@ -766,48 +938,61 @@ HOLIDAY_ROWS = (
 )
 # The holiday in words: in effect or planned, from where, until when, and when the warm-up for
 # the return begins (rules H2 to H6). Rendered in Home Assistant; tests/tools/templates renders it
-# against a real one. ``@UNTIL@`` is replaced by how a warm-up ends, which depends on whether the
-# home has presence (H5). Each line is a paragraph of its own, as in SEASON_TEMPLATE.
+# against a real one. How a warm-up ends depends on whether the home has presence (H5): when
+# someone comes home, which only presence can tell, or at the end plus ``wait_after_end``. Each
+# line is a paragraph of its own, as in SEASON_TEMPLATE.
 HOLIDAY_TEMPLATE = """\
 {% set s = 'sensor.cave_holiday' -%}
 {% set phase = states(s) -%}
 {% macro at(name) -%}
 {% set t = as_datetime(state_attr(s, name), none) -%}
-{% if t %}{% set t = t | as_local %}{{ t.strftime('%H:%M') }} on {{ t.day }} {{ t.strftime('%B')
-}}{% else %}an unknown time{% endif -%}
+{% if t %}{% set t = t | as_local %}@TIME_ON_DAY@{% else %}@holiday_unknown_time@{% endif -%}
 {% endmacro -%}
 {% set ns = namespace(lines=[]) -%}
 {% if phase == 'off' -%}
-{% set ns.lines = ['No holiday is set or planned.'] -%}
+{% set ns.lines = [@=holiday_none@] -%}
 {% elif phase in ['planned', 'holiday', 'warmup'] -%}
 {% if phase == 'planned' -%}
-{% set ns.lines = ['**Planned** from ' ~ at('start') ~ ' to ' ~ at('end') ~ '.'] -%}
+{% set ns.lines = [@PLANNED@] -%}
 {% elif phase == 'holiday' -%}
-{% set ns.lines = ['**On holiday** until ' ~ at('end') ~ '.'] -%}
+{% set ns.lines = [@ON_HOLIDAY@] -%}
 {% else -%}
-{% set ns.lines = ['**Warming up for the return** @UNTIL@' ~ at('warmup_until') ~ '.'] -%}
+{% set ns.lines = [@WARMING@] -%}
 {% endif -%}
 {% if phase != 'warmup' -%}
 {% if state_attr(s, 'warmup_from') -%}
-{% set ns.lines = ns.lines + ['The warm-up for the return begins at ' ~ at('warmup_from') ~ '.'] -%}
+{% set ns.lines = ns.lines + [@WARMUP_FROM@] -%}
 {% else -%}
-{% set ns.lines = ns.lines + ['No warm-up: the holiday temperature holds until the end.'] -%}
+{% set ns.lines = ns.lines + [@=holiday_no_warmup@] -%}
 {% endif -%}
 {% endif -%}
 {% if state_attr(s, 'source') == 'calendar' -%}
-{% set ns.lines = ns.lines + ['From the calendar.'] -%}
+{% set ns.lines = ns.lines + [@=holiday_from_calendar@] -%}
 {% else -%}
-{% set ns.lines = ns.lines + ['Set on this dashboard.'] -%}
+{% set ns.lines = ns.lines + [@=holiday_from_dashboard@] -%}
 {% endif -%}
 {% else -%}
-{% set ns.lines = ['The holiday is not available.'] -%}
+{% set ns.lines = [@=holiday_not_available@] -%}
 {% endif -%}
 {{ ns.lines | join('\\n\\n') }}
 """
-# How a warm-up ends (H5): when someone comes home, which only presence can tell, or at the end
-# plus ``wait_after_end``.
-HOLIDAY_UNTIL_PRESENCE = "until someone is home, at the latest until "
-HOLIDAY_UNTIL = "until "
+
+
+def holiday_template(presence: bool) -> str:
+    """The holiday's card, for a home with or without presence."""
+    warming = "holiday_warming_presence" if presence else "holiday_warming"
+    return _fill(
+        HOLIDAY_TEMPLATE,
+        TIME_ON_DAY=_raw(
+            "holiday_time_on_day",
+            time="{{ cave_date(t, 'clock') }}",
+            day="{{ cave_date(t, 'day_month') }}",
+        ),
+        PLANNED=_expr("holiday_planned", start="at('start')", end="at('end')"),
+        ON_HOLIDAY=_expr("holiday_on", end="at('end')"),
+        WARMING=_expr(warming, until="at('warmup_until')"),
+        WARMUP_FROM=_expr("holiday_warmup_from", begins="at('warmup_from')"),
+    )
 
 
 def _holiday_cards(home: Home) -> list[Card]:
@@ -815,13 +1000,12 @@ def _holiday_cards(home: Home) -> list[Card]:
     phase, the holiday in words, and the switch, dates, temperatures and button that set it."""
     if not home.holiday:
         return []
-    until = HOLIDAY_UNTIL_PRESENCE if home.presence else HOLIDAY_UNTIL
     return [
-        {"type": "heading", "heading": "Holiday", "icon": "mdi:bag-suitcase"},
+        {"type": "heading", "heading": _t("holiday"), "icon": "mdi:bag-suitcase"},
         {"type": "tile", "entity": HOLIDAY_SENSOR, "name": dict(OWN_NAME)},
         {
             "type": "markdown",
-            "content": HOLIDAY_TEMPLATE.replace("@UNTIL@", until),
+            "content": holiday_template(bool(home.presence)),
             "entity_id": [HOLIDAY_SENSOR],
         },
         {
@@ -886,7 +1070,7 @@ def _home_section(home: Home, lamps: lamp_file.Lamps | None = None) -> dict[str,
     the season while configured, the switches of the reminder and the pre-heat, and the holiday's
     card. The home mode, whether the home is occupied and who is home are on the start view."""
     cards: list[Card] = [
-        {"type": "heading", "heading": "Home", "icon": "mdi:home-thermometer"},
+        {"type": "heading", "heading": _t("title_home"), "icon": "mdi:home-thermometer"},
         {
             "type": "tile",
             "entity": "number.cave_away_temperature",
@@ -933,14 +1117,10 @@ ATTENTION_AUTOMATION = "automation.cave_notify_about_what_needs_attention"
 # another), as the preset "Boost" does: the dashboard cannot put the room's comfort temperature,
 # which is set in the UI, into an action, and a fixed number would ignore the owner's setting.
 WARM_UP: tuple[tuple[str, str], ...] = (
-    ("30 min", "00:30:00"),
-    ("1 h", "01:00:00"),
-    ("2 h", "02:00:00"),
+    ("warm_up_30_min", "00:30:00"),
+    ("warm_up_1_h", "01:00:00"),
+    ("warm_up_2_h", "02:00:00"),
 )
-LEAVING_CONFIRMATION = (
-    "Set the home to away? Every room heats to the away temperature until you choose Back home."
-)
-BACK_CONFIRMATION = "Set the home to auto? Every room follows its schedule again."
 NO_ACTION: Card = {"action": "none"}
 
 
@@ -1000,34 +1180,47 @@ def banner_template(rooms: Sequence[Room]) -> str:
         " | sort(reverse=true) -%}",
         "{% set m.text = m.text | replace(id, state_attr(id, 'friendly_name') or id) -%}",
         "{% endfor -%}",
-        "{% set said.texts = said.texts + [m.text] -%}",
+        "{% set said.texts = said.texts + [cave_sentence(m.text)] -%}",
         "{% endfor -%}",
-        "{% set ns.lines = ns.lines + ['**' ~ name ~ '**: '",
-        "   ~ (said.texts | join('; ') if said.texts else 'needs attention')] -%}",
+        "{% set ns.lines = ns.lines + [\n   "
+        + _expr(
+            "room_line",
+            room="cave_name(name)",
+            what="(said.texts | join('; ')\n   if said.texts else "
+            + _expr("needs_attention")
+            + ")",
+        )
+        + "] -%}",
         "{% elif s != 'off' -%}",
-        "{% set ns.lines = ns.lines + ['**' ~ name ~ '**: ' ~ s] -%}",
+        "{% set ns.lines = ns.lines + ["
+        + _expr("room_line", room="cave_name(name)", what=f"cave_word(s, {_words(_NO_VALUE)})")
+        + "] -%}",
         "{% endif -%}",
         "{% endfor -%}",
         f"{{% if is_state({json.dumps(ATTENTION_AUTOMATION)}, 'on') -%}}",
         f"{{% for sensor in {attention} -%}}",
         "{% set entries = state_attr(sensor, 'entries') -%}",
         "{% if entries is mapping -%}",
-        "{% set ns.lines = ns.lines + (entries.values() | sort) -%}",
+        "{% for entry in entries.values() | sort -%}",
+        "{% set ns.lines = ns.lines + [cave_sentence(entry)] -%}",
+        "{% endfor -%}",
         "{% endif -%}",
         "{% endfor -%}",
         "{% endif -%}",
         "{% if ns.lines -%}",
-        '<ha-alert alert-type="warning" title="Needs attention">',
+        '<ha-alert alert-type="warning" title="'
+        + _as_is(html.escape(_t("needs_attention_title")))
+        + '">',
         "",
         "{% for line in ns.lines -%}",
         "- {{ line }}",
         "{% endfor %}",
-        "Tap here for the maintenance view.",
+        _raw("banner_tap"),
         "",
         "</ha-alert>",
         "{%- endif %}",
     ]
-    return "\n".join(lines) + "\n"
+    return _with_helpers("\n".join(lines) + "\n")
 
 
 def _banner(rooms: Sequence[Room]) -> Card:
@@ -1072,9 +1265,6 @@ def _room_tile(room: Room) -> Card:
     }
 
 
-GRAPH_TITLE = "Temperatures, 24 hours"
-
-
 def room_temperature(room: Room) -> str:
     """``sensor.cave_<room>_temperature``, concept section 5.2: the number the room's thermostat
     shows as its current temperature, as a state."""
@@ -1099,7 +1289,12 @@ def temperature_graph(home: Home) -> list[Card]:
     if home.outdoor_temperature is not None:
         history.append(OUTDOOR_TEMPERATURE)
     return [
-        {"type": "history-graph", "title": GRAPH_TITLE, "hours_to_show": 24, "entities": history}
+        {
+            "type": "history-graph",
+            "title": _t("graph_title"),
+            "hours_to_show": 24,
+            "entities": history,
+        }
     ]
 
 
@@ -1110,10 +1305,7 @@ def watched_tiles(room: WatchedRoom) -> list[Card]:
     temperature: Card = {"type": "tile", "entity": room.temperature_sensor, "name": room.name}
     if room.humidity_sensor is None:
         return [temperature | {"grid_options": {"columns": "full"}}]
-    return [temperature, {"type": "tile", "entity": room.humidity_sensor, "name": "Humidity"}]
-
-
-LAMPS_HEADING = "Lamps"
+    return [temperature, {"type": "tile", "entity": room.humidity_sensor, "name": _t("humidity")}]
 
 
 def lamp_tile(lamp: lamp_file.Lamp) -> Card:
@@ -1137,21 +1329,32 @@ def lamp_cards(lamps: Sequence[lamp_file.Lamp]) -> list[Card]:
     if not lamps:
         return []
     return [
-        {"type": "heading", "heading": LAMPS_HEADING, "icon": "mdi:lamp"},
+        {"type": "heading", "heading": _t("lamps"), "icon": "mdi:lamp"},
         *(lamp_tile(lamp) for lamp in lamps),
     ]
 
 
+def _remote_words(mapping: lamp_file.ButtonMapping) -> str:
+    """A mapping in words (rule B7): "Button 1: Living room lamp" for a press, "Button 2, long
+    press: Winter garden lamp" for another kind. A renamed button is called by its entity ID."""
+    number = lamp_file.button_number(mapping.event)
+    button = mapping.event if number is None else _t("remote_button", number=str(number))
+    if mapping.press == "press":
+        return _t("remote_line", button=button, lamp=mapping.lamp.name)
+    press = _t(f"press_{mapping.press}")
+    return _t("remote_line_press", button=button, press=press, lamp=mapping.lamp.name)
+
+
 def remote_template(mappings: Sequence[lamp_file.ButtonMapping]) -> str:
-    """What the remote's buttons do, one line each (concept section 18.3, B7): "Button 1: Living
-    room lamp". A markdown card renders its content as a template, so each line is a Jinja string
-    literal of the text escaped for Markdown, as the problem list does with room names, and
-    nothing a lamp's name holds is read as a template."""
+    """What the remote's buttons do, one line each (concept section 18.3, B7). A markdown card
+    renders its content as a template, so each line is a Jinja string literal of the text escaped
+    for Markdown, as the problem list does with room names, and nothing a lamp's name holds is
+    read as a template."""
     lines = [
-        "- {{ " + json.dumps(markdown_text(mapping.words), ensure_ascii=False) + " }}"
+        "- {{ " + json.dumps(markdown_text(_remote_words(mapping)), ensure_ascii=False) + " }}"
         for mapping in mappings
     ]
-    return "**Remote**\n\n" + "\n".join(lines) + "\n"
+    return _raw("remote") + "\n\n" + "\n".join(lines) + "\n"
 
 
 def remote_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
@@ -1165,11 +1368,6 @@ def remote_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
 # The indoor camera (work package 74, concept section 20). A tile cannot say "watching", so each
 # camera is a markdown card that does, in the message language; a tap opens Home Assistant's own
 # live view. Nothing here names a picture: no card asks for one before the tap.
-CAMERAS_HEADING = "Cameras"
-CAMERAS_NOTE = (
-    "Not an alarm system: without power, internet or the camera maker's servers it sees nothing "
-    "and says nothing."
-)
 CAMERA_LINE = """\
 {% set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
 **{{ NAME }}**: {% if is_state(SWITCH, 'on') -%}
@@ -1207,7 +1405,7 @@ def pause_tile() -> Card:
     return {
         "type": "tile",
         "entity": camera_file.PAUSE,
-        "name": "Camera paused",
+        "name": _t("camera_paused"),
         "icon": "mdi:cctv-off",
         "tap_action": {"action": "toggle"},
         "icon_tap_action": {"action": "toggle"},
@@ -1222,10 +1420,10 @@ def camera_cards(cameras: Sequence[camera_file.Camera]) -> list[Card]:
     if not cameras:
         return []
     return [
-        {"type": "heading", "heading": CAMERAS_HEADING, "icon": "mdi:cctv"},
+        {"type": "heading", "heading": _t("cameras"), "icon": "mdi:cctv"},
         *(camera_card(camera) for camera in cameras),
         pause_tile(),
-        {"type": "markdown", "content": CAMERAS_NOTE, "text_only": True},
+        {"type": "markdown", "content": _as_is(_t("cameras_note")), "text_only": True},
     ]
 
 
@@ -1398,7 +1596,7 @@ def _warm_up_row(room: Room) -> Card:
         "entities": [
             {
                 "entity": climate,
-                "name": name,
+                "name": _t(name),
                 "icon": "mdi:fire",
                 "show_name": True,
                 "show_icon": True,
@@ -1413,7 +1611,9 @@ def _warm_up_row(room: Room) -> Card:
 
 def _names(names: Sequence[str]) -> str:
     """``A``, ``A and B``, ``A, B and C``."""
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    if len(names) == 1:
+        return names[0]
+    return _t("list_and", items=", ".join(names[:-1]), last=names[-1])
 
 
 def leaving_confirmation(rooms: Sequence[Room]) -> str:
@@ -1421,63 +1621,55 @@ def leaving_confirmation(rooms: Sequence[Room]) -> str:
     home is away (concept section 5.3, row 5), and the question names it."""
     kept = [room.name for room in rooms if not room.follows_away]
     if not kept:
-        return LEAVING_CONFIRMATION
-    keeps = "keeps its schedule" if len(kept) == 1 else "keep their schedule"
-    if len(kept) == len(rooms):
-        return (
-            f"Set the home to away? {_names(kept)} {keeps}: no room heats to the away temperature."
-        )
-    return (
-        f"Set the home to away? Every room but {_names(kept)} heats to the away temperature until "
-        f"you choose Back home; {_names(kept)} {keeps}."
-    )
+        return _t("leaving_confirmation")
+    who = "all" if len(kept) == len(rooms) else "some"
+    how_many = "one" if len(kept) == 1 else "many"
+    return _t(f"leaving_{who}_keep_{how_many}", names=_names(kept))
 
 
 # The week of each room with a schedule helper, from its reason sensor's attribute `week`
 # (concept section 5.2), consecutive days with the same times on one line. Rendered in Home
 # Assistant; tests/tools/templates renders it against a real one.
 WEEK_TEMPLATE = """\
-{% set days = [['monday', 'Mon'], ['tuesday', 'Tue'], ['wednesday', 'Wed'],
-   ['thursday', 'Thu'], ['friday', 'Fri'], ['saturday', 'Sat'], ['sunday', 'Sun']] -%}
-{% set rooms = ROOMS -%}
+{% set names = @DAY_NAMES@ -%}
+{% set days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] -%}
+{% set rooms = @ROOMS@ -%}
 {% for entity, name in rooms -%}
-**{{ name }}**
+**{{ cave_name(name) }}**
 {% set week = state_attr(entity, 'week') -%}
 {% if week is mapping -%}
 {% set ns = namespace(groups=[]) -%}
-{% for key, short in days -%}
+{% for key in days -%}
 {% set periods = week.get(key) or [] -%}
-{% set text = periods | map('replace', '-', '\u2013') | join(', ') if periods else 'eco all day' -%}
+{% set text = periods | map('replace', '-', '\u2013') | join(', ') if periods else '' -%}
 {% if ns.groups and ns.groups[-1][2] == text -%}
-{% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], short, text]] -%}
+{% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], key, text]] -%}
 {% else -%}
-{% set ns.groups = ns.groups + [[short, short, text]] -%}
+{% set ns.groups = ns.groups + [[key, key, text]] -%}
 {% endif -%}
 {% endfor -%}
 {% for first, last, text in ns.groups -%}
-- {{ first if first == last else first ~ '\u2013' ~ last }}: {{ text }}
+- {{ cave_word(first, names) if first == last
+  else cave_word(first, names) ~ '\u2013' ~ cave_word(last, names) }}: {#
+#}{{ cave_date(text) if text else @=week_eco_all_day@ }}
 {% endfor %}
 {% else -%}
-Not known: the schedule helper cannot be read.
+@week_not_known@
 
 {% endif -%}
 {% endfor -%}
 """
 
-# Paragraphs of the note, each short enough for a line of the generated file (the markdown card
-# breaks a paragraph where its text has a line break).
-WEEK_TEXT = (
-    "Comfort in these times, eco outside them.\n\n"
-    "Change them in the room's schedule helper: [Settings → Devices & services → Helpers]"
-    "(/config/helpers)."
-)
-WEEK_PREHEAT_TEXT = "\n\nWith pre-heat on, a room may start to warm up earlier."
+_DAY_WORDS = {
+    day: f"day_{day}"
+    for day in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+}
 
 
 def week_template(rooms: Sequence[Room]) -> str:
     """The week plan of ``rooms``, each with its schedule helper."""
     pairs = [(f"sensor.cave_{room.id}_reason", room.name) for room in rooms]
-    return _template(WEEK_TEMPLATE, ROOMS=_jinja_rows(pairs))
+    return _fill(WEEK_TEMPLATE, DAY_NAMES=_words(_DAY_WORDS), ROOMS=_jinja_rows(pairs))
 
 
 def _week_cards(rooms: Sequence[Room], preheat: bool) -> list[Card]:
@@ -1485,9 +1677,13 @@ def _week_cards(rooms: Sequence[Room], preheat: bool) -> list[Card]:
     shown = [room for room in rooms if has_week(room)]
     if not shown:
         return []
-    note = WEEK_TEXT + (WEEK_PREHEAT_TEXT if preheat else "")
+    # Paragraphs of the note, each short enough for a line of the generated file (the markdown
+    # card breaks a paragraph where its text has a line break).
+    note = _raw("week_text")
+    if preheat:
+        note += "\n\n" + _raw("week_preheat_text")
     return [
-        {"type": "heading", "heading": "Week plan", "icon": "mdi:calendar-clock"},
+        {"type": "heading", "heading": _t("week_plan"), "icon": "mdi:calendar-clock"},
         {
             "type": "markdown",
             "content": week_template(shown) + "\n" + note + "\n",
@@ -1515,7 +1711,7 @@ def _mould_sections(home: Home) -> list[dict[str, Any]]:
     guarded: list[Room | WatchedRoom] = [room for room in home.rooms if room.mould_guarded]
     guarded += [room for room in home.watched_rooms if room.mould_guarded]
     cards: list[Card] = [
-        {"type": "heading", "heading": "Mould risk", "icon": "mdi:water-percent"},
+        {"type": "heading", "heading": _t("mould_risk"), "icon": "mdi:water-percent"},
         *({"type": "tile", "entity": mould_risk(room), "name": room.name} for room in guarded),
         {"type": "tile", "entity": MOULD_PROTECTION, "name": dict(OWN_NAME)},
         {
@@ -1539,21 +1735,21 @@ def _mould_room_sections(room: Room) -> list[dict[str, Any]]:
             "type": "attribute",
             "entity": risk,
             "attribute": "surface_humidity",
-            "name": "Humidity at the coldest wall",
+            "name": _t("mould_wall_humidity"),
             "suffix": " %",
         },
         {
             "type": "attribute",
             "entity": risk,
             "attribute": "dew_point",
-            "name": "Dew point",
+            "name": _t("mould_dew_point"),
             "suffix": " °C",
         },
     ]
     return [
         _section(
             [
-                {"type": "heading", "heading": "Mould risk", "icon": "mdi:water-percent"},
+                {"type": "heading", "heading": _t("mould_risk"), "icon": "mdi:water-percent"},
                 {"type": "entities", "show_header_toggle": False, "entities": rows},
             ]
         )
@@ -1569,7 +1765,7 @@ def _room_view(
     """The room's own page: its full card, its warm-up buttons and its week, and the tiles of the
     lamps that name the room."""
     more: list[Card] = [
-        {"type": "heading", "heading": "Warm up now", "icon": "mdi:fire"},
+        {"type": "heading", "heading": _t("warm_up_now"), "icon": "mdi:fire"},
         {"type": "entities", "show_header_toggle": False, "entities": [_warm_up_row(room)]},
         *_week_cards([room], preheat),
     ]
@@ -1597,23 +1793,24 @@ BATTERY_TEMPLATE = """\
    | selectattr('attributes.device_class', 'eq', 'battery') %}
 {% if is_number(s.state) %}
 {% set unit = s.attributes.unit_of_measurement | default('%', true) %}
-{% set ns.rows = ns.rows + [[s.state | float(0), s.name, s.state ~ ' ' ~ unit]] %}
+{% set ns.rows = ns.rows + [[s.state | float(0), s.name, s.state, unit]] %}
 {% else %}
-{% set ns.rows = ns.rows + [[101, s.name, s.state]] %}
+{% set ns.rows = ns.rows + [[101, s.name, s.state, '']] %}
 {% endif %}
 {% endfor %}
 {% for s in states.binary_sensor
    | selectattr('attributes.device_class', 'defined')
    | selectattr('attributes.device_class', 'eq', 'battery') %}
-{% set ns.rows = ns.rows + [[0 if s.state == 'on' else 102, s.name,
-   'low' if s.state == 'on' else ('ok' if s.state == 'off' else s.state)]] %}
+{% set ns.rows = ns.rows + [[0 if s.state == 'on' else 102, s.name, s.state, none]] %}
 {% endfor %}
 {% if ns.rows %}
 {% for row in ns.rows | sort(attribute='0') -%}
-- {{ row[1] }}: **{{ row[2] }}**
+- {{ cave_name(row[1]) }}: **{% if row[3] is none %}{{ cave_word(row[2], @BINARY@) }}{#
+#}{% elif row[3] %}{{ cave_number(row[2]) }} {{ cave_name(row[3]) }}{#
+#}{% else %}{{ cave_word(row[2], @STATES@) }}{% endif %}**
 {% endfor %}
 {% else %}
-No battery sensors known to Home Assistant.
+@no_battery_sensors@
 {% endif %}
 """
 
@@ -1632,12 +1829,23 @@ UNAVAILABLE_TEMPLATE = """\
 {% endfor %}
 {% if ns.names %}
 {% for name in ns.names | sort -%}
-- {{ name }}
+- {{ cave_name(name) }}
 {% endfor %}
 {% else %}
-All devices are available.
+@all_devices_available@
 {% endif %}
 """
+
+
+def battery_template() -> str:
+    """Every battery sensor, the lowest first."""
+    binary = {"on": "battery_low", "off": "battery_ok", **_NO_VALUE}
+    return _fill(BATTERY_TEMPLATE, BINARY=_words(binary), STATES=_words(_NO_VALUE))
+
+
+def unavailable_template() -> str:
+    """The devices of which every entity is unavailable."""
+    return _fill(UNAVAILABLE_TEMPLATE)
 
 
 _MARKDOWN_SPECIAL = "\\*_[]<>&`~#|"
@@ -1652,14 +1860,6 @@ GARAGE_COVER = "cover.cave_garage_door"
 GARAGE_SWITCH = "switch.cave_garage_arrival_opening"
 GARAGE_PROBLEM = "binary_sensor.cave_garage_problem"
 GARAGE_CLEAR = "button.cave_garage_clear_problem"
-
-GARAGE_SIGHT = (
-    "Opening is for a person who sees the door: nothing but the opener's force limit stops it."
-)
-OPEN_CONFIRMATION = "Open the garage door? Only if you see it and nothing is in its way."
-CLOSE_CONFIRMATION = "Close the garage door? Only if you see it and nothing is in its way."
-CLEAR_CONFIRMATION = "Clear the problem? Only after you have looked at the door."
-SWITCH_CONFIRMATION = "Switch arrival opening? When on, the door opens by itself on arrival."
 
 
 @dataclass(frozen=True)
@@ -1716,21 +1916,21 @@ def garage_template() -> str:
     refused. Never empty, so that the card is always shown."""
     cover = json.dumps(GARAGE_COVER)
     problem = json.dumps(GARAGE_PROBLEM)
-    return (
+    return _with_helpers(
         "\n".join(
             [
                 f"{{% if is_state({problem}, 'on') -%}}",
-                "**Problem:**",
+                _raw("problem"),
                 f"{{% for message in state_attr({problem}, 'messages') or [] -%}}",
-                "- {{ message }}",
+                "- {{ cave_sentence(message) }}",
                 "{% endfor %}",
-                "Look at the door, then press “Clear problem”.",
+                _raw("garage_how_to_clear"),
                 "{% else -%}",
-                "No problem.",
+                _raw("no_problem"),
                 "{% endif %}",
                 f"{{% set refusal = state_attr({cover}, 'last_refusal') -%}}",
                 "{% if refusal -%}",
-                "**Last refused**: {{ refusal }}",
+                _raw("garage_refused", why="{{ cave_sentence(refusal) }}"),
                 "{% endif -%}",
             ]
         )
@@ -1745,7 +1945,7 @@ def _garage_section(garage: Garage) -> dict[str, Any]:
     cards: list[Card] = [
         {
             "type": "heading",
-            "heading": "Garage door",
+            "heading": _t("garage_door"),
             "icon": "mdi:garage",
             # The door's state; a tap does nothing, because the dialog it would open has an
             # open button that does not ask.
@@ -1754,15 +1954,17 @@ def _garage_section(garage: Garage) -> dict[str, Any]:
                 _entity_badge(GARAGE_PROBLEM),
             ],
         },
-        {"type": "markdown", "content": markdown_text(GARAGE_SIGHT)},
+        {"type": "markdown", "content": _as_is(markdown_text(_t("garage_sight")))},
         {
             "type": "tile",
             "entity": GARAGE_COVER,
-            "name": "Open",
+            "name": _t("garage_open"),
             "icon": "mdi:garage-open",
             "hide_state": True,
-            "tap_action": _confirmed("cover.open_cover", GARAGE_COVER, OPEN_CONFIRMATION),
-            "icon_tap_action": _confirmed("cover.open_cover", GARAGE_COVER, OPEN_CONFIRMATION),
+            "tap_action": _confirmed("cover.open_cover", GARAGE_COVER, _t("open_confirmation")),
+            "icon_tap_action": _confirmed(
+                "cover.open_cover", GARAGE_COVER, _t("open_confirmation")
+            ),
             "hold_action": dict(no_action),
         },
     ]
@@ -1771,18 +1973,20 @@ def _garage_section(garage: Garage) -> dict[str, Any]:
             {
                 "type": "tile",
                 "entity": GARAGE_COVER,
-                "name": "Close",
+                "name": _t("garage_close"),
                 "icon": "mdi:garage",
                 "hide_state": True,
-                "tap_action": _confirmed("cover.close_cover", GARAGE_COVER, CLOSE_CONFIRMATION),
+                "tap_action": _confirmed(
+                    "cover.close_cover", GARAGE_COVER, _t("close_confirmation")
+                ),
                 "icon_tap_action": _confirmed(
-                    "cover.close_cover", GARAGE_COVER, CLOSE_CONFIRMATION
+                    "cover.close_cover", GARAGE_COVER, _t("close_confirmation")
                 ),
                 "hold_action": dict(no_action),
             }
         )
     if garage.arrival:
-        toggle: Card = {"action": "toggle", "confirmation": {"text": SWITCH_CONFIRMATION}}
+        toggle: Card = {"action": "toggle", "confirmation": {"text": _t("switch_confirmation")}}
         cards.append(
             {
                 "type": "tile",
@@ -1798,8 +2002,8 @@ def _garage_section(garage: Garage) -> dict[str, Any]:
             "type": "tile",
             "entity": GARAGE_CLEAR,
             "name": dict(OWN_NAME),
-            "tap_action": _confirmed("button.press", GARAGE_CLEAR, CLEAR_CONFIRMATION),
-            "icon_tap_action": _confirmed("button.press", GARAGE_CLEAR, CLEAR_CONFIRMATION),
+            "tap_action": _confirmed("button.press", GARAGE_CLEAR, _t("clear_confirmation")),
+            "icon_tap_action": _confirmed("button.press", GARAGE_CLEAR, _t("clear_confirmation")),
             "hold_action": dict(no_action),
         },
         {"type": "markdown", "content": garage_template()},
@@ -1892,31 +2096,45 @@ def laundry_template(laundry: Laundry) -> str:
     """Each machine's state and since when, and for a run that ended how long it ran and the
     energy it used. Never empty, so that the card is always shown. No time of day goes into
     anything but the page: the attribute ``since`` is read where it is shown."""
-    lines: list[str] = []
+    states = _words(
+        {phase: f"laundry_{phase}" for phase in ("idle", "running", "done", "stopped")} | _NO_VALUE
+    )
+    lines: list[str] = [f"{{% set words = {states} -%}}"]
     for machine in laundry.machines:
         entity = json.dumps(laundry_entities(machine.id)["state"])
         euros = (
             [
                 "  {%- if s.attributes.euros is number %}",
-                "  {{- ', ' ~ ('%.2f' | format(s.attributes.euros)) ~ ' €' }}",
+                "  {{- ', ' ~ cave_number('%.2f' | format(s.attributes.euros)) ~ ' €' }}",
                 "  {%- endif %}",
             ]
             if laundry.priced
             else []
         )
+        since = "cave_date(as_timestamp(s.attributes.since) | timestamp_custom('%H:%M'))"
         lines += [
             f"{{% set s = states[{entity}] -%}}",
-            f"- **{markdown_text(machine.name)}**: {{{{ s.state if s else 'not loaded' }}}}",
-            "  {%- if s and s.attributes.since %} since",
-            "  {{- ' ' ~ (as_timestamp(s.attributes.since) | timestamp_custom('%H:%M')) }}",
+            "- "
+            + _raw(
+                "laundry_line",
+                machine=_as_is(markdown_text(machine.name)),
+                state="{{ cave_word(s.state, words) if s else "
+                + _expr("laundry_not_loaded")
+                + " }}",
+            ),
+            "  {%- if s and s.attributes.since %} "
+            + _raw("laundry_since", time="{#\n  #}{{ " + since + " }}"),
             "  {%- endif %}",
             "  {%- if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}",
-            "  {{- ' (' ~ s.attributes.duration ~ ' min' }}",
-            "  {%- if s.attributes.energy is number %}{{ ', ' ~ s.attributes.energy ~ ' kWh' }}",
+            "  {{- ' (' ~ "
+            + _expr("laundry_minutes", minutes="cave_number(s.attributes.duration)")
+            + " }}",
+            "  {%- if s.attributes.energy is number %}{#",
+            "  #}{{ ', ' ~ cave_number(s.attributes.energy) ~ ' kWh' }}",
             *(["  {%- endif %}", *euros, "  {{- ')' }}"] if euros else ["  {%- endif %})"]),
             "  {%- endif %}",
         ]
-    return "\n".join(lines) + "\n"
+    return _with_helpers("\n".join(lines) + "\n")
 
 
 def _laundry_section(laundry: Laundry) -> dict[str, Any]:
@@ -1927,7 +2145,12 @@ def _laundry_section(laundry: Laundry) -> dict[str, Any]:
         _entity_badge(laundry_entities(machine.id)["problem"]) for machine in laundry.machines
     ]
     cards: list[Card] = [
-        {"type": "heading", "heading": "Laundry", "icon": "mdi:washing-machine", "badges": badges}
+        {
+            "type": "heading",
+            "heading": _t("laundry"),
+            "icon": "mdi:washing-machine",
+            "badges": badges,
+        }
     ]
     for machine in laundry.machines:
         entities = laundry_entities(machine.id)
@@ -1988,31 +2211,53 @@ def load_parcels(path: Path) -> bool:
 _PARCEL_MACROS = """\
 {%- set carriers = {'dhl': 'DHL', 'hermes': 'Hermes', 'dpd': 'DPD', 'ups': 'UPS',
                     'amazon': 'Amazon'} -%}
+{%- macro day_said(p, last) -%}
+{%- if last == now().date().isoformat() -%}
+{%- if p.day_latest %}@parcel_by_today@{% else %}@parcel_today@{% endif -%}
+{%- elif last == (now() + timedelta(days=1)).date().isoformat() -%}
+{%- if p.day_latest %}@parcel_by_tomorrow@{% else %}@parcel_tomorrow@{% endif -%}
+{%- else -%}
+{%- set date = cave_date(last | as_datetime, 'weekday') -%}
+{%- if p.day_latest %}@BY_DATE@{% else %}{{ date }}{% endif -%}
+{%- endif -%}
+{%- endmacro -%}
 {%- macro when(p) -%}
 {%- set last = p.day_latest or p.day -%}
-{%- if p.status == 'ready_for_pickup' %}ready for pickup
-{%- elif p.status == 'not_delivered' %}could not be delivered
-{%- elif p.status == 'delivered' %}delivered
-{%- elif p.overdue %}overdue
-{%- elif not last %}on its way
+{%- if p.status == 'ready_for_pickup' %}@parcel_ready@
+{%- elif p.status == 'not_delivered' %}@parcel_not_delivered@
+{%- elif p.status == 'delivered' %}@parcel_delivered@
+{%- elif p.overdue %}@parcel_overdue@
+{%- elif not last %}@parcel_on_its_way@
 {%- else -%}
-{%- if p.day_latest %}by {% endif -%}
-{%- if last == now().date().isoformat() %}today
-{%- elif last == (now() + timedelta(days=1)).date().isoformat() %}tomorrow
-{%- else %}{{ (last | as_datetime).strftime('%a %d.%m.') }}
-{%- endif -%}
-{%- if p['from'] and p.until %} {{ p['from'] }}\u2013{{ p.until }}
-{%- elif p.until %} by {{ p.until }}
+{%- if p['from'] and p.until %}@BETWEEN@
+{%- elif p.until %}@UNTIL@
+{%- else %}{{ day_said(p, last) }}
 {%- endif -%}
 {%- endif -%}
 {%- endmacro -%}
 """
 
 
+def _parcel_macros() -> str:
+    """The macros of both of the parcels' cards, with their texts."""
+    day = "{{ day_said(p, last) }}"
+    return _slots(
+        _PARCEL_MACROS,
+        BY_DATE=_raw("parcel_by_date", date="{{ date }}"),
+        BETWEEN=_raw(
+            "parcel_between",
+            day=day,
+            start="{{ cave_date(p['from']) }}",
+            end="{{ cave_date(p.until) }}",
+        ),
+        UNTIL=_raw("parcel_until", day=day, end="{{ cave_date(p.until) }}"),
+    )
+
+
 def parcels_summary_template() -> str:
     """The start view's card: the number of parcels and the next arrival."""
-    return (
-        _PARCEL_MACROS + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}\n"
+    return _with_helpers(
+        _parcel_macros() + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}\n"
         "{%- set n = states('sensor.cave_parcels') | int(0) -%}\n"
         "{%- set today = now().date().isoformat() -%}\n"
         "{%- set found = namespace(today=none, shop=none, later=none) -%}\n"
@@ -2026,27 +2271,31 @@ def parcels_summary_template() -> str:
         "{%- endif -%}\n"
         "{%- endfor -%}\n"
         "{%- set next = found.today or found.shop or found.later -%}\n"
-        "**{% if n %}{{ n }} parcel{{ 's' if n > 1 }}{% else %}Parcel delivered{% endif %}**"
+        "**{% if n > 1 %}"
+        + _raw("parcels_many", number="{{ cave_number(n) }}")
+        + "{% elif n %}{#\n#}"
+        + _raw("parcels_one", number="{{ cave_number(n) }}")
+        + "{% else %}"
+        + _raw("parcels_delivered_title")
+        + "{% endif %}**"
         " \u203a\n"
         "\n"
-        "{% if next %}{{ carriers[next.carrier] }} {{ when(next) }}"
-        "{% elif n %}On its way{% endif %}\n"
+        "{% if next %}{{ cave_name(carriers[next.carrier]) }} {{ when(next) }}"
+        "{% elif n %}" + _raw("parcels_none_next") + "{% endif %}\n"
     )
 
 
 def parcels_list_template() -> str:
     """The list on "More": every parcel, and the mailbox unreachable for a day."""
-    return (
-        _PARCEL_MACROS + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}\n"
+    return _with_helpers(
+        _parcel_macros() + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}\n"
         "{%- set since = state_attr('sensor.cave_parcels', 'mailbox_since') -%}\n"
         "{%- for p in list %}\n"
-        "- **{{ carriers[p.carrier] }}**: {{ when(p) }}\n"
-        "{%- else %}\n"
-        "No parcel is expected.\n"
+        "- **{{ cave_name(carriers[p.carrier]) }}**: {{ when(p) }}\n"
+        "{%- else %}\n" + _raw("parcels_none") + "\n"
         "{%- endfor %}\n"
         "{%- if since and as_timestamp(now()) - as_timestamp(since) > 86400 %}\n"
-        "\n"
-        "The mailbox has not been reachable for more than a day, so the list may be out of date.\n"
+        "\n" + _raw("parcels_mailbox") + "\n"
         "{%- endif %}\n"
     )
 
@@ -2066,7 +2315,7 @@ def parcels_status() -> Card:
 def _parcels_section() -> dict[str, Any]:
     return _section(
         [
-            {"type": "heading", "heading": "Parcels", "icon": "mdi:package-variant-closed"},
+            {"type": "heading", "heading": _t("parcels"), "icon": "mdi:package-variant-closed"},
             {"type": "markdown", "content": parcels_list_template()},
         ]
     )
@@ -2358,53 +2607,63 @@ def cooling_template(room: CooledRoom) -> str:
     messages, or that there is none. Never empty, so that the card is always shown."""
     entities = cooling_entities(room.id)
     climate, problem = json.dumps(entities["climate"]), json.dumps(entities["problem"])
-    return (
+    temperature_said = _raw(
+        "cooling_temperature",
+        temperature="{% if temperature is number %}{{ cave_number(temperature) }} °C{#\n#}"
+        "{% else %}" + _raw("cooling_no_temperature") + "{% endif %}",
+    )
+    target = "{{ cave_number(sent) }}"
+    shown = "{{ cave_number(shown) }}"
+    return _with_helpers(
         "\n".join(
             [
                 f"{{% set climate = {climate} -%}}",
                 f"{{% set problem = {problem} -%}}",
                 "{% if states(climate) in ['unknown', 'unavailable'] -%}",
-                "Not known yet.",
+                _raw("cooling_not_known"),
                 "{% else -%}",
                 "{% set temperature = state_attr(climate, 'current_temperature') -%}",
                 "{% set source = state_attr(climate, 'source') -%}",
                 # Each bullet spans several lines of the template, so that the dashboard's
                 # lines stay short; "{%-" joins a line to the one before.
-                "- **Deciding temperature**: "
-                "{% if temperature is number %}{{ temperature }} °C{% else %}none{% endif %}",
-                f"{{%- if source == {json.dumps(room.unit)} %}}, the air conditioner's own reading",
-                "{%- elif source %}, {{ state_attr(source, 'friendly_name') or source }}",
+                temperature_said,
+                f"{{%- if source == {json.dumps(room.unit)} %}}, " + _raw("cooling_own_reading"),
+                "{%- elif source %}, "
+                "{{ cave_name(state_attr(source, 'friendly_name') or source) }}",
                 "{%- endif %}",
                 "{% set sent = state_attr(climate, 'unit_target') -%}",
                 "{% set shown = state_attr(climate, 'unit_reported_target') -%}",
                 "{% if state_attr(climate, 'cooling') -%}",
-                "- **The air conditioner cools**",
-                "{%- if sent is number %} at {{ sent }} °C{% endif %}",
-                "{%- if shown is number and shown != sent %} (it shows {{ shown }} °C){% endif %}",
+                "{%- if sent is number and shown is number and shown != sent %}{#",
+                "#}" + _raw("cooling_cools_at_shows", target=target, shown=shown),
+                "{%- elif sent is number %}" + _raw("cooling_cools_at", target=target),
+                "{%- elif shown is number and shown != sent %}{#",
+                "#}" + _raw("cooling_cools_shows", shown=shown),
+                "{%- else %}" + _raw("cooling_cools"),
+                "{%- endif %}",
                 "{% else -%}",
-                "- **The air conditioner does not cool**",
+                _raw("cooling_does_not_cool"),
                 "{% endif -%}",
                 # Times as the heating gives them: ISO 8601 texts (as_datetime takes a datetime
                 # and a timestamp as well).
                 "{% set until = as_datetime(state_attr(climate, 'override_until'), none) -%}",
                 "{% if until -%}",
-                "- A change at the air conditioner holds until "
-                "{{ (until | as_local).strftime('%H:%M') }}",
+                _raw("cooling_holds", time="{{ cave_date(until | as_local, 'clock') }}"),
                 "{% endif -%}",
                 "{% set until = as_datetime(state_attr(climate, 'protection_until'), none) -%}",
                 "{% if until -%}",
-                "- The compressor rests until {{ (until | as_local).strftime('%H:%M') }}",
+                _raw("cooling_rests", time="{{ cave_date(until | as_local, 'clock') }}"),
                 "{% endif %}",
                 # A blank line ends the list; without it Markdown reads the problem as a
                 # continuation of the last bullet.
                 "{% endif %}",
                 "{% if is_state(problem, 'on') -%}",
-                "**Problem:**",
+                _raw("problem"),
                 "{% for message in state_attr(problem, 'messages') or [] -%}",
-                "- {{ message }}",
+                "- {{ cave_sentence(message) }}",
                 "{% endfor %}",
                 "{% else -%}",
-                "No problem.",
+                _raw("no_problem"),
                 "{% endif -%}",
             ]
         )
@@ -2421,7 +2680,7 @@ def _cooling_section(room: CooledRoom) -> dict[str, Any]:
         [
             {
                 "type": "heading",
-                "heading": f"Cooling: {room.name}",
+                "heading": _t("cooling_room", room=room.name),
                 "icon": "mdi:snowflake",
                 "badges": [_entity_badge(entities["problem"])],
             },
@@ -2446,6 +2705,21 @@ def markdown_text(text: str) -> str:
     return "".join(f"\\{char}" if char in _MARKDOWN_SPECIAL else char for char in folded)
 
 
+# The words of a thermostat's status, the problem sensor's attribute `thermostats`.
+_THERMOSTAT_WORDS = {
+    status: f"thermostat_{status}"
+    for status in (
+        "ok",
+        "pending",
+        "unresponsive",
+        "blocked",
+        "held",
+        "unavailable",
+        "missing",
+    )
+}
+
+
 def problem_template(rooms: Sequence[Room]) -> str:
     """The template that lists the rooms that need attention, with their two attributes.
 
@@ -2459,36 +2733,45 @@ def problem_template(rooms: Sequence[Room]) -> str:
         lines.append(f"  [{entity}, {name}],")
     lines += [
         "] -%}",
+        "{% set words = " + _words(_THERMOSTAT_WORDS) + " -%}",
         "{% set ns = namespace(shown=0) -%}",
         "{% for entity, name in rooms -%}",
         "{% set s = states(entity) -%}",
         "{% if s != 'off' -%}",
         "{% set ns.shown = ns.shown + 1 -%}",
         "{% if s == 'on' -%}",
-        "**{{ name }}**: needs attention",
+        _raw("problem_room", room="{{ cave_name(name) }}"),
         "{% for message in state_attr(entity, 'messages') or [] -%}",
-        "- {{ message }}",
+        "- {{ cave_sentence(message) }}",
         "{% endfor -%}",
         "{% for thermostat, status in (state_attr(entity, 'thermostats') or {}).items() -%}",
-        "- {{ thermostat }}: {{ status }}",
+        "- {{ cave_name(thermostat) }}: {{ cave_word(status, words) }}",
         "{% endfor -%}",
         "{% else -%}",
-        "**{{ name }}**: {{ s }}",
+        _raw(
+            "room_line",
+            room="{{ cave_name(name) }}",
+            what="{{ cave_word(s, " + _words(_NO_VALUE) + ") }}",
+        ),
         "{% endif -%}",
         # A blank line ends the room's list; without it Markdown reads the next room's name as
         # a continuation of the last bullet.
         '{{ "\\n" }}{% endif -%}',
         "{% endfor -%}",
         "{% if ns.shown == 0 -%}",
-        "All rooms are ok.",
+        _raw("all_rooms_ok"),
         "{% endif -%}",
     ]
-    return "\n".join(lines) + "\n"
+    return _with_helpers("\n".join(lines) + "\n")
 
 
 def _maintenance_view(home: Home) -> dict[str, Any]:
     problems: list[Card] = [
-        {"type": "heading", "heading": "Rooms needing attention", "icon": "mdi:alert-circle"},
+        {
+            "type": "heading",
+            "heading": _t("rooms_needing_attention"),
+            "icon": "mdi:alert-circle",
+        },
     ]
     if home.rooms:
         problems.append(
@@ -2499,26 +2782,24 @@ def _maintenance_view(home: Home) -> dict[str, Any]:
             }
         )
     elif home.watched_rooms:
-        problems.append(
-            {"type": "markdown", "content": "No room with a thermostat is configured yet.\n"}
-        )
+        problems.append({"type": "markdown", "content": _as_is(_t("no_room_with_thermostat"))})
     else:
-        problems.append({"type": "markdown", "content": "No rooms are configured yet.\n"})
+        problems.append({"type": "markdown", "content": _as_is(_t("no_rooms"))})
     sections = [
         _section(
             [
-                {"type": "heading", "heading": "Batteries", "icon": "mdi:battery-heart"},
-                {"type": "markdown", "content": BATTERY_TEMPLATE},
+                {"type": "heading", "heading": _t("batteries"), "icon": "mdi:battery-heart"},
+                {"type": "markdown", "content": battery_template()},
             ]
         ),
         _section(
             [
                 {
                     "type": "heading",
-                    "heading": "Unavailable devices",
+                    "heading": _t("unavailable_devices"),
                     "icon": "mdi:lan-disconnect",
                 },
-                {"type": "markdown", "content": UNAVAILABLE_TEMPLATE},
+                {"type": "markdown", "content": unavailable_template()},
             ]
         ),
         _section(problems),
@@ -2526,7 +2807,7 @@ def _maintenance_view(home: Home) -> dict[str, Any]:
     if home.rooms:
         sections.append(_link_losses_section(home.rooms))
     return {
-        "title": "Maintenance",
+        "title": _t("title_maintenance"),
         "path": "maintenance",
         "icon": "mdi:wrench",
         "type": "sections",
@@ -2546,7 +2827,7 @@ def _link_losses_section(rooms: Sequence[Room]) -> dict[str, Any]:
         [
             {
                 "type": "heading",
-                "heading": "Thermostat link losses, 7 days",
+                "heading": _t("link_losses"),
                 "icon": "mdi:lan-disconnect",
             },
             {
@@ -2702,71 +2983,79 @@ def _jinja_rows(rows: Sequence[tuple[str, str]]) -> str:
 # line that would be too long continues on the next one inside a Jinja comment, `{#` at the end
 # and `#}` at the start, which renders as nothing; the markdown card renders every content as a
 # template.
-FORM_TEXT = """\
-Stand at the radiator and note the allocator's **current value**: on the QUNDIS Q caloric {#
-#}5.5 the number shown for two seconds without a letter before it, not the one after **MD** {#
-#}(the reference date) or **M** (its value), not the checksum (**c**) and not **k**. Choose {#
-#}the radiator, type the value, then *Record the reading*. The first reading after the {#
-#}reference date also needs the reference-date value, the one after **M**.
-"""
+FORM_TEXT = "@~form_text@\n"
+
+# The words of a figure's `kind` (rule K2).
+_KINDS = {
+    "billed": "kind_billed",
+    "read": "kind_read",
+    "provisional": "kind_provisional",
+    "estimated": "kind_estimated",
+    "rough": "kind_rough",
+    "unverified": "kind_unverified",
+    "not priced": "kind_not_priced",
+}
 
 READINGS_TEMPLATE = """\
-{% set rows = ROWS %}
-| Radiator | Last reading | Read on | Units this period |
+{% set rows = @ROWS@ %}
+| @head_radiator@ | @head_last_reading@ | @head_read_on@ | @head_units_this_period@ |
 |:--|--:|:--|--:|
 {% for id, name in rows -%}
 {% set s = 'sensor.cave_costs_' ~ id ~ '_reading' -%}
 {% set u = state_attr(s, 'units_this_period') -%}
-| {{ name }} | {{ states(s) }} | {#
-#}{{ (state_attr(s, 'time') or '-')[:16] | replace('T', ' ') }} | {#
-#}{{ u if u is not none else '-' }} |
+| {{ cave_name(name) }} | {{ cave_number(states(s)) }} | {#
+#}{{ cave_date((state_attr(s, 'time') or '-')[:16] | replace('T', ' ')) }} | {#
+#}{{ cave_number(u) if u is not none else '-' }} |
 {% endfor %}
 {% for id, name in rows -%}
 {% set s = 'sensor.cave_costs_' ~ id ~ '_reading' -%}
 {% if state_attr(s, 'held') %}
-- **{{ name }}**: {{ state_attr(s, 'held') }} is held as implausible: confirm or correct {#
-#}it above.
+@HELD@
 {% endif -%}
 {% if state_attr(s, 'reference_value_needed') %}
-- **{{ name }}**: enter the reference-date value of {#
-#}{{ state_attr(s, 'reference_value_needed') | join(', ') }}.
+@REFERENCE@
 {% endif -%}
 {% if (state_attr(s, 'age_days') or 0) > 31 %}
-- **{{ name }}**: last read {{ state_attr(s, 'age_days') }} days ago.
+@AGE@
 {% endif -%}
 {% endfor %}
 """
 
 UNITS_TEMPLATE = """\
-{% set scopes = SCOPES %}
+{% set scopes = @SCOPES@ %}
 {% set home = 'sensor.cave_costs_home_units_last_month' -%}
-**{{ state_attr(home, 'period') or 'No month read at both edges yet' }}**, units between {#
-#}the readings that open the month and the next one.
+{% if state_attr(home, 'period') %}{#
+#}@INTRO@{% else %}{#
+#}@~units_intro_none@{% endif %}
 
-| Room | Units | Share | Month before | Change |
+| @head_room@ | @head_units@ | @head_share@ | @head_month_before@ | @head_change@ |
 |:--|--:|--:|--:|--:|
 {% for id, name in scopes -%}
 {% set s = 'sensor.cave_costs_' ~ id ~ '_units_last_month' -%}
 {% set share, before = state_attr(s, 'share_percent'), state_attr(s, 'previous_month') -%}
 {% set c = state_attr(s, 'change_percent') -%}
-| {{ name }} | {{ states(s) }} | {{ (share ~ ' %') if share is not none else '-' }} | {#
-#}{{ before if before is not none else '-' }} | {{ (c ~ ' %') if c is not none else '-' }} |
+| {{ cave_name(name) }} | {{ cave_number(states(s)) }} | {#
+#}{{ (cave_number(share) ~ ' %') if share is not none else '-' }} | {#
+#}{{ cave_number(before) if before is not none else '-' }} | {#
+#}{{ (cave_number(c) ~ ' %') if c is not none else '-' }} |
 {% endfor %}
 {% if state_attr(home, 'basis') == 'raw' %}
-{{ state_attr(home, 'note') }}
+{{ cave_sentence(state_attr(home, 'note')) }}
 {% endif %}
 """
 
 EUROS_TEMPLATE = """\
-{% set scopes = SCOPES %}
-| | Last month | This period | Previous period |
+{% set kinds = @KINDS@ -%}
+{% set scopes = @SCOPES@ %}
+| | @head_last_month@ | @head_this_period@ | @head_previous_period@ |
 |:--|--:|--:|--:|
 {% for id, name in scopes -%}
-| {{ name }} |
+| {{ cave_name(name) }} |
 {%- for period in ['last_month', 'this_period', 'previous_period'] %} {#
 #}{% set s = 'sensor.cave_costs_' ~ id ~ '_cost_' ~ period -%}
 {% set kind = state_attr(s, 'kind') -%}
-{{ (states(s) ~ ' € ' ~ kind) if is_number(states(s)) else (kind or '-') }} |
+{{ (cave_number(states(s)) ~ ' € ' ~ cave_word(kind, kinds)) if is_number(states(s))
+  else (cave_word(kind, kinds) if kind else '-') }} |
 {%- endfor %}
 {% endfor %}
 {% set periods = ['last_month', 'this_period', 'previous_period'] -%}
@@ -2777,20 +3066,20 @@ EUROS_TEMPLATE = """\
 {% if b is not none %}{% set ns.base = true %}{% endif -%}
 {% endfor -%}
 {% if ns.base -%}
-| Base share, flat only |
+| @base_share_flat_only@ |
 {%- for period in periods %} {#
 #}{% set b = state_attr(home ~ period, 'base_share_euros') -%}
-{{ (b ~ ' €') if b is not none else '-' }} |
+{{ (cave_number(b) ~ ' €') if b is not none else '-' }} |
 {%- endfor %}
 {% endif %}
 
-{% set titles = {'last_month': 'Last month', 'this_period': 'This period',
-                 'previous_period': 'Previous period'} -%}
+{% set titles = @TITLES@ -%}
 {% for period in periods -%}
 {% set parts = state_attr(home ~ period, 'parts') or [] -%}
 {% if parts and is_number(states(home ~ period)) -%}
-**{{ titles[period] }}** for the flat: {% for p in parts -%}
-{{ p.euros }} € {{ p.kind }} ({{ p.source }}){{ '; ' if not loop.last else '.' }}
+{{ cave_word(period, titles) }} {% for p in parts -%}
+{{ cave_number(p.euros) }} € {{ cave_word(p.kind, kinds) }} ({{ cave_sentence(p.source) }}){#
+#}{{ '; ' if not loop.last else '.' }}
 {%- endfor %}
 {% endif -%}
 {% endfor %}
@@ -2799,176 +3088,183 @@ EUROS_TEMPLATE = """\
 {% set s = 'sensor.cave_costs_home_cost_' ~ period -%}
 {% if state_attr(s, 'note') and state_attr(s, 'note') not in notes.seen -%}
 {% set notes.seen = notes.seen + [state_attr(s, 'note')] %}
-*{{ state_attr(s, 'note') }}*
+*{{ cave_sentence(state_attr(s, 'note')) }}*
 {% endif -%}
 {% endfor %}
-*Billed*: from the bill. *Read*: readings priced at the bill of their period.
-*Provisional*: readings priced at a price that is not their period's bill.
-*Rough*: spread from the advance payment.
-*Not priced*: no price, or a scale or rating factor is not known yet.
+@legend_billed_read@
+@legend_provisional@
+@legend_rough@
+@legend_not_priced@
 """
 
 WEEKS_TEMPLATE = """\
 {% set s = 'sensor.cave_costs_week_comparison' -%}
 {% if state_attr(s, 'week_a') and state_attr(s, 'week_b') -%}
 {% set a, b = state_attr(s, 'units_a'), state_attr(s, 'units_b') -%}
-Week A from {{ state_attr(s, 'week_a') }}: **{{ a if a is not none else '-' }}** units.
-Week B from {{ state_attr(s, 'week_b') }}: **{{ b if b is not none else '-' }}** units.
-{% if is_number(states(s)) %}Week B against week A: **{{ states(s) }} %**.{% endif %}
+@WEEK_A@
+@WEEK_B@
+{% if is_number(states(s)) %}@B_AGAINST_A@{% endif %}
 {% for key in ['missing_a', 'missing_b'] -%}
 {% if state_attr(s, key) %}
-Missing a reading at an edge of week {{ key[-1] | upper }}: {#
-#}{{ state_attr(s, key) | join(', ') }}.
+{% if key == 'missing_a' %}{#
+#}@MISSING_A@{% else %}{#
+#}@MISSING_B@{% endif %}
 {% endif -%}
 {% endfor %}
-{{ state_attr(s, 'note') }}
+{{ cave_sentence(state_attr(s, 'note')) }}
 {%- else -%}
-Choose the first day of each week. The comparison uses the readings taken on that day {#
-#}and seven days later, entered with the form above.
+@~week_choose@
 {%- endif %}
 """
 
 BILLS_TEMPLATE = """\
 {% set s = 'sensor.cave_costs_bill_check' -%}
 {% set bills = state_attr(s, 'bills') or [] -%}
-{% if not bills %}No bill is entered yet.{% endif %}
+{% if not bills %}@no_bill@{% endif %}
 {% for bill in bills -%}
-**{{ bill.period }}**: heating {{ bill.heating_total }} €, from the readings {#
-#}{{ (bill.from_readings ~ ' €') if bill.from_readings else (bill.note or 'not known') }}
-{%- if bill.difference and bill.difference != '0.00' %}, difference {#
-#}{{ bill.difference }} €{% endif %}.
+{% set readings = (cave_number(bill.from_readings) ~ ' €') if bill.from_readings
+  else (cave_sentence(bill.note) if bill.note else @=not_known@) -%}
+{% if bill.difference and bill.difference != '0.00' %}{#
+#}@BILL_DIFFERENCE@{#
+#}{% else %}@BILL@{% endif %}
 {% for line in bill.allocators -%}
-- {{ line.radiator }} ({{ line.serial }}): billed {{ line.billed }}, read {#
-#}{{ line.read if line.read is not none else (line.note or '-') }}{#
-#}{{ ' — differs' if line.counts else '' }}
+{% set read = cave_number(line.read) if line.read is not none
+  else (cave_sentence(line.note) if line.note else '-') -%}
+{% if line.counts %}{#
+#}@DIFFERS@{% else %}{#
+#}@ALLOCATOR@{% endif %}
 {% endfor %}
 {% endfor %}
 {% set months = state_attr('sensor.cave_costs_monthly_information', 'months') or [] -%}
 {% if months %}
-**Monthly information**
+@monthly_information@
 
-| Month | Provider | Radiators (rated) | Difference |
+| @head_month@ | @head_provider@ | @head_radiators_rated@ | @head_difference@ |
 |:--|--:|--:|--:|
 {% for m in months -%}
 {% set rated, difference = m.radiators_rated_units, m.difference -%}
-| {{ m.month }} | {{ (m.units ~ ' units') if m.units is not none else (m.kwh ~ ' kWh') }} | {#
-#}{{ rated if rated is not none else '-' }} | {{ difference if difference is not none else '-' }} |
+| {{ cave_date(m.month) }} | {#
+#}{{ (@MONTH_UNITS@) if m.units is not none else (cave_number(m.kwh) ~ ' kWh') }} | {#
+#}{{ cave_number(rated) if rated is not none else '-' }} | {#
+#}{{ cave_number(difference) if difference is not none else '-' }} |
 {% endfor %}
 {% endif %}
 """
 
 
 ESTIMATE_TEMPLATE = """\
-{% set scopes = SCOPES %}
-| | Today | Yesterday | This week | Last week |
+{% set kinds = @KINDS@ -%}
+{% set scopes = @SCOPES@ %}
+| | @head_today@ | @head_yesterday@ | @head_this_week@ | @head_last_week@ |
 |:--|--:|--:|--:|--:|
 {% for id, name in scopes -%}
-| {{ name }} |
+| {{ cave_name(name) }} |
 {%- for period in ['today', 'yesterday', 'this_week', 'last_week'] %} {#
 #}{% set u = 'sensor.cave_costs_' ~ id ~ '_units_' ~ period -%}
 {% set c = 'sensor.cave_costs_' ~ id ~ '_cost_' ~ period -%}
-{{ (states(u) ~ ' units') if is_number(states(u)) else '-' }}{#
-#}{{ (', ' ~ states(c) ~ ' € ' ~ state_attr(c, 'kind')) if is_number(states(c)) else '' }} |
+{{ (@UNITS@) if is_number(states(u)) else '-' }}{#
+#}{{ (', ' ~ cave_number(states(c)) ~ ' € ' ~ cave_word(state_attr(c, 'kind'), kinds))
+  if is_number(states(c)) else '' }} |
 {%- endfor %}
 {% endfor %}
 {% set today = 'sensor.cave_costs_home_units_today' -%}
 {% set days = state_attr(today, 'days') or [] -%}
 {% if days %}
-**The flat, day by day:** {% for d in days[:7] -%}
-{{ d.day[5:] }}: {{ d.units if d.units is not none else '-' }}{{ '; ' if not loop.last else '.' }}
+@flat_day_by_day@ {% for d in days[:7] -%}
+{{ cave_date(d.day[5:]) }}: {#
+#}{{ cave_number(d.units) if d.units is not none else '-' }}{{ '; ' if not loop.last else '.' }}
 {%- endfor %}
 {% endif %}
 {% set missing = state_attr('sensor.cave_costs_home_units_yesterday', 'missing') or [] -%}
 {% if missing %}
-Not estimated: {{ missing | join('; ') }}.
+@NOT_ESTIMATED@
 {% endif %}
 {% for how in state_attr('sensor.cave_costs_home_units_this_week', 'how') or [] -%}
-- {{ how | capitalize }}.
+- {{ cave_sentence(how | capitalize) }}.
 {% endfor %}
-*{{ state_attr('sensor.cave_costs_home_units_yesterday', 'note') or '' }}*
+*{{ cave_sentence(state_attr('sensor.cave_costs_home_units_yesterday', 'note') or '') }}*
 """
 
-CALCULATOR_TEXT = """\
-**What if** the heating had been set differently over a past period? Choose the room (or all), {#
-#}what changes and by how much (kelvin, hours a day or days; negative is less), and the period {#
-#}(left empty: the last complete heating season with readings), then *Calculate*. It changes {#
-#}nothing in the heating.
-"""
+CALCULATOR_TEXT = "@~calculator_text@\n"
 
 CALCULATOR_TEMPLATE = """\
+{% set kinds = @KINDS@ -%}
+{% set changes = @CHANGES@ -%}
+{% set units = @UNITS_OF_CHANGE@ -%}
+{% set bases = @BASES@ -%}
 {% set s = 'sensor.cave_costs_calculator' -%}
 {% set status = state_attr(s, 'status') -%}
 {% if status == 'answered' -%}
 {% set r, p = state_attr(s, 'units_range'), state_attr(s, 'percent_range') -%}
-**{{ state_attr(s, 'change') | replace('_', ' ') }} {{ state_attr(s, 'amount') }} {#
-#}{{ state_attr(s, 'unit_of_change') }}**, {{ state_attr(s, 'room') }} rooms or room, {#
-#}{{ state_attr(s, 'period') | join(' to ') }}:
-{% set basis = state_attr(s, 'basis') -%}
-**{{ state_attr(s, 'units') }}** {{ 'kWh' if basis == 'kWh' else basis ~ ' units' }} {#
-#}(from {{ r[0] }} to {#
-#}{{ r[1] }}) against {{ state_attr(s, 'read_units') }} read{#
-#}{% if p %}, **{{ states(s) }} %** (from {{ p[0] }} to {{ p[1] }} %){% endif %}.
+{% set rooms = @=calculator_all_rooms@ if state_attr(s, 'room') == 'all'
+  else @ONE_ROOM@ -%}
+{% set period = @PERIOD@ -%}
+@HEADING@
+{% set basis = cave_word(state_attr(s, 'basis'), bases) -%}
+{% if p %}@RESULT_PERCENT@{% else %}{#
+#}@RESULT@{% endif %}
 {% set e = state_attr(s, 'euros_range') -%}
 {% if state_attr(s, 'euros') is not none -%}
-In euros: **{{ state_attr(s, 'euros') }} €** {{ state_attr(s, 'euros_kind') }} (from {#
-#}{{ e[0] }} to {{ e[1] }} €).
+@EUROS@
 {% else -%}
-No euros: {{ state_attr(s, 'not_priced') or 'not priced' }}.
+@NO_EUROS@
 {% endif %}
-The range covers only the spread of the fit. What the model leaves out:
+@calculator_range@
 {% for c in state_attr(s, 'caveats') or [] -%}
-- {{ c }}
+- {{ cave_sentence(c) }}
 {% endfor %}
 {% elif status == 'refused' -%}
 {% set cooling = state_attr(s, 'change') == 'cooling_target' -%}
-**No answer yet**: not enough {{ 'of the verified counter' if cooling else 'readings' }} for {#
-#}this period.
+{% if cooling %}@calculator_no_answer_counter@{% else %}{#
+#}@calculator_no_answer_readings@{% endif %}
 {% for m in state_attr(s, 'missing') or [] -%}
-- {{ m }}
+- {{ cave_sentence(m) }}
 {% endfor %}
 {% else -%}
-No calculation yet.
+@calculator_none@
 {% endif %}
 """
 
 
 COOLING_PERIODS = (
-    ("today", "Today"),
-    ("yesterday", "Yesterday"),
-    ("this_month", "This month"),
-    ("last_month", "Last month"),
-    ("this_year", "This year"),
-    ("last_year", "Last year"),
+    ("today", "head_today"),
+    ("yesterday", "head_yesterday"),
+    ("this_month", "head_this_month"),
+    ("last_month", "head_last_month"),
+    ("this_year", "head_this_year"),
+    ("last_year", "head_last_year"),
 )
 
 COOLING_COSTS_TEMPLATE = """\
-{% set scopes = SCOPES %}
-| | Today | Yesterday | This month | Last month | This year | Last year |
+{% set scopes = @SCOPES@ %}
+| | @head_today@ | @head_yesterday@ | @head_this_month@ | @head_last_month@ | {#
+#}@head_this_year@ | @head_last_year@ |
 |:--|--:|--:|--:|--:|--:|--:|
 {% for id, name in scopes -%}
-| {{ name }} |
-{%- for period in PERIODS %} {#
+| {{ cave_name(name) }} |
+{%- for period in @PERIODS@ %} {#
 #}{% set s = 'sensor.cave_costs_' ~ id ~ '_cooling_' ~ period -%}
-{{ (states(s) ~ ' kWh') if is_number(states(s)) else '-' }}{#
+{{ (cave_number(states(s)) ~ ' kWh') if is_number(states(s)) else '-' }}{#
 #}{% set euros = state_attr(s, 'euros') -%}
-{{ (', ' ~ ('%.2f' | format(euros)) ~ ' €') if euros is not none else '' }} |
+{{ (', ' ~ cave_number('%.2f' | format(euros)) ~ ' €') if euros is not none else '' }} |
 {%- endfor %}
 {% endfor %}
 {% set s = 'sensor.cave_costs_home_cooling_this_year' -%}
 {% set held = state_attr(s, 'held') or [] -%}
 {% if held %}
-**Held** (not counted, see the problem): {{ held | join(', ') }}.
+@HELD@
 {% endif -%}
 {% if state_attr(s, 'not_priced') %}
-No euros: {{ state_attr(s, 'not_priced') }}.
+@NO_EUROS@
 {% endif %}
-*{{ state_attr(s, 'note') or '' }}*
+*{{ cave_sentence(state_attr(s, 'note') or '') }}*
 """
 
 
 # The devices dearest first, by this year: by euros where every one has them, else by kWh.
 ELECTRICITY_TEMPLATE = """\
-{% set devices = DEVICES %}
+{% set titles = @TITLES@ -%}
+{% set devices = @DEVICES@ %}
 {% set ns = namespace(rows=[], euros=true) -%}
 {% for id, name in devices -%}
 {% set s = 'sensor.cave_costs_' ~ id ~ '_electricity_this_year' -%}
@@ -2977,21 +3273,21 @@ ELECTRICITY_TEMPLATE = """\
 {% set ns.rows = ns.rows + [[id, name, e if e is not none else 0, states(s) | float(0)]] -%}
 {% endfor -%}
 {% set ordered = ns.rows | sort(attribute='2' if ns.euros else '3', reverse=true) -%}
-{% set scopes = ordered + [['home', 'Measured devices']] %}
+{% set scopes = ordered + [['home', @=measured_devices@]] %}
 {% for periods in [
-  EARLIER,
-  LATER] %}
+  @EARLIER@,
+  @LATER@] %}
 <table width="100%">
-<tr>{% for period, title in periods %}{#
-#}<th width="33%" align="right">{{ title }}</th>{% endfor %}</tr>
+<tr>{% for period in periods %}{#
+#}<th width="33%" align="right">{{ cave_word(period, titles) }}</th>{% endfor %}</tr>
 {%- for row in scopes %}
-<tr><th colspan="3" align="left">{{ row[1] | e }}</th></tr>
-<tr>{% for period, title in periods %}{#
+<tr><th colspan="3" align="left">{{ cave_name(row[1]) | e }}</th></tr>
+<tr>{% for period in periods %}{#
 #}{% set s = 'sensor.cave_costs_' ~ row[0] ~ '_electricity_' ~ period -%}
-<td align="right">{{ (states(s) ~ '\u00a0kWh') if is_number(states(s)) else '-' }}{#
+<td align="right">{{ (cave_number(states(s)) ~ '\u00a0kWh') if is_number(states(s)) else '-' }}{#
 #}{% set euros = state_attr(s, 'euros') -%}
-{{ ('<br>' ~ ('%.2f' | format(euros)) ~ '\u00a0€') if euros is not none else '' }}</td>{#
-#}{% endfor %}</tr>
+{{ ('<br>' ~ cave_number('%.2f' | format(euros)) ~ '\u00a0€') if euros is not none else '' }}{#
+#}</td>{% endfor %}</tr>
 {%- endfor %}
 </table>
 
@@ -2999,56 +3295,252 @@ ELECTRICITY_TEMPLATE = """\
 {% set s = 'sensor.cave_costs_home_electricity_this_year' -%}
 {% set held = state_attr(s, 'held') or [] -%}
 {% if held %}
-**Held** (not counted, see the problem): {% for hour in held %}{% set t = as_datetime(hour) %}{#
-#}{{ t.day }} {{ t.strftime('%B %Y, %H:%M') }}{{ '; ' if not loop.last else '.' }}{% endfor %}
+@HELD@
 {% endif -%}
 {% if state_attr(s, 'not_priced') %}
-No euros: {{ state_attr(s, 'not_priced') }}.
+@NO_EUROS@
 {% endif %}
-*Read* from each plug's counter. Only the devices measured by a plug, dearest first this year. {#
-#}Left out: the basic charge of the electricity contract, and the cooling, which is counted on {#
-#}its own. So this is not the flat's electricity.
-*{{ state_attr(s, 'note') or '' }}*
+@~electricity_footer@
+*{{ cave_sentence(state_attr(s, 'note') or '') }}*
 """
 
 
-def _template(text: str, **values: str) -> str:
-    """Fill in all keys in one pass, so that a key inside a value, such as a name in capitals,
-    stays as it is."""
-    keys = "|".join(sorted(map(re.escape, values), key=len, reverse=True))
-    return re.sub(keys, lambda match: values[match[0]], text)
+def readings_template(rows: str) -> str:
+    """The allocators' last readings and what is wrong with them."""
+    name = "{{ cave_name(name) }}"
+    return _fill(
+        READINGS_TEMPLATE,
+        ROWS=rows,
+        HELD=_raw(
+            "reading_held",
+            wrap=True,
+            name=name,
+            value="{{ cave_number(state_attr(s, 'held')) }}",
+        ),
+        REFERENCE=_raw(
+            "reading_reference",
+            wrap=True,
+            name=name,
+            days="{{ cave_date(state_attr(s, 'reference_value_needed') | join(', ')) }}",
+        ),
+        AGE=_raw("reading_age", name=name, days="{{ cave_number(state_attr(s, 'age_days')) }}"),
+    )
+
+
+def units_template(scopes: str) -> str:
+    """The units of last month."""
+    return _fill(
+        UNITS_TEMPLATE,
+        SCOPES=scopes,
+        INTRO=_raw("units_intro", wrap=True, period="{{ cave_name(state_attr(home, 'period')) }}"),
+    )
+
+
+def euros_template(scopes: str) -> str:
+    """What each room costs."""
+    titles = {
+        "last_month": "flat_last_month",
+        "this_period": "flat_this_period",
+        "previous_period": "flat_previous_period",
+    }
+    return _fill(EUROS_TEMPLATE, KINDS=_words(_KINDS), SCOPES=scopes, TITLES=_words(titles))
+
+
+def weeks_template() -> str:
+    """The comparison of two weeks."""
+
+    def week(letter: str) -> str:
+        return _raw(
+            f"week_{letter}",
+            day=f"{{{{ cave_date(state_attr(s, 'week_{letter}')) }}}}",
+            units=f"{{{{ cave_number({letter}) if {letter} is not none else '-' }}}}",
+        )
+
+    def missing(letter: str) -> str:
+        names = f"{{{{ cave_name(state_attr(s, 'missing_{letter}') | join(', ')) }}}}"
+        return _raw(f"week_{letter}_missing", wrap=True, names=names)
+
+    return _fill(
+        WEEKS_TEMPLATE,
+        WEEK_A=week("a"),
+        WEEK_B=week("b"),
+        B_AGAINST_A=_raw("week_b_against_a", percent="{{ cave_number(states(s)) }}"),
+        MISSING_A=missing("a"),
+        MISSING_B=missing("b"),
+    )
+
+
+def bills_template() -> str:
+    """The bills beside the readings, and the monthly information."""
+    period = "{{ cave_name(bill.period) }}"
+    total = "{{ cave_number(bill.heating_total) }}"
+    readings = "{{ readings }}"
+    line = {
+        "radiator": "{{ cave_name(line.radiator) }}",
+        "serial": "{{ cave_name(line.serial) }}",
+        "billed": "{{ cave_number(line.billed) }}",
+        "read": "{{ read }}",
+    }
+    return _fill(
+        BILLS_TEMPLATE,
+        BILL_DIFFERENCE=_raw(
+            "bill_line_difference",
+            wrap=True,
+            period=period,
+            total=total,
+            readings=readings,
+            difference="{{ cave_number(bill.difference) }}",
+        ),
+        BILL=_raw("bill_line", wrap=True, period=period, total=total, readings=readings),
+        DIFFERS=_raw("allocator_line_differs", wrap=True, **line),
+        ALLOCATOR=_raw("allocator_line", wrap=True, **line),
+        MONTH_UNITS=_expr("number_of_units", number="cave_number(m.units)"),
+    )
+
+
+def estimate_template(scopes: str) -> str:
+    """The estimate of days and weeks."""
+    return _fill(
+        ESTIMATE_TEMPLATE,
+        KINDS=_words(_KINDS),
+        SCOPES=scopes,
+        UNITS=_expr("number_of_units", number="cave_number(states(u))"),
+        NOT_ESTIMATED=_raw("not_estimated", what="{{ cave_sentence(missing | join('; ')) }}"),
+    )
+
+
+def calculator_template() -> str:
+    """The calculator's answer."""
+    changes = {
+        change: f"change_{change}"
+        for change in (
+            "comfort_temperature",
+            "eco_temperature",
+            "away_temperature",
+            "comfort_hours",
+            "away_days",
+            "cooling_target",
+        )
+    }
+    units_of_change = {"K": "unit_kelvin", "h a day": "unit_hours_a_day", "days": "unit_days"}
+    bases = {"kWh": "units_kwh", "raw": "units_raw", "rated": "units_rated"}
+    result = {
+        "units": "{{ cave_number(state_attr(s, 'units')) }}",
+        "basis": "{{ basis }}",
+        "low": "{{ cave_number(r[0]) }}",
+        "high": "{{ cave_number(r[1]) }}",
+        "read": "{{ cave_number(state_attr(s, 'read_units')) }}",
+    }
+    start, end = (f"cave_date(state_attr(s, 'period')[{index}])" for index in (0, 1))
+    return _fill(
+        CALCULATOR_TEMPLATE,
+        KINDS=_words(_KINDS),
+        CHANGES=_words(changes),
+        UNITS_OF_CHANGE=_words(units_of_change),
+        BASES=_words(bases),
+        ONE_ROOM=_expr("calculator_one_room", room="cave_name(state_attr(s, 'room'))"),
+        PERIOD=_expr("calculator_period", start=start, end=end),
+        HEADING=_raw(
+            "calculator_change",
+            change="{{ cave_word(state_attr(s, 'change'), changes) }}",
+            amount="{{ cave_number(state_attr(s, 'amount')) }}",
+            unit="{#\n#}{{ cave_word(state_attr(s, 'unit_of_change'), units) }}",
+            rooms="{{ rooms }}",
+            period="{#\n#}{{ period }}",
+        ),
+        RESULT_PERCENT=_raw(
+            "calculator_result_percent",
+            wrap=True,
+            percent="{{ cave_number(states(s)) }}",
+            low_percent="{{ cave_number(p[0]) }}",
+            high_percent="{{ cave_number(p[1]) }}",
+            **result,
+        ),
+        RESULT=_raw("calculator_result", wrap=True, **result),
+        EUROS=_raw(
+            "calculator_euros",
+            wrap=True,
+            euros="{{ cave_number(state_attr(s, 'euros')) }}",
+            kind="{{ cave_word(state_attr(s, 'euros_kind'), kinds) }}",
+            low="{{ cave_number(e[0]) }}",
+            high="{{ cave_number(e[1]) }}",
+        ),
+        NO_EUROS=_raw(
+            "no_euros",
+            why="{#\n#}{{ cave_sentence(state_attr(s, 'not_priced'))\n"
+            "  if state_attr(s, 'not_priced')\n"
+            "  else " + _expr("kind_not_priced") + " }}",
+        ),
+    )
+
+
+def _no_euros() -> str:
+    return _raw("no_euros", why="{{ cave_sentence(state_attr(s, 'not_priced')) }}")
+
+
+def cooling_costs_template(scopes: str) -> str:
+    """The cooling's electricity per period."""
+    return _fill(
+        COOLING_COSTS_TEMPLATE,
+        SCOPES=scopes,
+        PERIODS=json.dumps([period for period, _key in COOLING_PERIODS]),
+        HELD=_raw("held_hours", hours="{{ cave_date(held | join(', ')) }}"),
+        NO_EUROS=_no_euros(),
+    )
+
+
+def electricity_template(devices: str) -> str:
+    """What each measured device used and cost, a table of three periods, and another."""
+    half = len(COOLING_PERIODS) // 2
+    earlier, later = (
+        json.dumps([period for period, _key in periods])
+        for periods in (COOLING_PERIODS[:half], COOLING_PERIODS[half:])
+    )
+    hours = (
+        "{% for hour in held %}{% set t = as_datetime(hour) %}{#\n"
+        "#}{{ cave_date(t, 'long') }}{{ '; ' if not loop.last else '.' }}{% endfor %}"
+    )
+    return _fill(
+        ELECTRICITY_TEMPLATE,
+        TITLES=_words(dict(COOLING_PERIODS)),
+        DEVICES=devices,
+        EARLIER=earlier,
+        LATER=later,
+        HELD=_raw("held_hours_listed", hours="{#\n#}" + hours),
+        NO_EUROS=_no_euros(),
+    )
 
 
 def _exchanges_text(costs: Costs) -> str:
     lines = [
-        f"- {markdown_text(radiator.name)}: allocator {markdown_text(serial)} since "
-        f"{markdown_text(day)}"
+        "- "
+        + _raw(
+            "exchange_line",
+            radiator=_as_is(markdown_text(radiator.name)),
+            serial=_as_is(markdown_text(serial)),
+            day=_as_is(markdown_text(day)),
+        )
         for radiator in costs.radiators
         for day, serial in radiator.exchanges
     ]
     if not lines:
-        return "No allocator has been exchanged.\n"
+        return _raw("no_exchanges") + "\n"
     return "\n".join(lines) + "\n"
 
 
-CALCULATOR_COOLING_TEXT = """\
-For the cooling, choose *cooling target* and a cooled room (or all): +2 is cooling to two {#
-#}degrees warmer. It answers in kWh, coarser than for the heating, and only from 30 days of {#
-#}the counter compared with a meter (`cooling.verified`).
-"""
+CALCULATOR_COOLING_TEXT = "@~calculator_cooling_text@\n"
 
 
 def _cooling_costs_section(cooled: Sequence[tuple[str, str]]) -> dict[str, Any]:
     """The cooling's electricity (rule K8): kWh per period, euros where a price is configured,
     and the energy per day from the integration's own statistic."""
-    scopes = _jinja_rows([("home", "Flat"), *cooled])
-    periods = json.dumps([period for period, _title in COOLING_PERIODS])
+    scopes = _jinja_rows([("home", _t("flat")), *cooled])
     return _section(
         [
-            {"type": "heading", "heading": "Cooling electricity", "icon": "mdi:snowflake"},
+            {"type": "heading", "heading": _t("cooling_electricity"), "icon": "mdi:snowflake"},
             {
                 "type": "markdown",
-                "content": _template(COOLING_COSTS_TEMPLATE, SCOPES=scopes, PERIODS=periods),
+                "content": cooling_costs_template(scopes),
                 "entity_id": [
                     f"sensor.cave_costs_{scope}_cooling_{period}"
                     for scope in ["home", *(room for room, _name in cooled)]
@@ -3057,7 +3549,7 @@ def _cooling_costs_section(cooled: Sequence[tuple[str, str]]) -> dict[str, Any]:
             },
             {
                 "type": "statistics-graph",
-                "title": "Cooling electricity per day (kWh)",
+                "title": _t("cooling_per_day"),
                 "entities": [f"cave_costs:{room}_cooling_energy" for room, _name in cooled],
                 "period": "day",
                 "stat_types": ["change"],
@@ -3083,16 +3575,12 @@ def _electricity_section(devices: Sequence[tuple[str, str]]) -> dict[str, Any]:
     first, and their sum, for the cooling's periods."""
     # A device's name has a row of its own above its figures, and three periods make a table: so
     # the tables fit a phone's width whatever the devices are called.
-    half = len(COOLING_PERIODS) // 2
-    earlier, later = json.dumps(COOLING_PERIODS[:half]), json.dumps(COOLING_PERIODS[half:])
     return _section(
         [
-            {"type": "heading", "heading": "Electricity", "icon": "mdi:flash"},
+            {"type": "heading", "heading": _t("electricity"), "icon": "mdi:flash"},
             {
                 "type": "markdown",
-                "content": _template(
-                    ELECTRICITY_TEMPLATE, DEVICES=_html_rows(devices), EARLIER=earlier, LATER=later
-                ),
+                "content": electricity_template(_html_rows(devices)),
                 "entity_id": [
                     f"sensor.cave_costs_{scope}_electricity_{period}"
                     for scope in ["home", *(device for device, _name in devices)]
@@ -3107,16 +3595,16 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
     radiator_rows = _jinja_rows([(r.id, r.name) for r in costs.radiators])
     cooled_names = {room.id: room.name for room in (cooling.rooms if cooling else ())}
     cooled = [(room, cooled_names[room]) for room in costs.cooling if room in cooled_names]
-    scopes = _jinja_rows([("home", "Flat"), *costs.rooms])
+    scopes = _jinja_rows([("home", _t("flat")), *costs.rooms])
     form = _section(
         [
             {
                 "type": "heading",
-                "heading": "Enter a reading",
+                "heading": _t("enter_reading"),
                 "icon": "mdi:counter",
                 "badges": [_entity_badge("binary_sensor.cave_costs_problem")],
             },
-            {"type": "markdown", "content": FORM_TEXT},
+            {"type": "markdown", "content": _fill(FORM_TEXT)},
             {
                 "type": "entities",
                 "show_header_toggle": False,
@@ -3133,21 +3621,24 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
     )
     readings = _section(
         [
-            {"type": "heading", "heading": "Allocators", "icon": "mdi:radiator"},
+            {"type": "heading", "heading": _t("allocators"), "icon": "mdi:radiator"},
             {
                 "type": "markdown",
-                "content": _template(READINGS_TEMPLATE, ROWS=radiator_rows),
+                "content": readings_template(radiator_rows),
                 "entity_id": [f"sensor.cave_costs_{r.id}_reading" for r in costs.radiators],
             },
-            {"type": "markdown", "content": "**Exchanges**\n\n" + _exchanges_text(costs)},
+            {
+                "type": "markdown",
+                "content": _raw("exchanges") + "\n\n" + _exchanges_text(costs),
+            },
         ]
     )
     units = _section(
         [
-            {"type": "heading", "heading": "Units", "icon": "mdi:chart-bar"},
+            {"type": "heading", "heading": _t("units"), "icon": "mdi:chart-bar"},
             {
                 "type": "markdown",
-                "content": _template(UNITS_TEMPLATE, SCOPES=scopes),
+                "content": units_template(scopes),
                 "entity_id": [
                     f"sensor.cave_costs_{scope}_units_last_month"
                     for scope in ["home", *(room for room, _name in costs.rooms)]
@@ -3155,7 +3646,7 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
             },
             {
                 "type": "statistics-graph",
-                "title": "Units read per month",
+                "title": _t("units_per_month"),
                 "entities": [f"cave_costs:{r.id}_units" for r in costs.radiators],
                 "period": "month",
                 "stat_types": ["change"],
@@ -3166,7 +3657,7 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
                 {
                     "type": "statistic",
                     "entity": f"cave_costs:{r.id}_units",
-                    "name": f"{r.name}: units read last calendar month",
+                    "name": _t("statistic_last_month", radiator=r.name),
                     "stat_type": "change",
                     "period": {"calendar": {"period": "month", "offset": -1}},
                 }
@@ -3176,7 +3667,7 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
     )
     weeks = _section(
         [
-            {"type": "heading", "heading": "Two weeks", "icon": "mdi:calendar-week"},
+            {"type": "heading", "heading": _t("two_weeks"), "icon": "mdi:calendar-week"},
             {
                 "type": "entities",
                 "show_header_toggle": False,
@@ -3187,17 +3678,17 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
             },
             {
                 "type": "markdown",
-                "content": WEEKS_TEMPLATE,
+                "content": weeks_template(),
                 "entity_id": ["sensor.cave_costs_week_comparison"],
             },
         ]
     )
     euros = _section(
         [
-            {"type": "heading", "heading": "Euros", "icon": "mdi:currency-eur"},
+            {"type": "heading", "heading": _t("euros"), "icon": "mdi:currency-eur"},
             {
                 "type": "markdown",
-                "content": _template(EUROS_TEMPLATE, SCOPES=scopes),
+                "content": euros_template(scopes),
                 "entity_id": [
                     f"sensor.cave_costs_{scope}_cost_{period}"
                     for scope in ["home", *(room for room, _name in costs.rooms)]
@@ -3208,10 +3699,14 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
     )
     estimate = _section(
         [
-            {"type": "heading", "heading": "Days and weeks", "icon": "mdi:calendar-today"},
+            {
+                "type": "heading",
+                "heading": _t("days_and_weeks"),
+                "icon": "mdi:calendar-today",
+            },
             {
                 "type": "markdown",
-                "content": _template(ESTIMATE_TEMPLATE, SCOPES=scopes),
+                "content": estimate_template(scopes),
                 "entity_id": [
                     f"sensor.cave_costs_{scope}_{what}_{period}"
                     for scope in ["home", *(room for room, _name in costs.rooms)]
@@ -3223,10 +3718,15 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
     )
     calculator = _section(
         [
-            {"type": "heading", "heading": "Calculator", "icon": "mdi:calculator-variant"},
+            {
+                "type": "heading",
+                "heading": _t("calculator"),
+                "icon": "mdi:calculator-variant",
+            },
             {
                 "type": "markdown",
-                "content": CALCULATOR_TEXT + (CALCULATOR_COOLING_TEXT if cooled else ""),
+                "content": _fill(CALCULATOR_TEXT)
+                + (_fill(CALCULATOR_COOLING_TEXT) if cooled else ""),
             },
             {
                 "type": "entities",
@@ -3242,17 +3742,17 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
             },
             {
                 "type": "markdown",
-                "content": CALCULATOR_TEMPLATE,
+                "content": calculator_template(),
                 "entity_id": ["sensor.cave_costs_calculator"],
             },
         ]
     )
     bills = _section(
         [
-            {"type": "heading", "heading": "Bills", "icon": "mdi:file-document-check"},
+            {"type": "heading", "heading": _t("bills"), "icon": "mdi:file-document-check"},
             {
                 "type": "markdown",
-                "content": BILLS_TEMPLATE,
+                "content": bills_template(),
                 "entity_id": [
                     "sensor.cave_costs_bill_check",
                     "sensor.cave_costs_monthly_information",
@@ -3261,7 +3761,7 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
         ]
     )
     return {
-        "title": "Costs",
+        "title": _t("title_costs"),
         "path": "costs",
         "icon": "mdi:currency-eur",
         "type": "sections",
@@ -3296,17 +3796,6 @@ def window_open_sensor(room: Room) -> str:
     return f"sensor.cave_{room.id}_window_open_time"
 
 
-# Lines of a paragraph, which Markdown joins, so that the generated file stays readable.
-INSIGHTS_TEXT = (
-    "These are **durations, not energy**: how much heat a radiator gave is not known.\n"
-    "A room calls for heat while one of its thermostats says it heats, or, where none says\n"
-    "what it does (a FRITZ! thermostat), while the room's temperature is below its target;\n"
-    "a thermostat's own reading sits next to the radiator. Windows are open while a window\n"
-    "contact, or a thermostat's own window detection, says so; a detection lasts as long as\n"
-    "the thermostat's window mode, not as long as the window was open.\n\n"
-    "\\* means that some hours of the day or week were not known.\n"
-)
-
 # The table of the last days, rendered in Home Assistant: per room today so far, yesterday, the
 # last seven completed days and the windows' last seven days, from the sensors' state and their
 # attribute ``days``. A figure that is not known says so, never 0 (rule I4); one with hours not
@@ -3316,45 +3805,68 @@ INSIGHTS_MACROS = """\
 {% macro today(e) -%}
 {%- set s = states(e) -%}
 {%- if is_number(s) -%}
-{{ s | float | round(1) }} h{{ mark(state_attr(e, 'unknown_hours') or 0) }}
-{%- else -%}not known{%- endif -%}
+@TODAY@{{ mark(state_attr(e, 'unknown_hours') or 0) }}
+{%- else -%}@hours_not_known@{%- endif -%}
 {%- endmacro -%}
 {% macro yesterday(e) -%}
 {%- set days = state_attr(e, 'days') or [] -%}
 {%- if days and days[-1].hours is not none -%}
-{{ days[-1].hours }} h{{ mark(days[-1].unknown_hours) }}
-{%- else -%}not known{%- endif -%}
+@YESTERDAY@{{ mark(days[-1].unknown_hours) }}
+{%- else -%}@hours_not_known@{%- endif -%}
 {%- endmacro -%}
 {% macro week(e) -%}
 {%- set days = (state_attr(e, 'days') or [])[-7:] -%}
 {%- set known = days | rejectattr('hours', 'none') | list -%}
 {%- if known -%}
 {%- set unknown = (7 - days | count) * 24 + days | sum(attribute='unknown_hours') -%}
-{{ known | sum(attribute='hours') | round(1) }} h{{ mark(unknown) }}
-{%- else -%}not known{%- endif -%}
+@WEEK@{{ mark(unknown) }}
+{%- else -%}@hours_not_known@{%- endif -%}
 {%- endmacro -%}
 """
 
 
 def insights_template(rooms: Sequence[Room]) -> str:
     """The table of the last days, one row per room in the order of the file."""
-    lines = [INSIGHTS_MACROS.rstrip("\n"), "{% set rooms = ["]
+    values = {
+        "TODAY": "s | float | round(1)",
+        "YESTERDAY": "days[-1].hours",
+        "WEEK": "known | sum(attribute='hours') | round(1)",
+    }
+    macros = _slots(
+        INSIGHTS_MACROS,
+        **{
+            slot: _raw("hours_value", hours=f"{{{{ cave_number({value}) }}}}")
+            for slot, value in values.items()
+        },
+    )
+    lines = [macros.rstrip("\n"), "{% set rooms = ["]
     for room in rooms:
         windows = "true" if room.window_sources else "false"
         name = json.dumps(markdown_text(room.name), ensure_ascii=False)
         lines.append(f"  [{json.dumps(room.id)}, {windows}, {name}],")
     lines += [
         "] -%}",
-        "| Room | Today | Yesterday | Last 7 days | Windows, last 7 days |",
+        "| "
+        + " | ".join(
+            _raw(key)
+            for key in (
+                "head_room",
+                "head_today",
+                "head_yesterday",
+                "head_last_7_days",
+                "head_windows_7_days",
+            )
+        )
+        + " |",
         "|---|---|---|---|---|",
         "{% for id, windows, name in rooms -%}",
         "{%- set heat = 'sensor.cave_' ~ id ~ '_heat_call_time' -%}",
         "{%- set window = 'sensor.cave_' ~ id ~ '_window_open_time' -%}",
-        "| {{ name }} | {{ today(heat) }} | {{ yesterday(heat) }} | {{ week(heat) }} |",
-        "{{- ' ' ~ (week(window) if windows else 'no source') }} |",
+        "| {{ cave_name(name) }} | {{ today(heat) }} | {{ yesterday(heat) }} | {{ week(heat) }} |",
+        "{{- ' ' ~ (week(window) if windows else " + _expr("no_source") + ") }} |",
         "{% endfor %}",
     ]
-    return "\n".join(lines) + "\n"
+    return _with_helpers("\n".join(lines) + "\n")
 
 
 def _insights_view(home: Home) -> dict[str, Any]:
@@ -3363,8 +3875,12 @@ def _insights_view(home: Home) -> dict[str, Any]:
         sections = [
             _section(
                 [
-                    {"type": "heading", "heading": "Insights", "icon": "mdi:chart-timeline"},
-                    {"type": "markdown", "content": "No rooms are configured yet.\n"},
+                    {
+                        "type": "heading",
+                        "heading": _t("title_insights"),
+                        "icon": "mdi:chart-timeline",
+                    },
+                    {"type": "markdown", "content": _as_is(_t("no_rooms"))},
                 ]
             )
         ]
@@ -3374,8 +3890,8 @@ def _insights_view(home: Home) -> dict[str, Any]:
         sections = [
             _section(
                 [
-                    {"type": "heading", "heading": "Called for heat", "icon": "mdi:radiator"},
-                    _daily_hours("Hours per day and room", heat),
+                    {"type": "heading", "heading": _t("called_for_heat"), "icon": "mdi:radiator"},
+                    _daily_hours(_t("hours_per_day"), heat),
                 ]
             )
         ]
@@ -3385,28 +3901,28 @@ def _insights_view(home: Home) -> dict[str, Any]:
                     [
                         {
                             "type": "heading",
-                            "heading": "Windows open",
+                            "heading": _t("windows_open"),
                             "icon": "mdi:window-open-variant",
                         },
-                        _daily_hours("Hours per day and room", windowed),
+                        _daily_hours(_t("hours_per_day"), windowed),
                     ]
                 )
             )
         sections.append(
             _section(
                 [
-                    {"type": "heading", "heading": "Last days", "icon": "mdi:table"},
+                    {"type": "heading", "heading": _t("last_days"), "icon": "mdi:table"},
                     {
                         "type": "markdown",
                         "content": insights_template(home.rooms),
                         "entity_id": [*heat, *windowed],
                     },
-                    {"type": "markdown", "content": INSIGHTS_TEXT},
+                    {"type": "markdown", "content": _as_is(_t("insights_text"))},
                 ]
             )
         )
     return {
-        "title": "Insights",
+        "title": _t("title_insights"),
         "path": "insights",
         "icon": "mdi:chart-timeline",
         "type": "sections",
@@ -3432,8 +3948,6 @@ def _daily_hours(title: str, entities: list[str]) -> Card:
 # has something to say, and "More"
 # ---------------------------------------------------------------------------------------------
 
-WHO_IS_HOME = "Who is home"
-HOME_MODE_NAME = "Home mode"
 WINDOW_OPEN_ICON = "mdi:window-open-variant"
 
 
@@ -3452,22 +3966,31 @@ def _who_is_home(home: Home) -> list[Card]:
         *(_presence_badge(entity) for entity in home.presence),
     ]
     return [
-        {"type": "heading", "heading": WHO_IS_HOME, "icon": "mdi:home-account", "badges": badges},
+        {
+            "type": "heading",
+            "heading": _t("who_is_home"),
+            "icon": "mdi:home-account",
+            "badges": badges,
+        },
         {
             "type": "tile",
             "entity": HOME_MODE,
-            "name": HOME_MODE_NAME,
+            "name": _t("home_mode"),
             "grid_options": {"columns": "full"},
         },
         _home_mode_action(
-            "Leaving now",
+            _t("leaving_now"),
             "mdi:home-export-outline",
             "auto",
             "away",
             leaving_confirmation(home.rooms),
         ),
         _home_mode_action(
-            "Back home", "mdi:home-import-outline", "away", "auto", BACK_CONFIRMATION
+            _t("back_home"),
+            "mdi:home-import-outline",
+            "away",
+            "auto",
+            _t("back_confirmation"),
         ),
     ]
 
@@ -3512,13 +4035,10 @@ def _rooms_cards(home: Home) -> list[Card]:
         return [
             {
                 "type": "markdown",
-                "content": (
-                    "No rooms are configured yet. Describe them in `cave/heating.yaml` and run\n"
-                    "`./cave apply`; this dashboard is generated again from that file.\n"
-                ),
+                "content": _as_is(_t("no_rooms_start")),
             }
         ]
-    cards: list[Card] = [{"type": "heading", "heading": "Rooms", "icon": "mdi:radiator"}]
+    cards: list[Card] = [{"type": "heading", "heading": _t("rooms"), "icon": "mdi:radiator"}]
     for room in home.rooms:
         cards.extend(room_line(room))
     for watched in home.watched_rooms:
@@ -3535,7 +4055,7 @@ def garage_status(garage: Garage) -> Card:
     return {
         "type": "tile",
         "entity": GARAGE_COVER,
-        "name": "Garage door",
+        "name": _t("garage_door"),
         "icon": "mdi:garage",
         "tap_action": more,
         "icon_tap_action": dict(more),
@@ -3561,7 +4081,7 @@ def cooling_status(room: CooledRoom) -> Card:
     return {
         "type": "tile",
         "entity": entities["climate"],
-        "name": f"Cooling: {room.name}",
+        "name": _t("cooling_room", room=room.name),
         "icon": "mdi:snowflake",
         "tap_action": more,
         "icon_tap_action": {"action": "more-info"},
@@ -3612,7 +4132,7 @@ def _link(title: str, text: str, path: str) -> Card:
     """A card that opens another view at a tap: its whole height is the tap target."""
     return {
         "type": "markdown",
-        "content": f"**{title}** \u203a\n\n{markdown_text(text)}\n",
+        "content": _as_is(f"**{title}** \u203a\n\n{markdown_text(text)}\n"),
         "tap_action": _navigate(path),
     }
 
@@ -3628,30 +4148,30 @@ def more_words(
 ) -> str:
     """What the "More" view holds, in the order it shows it, for the entry that opens it."""
     # Short words: the card's line stays within the generated file's lines (yamllint, 120).
-    parts = ["settings"]
+    parts = [_t("more_settings")]
     if home.mould:
-        parts.append("mould risk")
+        parts.append(_t("more_mould_risk"))
     if any(has_week(room) for room in home.rooms):
-        parts.append("week plan")
+        parts.append(_t("more_week_plan"))
     if garage is not None:
-        parts.append("garage door")
+        parts.append(_t("more_garage_door"))
     if cooling is not None and cooling.rooms:
-        parts.append("cooling")
+        parts.append(_t("more_cooling"))
     if laundry is not None:
-        parts.append("laundry")
+        parts.append(_t("more_laundry"))
     if parcels:
-        parts.append("parcels")
+        parts.append(_t("more_parcels"))
     if cameras is not None and cameras.cameras:
-        parts.append("cameras")
+        parts.append(_t("more_cameras"))
     if bins:
-        parts.append("bins")
+        parts.append(_t("more_bins"))
     if home.rooms or home.watched_rooms:
-        parts.append("temperatures")
-    parts.append("maintenance")
+        parts.append(_t("more_temperatures"))
+    parts.append(_t("more_maintenance"))
     if home.insights:
-        parts.append("insights")
+        parts.append(_t("more_insights"))
     text = _names(parts)
-    return text[0].upper() + text[1:] + "."
+    return _t("more_sentence", parts=text[0].upper() + text[1:])
 
 
 def _start_view(
@@ -3677,7 +4197,9 @@ def _start_view(
     if bins:
         to_say.append(bins_status())
     more = _link(
-        "More", more_words(home, garage, cooling, laundry, parcels, cameras, bins), MORE_PATH
+        _t("title_more"),
+        more_words(home, garage, cooling, laundry, parcels, cameras, bins),
+        MORE_PATH,
     )
     watching = away_camera_cards(cameras.cameras if cameras is not None else ())
     # Under the lamps' tiles the two buttons with their lines (B13, B14), and what the remote's
@@ -3688,7 +4210,7 @@ def _start_view(
         *remote_cards(lamps),
     ]
     return {
-        "title": "Home",
+        "title": _t("title_home"),
         "path": ROOMS_PATH,
         "icon": "mdi:home",
         "type": "sections",
@@ -3715,27 +4237,14 @@ def _more_view(
     """What moved off the start view, each section as it was: the ways to maintenance and the
     insights, the home's settings, the mould risk, the week plan, the garage door, the cooled
     rooms, the laundry and the 24-hour graph."""
-    links = [
-        _link(
-            "Maintenance",
-            "Batteries, unavailable devices, the rooms that need attention and the thermostats' "
-            "link losses.",
-            MAINTENANCE_PATH,
-        )
-    ]
+    links = [_link(_t("title_maintenance"), _t("maintenance_link"), MAINTENANCE_PATH)]
     if home.insights:
-        links.append(
-            _link(
-                "Insights",
-                "The hours each room called for heat and had its windows open, per day.",
-                INSIGHTS_PATH,
-            )
-        )
+        links.append(_link(_t("title_insights"), _t("insights_link"), INSIGHTS_PATH))
     week = _week_cards(home.rooms, home.preheat)
     graph = temperature_graph(home)
     seen = camera_cards(cameras.cameras if cameras is not None else ())
     return {
-        "title": "More",
+        "title": _t("title_more"),
         "path": MORE_PATH,
         "icon": "mdi:dots-horizontal",
         "type": "sections",
@@ -3767,6 +4276,9 @@ WALL_URL = "/cave-wall"
 """The wall dashboard's address (``configuration.yaml``)."""
 WALL_FILE = "wall.yaml"
 """The wall dashboard's file, written beside the heating dashboard's."""
+FLOOR_PLAN_FILE = "floor_plan.yaml"
+"""The file of the floor plan's own dashboard, written beside the others. Not ``plan.yaml``, the
+name of the owner's file."""
 # The attention sensors of packages/cave_notifications.yaml, by the kind the card words.
 ATTENTION_KINDS = ("problems", "windows", "humidity", "battery", "unavailable")
 # Met.no's entity, which `cave bootstrap` sets up: the weather chip where heating.yaml takes the
@@ -3943,11 +4455,11 @@ def wall_dashboard(
     else:
         card = {
             "type": "markdown",
-            "content": "No rooms yet. Describe them in `cave/heating.yaml` and run `./cave apply`.",
+            "content": _as_is(_t("no_rooms_wall")),
         }
     dashboard: dict[str, Any] = {
-        "title": "Wall",
-        "views": [{"title": "Wall", "path": "wall", "type": "panel", "cards": [card]}],
+        "title": _t("title_wall"),
+        "views": [{"title": _t("title_wall"), "path": "wall", "type": "panel", "cards": [card]}],
     }
     problems = check_dashboard(dashboard)
     if problems:
@@ -4055,6 +4567,46 @@ def plan_card(
     }
 
 
+def _plan_or_note(
+    plan: plan_file.Plan,
+    home: Home,
+    lamps: lamp_file.Lamps | None,
+    laundry: Laundry | None,
+) -> Card:
+    """The floor plan card; for a file of an old version, what to do about it."""
+    if not plan.outdated:
+        return plan_card(plan, home, lamps, laundry)
+    return {
+        "type": "markdown",
+        "content": _as_is(_t("plan_outdated")),
+    }
+
+
+def plan_dashboard(
+    home: Home,
+    plan: plan_file.Plan | None = None,
+    lamps: lamp_file.Lamps | None = None,
+    laundry: Laundry | None = None,
+) -> dict[str, Any]:
+    """The floor plan's own dashboard: the plan card alone, filling the view, or without a
+    ``plan.yaml`` what is missing."""
+    card = (
+        _plan_or_note(plan, home, lamps, laundry)
+        if plan is not None
+        else {"type": "markdown", "content": _as_is(_t("plan_missing"))}
+    )
+    dashboard: dict[str, Any] = {
+        "title": _t("title_plan"),
+        "views": [{"title": _t("title_plan"), "path": PLAN_PATH, "type": "panel", "cards": [card]}],
+    }
+    problems = check_dashboard(dashboard)
+    if problems:
+        raise DashboardError(
+            "the generator produced a card that is not allowed: " + "; ".join(problems)
+        )
+    return dashboard
+
+
 def _plan_view(
     plan: plan_file.Plan,
     home: Home,
@@ -4063,19 +4615,8 @@ def _plan_view(
 ) -> dict[str, Any]:
     """The floor plan card, with Home Assistant's map card where someone can be on a map; for a
     file of an old version, what to do about it."""
-    cards: list[Card]
-    if plan.outdated:
-        cards = [
-            {
-                "type": "markdown",
-                "content": "**The floor plan is not shown.** `cave/plan.yaml` is version 1 (a "
-                "picture with positions in percent), which this release does not draw any more. "
-                'Rewrite it as version 2 (the guide, "The plan view"), or move it away, and run '
-                "`./cave apply`.",
-            }
-        ]
-    else:
-        cards = [plan_card(plan, home, lamps, laundry)]
+    cards: list[Card] = [_plan_or_note(plan, home, lamps, laundry)]
+    if not plan.outdated:
         located = [
             entity
             for entity in home.presence
@@ -4097,7 +4638,7 @@ def _plan_view(
                 }
             )
     return {
-        "title": "Plan",
+        "title": _t("title_plan"),
         "path": PLAN_PATH,
         "icon": "mdi:floor-plan",
         "type": "sections",
@@ -4161,7 +4702,7 @@ def build_dashboard(
         )
         for room in home.rooms
     )
-    dashboard: dict[str, Any] = {"title": "Heating", "views": views}
+    dashboard: dict[str, Any] = {"title": _t("title_heating"), "views": views}
     problems = check_dashboard(dashboard)
     if problems:
         raise DashboardError(
@@ -4396,6 +4937,7 @@ def render_file(
     parcels: Path | None = None,
     cameras: Path | None = None,
     bins: Path | None = None,
+    language: str = texts.ENGLISH,
 ) -> str:
     """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
     ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``, a ``cameras.yaml``) and return the
@@ -4410,9 +4952,10 @@ def render_file(
     mail = load_parcels(parcels) if parcels is not None else False
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
     days = load_bins(bins) if bins is not None else False
-    dashboard = build_dashboard(
-        home, cost_view, door, cooled, lit, machines, placed, mail, seen, days
-    )
+    with speaking(language):
+        dashboard = build_dashboard(
+            home, cost_view, door, cooled, lit, machines, placed, mail, seen, days
+        )
     return render(dashboard)
 
 
@@ -4424,6 +4967,7 @@ def render_wall_file(
     parcels: Path | None = None,
     cameras: Path | None = None,
     bins: Path | None = None,
+    language: str = texts.ENGLISH,
 ) -> str:
     """The text of ``dashboards/wall.yaml`` for the same files."""
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
@@ -4432,7 +4976,27 @@ def render_wall_file(
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
     days = load_bins(bins) if bins is not None else False
     home = load_home(source)
-    return render(wall_dashboard(home, lit, machines, mail, seen, days), WALL_HEADER)
+    with speaking(language):
+        dashboard = wall_dashboard(home, lit, machines, mail, seen, days)
+    return render(dashboard, WALL_HEADER)
+
+
+def render_plan_file(
+    source: Path,
+    garage: Path | None = None,
+    lamps: Path | None = None,
+    laundry: Path | None = None,
+    plan: Path | None = None,
+    language: str = texts.ENGLISH,
+) -> str:
+    """The text of ``dashboards/floor_plan.yaml`` for the same files."""
+    lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
+    machines = load_laundry(laundry) if laundry is not None else None
+    placed = load_plan(plan, source, lamps, laundry) if plan is not None else None
+    home = load_home(source)
+    with speaking(language):
+        dashboard = plan_dashboard(home, placed, lit, machines)
+    return render(dashboard, WALL_HEADER)
 
 
 def automation_files(
@@ -4578,8 +5142,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         "holds the lamps' automations with --lamps, the cameras' with --cameras, and none of "
         "the generator's files without",
     )
+    parser.add_argument(
+        "--language",
+        choices=texts.LANGUAGES,
+        default=texts.ENGLISH,
+        help="the language of the generator's texts; a text not yet translated is English",
+    )
     args = parser.parse_args(argv)
     source = cast(Path, args.source)
+    language = cast(str, args.language)
     lamps = cast(Path | None, args.lamps)
     try:
         # Everything is made before anything is written: a lamps.yaml the generator refuses
@@ -4595,6 +5166,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cast(Path | None, args.parcels),
             cast(Path | None, args.cameras),
             cast(Path | None, args.bins),
+            language,
         )
         files = (
             automation_files(
@@ -4610,7 +5182,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if str(args.output) == "-":
             sys.stdout.write(text)
         else:
-            # Both are made before either is written; the wall dashboard lies beside the other.
+            # All are made before any is written; the other two lie beside the heating's.
             wall = render_wall_file(
                 source,
                 cast(Path | None, args.garage),
@@ -4619,8 +5191,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.parcels),
                 cast(Path | None, args.cameras),
                 cast(Path | None, args.bins),
+                language,
+            )
+            floor_plan = render_plan_file(
+                source,
+                cast(Path | None, args.garage),
+                lamps,
+                cast(Path | None, args.laundry),
+                cast(Path | None, args.plan),
+                language,
             )
             _write_atomically(args.output.with_name(WALL_FILE), wall)
+            _write_atomically(args.output.with_name(FLOOR_PLAN_FILE), floor_plan)
             _write_atomically(args.output, text)
     except DashboardError as err:
         sys.stderr.write(f"render_dashboard: {err}\n")

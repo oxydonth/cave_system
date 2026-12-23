@@ -235,6 +235,8 @@ class FakeStack:
 
     #: What the fake generator writes to ``dashboards/wall.yaml``; ``None``: it writes none.
     wall: str | None = None
+    #: The same for ``dashboards/floor_plan.yaml``.
+    floor_plan: str | None = None
 
     def start(self, release: str, services: Sequence[str] = SERVICES) -> None:
         """Create ``services``' containers from the checkout, as ``up`` does."""
@@ -571,6 +573,8 @@ class FakeStack:
             temporary.replace(target)
         if self.wall is not None:
             (ha / "dashboards/wall.yaml").write_text(self.wall)
+        if self.floor_plan is not None:
+            (ha / "dashboards/floor_plan.yaml").write_text(self.floor_plan)
         if automations is not None:
             if "automations" in self.before:
                 self.before["automations"](release)
@@ -885,8 +889,8 @@ def tree(path: Path) -> dict[str, bytes]:
 def state_tree() -> Callable[[Path], dict[str, bytes]]:
     """``state_tree(data)``: the state entries' files, without the commands' own records: the
     lock, ``.cave/ops``, the record of a stack stopped on purpose, the watch's memory, the record
-    of the heating dashboard and the files Home Assistant and the update exchange
-    (``.cave/update``)."""
+    of the heating dashboard, the record of the backups and the files Home Assistant and the
+    update exchange (``.cave/update``)."""
 
     def read(data: Path) -> dict[str, bytes]:
         records = (
@@ -895,6 +899,7 @@ def state_tree() -> Callable[[Path], dict[str, bytes]]:
             ".cave/stopped.json",
             ".cave/watch.json",
             ".cave/dashboard.json",
+            ".cave/backup.json",
             ".cave/update/",
         )
         return {

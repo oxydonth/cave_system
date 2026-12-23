@@ -104,15 +104,27 @@ def test_a_backup_holds_the_state_and_env_and_stops_nothing(
     assert notifications()[-1].startswith(f"Backup {archive.name} written to {backups}")
 
 
-def test_retention_keeps_the_newest_archives(server, run_cave, backups, ctx):
-    ctx.env["CAVE_BACKUP_KEEP"] = "3"
+def nights(run_cave, ctx, backups, count):
+    """``count`` backups, one a night up to today, each file written at its night."""
+    clock = [ctx.wall() - (count - 1) * 86400]
+    ctx.wall = lambda: clock[0]
     made = []
-    for _ in range(5):
+    for _ in range(count):
+        before = {p.name for p in archives(backups)} if backups.exists() else set()
         assert run_cave("backup").code == 0
-        made.append(archives(backups)[-1].name)
+        [new] = [p for p in archives(backups) if p.name not in before]
+        os.utime(new, (clock[0], clock[0]))
+        made.append(new.name)
+        clock[0] += 86400
+    return made
 
-    assert [p.name for p in archives(backups)] == made[-3:]
-    assert len(set(made)) == 5
+
+def test_retention_keeps_the_newest_of_the_last_days(server, run_cave, backups, ctx):
+    ctx.env.update(CAVE_BACKUP_KEEP="10", CAVE_BACKUP_KEEP_WEEKS="0", CAVE_BACKUP_KEEP_MONTHS="0")
+
+    made = nights(run_cave, ctx, backups, 13)
+
+    assert [p.name for p in archives(backups)] == made[-10:]
 
 
 def test_an_invalid_retention_is_refused(server, run_cave, backups, ctx):
@@ -131,12 +143,19 @@ def test_a_copy_goes_to_the_second_location_with_the_same_retention(
     second = tmp_path / "nas"
     second.mkdir()
     ctx.env["CAVE_BACKUP_COPY_TO"] = str(second)
-    ctx.env["CAVE_BACKUP_KEEP"] = "2"
-    for _ in range(3):
+    ctx.env.update(CAVE_BACKUP_KEEP="8", CAVE_BACKUP_KEEP_WEEKS="0", CAVE_BACKUP_KEEP_MONTHS="0")
+    clock = [ctx.wall() - 9 * 86400]
+    ctx.wall = lambda: clock[0]
+    for _ in range(10):
+        before = set(second.iterdir())
         assert run_cave("backup").code == 0
+        [new] = set(second.iterdir()) - before
+        for path in (new, backups / new.name):
+            os.utime(path, (clock[0], clock[0]))
+        clock[0] += 86400
 
     assert [p.name for p in archives(second)] == [p.name for p in archives(backups)]
-    assert len(archives(second)) == 2
+    assert len(archives(second)) == 8
     assert archives(second)[-1].read_bytes() == archives(backups)[-1].read_bytes()
 
 
@@ -176,7 +195,7 @@ def test_a_failed_backup_leaves_no_partial_archive(
 
     assert result.code == 1
     assert [p.name for p in backups.iterdir()] == before
-    assert "The backup failed: [Errno 28] No space left on device" in notifications()[-1]
+    assert "filled up while the archive was written" in notifications()[-1]
 
 
 def test_a_damaged_database_is_archived_as_it_is_and_named(
