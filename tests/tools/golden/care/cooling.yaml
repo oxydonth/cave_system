@@ -1,0 +1,9 @@
+version: 1
+rooms:
+  - id: bedroom
+    name: Schlafzimmer
+    unit: climate.air_conditioner
+    care:
+      - id: filter
+        task: Clean the filter
+        every_hours: 200

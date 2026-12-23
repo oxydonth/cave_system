@@ -15,6 +15,7 @@ integration is a start too.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from collections.abc import Callable
@@ -25,7 +26,12 @@ from pathlib import Path
 from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_STOP,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -38,20 +44,27 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from . import care
 from .const import (
     APPLIED_FILE_PARTS,
+    CARE_ACTION,
+    CARE_KEY,
+    CARE_LOOK_SECONDS,
+    CARE_VERSION,
     DOMAIN,
     HEATING_APPLIED_PARTS,
     HOME_MODE_ENTITY,
     NOTIFICATION_TITLE,
     NOTIFY_SCRIPT,
     OCCUPIED_ENTITY,
+    PHONE_ACTION_EVENT,
     STORAGE_KEY,
     STORAGE_SAVE_DELAY_SECONDS,
     STORAGE_VERSION,
     heating_problem_entity,
     heating_reason_entity,
 )
+from .hours import Looks
 from .language import SETTING, current, written
 from .logic import (
     PLAUSIBLE_MAXIMUM,
@@ -70,6 +83,7 @@ from .logic import (
 )
 from .schema import ConfigError, CoolingConfig, RoomConfig, load_file, load_heating_rooms
 from .stored import async_load, read_part
+from .texts import say
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -163,7 +177,11 @@ class CoolingRuntime:
     """The cooling controller for one config entry: one ``RoomLogic`` per cooled room."""
 
     def __init__(
-        self, hass: HomeAssistant, config: CoolingConfig, stored: dict[str, Any] | None
+        self,
+        hass: HomeAssistant,
+        config: CoolingConfig,
+        stored: dict[str, Any] | None,
+        stored_care: object = None,
     ) -> None:
         """Build each room's rules from what was stored."""
         self.hass = hass
@@ -189,6 +207,22 @@ class CoolingRuntime:
         self._timers: dict[str, CALLBACK_TYPE] = {}
         self._stopped = False
         self._watched: dict[str, set[str]] = {}
+        # Care by use (C13, L9 to L14): nothing of it in a home without ``care``.
+        self._cares = {(room.id, item.id): item for room in config.rooms for item in room.care}
+        self._care_store: Store[dict[str, Any]] = Store(hass, CARE_VERSION, CARE_KEY)
+        self._care: care.Book | None = None
+        if self._cares:
+            self._care = care.Book(
+                stored_care, self._cares, now, partial(read_part, hass, DOMAIN, CARE_KEY)
+            )
+        self._looks = {room_id: Looks() for room_id, _ in self._cares}
+        # Each room's next 15-minute look (L10): its moment and its cancellation.
+        self._look_timers: dict[str, tuple[float, CALLBACK_TYPE]] = {}
+        self._care_saved = now
+        self._care_wake: CALLBACK_TYPE | None = None
+        self._care_started = False
+        self._care_listeners: list[Callable[[], None]] = []
+        self._care_phones = asyncio.Lock()
 
     # --- life cycle ---------------------------------------------------------------------------
 
@@ -238,6 +272,16 @@ class CoolingRuntime:
         self._unsubs.append(async_track_state_change_event(self.hass, [SETTING], self._on_language))
         for room in self.config.rooms:
             self._evaluate(room.id)
+        if self._care is not None:
+            self._unsubs.append(self.hass.bus.async_listen(PHONE_ACTION_EVENT, self._on_action))
+            for room_id in self._looks:
+                self._look(room_id)
+            if self._care.changed:
+                self._save_care()
+            self._unsubs.append(async_at_started(self.hass, self._on_care_started))
+            self._unsubs.append(
+                self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._on_care_stop)
+            )
 
     async def async_stop(self) -> None:
         """Stop following and store what has to outlast the stop."""
@@ -248,6 +292,16 @@ class CoolingRuntime:
         for unsub in self._timers.values():
             unsub()
         self._timers.clear()
+        if self._care is not None:
+            for room_id in self._looks:
+                self._look(room_id)
+            for _, unsub in self._look_timers.values():
+                unsub()
+            self._look_timers.clear()
+            if self._care_wake is not None:
+                self._care_wake()
+                self._care_wake = None
+            await self._care_store.async_save(self._care.to_dict())
         await self._store.async_save(self._data())
 
     @callback
@@ -292,6 +346,8 @@ class CoolingRuntime:
                 continue
             logic = self.rooms[room.id]
             if entity == room.unit:
+                if room.id in self._looks:
+                    self._look(room.id)
                 self._carry_out(room.id, logic.unit_report(now, unit_report(state)))
             self._evaluate(room.id)
 
@@ -328,6 +384,187 @@ class CoolingRuntime:
         """The resume button or service (C9)."""
         self.rooms[room_id].resume(self._now())
         self._evaluate(room_id)
+
+    # --- care by use ----------------------------------------------------------------------------
+    # The unit's hours and what is due (C13, L9 to L14). Nothing here reaches ``_evaluate`` or a
+    # ``RoomLogic``: it reads the unit's state, and it only tells.
+
+    @callback
+    def async_add_care_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call ``listener`` whenever a care entity may have changed."""
+        self._care_listeners.append(listener)
+
+        def remove() -> None:
+            self._care_listeners.remove(listener)
+
+        return remove
+
+    def care_status(self, room_id: str, entry_id: str) -> tuple[int, int, float]:
+        """The whole hours, the number at which the care is due, and when the count began."""
+        assert self._care is not None  # noqa: S101  (only for configured entries)
+        state = self._care.states[room_id, entry_id]
+        return int(state.seconds // 3600), self._cares[room_id, entry_id].every, state.since
+
+    @callback
+    def _look(self, room_id: str) -> None:
+        """Count the time since the last look at the unit (L10)."""
+        assert self._care is not None  # noqa: S101
+        room = next(item for item in self.config.rooms if item.id == room_id)
+        looks = self._looks[room_id]
+        was_on = looks.on
+        now = self._now()
+        added = looks.look(now, unit_report(self.hass.states.get(room.unit)).on)
+        if added:
+            for (owner, _), state in self._care.states.items():
+                if owner == room_id:
+                    state.seconds += added
+        if (was_on and not looks.on) or (
+            looks.on and abs(now - self._care_saved) >= CARE_LOOK_SECONDS
+        ):
+            self._save_care()
+        self._arm_look(room_id, now)
+        if added:
+            self._care_check()
+            self._care_changed()
+
+    @callback
+    def _arm_look(self, room_id: str, now: float) -> None:
+        """While the unit is on, look again at the latest when the counts are next to be
+        written, and at least every 15 minutes."""
+        armed = self._look_timers.get(room_id)
+        target = None
+        if self._looks[room_id].on and not self._stopped:
+            target = min(self._care_saved, now) + CARE_LOOK_SECONDS
+            target = target if target > now else now + CARE_LOOK_SECONDS
+        if armed is not None:
+            if armed[0] == target:
+                return
+            armed[1]()
+            del self._look_timers[room_id]
+        if target is None:
+            return
+
+        @callback
+        def again(_now: datetime) -> None:
+            del self._look_timers[room_id]
+            self._look(room_id)
+
+        moment = datetime.fromtimestamp(target, tz=UTC)
+        self._look_timers[room_id] = (
+            target,
+            async_track_point_in_utc_time(self.hass, again, moment),
+        )
+
+    @callback
+    def _on_care_stop(self, _event: Event[Any]) -> None:
+        """Home Assistant stops, which does not unload the entry: write the hours (L14)."""
+        for room_id in self._looks:
+            self._look(room_id)
+        self._save_care()
+
+    @callback
+    def care_done(self, room_id: str, entry_id: str) -> None:
+        """The care was done: the count begins at zero and the message goes (L13)."""
+        assert self._care is not None  # noqa: S101  (only for configured entries)
+        self._look(room_id)  # what ran until now belongs to the old count
+        state = self._care.states[room_id, entry_id]
+        state.since, state.told, state.seconds = self._now(), None, 0.0
+        self._save_care()
+        self.hass.async_create_task(
+            self._care_dismiss(f"{DOMAIN}_{room_id}_care_{entry_id}"), f"{DOMAIN} dismiss"
+        )
+        self._care_check()
+        self._care_changed()
+
+    async def _care_dismiss(self, notification_id: str) -> None:
+        # After any message that is still going out.
+        async with self._care_phones:
+            await self.hass.services.async_call(
+                "persistent_notification", "dismiss", {"notification_id": notification_id}
+            )
+
+    @callback
+    def _on_action(self, event: Event[Any]) -> None:
+        """The button "Done" pressed on the phone; an old message's does nothing (L13)."""
+        assert self._care is not None  # noqa: S101
+        action = event.data.get("action")
+        for (room_id, entry_id), state in self._care.states.items():
+            if action == care.phone_action(CARE_ACTION, room_id, entry_id, state.since):
+                _LOGGER.info("%s: %s done, by the phone's button", room_id, entry_id)
+                self.care_done(room_id, entry_id)
+                return
+
+    @callback
+    def _on_care_started(self, _hass: HomeAssistant) -> None:
+        self._care_started = True
+        self._care_check()
+
+    @callback
+    def _care_check(self) -> None:
+        """Tell what is due (L11), and wake at 08:00 for what has to wait."""
+        if self._care_wake is not None:
+            self._care_wake()
+            self._care_wake = None
+        if self._care is None or not self._care_started or self._stopped:
+            return
+        local = dt_util.now()
+        changed = False
+        wake: datetime | None = None
+        for key, state in self._care.states.items():
+            before = state.told
+            count = int(state.seconds // 3600)
+            tell, morning = care.check(state, count, self._cares[key].every, local)
+            changed = changed or state.told != before
+            wake = morning or wake
+            if tell:
+                self.hass.async_create_task(
+                    self._care_tell(key, state.since, count), f"{DOMAIN} care"
+                )
+        if changed:
+            self._save_care()
+        if wake is None:
+            return
+
+        @callback
+        def morning_came(_now: datetime) -> None:
+            self._care_wake = None
+            self._care_check()
+
+        self._care_wake = async_track_point_in_utc_time(self.hass, morning_came, wake)
+
+    async def _care_tell(self, key: tuple[str, str], since: float, count: int) -> None:
+        """Store ``told``, then send the message, unless the count began anew meanwhile."""
+        assert self._care is not None  # noqa: S101
+        await self._care_store.async_save(self._care.to_dict())
+        room_id, entry_id = key
+        entry = self._cares[key]
+        async with self._care_phones:
+            state = self._care.states[key]
+            if self._stopped or state.since != since or state.told != count:
+                return
+            name = self.rooms[room_id].config.name
+            action = care.phone_action(CARE_ACTION, room_id, entry_id, since)
+            await self._notify(
+                room_id,
+                Notify(
+                    f"care_{entry_id}",
+                    say("care", name=name, count=count, task=entry.task),
+                    ((action, say("care_done")),),
+                ),
+            )
+
+    @callback
+    def _save_care(self) -> None:
+        assert self._care is not None  # noqa: S101
+        self._care_saved = self._now()
+        self.hass.async_create_task(
+            self._care_store.async_save(self._care.to_dict()), f"{DOMAIN} care store"
+        )
+
+    @callback
+    def _care_changed(self) -> None:
+        for listener in list(self._care_listeners):
+            listener()
 
     # --- the inputs ---------------------------------------------------------------------------
 
@@ -551,12 +788,18 @@ class CoolingRuntime:
             "message": written(notify.message, language),
             "notification_id": notification_id,
         }
+        script_data: dict[str, Any] = dict(data)
+        if notify.buttons:
+            script_data["actions"] = [
+                {"action": action, "title": written(title, language)}
+                for action, title in notify.buttons
+            ]
         try:
             if self.hass.services.has_service("script", NOTIFY_SCRIPT):
                 await self.hass.services.async_call(
                     "script",
                     NOTIFY_SCRIPT,
-                    dict(data),
+                    script_data,
                     blocking=True,
                 )
                 return
@@ -615,6 +858,13 @@ def _restored_room(room: RoomConfig, data: Any, now: float) -> RoomLogic:
             PLAUSIBLE_MAXIMUM,
         )
     return RoomLogic(room, restored, day_key=_local_day, format_time=_local_time)
+
+
+async def async_load_care(hass: HomeAssistant) -> object:
+    """What was stored of the care's counts (L14). A file that cannot be read starts every
+    count anew, reported (``stored.py``)."""
+    store: Store[dict[str, Any]] = Store(hass, CARE_VERSION, CARE_KEY)
+    return await async_load(hass, DOMAIN, store)
 
 
 async def async_load_stored(hass: HomeAssistant) -> dict[str, Any] | None:

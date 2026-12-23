@@ -254,6 +254,8 @@ table, then this page.
 | The room sensor {sensor} is {state}; the air conditioner's own reading decides. | Der Raumfühler {sensor} ist {state}. Der Messwert der Klimaanlage zählt. |
 | The thermostat {entity} is {status} and keeps the room from cooling. | Thermostat {entity}: {status}. Der Raum kann deshalb nicht gekühlt werden. |
 | The entity {entity} does not exist. | Die Entität {entity} existiert nicht. |
+| {name}: the air conditioner was on for {count} hours since this count began. {task}. | {name}: Die Klimaanlage war seit Beginn der Zählung {count} Stunden an. {task}. |
+| Done | Erledigt |
 
 ## Laundry
 
@@ -273,6 +275,8 @@ table, then this page.
 | {name} may have stopped before its program ended: its plug could not be reached from {start} to {end}, and a power cut cannot be told from a lost connection. It ran {ran}, {energy}{cost}. | {name} wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von {start} bis {end} Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit {ran}, {energy}{cost}. |
 | The plug of {name} carries more than its limit of {limit} W{reading} for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off. | Über die Steckdose von {name} läuft seit mehr als zwei Messungen mehr als die erlaubten {limit} W{reading}. Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab. |
 | ({watts} W) | ({watts} W) |
+| {name} has run {count} times since this count began. {task}. | {name} ist seit Beginn der Zählung {count}-mal gelaufen. {task}. |
+| Done | Erledigt |
 
 ## Garage door
 
@@ -1004,6 +1008,10 @@ table, then this page.
 | not loaded | nicht geladen |
 | **{machine}**: {state} | **{machine}**: {state} |
 | since {time} | seit {time} Uhr |
+| {task}: {count} of {every} runs since {day} | {task}: {count} von {every} Läufen seit {day} |
+| {task}: {count} of {every} hours since {day} | {task}: {count} von {every} Stunden seit {day} |
+| due now | jetzt fällig |
+| Is it done? The count begins at zero again. | Ist es erledigt? Die Zählung beginnt wieder bei null. |
 | Parcels | Pakete |
 | ready for pickup | abholbereit |
 | could not be delivered | nicht zugestellt |

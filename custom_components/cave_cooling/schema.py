@@ -26,6 +26,8 @@ from typing import Any, Final
 
 import yaml
 
+from .care import CareEntry, parse_care
+
 CURRENT_VERSION: Final = 1
 
 # Home Assistant's own rule for entity IDs (homeassistant.core.valid_entity_id).
@@ -111,6 +113,7 @@ class RoomConfig:
     schedule: str | None = None
     quiet_schedule: str | None = None
     timing: Timing = field(default_factory=Timing)
+    care: tuple[CareEntry, ...] = ()
 
     def entities(self) -> Iterator[tuple[str, str]]:
         """Yield every entity the room names, with the field that names it."""
@@ -424,6 +427,7 @@ _ROOM_KEYS: Final = {
     "schedule",
     "quiet_schedule",
     "timing",
+    "care",
 }
 
 
@@ -529,6 +533,11 @@ def _room(
         room_timing = timing
         if value.get("timing") is not None:
             room_timing = _timing(err, "timing", value["timing"], timing)
+        care: tuple[CareEntry, ...] = ()
+        if "care" in value:
+            before = len(err.errors)
+            care = parse_care(value["care"], "care", "every_hours", 10, 10000, err.add)
+            ok = ok and len(err.errors) == before
         if not ok or room_id is None or name is None or unit is None:
             return None
         return RoomConfig(
@@ -537,6 +546,7 @@ def _room(
             unit=unit,
             target=target,
             timing=room_timing,
+            care=care,
             **{key: entity for key, entity in optional.items() if entity is not None},
         )
     finally:

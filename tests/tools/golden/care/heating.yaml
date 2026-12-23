@@ -1,0 +1,6 @@
+version: 1
+rooms:
+  - id: bedroom
+    name: Bedroom
+    trvs:
+      - entity: climate.bedroom_radiator

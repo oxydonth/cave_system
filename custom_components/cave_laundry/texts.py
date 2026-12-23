@@ -45,6 +45,11 @@ TEXTS: Final = {
         "System schaltet sie nicht ab.",
     ),
     "overload_reading": both(" ({watts} W)", " ({watts} W)"),
+    "care": both(
+        "{name} has run {count} times since this count began. {task}.",
+        "{name} ist seit Beginn der Zählung {count}-mal gelaufen. {task}.",
+    ),
+    "care_done": both("Done", "Erledigt"),
 }
 
 

@@ -1128,6 +1128,8 @@ def test_the_laundry_documents_name_its_entities_and_quote_its_texts() -> None:
         "sensor.cave_laundry_<id>",
         "button.cave_laundry_<id>_emptied",
         "binary_sensor.cave_laundry_<id>_problem",
+        "binary_sensor.cave_laundry_<id>_care_<entry>",
+        "button.cave_laundry_<id>_care_<entry>_done",
     }
     concept = (ROOT / "docs" / "concept.md").read_text(encoding="utf-8")
     assert entities <= set(LAUNDRY_ENTITY.findall(concept))

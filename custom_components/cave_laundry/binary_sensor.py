@@ -8,13 +8,15 @@ switched off (L1): the notification asks for a plug that carries the machine.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import PROBLEM_ENTITY
+from .care import CareEntry, due
+from .const import CARE_ENTITY, PROBLEM_ENTITY
 from .entity import LaundryEntity
 from .language import current, written
 
@@ -33,6 +35,11 @@ async def async_setup_entry(
     runtime = entry.runtime_data
     if runtime is not None:
         async_add_entities(PlugProblem(runtime, machine_id) for machine_id in runtime.machines)
+        async_add_entities(
+            CareDue(runtime, machine.id, item)
+            for machine in runtime.config.machines
+            for item in machine.care
+        )
 
 
 class PlugProblem(LaundryEntity, BinarySensorEntity):
@@ -55,3 +62,31 @@ class PlugProblem(LaundryEntity, BinarySensorEntity):
         """What is wrong."""
         language = current(self.hass)
         return {"messages": [written(item, language) for item in self.logic.problem_messages]}
+
+
+class CareDue(LaundryEntity, BinarySensorEntity):
+    """On while a care is due (L11); named by its task."""
+
+    def __init__(self, runtime: LaundryRuntime, machine_id: str, item: CareEntry) -> None:
+        """Set the entity ID."""
+        entity_id = CARE_ENTITY.format(machine_id, item.id)
+        super().__init__(runtime, machine_id, entity_id, f"care_{item.id}")
+        self._entry = item.id
+        self._attr_name = item.task
+
+    @property
+    def is_on(self) -> bool:
+        """The count has reached the number."""
+        count, every, _ = self.runtime.care_status(self.machine_id, self._entry)
+        return due(count, every)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The count, the number, and since when it counts."""
+        count, every, since = self.runtime.care_status(self.machine_id, self._entry)
+        return {
+            "count": count,
+            "every": every,
+            "unit": "runs",
+            "since": datetime.fromtimestamp(since, tz=UTC).isoformat(),
+        }

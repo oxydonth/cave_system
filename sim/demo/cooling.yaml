@@ -40,3 +40,8 @@ rooms:
     schedule: input_boolean.demo_cooling_schedule
     quiet_schedule: input_boolean.demo_quiet_hours
     target: 24.0
+    # Care by use: a reminder after real use. The demo does not reach the number.
+    care:
+      - id: filter
+        task: Luftfilter reinigen
+        every_hours: 500

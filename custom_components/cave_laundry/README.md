@@ -129,6 +129,32 @@ takes the time and the readings. All times count from the readings' changes, nev
   notification; it goes off once the power has been at or below the limit for two refreshes.
   Nothing is switched off.
 
+## Care by use
+
+A machine's `care` (concept section 17.3, L9 to L14) reminds somebody after real use:
+
+```yaml
+version: 1
+machines:
+  - id: dryer
+    name: Trockner
+    power: sensor.trockner_power
+    max_power: 3680
+    care:
+      - id: heat_exchanger
+        task: Clean the heat exchanger
+        every_runs: 30          # your number is in the machine's manual
+```
+
+1 to 5 entries per machine. `id`: lower-case letters, digits and single `_`, starting with a
+letter, not ending with `_`, at most 30 characters, unique in the machine. `task`: what to do, at
+most 60 printable characters; a full stop at its end is dropped. `every_runs`: a whole number from
+2 to 1000. No default and no suggestion. The count is the number of the machine's runs (Y6) since
+the count began, done or stopped. It is told at the number and again after as many runs more, only
+from 08:00 until before 21:00. "Done", on the dashboard or the phone, begins the count at zero.
+Stored in `.storage/cave_laundry.care`; a home without `care` has no store and no entity of it.
+An older release refuses a file with `care`: take it out before going back by hand.
+
 ## Entities
 
 | Entity | What it shows |
@@ -136,6 +162,8 @@ takes the time and the readings. All times count from the readings' changes, nev
 | `sensor.cave_laundry_<id>` | `idle`, `running`, `done`, `stopped`; unknown while idle with an unknown power. Attributes `power`, `started`, `finished`, `duration` (minutes), `energy` (kWh), `since`, `reason` (`switched_off` or `unreachable`); with `price_entity`, `euros` or `not_priced` of a run that ended. |
 | `button.cave_laundry_<id>_emptied` | "Emptied" |
 | `binary_sensor.cave_laundry_<id>_problem` | The plug carries more than `max_power` (L8); attribute `messages`. |
+| `binary_sensor.cave_laundry_<id>_care_<entry>` | With `care`: on while the care is due; named by the task. Attributes `count`, `every`, `unit` (`runs`), `since`. |
+| `button.cave_laundry_<id>_care_<entry>_done` | "Done: `<task>`": the count begins at zero. |
 
 Each machine is a device of its own, named as the file names it. Another entity that already has
 one of these IDs makes the repair notice `entity_id_taken`.
@@ -175,6 +203,11 @@ nothing. The
 notification package's "Heating problem" leaves this integration's problem sensors out. A plug
 that stays unavailable is reported as "Device unavailable" by the package, as every device that
 matters.
+
+A due care is told as `Waschmaschine has run 30 times since this count began. Clean the lint
+screen.`, with the id `cave_laundry_<id>_care_<entry>` and the button "Done" as
+`CAVE_LAUNDRY_CARE:<id>|<entry>|<since>`; "Done" removes it from Home Assistant and, with
+`recipients`, from their phones.
 
 The optional key `recipients` of the file (a list of `notify.` actions, each once) sends each message to
 those phones instead of the helper's; absent or empty, the helper's. The language is that of

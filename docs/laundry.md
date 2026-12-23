@@ -230,6 +230,44 @@ program's end, seen up to a refresh late; the checklist compares it with the rea
 such as the end of a cycle or a reminder, can come later by the step (issue #255). Restart Home
 Assistant after a large correction.
 
+## When it needs care
+
+A machine can remind you after real use, not after a date: "Trockner has run 30 times since this
+count began. Clean the heat exchanger." Add it under the machine and apply:
+
+```yaml
+version: 1
+machines:
+  - id: dryer
+    name: Trockner
+    power: sensor.trockner_power
+    max_power: 3680
+    care:
+      - id: heat_exchanger
+        task: Wärmetauscher reinigen
+        every_runs: 30
+```
+
+**Where the number is:** in the manual's chapter on care or cleaning, under the maker's name and the
+exact type from the rating label. Where the manual gives weeks, count a usual week's runs once and
+multiply. Where it says "when needed", choose a number, look at the part at the first message and
+correct it. A machine that shows its own reminder needs no entry. There is no default.
+
+The count starts at zero the first time the entry is there, so clean the part once and press
+**Done**. Every run counts, also one that was cut short; a run shorter than `min_run` is none. The
+message comes at the number, again after as many runs more, and only from 08:00 until before 21:00.
+The card on "More" shows the count, the start view a line while it is due. **Done** (card or phone)
+asks on the card first, begins the count at zero and removes the message; there is no undo, and a
+"Done" by mistake costs one interval.
+
+What it cannot know: a run while the server or the plug was away is not counted, so the message can
+come late by that much. Another machine behind the same plug keeps the old count until you press
+**Done**. A number that is too small makes a message nobody reads; correct it at the first look at
+the part.
+
+**Before you go back to an older release by hand,** take every `care` out of `laundry.yaml` and
+apply: an older release refuses the whole file, so there would be no laundry.
+
 ## 6. Taking it out
 
 Remove `cave/laundry.yaml` and run `sudo -u cave ./cave apply`: every entity of the laundry goes,

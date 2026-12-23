@@ -74,6 +74,23 @@ rooms:
 | `rooms[].quiet_schedule` | none | The same kinds of entity, different from `schedule`: quiet hours while it is on (C6). |
 | `timing`, `rooms[].timing` | see below | The timing values of rule C1 to C12. A room's block overrides the top-level block key by key, which overrides the defaults. |
 
+`rooms[].care` (optional, C13) is a list of 1 to 5 reminders after real use:
+
+```yaml
+    care:
+      - id: filter
+        task: Clean the filter
+        every_hours: 200        # your number is in the unit's manual
+```
+
+`id`: lower-case letters, digits and single `_`, starting with a letter, not ending with `_`, at
+most 30 characters, unique in the room. `task`: at most 60 printable characters; a full stop at its
+end is dropped. `every_hours`: a whole number from 10 to 10000. The hours are those the unit was on
+in any mode, counted by the system itself. It is told at the number and again after as many hours
+more, only from 08:00 until before 21:00; "Done" begins the count at zero. Stored in
+`.storage/cave_cooling.care`. An older release refuses a file with `care`: take it out before going
+back by hand.
+
 Durations are seconds or `"HH:MM:SS"` (`"HH:MM"` is hours and minutes). Every value is checked
 against its range by `./cave apply`; a value out of range is refused with its room and key.
 The command budget and the spacing are counted in memory: a reload or a restart of Home Assistant
@@ -116,6 +133,8 @@ names one:
 | `sensor.cave_cooling_<room>_reason` | Why the room cools or does not: the first of the reasons below that applies. |
 | `binary_sensor.cave_cooling_<room>_problem` | On while something needs a person. Attributes: `messages` (one sentence per problem), `unit` (`ok`, `pending` while a command waits for its confirmation, `unresponsive`, `refused`, `held` while the command budget is used up, `unreachable`) and `radiators` (each thermostat C1 looks at, with `off`, `heating`, or the heating's own status such as `pending` or `blocked`). |
 | `button.cave_cooling_<room>_resume` | Ends an override now (C9) and tries a refused or unresponsive unit again; the rules apply again, with C5. |
+| `binary_sensor.cave_cooling_<room>_care_<id>` | With `care`: on while the care is due; named by the task. Attributes `count` (whole hours), `every`, `unit` (`hours`), `since`. |
+| `button.cave_cooling_<room>_care_<id>_done` | "Done: `<task>`": the count begins at zero. |
 
 | Reason | Meaning |
 |---|---|

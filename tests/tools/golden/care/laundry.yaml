@@ -1,0 +1,14 @@
+version: 1
+machines:
+  - id: dryer
+    name: Trockner
+    power: sensor.trockner_power
+    switch: switch.trockner
+    max_power: 3680
+    care:
+      - id: heat_exchanger
+        task: Clean the heat exchanger.
+        every_runs: 30
+      - id: lint
+        task: Empty the lint screen
+        every_runs: 5

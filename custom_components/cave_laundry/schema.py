@@ -21,6 +21,8 @@ from typing import Any, Final
 
 import yaml
 
+from .care import CareEntry, parse_care
+
 CURRENT_VERSION: Final = 1
 
 # Home Assistant's own rule for entity IDs (homeassistant.core.valid_entity_id).
@@ -126,6 +128,7 @@ class MachineConfig:
     thresholds: Thresholds
     energy: str | None = None
     switch: str | None = None
+    care: tuple[CareEntry, ...] = ()
 
     def entities(self) -> Iterator[tuple[str, str]]:
         """Yield every entity the machine names, with the key that names it."""
@@ -365,6 +368,7 @@ _MACHINE_KEYS: Final = {
     "ignore_short",
     "remind_after",
     "off_power",
+    "care",
 }
 
 
@@ -465,6 +469,9 @@ def _machine(err: _Collector, where: str, raw: object, refresh: timedelta) -> Ma
             f"must be shorter than stop_after ({wait.total_seconds():g} seconds), but is "
             f"{ignore.total_seconds():g} seconds{given}",
         )
+    care: tuple[CareEntry, ...] = ()
+    if "care" in raw:
+        care = parse_care(raw["care"], f"{where}.care", "every_runs", 2, 1000, err.add)
     if (
         len(err.errors) > before
         or machine_id is None
@@ -483,6 +490,7 @@ def _machine(err: _Collector, where: str, raw: object, refresh: timedelta) -> Ma
         switch=switch,
         max_power=max_power,
         thresholds=Thresholds(**values),
+        care=care,
     )
 
 

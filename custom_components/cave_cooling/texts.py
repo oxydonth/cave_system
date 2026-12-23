@@ -123,6 +123,11 @@ TEXTS: Final = {
     "problem_missing": both(
         "The entity {entity} does not exist.", "Die Entität {entity} existiert nicht."
     ),
+    "care": both(
+        "{name}: the air conditioner was on for {count} hours since this count began. {task}.",
+        "{name}: Die Klimaanlage war seit Beginn der Zählung {count} Stunden an. {task}.",
+    ),
+    "care_done": both("Done", "Erledigt"),
 }
 
 

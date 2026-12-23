@@ -321,6 +321,8 @@ class Notify:
 
     key: str
     message: str
+    buttons: tuple[tuple[str, str], ...] = ()
+    """(action, title) for the phone app."""
 
 
 @dataclass(frozen=True, slots=True)
