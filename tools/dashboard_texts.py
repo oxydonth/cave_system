@@ -1,4 +1,4 @@
-"""Every text that ``render_dashboard.py`` writes into the two dashboards (work package 79), as a
+"""Every text that ``render_dashboard.py`` writes into the generated dashboards (work package 79), as a
 table: per key one text per language, with named placeholders, ``{name}``, of the shape of the
 integrations' ``texts.py``.
 
@@ -37,7 +37,7 @@ def _en(english: str) -> dict[str, str]:
 
 
 TEXTS: Final[dict[str, dict[str, str]]] = {
-    # --- the two dashboards' and their views' titles ---
+    # --- the dashboards' and their views' titles ---
     "title_heating": _en("Heating"),
     "title_wall": _en("Wall"),
     "title_neon": _en("Neon"),
