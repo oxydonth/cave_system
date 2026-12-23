@@ -277,33 +277,6 @@ views:
         data: {}
       hold_action:
         action: none
-      visibility:
-      - condition: state
-        entity: input_select.cave_message_language
-        state_not: Deutsch
-    - type: tile
-      entity: input_button.cave_everything_off
-      name: Alles aus
-      icon: mdi:lightbulb-group-off
-      hide_state: true
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.cave_everything_off
-        data: {}
-      icon_tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.cave_everything_off
-        data: {}
-      hold_action:
-        action: none
-      visibility:
-      - condition: state
-        entity: input_select.cave_message_language
-        state: Deutsch
     - type: tile
       entity: input_button.cave_good_night
       name: Good night
@@ -323,71 +296,44 @@ views:
         data: {}
       hold_action:
         action: none
-      visibility:
-      - condition: state
-        entity: input_select.cave_message_language
-        state_not: Deutsch
-    - type: tile
-      entity: input_button.cave_good_night
-      name: Gute Nacht
-      icon: mdi:weather-night
-      hide_state: true
-      tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.cave_good_night
-        data: {}
-      icon_tap_action:
-        action: perform-action
-        perform_action: input_button.press
-        target:
-          entity_id: input_button.cave_good_night
-        data: {}
-      hold_action:
-        action: none
-      visibility:
-      - condition: state
-        entity: input_select.cave_message_language
-        state: Deutsch
     - type: markdown
       content: |
-        {% set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
-        {%- set ns = namespace(on=[], lost=[]) -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {% set ns = namespace(on=[], lost=[]) -%}
         {%- for entity, name, stays in [["switch.kitchen_lamp", "Kitchen lamp", false],
           ["light.hall_lamp", "Hall lamp", true]] -%}
         {%- if is_state(entity, 'on') -%}
-        {%- set mark = (' (bleibt an)' if de else ' (stays on)') if stays else '' -%}
-        {%- set ns.on = ns.on + [name ~ mark] -%}
+        {%- set ns.on = ns.on + [cave_name(name) ~ ' (stays on)' if stays else cave_name(name)] -%}
         {%- elif not is_state(entity, 'off') -%}
-        {%- set ns.lost = ns.lost + [name] -%}
+        {%- set ns.lost = ns.lost + [cave_name(name)] -%}
         {%- endif -%}
         {%- endfor -%}
-        {%- if ns.on %}{{ 'An' if de else 'On' }}: {{ ns.on | join(', ') }}.
+        {%- if ns.on %}On: {{ ns.on | join(', ') }}.
         {%- elif ns.lost -%}
-        {{ 'Keine erreichbare Lampe ist an.' if de else 'No reachable lamp is on.' }}
-        {%- else %}{{ 'Keine Lampe ist an.' if de else 'No lamp is on.' }}{% endif -%}
-        {%- if ns.lost %} {{ 'Nicht erreichbar' if de else 'Not reachable' }}: {{
+        No reachable lamp is on.
+        {%- else %}No lamp is on.{% endif -%}
+        {%- if ns.lost %} Not reachable: {{
           ns.lost | join(', ') }}.{% endif %}
 
-        {% set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
-        {%- set names = {"kitchen": "Kitchen",
+        {% set names = {"kitchen": "Kitchen",
           "study": "Study"} -%}
         {%- set ns = namespace(open=[], maybe=[]) -%}
         {%- for room in state_attr('sensor.cave_open_windows', 'rooms') or [] -%}
         {%- set name = names.get(room.id, room.id | replace('_', ' ')) -%}
-        {%- if room.source == 'contact' %}{% set ns.open = ns.open + [name] -%}
-        {%- else %}{% set ns.maybe = ns.maybe + [name] %}{% endif -%}
+        {%- if room.source == 'contact' %}{% set ns.open = ns.open + [cave_name(name)] -%}
+        {%- else %}{% set ns.maybe = ns.maybe + [cave_name(name)] %}{% endif -%}
         {%- endfor -%}
         {%- set watched = (state_attr('sensor.cave_open_windows', 'watched') or []) | count -%}
-        {%- if ns.open %}{{ 'Fenster offen' if de else 'Window open' }}: {{
+        {%- if ns.open %}Window open: {{
           ns.open | join(', ') }}. {% endif -%}
-        {%- if ns.maybe %}{{ 'Vielleicht offen' if de else 'Maybe open' }}: {{
+        {%- if ns.maybe %}Maybe open: {{
           ns.maybe | join(', ') }}. {% endif -%}
         {%- if not ns.open and not ns.maybe -%}
-        {{ 'Kein offenes Fenster bekannt.' if de else 'No open window known.' }} {% endif -%}
+        No open window known. {% endif -%}
         {%- if watched < 2 -%}
-        {{ 'Überwacht: %d von 2 Räumen.' % watched if de else 'Watched: %d of 2 rooms.' % watched }}
+        Watched: {{ cave_number(watched) }} of 2 rooms.
         {%- endif %}
       text_only: true
     - type: markdown

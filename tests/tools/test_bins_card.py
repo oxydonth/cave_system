@@ -6,6 +6,7 @@ and review the diff. The templates are rendered by Home Assistant's own engine.
 """
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ from tools.render_dashboard import (
     DashboardError,
     bins_list_template,
     bins_summary_template,
+    speaking,
     check_dashboard,
     main,
     render_file,
@@ -72,13 +74,9 @@ def test_the_cards_of_a_home_with_bins() -> None:
         }
     ]
     assert card["tap_action"] == {"action": "navigate", "navigation_path": "/cave-heating/more"}
-    headings = {
-        c["heading"]: c["visibility"]
-        for c in view(dashboard, "more")
-        if c.get("heading") in ("Bins", "Müll")
-    }
-    assert headings["Bins"][0]["state_not"] == "Deutsch"
-    assert headings["Müll"][0]["state"] == "Deutsch"
+    assert [c["heading"] for c in view(dashboard, "more") if c.get("heading") == "Bins"] == [
+        "Bins"
+    ]
     wall = yaml.safe_load(render_wall_file(HEATING, bins=BINS_FILE))
     assert wall["views"][0]["cards"][0]["bins"] == {"entity": BINS, "path": "/cave-heating/more"}
 
@@ -106,18 +104,19 @@ def test_the_command_line_takes_the_file(tmp_path: Path) -> None:
 
 def rendered(
     hass: HomeAssistant,
-    template: str,
+    template: Callable[[], str],
     next_date: str,
     bins: list[tuple[str, str | None]],
     last: str | None,
     *,
     german: bool = False,
 ) -> str:
-    hass.states.async_set("input_select.cave_message_language", "Deutsch" if german else "English")
+    with speaking("de" if german else "en"):
+        source = template()
     listed = [{"name": name, "date": date} for name, date in bins]
     hass.states.async_set(BINS, next_date, {"bins": listed, "last_date": last})
     # Line by line: Home Assistant's markdown card shows every line break.
-    return str(Template(template, hass).async_render(parse_result=False)).strip()
+    return str(Template(source, hass).async_render(parse_result=False)).strip()
 
 
 @pytest.fixture
@@ -132,7 +131,7 @@ TWO = [("Paper", "2030-03-02"), ("Organic", "2030-03-02"), ("Residual waste", "2
 
 @pytest.mark.usefixtures("clock")
 async def test_the_start_card_names_the_bins(hass: HomeAssistant) -> None:
-    summary = bins_summary_template()
+    summary = bins_summary_template
     # 22:30 UTC is 23:30 in Berlin, still Friday.
     assert rendered(hass, summary, "2030-03-02", TWO, "2030-11-30") == (
         "**Tomorrow: Paper, Organic** \u203a"
@@ -154,7 +153,7 @@ async def test_the_start_card_names_the_bins(hass: HomeAssistant) -> None:
 
 @pytest.mark.usefixtures("clock")
 async def test_the_list_says_every_bin_and_until_when(hass: HomeAssistant) -> None:
-    listing = bins_list_template()
+    listing = bins_list_template
     bins = [*TWO, ("Garden", None), ("Glass", "2030-03-01")]
     assert rendered(hass, listing, "2030-03-01", bins, "2030-11-30") == (
         "- **Paper**: Tomorrow\n- **Organic**: Tomorrow\n- **Residual waste**: Sat 9 Mar\n"
@@ -175,14 +174,13 @@ async def test_the_list_says_every_bin_and_until_when(hass: HomeAssistant) -> No
 @pytest.mark.usefixtures("clock")
 async def test_the_list_says_how_asking_the_form_went(hass: HomeAssistant) -> None:
     def listed(german: bool, **attributes: object) -> str:
-        hass.states.async_set(
-            "input_select.cave_message_language", "Deutsch" if german else "English"
-        )
+        with speaking("de" if german else "en"):
+            source = bins_list_template()
         bins = [{"name": "Paper", "date": "2030-03-09"}]
         hass.states.async_set(
             BINS, "2030-03-09", {"bins": bins, "last_date": "2030-11-30", **attributes}
         )
-        template = Template(bins_list_template(), hass)
+        template = Template(source, hass)
         return str(template.async_render(parse_result=False)).strip()
 
     plain = "- **Paper**: Sat 9 Mar\n\nThe dates reach until 30 Nov 2030."

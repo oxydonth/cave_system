@@ -6,7 +6,6 @@ made in the guard's language renders in a real Home Assistant is
 
 from __future__ import annotations
 
-import hashlib
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -23,39 +22,16 @@ from tools.render_dashboard import main
 INPUTS = inputs()
 
 
-def _record_exceptions(monkeypatch: pytest.MonkeyPatch) -> set[str]:
-    """The templates of the cards that hold both languages already, as the generator makes them."""
-    made: set[str] = set()
-
-    def recording(name: str, content: Callable[[Any], str]) -> None:
-        original = getattr(render_dashboard, name)
-
-        def wrapped(*args: Any) -> Any:
-            found = original(*args)
-            made.add(content(found))
-            return found
-
-        monkeypatch.setattr(render_dashboard, name, wrapped)
-
-    recording("camera_card", lambda card: card["content"])
-    recording("good_night_cards", lambda cards: cards[-1]["content"] if cards else "")
-    recording("_lived_in_cards", lambda cards: cards[0]["content"] if cards else "")
-    recording("bins_summary_template", lambda text: text)
-    recording("bins_list_template", lambda text: text)
-    return made
-
-
 def guarded(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, homes: dict[str, Home]
 ) -> tuple[list[str], str]:
     """The guard's problems for ``homes``, and every file made of them."""
     mark_table(monkeypatch)
-    excepted = _record_exceptions(monkeypatch)
     problems: list[str] = []
     made = ""
     for name, home in homes.items():
         files = render_home(home, tmp_path / name, LANGUAGE)
-        guard = Guard(owner_strings(home), excepted)
+        guard = Guard(owner_strings(home))
         for text in files:
             guard.file(text)
             made += text
@@ -120,18 +96,6 @@ def _title(monkeypatch: pytest.MonkeyPatch) -> None:
     def changed() -> dict[str, Any]:
         section = original()
         section["cards"][0]["heading"] = "Parcels of today"
-        return section
-
-    monkeypatch.setattr(render_dashboard, "_parcels_section", changed)
-
-
-def _bilingual_word(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A word of a bilingual card on a card that is shown in every language."""
-    original = render_dashboard._parcels_section
-
-    def changed() -> dict[str, Any]:
-        section = original()
-        section["cards"][0]["heading"] = "Holiday lamps paused"
         return section
 
     monkeypatch.setattr(render_dashboard, "_parcels_section", changed)
@@ -214,7 +178,6 @@ BRANCH = "{% if season == 'frozen' %}It is frozen.{% endif %}\n{{ ns.lines"
             "frost.risk",
             id="words that only look like an entity",
         ),
-        pytest.param(_bilingual_word, "Holiday lamps paused", id="a bilingual word elsewhere"),
         pytest.param(
             _added_to("BATTERY_TEMPLATE", "@STATES@", "{'unknown': 'gone'}"),
             "a word that is not from the table",
@@ -233,62 +196,6 @@ def test_a_text_past_the_table_fails_the_guard(
     problems, _made = guarded(monkeypatch, tmp_path, {"everything": INPUTS["everything"]})
 
     assert any(said in problem for problem in problems), problems
-
-
-# --- The exceptions -----------------------------------------------------------------------------
-
-# A home with every card that holds both languages of its own.
-BILINGUAL: Home = {
-    "heating": {
-        "version": 1,
-        "presence": ["person.guest"],
-        "holiday": {},
-        "rooms": [
-            {"id": "hall", "name": "Hall", "trvs": ["climate.a"], "windows": ["binary_sensor.w"]}
-        ],
-    },
-    "lamps": {
-        "version": 1,
-        "good_night": {"stays_on": ["hall_lamp"]},
-        "lamps": [
-            {
-                "id": "hall_lamp",
-                "name": "Hall lamp",
-                "entity": "switch.hall_lamp",
-                "lived_in": {"off_at": "23:00"},
-            }
-        ],
-    },
-    "cameras": {
-        "version": 1,
-        "cameras": [
-            {
-                "id": "hall_camera",
-                "name": "Hall camera",
-                "motion": "event.hall_motion",
-                "detection": "switch.hall_detection",
-                "live": "camera.hall_live",
-            }
-        ],
-    },
-    "bins": {"version": 1, "bins": [{"id": "paper", "name": "Paper"}]},
-}
-BILINGUAL_DIGEST = "aacd7f9eefd068fc34b9755f26e42888f61cf57b9d655fb21ec66e5954700d70"
-
-
-def test_the_bilingual_cards_are_as_they_were(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    excepted = _record_exceptions(monkeypatch)
-    render_home(BILINGUAL, tmp_path, "en")
-    templates = sorted(text for text in excepted if text)
-
-    assert len(templates) == 5
-    assert hashlib.sha256("\0".join(templates).encode()).hexdigest() == BILINGUAL_DIGEST, (
-        "A card with both languages changed, and the guard does not read it. Check that every "
-        "new word is there in English and in German (a text of one language belongs in "
-        "tools/dashboard_texts.py), then put the new digest into BILINGUAL_DIGEST."
-    )
 
 
 # --- Owner's names and the command line ---------------------------------------------------------
@@ -324,16 +231,28 @@ def test_a_name_appears_as_the_file_has_it(
 
 
 def test_the_command_line_takes_the_language(tmp_path: Path) -> None:
-    """Without ``--language``, and with German, which the table does not have yet, the bytes are
-    the English ones."""
+    """Without ``--language`` and with English the bytes are the same ones; German is written
+    with its line in the header of all three files and its language for the cards."""
     source = Path(__file__).parent / "golden" / "demo_home" / "heating.yaml"
-    for name, arguments in {"none": [], "de": ["--language", "de"]}.items():
+    for name, arguments in {"none": [], "en": ["--language", "en"], "de": ["--language", "de"]}.items():
         assert main([str(source), str(tmp_path / name / "heating.yaml"), *arguments]) == 0
 
     for file in ("heating.yaml", "wall.yaml", "floor_plan.yaml"):
-        assert (tmp_path / "de" / file).read_bytes() == (tmp_path / "none" / file).read_bytes()
+        assert (tmp_path / "en" / file).read_bytes() == (tmp_path / "none" / file).read_bytes()
+        german = (tmp_path / "de" / file).read_text(encoding="utf-8").splitlines()
+        assert german[2] == "# Language: de", file
+        english = (tmp_path / "none" / file).read_text(encoding="utf-8").splitlines()
+        assert not any(line.startswith("# Language") for line in english), file
+    wall = yaml.safe_load((tmp_path / "de" / "wall.yaml").read_text(encoding="utf-8"))
+    assert wall["views"][0]["cards"][0]["language"] == "de"
     golden = (source.parent / "dashboard.yaml").read_bytes()
     assert (tmp_path / "none" / "heating.yaml").read_bytes() == golden
+
+
+def test_every_text_has_both_languages() -> None:
+    for key, entry in dashboard_texts.TEXTS.items():
+        assert set(entry) == {"en", "de"}, key
+        assert entry["de"].strip(), key
 
 
 def test_the_command_line_refuses_another_language(

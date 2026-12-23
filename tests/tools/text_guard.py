@@ -18,14 +18,14 @@ import yaml
 from jinja2 import Environment, nodes
 
 from tools import dashboard_texts
-from tools.render_dashboard import BIN_WORDS, BUTTONS, MESSAGE_LANGUAGE, markdown_text
+from tools.render_dashboard import markdown_text
 
 LANGUAGE = "xx"
 # The signs the mark holds in its middle, where each place has to escape them.
 HARD = "'\"\\{%ü"
 _MARKED = re.compile(r"⟦[^⟦⟧]*⟧")
 HELPERS = ("cave_word", "cave_number", "cave_date", "cave_name", "cave_sentence")
-DATE_STYLES = ("clock", "long", "day_month", "weekday", "as_is")
+DATE_STYLES = ("clock", "long", "day_month", "weekday", "duration", "as_is")
 
 # Names that are written the same in every language: the parcel carriers.
 CARRIERS = ("DHL", "Hermes", "DPD", "UPS", "Amazon")
@@ -71,14 +71,6 @@ _TAG = re.compile(
 )
 _STRFTIME = re.compile(r"%[a-zA-Z]")
 
-# The exceptions of this step, removed by the later ones: the plain values of the cards of work
-# packages 74, 76, 80 and 81 that hold both languages already (step 2).
-BOTH_LANGUAGES = frozenset(
-    [word for _, english, german, _ in BUTTONS for word in (english, german)]
-    + list(BIN_WORDS["heading"])
-    # The two names of the pause's tile, one per language (work package 80).
-    + ["Holiday lamps paused", "Urlaubslampen pausiert"]
-)
 # The keys of a card whose value is a word of Home Assistant or of a card, not a text.
 TECHNICAL = frozenset(
     {
@@ -102,6 +94,7 @@ TECHNICAL = frozenset(
         "color",
         "id",
         "path",
+        "language",
     }
 )
 
@@ -123,12 +116,10 @@ def mark_table(monkeypatch: Any) -> dict[str, str]:
 class Guard:
     """One home's files against the guard."""
 
-    def __init__(self, owner: Iterable[str], excepted: set[str]) -> None:
+    def __init__(self, owner: Iterable[str]) -> None:
         shown = {form for name in owner for form in (name, " ".join(name.split()))}
         shown |= {markdown_text(name) for name in shown}
         self.owner = sorted((name for name in shown if len(name) > 1), key=len, reverse=True)
-        self.excepted = excepted
-        """The templates of this step's exceptions: the cards that hold both languages."""
         self.problems: list[str] = []
 
     def loose(self, text: str) -> str:
@@ -154,20 +145,18 @@ class Guard:
         """One generated dashboard."""
         self._value("", "", yaml.safe_load(text))
 
-    def _value(self, where: str, key: str, value: Any, bilingual: bool = False) -> None:
-        """``bilingual``: inside a card that is shown for one message language only."""
+    def _value(self, where: str, key: str, value: Any) -> None:
         if isinstance(value, dict):
-            bilingual = bilingual or _names_language(value.get("visibility"))
             for name, item in value.items():
                 if name == "content" and value.get("type") == "markdown":
                     self.template(f"{where}.content", item)
                 else:
-                    self._value(f"{where}.{name}", str(name), item, bilingual)
+                    self._value(f"{where}.{name}", str(name), item)
         elif isinstance(value, list):
             for index, item in enumerate(value):
-                self._value(f"{where}[{index}]", key, item, bilingual)
+                self._value(f"{where}[{index}]", key, item)
         elif isinstance(value, str):
-            if key in TECHNICAL or (bilingual and value in BOTH_LANGUAGES):
+            if key in TECHNICAL:
                 return
             if value.startswith(("mdi:", "/", "custom:")):
                 return
@@ -176,8 +165,6 @@ class Guard:
     # --- One template ---------------------------------------------------------------------------
 
     def template(self, where: str, source: str) -> None:
-        if source in self.excepted:
-            return
         # Parsed only, never rendered here, so escaping does not come into it.
         tree = Environment(autoescape=True).parse(source)
         _Template(self, where, tree).check()
@@ -323,15 +310,6 @@ class _Template:
                 value is not None and self._safe(value, seen | {name}) for value in values or []
             )
         return False
-
-
-def _names_language(conditions: Any) -> bool:
-    """Whether a card's ``visibility`` depends on the message language."""
-    if isinstance(conditions, dict):
-        return conditions.get("entity") == MESSAGE_LANGUAGE or _names_language(
-            conditions.get("conditions")
-        )
-    return isinstance(conditions, list) and any(map(_names_language, conditions))
 
 
 def _fixed(node: nodes.Node) -> Iterator[str]:

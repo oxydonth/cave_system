@@ -65,14 +65,6 @@ def _is_open_form(card: dict[str, Any]) -> bool:
     return card.get("type") == "tile" and card.get("icon") == WINDOW_OPEN_ICON
 
 
-def _is_german(card: dict[str, Any]) -> bool:
-    """The German form of a button, shown instead of the English one (work package 76)."""
-    return any(
-        condition.get("entity") == "input_select.cave_message_language" and "state" in condition
-        for condition in card.get("visibility", [])
-    )
-
-
 def _has_home_mode_tile(dashboard: dict[str, Any]) -> bool:
     return any(
         card.get("entity") == "select.cave_home_mode" and card.get("name") == "Home mode"
@@ -81,8 +73,8 @@ def _has_home_mode_tile(dashboard: dict[str, Any]) -> bool:
 
 
 def counted(cards: list[dict[str, Any]]) -> int:
-    """Top-level cards, a room's line once, and a button of work package 76 once."""
-    return len([card for card in cards if not _is_open_form(card) and not _is_german(card)])
+    """Top-level cards, a room's line once."""
+    return len([card for card in cards if not _is_open_form(card)])
 
 
 def _all_cards(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
@@ -173,9 +165,7 @@ def test_the_start_view_comes_in_its_order() -> None:
         ("tile", "Kitchen lamp"),
         ("tile", "Hall lamp"),
         ("tile", "Everything off"),
-        ("tile", "Alles aus"),
         ("tile", "Good night"),
-        ("tile", "Gute Nacht"),
         ("markdown", None),
         ("markdown", None),
         ("tile", "Garage door"),
@@ -184,7 +174,7 @@ def test_the_start_view_comes_in_its_order() -> None:
         ("markdown", None),
     ]
     assert cards[0]["show_empty"] is False
-    assert "**Remote**" in cards[17]["content"]
+    assert "**Remote**" in cards[15]["content"]
     assert cards[-1]["content"].startswith("**More**")
     assert cards[-1]["tap_action"] == {
         "action": "navigate",
