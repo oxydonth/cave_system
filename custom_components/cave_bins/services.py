@@ -34,7 +34,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             )
         runtime = entry.runtime_data
         if runtime is not None and result.config == runtime.config:
-            runtime.async_set_dates(result.dates)
+            await runtime.async_set_dates(result.dates, result.mark)
             return
         await hass.config_entries.async_reload(entry.entry_id)
 
