@@ -14,7 +14,9 @@
 # the real unit. `min_off` is the least the validator allows, one minute: less would not protect
 # a real compressor. The command budget is the most the validator allows, as a demo's hour holds
 # what would be many hours of a real one (the end-to-end scenarios send about as many commands
-# within an hour as the default of 20).
+# within an hour as the default of 20). `max_starts_per_hour` is the most the validator allows for
+# the same reason: one scenario starts the unit four times within minutes, as often as the default
+# allows in an hour, and the next would wait for the rest of the hour.
 version: 1
 timing:
   start_delay: 10
@@ -26,6 +28,7 @@ timing:
   retry_interval: 60
   command_spacing: 3
   command_budget_per_hour: 60
+  max_starts_per_hour: 12
   sensor_stale: 600
 rooms:
   - id: bedroom
