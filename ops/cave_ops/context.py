@@ -100,6 +100,9 @@ class Context:
     """The root of the host's own files, where ``cave watch`` and ``status`` read the state of the
     operating system's updates (``commands/_os_updates.py``); tests give a directory of their
     own."""
+    language_answers: list[str | None] = field(default_factory=list)
+    """What Home Assistant answered about the dashboard's language in this run
+    (``dashboard.asked_language``); empty until it was asked."""
     compose_files: tuple[str, ...] = ()
     """Overlay files given to Compose after ``compose.yaml`` (the demo adds ``compose.sim.yaml``).
 
