@@ -79,7 +79,7 @@ Find the start of the message in the left column.
 | `Not updating to v…: the validator could not run (the validator could not read the file it was given …)` | The validator ran but could not open the staged copy of `heating.yaml` (it judged nothing). | Unchanged. Not remembered as failed. | Nothing; the next night tries again. If it repeats, look at `journalctl -u cave-update.service`. |
 | `… had put the state in place but was cut off before it started the stack. The stack was started …` | A restore or an `--undo` was cut off (or its `up` failed) after the state was in place; this run (often the boot's) started the stack. | Running, as the message says. | Nothing, or see the stack's health in the message. If it is not healthy after a restore, `sudo ./cave restore --undo` still puts the state from before back ([Restoring a backup](#restoring-a-backup)). |
 | `Restored … The stack is not healthy: … sudo ./cave restore --undo puts the state from before the restore back` | The restore put the state in place and started the stack, but it was not healthy when the restore stopped waiting (15 minutes, `--timeout`). | Running, not healthy; the restore's marker stays, `cave status` shows `RESTORED`. Nothing refuses because of it. | Fix what the message names (`sudo -u cave ./cave status`), or put the state from before back with `sudo ./cave restore --undo`. Once the stack is healthy, the next `cave update` (the nightly run, or `sudo ./cave update --recover`) forgets the restore. |
-| `Restored … This release's validator REJECTS the applied …` | An applied copy in the archive (`heating.yaml`, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml` or `laundry.yaml`) is not accepted by the release checked out here, for example one taken with an older release whose validator was less strict. The validator's messages name the room and field. | Restored and started (unless `--no-start`); what that copy describes does not run, so the stack is not healthy. Exit status 1, alert `restored copy rejected`. | Fix the named edited file (`cave/heating.yaml`, …) and run `sudo -u cave ./cave apply`, or restore another archive. If the message also offers `sudo ./cave restore --undo` (the stack was started and is not healthy), that puts the state from before back. |
+| `Restored … This release's validator REJECTS the applied …` | An applied copy in the archive (`heating.yaml`, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml`, `laundry.yaml` or `tv.yaml`) is not accepted by the release checked out here, for example one taken with an older release whose validator was less strict. The validator's messages name the room and field. | Restored and started (unless `--no-start`); what that copy describes does not run, so the stack is not healthy. Exit status 1, alert `restored copy rejected`. | Fix the named edited file (`cave/heating.yaml`, …) and run `sudo -u cave ./cave apply`, or restore another archive. If the message also offers `sudo ./cave restore --undo` (the stack was started and is not healthy), that puts the state from before back. |
 | `cave restore --undo`: `… is not complete in …/before-restore-… (missing: …), so --undo cannot put it back` / `… had no state before it …: --undo would leave an empty state` | The set-aside state from before the restore was removed (in whole or in part), or there was none (a restore onto a new server or an empty directory). | Nothing was changed. | Restore another archive (`sudo ./cave restore <archive>`), or the same one again. |
 | `cave restore`: `… is neither a file nor a symbolic link, and the archive holds a compose.override.yaml to put in its place` | `/opt/cave/compose.override.yaml` is a directory or something else that cannot be kept as a copy. | Nothing was changed. | Move it away, then restore again. |
 | `cave restore`: `… is neither empty nor a cave state directory` | The chosen target holds something else. | Nothing was changed. | Check `--data` (or `CAVE_DATA` in `.env`); `--force` only if you mean it. |
@@ -393,7 +393,7 @@ share (concept section 4.5):
    heating dashboard (`/var/lib/cave/homeassistant/dashboards/heating.yaml`) from the applied
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
    an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml`,
-   `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml` and `laundry.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
+   `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml`, `laundry.yaml` and `tv.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
    and applies nothing. The same run makes the wall's, the neon look's and the floor plan's files
    beside it (`dashboards/wall.yaml`, `dashboards/neon.yaml`, `dashboards/floor_plan.yaml`). Each file is replaced in one step, and left untouched when it comes out
    the same. Nothing is reloaded, as after `./cave apply`: Home Assistant reads a changed
@@ -1597,6 +1597,18 @@ Only in a home with `cave/bins.yaml` ([bins.md](bins.md)).
   fix the named field in `/var/lib/cave/homeassistant/cave/bins.yaml`, run
   `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
 - **A home without bin days:** nothing of them is validated, written, generated or reloaded.
+
+## The TV during updates, backups and restores
+
+Only in a home with `cave/tv.yaml` ([tv.md](tv.md)).
+
+- **What the backup contains.** `cave/tv.yaml` and its applied copy. The generated automations are
+  written again after a restore.
+- **A refused update** for the TV's configuration says `it does not accept the applied tv.yaml`:
+  fix the named field in `/var/lib/cave/homeassistant/cave/tv.yaml`, run `sudo -u cave ./cave apply`,
+  then `sudo ./cave update --force`.
+- **A release without the TV** leaves `tv.yaml` unread.
+- **A home without a TV:** nothing of it is validated, written or generated.
 
 ## The garage door during updates, backups and restores
 

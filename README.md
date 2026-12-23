@@ -67,7 +67,9 @@ the dryer is done, from the power its smart plug measures, which nothing ever sw
 own checklist; a home without a laundry configuration has none of it.
 Optional, after step 6: [parcels](docs/parcels.md), the dashboard shows which parcels are on their
 way, from the carriers' e-mails; a home without a parcels configuration has none of it. And
-[bin days](docs/bins.md): a message the evening before a collection, from the city's calendar file.
+[bin days](docs/bins.md): a message the evening before a collection, from the city's calendar file. And
+[the TV](docs/tv.md): what is on, off with "Good night", and short messages on the screen while it
+is on.
 
 Optional, after step 3: [a backup outside the home](docs/offsite.md), the newest backup encrypted on
 storage elsewhere, tested once a month.

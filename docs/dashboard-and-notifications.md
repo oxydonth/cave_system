@@ -48,6 +48,7 @@ rooms view before:
 | Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17): a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy (and euros, with `price_entity`). Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
 | Parcels | Only with parcels (`cave/parcels.yaml`, concept section 19, [parcels.md](parcels.md)): the heading "Parcels" and a line per parcel with its carrier and its day and time window, or its status, and a note when the mailbox has been unreachable for more than a day |
 | Bins | Only with bin days (`cave/bins.yaml`, concept section 21, [bins.md](bins.md)): the heading "Bins" ("Müll" with the message language Deutsch), every bin's next date and until when the dates reach, or that no date is left; with the city's form also what asking it came to and the number of unknown entries, when there is something |
+| TV | Only with a TV (`cave/tv.yaml`, concept section 23, [tv.md](tv.md)): what is on, or "Off", and while it is on its play, pause and volume keys and "Switch off" |
 | Temperatures, 24 hours | The flat's temperatures over the last 24 hours (below) |
 
 **Where each thing went.** Work package 68 moved, and removed, these parts of the rooms view;
@@ -140,6 +141,8 @@ start view, only while a collection is today or tomorrow, a line such as "Tomorr
 (a tap opens "More"), and "No bin dates left" once none is; on "More" every bin's next date and until
 when the dates reach. Unlike the other words of the dashboard, these follow the message language
 (**Notify: message language**): English or German. Built-in cards.
+
+**The TV's card.** Only with `cave/tv.yaml` (concept section 23, [tv.md](tv.md)): on the start view the TV's name and what is on, in the message language. While the TV is `on`, a tile with volume down, play, pause and volume up, and "Switch off". No tap or hold action: the dialog behind them has a power key. The wall card has the same, in the browser's language. A home without `tv.yaml` has none of this.
 
 **Everything off and Good night.** With a lamp in `cave/lamps.yaml`, after the tiles: the button
 "Everything off" and, with the key `good_night`, "Good night"; a tap acts at once. Under them one

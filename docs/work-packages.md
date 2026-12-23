@@ -3400,7 +3400,7 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 
 ### WP82 — The TV
 
-**State:** planned on 22 December 2026; not started. Three pull requests, one after the other. A builder reads this head and the block of his step.
+**State:** planned on 22 December 2026; step 1 built, in review. Three pull requests, one after the other. A builder reads this head and the block of his step.
 
 **Waits for:** work packages 70, 72, 73 and 76, step 1 of 79 (the table of the dashboard's texts) and step 1 of 81 (the bins' message); step 2 also for its gate, a measurement; step 3 also for 80, which changes the lamps' rules.
 

@@ -5,8 +5,8 @@ Which one is used is set by the helper **Notify: message language**
 replaced by a value when the message is made. Some entries are pieces of other sentences.
 
 This page is written from the tables the system reads (`texts.py` of each integration and of the
-`cave` command, the notification package and `tools/cameras.py`) and checked against them by
-`tests/docs/test_messages.py`: change a table, then this page.
+`cave` command, the notification package, `tools/cameras.py` and `tools/tv.py`) and checked
+against them by `tests/docs/test_messages.py`: change a table, then this page.
 
 ## Notification package
 
@@ -600,6 +600,7 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | lamps validator | der Lampendatei |
 | laundry validator | der Wäschedatei |
 | parcels validator | der Paketdatei |
+| tv validator | der Fernseherdatei |
 | cameras validator | der Kameradatei |
 | bins validator | der Mülltonnendatei |
 | plan validator | der Grundrissdatei |
@@ -684,3 +685,13 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | %(name)s saw a movement at %(time)s. | %(name)s: Bewegung um %(time)s Uhr. |
 | %(name)s: its motion detection could not be set. Look in the camera maker's app. | %(name)s: Die Bewegungserkennung ließ sich nicht einstellen. Sieh in der App des Kameraherstellers nach. |
 | Open live picture | Live-Bild öffnen |
+
+## The TV (on its screen)
+
+| English | Deutsch |
+|---|---|
+| Parcels | Pakete |
+| %(count)s parcel today: %(list)s | %(count)s Paket heute: %(list)s |
+| %(count)s parcels today: %(list)s | %(count)s Pakete heute: %(list)s |
+| by %(time)s | bis %(time)s |
+| from %(time)s | ab %(time)s |
