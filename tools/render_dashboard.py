@@ -2090,7 +2090,30 @@ BIN_WORDS: dict[str, tuple[str, str]] = {
     "none_left": ("No bin dates left", "Keine Abholtermine mehr"),
     "no_date": ("no date", "kein Termin"),
     "until": ("The dates reach until", "Die Termine reichen bis"),
+    # What asking the city's form came to (rule T11), only while there is something to say.
+    "form": ("City form", "Formular der Stadt"),
+    "unreachable": ("it could not be reached", "nicht erreichbar"),
+    "refused": ("it refused to answer", "Antwort verweigert"),
+    "form_changed": ("it is not as expected", "anders als erwartet"),
+    "street_unknown": ("the street is not in its list", "die Straße steht nicht in seiner Liste"),
+    "not_a_calendar": ("it gave out no calendar", "es kam kein Kalender"),
+    "bin_missing": ("its calendar lacks a bin", "in seinem Kalender fehlt eine Tonne"),
+    "ends_earlier": (
+        "a calendar ends earlier than the dates before it, not taken",
+        "ein Kalender endet früher als die bisherigen Termine, nicht übernommen",
+    ),
+    "unknown_entries": ("Entries ahead that fit no bin", "Kommende Einträge ohne passende Tonne"),
 }
+# The words of rule T11.
+_PROBLEMS = (
+    "unreachable",
+    "refused",
+    "form_changed",
+    "street_unknown",
+    "not_a_calendar",
+    "bin_missing",
+    "ends_earlier",
+)
 _WEEKDAYS = (
     ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
     ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"),
@@ -2168,6 +2191,25 @@ def bins_list_template() -> str:
         + _word("until")
         + " {{ at.strftime('%d.%m.%Y') if de\n"
         "  else at.day ~ ' ' ~ at.strftime('%b %Y') }}.\n"
+        "{%- endif %}\n" + _bin_form_lines()
+    )
+
+
+def _bin_form_lines() -> str:
+    """With the city's form: how asking it went, and the entries that fit no bin (T11)."""
+    words = "".join(
+        f"  '{key}': '{BIN_WORDS[key][1]}'\n  if de else '{BIN_WORDS[key][0]}',\n"
+        for key in _PROBLEMS
+    )
+    return (
+        f"{{%- set problem = state_attr('{BINS}', 'problem') %}}\n"
+        "{%- if problem %}\n"
+        "{%- set problems = {\n" + words + "} %}\n"
+        "\n" + _word("form") + ": {{ problems.get(problem, problem) }}.\n"
+        "{%- endif %}\n"
+        f"{{%- set unfit = state_attr('{BINS}', 'unknown_entries') %}}\n"
+        "{%- if unfit %}\n"
+        "\n" + _word("unknown_entries") + ": {{ unfit }}.\n"
         "{%- endif %}\n"
     )
 

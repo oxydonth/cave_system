@@ -284,6 +284,32 @@ views:
         {{ 'Die Termine reichen bis' if de else 'The dates reach until' }} {{ at.strftime('%d.%m.%Y') if de
           else at.day ~ ' ' ~ at.strftime('%b %Y') }}.
         {%- endif %}
+        {%- set problem = state_attr('sensor.cave_bins', 'problem') %}
+        {%- if problem %}
+        {%- set problems = {
+          'unreachable': 'nicht erreichbar'
+          if de else 'it could not be reached',
+          'refused': 'Antwort verweigert'
+          if de else 'it refused to answer',
+          'form_changed': 'anders als erwartet'
+          if de else 'it is not as expected',
+          'street_unknown': 'die Straße steht nicht in seiner Liste'
+          if de else 'the street is not in its list',
+          'not_a_calendar': 'es kam kein Kalender'
+          if de else 'it gave out no calendar',
+          'bin_missing': 'in seinem Kalender fehlt eine Tonne'
+          if de else 'its calendar lacks a bin',
+          'ends_earlier': 'ein Kalender endet früher als die bisherigen Termine, nicht übernommen'
+          if de else 'a calendar ends earlier than the dates before it, not taken',
+        } %}
+
+        {{ 'Formular der Stadt' if de else 'City form' }}: {{ problems.get(problem, problem) }}.
+        {%- endif %}
+        {%- set unfit = state_attr('sensor.cave_bins', 'unknown_entries') %}
+        {%- if unfit %}
+
+        {{ 'Kommende Einträge ohne passende Tonne' if de else 'Entries ahead that fit no bin' }}: {{ unfit }}.
+        {%- endif %}
   - type: grid
     cards:
     - type: history-graph

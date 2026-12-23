@@ -15,6 +15,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.template import Template
 
+from custom_components.cave_bins.renewal import PROBLEMS
 from tools.render_dashboard import (
     BINS,
     DashboardError,
@@ -169,3 +170,31 @@ async def test_the_list_says_every_bin_and_until_when(hass: HomeAssistant) -> No
     assert rendered(hass, listing, "unknown", [("Paper", None)], None, german=True) == (
         "- **Paper**: kein Termin\n\nKeine Abholtermine mehr."
     )
+
+
+@pytest.mark.usefixtures("clock")
+async def test_the_list_says_how_asking_the_form_went(hass: HomeAssistant) -> None:
+    def listed(german: bool, **attributes: object) -> str:
+        hass.states.async_set(
+            "input_select.cave_message_language", "Deutsch" if german else "English"
+        )
+        bins = [{"name": "Paper", "date": "2030-03-09"}]
+        hass.states.async_set(
+            BINS, "2030-03-09", {"bins": bins, "last_date": "2030-11-30", **attributes}
+        )
+        template = Template(bins_list_template(), hass)
+        return str(template.async_render(parse_result=False)).strip()
+
+    plain = "- **Paper**: Sat 9 Mar\n\nThe dates reach until 30 Nov 2030."
+    assert listed(False) == plain
+    # Nothing to show: nothing is said.
+    assert listed(False, problem=None, unknown_entries=0) == plain
+    assert listed(False, problem="street_unknown", unknown_entries=2) == (
+        plain + "\n\nCity form: the street is not in its list.\n\nEntries ahead that fit no bin: 2."
+    )
+    assert listed(True, problem="ends_earlier").endswith(
+        "Formular der Stadt: ein Kalender endet früher als die bisherigen Termine, "
+        "nicht übernommen."
+    )
+    for word in PROBLEMS:
+        assert f": {word}." not in listed(False, problem=word)
