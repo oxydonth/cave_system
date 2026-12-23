@@ -100,14 +100,12 @@ def _added_to(name: str, old: str, new: str) -> Callable[[pytest.MonkeyPatch], N
 
 
 def _title(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = render_dashboard._parcels_section
+    original = render_dashboard._parcels_view
 
     def changed() -> dict[str, Any]:
-        section = original()
-        section["cards"][0]["heading"] = "Parcels of today"
-        return section
+        return original() | {"title": "Parcels of today"}
 
-    monkeypatch.setattr(render_dashboard, "_parcels_section", changed)
+    monkeypatch.setattr(render_dashboard, "_parcels_view", changed)
 
 
 def _wall_word(key: str, word: str) -> Callable[[pytest.MonkeyPatch], None]:

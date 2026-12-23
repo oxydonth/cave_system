@@ -82,8 +82,12 @@ After the first apply the integration reads at most the newest 30 messages of th
 ## 5. What you see
 
 - **The wall dashboard:** one chip while a parcel is expected or was delivered today, such as
-  "2 Pakete · Hermes heute 14:00–16:00"; a tap opens the list.
-- **The dashboard:** the same as a card on the start view, and the list on "More".
+  "2 Pakete · Hermes heute 14:00–16:00"; a tap opens the parcels' page.
+- **The dashboard:** the same as a card on the start view, which a tap opens too, and the card
+  "Parcels" on "More".
+- **The parcels' page:** a block per parcel with carrier, expected day and time window, and how it
+  stands; what comes next stands first. The back arrow in its header leads back to where you came
+  from, also to the wall dashboard.
 - **The entity** `sensor.cave_parcels`: the number of parcels not delivered yet; its attributes are
   in concept section 19.4.
 

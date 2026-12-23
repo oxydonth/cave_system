@@ -25,10 +25,11 @@ from tools.render_dashboard import (
     DashboardError,
     check_dashboard,
     main,
-    parcels_list_template,
+    parcels_page_template,
     parcels_summary_template,
     render_file,
     render_wall_file,
+    speaking,
 )
 
 HOME = Path(__file__).parent / "golden_parcels"
@@ -68,14 +69,28 @@ def test_the_cards_of_a_home_with_parcels() -> None:
     assert card["visibility"] == [
         {"condition": "numeric_state", "entity": PARCELS, "attribute": "listed", "above": 0}
     ]
-    assert card["tap_action"] == {"action": "navigate", "navigation_path": "/cave-heating/more"}
-    headings = [c.get("heading") for c in view(dashboard, "more")]
-    assert "Parcels" in headings
+    assert card["tap_action"] == {"action": "navigate", "navigation_path": "/cave-heating/parcels"}
     wall = yaml.safe_load(render_wall_file(HEATING, parcels=PARCELS_FILE))
     assert wall["views"][0]["cards"][0]["parcels"] == {
         "entity": PARCELS,
-        "path": "/cave-heating/more",
+        "path": "/cave-heating/parcels",
     }
+
+
+def test_the_page_is_a_subview_that_leads_back_where_it_was_opened() -> None:
+    dashboard = build()
+    (page,) = (item for item in dashboard["views"] if item["path"] == "parcels")
+    assert page["subview"] is True
+    assert "back_path" not in page  # the frontend then goes back in the history
+    (card,) = view(dashboard, "parcels")
+    assert card == {"type": "markdown", "content": parcels_page_template()}
+
+
+def test_more_leads_to_the_page_and_holds_no_list_of_its_own() -> None:
+    more = view(build(), "more")
+    assert not any("sensor.cave_parcels" in str(card) for card in more)
+    (link,) = [card for card in more if str(card.get("tap_action", "")).endswith("parcels'}")]
+    assert link["content"].startswith("**Parcels**")
 
 
 def test_a_home_without_parcels_has_none_of_it() -> None:
@@ -144,26 +159,169 @@ async def test_the_start_card_says_the_number_and_the_next_arrival(hass: HomeAss
     assert rendered(hass, summary, 0, [done]) == "**Parcel delivered** \u203a"
 
 
+def blocks(hass: HomeAssistant, lines: list[Any], **more: Any) -> list[str]:
+    """The page as its blocks, one line each."""
+    hass.states.async_set(PARCELS, "1", {"parcels": lines, "listed": len(lines)} | more)
+    text = str(Template(parcels_page_template(), hass).async_render(parse_result=False))
+    return [" ".join(part.split()) for part in text.split("\n---\n")]
+
+
 @pytest.mark.usefixtures("clock")
-async def test_the_list_says_every_parcel(hass: HomeAssistant) -> None:
-    lines = [
-        line("dpd", days=1, day_latest=(dt_util.now().date() + timedelta(days=2)).isoformat()),
-        line("ups", days=0, until="12:00"),
-        line("amazon", "not_delivered", None),
+async def test_the_page_says_every_parcel_what_comes_next_first(hass: HomeAssistant) -> None:
+    today = dt_util.now().date()
+    later = (today + timedelta(days=2)).isoformat()
+    lines = [  # the entity's order: what waits in a shop first, delivered ones last
+        line("hermes", "ready_for_pickup", None),
         line("dhl", days=-1, overdue=True),
+        line("ups", "out_for_delivery", **{"from": "14:00", "until": "16:00"}),
+        line("dpd", days=1, day_latest=later),
+        line("amazon", "not_delivered", None),
+        line("hermes", days=None),
+        line("dhl", "delivered"),
     ]
-    assert rendered(hass, parcels_list_template(), 4, lines) == (
-        "- **DPD**: by Wed 15.04. - **UPS**: today by 12:00 - **Amazon**: could not be "
-        "delivered - **DHL**: overdue"
-    )
-    assert rendered(hass, parcels_list_template(), 0, []) == "No parcel is expected."
+    assert blocks(hass, lines) == [
+        "### UPS **today 14:00\u201316:00** out for delivery",
+        "### Hermes **ready for pickup**",
+        "### DPD **by Wed 15.04.** announced",
+        "### Hermes **no day known yet** announced",
+        "### Amazon **could not be delivered**",
+        "### DHL **overdue** expected Sun 12.04.",
+        "### DHL **delivered today**",
+    ]
 
 
 @pytest.mark.usefixtures("clock")
-async def test_the_mailbox_unreachable_for_a_day_is_said_in_the_list(hass: HomeAssistant) -> None:
+async def test_a_day_that_has_passed_is_not_next(hass: HomeAssistant) -> None:
+    """Just after midnight the list is not yet marked overdue."""
+    lines = [line("dhl", days=-1), line("dpd", days=1), line("ups", days=0, until="12:00")]
+    assert blocks(hass, lines) == [
+        "### UPS **today by 12:00** announced",
+        "### DPD **tomorrow** announced",
+        "### DHL **Sun 12.04.** announced",
+    ]
+
+
+@pytest.mark.usefixtures("clock")
+async def test_without_a_parcel_the_page_says_so(hass: HomeAssistant) -> None:
+    assert blocks(hass, []) == ["No parcel is expected."]
+
+
+UNKNOWN = "Nothing is known about the parcels at the moment."
+
+
+@pytest.mark.usefixtures("clock")
+@pytest.mark.parametrize(
+    ("state", "attributes"),
+    [
+        (None, {}),
+        ("unknown", {"parcels": []}),
+        ("unavailable", {}),
+        ("0", {}),
+    ],
+)
+async def test_parcels_that_are_not_known_are_not_said_to_be_none(
+    hass: HomeAssistant, state: str | None, attributes: dict[str, Any]
+) -> None:
+    if state is not None:
+        hass.states.async_set(PARCELS, state, attributes)
+    text = str(Template(parcels_page_template(), hass).async_render(parse_result=False))
+    assert text.strip() == UNKNOWN
+
+
+@pytest.mark.usefixtures("clock")
+async def test_out_for_delivery_without_a_day_is_next_after_todays(hass: HomeAssistant) -> None:
+    out = line("dpd", "out_for_delivery", None)
+    far = line("dhl", days=5)
+    # The entity's order: the unknown day after the known ones.
+    assert blocks(hass, [far, out]) == [
+        "### DPD **out for delivery**",
+        "### DHL **Sat 18.04.** announced",
+    ]
+    assert rendered(hass, parcels_summary_template(), 2, [far, out]) == (
+        "**2 parcels** \u203a DPD out for delivery"
+    )
+    shop = line("hermes", "ready_for_pickup", None)
+    lines = [shop, line("ups", days=0), far, out]
+    assert [block.split()[1] for block in blocks(hass, lines)] == ["UPS", "DPD", "Hermes", "DHL"]
+
+
+@pytest.mark.usefixtures("clock")
+async def test_today_with_a_window_stands_before_without_and_before_by(
+    hass: HomeAssistant,
+) -> None:
+    today = dt_util.now().date()
+    by = line(
+        "dpd", days=-1, day_latest=(today + timedelta(days=1)).isoformat()
+    )  # "by tomorrow", the first day has come
+    lines = [by, line("dhl"), line("ups", until="12:00")]  # the page does not rely on the order
+    assert blocks(hass, lines) == [
+        "### UPS **today by 12:00** announced",
+        "### DHL **today** announced",
+        "### DPD **by tomorrow** announced",
+    ]
+    assert rendered(hass, parcels_summary_template(), 3, lines) == (
+        "**3 parcels** \u203a UPS today by 12:00"
+    )
+
+
+@pytest.mark.usefixtures("clock")
+async def test_an_overdue_range_names_its_last_day(hass: HomeAssistant) -> None:
+    latest = (dt_util.now().date() - timedelta(days=1)).isoformat()
+    lines = [line("dpd", days=-3, day_latest=latest, overdue=True)]
+    assert blocks(hass, lines) == ["### DPD **overdue** expected Sun 12.04."]
+
+
+@pytest.mark.usefixtures("clock")
+@pytest.mark.parametrize("day", ["soon", "2026-13-45", 7, ""])
+async def test_a_malformed_day_is_no_day(hass: HomeAssistant, day: Any) -> None:
+    lines = [line("dhl", day=day), line("dpd", overdue=True, day=day)]
+    assert blocks(hass, lines) == [
+        "### DHL **no day known yet** announced",
+        "### DPD **overdue**",
+    ]
+    assert rendered(hass, parcels_summary_template(), 2, lines) == "**2 parcels** \u203a On its way"
+
+
+@pytest.mark.usefixtures("clock")
+async def test_the_page_in_german(hass: HomeAssistant) -> None:
+    lines = [
+        line("hermes", "ready_for_pickup", None),
+        line("dhl", days=-1, overdue=True),
+        line("ups", "out_for_delivery", **{"from": "14:00", "until": "16:00"}),
+        line("dpd", "out_for_delivery", None),
+        line("amazon", days=None),
+        line("dhl", "not_delivered", None),
+        line("dhl", "delivered"),
+    ]
+    hass.states.async_set(PARCELS, "6", {"parcels": lines, "listed": 7})
+    with speaking("de"):
+        template = parcels_page_template()
+    text = str(Template(template, hass).async_render(parse_result=False))
+    assert [" ".join(part.split()) for part in text.split("\n---\n")] == [
+        "### UPS **heute 14:00\u201316:00 Uhr** in Zustellung",
+        "### DPD **in Zustellung**",
+        "### Hermes **abholbereit**",
+        "### Amazon **noch kein Termin bekannt** angekündigt",
+        "### DHL **nicht zugestellt**",
+        "### DHL **überfällig** erwartet So 12.04.",
+        "### DHL **heute zugestellt**",
+    ]
+    hass.states.async_set(PARCELS, "0", {"parcels": [], "listed": 0})
+    assert str(Template(template, hass).async_render(parse_result=False)).strip() == (
+        "Kein Paket erwartet."
+    )
+    hass.states.async_remove(PARCELS)
+    assert str(Template(template, hass).async_render(parse_result=False)).strip() == (
+        "Zu den Paketen ist gerade nichts bekannt."
+    )
+
+
+@pytest.mark.usefixtures("clock")
+async def test_the_mailbox_unreachable_for_a_day_is_said_on_the_page(hass: HomeAssistant) -> None:
     def since(hours: int) -> str:
         return (dt_util.utcnow() - timedelta(hours=hours)).isoformat()
 
     said = "has not been reachable for more than a day"
-    assert said not in rendered(hass, parcels_list_template(), 0, [], mailbox_since=since(23))
-    assert said in rendered(hass, parcels_list_template(), 0, [], mailbox_since=since(25))
+    assert said not in str(blocks(hass, [], mailbox_since=since(23)))
+    assert said in str(blocks(hass, [], mailbox_since=since(25)))
+    assert said in str(blocks(hass, [line("dhl")], mailbox_since=since(25)))

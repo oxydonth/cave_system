@@ -664,6 +664,23 @@ FIVE = [
             [_parcel("hermes", "ready_for_pickup", None), _parcel("dhl", days=1)],
             "2 parcels · Hermes ready for pickup",
         ),
+        (  # out for delivery without a day: before a shop and a later day, as on the page
+            3,
+            [
+                _parcel("hermes", "ready_for_pickup", None),
+                _parcel("dhl", days=5),
+                _parcel("dpd", "out_for_delivery", None),
+            ],
+            "3 parcels · DPD on the way",
+        ),
+        (  # a window of today before "by" a day whose first day has come
+            2,
+            [
+                _parcel("dpd", days=-1, day_latest=date.today().isoformat()),
+                _parcel("ups", days=0, until="12:00"),
+            ],
+            "2 parcels · UPS today by 12:00",
+        ),
     ],
 )
 def test_the_parcel_chip(browser: Browser, waiting: int, lines: list[Any], words: str) -> None:
@@ -680,14 +697,29 @@ def test_no_parcel_no_chip(browser: Browser) -> None:
     assert card.js("all('.chip.pk').length") == 0
 
 
-def test_the_parcel_chip_in_german_and_it_opens_the_list(browser: Browser) -> None:
+def test_the_parcel_chip_in_german_and_it_opens_the_page(browser: Browser) -> None:
     card = wall(browser)
     card.js("language = 'de'")
     _show(card, 2, FIVE[:2])
     assert card.text(".chip.pk") == "2 Pakete · Hermes heute 14:00–16:00"  # noqa: RUF001
     card.js("sr('.chip.pk').click()")
-    assert card.js("location.pathname") == "/cave-heating/more"
+    assert card.js("location.pathname") == "/cave-heating/parcels"
+    # What the frontend's back arrow looks at: without a `from` it leads to the start view.
+    assert card.js("history.state?.from !== undefined")
     assert card.calls() == []
+
+
+@pytest.mark.parametrize("look", ["wall", "neon"])
+def test_a_tap_on_the_parcel_chip_and_back(browser: Browser, look: str) -> None:
+    card = wall(browser) if look == "wall" else looked(browser, look, every(browser))
+    _show(card, 2, FIVE[:2])
+    before = card.js("location.pathname")
+    card.page.click(".chip.pk")
+    assert card.js("locations.at(-1)") == "/cave-heating/parcels"
+    card.js("history.back()")
+    card.wait(100)
+    assert card.js("location.pathname") == before
+    quiet(card)
 
 
 @pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
@@ -1702,7 +1734,7 @@ def test_every_control_of_the_neon_card_does_what_the_walls_does(
         (".info .warn", "/cave-heating/maintenance"),
         (".tab[data-go$='/maintenance']", "/cave-heating/maintenance"),
         (".rec button.t", "/cave-heating/room-living_room"),
-        (".pk", "/cave-heating/more"),
+        (".pk", "/cave-heating/parcels"),
     ]:
         card.js("locations.length = 0")
         config = card.js("card._c.settings_path")

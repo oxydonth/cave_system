@@ -253,20 +253,15 @@ class CaveWallCard extends HTMLElement {
     for (const e of this.$$(".pre, .res")) { e.style.display = ""; if (e.getBoundingClientRect().top < pm.getBoundingClientRect().bottom + 4) e.style.display = "none"; }
   }
   _reason(k) { const r = k.attributes.reason; return REASONS.includes(r) ? this._t(r) : ""; }
-  // One chip while a parcel is expected or was delivered today (concept section 19.4): their number and the next arrival.
+  // The parcels' chip (19.4).
   _parcels() {
     const s = this._c.parcels && this._st(this._c.parcels.entity), list = s?.attributes.parcels;
     if (!list?.length) return [];
     const n = num(s.state) || 0, live = list.filter(p => !["delivered", "not_delivered"].includes(p.status) && !p.overdue);
-    const due = p => p.status !== "ready_for_pickup" && (p.day_latest || p.day) >= day(0);
-    // Today's arrival before what waits in a shop, and that before a later day.
-    const next = live.find(p => due(p) && p.day <= day(0)) || live.find(p => p.status === "ready_for_pickup") || live.find(due);
-    let when = "";
-    if (next?.status === "ready_for_pickup") when = this._t("pickup");
-    else if (next) {
-      const last = next.day_latest || next.day;
-      when = [next.day_latest ? this._t("by") : "", this._day(last), next.from && next.until ? `${next.from}–${next.until}` : next.until ? `${this._t("by")} ${next.until}` : ""].filter(Boolean).join(" ");
-    }
+    const today = day(0), shop = p => p.status === "ready_for_pickup", due = p => !shop(p) && (p.day_latest || p.day) >= today, now = p => due(p) && p.day <= today;
+    // The page's order.
+    const next = live.find(p => now(p) && !p.day_latest) || live.find(now) || live.find(p => p.status === "out_for_delivery" && !p.day) || live.find(shop) || live.find(due), last = next && (next.day_latest || next.day);
+    const when = !next ? "" : shop(next) ? this._t("pickup") : !last ? this._t("onWay") : [next.day_latest ? this._t("by") : "", this._day(last), next.from && next.until ? `${next.from}–${next.until}` : next.until ? `${this._t("by")} ${next.until}` : ""].filter(Boolean).join(" ");
     const head = n ? `${n} ${this._t(n === 1 ? "parcel" : "parcels")}` : this._t("parcelDone");
     const tail = next ? `${this._t(next.carrier)} ${when}` : n ? this._t("onWay") : "";
     return [goChip("pk", this._c.parcels.path, "mdi:package-variant-closed", tail ? `${head} · ${tail}` : head)];
@@ -399,9 +394,9 @@ class CaveWallCard extends HTMLElement {
     if (!this._may[`${domain}.${service}`]?.includes(data.entity_id)) return Promise.reject(new Error(`not allowed: ${domain}.${service}`));
     return this._h.callService(domain, service, data).catch(e => this.dispatchEvent(new CustomEvent("hass-notification", {bubbles: true, composed: true, detail: {message: `${this._t("failed")}: ${e.message || e}`}})));
   }
-  _go(path) {  // only to the system's pages
+  _go(path) {  // only to the system's pages; with a `from`, the back arrow goes back
     if (!PATH.test(path)) return;
-    history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", {detail: {replace: false}, bubbles: true, composed: true}));
+    history.pushState({from: ""}, "", path); window.dispatchEvent(new CustomEvent("location-changed", {detail: {replace: false}, bubbles: true, composed: true}));
   }
   _ask(text, fn) { this._yes = fn; this.$(".ask p").textContent = text; this.$(".ask").classList.add("open"); this.$(".ask .no").focus({preventScroll: true}); }
   _select(i) { this._endDrag?.(false); this._flush(); this._sel = i; this._local = null; this._draw(); }

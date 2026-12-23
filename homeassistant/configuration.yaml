@@ -194,7 +194,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=64a5386a417d
+    - url: /local/cave/cave-wall-card.js?v=2b99efe3f7d9
       type: module
     - url: /local/cave/cave-plan-card.js?v=8703f240d958
       type: module

@@ -363,7 +363,20 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "parcels_many": _("{number} parcels", "{number} Pakete"),
     "parcels_delivered_title": _("Parcel delivered", "Paket zugestellt"),
     "parcels_none_next": _("On its way", "Unterwegs"),
+    "parcels_link": _(
+        "What is on its way, and when it is expected.",
+        "Was unterwegs ist und wann es erwartet wird.",
+    ),
+    "parcel_announced": _("announced", "angekündigt"),
+    "parcel_out": _("out for delivery", "in Zustellung"),
+    "parcel_delivered_today": _("delivered today", "heute zugestellt"),
+    "parcel_no_day": _("no day known yet", "noch kein Termin bekannt"),
+    "parcel_was_expected": _("expected {date}", "erwartet {date}"),
     "parcels_none": _("No parcel is expected.", "Kein Paket erwartet."),
+    "parcels_unknown": _(
+        "Nothing is known about the parcels at the moment.",
+        "Zu den Paketen ist gerade nichts bekannt.",
+    ),
     "parcels_mailbox": _(
         "The mailbox has not been reachable for more than a day, so the list may be out of date.",
         "Das Postfach ist seit über einem Tag nicht erreichbar, die Liste ist vielleicht veraltet.",
