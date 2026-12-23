@@ -45,6 +45,7 @@ async def test_a_run_is_told_in_german_and_a_change_of_language_sends_nothing(
         "actions": [
             {"action": f"CAVE_LAUNDRY_EMPTIED:washing_machine|{ended}", "title": "Ausgeräumt"}
         ],
+        "tv": True,
     }
     hass.states.async_set(SETTING, "English")
     await hass.async_block_till_done()

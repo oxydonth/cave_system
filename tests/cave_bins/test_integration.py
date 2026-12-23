@@ -173,6 +173,7 @@ async def test_one_message_at_the_time(home: Home) -> None:
             "message": "Tomorrow: paper, organic.",
             "notification_id": "cave_bins_collection",
             "tag": "cave_bins_collection",
+            "tv": True,
         }
     ]
 

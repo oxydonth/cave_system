@@ -288,7 +288,7 @@ BILINGUAL: Home = {
     "bins": {"version": 1, "bins": [{"id": "paper", "name": "Paper"}]},
     "tv": {"version": 1, "name": "TV", "tv": "media_player.tv", "cast": "media_player.cast"},
 }
-BILINGUAL_DIGEST = "43b776a867868eb44b3459bbb6ca72523b4725c8bfa26bf7d7fa58e0a7f41c4f"
+BILINGUAL_DIGEST = "2aa02b5bd3ab601eccb7bf575e7c919cc9be7665eae4f992423367947a011578"
 
 
 def test_the_bilingual_cards_are_as_they_were(
