@@ -292,7 +292,7 @@ BILINGUAL: Home = {
 # The summer hints' line about airing, for a room marked ``damp_in_summer``.
 BILINGUAL["heating"]["summer_hints"] = {}
 BILINGUAL["heating"]["rooms"][0]["damp_in_summer"] = True
-BILINGUAL_DIGEST = "43f045974dafba6ab1620896257b4c98c2c2053fce7ea992d6890079f752a153"
+BILINGUAL_DIGEST = "1064d16a9b6a42477b9d61220b38923f1d0b021c96080fb3141f79d13eeb5e5c"
 
 
 def test_the_bilingual_cards_are_as_they_were(

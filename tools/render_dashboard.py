@@ -1346,7 +1346,7 @@ def damp_line(room: Room | WatchedRoom) -> Card:
     the warnings' cards; "not known" while a reading is missing."""
     entity = f"binary_sensor.cave_{room.id}_airing_damp"
     on, off, unknown = (
-        f"'{texts.text(key, texts.GERMAN)}' if de else '{texts.text(key, texts.ENGLISH)}'"
+        f"'{texts.text(key, texts.GERMAN)}' if de\n  else '{texts.text(key, texts.ENGLISH)}'"
         for key in ("airing_damp_on", "airing_damp_off", "airing_damp_unknown")
     )
     content = (

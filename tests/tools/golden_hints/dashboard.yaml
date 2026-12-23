@@ -200,9 +200,12 @@ views:
       content: |
         {%- set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
         {%- set s = states('binary_sensor.cave_workshop_airing_damp') -%}
-        {% if s == 'on' %}{{ 'Lüften bringt jetzt Feuchte hinein' if de else 'Airing brings damp in now' }}
-        {%- elif s == 'off' %}{{ 'Lüften schadet jetzt nicht' if de else 'Airing does no harm now' }}
-        {%- else %}{{ 'Ob Lüften schadet, ist nicht bekannt' if de else 'Whether airing does harm is not known' }}{% endif %}
+        {% if s == 'on' %}{{ 'Lüften bringt jetzt Feuchte hinein' if de
+          else 'Airing brings damp in now' }}
+        {%- elif s == 'off' %}{{ 'Lüften schadet jetzt nicht' if de
+          else 'Airing does no harm now' }}
+        {%- else %}{{ 'Ob Lüften schadet, ist nicht bekannt' if de
+          else 'Whether airing does harm is not known' }}{% endif %}
       entity_id:
       - binary_sensor.cave_workshop_airing_damp
     - type: tile
@@ -215,9 +218,12 @@ views:
       content: |
         {%- set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
         {%- set s = states('binary_sensor.cave_cellar_airing_damp') -%}
-        {% if s == 'on' %}{{ 'Lüften bringt jetzt Feuchte hinein' if de else 'Airing brings damp in now' }}
-        {%- elif s == 'off' %}{{ 'Lüften schadet jetzt nicht' if de else 'Airing does no harm now' }}
-        {%- else %}{{ 'Ob Lüften schadet, ist nicht bekannt' if de else 'Whether airing does harm is not known' }}{% endif %}
+        {% if s == 'on' %}{{ 'Lüften bringt jetzt Feuchte hinein' if de
+          else 'Airing brings damp in now' }}
+        {%- elif s == 'off' %}{{ 'Lüften schadet jetzt nicht' if de
+          else 'Airing does no harm now' }}
+        {%- else %}{{ 'Ob Lüften schadet, ist nicht bekannt' if de
+          else 'Whether airing does harm is not known' }}{% endif %}
       entity_id:
       - binary_sensor.cave_cellar_airing_damp
   - type: grid
@@ -559,9 +565,12 @@ views:
       content: |
         {%- set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
         {%- set s = states('binary_sensor.cave_workshop_airing_damp') -%}
-        {% if s == 'on' %}{{ 'Lüften bringt jetzt Feuchte hinein' if de else 'Airing brings damp in now' }}
-        {%- elif s == 'off' %}{{ 'Lüften schadet jetzt nicht' if de else 'Airing does no harm now' }}
-        {%- else %}{{ 'Ob Lüften schadet, ist nicht bekannt' if de else 'Whether airing does harm is not known' }}{% endif %}
+        {% if s == 'on' %}{{ 'Lüften bringt jetzt Feuchte hinein' if de
+          else 'Airing brings damp in now' }}
+        {%- elif s == 'off' %}{{ 'Lüften schadet jetzt nicht' if de
+          else 'Airing does no harm now' }}
+        {%- else %}{{ 'Ob Lüften schadet, ist nicht bekannt' if de
+          else 'Whether airing does harm is not known' }}{% endif %}
       entity_id:
       - binary_sensor.cave_workshop_airing_damp
   - type: grid
