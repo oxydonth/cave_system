@@ -671,6 +671,11 @@ def test_only_the_tv_card_may_call_the_media_players_services() -> None:
         ("this._h = h;", "this._h = h; window.dispatchEvent(1);", "`window`"),
         ("this._h = h;", "this._h = h; this._h.callWS({});", "this use of `_h`"),
         ("this._h = h;", "this._h = h; other(this._h);", "this use of `_h`"),
+        ("this._h = h;", "this._h = h; other(h);", "may only keep `hass`"),
+        ("this._h = h;", "this._h = h; this.parentElement.x = h;", "may only keep `hass`"),
+        ("this._h = h;", "this.parentElement.x = this._h = h;", "may only keep `hass`"),
+        ("this._h = h;", "this._h = h; other(arguments[0]);", "may only keep `hass`"),
+        ("show(h, c) {", "show(x, c) { other(x);", "by that signature"),
     ],
 )
 def test_the_tv_card_is_refused_anything_more(old: str, new: str, said: str) -> None:

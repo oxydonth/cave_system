@@ -483,6 +483,28 @@ def _tables(name: str, code: str) -> list[tuple[int, str]]:
     return found
 
 
+def _body(code: str, after: int) -> str:
+    """What is between the brace that ends before ``after`` and the one that closes it."""
+    end, depth = after, 1
+    while depth and end < len(code):
+        depth += {"{": 1, "}": -1}.get(code[end], 0)
+        end += 1
+    return code[after:end]
+
+
+def _handed(name: str, source: Source) -> list[str]:
+    """The TV card gets ``hass`` by ``show(h, c)``: there it may only be kept as ``this._h``,
+    as a statement of its own; what is read is read from ``this._h``, whose forms are fixed."""
+    shows = list(re.finditer(r"\bshow\(h, c\) \{", source.code))
+    if len(shows) != 1:
+        return [f"{name}: `show(h, c)` must be there once, by that signature"]
+    body = "{" + _body(source.code, shows[0].end())
+    left = re.sub(r"(?<=[{;])(\s*)this\._h = h;", r"\1", body)
+    if re.search(r"(?<![.\w$])h\b|(?<![.\w$])arguments\b", left):
+        return [f"{name}: `show` may only keep `hass` as `this._h`"]
+    return []
+
+
 def _general(name: str, text: str, source: Source) -> list[str]:
     """The rules every card is held to."""
     found: list[str] = []
@@ -519,13 +541,11 @@ def _general(name: str, text: str, source: Source) -> list[str]:
             if not any(start <= m.start() and m.end() <= end for start, end in allowed):
                 found.append(f"{at(m.start())}: this use of `{word}` is not allowed")
     for match in re.finditer(r"\bset hass\(h\) \{", source.code):
-        body, depth = match.end(), 1
-        while depth and body < len(source.code):
-            depth += {"{": 1, "}": -1}.get(source.code[body], 0)
-            body += 1
-        setter = source.code[match.end() : body].replace("this._h = h;", "")
+        setter = _body(source.code, match.end()).replace("this._h = h;", "")
         if re.search(r"(?<![.\w$])h\b", setter):
             found.append(f"{at(match.start())}: `hass` may only be kept as `this._h`")
+    if name == TV:
+        found += _handed(name, source)
     for match in re.finditer(r"\bset(Timeout|Interval)\(\s*[\"'`]", source.code):
         found.append(f"{at(match.start())}: a timer with code in a string is not allowed")
     for match in re.finditer(r"\bsetAttribute\b", source.code):
