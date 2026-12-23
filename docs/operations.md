@@ -1599,6 +1599,20 @@ Only in a home with `cave/bins.yaml` ([bins.md](bins.md)).
   `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
 - **A home without bin days:** nothing of them is validated, written, generated or reloaded.
 
+## The weather warnings during updates, backups and restores
+
+Only in a home with `cave/dwd.yaml` ([weather-warnings.md](weather-warnings.md)).
+
+- **What the backup contains.** `cave/dwd.yaml`, its applied copy and `.storage/cave_dwd` (the events a
+  message was sent for, nothing of your place). The DWD integration's own entry, which names your
+  municipality, is in Home Assistant's storage, which the backup includes as well.
+- **After a restore** nothing is judged until a new answer of the weather service came; sent messages
+  still end on time.
+- **A refused update** for the warnings' configuration says `it does not accept the applied dwd.yaml`:
+  fix the named field in `/var/lib/cave/homeassistant/cave/dwd.yaml`, run
+  `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
+- **A home without weather warnings:** nothing of them is validated, written, generated or reloaded.
+
 ## The garage door during updates, backups and restores
 
 Only in a home with a garage door ([garage-door.md](garage-door.md)).

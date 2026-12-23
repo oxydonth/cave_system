@@ -5,8 +5,6 @@
 const TEXT = {
   en: {comfort: "Comfort", eco: "Eco", boost: "Boost", override: "By hand", away: "Away", window: "Window open",
     room_off: "Off", summer: "Summer", mould: "Mould protection", holiday: "Holiday", warmup: "Warming up", preheat: "Pre-heating",
-    parcel: "parcel", parcels: "parcels", parcelDone: "Parcel delivered", onWay: "on the way", today: "today", tomorrow: "tomorrow", by: "by", pickup: "ready for pickup",
-    noBins: "No bin dates left",
     running: "running", done: "done", stopped: "interrupted", idle: "off",
     "clear-night": "Clear", cloudy: "Cloudy", fog: "Fog", hail: "Hail", lightning: "Thunderstorm", "lightning-rainy": "Thunderstorm",
     partlycloudy: "Partly cloudy", pouring: "Heavy rain", rainy: "Rain", snowy: "Snow", "snowy-rainy": "Sleet", sunny: "Sunny",
@@ -19,14 +17,12 @@ const TEXT = {
     back: "Back home", lowered: "Heating is lowered", lower: "Lower the heating", settings: "Settings", cancel: "Cancel",
     confirm: "Please confirm", ok: "OK", askAway: "Lower the heating? It stays low until someone presses “Back home”.",
     askBack: "Let the heating follow the schedule again?", failed: "That did not work", minutes: "min", hours: "h",
-    off_off: "Off", unit: "°C", page: "Open the room's page",
+    unit: "°C", page: "Open the room's page",
     allOff: "Everything off", goodNight: "Good night", lampsOn: "On", noLamp: "No lamp is on.", noneReached: "No reachable lamp is on.",
     stays: "stays on", lampsLost: "Not reachable", winOpen: "Window open", winMaybe: "Maybe open", winNone: "No open window known.", winSeen: "Watched: {n} of {m} rooms.",
     watching: "watching", notWatching: "not watching", paused: "paused"},
   de: {comfort: "Komfort", eco: "Eco", boost: "Boost", override: "Von Hand", away: "Abwesend", window: "Fenster offen",
     room_off: "Aus", summer: "Sommer", mould: "Schimmelschutz", holiday: "Urlaub", warmup: "Aufheizen", preheat: "Vorheizen",
-    parcel: "Paket", parcels: "Pakete", parcelDone: "Paket zugestellt", onWay: "unterwegs", today: "heute", tomorrow: "morgen", by: "bis", pickup: "abholbereit",
-    noBins: "Keine Abholtermine mehr",
     running: "läuft", done: "fertig", stopped: "unterbrochen", idle: "aus",
     "clear-night": "Klar", cloudy: "Bewölkt", fog: "Nebel", hail: "Hagel", lightning: "Gewitter", "lightning-rainy": "Gewitter",
     partlycloudy: "Leicht bewölkt", pouring: "Starkregen", rainy: "Regen", snowy: "Schnee", "snowy-rainy": "Schneeregen", sunny: "Sonnig",
@@ -39,7 +35,7 @@ const TEXT = {
     back: "Wieder da", lowered: "Heizung ist abgesenkt", lower: "Heizung absenken", settings: "Einstellungen", cancel: "Abbrechen",
     confirm: "Bitte bestätigen", ok: "OK", askAway: "Heizung absenken? Sie bleibt niedrig, bis jemand „Wieder da“ drückt.",
     askBack: "Heizung wieder nach Zeitplan laufen lassen?", failed: "Hat nicht geklappt", minutes: "Min.", hours: "Std.",
-    off_off: "Aus", unit: "°C", page: "Seite des Raums öffnen",
+    unit: "°C", page: "Seite des Raums öffnen",
     allOff: "Alles aus", goodNight: "Gute Nacht", lampsOn: "An", noLamp: "Keine Lampe ist an.", noneReached: "Keine erreichbare Lampe ist an.",
     stays: "bleibt an", lampsLost: "Nicht erreichbar", winOpen: "Fenster offen", winMaybe: "Vielleicht offen", winNone: "Kein offenes Fenster bekannt.", winSeen: "Überwacht: {n} von {m} Räumen.",
     watching: "beobachtet", notWatching: "beobachtet nicht", paused: "pausiert"},
@@ -50,7 +46,6 @@ const WEATHER = {"clear-night": "mdi:weather-night", cloudy: "mdi:weather-cloudy
   sunny: "mdi:weather-sunny", windy: "mdi:weather-windy", "windy-variant": "mdi:weather-windy-variant", exceptional: "mdi:alert"};
 const ALERTS = {problems: "mdi:alert", windows: "mdi:window-open", humidity: "mdi:water-alert", battery: "mdi:battery-alert", unavailable: "mdi:lan-disconnect"};
 const MACHINE = ["running", "done", "stopped", "idle"];
-const CARRIERS = {dhl: "DHL", hermes: "Hermes", dpd: "DPD", ups: "UPS", amazon: "Amazon"};
 const REASONS = ["comfort", "eco", "boost", "override", "away", "window", "room_off", "summer", "mould", "holiday", "warmup", "preheat"];
 const PRESETS = [["comfort", "mdi:sofa"], ["eco", "mdi:leaf"], ["boost", "mdi:rocket-launch"]];
 const HOURS = 24, IDLE_MS = 120000, A0 = 135, SWEEP = 270, R = 174;
@@ -81,7 +76,7 @@ button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .clock{font-size:2.5em;font-weight:300;line-height:1;font-variant-numeric:tabular-nums}.clock small{font-size:.38em;color:var(--ink2);margin-left:.7em;font-weight:400}
 .chips{display:flex;flex-wrap:wrap;gap:.6em;align-items:center}.chips.r{justify-content:flex-end}
 .chip{display:inline-flex;align-items:center;gap:.45em;height:2.5em;padding:0 1em;border-radius:1.3em;white-space:nowrap;font-weight:500}
-.chip.pk,.chip.bins{white-space:normal;height:auto;min-height:2.5em;text-align:left;max-width:100%}.chip.pk ha-icon,.chip.bins ha-icon{flex:none}.chip ha-icon{--mdc-icon-size:1.3em;color:var(--ink2)}.chip.on ha-icon{color:#5fe3a1}.chip.off{color:var(--ink2)}.chip.wx ha-icon{color:var(--cool)}
+.chip.wrap{white-space:normal;height:auto;min-height:2.5em;text-align:left;max-width:100%}.chip.wrap ha-icon{flex:none}.chip ha-icon{--mdc-icon-size:1.3em;color:var(--ink2)}.chip.on ha-icon{color:#5fe3a1}.chip.off{color:var(--ink2)}.chip.wx ha-icon{color:var(--cool)}
 .people .chip{padding:0 .75em}.chip.run{border-color:#ffb45c}.chip.run ha-icon{color:#ffb45c;animation:turn 3s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.chip.run ha-icon{animation:none}}
 .chip.warn{background:#6d1f2c;border-color:#ff7b86}.chip.warn ha-icon{color:#ffb3ba}
 .main{display:grid;grid-template-columns:1fr 30em 1fr;grid-template-rows:minmax(0,1fr) auto;gap:0 1.1em;min-height:0}
@@ -128,8 +123,9 @@ button:active{filter:brightness(1.25)}
   .top{grid-template-columns:1fr}.chips,.chips.r{flex-wrap:wrap;justify-content:flex-start}.main{grid-template-columns:1fr;justify-items:center}.main{row-gap:1.1em}.col,.col.rt,.mid,.night{grid-column:auto;grid-row:auto}.mid,.night{order:-1}.night{width:100%;max-width:30em}.night:not(:empty){margin-top:0}.col{width:100%;grid-auto-rows:6.6em}.dial{container-type:normal}.disc{font-size:1em}.pre{top:82%;bottom:auto}.res{top:91.5%;bottom:auto;height:auto}.room{width:100%}}
 `;
 
-const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(v => String(v).padStart(2, "0")).join("-"); };   // the date n days from today
-const goChip = (cls, path, icon, text) => `<button class="chip glass ${cls}" data-go="${esc(path)}"><ha-icon icon="${icon}"></ha-icon><span>${esc(text)}</span></button>`;
+const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(v => String(v).padStart(2, "0")).join("-");
+const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };   // the date n days from today
+const goChip = (cls, path, icon, text) => `<button class="chip glass wrap ${cls}" data-go="${esc(path)}"><ha-icon icon="${icon}"></ha-icon><span>${esc(text)}</span></button>`;
 class CaveWallCard extends HTMLElement {
   setConfig(c) {
     if (!c || !Array.isArray(c.rooms) || !c.rooms.length) throw new Error("rooms is missing");
@@ -143,7 +139,7 @@ class CaveWallCard extends HTMLElement {
     if (c.home_mode) take("select.select_option", c.home_mode, /^select\.cave_home_mode$/);
     for (const b of [c.everything_off, c.good_night?.button]) if (b) take("input_button.press", b, /^input_button\.cave_(everything_off|good_night)$/);
     for (const k of c.cameras || []) if (k.live && !/^camera\.[a-z0-9_]+$/.test(k.live)) throw new Error(`not a camera: ${k.live}`);
-    this._may = may; this._c = c; this._sel = 0; this._hist = {}; this._local = null; this._pending = null;
+    this._may = may; this._c = c; this._words = new Map(c.words || []); this._sel = 0; this._hist = {}; this._local = null; this._pending = null;
     if (!this.shadowRoot) this.attachShadow({mode: "open"});
     this._build(); if (this.isConnected) { this._watch(); this._load(); this._draw(); }
   }
@@ -151,8 +147,10 @@ class CaveWallCard extends HTMLElement {
   set hass(h) { const first = !this._h; this._h = h; if (first) this._load();
     if (!this._down || Date.now() - this._down > 5000) this._draw(); }   // nothing is redrawn under a finger
   get _lang() { return String(this._h?.locale?.language || "en").startsWith("de") ? "de" : "en"; }
-  _t(key) { return TEXT[this._lang][key] ?? TEXT.en[key] ?? key; }
-  _fmt(n, d = 1) { return n === null || n === undefined ? "–" : n.toLocaleString(this._lang === "de" ? "de-DE" : "en-GB", {minimumFractionDigits: d, maximumFractionDigits: d}); }
+  get _locale() { return this._lang === "de" ? "de-DE" : "en-GB"; }
+  _day(at) { return at === day(0) ? this._t("today") : at === day(1) ? this._t("tomorrow") : new Date(`${at}T12:00`).toLocaleDateString(this._locale, {weekday: "short", day: "numeric", month: "numeric"}); }
+  _t(key) { return TEXT[this._lang][key] ?? this._words.get(`${this._lang}.${key}`) ?? TEXT.en[key] ?? key; }
+  _fmt(n, d = 1) { return n === null || n === undefined ? "–" : n.toLocaleString(this._locale, {minimumFractionDigits: d, maximumFractionDigits: d}); }
   _since(s) { const m = Math.max(0, Math.round((Date.now() - Date.parse(s)) / 60000)); return !Number.isFinite(m) ? "" : m < 60 ? `${m} ${this._t("minutes")}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} ${this._t("hours")}`; }
   _watch() { this._ro?.disconnect(); this._ro = new ResizeObserver(() => { this._size(); this._fit(); }); for (const e of [this.$(".w"), this.$(".disc"), this]) this._ro.observe(e); }
   connectedCallback() {
@@ -199,8 +197,7 @@ class CaveWallCard extends HTMLElement {
 
   _tick() {
     const d = new Date(); if (this._min !== d.getMinutes()) { this._min = d.getMinutes(); if (!this._down) this._draw(); }
-    const locale = this._lang === "de" ? "de-DE" : "en-GB";
-    this._put(this.$(".clock"), `${d.toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"})}<small>${d.toLocaleDateString(locale, {weekday: "long", day: "numeric", month: "long"})}</small>`);
+    this._put(this.$(".clock"), `${d.toLocaleTimeString(this._locale, {hour: "2-digit", minute: "2-digit"})}<small>${d.toLocaleDateString(this._locale, {weekday: "long", day: "numeric", month: "long"})}</small>`);
   }
   async _load() {
     if (!this._h || this._busy || !this.isConnected) return; this._busy = true;
@@ -268,11 +265,10 @@ class CaveWallCard extends HTMLElement {
     if (next?.status === "ready_for_pickup") when = this._t("pickup");
     else if (next) {
       const last = next.day_latest || next.day;
-      const date = last === day(0) ? this._t("today") : last === day(1) ? this._t("tomorrow") : new Date(`${last}T12:00`).toLocaleDateString(this._lang === "de" ? "de-DE" : "en-GB", {weekday: "short", day: "numeric", month: "numeric"});
-      when = [next.day_latest ? this._t("by") : "", date, next.from && next.until ? `${next.from}–${next.until}` : next.until ? `${this._t("by")} ${next.until}` : ""].filter(Boolean).join(" ");
+      when = [next.day_latest ? this._t("by") : "", this._day(last), next.from && next.until ? `${next.from}–${next.until}` : next.until ? `${this._t("by")} ${next.until}` : ""].filter(Boolean).join(" ");
     }
     const head = n ? `${n} ${this._t(n === 1 ? "parcel" : "parcels")}` : this._t("parcelDone");
-    const tail = next ? `${CARRIERS[next.carrier] || next.carrier} ${when}` : n ? this._t("onWay") : "";
+    const tail = next ? `${this._t(next.carrier)} ${when}` : n ? this._t("onWay") : "";
     return [goChip("pk", this._c.parcels.path, "mdi:package-variant-closed", tail ? `${head} · ${tail}` : head)];
   }
   // One chip while a collection is today or tomorrow, or no date is left (concept section 21.3): the bins' names.
@@ -288,10 +284,32 @@ class CaveWallCard extends HTMLElement {
     }
     return text ? [goChip("bins", this._c.bins.path, "mdi:trash-can-outline", text)] : [];
   }
+  // Weather warnings (concept 22): chips, the windows once.
+  _warnings() {
+    const c = this._c.warnings, s = c && this._st(c.entity); if (!s) return "";
+    const lines = s.attributes.lines || [], asOf = new Date(s.attributes.as_of || NaN);
+    const hm = d => d.toTimeString().slice(0, 5), at = d => `${this._day(iso(d))} ${hm(d)}`;
+    const texts = lines.map(l => {
+      const a = new Date(l.start), b = new Date(l.end), how = l.advance ? this._t("advance") : `${this._t("level")} ${l.level}`;
+      return `${this._t(l.kind)}, ${how}, ${at(a)}–${a.toDateString() === b.toDateString() ? hm(b) : at(b)}`;
+    });
+    if (!this._live(s) || Date.now() - asOf > 3 * 3600e3) texts.unshift(this._t("stale") + (+asOf ? `: ${at(asOf)}` : ""));
+    if (lines.some(l => l.windows)) {
+      const w = this._st(c.windows), rooms = w?.attributes.rooms;
+      texts.push(!this._live(w) || !rooms ? this._t("checkWindows") : this._open(rooms).filter(Boolean).join(" ") || this._t("winNone"));
+    }
+    return texts.map(text => goChip("dwd warn", c.path, "mdi:alert", text)).join("");
+  }
+  _open(rooms) {
+    return [true, false].map(contact => {
+      const names = rooms.filter(r => (r.source === "contact") === contact).map(r => r.name || r.id);
+      return names.length ? `${this._t(contact ? "winOpen" : "winMaybe")}: ${names.join(", ")}.` : "";
+    });
+  }
   _chips() {
     const c = this._c;
     const people = (c.people || []).map(p => { const s = this._st(p.entity), on = s && (s.state === "home" || s.state === "on");
-      const where = on ? this._t("home") : !s || ["unknown", "unavailable"].includes(s.state) ? this._t("unknown") : ["not_home", "off"].includes(s.state) ? this._t("out") : "· " + s.state;
+      const where = on ? this._t("home") : !this._live(s) ? this._t("unknown") : ["not_home", "off"].includes(s.state) ? this._t("out") : "· " + s.state;
       return `<span class="chip glass ${on ? "on" : "off"}"><ha-icon icon="${on ? "mdi:home-account" : "mdi:account-arrow-right"}"></ha-icon>${esc(s?.attributes.friendly_name || p.entity)} ${esc(where)}</span>`; });
     const machines = (c.machines || []).map(m => {      // shown only: nothing here switches a machine
       const s = this._st(m.entity), v = s && MACHINE.includes(s.state), cls = !v ? "off" : {running: "run", done: "on", stopped: "warn", idle: "off"}[s.state];
@@ -303,7 +321,7 @@ class CaveWallCard extends HTMLElement {
     const w = this._st(c.weather), weather = w && WEATHER[w.state] ? `<button class="chip glass wx" data-more="${esc(c.weather)}"><ha-icon icon="${WEATHER[w.state]}"></ha-icon>${esc(this._t(w.state))} ${esc(this._fmt(num(w.attributes.temperature)))} °C</button>` : "";
     const h = this._n(c.outdoor_humidity);
     const outdoor = c.outdoor_temperature ? `<button class="chip glass wx out" data-more="${esc(c.outdoor_temperature)}"><ha-icon icon="mdi:thermometer"></ha-icon>${esc(this._t("outside"))} ${esc(this._fmt(this._n(c.outdoor_temperature)))} °C${h === null ? "" : ` · ${esc(this._fmt(h, 0))} %`}</button>` : "";
-    this._put(this.$(".info"), warn + weather + outdoor);
+    this._put(this.$(".info"), this._warnings() + warn + weather + outdoor);
   }
   _range(k) { return [k.attributes.min_temp ?? 8, k.attributes.max_temp ?? 28]; }
   _target(k) { return this._local ?? num(k.attributes.temperature); }
@@ -323,7 +341,7 @@ class CaveWallCard extends HTMLElement {
         ${kind === "heat" ? `<div class="pm"><button data-step="-1" aria-label="${esc(this._t("colder"))}"><ha-icon icon="mdi:minus"></ha-icon></button><button data-step="1" aria-label="${esc(this._t("warmer"))}"><ha-icon icon="mdi:plus"></ha-icon></button></div>` : ""}</div>
         ${kind === "heat" ? `<div class="knob"></div><div class="pre">${PRESETS.map(([p, i]) => `<button data-preset="${p}"><ha-icon icon="${i}"></ha-icon>${esc(this._t(p))}</button>`).join("")}</div><div class="res"><button data-resume>${esc(this._t("resume"))}</button></div>` : ""}`
       : `<div class="in g">${title}${kind === "na" ? `<div class="s">${esc(this._t("thermostat"))}</div>` : ""}<div class="big"><span class="b1"></span><sup class="b2"></sup></div>${graph}</div>`));
-    const big = v => { const [a, b] = this._fmt(v).split(this._lang === "de" ? "," : "."); this._text(".b1", a); this._text(".b2", b === undefined ? "" : `${this._lang === "de" ? "," : "."}${b} °C`); };
+    const point = this._lang === "de" ? "," : ".", big = v => { const [a, b] = this._fmt(v).split(point); this._text(".b1", a); this._text(".b2", b === undefined ? "" : `${point}${b} °C`); };
     if (!ring) {
       big(now); this._text(".r1", this._span(r.temperature, "°C")); this._text(".r2", this._span(r.humidity, "%")); this._text(".hn", `${this._t("airHumidity")} ${this._fmt(this._n(r.humidity), 0)} %`);
       this._put(this.$(".g1"), `<!--${this._sel}-->` + this._plot(r.temperature, "#ff8a4c")); this._put(this.$(".g2"), `<!--${this._sel}-->` + this._plot(r.humidity, "#5cc8ff", 30, 8));
@@ -370,8 +388,7 @@ class CaveWallCard extends HTMLElement {
     line(lamps);
     if (night) {
       const s = this._st(night.windows)?.attributes, opened = s?.rooms || [], seen = (s?.watched || []).length;
-      const by = contact => opened.filter(r => (r.source === "contact") === contact).map(r => r.name);
-      line([say("winOpen", by(true)), say("winMaybe", by(false)), opened.length ? "" : this._t("winNone"),
+      line([...this._open(opened), opened.length ? "" : this._t("winNone"),
         seen < night.rooms ? this._t("winSeen").replace("{n}", seen).replace("{m}", night.rooms) : ""]);
     }
     this._put(this.$(".night"), out.join(""));
@@ -382,7 +399,7 @@ class CaveWallCard extends HTMLElement {
     if (!this._may[`${domain}.${service}`]?.includes(data.entity_id)) return Promise.reject(new Error(`not allowed: ${domain}.${service}`));
     return this._h.callService(domain, service, data).catch(e => this.dispatchEvent(new CustomEvent("hass-notification", {bubbles: true, composed: true, detail: {message: `${this._t("failed")}: ${e.message || e}`}})));
   }
-  _go(path) {       // only to the heating's and the neon dashboard's pages
+  _go(path) {       // only to the system's pages
     if (!PATH.test(path)) return;
     history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", {detail: {replace: false}, bubbles: true, composed: true}));
   }
