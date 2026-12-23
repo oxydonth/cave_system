@@ -36,7 +36,7 @@ async def _start(hass: HomeAssistant) -> None:
 
 @pytest.mark.parametrize(
     ("filename", "said"),
-    [(PLAN, "This page is not made yet."), (WALL, "No rooms yet.")],
+    [(PLAN, "With `cave/plan.yaml`"), (WALL, "With rooms in `cave/heating.yaml`")],
 )
 async def test_a_missing_file_is_made_so_that_the_dashboard_says_what_to_do(
     hass: HomeAssistant, hass_config_dir: str, filename: str, said: str

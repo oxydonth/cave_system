@@ -29,7 +29,7 @@ views:
     cards:
       - type: markdown
         content: >-
-          No rooms yet. Describe them in `cave/heating.yaml` and run `./cave apply`.
+          This page is not made yet. With rooms in `cave/heating.yaml`, `./cave apply` makes it.
 """
 
 PLACEHOLDER_FLOOR_PLAN = """\
