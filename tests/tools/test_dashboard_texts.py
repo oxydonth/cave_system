@@ -348,10 +348,6 @@ def test_the_command_line_takes_the_language(tmp_path: Path) -> None:
 
     for file in ("heating.yaml", "wall.yaml", "neon.yaml", "floor_plan.yaml"):
         assert (tmp_path / "de" / file).read_bytes() == (tmp_path / "none" / file).read_bytes()
-    # The month's note has its German already.
-    german = (tmp_path / "de" / "month.yaml").read_text(encoding="utf-8")
-    assert "Für den Monat in Zahlen" in german
-    assert german != (tmp_path / "none" / "month.yaml").read_text(encoding="utf-8")
     golden = (source.parent / "dashboard.yaml").read_bytes()
     assert (tmp_path / "none" / "heating.yaml").read_bytes() == golden
 
@@ -363,3 +359,12 @@ def test_the_command_line_refuses_another_language(
         main(["heating.yaml", str(tmp_path / "out.yaml"), "--language", LANGUAGE])
 
     assert "invalid choice" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("value", "found"), [("de", False), ("en", False), ("Deutsch", True)])
+def test_only_a_languages_code_passes_under_the_key_language(value: str, found: bool) -> None:
+    guard = Guard(set(), set())
+
+    guard.file(yaml.safe_dump({"views": [{"cards": [{"type": "x", "language": value}]}]}))
+
+    assert bool(guard.problems) is found

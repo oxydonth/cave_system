@@ -45,7 +45,7 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     # --- the dashboards' and their views' titles ---
     "title_heating": _en("Heating"),
     "title_wall": _en("Wall"),
-    "title_month": {ENGLISH: "Trends", GERMAN: "Trends"},
+    "title_month": _en("Trends"),
     "title_neon": _en("Neon"),
     "title_home": _en("Home"),
     "title_costs": _en("Costs"),
@@ -54,16 +54,10 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "title_maintenance": _en("Maintenance"),
     "title_insights": _en("Insights"),
     # --- the month in numbers (work package 84) ---
-    "month_no_insights": {
-        ENGLISH: (
-            "The month in numbers needs the heating insights. Add `insights: {}` to\n"
-            "`cave/heating.yaml` and run `./cave apply`."
-        ),
-        GERMAN: (
-            "Für den Monat in Zahlen braucht es die Auswertung der Heizung. Ergänze\n"
-            "`insights: {}` in `cave/heating.yaml` und führe `./cave apply` aus."
-        ),
-    },
+    "month_no_insights": _en(
+        "The month in numbers needs the heating insights. Add `insights: {}` to\n"
+        "`cave/heating.yaml` and run `./cave apply`."
+    ),
     # --- lists ---
     "list_and": _en("{items} and {last}"),
     # --- a room's card ---

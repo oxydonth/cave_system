@@ -129,6 +129,7 @@ CARD_TEXTS = {
     "neon": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
     "plan": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
     "floor": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
+    "month": ("Heat demand, all rooms", "Runs"),
 }
 LAMP = "switch.wohnzimmer_lampe"
 LIVING_ROOM = "climate.cave_living_room"

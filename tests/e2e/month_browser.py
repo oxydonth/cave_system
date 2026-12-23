@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any
 
+import yaml
 from playwright.sync_api import Browser
 
 from custom_components.cave_costs import electricity, report
@@ -21,6 +22,7 @@ from tests.cave_costs.synthetic import TZ, at, config_data, load, record, year_o
 from tests.cave_costs.test_electricity import DRYER, LAMP, changes
 from tests.cave_costs.test_month import ALL, LANDLORD
 from tests.e2e import cards_browser as cards
+from tools.render_dashboard import month_dashboard, parse_home, speaking
 
 TODAY = date(2026, 3, 10)
 MONTH = "2026-02"
@@ -214,20 +216,24 @@ def laundry_answer() -> dict[str, Any]:
     )
 
 
-def config(language: str | None = None, **more: Any) -> dict[str, Any]:
-    found = {
-        "rooms": [
-            {"id": "living_room", "page": "/cave-heating/living-room"},
-            {"id": "bedroom", "page": "/cave-heating/bedroom"},
-        ],
-        "costs": True,
-        "laundry": True,
-        "costs_page": "/cave-heating/costs",
-        **more,
-    }
-    if language:
-        found["language"] = language
-    return found
+HEATING = """
+insights: {}
+rooms:
+  - id: living_room
+    name: Living room
+    trvs: [{entity: climate.living_radiator}]
+  - id: bedroom
+    name: Bedroom
+    trvs: [{entity: climate.bedroom_radiator}]
+"""
+
+
+def config(language: str = "en", **more: Any) -> dict[str, Any]:
+    """The card's configuration as the generator makes it, some keys changed."""
+    with speaking(language):
+        made = month_dashboard(parse_home(yaml.safe_load(HEATING)), costs=True, laundry=True)
+    (card,) = made["views"][0]["cards"]
+    return {**card, **more}
 
 
 def answers(language: str = "en") -> dict[str, Any]:

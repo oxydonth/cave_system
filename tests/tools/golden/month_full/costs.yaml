@@ -1,0 +1,13 @@
+version: 1
+reference_date: "12-31"
+radiators:
+  - id: kitchen_wall
+    name: Kitchen
+    room: kitchen
+    allocator: {serial: "90000011", from: 2024-10-01}
+  - id: study_wall
+    name: Study
+    room: study
+    allocator: {serial: "90000012", from: 2024-10-01}
+advance_payment:
+  monthly: 60

@@ -1,0 +1,22 @@
+# A home with every feature the dashboard knows (work package 68): two rooms, one with a window
+# The month in numbers with everything it shows (work package 84): the rooms of every_feature with
+# the heating insights, beside the costs and the laundry. Invented names and entities.
+version: 1
+
+presence:
+  - device_tracker.phone
+outdoor_temperature: sensor.outdoor_temperature
+
+rooms:
+  - id: kitchen
+    name: Kitchen
+    trvs:
+      - entity: climate.kitchen_radiator
+    windows:
+      - binary_sensor.kitchen_window
+    schedule: schedule.kitchen_heating
+  - id: study
+    name: Study
+    trvs:
+      - entity: climate.study_radiator
+insights: {}

@@ -11,6 +11,7 @@ const TEXT = {
     temperature: "Temperature", humidity: "Humidity", mould: "Days with a mould risk", openings: "Openings", openFor: "Open", times: "×",
     contact: "from the window contact", sensor: "from the room sensor or thermostat", mixed: "from different sources", thermostat: "Temperature at the thermostat, not a room sensor.",
     runs: "Runs", kwh: "Energy", allDevices: "All measured devices", notFlat: "Not the whole flat.",
+    aDay: "per day", demand: "Heat demand", dayBefore: "Day before", dayAfter: "Day after", busy: "Too many questions at once. Try again in a moment.",
     of: "of", days: "days", knownFor: "known for", noFigure: "not known", noData: "No data for this month.", nothing: "Nothing to show for this month.",
     failed: "These figures could not be read.", retry: "Try again", unreadable: "The statistics could not be read: weather and room values are missing.",
     beforeBook: "Some days are older than the book of days: an outage then cannot be seen.", perDay: "Changes compare the average per counted day.",
@@ -18,7 +19,7 @@ const TEXT = {
     est: "estimated", read: "read", billed: "billed", provisional: "provisional", estimated: "estimated", rough: "rough", unverified: "unverified", raw: "raw units",
     why_unknown: "no comparison: not known", why_few_days: "no comparison: fewer than 7 days", why_gaps: "no comparison: too many days missing",
     why_zero: "no comparison with zero", why_basis: "no comparison: raw and rated units", why_base_share: "no comparison: base share missing on one side",
-    why_held: "no comparison: hours held back", why_changed: "no comparison: other devices", why_source: "no comparison: other source",
+    why_held: "no comparison: hours held back", why_changed: "no comparison: other devices", why_source: "no comparison: other source", why_rooms: "no comparison: other rooms",
     why_incomplete: "no comparison: values missing"},
   de: {prev: "Monat davor", next: "Monat danach", vsMonth: "Vormonat", vsYear: "Vorjahr", loading: "Wird geladen …",
     weather: "Wetter draußen", heat: "Heizen", rooms: "Räume", windows: "Fenster", devices: "Gemessene Geräte", cooling: "Kühlen", machines: "Waschen & Co.",
@@ -27,6 +28,7 @@ const TEXT = {
     temperature: "Temperatur", humidity: "Luftfeuchte", mould: "Tage mit Schimmelrisiko", openings: "Geöffnet", openFor: "Offen", times: "×",
     contact: "vom Fensterkontakt", sensor: "vom Raumsensor oder Thermostat", mixed: "aus verschiedenen Quellen", thermostat: "Temperatur am Thermostat, kein Raumsensor.",
     runs: "Läufe", kwh: "Strom", allDevices: "Alle gemessenen Geräte", notFlat: "Nicht die ganze Wohnung.",
+    aDay: "pro Tag", demand: "Heizbedarf", dayBefore: "Tag davor", dayAfter: "Tag danach", busy: "Zu viele Anfragen auf einmal. Versuche es gleich nochmal.",
     of: "von", days: "Tagen", knownFor: "bekannt für", noFigure: "unbekannt", noData: "Keine Daten für diesen Monat.", nothing: "Für diesen Monat gibt es nichts zu zeigen.",
     failed: "Diese Zahlen ließen sich nicht lesen.", retry: "Nochmal versuchen", unreadable: "Die Statistik ließ sich nicht lesen: Wetter und Raumwerte fehlen.",
     beforeBook: "Manche Tage sind älter als das Tagebuch: Ein Ausfall ist dort nicht zu erkennen.", perDay: "Veränderungen vergleichen den Schnitt pro gezähltem Tag.",
@@ -34,7 +36,7 @@ const TEXT = {
     est: "geschätzt", read: "abgelesen", billed: "abgerechnet", provisional: "vorläufig", estimated: "geschätzt", rough: "grob", unverified: "ungeprüft", raw: "rohe Einheiten",
     why_unknown: "kein Vergleich: unbekannt", why_few_days: "kein Vergleich: weniger als 7 Tage", why_gaps: "kein Vergleich: zu viele Tage fehlen",
     why_zero: "kein Vergleich mit null", why_basis: "kein Vergleich: rohe und bewertete Einheiten", why_base_share: "kein Vergleich: Grundkosten fehlen auf einer Seite",
-    why_held: "kein Vergleich: Stunden zurückgehalten", why_changed: "kein Vergleich: andere Geräte", why_source: "kein Vergleich: andere Quelle",
+    why_held: "kein Vergleich: Stunden zurückgehalten", why_changed: "kein Vergleich: andere Geräte", why_source: "kein Vergleich: andere Quelle", why_rooms: "kein Vergleich: andere Räume",
     why_incomplete: "kein Vergleich: Werte fehlen"},
 };
 const PARTS = ["cave_heating", "cave_costs", "cave_laundry"];
@@ -62,19 +64,19 @@ header{display:grid;gap:8px;margin:0 auto 12px;max-width:1100px}
 .col{display:contents}
 section{break-inside:avoid;margin:0 0 12px;min-width:0;padding:14px;border-radius:20px;background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid var(--line)}
 h2{margin:0 0 8px;font-size:16px;font-weight:600}h3{margin:12px 0 2px;font-size:14px;font-weight:600}
-h3 button{min-height:44px;text-align:left;font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,255,255,.35)}
+h3 button{min-height:44px;min-width:44px;text-align:left;font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,255,255,.35)}
 .f{padding:7px 0;border-top:1px solid var(--line)}.f:first-of-type{border-top:0}
 .r{display:flex;justify-content:space-between;align-items:baseline;gap:4px 10px;flex-wrap:wrap}
 .r>span:first-child{color:var(--ink2)}.r .v{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums}.v b{font-size:17px;font-weight:600}
-.nw{white-space:nowrap}.d{margin-left:8px;white-space:nowrap;font-weight:600}
-.s{color:var(--ink2);font-size:12.5px;text-align:right}
+.nw{white-space:nowrap}.d{white-space:nowrap;font-weight:600}
+.s{color:var(--ink2);font-size:12.5px;text-align:right}.s .d{color:var(--ink);font-size:14px}
 .note{color:var(--ink2);font-size:12.5px;margin:6px 0 0}
 .chart{display:block;width:100%;max-width:640px;height:auto;margin:6px auto 0}
 .chart text{font-size:9px;fill:var(--ink2)}.chart .hit{fill:transparent;cursor:pointer}.chart .pick{fill:rgba(255,255,255,.14)}
 .key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--ink2)}.key span{display:inline-flex;align-items:center;gap:6px}
 .key i{width:14px;height:10px;border-radius:2px;background:var(--heat)}.key .t i{height:3px;background:var(--temp)}
 .key .u i{background:repeating-linear-gradient(45deg,rgba(255,255,255,.55) 0 1.5px,transparent 1.5px 4px);border:1px solid rgba(255,255,255,.4);box-sizing:border-box}
-.read{min-height:1.4em;text-align:center;font-size:13px;margin-top:4px}
+.pick-day{display:flex;align-items:center;gap:8px;margin-top:4px}.read{flex:1;min-width:0;text-align:center;font-size:13px}
 .link{min-height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line);background:rgba(255,255,255,.07)}
 @container (min-width:720px){.grid{column-count:2}}
 `;
@@ -108,13 +110,13 @@ class CaveMonthCard extends HTMLElement {
   _load() {
     if (!this._h) return;
     const seq = ++this._seq, month = this._asked;
-    this._data = {}; this._draw();
+    this._data = {}; this._day = null; this._draw();
     for (const part of this._wanted()) {
       let timer;
       const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("timeout")), WAIT_MS); });
       Promise.race([Promise.resolve().then(() => this._ask(part, month)), late]).then(
         found => ({ok: found?.response ?? null}),
-        error => error?.translation_key === "month_before" ? {none: true} : {failed: true},
+        error => error?.translation_key === "month_before" ? {none: true} : error?.translation_key === "month_busy" ? {failed: true, busy: true} : {failed: true},
       ).then(result => {
         clearTimeout(timer);
         if (seq !== this._seq) return;              // an answer for a month no longer shown
@@ -131,19 +133,25 @@ class CaveMonthCard extends HTMLElement {
     return this._asked ?? (MONTH.test(found) ? found : localMonth(1));
   }
   _click(e) {
-    const b = e.target.closest("[data-go],[data-month],[data-compare],[data-day],[data-retry]");
+    const b = e.target.closest("[data-go],[data-month],[data-compare],[data-day],[data-step],[data-retry]");
     if (!b) return;
     const d = b.dataset;
     if (d.go) return this._go(d.go);
     if (d.retry !== undefined) return this._load();
     if (d.compare) { this._compare = d.compare === "year" ? "year" : "before"; return this._draw(); }
     if (d.month) { if (b.disabled) return; this._asked = step(this._month, Number(d.month)); return this._load(); }
-    if (d.day) {
-      const bar = this._data.cave_heating?.ok?.heat?.days?.find(x => x.day === Number(d.day));
-      for (const r of this.shadowRoot.querySelectorAll(".pick")) r.setAttribute("opacity", r.dataset.pick === d.day ? 1 : 0);
-      const out = this.shadowRoot.querySelector(".read");
-      if (bar && out) out.textContent = `${new Date(Number(this._month.slice(0, 4)), Number(this._month.slice(5)) - 1, bar.day).toLocaleDateString(this._locale, {day: "numeric", month: "short"})}: ${known(bar.hours) ? `${this._fmt(bar.hours)} ${this._t("hours")}` : this._t("unknownDay")}${known(bar.outdoor) ? `, ${this._fmt(bar.outdoor)} °C` : ""}`;
+    if (d.day) return this._show(Number(d.day));
+    if (d.step) {
+      const days = (this._data.cave_heating?.ok?.heat?.days || []).map(x => x.day), at = days.indexOf(this._day), by = Number(d.step);
+      this._show(days.at(at < 0 ? (by > 0 ? 0 : -1) : Math.min(days.length - 1, Math.max(0, at + by))));
     }
+  }
+  _show(day) {      // one day's values under the chart
+    const bar = this._data.cave_heating?.ok?.heat?.days?.find(x => x.day === day), out = this.shadowRoot.querySelector(".read");
+    if (!bar || !out) return;
+    this._day = day;
+    for (const r of this.shadowRoot.querySelectorAll(".pick")) r.setAttribute("opacity", Number(r.dataset.pick) === day ? 1 : 0);
+    out.textContent = `${new Date(Number(this._month.slice(0, 4)), Number(this._month.slice(5)) - 1, bar.day).toLocaleDateString(this._locale, {day: "numeric", month: "short"})}: ${known(bar.hours) ? `${this._fmt(bar.hours)} ${this._t("hours")}` : this._t("unknownDay")}${known(bar.outdoor) ? `, ${this._fmt(bar.outdoor)} °C` : ""}`;
   }
   _go(path) {       // only to the heating dashboard's own pages
     if (!PATH.test(path)) return;
@@ -164,7 +172,7 @@ class CaveMonthCard extends HTMLElement {
   }
   _change(change, unit) {
     const mark = change > 0 ? "▲" : change < 0 ? "▼" : "=";
-    return `${mark} ${this._fmt(Math.abs(change), unit === "%" || unit === "pts" ? 0 : 1)} ${unit === "pts" ? (this._lang === "de" ? "Punkte" : "points") : unit}`;
+    return `${mark} ${this._fmt(Math.abs(change), unit === "%" || unit === "pts" ? 0 : 1)} ${unit === "pts" ? (this._lang === "de" ? "Punkte" : "points") : unit}${unit === "%" ? ` ${this._t("aDay")}` : ""}`;
   }
   _missing(side, range) { return known(side.value) && range.days && side.days < range.days ? `${side.days} ${this._t("of")} ${range.days} ${this._t("days")}` : ""; }
   _known(side, count) { return known(side.value) && known(side.known) && count && side.known < count.value ? `${this._t("knownFor")} ${side.known} ${this._t("of")} ${count.value}` : ""; }
@@ -181,8 +189,8 @@ class CaveMonthCard extends HTMLElement {
     if (then.why && known(now.value)) sides.push(this._t(`why_${then.why}`));
     const mine = [this._missing(now, ranges.now), this._known(now, count?.now)].filter(Boolean).join(", ");
     const delta = known(then.change) ? `<span class="d">${esc(this._change(then.change, change))}${kind && then.change_kind ? ` <small>(${esc(this._t(then.change_kind))})</small>` : ""}</span>` : "";
-    return `<div class="f"><div class="r"><span>${esc(label)}</span><span class="v"><b>${esc(this._value(now.value, unit, digits))}</b>${esc(tag(now))}${delta}</span></div>
-      ${mine ? `<div class="s">${esc(mine)}</div>` : ""}${sides.length ? `<div class="s">${sides.map(esc).join(" · ")}</div>` : ""}</div>`;
+    return `<div class="f"><div class="r"><span>${esc(label)}</span><span class="v"><b>${esc(this._value(now.value, unit, digits))}</b>${esc(tag(now))}</span></div>
+      ${delta ? `<div class="s">${delta}</div>` : ""}${mine ? `<div class="s">${esc(mine)}</div>` : ""}${sides.length ? `<div class="s">${sides.map(esc).join(" · ")}</div>` : ""}</div>`;
   }
   get _other() { return this._compare === "year" ? step(this._month, -12) : step(this._month, -1); }
   _room(id, name) {
@@ -218,7 +226,7 @@ class CaveMonthCard extends HTMLElement {
       <text x="${L - 4}" y="105" text-anchor="end">${hi}°</text><text x="${L - 4}" y="145" text-anchor="end">${lo}°</text>
       ${hits}${bars}<path d="${line}" stroke="var(--temp)" stroke-width="2" fill="none" stroke-linejoin="round"/>${dots}${marks}${taps}</svg>
       <div class="key"><span><i></i>${esc(this._t("chartHeat"))}</span><span class="t"><i></i>${esc(this._t("chartOutside"))}</span><span class="u"><i></i>${esc(this._t("unknownDay"))}</span></div>
-      <div class="read" role="status"><small>${esc(this._t("chartHint"))}</small></div>`;
+      <div class="pick-day"><button class="arrow" data-step="-1" aria-label="${esc(this._t("dayBefore"))}">‹</button><div class="read" role="status"><small>${esc(this._t("chartHint"))}</small></div><button class="arrow" data-step="1" aria-label="${esc(this._t("dayAfter"))}">›</button></div>`;
   }
   _weather(a) {
     const w = a.weather, r = a.ranges, t = {unit: "°C", change: "°C"};
@@ -230,7 +238,7 @@ class CaveMonthCard extends HTMLElement {
     if (h) {
       out += this._figure(this._t("heatTotal"), h.total, a.ranges, {unit: this._t("hours")});
       if (h.days.length) out += this._chart(h.days, a.month);
-      out += h.rooms.map(room => this._room(room.id, room.name) + this._figure(this._t("heat"), room, a.ranges, {unit: this._t("hours")})).join("");
+      out += h.rooms.map(room => this._room(room.id, room.name) + this._figure(this._t("demand"), room, a.ranges, {unit: this._t("hours")})).join("");
     }
     if (c) out += `<h3>${esc(this._t("units"))} · ${esc(this._t("euros"))}</h3>` + this._figure(this._t("units"), c.units, costs.ranges, {kind: true, digits: 2}) + this._figure(this._t("euros"), c.euros, costs.ranges, {unit: "€", digits: 2, kind: true});
     return this._section(this._t("heat"), out);
@@ -258,7 +266,7 @@ class CaveMonthCard extends HTMLElement {
       + (line.source ? `<p class="note">${esc(this._t(line.source))}</p>` : "")).join(""));
   }
   _energy(entry, ranges) {
-    return this._figure(this._t("kwh"), entry.kwh, ranges, {unit: "kWh", digits: 2, kind: true}) + this._figure(this._t("euros"), entry.euros, ranges, {unit: "€", digits: 2});
+    return this._figure(this._t("kwh"), entry.kwh, ranges, {unit: "kWh", digits: 2, kind: true}) + this._figure(this._t("euros"), entry.euros, ranges, {unit: "€", digits: 2, kind: true});
   }
   _devices(a) {
     let out = a.devices.map(d => `<h3>${esc(d.name)}</h3>${this._energy(d, a.ranges)}`).join("");
@@ -278,7 +286,7 @@ class CaveMonthCard extends HTMLElement {
     const d = this._data[part];
     if (!d) return `<section><h2>${esc(title)}</h2><p class="note">${esc(this._t("loading"))}</p></section>`;
     if (d.none) return `<section><h2>${esc(title)}</h2><p class="note">${esc(this._t("noData"))}</p></section>`;
-    if (d.failed) return `<section><h2>${esc(title)}</h2><p class="note">${esc(this._t("failed"))}</p><button class="link" data-retry>${esc(this._t("retry"))}</button></section>`;
+    if (d.failed) return `<section><h2>${esc(title)}</h2><p class="note">${esc(this._t(d.busy ? "busy" : "failed"))}</p><button class="link" data-retry>${esc(this._t("retry"))}</button></section>`;
     return "";
   }
   _header(answers) {
@@ -327,6 +335,7 @@ class CaveMonthCard extends HTMLElement {
       out = `<section><p class="note">${esc(this._t("failed"))}</p></section>`;
     }
     this._put(this.shadowRoot.querySelector(".grid"), out);
+    if (this._day) this._show(this._day);
   }
   _put(el, html) { el.innerHTML = html; }
 }

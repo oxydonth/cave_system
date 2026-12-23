@@ -118,9 +118,10 @@ TECHNICAL = frozenset(
         "color",
         "id",
         "path",
-        "language",
     }
 )
+# What the value of the key ``language`` may be: a language's code (the month card's).
+LANGUAGE_CODES = frozenset({*dashboard_texts.LANGUAGES, LANGUAGE})
 
 
 def mark_table(monkeypatch: Any) -> dict[str, str]:
@@ -193,6 +194,8 @@ class Guard:
             if key in TECHNICAL or (bilingual and value in BOTH_LANGUAGES):
                 return
             if value.startswith(("mdi:", "/", "custom:")):
+                return
+            if key == "language" and value in LANGUAGE_CODES:
                 return
             self._check(where, value)
 

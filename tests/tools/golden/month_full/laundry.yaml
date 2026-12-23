@@ -1,0 +1,6 @@
+version: 1
+machines:
+  - id: washing_machine
+    name: Washing machine
+    power: sensor.washing_machine_power
+    max_power: 2300

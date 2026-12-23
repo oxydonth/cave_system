@@ -154,12 +154,13 @@ def rendered_wall(home: str, look: Look = WALL) -> str:
     )
 
 
-def rendered_month(home: str) -> str:
+def rendered_month(home: str, language: str = "en") -> str:
     """The golden home's month dashboard."""
     return render_month_file(
         GOLDEN / home / "heating.yaml",
         costs=_optional(home, "costs.yaml"),
         laundry=_optional(home, "laundry.yaml"),
+        language=language,
     )
 
 
@@ -167,6 +168,18 @@ def rendered_month(home: str) -> str:
 def test_the_month_dashboard_matches_the_golden_file(home: str) -> None:
     actual = rendered_month(home)
     golden = GOLDEN / home / "month.yaml"
+    if os.environ.get("UPDATE_GOLDEN"):
+        golden.write_text(actual, encoding="utf-8")
+    assert actual == golden.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("language", "file"), [("en", "month.yaml"), ("de", "month.de.yaml")])
+def test_the_month_card_of_a_home_with_everything_matches_the_golden_file(
+    language: str, file: str
+) -> None:
+    """What the generator hands the card: the language, each room's page and which parts exist."""
+    actual = rendered_month("month_full", language)
+    golden = GOLDEN / "month_full" / file
     if os.environ.get("UPDATE_GOLDEN"):
         golden.write_text(actual, encoding="utf-8")
     assert actual == golden.read_text(encoding="utf-8")

@@ -31,7 +31,7 @@ CUT = """() => { const out = []; const host = card.shadowRoot.querySelector('.p'
 
 def opened(browser: Browser, replies: Any = None, lang: str = "en", **options: Any) -> Any:
     size = options.pop("size", (360, 780))
-    config = options.pop("config", month.config())
+    config = options.pop("config", month.config(lang))
     return month.open_month(
         browser, replies or month.answers(lang), config, size=size, language=lang, **options
     )
@@ -46,12 +46,15 @@ def body(card: Any) -> str:
 def test_nothing_is_cut_and_nothing_scrolls_sideways(
     browser: Browser, size: tuple[int, int], language: str
 ) -> None:
-    card = opened(browser, lang=language, size=size)
+    replies = month.answers(language)
+    replies["cave_heating"]["ok"]["climate"][1]["name"] = "Bad"
+    card = opened(browser, replies, lang=language, size=size)
 
     assert card.js(CUT) == []
     assert card.js("document.documentElement.scrollWidth <= window.innerWidth")
     small = card.js(
-        "all('button').map(b => b.getBoundingClientRect()).filter(r => r.height < 43.5).length"
+        "all('button').map(b => b.getBoundingClientRect())"
+        ".filter(r => r.height < 43.5 || r.width < 43.5).length"
     )
     assert small == 0
     for heading in ("Heating", "Rooms") if language == "en" else ("Heizen", "Räume"):
@@ -206,7 +209,7 @@ def test_a_room_and_the_costs_link_go_to_the_heating_dashboard_only(browser: Bro
     card = opened(browser)
     card.page.locator("cave-month-card h3 button").first.click()
     card.page.locator("cave-month-card .link[data-go]").click()
-    assert card.js("locations") == ["/cave-heating/living-room", "/cave-heating/costs"]
+    assert card.js("locations") == ["/cave-heating/room-living_room", "/cave-heating/costs"]
 
     away = month.config(costs_page="/config/dashboard")
     away["rooms"][0]["page"] = "https://example.invalid/"
@@ -218,6 +221,15 @@ def test_a_room_and_the_costs_link_go_to_the_heating_dashboard_only(browser: Bro
 
 def test_the_configurations_language_wins_over_the_profiles(browser: Browser) -> None:
     card = opened(browser, config=month.config("de"))
+
+    assert "Heizen" in card.texts("h2")
+
+
+def test_without_a_language_in_the_configuration_the_profiles_is_used(browser: Browser) -> None:
+    config = month.config()
+    del config["language"]
+
+    card = opened(browser, config=config, lang="de")
 
     assert "Heizen" in card.texts("h2")
 
@@ -252,3 +264,104 @@ def test_missing_days_are_named_and_a_value_not_known_is_never_off(browser: Brow
 
     assert "26 of 28 days" in body(card)
     assert " off" not in body(card).lower().replace("of ", "")
+
+
+# Each figure with its change: the label, the change's words and the value.
+FIGURES = """all('.f').map(f => [f.querySelector('.r > span').textContent,
+  f.querySelector('.d')?.textContent.replace(/\\s+/g, ' ') ?? '',
+  f.querySelector('.r .v').textContent])"""
+
+
+@pytest.mark.parametrize(("language", "per_day"), [("en", "per day"), ("de", "pro Tag")])
+def test_every_percentage_says_per_day_and_stands_under_its_value(
+    browser: Browser, language: str, per_day: str
+) -> None:
+    card = opened(browser, lang=language)
+
+    changes = card.texts(".d")
+
+    percentages = [change for change in changes if "%" in change]
+    assert percentages
+    assert all(per_day in change for change in percentages)
+    assert not any(per_day in change for change in changes if "%" not in change)
+    assert card.js("all('.v .d').length") == 0  # not on the value's own line
+
+
+def test_runs_and_days_with_a_mould_risk_are_numbers_without_a_change(browser: Browser) -> None:
+    card = opened(browser)
+
+    found = card.js(FIGURES)
+
+    numbers = [change for label, change, _ in found if label in ("Runs", "Days with a mould risk")]
+    assert numbers == ["", "", "", ""]  # two machines and two rooms
+    assert any(change for label, change, _ in found if label == "Openings")
+
+
+def test_every_euro_shows_its_kind(browser: Browser) -> None:
+    card = opened(browser)
+
+    euros = card.js(
+        "all('section').filter(s => /^(Measured devices|Cooling)$/.test("
+        "s.querySelector('h2')?.textContent)).flatMap(s => [...s.querySelectorAll('.f')])"
+        ".filter(f => f.querySelector('.r > span').textContent === 'Cost')"
+        ".map(f => f.querySelector('.r .v').textContent)"
+    )
+
+    assert len(euros) == 4  # two devices, their sum and the cooling
+    assert all("(read)" in value for value in euros)
+    heating = [value for label, _, value in card.js(FIGURES) if label == "Cost" and "prov" in value]
+    assert len(heating) == 1  # the heating's, beside its units
+
+
+def test_each_rooms_line_under_heating_is_the_heat_demand(browser: Browser) -> None:
+    card = opened(browser)
+
+    labels = [label for label, _, _ in card.js(FIGURES)]
+
+    assert labels.count("Heat demand") == 2
+    assert "Heating" not in labels
+
+
+def test_the_arrows_beside_the_read_out_go_through_the_days_by_keyboard_too(
+    browser: Browser,
+) -> None:
+    card = opened(browser)
+    later = card.page.locator("cave-month-card button[aria-label='Day after']")
+
+    later.focus()
+    card.page.keyboard.press("Enter")
+    assert card.text(".read").startswith("1 Feb")
+    card.page.keyboard.press("Enter")
+    assert card.text(".read").startswith("2 Feb")
+    earlier = card.page.locator("cave-month-card button[aria-label='Day before']")
+    earlier.click()
+    earlier.click()
+    assert card.text(".read").startswith("1 Feb")  # it stops at the first day
+    card.page.locator("cave-month-card .hit[data-day='28']").click()
+    later.click()
+    assert card.text(".read").startswith("28 Feb")
+
+
+def test_the_picked_day_stays_when_the_year_before_is_chosen(browser: Browser) -> None:
+    card = opened(browser)
+    card.page.locator("cave-month-card .hit[data-day='3']").click()
+
+    card.page.locator("cave-month-card [data-compare='year']").click()
+
+    assert card.text(".read").startswith("3 Feb")
+
+
+@pytest.mark.parametrize(
+    ("language", "words"),
+    [("en", "Too many questions at once."), ("de", "Zu viele Anfragen auf einmal.")],
+)
+def test_a_busy_service_says_so_and_offers_another_try(
+    browser: Browser, language: str, words: str
+) -> None:
+    replies = month.answers(language)
+    replies["cave_heating"] = {"error": "month_busy"}
+
+    card = opened(browser, replies, lang=language)
+
+    assert words in body(card)
+    assert card.js("!!sr('[data-retry]')")
