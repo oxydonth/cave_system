@@ -36,7 +36,19 @@ def _en(english: str) -> dict[str, str]:
     return {ENGLISH: english}
 
 
+def _both(english: str, german: str) -> dict[str, str]:
+    """An entry that has its German already."""
+    return {ENGLISH: english, GERMAN: german}
+
+
 TEXTS: Final[dict[str, dict[str, str]]] = {
+    # --- the weak radiator check (work package 88) ---
+    "radiator": _both("Radiator", "Heizkörper"),
+    "radiators": _both("Radiators", "Heizkörper"),
+    "radiator_confirmation": _both(
+        "Take the way the room warms up now as the new normal?",
+        "Das jetzige Aufwärmen als neuen Normalzustand nehmen?",
+    ),
     # --- the two dashboards' and their views' titles ---
     "title_heating": _en("Heating"),
     "title_wall": _en("Wall"),
