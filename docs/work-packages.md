@@ -2747,7 +2747,7 @@ What the messages hold, from the owner's examples (they stay private, see "Rules
 
 ### WP73 — Messages in the household's language
 
-**State:** planned on 22 December 2026; not started.
+**State:** planned on 22 December 2026; both steps merged (#241 on 22 and #240 on 23 December 2026).
 
 **Waits for:** nothing; work package 71 (`notify_service`) is merged. It runs beside work package 72, which sends no message; both add to `docs/concept.md`.
 
@@ -2797,7 +2797,7 @@ What the messages hold, from the owner's examples (they stay private, see "Rules
 
 ### WP74 — The indoor camera
 
-**State:** planned on 22 December 2026; not started.
+**State:** planned on 22 December 2026; built and merged on 23 December 2026 (#250).
 
 **Waits for:** work package 70 (the wall card, which gets one tile) and the first step of work package 73 (the messages' language and how several phones are named). The real camera is needed for the owner's checklist only, not for the build.
 
@@ -2877,7 +2877,7 @@ What the messages hold, from the owner's examples (they stay private, see "Rules
 
 ### WP75 — A backup outside the home
 
-**State:** planned on 22 December 2026; not started.
+**State:** planned on 22 December 2026; built and merged on 22 December 2026 (#237).
 
 **Goal.** Every night an encrypted copy of the newest backup goes to a storage place outside the home, and once a month the system proves by itself that such a copy can be read back. After a fire, a theft or a power surge the home can be set up again from it.
 
@@ -2936,7 +2936,7 @@ What the messages hold, from the owner's examples (they stay private, see "Rules
 
 ### WP76 — Good night and everything off
 
-**State:** planned on 22 December 2026; not started.
+**State:** planned on 22 December 2026; built and merged on 23 December 2026 (#248).
 
 **Waits for:** work package 64 (the lamps, merged), work package 70 (the wall dashboard) and the first step of work package 73 (the language).
 
@@ -2986,7 +2986,7 @@ The remote stays as it is: a mapping of `remote` still names one lamp (B4). Whet
 
 ### WP77 — What the machines cost
 
-**State:** planned on 22 December 2026; not started.
+**State:** planned on 22 December 2026; built and merged on 23 December 2026 (#246).
 
 **Waits for:** the first step of work package 73 (the laundry's messages).
 
