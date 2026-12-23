@@ -1,0 +1,80 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave DWD",
+        "description": "Cave DWD sets itself up from the file cave/dwd.yaml on the server."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave DWD is already set up.",
+      "configured_by_file": "Cave DWD is configured through the file cave/dwd.yaml on the server and applied with ./cave apply. It sets itself up when Home Assistant starts; there is nothing to add here."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Cave DWD is not loaded."
+    },
+    "reload_failed": {
+      "message": "The applied dwd.yaml is not valid, so the running configuration stays: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "The weather warnings' configuration is not valid",
+      "description": "{path} cannot be used, so no weather warning is shown or sent:\n{errors}\n\nCorrect cave/dwd.yaml and run ./cave apply."
+    },
+    "dwd_entry": {
+      "title": "The weather warnings need exactly one DWD entry",
+      "description": "Add Home Assistant's integration Deutscher Wetterdienst (DWD) Weather Warnings once, with the warn cell ID of the municipality, under Settings, Devices and services (docs/weather-warnings.md). Until then no warning is read."
+    },
+    "dwd_region": {
+      "title": "The DWD entry needs a warn cell ID",
+      "description": "The DWD entry uses a device tracker or a name. A tracker would send the phone's position to the service, and a name is not unique. Remove the entry and add it again with the municipality's warn cell ID (docs/weather-warnings.md). Until then no warning is read."
+    },
+    "dwd_sensor_disabled": {
+      "title": "A DWD sensor is disabled",
+      "description": "Enable the DWD entry and its two sensors, the current and the advance warning level (docs/weather-warnings.md). Until then no warning is read."
+    },
+    "dwd_sensor_names": {
+      "title": "The DWD sensors have other names",
+      "description": "Rename the DWD's sensors to sensor.dwd_current and sensor.dwd_advance (docs/weather-warnings.md). Their first names hold the region, and the recorder leaves out the guide's names only. The warnings are read all the same."
+    },
+    "entity_id_taken": {
+      "title": "The weather warnings' entity did not get its ID",
+      "description": "{expected} is taken by another entity, so this one is {actual}; the dashboard uses {expected}. Rename or remove the other entity, then reload Cave DWD."
+    },
+    "stored_state_unreadable": {
+      "title": "Cave DWD could not read part of its stored state",
+      "description": "These parts could not be read and started from their first-start values:\n{parts}"
+    },
+    "dwd_device_name": {
+      "title": "The DWD's device has no name of its own",
+      "description": "The device of the German weather service is named after your place, and Home Assistant shows that name in several places. Under Settings, Devices & services, open the device and give it a name without the place, such as DWD."
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Reload",
+      "description": "Reads the applied dwd.yaml again."
+    },
+    "test": {
+      "name": "Send a test warning",
+      "description": "Sends the message of such a warning at once, with the windows as they are.",
+      "fields": {
+        "kind": {
+          "name": "Kind",
+          "description": "The kind of the warning."
+        },
+        "level": {
+          "name": "Level",
+          "description": "1 to 4."
+        },
+        "advance": {
+          "name": "Advance information",
+          "description": "Send it as advance information."
+        }
+      }
+    }
+  }
+}

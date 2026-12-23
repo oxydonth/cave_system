@@ -56,13 +56,18 @@ def test_a_rooms_page_shows_the_button_only_while_it_is_slow() -> None:
             assert cards == []
             continue
         sensor = f"sensor.cave_{room.id}_radiator"
-        shown = [{"condition": "state", "entity": sensor, "state": "slow"}]
-        assert [card["visibility"] for card in cards] == [shown, shown, shown]
+        slow = {"condition": "state", "entity": sensor, "state": "slow"}
+        assert all(card["visibility"][0] == slow for card in cards)
         button = f"button.cave_{room.id}_radiator_reset"
-        assert [card["entity"] for card in cards[1:]] == [sensor, button]
-        press = cards[2]["tap_action"]
-        assert press["target"] == {"entity_id": button}
-        assert press["confirmation"]["text"]
+        # a heading and a button for each message language, and the sensor between them
+        assert [card.get("entity") for card in cards] == [None, None, sensor, button, button]
+        assert [card["heading"] for card in cards[:2]] == ["Radiator", "Heizkörper"]
+        for english, german in (cards[:2], cards[3:]):
+            assert english["visibility"][1]["state_not"] == "Deutsch"
+            assert german["visibility"][1]["state"] == "Deutsch"
+        for card in cards[3:]:
+            assert card["tap_action"]["target"] == {"entity_id": button}
+            assert card["tap_action"]["confirmation"]["text"]
 
 
 def test_a_block_that_is_no_mapping_is_refused() -> None:

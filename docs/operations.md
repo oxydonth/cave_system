@@ -1179,7 +1179,8 @@ nothing before one of those three was read through and found whole. If deleting 
 not be enough, it deletes nothing, writes no archive there and says so; the other place is served
 all the same. When something that would have been kept went, the notification and `cave status`
 say how many archives are left and that room was the reason. When that is fewer than the run
-before left, the alert `archives deleted for room` goes to `CAVE_ALERT_URL` too.
+before left, or than there were at the start of this one, the alert `archives deleted for room`
+goes to `CAVE_ALERT_URL` too.
 
 Where a deleted archive does not give its space back (snapshots of the file system), `cave backup`
 waits up to a minute for it, then stops: it deletes nothing more there for room until as much is
@@ -1597,6 +1598,20 @@ Only in a home with `cave/bins.yaml` ([bins.md](bins.md)).
   fix the named field in `/var/lib/cave/homeassistant/cave/bins.yaml`, run
   `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
 - **A home without bin days:** nothing of them is validated, written, generated or reloaded.
+
+## The weather warnings during updates, backups and restores
+
+Only in a home with `cave/dwd.yaml` ([weather-warnings.md](weather-warnings.md)).
+
+- **What the backup contains.** `cave/dwd.yaml`, its applied copy and `.storage/cave_dwd` (the events a
+  message was sent for, nothing of your place). The DWD integration's own entry, which names your
+  municipality, is in Home Assistant's storage, which the backup includes as well.
+- **After a restore** nothing is judged until a new answer of the weather service came; sent messages
+  still end on time.
+- **A refused update** for the warnings' configuration says `it does not accept the applied dwd.yaml`:
+  fix the named field in `/var/lib/cave/homeassistant/cave/dwd.yaml`, run
+  `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
+- **A home without weather warnings:** nothing of them is validated, written, generated or reloaded.
 
 ## The garage door during updates, backups and restores
 

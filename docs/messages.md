@@ -310,6 +310,55 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | and | und |
 | The bin calendar ends today. Fetch the new one from the city's page, put it on the server as cave/bins.ics and run ./cave apply. | Der Abfallkalender endet heute. Lade den neuen von der Seite der Stadt, lege ihn auf dem Server als cave/bins.ics ab und führe ./cave apply aus. |
 
+## Weather warnings
+
+| English | Deutsch |
+|---|---|
+| Weather warning | Wetterwarnung |
+| Test: weather warning | Test: Wetterwarnung |
+| {kind}, {level}, {when}. {hint} | {kind}, {level}, {when}. {hint} |
+| {kind}, {level}, {when}, {level} from {since}. {hint} | {kind}, {level}, {when}, {level} ab {since}. {hint} |
+| Storm | Sturm |
+| Thunderstorm | Gewitter |
+| Heavy rain | Starkregen |
+| Slippery ice | Glatteis |
+| Severe frost | Strenger Frost |
+| Heat | Hitze |
+| Snow | Schneefall |
+| Thaw | Tauwetter |
+| Weather | Wetter |
+| advance information | Vorabinformation |
+| weather warning | Wetterwarnung |
+| marked weather | markantes Wetter |
+| severe weather | Unwetter |
+| extreme weather | extremes Unwetter |
+| today | heute |
+| tomorrow | morgen |
+| Monday | Montag |
+| Tuesday | Dienstag |
+| Wednesday | Mittwoch |
+| Thursday | Donnerstag |
+| Friday | Freitag |
+| Saturday | Samstag |
+| Sunday | Sonntag |
+| {time} | {time} Uhr |
+| {day} {time} | {day} {time} Uhr |
+| {day} {start} to {end} | {day} {start} bis {end} Uhr |
+| {first} to {last} | {first} bis {last} |
+| and | und |
+| Close the window in {names}. | Schließe das Fenster: {names}. |
+| Close the windows in {names}. | Schließe die Fenster: {names}. |
+| A window in {names} may be open. | Vielleicht ist ein Fenster offen: {names}. |
+| Windows in {names} may be open. | Vielleicht sind Fenster offen: {names}. |
+| No open window is known. | Es ist kein offenes Fenster bekannt. |
+| Check the windows. | Prüfe die Fenster. |
+| Paths and roads can be slippery: allow more time. | Wege und Straßen können glatt sein: plane mehr Zeit ein. |
+| Protect outdoor water pipes and plants. | Schütze Wasserleitungen und Pflanzen draußen. |
+| Keep windows and blinds shut by day. | Halte Fenster und Rollläden tagsüber geschlossen. |
+| Allow more time on the way. | Plane unterwegs mehr Zeit ein. |
+| Water can stand: look at drains and the cellar. | Wasser kann stehen: sieh nach Abflüssen und Keller. |
+| See the dashboard. | Sieh ins Dashboard. |
+
 ## Costs
 
 | English | Deutsch |
@@ -614,6 +663,7 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | parcels validator | der Paketdatei |
 | cameras validator | der Kameradatei |
 | bins validator | der Mülltonnendatei |
+| dwd validator | der Wetterwarnungsdatei |
 | plan validator | der Grundrissdatei |
 | CAVE_BACKUP_KEEP={value} in .env must be a whole number of at least 1 | CAVE_BACKUP_KEEP={value} in .env muss eine ganze Zahl ab 1 sein |
 | CAVE_BACKUP_KEEP_WEEKS={value} in .env must be a whole number of at least 0 | CAVE_BACKUP_KEEP_WEEKS={value} in .env muss eine ganze Zahl ab 0 sein |
