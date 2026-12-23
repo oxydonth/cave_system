@@ -13,6 +13,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config import merge_packages_config
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml_dict
 
 from tests.packages.helpers import _fail
@@ -24,6 +25,7 @@ from tests.packages.test_cameras_ha import (
     SWITCH,
     Camera,
     data,
+    settle,
 )
 from tools import cameras, lamps
 
@@ -36,7 +38,9 @@ def camera(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Camera:
     return Camera(hass, freezer)
 
 
-async def home(camera: Camera, watched: tuple[str, ...] = LAMPS) -> None:
+async def home(
+    camera: Camera, watched: tuple[str, ...] = LAMPS, source: dict[str, Any] | None = None
+) -> None:
     hass = camera.hass
     hass.states.async_set(OCCUPIED, "off")
     camera.switch("on")
@@ -44,7 +48,7 @@ async def home(camera: Camera, watched: tuple[str, ...] = LAMPS) -> None:
     for entity in LAMPS:
         hass.states.async_set(entity, "off")
     heating = lamps.heating_of({"version": 1, "rooms": [], "presence": ["device_tracker.phone"]})
-    found = cameras.automations(cameras.parse(data(), heating), watched)
+    found = cameras.automations(cameras.parse(source or data(), heating), watched)
     loaded: list[dict[str, Any]] = yaml.safe_load(cameras.render_automations(found))
     package = load_yaml_dict(str(PACKAGE))
     config = await merge_packages_config(hass, {}, {"cave_cameras": package}, _fail)
@@ -68,8 +72,8 @@ def told(camera: Camera) -> list[tuple[str, str, bool]]:
     ]
 
 
-REAL = ("cave_camera_hall", "cave_camera_hall", False)
-LAMP_SEEN = ("cave_camera_hall_lamp", "cave_camera_hall_lamp", True)
+REAL = ("cave_camera_motion_hall", "cave_camera_motion_hall", False)
+LAMP_SEEN = ("cave_camera_motion_hall-lamp", "cave_camera_motion_hall-lamp", True)
 
 
 @pytest.mark.parametrize("lamp", LAMPS)
@@ -135,3 +139,31 @@ async def test_a_lamp_that_is_not_there_is_no_error(camera: Camera) -> None:
 
     assert told(camera) == [REAL]
     assert camera.hass.states.get(SWITCH) is not None
+
+
+async def test_no_cameras_message_replaces_another_cameras(camera: Camera) -> None:
+    """A camera may be called as another one's lamp message would be."""
+    source = data()
+    source["cameras"].append(
+        {
+            "id": "hall_lamp",
+            "name": "Hall lamp camera",
+            "motion": "event.door_motion",
+            "detection": "switch.door_detection",
+        }
+    )
+    camera.hass.states.async_set("event.door_motion", "unknown")
+    camera.hass.states.async_set("switch.door_detection", "on")
+    await home(camera, source=source)
+    await camera.set(LAMPS[0], "on")
+    await moved(camera)
+
+    camera.freezer.tick(cameras.LAMP_SECONDS)
+    camera.hass.states.async_set(
+        "event.door_motion", dt_util.utcnow().isoformat(), {"event_type": "motion"}
+    )
+    await settle()
+    await camera.passes(minutes=cameras.DEFAULT_WAIT, seconds=1)
+
+    first, second = (sent["tag"] for sent in camera.sent)
+    assert first != second

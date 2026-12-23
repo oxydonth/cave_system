@@ -2075,7 +2075,7 @@ The sources are in section 16, under "Lamps and the remote".
 
   The 5 seconds: an arrival in the warm-up also ends the holiday (H5), and the entities are written one after the other. **An arrival does nothing to a lamp:** one that is off stays off unless B9 switches it on.
 - **B20 Never on outside the evening,** whatever happens: only B18 switches a lamp of the look on, and its conditions include the evening. A plug that comes back on by "restore last" (B2) is switched off by B3 as before.
-- **B21 The camera** (20.3, C4 and C5). A camera may take the change of light for a movement. It is told all the same, and if a lamp with `lived_in` changed in the 60 seconds before the movement, the message ends with "A lamp was switched shortly before." ("Kurz davor wurde eine Lampe geschaltet."), has a tag and `notification_id` of its own, `cave_camera_motion_<camera id>_lamp`, and does not begin the quiet time.
+- **B21 The camera** (20.3, C4 and C5). A camera may take the change of light for a movement. It is told all the same, and if a lamp with `lived_in` changed in the 60 seconds before the movement, the message ends with "A lamp was switched shortly before." ("Kurz davor wurde eine Lampe geschaltet."), has a tag and `notification_id` of its own, `cave_camera_motion_<camera id>-lamp`, and does not begin the quiet time.
 - **B22 What stays private.** The look sends no other message and logs nothing itself. The repository, a commit and a pull request hold invented examples only, and nothing about when the look is needed or was tried.
 
 ### 18.4 Configuration and where the behaviour lives

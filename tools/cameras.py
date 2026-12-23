@@ -100,11 +100,14 @@ MORE_URL: Final = "/cave-heating/more"
 """Where the message's button leads: the page with each camera's tile, shown whether or not
 somebody is home by then (rule C5)."""
 
-# Every word the automations send, in both languages (concept section 4.5); %(name)s marks a value.
 LAMP_SECONDS: Final = 60
 """A lamp with ``lived_in`` that changed this long before a movement may be what the camera saw
 (rule B21)."""
+LAMP_TAG: Final = "-lamp"
+"""What such a message's tag ends with: a camera's id has no ``-``, so no camera's tag is another's
+with this end."""
 
+# Every word the automations send, in both languages (concept section 4.5); %(name)s marks a value.
 TEXTS: Final[dict[str, dict[str, str]]] = {
     "lamp": {
         "en": "A lamp was switched shortly before.",
@@ -625,7 +628,7 @@ def motion_automation(
         # Looked at when the movement comes, not after the wait.
         seen["lamp"] = lamp_template(lamps)
         message["message"] += f"{{% if lamp %}} {message_template('lamp', camera)}{{% endif %}}"
-        message["notification_id"] = message["tag"] = f"{tag}{{% if lamp %}}_lamp{{% endif %}}"
+        message["notification_id"] = message["tag"] = f"{tag}{{% if lamp %}}{LAMP_TAG}{{% endif %}}"
         quiet = {
             "alias": "No second message for a while, unless a lamp may be what was seen",
             "if": [{"condition": "template", "value_template": "{{ not lamp }}"}],
