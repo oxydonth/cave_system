@@ -646,14 +646,17 @@ need actions, which `script.cave_notify` does not carry, so the integration send
 ## After the server's clock was put back
 
 A timer at a time of day does not fire until the clock has caught up with the time it had already
-reached (issue #255). Three timers here are of that kind.
+reached (issue #255). Two timers here are of that kind.
 
 - **The counters' full hour.** Nothing is lost by the wait. The counters never count a moment
   twice, so they count nothing until the clock is past where they were. Then they count every hour.
-- **The pass at five past** of the cooling and of the devices. It reads all the statistics anew, so
-  the first pass after the wait misses nothing. Home Assistant compiles no statistics meanwhile.
-- **The figures of a day** ("today", "this month") do not wait when the date changes with the
-  correction. The check every five minutes computes them for the day the clock shows.
+- **The pass at five past** of the cooling and of the devices. It reads all the statistics anew.
+  Home Assistant compiles no statistics meanwhile. The energy of the wait appears in the first hour
+  after it. If that is more than the device can draw, it is held (rule K8) and the problem sensor
+  says so.
+
+The figures of a day ("today", "this month") do not wait when the date changes with the
+correction. The check every five minutes computes them for the day the clock shows.
 
 ## Not yet
 

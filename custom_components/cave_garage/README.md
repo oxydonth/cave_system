@@ -260,7 +260,10 @@ id yet; it is an open point for `cave_heating`'s validator.
 **A clock put back while Home Assistant runs** (issue #255). A moment reckoned from the clock that
 was ahead comes later by the step, for example the alert about a door left open. This is accepted:
 a shorter timer alone would not help, since the rules compare their moments with the same clock.
-Restart Home Assistant after a large correction. The Shelly's own auto-off does not depend on the
+Restart Home Assistant after a large correction. At a start a kept moment ahead of the clock counts
+as now: the open door's time counts from the start, and an interrupted check is decided one travel
+time after it. Nothing is sent to the door for this. The lock between two openings on arrival is not
+cut; it stays closed longer, which is the safe side. The Shelly's own auto-off does not depend on the
 server's clock.
 
 ## Files

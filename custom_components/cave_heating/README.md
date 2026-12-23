@@ -1305,6 +1305,7 @@ nothing to a thermostat that is where it should be.
 **A clock put back while Home Assistant runs** (issue #255). A timer waits for the moment it was
 set to. A moment reckoned from the clock that was ahead therefore comes later by the step. Home
 Assistant's own `schedule` helpers wait the same way, so a room can stay on the period of the wrong
-time until then. This is accepted: a shorter timer alone would not help, since the rules compare
+time until the next start or end of a period that the wrong clock expected. A step forward delays
+too, by what the old period had left. This is accepted: a shorter timer alone would not help, since the rules compare
 their moments with the same clock. Restart Home Assistant after a large correction. The restart
 sets every timer anew and cuts the kept moments as above.

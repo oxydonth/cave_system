@@ -310,11 +310,14 @@ class GarageLogic:
         # is due does.
         self.check: _Check | None = None
         if stored.check is not None:
-            kind, sent_at, due = stored.check
+            kind, sent_at, _ = stored.check
+            # A check is never due later than one travel time after its impulse, so a due
+            # further ahead was stored by a clock that was ahead (issue #255): the start's
+            # earliest moment is also its latest.
             self.check = _Check(
                 "open" if kind == "open" else "close",
-                sent_at,
-                max(due, now + self.travel),
+                min(sent_at, now),
+                now + self.travel,
                 restored=True,
             )
         # G7: the window in which a relay "on" is this system's own, and the running "on".
@@ -330,7 +333,9 @@ class GarageLogic:
         self.problem: list[str] = list(stored.problem)
         self.problem_since = stored.problem_since if stored.problem else None
         # G8: when the contact left closed, and whether that was notified; across a restart.
-        self.left_closed_at = stored.left_closed_at
+        # A moment ahead of now (a clock that was ahead) counts as now, as cave_laundry's.
+        left = stored.left_closed_at
+        self.left_closed_at = None if left is None else min(left, now)
         self.open_alert_sent = stored.open_alert_sent and stored.left_closed_at is not None
         self._unreachable_since: float | None = now
         self._unreachable_sent = False

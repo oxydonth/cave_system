@@ -941,8 +941,8 @@ different: see "Restarts" below, where what you dismissed comes back.
 
 **After the server's clock was put back** while Home Assistant ran, the check of every minute waits
 until the clock has caught up with the time it had reached (issue #255). Until then these five
-kinds of notification do not appear and do not end. Home Assistant has no timer in YAML that does
-not follow the clock, so this is accepted. **Restart Home Assistant after a large correction**; the
+kinds of notification do not appear and do not end. Home Assistant has no trigger that repeats at
+an interval without following the clock, so this is accepted. **Restart Home Assistant after a large correction**; the
 checks then run again at once.
 
 **A first install pushes nothing** for conditions that already exist when the package starts
