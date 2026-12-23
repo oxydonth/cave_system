@@ -1745,6 +1745,7 @@ def test_everything_on_the_neon_card_can_be_reached(
     )
     card.js("S('sensor.cave_attention_battery', '2'); push()")
     card.wait(300)
+    card.settled()  # the record wipes in: until it has, its title is not there to be hit
     assert card.js(JS_UNREACHABLE, size[0]) == []
     assert card.js(JS_CUT) == []
     assert card.js("w => document.documentElement.scrollWidth <= w", size[0])

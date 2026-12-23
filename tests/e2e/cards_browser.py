@@ -190,6 +190,12 @@ class Card:
     def wait(self, milliseconds: int) -> None:
         self.page.wait_for_timeout(milliseconds)
 
+    def settled(self) -> None:
+        """Until no animation of the card runs. An animation goes on only with the frames a page
+        draws, and a loaded machine draws them late: no fixed wait proves that one is over. It
+        times out on a card whose animation never ends."""
+        self.page.wait_for_function("!card.shadowRoot.getAnimations().length")
+
 
 def open_card(
     browser: Browser,
