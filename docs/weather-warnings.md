@@ -80,8 +80,14 @@ says "No warnings as of" the last time it knew. No message says so, and "Device 
 A warning without an end (coast, sea and lake warnings) stops Home Assistant's DWD integration from updating the
 sensor that carries it. This shows as a service that cannot be reached, after 45 minutes at the latest. If it is
 advance information, new warnings are still read and told, also after a restart or a short outage of the service, but
-none is taken away until the endless one is gone. After a restart the dashboard's state stays unknown until then. If
-it is a firm warning, new warnings are not seen.
+none is taken away until the endless one is gone. If it is a firm warning, new warnings are not seen.
+
+If Home Assistant restarts, or the DWD integration is reloaded, while the endless warning is there, Home Assistant
+drops the sensor that carries it (its log says "Error adding entity"). It does not come back by itself when the
+warning is gone. With the advance sensor dropped, current warnings are still told, but the dashboard's state stays
+unknown after a restart of Home Assistant, no advance information is read and no warning that is taken back
+disappears. What to do, once the warning is gone: open Settings, Devices & services, the DWD Weather Warnings
+integration, and choose Reload on its entry, or restart Home Assistant.
 
 ## Repair issues
 
