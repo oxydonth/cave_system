@@ -47,7 +47,7 @@ rooms view before:
 | Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
 | Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17): a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy (and euros, with `price_entity`). Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
 | Parcels | Only with parcels (`cave/parcels.yaml`, concept section 19, [parcels.md](parcels.md)): the heading "Parcels" and a line per parcel with its carrier and its day and time window, or its status, and a note when the mailbox has been unreachable for more than a day |
-| Bins | Only with bin days (`cave/bins.yaml`, concept section 21, [bins.md](bins.md)): the heading "Bins" ("Müll" with the message language Deutsch), every bin's next date and until when the dates reach, or that no date is left; with the city's form also what asking it came to and the number of unknown entries, when there is something |
+| Bins | Only with bin days (`cave/bins.yaml`, concept section 21, [bins.md](bins.md)): the heading "Bins", every bin's next date and until when the dates reach, or that no date is left; with the city's form also what asking it came to and the number of unknown entries, when there is something |
 | Weather warnings | Only with weather warnings (`cave/dwd.yaml`, concept section 22, [weather-warnings.md](weather-warnings.md)): the heading "Weather warnings" ("Wetterwarnungen" with the message language Deutsch), every warning with its kind, level and times, the weather service's text in German, and its source; or since when there is no news, or that the warnings are not set up |
 | Temperatures, 24 hours | The flat's temperatures over the last 24 hours (below) |
 
@@ -140,20 +140,18 @@ of parcels and the next arrival (a tap opens "More"); on "More" the list. Both a
 **The bin days' cards.** Only with `cave/bins.yaml` (concept section 21, [bins.md](bins.md)): on the
 start view, only while a collection is today or tomorrow, a line such as "Tomorrow: paper, organic"
 (a tap opens "More"), and "No bin dates left" once none is; on "More" every bin's next date and until
-when the dates reach. Unlike the other words of the dashboard, these follow the message language
-(**Notify: message language**): English or German. Built-in cards.
+when the dates reach. Built-in cards.
 
 **The weather warnings' cards.** Only with `cave/dwd.yaml` (concept section 22.6,
 [weather-warnings.md](weather-warnings.md)): on the start view one line per kind, such as "Storm, level 3,
 today 18:00 to 23:00", one per event, and the open windows once while a storm, a thunderstorm or heavy rain has a line (a tap opens "More");
-on "More" every warning with the weather service's text and "Source: Deutscher Wetterdienst". These words follow
-the message language too. Built-in cards.
+on "More" every warning with the weather service's text and "Source: Deutscher Wetterdienst".
+Built-in cards.
 
 **Everything off and Good night.** With a lamp in `cave/lamps.yaml`, after the tiles: the button
 "Everything off" and, with the key `good_night`, "Good night"; a tap acts at once. Under them one
 line names the lamps that are on or cannot be reached and, with `good_night`, one the open windows
-([lamps.md](lamps.md#7-everything-off-and-good-night)). Buttons and lines are German while **Notify:
-message language** is `Deutsch`.
+([lamps.md](lamps.md#7-everything-off-and-good-night)).
 
 **The remote's mapping.** Only while `cave/lamps.yaml` maps a button of the lamps' remote (its key
 `remote`, concept section 18.4, rule B7,
@@ -242,8 +240,8 @@ look when a morning was quiet. Without the key there is no tile.
 has a tile of `switch.cave_summer_hints` after the airing reminder's. It governs the messages only;
 the tile's dialog shows the attribute `last`, which says what each hint found. A room marked
 `damp_in_summer` has a line on the start view, and on its page if it is heated: "Airing brings damp
-in now", "Airing does no harm now" or that it is not known. Like the warnings' cards the line
-is in the language of the messages.
+in now", "Airing does no harm now" or that it is not known. Like the other words of the dashboard
+the line is in the language of the dashboard's file.
 
 **The holiday's card.** With `holiday` in `heating.yaml` (also `holiday: {}`; concept section
 5.11) the home's section on "More" ends with a heading "Holiday" and:
@@ -267,8 +265,7 @@ rule. Without the key there is no card.
 
 **The lamps during a holiday.** Only while a lamp of `cave/lamps.yaml` has `lived_in`
 ([lamps.md](lamps.md#8-a-lived-in-look-during-a-holiday)): after the holiday's card a line per such
-lamp (its name, from when and until when) and the switch **Holiday lamps paused**, both German
-while **Notify: message language** is `Deutsch`. Nothing of it is on another view or on the wall
+lamp (its name, from when and until when) and the switch **Holiday lamps paused**. Nothing of it is on another view or on the wall
 dashboard.
 
 **The mould guard.** With `mould` in `heating.yaml` (also `mould: {}`; concept section 5.12)
@@ -411,7 +408,7 @@ switch it off, and a home without rooms gets a note there instead.
 |---|---|
 | Top left | A chip per `presence` entity (its friendly name and "home" or "out"), a chip per machine of `laundry.yaml` (off, running with the time since its start, done, interrupted or not reachable; a tap opens its details, nothing switches it), and, with `cave/parcels.yaml`, one chip for the parcels while one is expected or was delivered today, with the number and the next arrival ("2 Pakete · Hermes heute 14:00–16:00"; a tap opens "More"), and, with `cave/bins.yaml`, one chip while a collection is today or tomorrow ("Tomorrow: paper, organic") or no date is left (a tap opens "More") |
 | Top middle | Time and date |
-| Top right | With `cave/dwd.yaml`, a chip per weather warning line as on the start view, one for the open windows, or since when there is no news (a tap opens "More"; in the browser's language); a chip per kind of attention that is not zero (`sensor.cave_attention_*`, a tap opens the maintenance view), the weather and the outdoor values (below) |
+| Top right | With `cave/dwd.yaml`, a chip per weather warning line as on the start view, one for the open windows, or since when there is no news (a tap opens "More"); a chip per kind of attention that is not zero (`sensor.cave_attention_*`, a tap opens the maintenance view), the weather and the outdoor values (below) |
 | Room tiles | Per room, in the order of `heating.yaml` with the watched rooms last: temperature, humidity, the last 24 hours as a line, and the target with its reason, "Window open", "High mould risk" or "Not reachable". A tap puts the room into the dial |
 | The dial | A heated room's target: drag it by its knob only (a swipe over the ring scrolls), or use minus and plus; the presets Comfort, Eco and Boost; "Back to the schedule" after a change by hand. Where the screen makes the dial so small that the presets or "Back to the schedule" would reach minus and plus, they are left out; the room's page has them. Its title opens the room's page. A room without a thermostat shows its temperature and humidity of the last 24 hours. After two minutes without a touch the first room is shown again |
 | Lamps | A button per lamp of `lamps.yaml`, above the other buttons: up to three in one row (one wide, two halves or three thirds), four as two pairs, and from five on rows of three with the rest as above |
@@ -422,8 +419,8 @@ switch it off, and a home without rooms gets a note there instead.
 The dial has a smallest size; where the lamps and buttons leave less than that, the card scrolls.
 
 On a touch device in landscape the card covers Home Assistant's header and sidebar;
-`/cave-wall?edit=1` leaves them in place. A computer, and a tablet held upright, keep them. The texts are English or German, by the language of the
-user's profile.
+`/cave-wall?edit=1` leaves them in place. A computer, and a tablet held upright, keep them. Its texts are in the language of the dashboard ([The language of messages and
+dashboard](#the-language-of-messages-and-dashboard)).
 
 **The outdoor values** are those the heating works with: with `outdoor_temperature` in
 `heating.yaml` the card shows `sensor.cave_outdoor_temperature`, which mirrors the named sensor
@@ -712,9 +709,9 @@ python /cave/tools/render_dashboard.py /config/cave/.applied/heating.yaml /confi
 uv run python tools/render_dashboard.py path/to/heating.yaml -
 ```
 
-With `--language en` or `--language de` it writes the dashboards in that language; a text that has
-no German yet is written in English, which today is every one. `apply` and the update do not pass
-it, so their dashboards are English, but for the cards that hold both languages of their own.
+With `--language de` it writes the dashboards in German, with German numbers and dates; without it,
+or with `--language en`, in English. `apply` and the update pass the household's language (below,
+"The language of messages and dashboard").
 
 The output is the same for the same input, byte for byte, so a changed dashboard file always
 means a changed `heating.yaml` or a release with another generator. The file is replaced in one
@@ -875,19 +872,36 @@ curl -sS -X POST \
   http://127.0.0.1:8123/api/services/script/cave_notify
 ```
 
-### The language of the messages
+### The language of messages and dashboard
 
-The helper **Notify: message language** (Settings, Devices and services, Helpers;
+The helper **Language of messages and dashboard** (Settings, Devices and services, Helpers;
 `input_select.cave_message_language`) is `English` or `Deutsch`. It is read whenever a message is
 made, so a change needs no restart, sends nothing and ends nothing. It covers the titles, texts and
 buttons of every notification of the heating, the cooling, the laundry, the garage door, the costs,
 this package and the `cave` command (the results of an update, a backup and a restore, and the copy
 outside the home), and the `messages` of the problem sensors. A notification that is shown again after a
 restart keeps the words it was sent with; the exception is the garage door's standing problem and its
-alert for a door left open, which are shown in the language set now. Entity names, the dashboard, the
+alert for a door left open, which are shown in the language set now. Entity names, the
 log, repair issues and the alerts to `CAVE_ALERT_URL` stay as they are; the `cave` command sends
-English when Home Assistant does not tell it the setting. Every message in both languages:
-[messages.md](messages.md).
+English when Home Assistant does not tell it the setting. Every message and every dashboard text in
+both languages: [messages.md](messages.md).
+
+**The dashboards.** The heating dashboard, the wall dashboard, the neon look and the floor plan are
+written in one language, the same for everybody who looks, whatever their profile says. Names that
+come from your own files (rooms, lamps, machines) are shown as you wrote them. Home Assistant's own
+words on a dashboard, such as those of its cards' dialogs, follow each user's profile: set the
+profile to German as well. Unlike a message, the change is not at once:
+
+1. Choose the language in the helper.
+2. Run `./cave apply` on the server. Without it, the next night's run makes the dashboards (also
+   with automatic updates off, `CAVE_AUTO_UPDATE=0`).
+3. Reload the page that shows a dashboard. On a wall tablet: in a browser, reload the page; in the
+   Home Assistant app, pull down on the dashboard, or close the app and open it again.
+
+Between steps 1 and 3 the messages are already in the new language and the dashboards, or an open
+page, still in the old one. When `cave` gets no answer from Home Assistant (it is down or starting,
+the token is refused, or the setting is missing), a dashboard keeps the language it has; a home with
+no dashboard yet gets English. A backup restored onto another machine therefore stays German.
 
 ### Sending a copy to the phone
 

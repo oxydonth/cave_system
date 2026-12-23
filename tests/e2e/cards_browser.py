@@ -20,6 +20,7 @@ from tools.render_dashboard import (
     parse_home,
     parse_laundry,
     plan_card,
+    speaking,
     wall_card,
     wall_dashboard,
 )
@@ -111,9 +112,20 @@ def lamps(count: int = 3, good_night: bool = False) -> lamp_file.Lamps:
 
 def wall_config(count: int = 3, good_night: bool = False) -> dict[str, Any]:
     machines = parse_laundry(yaml.safe_load(LAUNDRY))
-    return wall_card(
+    card = wall_card(
         home(), lamps(count, good_night), machines, parcels=True, bins=True, warnings=True
     )
+    with speaking("de"):
+        german = wall_card(home(), parcels=True, bins=True, warnings=True)["words"]
+    return without_language(card | {"words": card["words"] + german})
+
+
+def without_language(card: dict[str, Any]) -> dict[str, Any]:
+    """The configuration without its ``language``, as written by hand or by the release before:
+    the card then follows the profile, which the tests set (``window.language``). The key itself
+    has tests of its own."""
+    assert card.pop("language") == "en", "the generator always writes it"
+    return card
 
 
 def floor_plan(floors: int = 2) -> plan_file.Plan:
@@ -134,7 +146,8 @@ def floor_plan(floors: int = 2) -> plan_file.Plan:
 
 
 def plan_config(floors: int = 2) -> dict[str, Any]:
-    return plan_card(floor_plan(floors), home(), lamps(1), parse_laundry(yaml.safe_load(LAUNDRY)))
+    card = plan_card(floor_plan(floors), home(), lamps(1), parse_laundry(yaml.safe_load(LAUNDRY)))
+    return without_language(card)
 
 
 def neon_views(floors: int = 2) -> dict[str, dict[str, Any]]:
@@ -147,7 +160,10 @@ def neon_views(floors: int = 2) -> dict[str, dict[str, Any]]:
         look=NEON,
         plan=floor_plan(floors),
     )
-    return {f"/cave-neon/{view['path']}": view["cards"][0] for view in dashboard["views"]}
+    return {
+        f"/cave-neon/{view['path']}": without_language(view["cards"][0])
+        for view in dashboard["views"]
+    }
 
 
 # A stub of what a card uses of Home Assistant: states, callService, callWS, the locale.

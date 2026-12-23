@@ -179,25 +179,32 @@ views:
     cards:
     - type: markdown
       content: |
-        {%- set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
-        {%- set days = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
-          if de else ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- set days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] -%}
         {%- set soon = (now() + timedelta(days=1)).date().isoformat() -%}
         {%- macro day(d) -%}
         {%- set at = as_datetime(d) -%}
-        {%- if d == now().date().isoformat() %}{{ 'Heute' if de else 'Today' }}
-        {%- elif d == soon %}{{ 'Morgen' if de else 'Tomorrow' }}
-        {%- elif de %}{{ days[at.weekday()] }} {{ at.strftime('%d.%m.') }}
-        {%- else %}{{ days[at.weekday()] }} {{ at.day }} {{ at.strftime('%b') }}
+        {%- if d == now().date().isoformat() %}Today
+        {%- elif d == soon %}Tomorrow
+        {%- else %}{{ cave_name(days[at.weekday()]) }} {{ cave_date(at.day ~ ' ' ~ at.strftime('%b')) }}
         {%- endif -%}
         {%- endmacro -%}
         {%- set next = states('sensor.cave_bins') -%}
         {%- set bins = state_attr('sensor.cave_bins', 'bins') or [] -%}
         {%- if next in ['unknown', 'unavailable'] -%}
-        **{{ 'Keine Abholtermine mehr' if de else 'No bin dates left' }}** ›
+        **No bin dates left** ›
         {%- else -%}
-        **{{ day(next) }}: {{ bins | selectattr('date', 'eq', next)
-          | map(attribute='name') | join(', ') }}** ›
+        **{{ day(next) }}: {{ cave_name(bins | selectattr('date', 'eq', next)
+          | map(attribute='name') | join(', ')) }}** ›
         {%- endif %}
       tap_action:
         action: navigate
@@ -252,70 +259,61 @@ views:
     - type: heading
       heading: Bins
       icon: mdi:trash-can-outline
-      visibility:
-      - condition: state
-        entity: input_select.cave_message_language
-        state_not: Deutsch
-    - type: heading
-      heading: Müll
-      icon: mdi:trash-can-outline
-      visibility:
-      - condition: state
-        entity: input_select.cave_message_language
-        state: Deutsch
     - type: markdown
       content: |
-        {%- set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
-        {%- set days = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
-          if de else ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] -%}
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- set days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] -%}
         {%- set soon = (now() + timedelta(days=1)).date().isoformat() -%}
         {%- macro day(d) -%}
         {%- set at = as_datetime(d) -%}
-        {%- if d == now().date().isoformat() %}{{ 'Heute' if de else 'Today' }}
-        {%- elif d == soon %}{{ 'Morgen' if de else 'Tomorrow' }}
-        {%- elif de %}{{ days[at.weekday()] }} {{ at.strftime('%d.%m.') }}
-        {%- else %}{{ days[at.weekday()] }} {{ at.day }} {{ at.strftime('%b') }}
+        {%- if d == now().date().isoformat() %}Today
+        {%- elif d == soon %}Tomorrow
+        {%- else %}{{ cave_name(days[at.weekday()]) }} {{ cave_date(at.day ~ ' ' ~ at.strftime('%b')) }}
         {%- endif -%}
         {%- endmacro -%}
         {%- set bins = state_attr('sensor.cave_bins', 'bins') or [] -%}
         {%- set last = state_attr('sensor.cave_bins', 'last_date') -%}
         {%- for b in bins %}
-        - **{{ b.name }}**: {% if b.date
-          %}{{ day(b.date) }}{% else %}{{ 'kein Termin' if de else 'no date' }}{% endif %}
+        - **{{ cave_name(b.name) }}**: {% if b.date
+          %}{{ day(b.date) }}{% else %}no date{% endif %}
         {%- endfor %}
 
         {% if states('sensor.cave_bins') == 'unknown' -%}
-        {{ 'Keine Abholtermine mehr' if de else 'No bin dates left' }}.
+        No bin dates left.
         {%- else -%}
         {%- set at = as_datetime(last) -%}
-        {{ 'Die Termine reichen bis' if de else 'The dates reach until' }} {{ at.strftime('%d.%m.%Y') if de
-          else at.day ~ ' ' ~ at.strftime('%b %Y') }}.
+        The dates reach until {#
+        #}{{ cave_date(at.day ~ ' ' ~ at.strftime('%b %Y')) }}.
         {%- endif %}
         {%- set problem = state_attr('sensor.cave_bins', 'problem') %}
         {%- if problem %}
-        {%- set problems = {
-          'unreachable': 'nicht erreichbar'
-          if de else 'it could not be reached',
-          'refused': 'Antwort verweigert'
-          if de else 'it refused to answer',
-          'form_changed': 'anders als erwartet'
-          if de else 'it is not as expected',
-          'street_unknown': 'die Straße steht nicht in seiner Liste'
-          if de else 'the street is not in its list',
-          'not_a_calendar': 'es kam kein Kalender'
-          if de else 'it gave out no calendar',
-          'bin_missing': 'in seinem Kalender fehlt eine Tonne'
-          if de else 'its calendar lacks a bin',
-          'ends_earlier': 'ein Kalender endet früher als die bisherigen Termine, nicht übernommen'
-          if de else 'a calendar ends earlier than the dates before it, not taken',
-        } %}
+        {%- set problems = {'unreachable': 'it could not be reached',
+          'refused': 'it refused to answer',
+          'form_changed': 'it is not as expected',
+          'street_unknown': 'the street is not in its list',
+          'not_a_calendar': 'it gave out no calendar',
+          'bin_missing': 'its calendar lacks a bin',
+          'ends_earlier': 'a calendar ends earlier than the dates before it, not ' ~
+           'taken'} %}
 
-        {{ 'Formular der Stadt' if de else 'City form' }}: {{ problems.get(problem, problem) }}.
+        City form: {{ cave_word(problem, problems) }}.
         {%- endif %}
         {%- set unfit = state_attr('sensor.cave_bins', 'unknown_entries') %}
         {%- if unfit %}
 
-        {{ 'Kommende Einträge ohne passende Tonne' if de else 'Entries ahead that fit no bin' }}: {{ unfit }}.
+        Entries ahead that fit no bin: {{ cave_number(unfit) }}.
         {%- endif %}
   - type: grid
     cards:
