@@ -837,7 +837,7 @@ async def test_the_pause_is_off_the_first_time_and_outlives_a_restart(
     ("language", "line"),
     [
         ("en", "- Desk \\& Co: from 30 minutes before sunset, off by 22:30 at the latest"),
-        ("de", "- Desk \\& Co: ab 30 Minuten vor Sonnenuntergang, spätestens um 22:30 aus"),
+        ("de", "- Desk \\& Co: ab 30 Minuten vor Sonnenuntergang, spätestens um 22:30 Uhr aus"),
     ],
 )
 async def test_the_dashboards_line_is_in_the_language_of_the_file(

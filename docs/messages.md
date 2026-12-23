@@ -714,7 +714,7 @@ checked against them by
 | Home mode | Modus |
 | Leaving now | Wir gehen |
 | Back home | Wieder da |
-| Set the home to away? Every room heats to the away temperature until you choose Back home. | Auf „Abwesend“ stellen? Alle Räume heizen nur noch auf Abwesenheitstemperatur, bis du „Wieder da“ wählst. |
+| Set the home to away? Every room heats to the away temperature until you choose Back home. | Auf „Abwesend“ stellen? Alle Räume heizen auf Abwesenheitstemperatur, bis du „Wieder da“ wählst. |
 | Set the home to away? {names} keeps its schedule: no room heats to the away temperature. | Auf „Abwesend“ stellen? {names} bleibt beim Zeitplan: Kein Raum wird abgesenkt. |
 | Set the home to away? {names} keep their schedule: no room heats to the away temperature. | Auf „Abwesend“ stellen? {names} bleiben beim Zeitplan: Kein Raum wird abgesenkt. |
 | Set the home to away? Every room but {names} heats to the away temperature until you choose Back home; {names} keeps its schedule. | Auf „Abwesend“ stellen? Alle Räume außer {names} heizen nur noch auf Abwesenheitstemperatur, bis du „Wieder da“ wählst; {names} bleibt beim Zeitplan. |
