@@ -1,8 +1,8 @@
 """The home's switches, each only while ``heating.yaml`` configures it: ``switch.cave_preheat``
 (concept section 5.9, P10), ``switch.cave_window_reminder`` (concept section 5.10), the
 holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11) and
-``switch.cave_mould_protection`` (concept section 5.12, M9) and ``switch.cave_airing_reminder``
-(concept section 5.14)."""
+``switch.cave_mould_protection`` (concept section 5.12, M9), ``switch.cave_airing_reminder``
+(concept section 5.14) and ``switch.cave_summer_hints`` (concept section 5.15)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import AIRING_REMINDER
+from .const import AIRING_REMINDER, SUMMER_HINTS
 from .entity import HomeEntity
 from .runtime import HOLIDAY, MOULD_PROTECTION, PREHEAT, WINDOW_REMINDER
 
@@ -41,6 +41,9 @@ async def async_setup_entry(
         if AIRING_REMINDER in keys:
             runtime.home_extras.add(AIRING_REMINDER)
             entities.append(AiringReminderSwitch(runtime))
+        if SUMMER_HINTS in keys:
+            runtime.home_extras.add(SUMMER_HINTS)
+            entities.append(SummerHintsSwitch(runtime))
         if HOLIDAY in keys:
             entities += [HolidaySwitch(runtime), HolidayWarmupSwitch(runtime)]
         if MOULD_PROTECTION in keys:
@@ -153,6 +156,41 @@ class AiringReminderSwitch(HomeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Hold every message back."""
         self.runtime.set_airing_reminder(False)
+
+
+class SummerHintsSwitch(HomeEntity, SwitchEntity):
+    """On: the summer hints and the messages about a damp room are sent (concept section 5.15).
+    Off: nothing is sent; the sensors of the marked rooms go on.
+
+    The state is kept in the controller's state file, not restored by Home Assistant; it is on
+    the first time the switch appears. The attribute ``last`` says what each hint found last.
+    """
+
+    _attr_translation_key = SUMMER_HINTS
+
+    def __init__(self, runtime: HeatingRuntime) -> None:
+        """Set the entity ID ``switch.cave_summer_hints``."""
+        super().__init__(runtime, "switch", SUMMER_HINTS)
+
+    @property
+    def is_on(self) -> bool:
+        """Whether the hints are sent."""
+        hints = self.runtime.summer_hints
+        return hints is not None and hints.switch_on
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``last``."""
+        hints = self.runtime.summer_hints
+        return {"last": hints.shown() if hints is not None else None}
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Send the hints."""
+        self.runtime.set_summer_hints(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Send nothing."""
+        self.runtime.set_summer_hints(False)
 
 
 class _HolidaySwitch(HomeEntity, SwitchEntity):

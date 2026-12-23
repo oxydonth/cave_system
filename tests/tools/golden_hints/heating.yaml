@@ -1,0 +1,28 @@
+# The summer hints (concept section 5.15): their switch stands on "More" beside the other
+# reminders', and a room marked damp_in_summer says on the start view (and a heated one on its
+# page) whether airing brings damp in. The workshop is heated, the cellar is watched.
+version: 1
+outdoor_temperature: sensor.outdoor_temperature
+outdoor_humidity: sensor.outdoor_humidity
+window_reminder: {}
+summer_hints:
+  weather: weather.cave_outdoor
+rooms:
+  - id: room_a
+    name: Room A
+    trvs:
+      - entity: climate.room_a_heater
+    temperature_sensor: sensor.room_a_temperature
+  - id: workshop
+    name: Workshop
+    trvs:
+      - entity: climate.workshop_heater
+    temperature_sensor: sensor.workshop_temperature
+    humidity_sensor: sensor.workshop_humidity
+    damp_in_summer: true
+watched_rooms:
+  - id: cellar
+    name: Cellar
+    temperature_sensor: sensor.cellar_temperature
+    humidity_sensor: sensor.cellar_humidity
+    damp_in_summer: true
