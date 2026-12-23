@@ -435,7 +435,7 @@ class Airing:
         """E7 of concept section 5.15: the morning hint to close the windows went out, so the
         day is not judged any more."""
         today = self._day(now)
-        if self.judged != today:
+        if self.switch_on and self.judged != today:
             self._end(today, WARM_OUTSIDE)
 
     def shown(self) -> dict[str, Any] | None:

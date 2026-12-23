@@ -42,7 +42,9 @@ DAMP_EVERY: Final = timedelta(days=7)  # E10
 CLOSE_FROM: Final = 22.0  # E4: below this the warmth is welcome
 NAMED_MOST: Final = 5  # E3
 DAMPER_BY: Final = 1.0  # E8
-DAMP_BACK: Final = 1.0  # E8
+# E8: how far above the room's dew point the air outside has to be before the assumed wall
+# alone turns the room damp, so that sensor noise at that point does not switch it to and fro.
+WALL_FROM: Final = 0.5
 DAMP_HOURS: Final = (clock(7, 0), clock(21, 0))  # E10
 _TOLERANCE: Final = 1e-9
 
@@ -82,13 +84,13 @@ class SummerHintsConfig:
 @dataclass(frozen=True, slots=True)
 class Room:
     """One room of the hints (E1). ``temperature`` is None without a fresh reading; ``open`` is
-    the source that says its window is open, ``watched`` whether any source has a value."""
+    the source that says its window is open, ``closed`` whether a contact says it is closed."""
 
     id: str
     name: str
     temperature: float | None
     open: str | None = None
-    watched: bool = False
+    closed: bool = False
     cooling: bool = False
 
 
@@ -101,6 +103,8 @@ class DampRoom:
     temperature: float | None
     humidity: float | None
     open: str | None = None
+    #: Whether any source says something of the room's window now.
+    watched: bool = False
     heated: bool = True
 
 
@@ -168,14 +172,15 @@ def judge_damp(
     if not math.isfinite(humidity) or not 0 < humidity <= 100:
         return None
     inside = dew_point(temperature, humidity)
-    wall = temperature - wall_below
     if outside >= inside + DAMPER_BY - _TOLERANCE:
         return Damp(True, DAMPER, outside, inside)
-    if outside >= wall - _TOLERANCE:
-        return Damp(True, WALL, outside, inside)
-    below = DAMP_BACK - _TOLERANCE
-    if outside <= inside + DAMPER_BY - below and outside <= wall - below:
+    # At or below the room's own dew point the air outside takes damp with it, however cold
+    # the walls are assumed to be.
+    if outside <= inside + _TOLERANCE:
         return Damp(False, None, outside, inside)
+    wall = temperature - wall_below
+    if outside >= max(wall, inside + WALL_FROM) - _TOLERANCE:
+        return Damp(True, WALL, outside, inside)
     return Damp(True if previous is None else previous, None, outside, inside)
 
 
@@ -221,6 +226,12 @@ class SummerHints:
     #: The rooms the last evening hint named (E4), and whether it still stands (E15).
     evening_rooms: tuple[str, ...] = ()
     evening_open: bool = False
+    #: The room the morning hint names, while the hint stands (E15); "" otherwise.
+    morning_room: str = ""
+    #: Which message stands for a marked room: ``change`` or ``window`` (E10).
+    damp_stands: dict[str, str] = field(default_factory=dict)
+    #: Messages of rooms no longer marked, to be removed at the next evaluation.
+    removals: set[str] = field(default_factory=set)
     #: Whether airing brings damp in, by room (E8), and the changes to damp not yet told.
     damp: dict[str, bool] = field(default_factory=dict)
     pending: set[str] = field(default_factory=set)
@@ -265,6 +276,8 @@ class SummerHints:
             moments.append(self._airing_sent + AFTER_AIRING)
         if self.evening_open:
             moments.append(self._removal_end(now))
+        if self.morning_room:
+            moments.append(self._morning_end(now))
         future = [moment for moment in moments if moment > now]
         return min(future) if future else None
 
@@ -272,6 +285,24 @@ class SummerHints:
         """E15: the end of the morning after the evening hint."""
         sent = self.evening_sent or self._day(now) - timedelta(days=1)
         return self._at(sent + timedelta(days=1), self.config.morning[1])
+
+    def _morning_end(self, now: datetime) -> datetime:
+        """E15: the end of the day of the morning hint."""
+        sent = self.morning_sent or self._day(now)
+        return self._at(sent + timedelta(days=1), clock(0, 0))
+
+    def _clamp(self, now: datetime) -> None:
+        """A date or moment ahead of now was noted by a clock that was ahead and counts as now:
+        it neither lets a second message through today nor holds the next days' back."""
+        today = self._day(now)
+        if self.evening_sent is not None:
+            self.evening_sent = min(self.evening_sent, today)
+        if self.morning_sent is not None:
+            self.morning_sent = min(self.morning_sent, today)
+        self.damp_sent = {key: min(day, today) for key, day in self.damp_sent.items()}
+        self.window_sent = {key: min(day, today) for key, day in self.window_sent.items()}
+        if self.cooled_at is not None:
+            self.cooled_at = min(self.cooled_at, now)
 
     # --- Cooling (E6) ---------------------------------------------------------------------------
 
@@ -285,6 +316,9 @@ class SummerHints:
 
     def step(self, now: datetime, inputs: Inputs) -> Outcome:
         outcome = Outcome()
+        self._clamp(now)
+        outcome.clear += sorted(self.removals)
+        self.removals.clear()
         self.note_cooling(inputs.cooling, now)
         self._airing_sent = (
             inputs.airing_sent
@@ -297,7 +331,11 @@ class SummerHints:
             or (bool(inputs.damp) and inputs.humidity is None)
             or any(room.temperature is None or room.humidity is None for room in inputs.damp)
         )
-        known = {f"evening:{room.id}" for room in inputs.rooms} | {"morning", "removal"}
+        known = {f"evening:{room.id}" for room in inputs.rooms} | {
+            "morning",
+            "removal",
+            "morning_removal",
+        }
         for key in set(self._since) - known:  # a room gone from the file
             del self._since[key]
         sources = [
@@ -308,6 +346,7 @@ class SummerHints:
         self._evening(now, inputs, sources, outcome)
         self._morning(now, inputs, sources, outcome)
         self._remove(now, inputs, sources, outcome)
+        self._remove_morning(now, inputs, sources, outcome)
         self._damp(now, inputs, outcome)
         outcome.warm_outside = self.morning_sent == self._day(now)
         return outcome
@@ -391,6 +430,7 @@ class SummerHints:
         self.evening_sent = today
         self.evening_rooms = tuple(room.id for room in named)
         self.evening_open = True
+        self.morning_room = ""  # replaced: the same id
         self._note("evening", now, SENT, self.evening_rooms)
         outcome.messages.append(Message(HINT_KEY, TITLE, text))
 
@@ -401,7 +441,7 @@ class SummerHints:
 
     def _concerned(self, now: datetime, inputs: Inputs) -> list[Room]:
         """E4: rooms with an open window, and those named the evening before whose window no
-        source watches; only at 22 °C or above, and not while their unit cools (E6)."""
+        contact says is closed; only at 22 °C or above, and not while their unit cools (E6)."""
         yesterday = self._day(now) - timedelta(days=1)
         named = set(self.evening_rooms) if self.evening_sent == yesterday else set()
         found = []
@@ -409,7 +449,7 @@ class SummerHints:
             temperature = _usable(room.temperature)
             if temperature is None or temperature < CLOSE_FROM - _TOLERANCE or room.cooling:
                 continue
-            if room.open is not None or (room.id in named and not room.watched):
+            if room.open is not None or (room.id in named and not room.closed):
                 found.append(room)
         return found
 
@@ -429,7 +469,7 @@ class SummerHints:
         if (
             not self.switch_on
             or (self.morning_sent is not None and self.morning_sent >= today)
-            or not self._within(now, self.config.morning)
+            or not self._within_morning(now)
         ):
             return
         after = self._airing_sent is not None and now < self._airing_sent + AFTER_AIRING
@@ -443,18 +483,24 @@ class SummerHints:
         if blocked is not None or coolest is None:
             self._note("morning", now, blocked or NO_ROOM)
             return
-        stated = [room.name for room in concerned if room.open == CONTACT]
-        perhaps = [room.name for room in concerned if room.open != CONTACT]
+        # Only a room no warmer than it is outside is to be closed; a warmer one still cools.
+        outside = min(sources)
+        close = [r for r in concerned if (r.temperature or 0.0) <= outside + _TOLERANCE]
+        stated = [room.name for room in close if room.open == CONTACT]
+        perhaps = [room.name for room in close if room.open != CONTACT]
+        stay = [room.name for room in concerned if room not in close]
         text = say(
             "summer_morning_sensor" if self._alone(inputs) else "summer_morning",
             # The cooler of the two: warmer than the room by both.
-            outside=celsius_text(min(sources)),
+            outside=celsius_text(outside),
             room=_room_name(coolest),
             close=say("summer_close", rooms=_listed(stated)) if stated else "",
             perhaps=say("summer_perhaps", rooms=_listed(perhaps)) if perhaps else "",
+            stay=say("summer_stay", rooms=_listed(stay)) if stay else "",
         )
         self.morning_sent = today
         self.evening_open = False  # replaced: the same id
+        self.morning_room = coolest.id
         self._note("morning", now, SENT, [room.id for room in concerned])
         outcome.messages.append(Message(HINT_KEY, TITLE, text))
 
@@ -480,12 +526,43 @@ class SummerHints:
             self._since.pop("removal", None)
             outcome.clear.append(HINT_KEY)
 
+    def _remove_morning(
+        self, now: datetime, inputs: Inputs, sources: list[float], outcome: Outcome
+    ) -> None:
+        """E15: the morning hint goes once it is no longer warmer outside than in the room it
+        named, at the latest at the end of the day."""
+        temperature = next(
+            (_usable(room.temperature) for room in inputs.rooms if room.id == self.morning_room),
+            None,
+        )
+        holds = (
+            temperature is not None and bool(sources) and min(sources) <= temperature + _TOLERANCE
+        )
+        held = self._held("morning_removal", holds, now)
+        if self.morning_room and (held or now >= self._morning_end(now)):
+            self.morning_room = ""
+            self._since.pop("morning_removal", None)
+            outcome.clear.append(HINT_KEY)
+
+    def _within_morning(self, now: datetime) -> bool:
+        """E7: within ``morning``, or, where "Airing" holds the hint back until after its end,
+        a quarter of an hour beyond that hour."""
+        today = self._day(now)
+        start, end = (self._at(today, of) for of in self.config.morning)
+        sent = self._airing_sent
+        if sent is not None and sent <= end:
+            end = max(end, sent + AFTER_AIRING + HELD)
+        return start <= now <= end
+
     # --- The marked rooms (E8 to E11) -----------------------------------------------------------
 
     def _damp(self, now: datetime, inputs: Inputs, outcome: Outcome) -> None:
         today = self._day(now)
         self.now_damp = {}
         for room in inputs.damp:
+            # E15: the message of a window goes once no source says it is open.
+            if self.damp_stands.get(room.id) == "window" and room.open is None and room.watched:
+                self._unstand(room.id, outcome)
             previous = self.damp.get(room.id)
             judged = judge_damp(
                 previous,
@@ -501,6 +578,8 @@ class SummerHints:
             self.damp[room.id] = judged.damp
             if not judged.damp:
                 self.pending.discard(room.id)
+                if room.id in self.damp_stands:
+                    self._unstand(room.id, outcome)
             elif previous is False:
                 self.pending.add(room.id)
             if not self.switch_on:
@@ -516,6 +595,10 @@ class SummerHints:
             ):
                 continue
             self._tell(today, room, judged, outcome)
+
+    def _unstand(self, room_id: str, outcome: Outcome) -> None:
+        del self.damp_stands[room_id]
+        outcome.clear.append(f"{DAMP_PREFIX}{room_id}")
 
     def _tell(self, today: date, room: DampRoom, judged: Damp, outcome: Outcome) -> None:
         told = self.damp_sent.get(room.id)
@@ -543,6 +626,7 @@ class SummerHints:
             "date": today.isoformat(),
             "result": SENT_WINDOW if window else SENT,
         }
+        self.damp_stands[room.id] = "window" if window else "change"
         outcome.messages.append(
             Message(
                 f"{DAMP_PREFIX}{room.id}",
@@ -559,13 +643,17 @@ class SummerHints:
         self.config = config
         for room_id in set(self.damp) - marked:
             del self.damp[room_id]
+        for room_id in set(self.damp_stands) - marked:
+            del self.damp_stands[room_id]
+            self.removals.add(f"{DAMP_PREFIX}{room_id}")
         self.pending &= marked
         self.now_damp = {key: value for key, value in self.now_damp.items() if key in marked}
 
     def close(self) -> list[str]:
         """The block is gone: the keys of the messages that may still stand."""
         keys = [HINT_KEY] if self.evening_sent or self.morning_sent else []
-        return keys + [f"{DAMP_PREFIX}{room}" for room in {*self.damp_sent, *self.window_sent}]
+        rooms = {*self.damp_sent, *self.window_sent, *self.damp_stands}
+        return sorted({*keys, *self.removals, *(f"{DAMP_PREFIX}{room}" for room in rooms)})
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -576,6 +664,8 @@ class SummerHints:
             "window_sent": {key: day.isoformat() for key, day in self.window_sent.items()},
             "evening_rooms": list(self.evening_rooms),
             "evening_open": self.evening_open,
+            "morning_room": self.morning_room,
+            "damp_stands": dict(self.damp_stands),
             "damp": dict(self.damp),
             "pending": sorted(self.pending),
             "cooled_at": self.cooled_at.isoformat() if self.cooled_at else None,
@@ -583,23 +673,17 @@ class SummerHints:
         }
 
     def restore(self, data: object, now: datetime) -> None:
-        """Take what the state file kept, a value at a time. A date or moment ahead of now was
-        stored by a clock that was ahead and counts as now: it neither lets a second message
-        through today nor holds the next days' back."""
+        """Take what the state file kept, a value at a time; a date ahead of now as ``_clamp``
+        has it."""
         if not isinstance(data, Mapping):
             return
-        today = self._day(now)
-
-        def day(value: object) -> date | None:
-            found = _date(value)
-            return None if found is None else min(found, today)
 
         def days(value: object) -> dict[str, date]:
             entries = value if isinstance(value, Mapping) else {}
             return {
                 key: found
                 for key, raw in entries.items()
-                if isinstance(key, str) and (found := day(raw)) is not None
+                if isinstance(key, str) and (found := _date(raw)) is not None
             }
 
         def names(value: object) -> list[str]:
@@ -609,12 +693,20 @@ class SummerHints:
 
         if isinstance(data.get("switch"), bool):
             self.switch_on = data["switch"]
-        self.evening_sent = day(data.get("evening_sent"))
-        self.morning_sent = day(data.get("morning_sent"))
+        self.evening_sent = _date(data.get("evening_sent"))
+        self.morning_sent = _date(data.get("morning_sent"))
         self.damp_sent = days(data.get("damp_sent"))
         self.window_sent = days(data.get("window_sent"))
         self.evening_rooms = tuple(names(data.get("evening_rooms")))
         self.evening_open = data.get("evening_open") is True and self.evening_sent is not None
+        room = data.get("morning_room")
+        self.morning_room = room if isinstance(room, str) and self.morning_sent else ""
+        stands = data.get("damp_stands")
+        self.damp_stands = {
+            key: value
+            for key, value in (stands if isinstance(stands, Mapping) else {}).items()
+            if isinstance(key, str) and value in ("change", "window")
+        }
         damp = data.get("damp")
         self.damp = {
             key: value
@@ -622,8 +714,7 @@ class SummerHints:
             if isinstance(key, str) and isinstance(value, bool)
         }
         self.pending = set(names(data.get("pending")))
-        cooled = _moment(data.get("cooled_at"))
-        self.cooled_at = None if cooled is None else min(cooled, now)
+        self.cooled_at = _moment(data.get("cooled_at"))
         last = data.get("last")
         if isinstance(last, Mapping):
             self.last = {
@@ -631,6 +722,7 @@ class SummerHints:
                 for key, value in last.items()
                 if key in ("evening", "morning", "damp") and isinstance(value, Mapping)
             }
+        self._clamp(now)
 
     def turn(self, on: bool) -> None:
         """``switch.cave_summer_hints``: it governs messages only."""

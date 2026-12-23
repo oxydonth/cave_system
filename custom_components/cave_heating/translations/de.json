@@ -47,7 +47,7 @@
       "airing_damp": {
         "name": "Lüften bringt Feuchte",
         "state": {
-          "on": "Feuchte Luft",
+          "on": "Bringt Feuchte",
           "off": "Unschädlich"
         }
       }

@@ -297,8 +297,9 @@ class MouldGuard:
         self.hold = hold
         # The language a warning is written in: the kept text is shown again as it was sent.
         self.language: Callable[[], str] = lambda: ENGLISH
-        # E16 of concept section 5.15: whether airing the room would bring damp in.
-        self.no_airing: Callable[[str], bool] = lambda _room: False
+        # E16 of concept section 5.15: what to say in place of the advice to air while airing
+        # the room would bring damp in: ``damp`` for a marked room, ``moist`` for another one.
+        self.no_airing: Callable[[str], str | None] = lambda _room: None
         self.switch_on = False
         self.protection_temperature = PROTECTION_TEMPERATURE
         self.rooms: dict[str, RoomGuard] = {}
@@ -562,7 +563,7 @@ class MouldGuard:
         key = "outside_assumed" if risk.outdoor_assumed else "outside_read"
         return say(key, temperature=_celsius(risk.outdoor))
 
-    def _high(self, room: RoomGuard, risk: Risk, lasted: timedelta, *, damp: bool) -> str:
+    def _high(self, room: RoomGuard, risk: Risk, lasted: timedelta, *, damp: str | None) -> str:
         warmth = _celsius(self.protection_temperature)
         if not room.heated:
             key = "mould_unheated"
@@ -571,7 +572,7 @@ class MouldGuard:
         else:
             key = "mould_heat"
         if damp:
-            key = f"{key}_damp"
+            key = f"{key}_{damp}"
         return say(
             "mould_high",
             name=room.name,

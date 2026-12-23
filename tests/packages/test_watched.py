@@ -192,7 +192,7 @@ async def test_without_the_list_nothing_reads_the_sensor(
 @pytest.mark.parametrize(
     ("sensor", "advice"),
     [
-        ("on", "Do not air it now: airing would probably bring damp in."),
+        ("on", "airing would probably have brought damp in. Air it only while the dashboard"),
         ("off", "time to air the room"),
         ("unavailable", "time to air the room"),
     ],

@@ -1294,17 +1294,20 @@ second phone, see "Sending a copy to a second phone" above.
 
 | Notification id | When | Text |
 |---|---|---|
-| `cave_heating_summer_windows` | Evening, 18:00 to 22:30, after a warm day | `It is cooler outside (21.5 °C) than in Room A (26.4 °C) and Room B (25.2 °C). Open the windows to let the warmth out.` |
-| `cave_heating_summer_windows` | Morning, 06:30 to 12:00 (replaces the evening's) | `It is now warmer outside (24.6 °C) than in Room A (24.1 °C). Close the windows: Room A. Perhaps still open: Room B.` |
+| `cave_heating_summer_windows` | Evening, 18:00 to 22:30, after a warm day | `The outdoor sensor reads 21.5 °C, cooler than in Room A (26.4 °C) and Room B (25.2 °C). Open the windows to let the warmth out.` With `weather` set: `It is cooler outside (21.5 °C) than in …` |
+| `cave_heating_summer_windows` | Morning, 06:30 to 12:00 (replaces the evening's) | `The outdoor sensor reads 24.6 °C, now warmer than in Room A (24.1 °C). Close the windows: Room A. Perhaps still open: Room B.` With `weather` set: `It is now warmer outside (24.6 °C) than in …` |
 | `cave_heating_damp_<room>` | A marked room turns damp (at most once a week), or its window is open while it is | `Better not air Cellar for now: the air outside is damper (dew point 17.2 °C) than the air in it (13.1 °C). The dashboard shows when airing does no harm again.` |
 
-The evening hint is removed again when it gets warmer outside than in the rooms it named. While a
-marked room is damp, its "Mould risk" and "High humidity" messages say not to air instead of
-advising it.
+A message that is no longer true is removed, from the interface and the phone: the evening hint
+when it gets warmer outside than in the coolest room it named, the morning hint when it is no
+longer warmer outside than in the room it named (at the latest at midnight), a damp room's when
+airing does no harm again or its window is closed. While a marked room is damp, its "Mould risk"
+and "High humidity" messages say when airing would have brought damp in, instead of advising it.
 
 **Where to hang the outdoor sensor:** on the north side, in the shade, in free air. A sensor in the
 sun reads several degrees high; in its graph a sunny hour shows as a sharp rise that a shaded one
-does not have. Set `summer_hints.weather` so that both sources must agree.
+does not have. **If your sensor gets any sun, set `summer_hints.weather`**, so that both sources
+must agree; without it you are told to close the windows while it is still cool outside.
 
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also

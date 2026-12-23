@@ -157,7 +157,7 @@ def test_at_most_five_rooms_and_the_number_of_the_others() -> None:
 
 
 def test_a_room_with_an_open_contact_is_not_named_but_a_guess_is() -> None:
-    rooms = (room("a", open="contact", watched=True), room("b", open="guess", watched=True))
+    rooms = (room("a", open="contact"), room("b", open="guess"))
     clock = run(at(19)).until(at(19, 20), inputs(rooms=rooms))
     assert "Room A" not in clock.texts()[0]
     assert "Room B" in clock.texts()[0]
@@ -204,7 +204,7 @@ def test_an_arrival_after_the_hours_gets_nothing() -> None:
 def sunny_morning(weather: float | None) -> Run:
     """The outdoor sensor reads 8 K too high from 07:00 to 10:00; really it is 21 °C outside,
     the rooms are 24 °C and windows open."""
-    rooms = (room("a", 24.0, open="contact", watched=True),)
+    rooms = (room("a", 24.0, open="contact"),)
     clock = run(at(6, 30), weather="weather.x")
     clock.until(at(6, 59), inputs(21.0, rooms, weather=weather))
     clock.until(at(10, 0), inputs(29.0, rooms, weather=weather))
@@ -269,8 +269,8 @@ def test_a_warning_or_a_cold_window_reminder_holds_the_evening_hint(
 
 def morning_rooms(**a: Any) -> tuple[Room, ...]:
     return (
-        room("a", 24.1, **({"open": "contact", "watched": True} | a)),
-        room("b", 24.5, open="guess", watched=True),
+        room("a", 24.1, **({"open": "contact"} | a)),
+        room("b", 24.5, open="guess"),
     )
 
 
@@ -289,14 +289,14 @@ def test_the_morning_hint_states_contacts_and_calls_the_rest_perhaps() -> None:
 
 @pytest.mark.parametrize("source", ["guess", "detection"])
 def test_a_window_without_a_contact_is_never_stated_as_open(source: str) -> None:
-    rooms = (room("a", 24.0, open=source, watched=True),)
+    rooms = (room("a", 24.0, open=source),)
     clock = run(at(8)).until(at(8, 30), inputs(25.0, rooms))
     assert "Close the windows" not in clock.texts()[0]
     assert clock.texts()[0].endswith("Perhaps still open: Room A.")
 
 
-def test_a_closed_watched_window_is_not_concerned() -> None:
-    rooms = (room("a", 24.0, watched=True),)
+def test_a_window_a_contact_says_is_closed_is_not_concerned() -> None:
+    rooms = (room("a", 24.0, closed=True),)
     clock = run(at(8)).until(at(9), inputs(27.0, rooms))
     assert clock.messages == []
 
@@ -321,7 +321,7 @@ def test_a_room_named_two_evenings_ago_is_not_concerned() -> None:
 
 @pytest.mark.parametrize(("temperature", "told"), [(21.9, False), (22.0, True)])
 def test_below_22_degrees_the_warmth_is_welcome(temperature: float, told: bool) -> None:
-    rooms = (room("a", temperature, open="contact", watched=True),)
+    rooms = (room("a", temperature, open="contact"),)
     clock = run(at(8)).until(at(9), inputs(26.0, rooms))
     assert bool(clock.messages) is told
 
@@ -472,8 +472,8 @@ def test_airing_brings_damp_in(
 
 
 def test_only_the_wall_decides_when_the_air_outside_is_hardly_damper() -> None:
-    # 20 °C and 90 % inside: dew point 18.3; the wall at 18.0; outside at 18.0 is not damper.
-    judged = judge_damp(None, 20.0, 90.0, 18.0, 100.0, 2.0)
+    # 20 °C and 90 % inside: dew point 18.3; the wall at 18.0; outside at 19.0 is not yet damper.
+    judged = judge_damp(None, 20.0, 90.0, 19.0, 100.0, 2.0)
     assert judged is not None
     assert judged.damp
     assert judged.why == "wall"
@@ -489,13 +489,21 @@ def test_both_limits_and_the_way_back() -> None:
     assert judged(False, 10.4) is True
     assert judged(False, 10.2) is False, "between the limits the last state holds"
     assert judged(True, 10.2) is True
-    assert judged(True, 9.2) is False, "1.0 K below both limits"
+    assert judged(True, 9.2) is False, "at or below the room's own dew point"
     assert judged(None, 10.0) is True, "with none stored it is on"
 
 
+def test_air_drier_than_the_rooms_takes_damp_with_it_however_cold_the_walls() -> None:
+    # 17 °C and 92 % inside: dew point 15.7, the wall assumed at 15.0; outside 15.3.
+    for previous in (None, True, False):
+        judged = judge_damp(previous, 17.0, 92.0, 15.3, 100.0, 2.0)
+        assert judged is not None
+        assert not judged.damp
+
+
 def test_a_hot_day_does_not_make_the_wall_warmer_than_the_room() -> None:
-    # 17 °C inside, 30 °C outside: the wall stays at 15 °C, so a dew point of 15.5 settles there.
-    judged = judge_damp(False, 17.0, 90.0, 30.0, 42.0, 2.0)
+    # 17 °C inside, 30 °C outside: the wall stays at 15 °C, so a dew point of 15.9 settles there.
+    judged = judge_damp(False, 17.0, 90.0, 30.0, 42.6, 2.0)
     assert judged is not None
     assert judged.damp
     assert judged.why == "wall"
@@ -536,7 +544,7 @@ def test_the_change_to_damp_is_told_once_with_both_dew_points() -> None:
         "air in it (11.5 °C). The dashboard shows when airing does no harm again."
     ]
     assert clock.messages[0][1].key == "damp_cellar"
-    assert "Lüfte Cellar jetzt lieber nicht" in german(clock.messages[0][1])
+    assert "Cellar: Jetzt lieber nicht lüften." in german(clock.messages[0][1])
 
 
 def test_damp_from_the_start_is_no_change() -> None:
@@ -580,12 +588,12 @@ def test_an_open_window_is_told_once_a_day_and_stated_only_from_a_contact() -> N
     maybe = run(at(9)).until(at(12), damp_inputs(cellar=replace(CELLAR_DRY, open="guess")))
     assert "may be open" in maybe.texts()[0]
     assert "is open" not in maybe.texts()[0].replace("if it is open", "")
-    assert "vielleicht ein Fenster offen" in german(maybe.messages[0][1])
+    assert "Vielleicht ist ein Fenster offen" in german(maybe.messages[0][1])
 
 
 def test_where_only_the_wall_decides_the_air_outside_is_not_called_damper() -> None:
     cellar = DampRoom("cellar", "Cellar", 20.0, 90.0, open="contact")
-    clock = run(at(9)).until(at(9, 2), Inputs(sensor=18.0, humidity=100.0, damp=(cellar,)))
+    clock = run(at(9)).until(at(9, 2), Inputs(sensor=19.0, humidity=100.0, damp=(cellar,)))
     assert "probably settle on the walls" in clock.texts()[0]
     assert "damper" not in clock.texts()[0]
 
@@ -618,7 +626,6 @@ def test_nobody_home_a_holiday_or_the_switch_send_no_damp_message() -> None:
 def test_nothing_is_told_when_it_ends_and_nothing_without_a_reading() -> None:
     clock = run(at(9)).until(at(9, 5), damp_inputs()).until(at(10), damp_inputs(dry=True))
     assert clock.messages == []
-    assert clock.cleared == []
     silent = run(at(9)).until(at(9, 5), damp_inputs(dry=True))
     silent.until(at(10), replace(damp_inputs(), humidity=None))
     assert silent.messages == []
@@ -633,6 +640,188 @@ def test_a_restart_after_the_damp_message_sends_no_second_one() -> None:
     restarted.until(at(12), damp_inputs())
     assert len(first.messages) == 1
     assert restarted.messages == []
+
+
+# --- E15: a message that is no longer true goes ------------------------------------------------
+
+
+def told_damp(cellar: DampRoom = CELLAR_DRY) -> Run:
+    clock = run(at(9)).until(at(9, 5), damp_inputs(dry=True))
+    return clock.until(at(9, 10), damp_inputs(cellar=cellar))
+
+
+def cellar_window(window: str | None) -> DampRoom:
+    return replace(CELLAR_DRY, open=window, watched=True)
+
+
+@pytest.mark.parametrize("window", [None, "contact"])
+def test_the_damp_message_goes_when_airing_does_no_harm_again(window: str | None) -> None:
+    clock = told_damp(cellar_window(window))
+    clock.until(at(9, 20), damp_inputs(dry=True, cellar=cellar_window(window)))
+    assert [key for _, key in clock.cleared] == ["damp_cellar"]
+
+
+def test_the_message_of_an_open_window_goes_when_it_is_closed() -> None:
+    clock = told_damp(cellar_window("contact"))
+    silent = replace(CELLAR_DRY, watched=False)
+    clock.until(at(9, 20), damp_inputs(cellar=silent))
+    assert clock.cleared == [], "no source says anything of the window"
+    clock.until(at(9, 30), damp_inputs(cellar=cellar_window(None)))
+    assert [key for _, key in clock.cleared] == ["damp_cellar"]
+
+
+def test_the_message_of_the_change_stays_while_it_is_damp() -> None:
+    clock = told_damp(cellar_window(None))
+    clock.until(at(20), damp_inputs(cellar=cellar_window(None)))
+    assert len(clock.messages) == 1
+    assert clock.cleared == []
+
+
+def test_a_message_that_stood_before_a_restart_still_goes() -> None:
+    first = told_damp()
+    restarted = run(at(9, 11))
+    restarted.module.restore(first.module.to_dict(), at(9, 11))
+    restarted.until(at(9, 20), damp_inputs(dry=True))
+    assert [key for _, key in restarted.cleared] == ["damp_cellar"]
+
+
+def test_a_room_that_loses_its_mark_loses_its_message() -> None:
+    clock = told_damp()
+    clock.module.configure(SummerHintsConfig(), set())
+    clock.until(at(9, 20), Inputs(sensor=20.0))
+    assert [key for _, key in clock.cleared] == ["damp_cellar"]
+
+
+def told_morning(temperature: float = 24.0) -> Run:
+    clock = run(at(8))
+    return clock.until(at(8, 30), inputs(25.0, (room("a", temperature, open="contact"),)))
+
+
+def test_the_morning_hint_goes_once_it_is_no_longer_warmer_outside_for_15_minutes() -> None:
+    clock = told_morning()
+    cooler = inputs(23.0, (room("a", 24.0, open="contact"),))
+    clock.until(at(17, 0), inputs(29.0, (room("a", 24.0),)))
+    assert clock.cleared == []
+    clock.now = at(20)
+    clock.until(at(20, 14), cooler)
+    assert clock.cleared == []
+    clock.until(at(20, 16), cooler)
+    assert clock.cleared == [(at(20, 15), HINTS)]
+
+
+def test_the_morning_hint_goes_at_the_latest_at_the_end_of_the_day() -> None:
+    clock = told_morning()
+    clock.now = at(23, 58)
+    clock.until(at(0, 2, day=13), inputs(None, (room("a", None),)))
+    assert clock.cleared == [(at(0, 0, day=13), HINTS)]
+
+
+def test_after_a_restart_the_morning_hint_still_goes() -> None:
+    first = told_morning()
+    restarted = run(at(20))
+    restarted.module.restore(first.module.to_dict(), at(20))
+    restarted.until(at(20, 20), inputs(23.0, (room("a", 24.0),)))
+    assert [key for _, key in restarted.cleared] == [HINTS]
+
+
+def test_a_new_evening_hint_is_not_removed_as_the_morning_one() -> None:
+    clock = told_morning()
+    clock.module.morning_sent = at(8).date()
+    clock.now = at(18)
+    clock.until(at(23), inputs(21.0))
+    assert len(clock.messages) == 2
+    assert clock.cleared == []
+
+
+def test_a_warmer_room_with_an_open_window_may_stay_open() -> None:
+    rooms = (room("a", 22.1, open="contact"), room("b", 28.0, open="contact"))
+    clock = run(at(8)).until(at(8, 30), inputs(22.5, rooms))
+    assert clock.texts() == [
+        "The outdoor sensor reads 22.5 °C, now warmer than in Room A (22.1 °C). Close the "
+        "windows: Room A. Open windows in Room B can stay open until it is warmer outside than "
+        "inside there."
+    ]
+    assert "Offene Fenster in Room B können offen bleiben" in german(clock.messages[0][1])
+
+
+def test_the_morning_hint_is_not_lost_to_an_airing_late_in_the_morning() -> None:
+    rooms = (room("a", 24.0, open="contact"),)
+    clock = run(at(11, 5))
+    clock.until(at(13), inputs(27.0, rooms, airing_sent=at(11, 5)))
+    assert clock.times() == [at(12, 5)]
+    late = run(at(15)).until(at(17), inputs(27.0, rooms, airing_sent=at(15)))
+    assert late.messages == [], "an airing after the morning does not move its end"
+
+
+def test_a_clock_that_ran_ahead_holds_back_nothing_once_it_is_right_again() -> None:
+    clock = run(at(19, day=12).replace(year=2028)).until(
+        at(19, 30, day=12).replace(year=2028), inputs()
+    )
+    assert len(clock.messages) == 1
+    clock.now = at(19, day=13)
+    clock.until(at(19, 30, day=13), inputs())
+    assert len(clock.messages) == 1, "counted as today's"
+    clock.now = at(19, day=14)
+    clock.until(at(19, 30, day=14), inputs())
+    assert len(clock.messages) == 2
+
+
+# --- E14: what a restart keeps ------------------------------------------------------------------
+
+
+def restarted_at(first: Run, moment: datetime) -> Run:
+    again = run(moment)
+    again.module.restore(first.module.to_dict(), moment)
+    return again
+
+
+def test_a_restart_sends_the_open_window_no_second_time_that_day() -> None:
+    first = told_damp(cellar_window("contact"))
+    again = restarted_at(first, at(9, 11))
+    again.until(at(12), damp_inputs(cellar=cellar_window("contact")))
+    assert again.messages == []
+
+
+def test_a_restart_keeps_a_change_to_damp_that_waits_for_7() -> None:
+    first = run(at(21, 30)).until(at(21, 40), damp_inputs(dry=True))
+    first.until(at(22), damp_inputs())
+    again = restarted_at(first, at(22, 1))
+    again.until(at(7, 30, day=13), damp_inputs())
+    assert again.times() == [at(7, 0, day=13)]
+
+
+def test_a_restart_keeps_that_the_evening_hint_stands() -> None:
+    first = run(at(19)).until(at(19, 20), inputs())
+    again = restarted_at(first, at(19, 21))
+    again.until(at(19, 40), inputs(27.0))
+    assert [key for _, key in again.cleared] == [HINTS]
+
+
+def test_a_restart_overnight_keeps_the_rooms_of_the_evening_hint() -> None:
+    first = run(at(19)).until(at(19, 20), inputs(rooms=(room("a", 26.4),)))
+    again = restarted_at(first, at(8, day=13))
+    again.until(at(8, 30, day=13), inputs(28.0, (room("a", 24.0),)))
+    assert "Perhaps still open: Room A." in again.texts()[0]
+
+
+def test_a_restart_keeps_when_a_unit_last_cooled() -> None:
+    first = run(at(18)).until(at(18, 30), inputs(cooling=True))
+    again = restarted_at(first, at(18, 31))
+    again.until(at(19, 30), inputs())
+    assert again.times() == [at(19, 0)]
+
+
+def test_the_wall_alone_turns_damp_on_only_half_a_kelvin_above_the_room() -> None:
+    def judged(outdoor_dew: float, previous: bool) -> bool:
+        # 17 °C and 92 % inside: dew point 15.7, the wall assumed at 15.0.
+        result = judge_damp(previous, 17.0, 92.0, outdoor_dew, 100.0, 2.0)
+        assert result is not None
+        return result.damp
+
+    assert judged(16.3, False) is True
+    assert judged(15.8, False) is False, "within 0.5 K the last state holds"
+    assert judged(15.8, True) is True
+    assert judged(15.6, True) is False, "no damper than the room's: no harm"
 
 
 # --- a simulated week ----------------------------------------------------------------------------

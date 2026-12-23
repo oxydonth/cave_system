@@ -1144,16 +1144,20 @@ or cooled.
   that is 25 °C or warmer, for 15 minutes, after a warm day (yesterday's mean at least 18 °C).
 - **In the morning** (06:30 to 12:00): "Close them" once it is warmer outside than in a room with an
   open window that is 22 °C or warmer. Only a window contact says "open"; a guess, a detection or a
-  room without a source is "perhaps still open".
+  room without a source is "perhaps still open". A room that is still warmer than it is outside may
+  keep its window open.
 - **A damp room** (`damp_in_summer: true`): `binary_sensor.cave_<room>_airing_damp` says whether
   airing would bring damp in. You are told at the change to damp (at most once a week) and when the
   window is open while it is damp (once a day), between 07:00 and 21:00.
+- **A message that is no longer true is removed**, from the interface and the phone.
 - **Silent** when nobody is home or in a holiday, while a cooling unit cools and 30 minutes after,
   with a storm, thunderstorm or rain warning until 07:00, and while the window reminder would ask to
   close again.
 - **Where the outdoor sensor hangs matters:** north side, shade, free air. In the sun it reads
-  several degrees high, which shows in its graph as a sharp rise on sunny mornings. With
-  `weather`, both sources must agree, so the sun delays a hint but does not cause a wrong one.
+  several degrees high, which shows in its graph as a sharp rise on sunny mornings.
+  **If your sensor gets any sun, set `weather`** (such as `weather.cave_outdoor`). Both sources
+  must then agree, so the sun delays a hint but does not cause a wrong one. Without it a sensor in
+  the sun tells you early in the morning to close the windows while it is still cool outside.
 
 ## Thermostat link losses
 

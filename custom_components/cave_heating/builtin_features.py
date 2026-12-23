@@ -49,7 +49,7 @@ from .insights import (
     windows_open,
 )
 from .language import current
-from .logic import UNAVAILABLE_STATES, HomeMode, contact_of
+from .logic import UNAVAILABLE_STATES, Contact, HomeMode, contact_of
 from .mould import Level, MouldConfig, MouldGuard, dew_point
 from .open_windows import CONTACT, DETECTION, GUESS, WindowSource, decided
 from .open_windows import sources as window_sources
@@ -65,7 +65,7 @@ from .summer_hints import (
 from .summer_hints import Inputs as HintInputs
 from .summer_hints import Room as HintRoom
 from .window_guess import WindowGuess, guessed
-from .window_reminder import Conditions, WindowReminder, WindowReminderConfig
+from .window_reminder import Conditions, WindowReminder, WindowReminderConfig, held_back
 from .window_reminder import sources as reminder_sources
 
 if TYPE_CHECKING:
@@ -126,14 +126,14 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
         guard.no_airing = self._no_airing
         return guard
 
-    def _no_airing(self, room_id: str) -> bool:
+    def _no_airing(self, room_id: str) -> str | None:
         """E16 of concept section 5.15: whether "Mould risk" says not to air now. A failure
         leaves the message as it was."""
         try:
             return self.host.airing_brings_damp(room_id)
         except Exception:  # the guard's message must not be lost to the summer hints
             _LOGGER.exception("Whether airing brings damp into room %s is not known", room_id)
-            return False
+            return None
 
     def restore_into(self, instance: MouldGuard, stored: Mapping[str, Any], now: datetime) -> None:
         instance.restore(stored, now)
@@ -871,12 +871,25 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
             return None
         return self.host.fresh_reading(sensor, now)
 
-    def _windows(self) -> tuple[dict[str, str], set[str]]:
-        """The rooms whose window a source says is open, and those any source watches."""
-        opened, watched = self.host.open_windows()
+    def _windows(self) -> tuple[dict[str, str], set[str], set[str]]:
+        """The rooms whose window a source says is open, those any source says something of,
+        and those whose contact says closed."""
+        host = self.host
+        opened, watched = host.open_windows()
+
+        def contact(entity_id: str) -> Contact:
+            state = host.hass.states.get(entity_id)
+            return contact_of(state.state if state else None)
+
+        closed = {
+            room.id
+            for room in window_sources(host.config)
+            if decided(room, contact, host.window_guess) == (CONTACT, False)
+        }
         return (
             {room["id"]: room["source"] for room in opened},
             {room["id"] for room in watched},
+            closed,
         )
 
     def cooling_rooms(self) -> set[str]:
@@ -923,11 +936,29 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
             last.start == yesterday and last.mean is not None and last.mean >= hints.config.day_from
         )
 
+    def _cold(self, *read: float | None) -> bool:
+        """E6: whether the window reminder would soon ask to close again, by its own rule (W5):
+        on what it judges itself, and on the hints' two sources where they have a value."""
+        host = self.host
+        reminder = host.window_reminder
+        if reminder is None:
+            return False
+        return any(
+            not held_back(
+                reminder.config,
+                Conditions(outdoor=outdoor, summer_off=host.home_mode is HomeMode.OFF),
+                switch_on=reminder.switch_on,
+                room_id="",
+                heating=False,
+            )
+            for outdoor in (host.outdoor, *(value for value in read if value is not None))
+        )
+
     def _read(self, hints: SummerHints, now: datetime, away: bool) -> HintInputs:
         host = self.host
         config = host.config
         stale = config.timing.sensor_stale
-        opened, watched = self._windows()
+        opened, watched, closed = self._windows()
         cooling = self.cooling_rooms()
         rooms = tuple(
             HintRoom(
@@ -935,7 +966,7 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
                 room.name,
                 self._reading(room.temperature_sensor, now, min(FRESH, stale)),
                 open=opened.get(room.id),
-                watched=room.id in watched,
+                closed=room.id in closed,
                 cooling=room.id in cooling,
             )
             for room in config.all_rooms
@@ -949,6 +980,7 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
                 self._reading(room.temperature_sensor, now, stale),
                 self._reading(room.humidity_sensor, now, stale),
                 open=opened.get(room.id),
+                watched=room.id in watched,
                 heated=room.id in heated,
             )
             for room in config.all_rooms
@@ -957,15 +989,6 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
         source = config.outdoor_temperature
         outdoor = self._outdoor(source, now)
         weather = self._outdoor(hints.config.weather, now)
-        reminder = config.window_reminder
-        cold = (
-            reminder is not None
-            and host.home_mode is not HomeMode.OFF
-            and any(
-                value is not None and value < reminder.colder_than
-                for value in (host.outdoor, outdoor, weather)
-            )
-        )
         holiday = host.holiday
         airing = host.airing
         return HintInputs(
@@ -980,24 +1003,24 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
             holiday=holiday is not None and holiday.current(now) is not None,
             cooling=bool(cooling),
             warning=self._warning(now),
-            cold=cold,
+            cold=self._cold(outdoor, weather),
             airing_sent=airing.sent_at if airing is not None else None,
         )
 
     # --- E16 and the entities ---------------------------------------------------------------
 
-    def airing_brings_damp(self, room_id: str, now: datetime) -> bool:
-        """E16: a marked room while its sensor is on; another one, while the block and the
-        outdoor humidity are configured and the outdoor dew point is at or above the room's
-        (A4's two values). False whenever a value is missing."""
+    def airing_brings_damp(self, room_id: str, now: datetime) -> str | None:
+        """E16: ``damp`` for a marked room while its sensor is on; ``moist`` for another one,
+        while the block and the outdoor humidity are configured and the outdoor dew point is at
+        or above the room's (A4's two values). None whenever a value is missing."""
         host, hints = self.host, self.instance
         if hints is None:
-            return False
+            return None
         config = host.config
         rooms = {room.id: room for room in config.all_rooms}
         room = rooms.get(room_id)
         if room is None:
-            return False
+            return None
         temperature = self._reading(room.temperature_sensor, now, config.timing.sensor_stale)
         humidity = self._reading(room.humidity_sensor, now, config.timing.sensor_stale)
         outside = self._reading(config.outdoor_humidity, now, config.timing.sensor_stale)
@@ -1010,11 +1033,11 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
                 self._reading(config.outdoor_humidity, now, FRESH),
                 hints.config.wall_below,
             )
-            return judged is not None and judged.damp
+            return "damp" if judged is not None and judged.damp else None
         outdoor = outdoor_dew_point(host.outdoor, outside)
         if outdoor is None or temperature is None or humidity is None or not 0 < humidity <= 100:
-            return False
-        return outdoor >= dew_point(temperature, humidity)
+            return None
+        return "moist" if outdoor >= dew_point(temperature, humidity) else None
 
 
 def _warning_time(value: object) -> datetime | None:

@@ -65,6 +65,8 @@ HINTS_REDACT = frozenset(
         "window_sent",
         "evening_rooms",
         "evening_open",
+        "morning_room",
+        "damp_stands",
         "pending",
         "cooled_at",
         "last",

@@ -47,7 +47,7 @@
       "airing_damp": {
         "name": "Airing brings damp in",
         "state": {
-          "on": "Damp outside",
+          "on": "Brings damp in",
           "off": "No harm"
         }
       }

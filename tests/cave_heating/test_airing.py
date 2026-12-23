@@ -884,3 +884,11 @@ def test_a_day_already_judged_keeps_what_it_found() -> None:
     reminder.judged = now.date()
     reminder.warm_outside(now)
     assert reminder.shown() is None
+
+
+def test_switched_off_the_morning_hint_judges_no_day() -> None:
+    reminder = Airing(AiringConfig(), UTC)
+    reminder.switch_on = False
+    reminder.warm_outside(datetime(2027, 7, 12, 7, 0, tzinfo=UTC))
+    assert reminder.judged is None
+    assert reminder.shown() is None

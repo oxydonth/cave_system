@@ -524,7 +524,7 @@ def mould_text(notes: Notes, room_id: str) -> str:
 @pytest.mark.parametrize(
     ("outdoor", "humidity", "advice"),
     [
-        ("28.0", "60", "Do not air it now: airing would probably bring damp in."),
+        ("28.0", "60", "Air it when it is cooler and drier outside, such as early in the morning."),
         ("2.0", "60", "Air the room briefly with the window wide open"),
     ],
 )
@@ -546,7 +546,7 @@ async def test_the_mould_message_of_a_guarded_room_without_the_mark(
     text = mould_text(notes, "room_a")
     assert advice in text
     assert "heat it to at least" in text.lower()
-    if advice.startswith("Do not"):
+    if advice.startswith("Air it when"):
         assert "Air the room" not in text
 
 
@@ -566,7 +566,10 @@ async def test_without_the_block_the_mould_message_is_as_before(
 
 @pytest.mark.parametrize(
     ("outdoor", "advice"),
-    [("28.0", "Do not air it now"), ("2.0", "Air the room briefly")],
+    [
+        ("28.0", "airing would probably have brought damp in. Air it only while the dashboard"),
+        ("2.0", "Air the room briefly"),
+    ],
 )
 async def test_the_mould_message_of_a_marked_room_follows_its_sensor(
     home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes, outdoor: str, advice: str
@@ -638,3 +641,129 @@ async def test_a_silent_outdoor_sensor_decides_nothing_after_90_minutes(
     await simulated.to(12, 19)
     assert notes.of(HINT_ID) == []
     assert home.state(SWITCH).attributes["last"]["evening"]["result"] == "no_outdoor_reading"
+
+
+async def test_the_marked_rooms_advice_holds_with_the_switch_off(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    simulated = await started(
+        home,
+        freezer,
+        heating(mould={}),
+        warm_day=False,
+        **{CELLAR_H: "88", OUTDOOR_T: "28.0", OUTDOOR_H: "60"},
+    )
+    await hass.services.async_call("switch", "turn_off", {"entity_id": SWITCH}, blocking=True)
+    simulated.values.update({CELLAR_H: "88", OUTDOOR_T: "28.0", OUTDOOR_H: "60"})
+    await simulated.to(11, 4)
+    assert "airing would probably have brought damp in" in mould_text(notes, "cellar")
+
+
+async def test_a_silent_outdoor_humidity_says_nothing_after_90_minutes(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    cfg = heating()
+    cfg["timing"]["sensor_stale"] = "03:00:00"
+    simulated = await started(home, freezer, cfg)
+    assert home.state(DAMP).state != "unavailable"
+    simulated.values[OUTDOOR_H] = None
+    await simulated.to(12, 8)
+    assert home.state(DAMP).state == "unavailable"
+
+
+async def test_a_holiday_sends_no_hint(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    simulated = await started(home, freezer, heating(holiday={}))
+    for entity, moment in (
+        ("datetime.cave_holiday_start", datetime(2027, 7, 12, 12, 0, tzinfo=ZONE)),
+        ("datetime.cave_holiday_end", datetime(2027, 7, 20, 12, 0, tzinfo=ZONE)),
+    ):
+        await hass.services.async_call(
+            "datetime", "set_value", {"entity_id": entity, "datetime": moment}, blocking=True
+        )
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.cave_holiday"}, blocking=True
+    )
+    await cool_evening(simulated)
+    assert notes.of(HINT_ID) == []
+    assert home.state(SWITCH).attributes["last"]["evening"]["result"] == "holiday"
+
+
+async def cool_morning_of_20_degrees(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, **reminder: Any
+) -> Home:
+    """A window reminder that asks to close below 25 °C, at 21.5 °C outside."""
+    cfg = heating(
+        window_reminder={
+            "other_rooms": [{"id": "cellar", "name": "Cellar", "windows": [CELLAR_WINDOW]}],
+            "on_leaving": False,
+            "colder_than": 25.0,
+        },
+        **reminder,
+    )
+    return await started(home, freezer, cfg)
+
+
+@pytest.mark.parametrize("off", ["home_mode", "reminder"])
+async def test_a_window_reminder_that_would_not_ask_holds_nothing_back(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    off: str,
+) -> None:
+    simulated = await cool_morning_of_20_degrees(hass, home, freezer)
+    if off == "home_mode":
+        await hass.services.async_call(
+            "select",
+            "select_option",
+            {"entity_id": "select.cave_home_mode", "option": "off"},
+            blocking=True,
+        )
+    else:
+        await hass.services.async_call(
+            "switch", "turn_off", {"entity_id": "switch.cave_window_reminder"}, blocking=True
+        )
+    await cool_evening(simulated)
+    assert len(notes.of(HINT_ID)) == 1
+
+
+async def test_without_the_reading_the_reminder_judges_no_hint_to_open_is_sent(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The window reminder asks to close while it has no outdoor temperature (W5)."""
+    simulated = await started(home, freezer, heating(hints={"weather": WEATHER}))
+    simulated.weather = 20.0
+    await simulated.set(OUTDOOR_T, "unavailable")
+    await simulated.to(12, 19)
+    assert notes.of(HINT_ID) == []
+    assert home.state(SWITCH).attributes["last"]["evening"]["result"] == "cold_outside"
+
+
+async def test_a_detection_that_missed_the_opening_leaves_the_room_concerned(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The room has no contact: a source that says closed is no more than a guess."""
+    cfg = heating(window_reminder={"detection": True, "on_leaving": False, "colder_than": 15.0})
+    cfg["rooms"][1]["window_detection"] = ["binary_sensor.room_b_detection"]
+    home.set("binary_sensor.room_b_detection", "off")
+    simulated = await started(home, freezer, cfg)
+    await cool_evening(simulated)
+    await simulated.set(OUTDOOR_T, "28.0")
+    await simulated.to(13, 8)
+    assert "Perhaps still open: Room B." in texts(notes.of(HINT_ID))[-1]
+    assert "Room A" not in texts(notes.of(HINT_ID))[-1].split("°C).")[-1], "contact says closed"
+
+
+async def test_the_damp_message_is_removed_from_the_phone(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    simulated = await started(home, freezer)
+    await simulated.set(OUTDOOR_T, "28.0")
+    await simulated.set(OUTDOOR_H, "60")
+    await simulated.to(12, 8)
+    assert len(notes.of(DAMP_ID)) == 1
+    await simulated.set(OUTDOOR_H, "20")
+    await simulated.to(12, 8, 20)
+    assert [call["notification_id"] for call in notes.cleared] == [DAMP_ID]

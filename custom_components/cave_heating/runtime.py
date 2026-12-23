@@ -635,7 +635,7 @@ class HeatingRuntime:
         """The summer hints while the applied file asks for them (concept section 5.15)."""
         return self._hints.instance
 
-    def airing_brings_damp(self, room_id: str) -> bool:
+    def airing_brings_damp(self, room_id: str) -> str | None:
         """E16 of concept section 5.15: whether "Mould risk" says not to air the room now."""
         return self._hints.airing_brings_damp(room_id, dt_util.utcnow())
 
