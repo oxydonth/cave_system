@@ -9,6 +9,8 @@ import re
 import stat
 import time
 
+import yaml
+
 from cave_ops.envfile import HEADER, NAMES, VARIABLES, load_env, render
 
 
@@ -26,6 +28,8 @@ def test_creates_state_secrets_and_env(run_cave, fake_runner, checkout):
         "cave/heating.yaml",
         "cave/.applied/heating.yaml",
         "dashboards/heating.yaml",
+        "dashboards/wall.yaml",
+        "dashboards/floor_plan.yaml",
         ".cave",
     ):
         assert (ha / relative).exists(), relative
@@ -34,6 +38,16 @@ def test_creates_state_secrets_and_env(run_cave, fake_runner, checkout):
     assert (data / ".cave").is_dir()
     # init is pure file work: it must not need Docker.
     assert fake_runner.calls == []
+
+
+def test_the_floor_plans_entry_says_what_is_missing_on_a_fresh_install(run_cave, checkout):
+    run_cave("init")
+
+    file = checkout / "data/homeassistant/dashboards/floor_plan.yaml"
+    (card,) = yaml.safe_load(file.read_text())["views"][0]["cards"]
+    assert card["type"] == "markdown"
+    assert "`cave/plan.yaml`" in card["content"]
+    assert "`./cave apply`" in card["content"]
 
 
 def test_env_has_every_variable_with_mode_0600_and_generated_secrets(run_cave, checkout):

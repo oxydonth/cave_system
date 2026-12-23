@@ -35,6 +35,7 @@ from ..state import (
     HA_FILES,
     MOUNT_DIRS,
     PLACEHOLDER_DASHBOARD,
+    PLACEHOLDER_FLOOR_PLAN,
     PLACEHOLDER_WALL,
     home_assistant_directories,
 )
@@ -213,6 +214,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     _write_new(report, paths.heating_applied, starter)
     _write_new(report, paths.dashboard, PLACEHOLDER_DASHBOARD)
     _write_new(report, paths.wall_dashboard, PLACEHOLDER_WALL)
+    _write_new(report, paths.floor_plan_dashboard, PLACEHOLDER_FLOOR_PLAN)
 
     if not paths.z2m_config.exists():
         shutil.copyfile(paths.z2m_template, paths.z2m_config)

@@ -235,6 +235,8 @@ class FakeStack:
 
     #: What the fake generator writes to ``dashboards/wall.yaml``; ``None``: it writes none.
     wall: str | None = None
+    #: The same for ``dashboards/floor_plan.yaml``.
+    floor_plan: str | None = None
 
     def start(self, release: str, services: Sequence[str] = SERVICES) -> None:
         """Create ``services``' containers from the checkout, as ``up`` does."""
@@ -571,6 +573,8 @@ class FakeStack:
             temporary.replace(target)
         if self.wall is not None:
             (ha / "dashboards/wall.yaml").write_text(self.wall)
+        if self.floor_plan is not None:
+            (ha / "dashboards/floor_plan.yaml").write_text(self.floor_plan)
         if automations is not None:
             if "automations" in self.before:
                 self.before["automations"](release)

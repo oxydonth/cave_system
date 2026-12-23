@@ -855,7 +855,9 @@ def test_the_dashboard_is_written_to_the_given_file(tmp_path: Path) -> None:
     wall = output.with_name("wall.yaml")
     assert wall.read_text() == rendered_wall("demo_home")
     assert wall.stat().st_mode & 0o777 == 0o644
-    assert sorted(output.parent.iterdir()) == [output, wall]
+    floor_plan = output.with_name("floor_plan.yaml")
+    assert floor_plan.stat().st_mode & 0o777 == 0o644
+    assert sorted(output.parent.iterdir()) == [floor_plan, output, wall]
 
 
 def test_a_dashboard_that_is_already_right_is_not_written_again(tmp_path: Path) -> None:
@@ -871,7 +873,11 @@ def test_a_dashboard_that_is_already_right_is_not_written_again(tmp_path: Path) 
 
     after = output.stat()
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
-    assert sorted(output.parent.iterdir()) == [output, output.with_name("wall.yaml")]
+    assert sorted(output.parent.iterdir()) == [
+        output.with_name("floor_plan.yaml"),
+        output,
+        output.with_name("wall.yaml"),
+    ]
 
 
 @pytest.mark.parametrize(

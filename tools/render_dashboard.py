@@ -32,7 +32,8 @@ and the problem), a card per cooled room (concept section 14), the laundry's car
 ``--costs`` the Costs tab is the costs view of concept section 15.8; with ``--plan`` the Plan tab
 is the floor plan card with the geometry of the applied ``plan.yaml`` (work package 70). Beside
 the output the generator writes ``wall.yaml``, the wall dashboard: one card that fills the
-screen, with the rooms, the lamps and the machines of the same files.
+screen, with the rooms, the lamps and the machines of the same files; and ``floor_plan.yaml``,
+the floor plan as a dashboard of its own in the sidebar: the plan card alone, or what is missing.
 Maintenance and, while ``insights`` is configured, the insights view of concept section
 5.8 are subviews with their back arrow to "More"; each room has a page of its own (a subview whose
 back arrow leads to the start view) with its full card, its warm-up buttons, its week and the lamps
@@ -3767,6 +3768,12 @@ WALL_URL = "/cave-wall"
 """The wall dashboard's address (``configuration.yaml``)."""
 WALL_FILE = "wall.yaml"
 """The wall dashboard's file, written beside the heating dashboard's."""
+FLOOR_PLAN_FILE = "floor_plan.yaml"
+"""The file of the floor plan's own dashboard, written beside the others. Not ``plan.yaml``, the
+name of the owner's file."""
+PLAN_MISSING = (
+    "No floor plan yet. Describe it in `cave/plan.yaml` (version 2) and run `./cave apply`."
+)
 # The attention sensors of packages/cave_notifications.yaml, by the kind the card words.
 ATTENTION_KINDS = ("problems", "windows", "humidity", "battery", "unavailable")
 # Met.no's entity, which `cave bootstrap` sets up: the weather chip where heating.yaml takes the
@@ -4055,6 +4062,49 @@ def plan_card(
     }
 
 
+def _plan_or_note(
+    plan: plan_file.Plan,
+    home: Home,
+    lamps: lamp_file.Lamps | None,
+    laundry: Laundry | None,
+) -> Card:
+    """The floor plan card; for a file of an old version, what to do about it."""
+    if not plan.outdated:
+        return plan_card(plan, home, lamps, laundry)
+    return {
+        "type": "markdown",
+        "content": "**The floor plan is not shown.** `cave/plan.yaml` is version 1 (a "
+        "picture with positions in percent), which this release does not draw any more. "
+        'Rewrite it as version 2 (the guide, "The plan view"), or move it away, and run '
+        "`./cave apply`.",
+    }
+
+
+def plan_dashboard(
+    home: Home,
+    plan: plan_file.Plan | None = None,
+    lamps: lamp_file.Lamps | None = None,
+    laundry: Laundry | None = None,
+) -> dict[str, Any]:
+    """The floor plan's own dashboard: the plan card alone, filling the view, or without a
+    ``plan.yaml`` what is missing."""
+    card = (
+        _plan_or_note(plan, home, lamps, laundry)
+        if plan is not None
+        else {"type": "markdown", "content": PLAN_MISSING}
+    )
+    dashboard: dict[str, Any] = {
+        "title": "Plan",
+        "views": [{"title": "Plan", "path": PLAN_PATH, "type": "panel", "cards": [card]}],
+    }
+    problems = check_dashboard(dashboard)
+    if problems:
+        raise DashboardError(
+            "the generator produced a card that is not allowed: " + "; ".join(problems)
+        )
+    return dashboard
+
+
 def _plan_view(
     plan: plan_file.Plan,
     home: Home,
@@ -4063,19 +4113,8 @@ def _plan_view(
 ) -> dict[str, Any]:
     """The floor plan card, with Home Assistant's map card where someone can be on a map; for a
     file of an old version, what to do about it."""
-    cards: list[Card]
-    if plan.outdated:
-        cards = [
-            {
-                "type": "markdown",
-                "content": "**The floor plan is not shown.** `cave/plan.yaml` is version 1 (a "
-                "picture with positions in percent), which this release does not draw any more. "
-                'Rewrite it as version 2 (the guide, "The plan view"), or move it away, and run '
-                "`./cave apply`.",
-            }
-        ]
-    else:
-        cards = [plan_card(plan, home, lamps, laundry)]
+    cards: list[Card] = [_plan_or_note(plan, home, lamps, laundry)]
+    if not plan.outdated:
         located = [
             entity
             for entity in home.presence
@@ -4435,6 +4474,20 @@ def render_wall_file(
     return render(wall_dashboard(home, lit, machines, mail, seen, days), WALL_HEADER)
 
 
+def render_plan_file(
+    source: Path,
+    garage: Path | None = None,
+    lamps: Path | None = None,
+    laundry: Path | None = None,
+    plan: Path | None = None,
+) -> str:
+    """The text of ``dashboards/floor_plan.yaml`` for the same files."""
+    lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
+    machines = load_laundry(laundry) if laundry is not None else None
+    placed = load_plan(plan, source, lamps, laundry) if plan is not None else None
+    return render(plan_dashboard(load_home(source), placed, lit, machines), WALL_HEADER)
+
+
 def automation_files(
     source: Path,
     lamps: Path | None,
@@ -4610,7 +4663,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if str(args.output) == "-":
             sys.stdout.write(text)
         else:
-            # Both are made before either is written; the wall dashboard lies beside the other.
+            # All are made before any is written; the other two lie beside the heating's.
             wall = render_wall_file(
                 source,
                 cast(Path | None, args.garage),
@@ -4620,7 +4673,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.cameras),
                 cast(Path | None, args.bins),
             )
+            floor_plan = render_plan_file(
+                source,
+                cast(Path | None, args.garage),
+                lamps,
+                cast(Path | None, args.laundry),
+                cast(Path | None, args.plan),
+            )
             _write_atomically(args.output.with_name(WALL_FILE), wall)
+            _write_atomically(args.output.with_name(FLOOR_PLAN_FILE), floor_plan)
             _write_atomically(args.output, text)
     except DashboardError as err:
         sys.stderr.write(f"render_dashboard: {err}\n")
