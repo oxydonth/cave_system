@@ -294,3 +294,61 @@
         timeout:
           seconds: 5
         continue_on_timeout: true
+- id: cave_lamps_everything_off
+  alias: 'Cave: everything off'
+  description: 'B10: a press switches every lamp that is on off. Made from cave/lamps.yaml.'
+  mode: queued
+  triggers:
+  - trigger: button.pressed
+    target:
+      entity_id: input_button.cave_everything_off
+  actions:
+  - alias: 'Reading lamp: off if it is on'
+    if:
+    - condition: state
+      entity_id: switch.reading_lamp
+      state: 'on'
+    then:
+    - action: switch.turn_off
+      target:
+        entity_id: switch.reading_lamp
+      continue_on_error: true
+  - alias: 'Living room lamp: off if it is on'
+    if:
+    - condition: state
+      entity_id: light.living_room_lamp
+      state: 'on'
+    then:
+    - action: light.turn_off
+      target:
+        entity_id: light.living_room_lamp
+      continue_on_error: true
+  - alias: 'Hall lamp: off if it is on'
+    if:
+    - condition: state
+      entity_id: switch.hall_lamp
+      state: 'on'
+    then:
+    - action: switch.turn_off
+      target:
+        entity_id: switch.hall_lamp
+      continue_on_error: true
+  - alias: 'Desk lamp: off if it is on'
+    if:
+    - condition: state
+      entity_id: switch.desk_lamp
+      state: 'on'
+    then:
+    - action: switch.turn_off
+      target:
+        entity_id: switch.desk_lamp
+      continue_on_error: true
+  - alias: Until the plugs report it
+    wait_template: |-
+      {{ not is_state('switch.reading_lamp', 'on')
+        and not is_state('light.living_room_lamp', 'on')
+        and not is_state('switch.hall_lamp', 'on')
+        and not is_state('switch.desk_lamp', 'on') }}
+    timeout:
+      seconds: 5
+    continue_on_timeout: true

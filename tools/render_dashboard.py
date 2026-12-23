@@ -143,7 +143,7 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     "custom:cave-wall-card": frozenset(
         {"type", "rooms", "people", "machines", "weather", "outdoor_temperature"}
         | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
-        | {"maintenance_path", "parcels"}
+        | {"maintenance_path", "everything_off", "good_night", "parcels"}
     ),
     "custom:cave-plan-card": frozenset(
         {"type", "floors", "people", "outdoor_temperature", "outdoor_humidity", "weather"}
@@ -317,6 +317,17 @@ class Home:
     """Whether the mould guard is configured (``mould:``, possibly empty)."""
     watched_rooms: tuple[WatchedRoom, ...] = field(default_factory=tuple)
     """The rooms without a thermostat, in the order of the file."""
+    other_rooms: tuple[tuple[str, str], ...] = ()
+    """The ``id`` and ``name`` of each entry of the window reminder's ``other_rooms``."""
+
+    @property
+    def room_names(self) -> dict[str, str]:
+        """The name of every room of the file by its id: ``rooms``, ``watched_rooms`` and
+        ``other_rooms``, one room of the home each id."""
+        names = dict(self.other_rooms)
+        names.update({room.id: room.name for room in self.watched_rooms})
+        names.update({room.id: room.name for room in self.rooms})
+        return names
 
 
 def _entity_id(value: Any, where: str) -> str:
@@ -496,6 +507,20 @@ def parse_home(data: Any) -> Home:
         holiday=holiday is not None,
         mould=mould is not None,
         watched_rooms=watched,
+        other_rooms=_other_rooms(reminder),
+    )
+
+
+def _other_rooms(reminder: Mapping[str, Any] | None) -> tuple[tuple[str, str], ...]:
+    """The ``id`` and ``name`` of the entries of ``other_rooms``; one without both is skipped,
+    as the heating's validator judges them."""
+    raw = reminder.get("other_rooms") if reminder is not None else None
+    return tuple(
+        (entry["id"], entry["name"])
+        for entry in (raw if isinstance(raw, list) else [])
+        if isinstance(entry, Mapping)
+        and isinstance(entry.get("id"), str)
+        and isinstance(entry.get("name"), str)
     )
 
 
@@ -1074,6 +1099,129 @@ def remote_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
     if lamps is None or not lamps.remote:
         return []
     return [{"type": "markdown", "content": remote_template(lamps.remote)}]
+
+
+# "Everything off" and "Good night" (work package 76, concept section 18.3, B10 to B16). Their
+# words and the two lines under them follow the message language (section 4.5): a tile cannot
+# change its name, so each button is two tiles of which one is shown.
+MESSAGE_LANGUAGE = "input_select.cave_message_language"
+OPEN_WINDOWS = "sensor.cave_open_windows"
+BUTTONS: tuple[tuple[str, str, str, str], ...] = (
+    (lamp_file.EVERYTHING_OFF_BUTTON, "Everything off", "Alles aus", "mdi:lightbulb-group-off"),
+    (lamp_file.GOOD_NIGHT_BUTTON, "Good night", "Gute Nacht", "mdi:weather-night"),
+)
+
+LAMPS_LINE = """\
+{% set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
+{%- set ns = namespace(on=[], lost=[]) -%}
+{%- for entity, name, stays in LAMPS -%}
+{%- if is_state(entity, 'on') -%}
+{%- set mark = (' (bleibt an)' if de else ' (stays on)') if stays else '' -%}
+{%- set ns.on = ns.on + [name ~ mark] -%}
+{%- elif not is_state(entity, 'off') -%}
+{%- set ns.lost = ns.lost + [name] -%}
+{%- endif -%}
+{%- endfor -%}
+{%- if ns.on %}{{ 'An' if de else 'On' }}: {{ ns.on | join(', ') }}.
+{%- elif ns.lost -%}
+{{ 'Keine erreichbare Lampe ist an.' if de else 'No reachable lamp is on.' }}
+{%- else %}{{ 'Keine Lampe ist an.' if de else 'No lamp is on.' }}{% endif -%}
+{%- if ns.lost %} {{ 'Nicht erreichbar' if de else 'Not reachable' }}: {{
+  ns.lost | join(', ') }}.{% endif %}
+"""
+
+WINDOWS_LINE = """\
+{% set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
+{%- set names = NAMES -%}
+{%- set ns = namespace(open=[], maybe=[]) -%}
+{%- for room in state_attr('sensor.cave_open_windows', 'rooms') or [] -%}
+{%- set name = names.get(room.id, room.id | replace('_', ' ')) -%}
+{%- if room.source == 'contact' %}{% set ns.open = ns.open + [name] -%}
+{%- else %}{% set ns.maybe = ns.maybe + [name] %}{% endif -%}
+{%- endfor -%}
+{%- set watched = (state_attr('sensor.cave_open_windows', 'watched') or []) | count -%}
+{%- if ns.open %}{{ 'Fenster offen' if de else 'Window open' }}: {{
+  ns.open | join(', ') }}. {% endif -%}
+{%- if ns.maybe %}{{ 'Vielleicht offen' if de else 'Maybe open' }}: {{
+  ns.maybe | join(', ') }}. {% endif -%}
+{%- if not ns.open and not ns.maybe -%}
+{{ 'Kein offenes Fenster bekannt.' if de else 'No open window known.' }} {% endif -%}
+{%- if watched < ROOMS -%}
+{{ 'Überwacht: %d von ROOMS Räumen.' % watched if de else 'Watched: %d of ROOMS rooms.' % watched }}
+{%- endif %}
+"""
+
+
+def _language_condition(german: bool) -> Card:
+    key = "state" if german else "state_not"
+    return {"condition": "state", "entity": MESSAGE_LANGUAGE, key: "Deutsch"}
+
+
+def _press_tile(button: str, name: str, icon: str, *, german: bool, full: bool) -> Card:
+    """One of the two buttons: a press at once, without a question (B12)."""
+    press = _perform("input_button.press", button, {})
+    card: Card = {
+        "type": "tile",
+        "entity": button,
+        "name": name,
+        "icon": icon,
+        "hide_state": True,
+        "tap_action": press,
+        "icon_tap_action": dict(press),
+        "hold_action": dict(NO_ACTION),
+        "visibility": [_language_condition(german)],
+    }
+    if full:
+        card["grid_options"] = {"columns": "full"}
+    return card
+
+
+def lamps_line_template(lamps: lamp_file.Lamps) -> str:
+    """The lamps that are on, those of ``stays_on`` marked, and those that cannot be reached
+    (B13). Each name is a Jinja string literal of the text escaped for Markdown."""
+    stays = lamps.stays_on or frozenset()
+    rows = ",\n  ".join(
+        "["
+        + ", ".join(
+            (
+                json.dumps(lamp.entity),
+                json.dumps(markdown_text(lamp.name), ensure_ascii=False),
+                "true" if lamp.id in stays else "false",
+            )
+        )
+        + "]"
+        for lamp in lamps.lamps
+    )
+    return LAMPS_LINE.replace("LAMPS", f"[{rows}]")
+
+
+def windows_line_template(home: Home) -> str:
+    """The open windows as known (B14): by contact "open", else "maybe open", and how many of the
+    home's rooms are watched when not every one is. It never says that all are closed. The names
+    are the file's, not the sensor's."""
+    names = {room_id: markdown_text(name) for room_id, name in home.room_names.items()}
+    rows = ",\n  ".join(
+        f"{json.dumps(room_id)}: {json.dumps(name, ensure_ascii=False)}"
+        for room_id, name in names.items()
+    )
+    return WINDOWS_LINE.replace("ROOMS", str(len(names))).replace("NAMES", f"{{{rows}}}")
+
+
+def good_night_cards(home: Home, lamps: lamp_file.Lamps | None) -> list[Card]:
+    """ "Everything off", "Good night" (with ``good_night``) and the lines under them; nothing
+    for a home without a lamp."""
+    if lamps is None or not lamps.lamps:
+        return []
+    night = lamps.stays_on is not None
+    cards = [
+        _press_tile(button, german if de else english, icon, german=de, full=not night)
+        for button, english, german, icon in BUTTONS[: 2 if night else 1]
+        for de in (False, True)
+    ]
+    text = lamps_line_template(lamps)
+    if night:
+        text += "\n" + windows_line_template(home)  # a paragraph of its own
+    return [*cards, {"type": "markdown", "content": text, "text_only": True}]
 
 
 def _home_mode_action(name: str, icon: str, shown_in: str, option: str, text: str) -> Card:
@@ -3171,8 +3319,13 @@ def _start_view(
     if parcels:
         to_say.append(parcels_status())
     more = _link("More", more_words(home, garage, cooling, laundry, parcels), MORE_PATH)
-    # Under the lamps' tiles, what the remote's buttons do (rule B7).
-    lit = [*lamp_cards(lamps.lamps if lamps is not None else ()), *remote_cards(lamps)]
+    # Under the lamps' tiles the two buttons with their lines (B13, B14), and what the remote's
+    # buttons do (B7).
+    lit = [
+        *lamp_cards(lamps.lamps if lamps is not None else ()),
+        *good_night_cards(home, lamps),
+        *remote_cards(lamps),
+    ]
     return {
         "title": "Home",
         "path": ROOMS_PATH,
@@ -3355,6 +3508,7 @@ def wall_card(
     for index, card in enumerate(rooms):
         card["icon"] = room_icon(card["id"], card["name"])
         card["color"] = ROOM_COLOURS[index % len(ROOM_COLOURS)]
+    stays_on = (lamps.stays_on if lamps is not None else None) or frozenset[str]()
     found: Card = {
         "type": "custom:cave-wall-card",
         "settings_path": f"{DASHBOARD_URL}/{ROOMS_PATH}",
@@ -3372,6 +3526,7 @@ def wall_card(
         **_outdoor(home),
         "lamps": [
             {"entity": lamp.entity, "name": lamp.name}
+            | ({"stays_on": True} if lamp.id in stays_on else {})
             for lamp in (lamps.lamps if lamps is not None else ())
         ],
         "alerts": [
@@ -3380,6 +3535,14 @@ def wall_card(
     }
     if home.rooms:
         found["home_mode"] = HOME_MODE
+    if lamps is not None and lamps.lamps:
+        found["everything_off"] = lamp_file.EVERYTHING_OFF_BUTTON
+        if lamps.stays_on is not None:
+            found["good_night"] = {
+                "button": lamp_file.GOOD_NIGHT_BUTTON,
+                "windows": OPEN_WINDOWS,
+                "rooms": len(home.room_names),
+            }
     if parcels:
         found["parcels"] = {"entity": PARCELS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
     return found
@@ -3779,13 +3942,17 @@ def render(dashboard: Mapping[str, Any], header: str = "") -> str:
     return (header or HEADER) + body
 
 
-def load_lamps(path: Path, source: Path, garage: Path | None = None) -> lamp_file.Lamps:
+def load_lamps(
+    path: Path, source: Path, garage: Path | None = None, laundry: Path | None = None
+) -> lamp_file.Lamps:
     """Read and validate a ``lamps.yaml`` against the ``heating.yaml`` at ``source`` and the
-    ``garage.yaml`` at ``garage``, if any, with the validator's own rules (``tools/lamps.py``):
-    the garage door's relay is never a lamp's tile. A problem is one line."""
+    ``garage.yaml`` at ``garage`` and the ``laundry.yaml`` at ``laundry``, if any, with the
+    validator's own rules (``tools/lamps.py``): neither the garage door's relay nor a machine's
+    switch is ever a lamp's tile. A problem is one line."""
     try:
         door = lamp_file.load_garage(garage) if garage is not None else None
-        return lamp_file.load(path, lamp_file.load_heating(source), door)
+        washed = lamp_file.load_laundry(laundry) if laundry is not None else None
+        return lamp_file.load(path, lamp_file.load_heating(source), door, washed)
     except lamp_file.LampsError as err:
         raise DashboardError(" ".join(err.errors)) from None
 
@@ -3820,7 +3987,7 @@ def render_file(
     cost_view = load_costs(costs, home) if costs is not None else None
     door = load_garage(garage) if garage is not None else None
     cooled = load_cooling(cooling) if cooling is not None else None
-    lit = load_lamps(lamps, source, garage) if lamps is not None else None
+    lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
     placed = load_plan(plan, source, lamps, laundry) if plan is not None else None
     mail = load_parcels(parcels) if parcels is not None else False
@@ -3836,22 +4003,21 @@ def render_wall_file(
     parcels: Path | None = None,
 ) -> str:
     """The text of ``dashboards/wall.yaml`` for the same files."""
-    lit = load_lamps(lamps, source, garage) if lamps is not None else None
+    lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
     mail = load_parcels(parcels) if parcels is not None else False
     return render(wall_dashboard(load_home(source), lit, machines, mail), WALL_HEADER)
 
 
 def automation_files(
-    source: Path, lamps: Path | None, garage: Path | None = None
+    source: Path, lamps: Path | None, garage: Path | None = None, laundry: Path | None = None
 ) -> dict[str, str]:
     """The files of the directory of generated automations, by name, for a ``heating.yaml`` and
-    the applied ``lamps.yaml``, if there is one: B3's automations and the remote's in
-    ``lamps.yaml`` while a lamp is switched off when the home is away or a button is mapped;
-    nothing without either."""
+    the applied ``lamps.yaml``, if there is one: B3's automations, the remote's, the dusk rule's
+    and the buttons' in ``lamps.yaml`` while the file has a lamp; nothing without one."""
     if lamps is None:
         return {}
-    found = lamp_file.automations(load_lamps(lamps, source, garage))
+    found = lamp_file.automations(load_lamps(lamps, source, garage, laundry))
     return {lamp_file.AUTOMATIONS_FILE: lamp_file.render_automations(found)} if found else {}
 
 
@@ -3976,7 +4142,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             cast(Path | None, args.parcels),
         )
         files = (
-            automation_files(source, lamps, cast(Path | None, args.garage))
+            automation_files(
+                source, lamps, cast(Path | None, args.garage), cast(Path | None, args.laundry)
+            )
             if args.automations is not None
             else None
         )

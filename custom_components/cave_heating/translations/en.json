@@ -404,6 +404,17 @@
             "name": "Thermostats"
           }
         }
+      },
+      "open_windows": {
+        "name": "Open windows",
+        "state_attributes": {
+          "rooms": {
+            "name": "Rooms with an open window"
+          },
+          "watched": {
+            "name": "Watched rooms"
+          }
+        }
       }
     },
     "switch": {

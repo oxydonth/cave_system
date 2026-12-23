@@ -90,17 +90,21 @@ def home() -> Any:
     return parse_home(yaml.safe_load(HEATING))
 
 
-def lamps(count: int = 3) -> lamp_file.Lamps:
+def lamps(count: int = 3, good_night: bool = False) -> lamp_file.Lamps:
     entries = [
         {"id": f"lamp_{n}", "name": f"Lamp {n}", "entity": f"switch.lamp_{n}"}
         for n in range(1, count + 1)
     ]
     heating = lamp_file.heating_of(yaml.safe_load(HEATING))
-    return lamp_file.parse({"version": 1, "lamps": entries}, heating)
+    data: dict[str, Any] = {"version": 1, "lamps": entries}
+    if good_night:  # the last lamp stays on
+        data["good_night"] = {"stays_on": [f"lamp_{count}"]}
+    return lamp_file.parse(data, heating)
 
 
-def wall_config(count: int = 3) -> dict[str, Any]:
-    return wall_card(home(), lamps(count), parse_laundry(yaml.safe_load(LAUNDRY)), parcels=True)
+def wall_config(count: int = 3, good_night: bool = False) -> dict[str, Any]:
+    machines = parse_laundry(yaml.safe_load(LAUNDRY))
+    return wall_card(home(), lamps(count, good_night), machines, parcels=True)
 
 
 def plan_config() -> dict[str, Any]:

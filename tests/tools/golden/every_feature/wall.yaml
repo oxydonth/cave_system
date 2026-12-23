@@ -41,6 +41,7 @@ views:
       name: Kitchen lamp
     - entity: light.hall_lamp
       name: Hall lamp
+      stays_on: true
     alerts:
     - entity: sensor.cave_attention_problems
       kind: problems
@@ -53,3 +54,8 @@ views:
     - entity: sensor.cave_attention_unavailable
       kind: unavailable
     home_mode: select.cave_home_mode
+    everything_off: input_button.cave_everything_off
+    good_night:
+      button: input_button.cave_good_night
+      windows: sensor.cave_open_windows
+      rooms: 2

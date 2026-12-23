@@ -36,57 +36,68 @@ STAGED_PREFIX = ".validating-"
 
 
 def validate(
-    ctx: Context, lamps: bytes, heating: bytes, label: str, garage: bytes | None = None
+    ctx: Context,
+    lamps: bytes,
+    heating: bytes,
+    label: str,
+    garage: bytes | None = None,
+    laundry: bytes | None = None,
 ) -> tuple[Result, tuple[str, ...]]:
     """Validate exactly these bytes of ``lamps.yaml`` against these bytes of ``heating.yaml`` and,
-    in a home with a garage door, of ``garage.yaml``, whose relay and contact are no lamp.
+    in a home with a garage door, of ``garage.yaml``, whose relay and contact are no lamp, and
+    in one with a laundry, of ``laundry.yaml``, whose machines' switches are none either.
 
     They are staged in ``cave/`` under names of their own for this run and removed afterwards,
     so that the file a person saves meanwhile is not the one judged. Returns the validator's
-    result and its messages, with the staged names replaced by ``label``, ``heating.yaml`` and
-    ``garage.yaml``.
+    result and its messages, with the staged names replaced by ``label``, ``heating.yaml``,
+    ``garage.yaml`` and ``laundry.yaml``.
     """
     try:
         staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
     except NotRegularFile as error:
         return refused(error)
-    garage_file = None
+    replaced: dict[str, str] = {}
     with staging:
         lamps_name = staging.add(lamps, STAGED_PREFIX, ".yaml", 0o644)
         heating_name = staging.add(heating, STAGED_PREFIX, ".yaml", 0o644)
         lamps_file = f"{CONTAINER_CONFIG}/cave/{lamps_name}"
         heating_file = f"{CONTAINER_CONFIG}/cave/{heating_name}"
         command = [LAMPS_VALIDATOR, lamps_file, "--heating", heating_file]
-        if garage is not None:
-            garage_name = staging.add(garage, STAGED_PREFIX, ".yaml", 0o644)
-            garage_file = f"{CONTAINER_CONFIG}/cave/{garage_name}"
-            command += ["--garage", garage_file]
+        for flag, name, content in (
+            ("--garage", "garage.yaml", garage),
+            ("--laundry", "laundry.yaml", laundry),
+        ):
+            if content is not None:
+                staged = staging.add(content, STAGED_PREFIX, ".yaml", 0o644)
+                replaced[f"{CONTAINER_CONFIG}/cave/{staged}"] = name
+                command += [flag, f"{CONTAINER_CONFIG}/cave/{staged}"]
+        if laundry is None:
+            command.append("--no-laundry")
         result = run_in_homeassistant(ctx, command, workdir=CONTAINER_CONFIG)
-    lines = (
+    lines = [
         line.rstrip().replace(lamps_file, label).replace(heating_file, "heating.yaml")
         for line in result.output.splitlines()
-    )
-    if garage_file is not None:
-        lines = (line.replace(garage_file, "garage.yaml") for line in lines)
+    ]
+    for staged, name in replaced.items():
+        lines = [line.replace(staged, name) for line in lines]
     return result, tuple(line for line in lines if line.strip())
 
 
 def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
-    """The applied ``lamps.yaml`` against the applied ``heating.yaml`` and the applied
-    ``garage.yaml`` where there is one, for ``update``'s check of a new release and ``restore``'s
-    check of what it put in place."""
+    """The applied ``lamps.yaml`` against the applied ``heating.yaml``, and the applied
+    ``garage.yaml`` and ``laundry.yaml`` where there are any, for ``update``'s check of a new
+    release and ``restore``'s check of what it put in place."""
     paths = ctx.paths
     try:
         lamps = nofollow.read_bytes(paths.lamps_applied, paths.data)
         heating = nofollow.read_bytes(paths.heating_applied, paths.data)
-        garage = (
-            nofollow.read_bytes(paths.garage_applied, paths.data)
-            if paths.garage_applied.is_file()
-            else None
+        garage, laundry = (
+            nofollow.read_bytes(path, paths.data) if path.is_file() else None
+            for path in (paths.garage_applied, paths.laundry_applied)
         )
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, lamps, heating, str(paths.lamps_applied), garage)
+    return validate(ctx, lamps, heating, str(paths.lamps_applied), garage, laundry)
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:

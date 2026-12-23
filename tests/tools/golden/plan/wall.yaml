@@ -68,3 +68,4 @@ views:
     - entity: sensor.cave_attention_unavailable
       kind: unavailable
     home_mode: select.cave_home_mode
+    everything_off: input_button.cave_everything_off

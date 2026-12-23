@@ -190,11 +190,12 @@ LAMPS = Integration(
     edited=lambda paths: paths.lamps,
     applied=lambda paths: paths.lamps_applied,
     demo_source=Path("sim") / "demo" / "lamps.yaml",
-    # Against the garage door applied with it: its relay is no lamp.
+    # Against the garage door applied with it: its relay is no lamp, and against the laundry: a
+    # machine's switch is none either.
     validate=_validator("lamps", with_heating=True),
     validation_result=_result("lamps"),
     store_applied=_store("lamps"),
-    needs=("garage",),
+    needs=("garage", "laundry"),
     stay="the lamps stay",
     generator_flag="--lamps",
     also_untouched=", the lamps' automations",
