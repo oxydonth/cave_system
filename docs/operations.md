@@ -1182,7 +1182,8 @@ nothing before one of those three was read through and found whole. If deleting 
 not be enough, it deletes nothing, writes no archive there and says so; the other place is served
 all the same. When something that would have been kept went, the notification and `cave status`
 say how many archives are left and that room was the reason. When that is fewer than the run
-before left, the alert `archives deleted for room` goes to `CAVE_ALERT_URL` too.
+before left, or than there were at the start of this one, the alert `archives deleted for room`
+goes to `CAVE_ALERT_URL` too.
 
 Where a deleted archive does not give its space back (snapshots of the file system), `cave backup`
 waits up to a minute for it, then stops: it deletes nothing more there for room until as much is
