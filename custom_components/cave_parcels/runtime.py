@@ -4,6 +4,10 @@ The runtime reads new messages at an ``imap_content`` event of the mailbox's IMA
 start, at a reload, once an hour and after the mailbox came back. It calls ``imap.fetch``, and
 ``imap.fetch_part`` for the HTML of a message whose text fits no pattern, and no other action of
 any integration (P1). The rules are in ``parser.py``, ``reader.py`` and ``ledger.py``.
+
+With ``details_for`` the records also hold what is in a parcel (P11). It goes to nobody but the
+store and ``details``, which ``services.py`` answers to the named people; it is dropped as soon
+as no line of the list shows it.
 """
 
 from __future__ import annotations
@@ -11,8 +15,8 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from datetime import datetime, timedelta, tzinfo
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta, tzinfo
 from functools import partial
 from pathlib import Path
 from typing import Any, Final, cast
@@ -43,7 +47,17 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .ledger import Key, Line, Record, apply, lines, make_room, sweep
+from .ledger import (
+    Key,
+    Line,
+    Record,
+    apply,
+    detailed,
+    lines,
+    make_room,
+    sweep,
+    text_keys,
+)
 from .reader import HASHES_KEPT, Stuck, Unreachable, read_new
 from .schema import ConfigError, ParcelsConfig, load_file
 from .stored import async_load, read_part
@@ -55,6 +69,8 @@ ISSUE_FILE_INVALID: Final = "applied_file_invalid"
 # What says that the IMAP entry is not as the parcels need it (P10); not part of the health.
 ISSUE_MAILBOX: Final = "mailbox_not_imap"
 ISSUE_SETTINGS: Final = "imap_settings"
+# A person of ``details_for`` who is not there or has no login; it names nobody.
+ISSUE_PEOPLE: Final = "details_person"
 
 SAVE_DELAY: Final = 1.0
 EVERY: Final = timedelta(hours=1)
@@ -98,12 +114,33 @@ def read_applied_file(path: Path) -> FileResult:
         return FileResult(None, errors=(f"The file {path} cannot be read.",))
 
 
+def _store(hass: HomeAssistant) -> Store[dict[str, Any]]:
+    """The store. Private: it can hold what is in a parcel (P11), so its file is for Home
+    Assistant's user alone, also one that an earlier release left readable to all."""
+    return Store(hass, STORAGE_VERSION, STORAGE_KEY, private=True)
+
+
 async def async_load_stored(hass: HomeAssistant) -> dict[str, Any] | None:
     """What was stored. A file that cannot be read starts an empty list, reported
     (``stored.py``)."""
-    store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+    store = _store(hass)
     stored: dict[str, Any] | None = await async_load(hass, DOMAIN, store)
     return stored
+
+
+async def async_drop_contents(hass: HomeAssistant) -> None:
+    """Without the file the parcels are off and no text of theirs stays in the store (P11).
+    Everything else of the store is left as it is, for the file's return."""
+    store = _store(hass)
+    stored = await async_load(hass, DOMAIN, store)
+    records = stored.get("records") if isinstance(stored, dict) else None
+    if not isinstance(records, list):
+        return
+    with_text = [item for item in records if isinstance(item, dict) and "contents" in item]
+    for item in with_text:
+        del item["contents"]
+    if with_text:
+        await store.async_save(cast("dict[str, Any]", stored))
 
 
 def _records(data: object) -> dict[Key, Record]:
@@ -143,7 +180,7 @@ class ParcelsRuntime:
         """Take what was stored; a part that cannot be read starts empty, reported."""
         self.hass = hass
         self.config = config
-        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._store = _store(hass)
         data = stored if isinstance(stored, dict) else {}
 
         def part[T](name: str, read: Callable[[object], T], first: T) -> T:
@@ -183,12 +220,56 @@ class ParcelsRuntime:
     def _today(self) -> datetime:
         return dt_util.now()
 
-    def lines(self) -> list[Line]:
-        """The list, as it is now."""
+    def _current(self) -> tuple[dict[Key, Record], date]:
+        """The records as they are now, and the day."""
         today = self._today().date()
         current = dict(self.records)
         sweep(current, today, self.config.forget_after, self._zone())
-        return lines(current, today)
+        return current, today
+
+    def lines(self) -> list[Line]:
+        """The list, as it is now."""
+        return lines(*self._current())
+
+    def details(self) -> list[dict[str, Any]]:
+        """The list with what is in each parcel, for a named person alone (P11)."""
+        return detailed(*self._current())
+
+    def user_is_named(self, user_id: str | None) -> bool:
+        """Whether ``user_id`` is the login of a person of ``details_for``, as the ``person``
+        entities say now: a login that was removed counts no longer."""
+        return user_id is not None and user_id in {self._login(p) for p in self.config.details_for}
+
+    def _login(self, person: str) -> str | None:
+        state = self.hass.states.get(person)
+        login = None if state is None else state.attributes.get("user_id")
+        return login if isinstance(login, str) and login else None
+
+    @callback
+    def _drop_texts(self) -> bool:
+        """Drop every text that no line of the list shows, and all without ``details_for``."""
+        keep = text_keys(*self._current()) if self.config.details_for else set()
+        gone = [k for k, r in self.records.items() if r.contents is not None and k not in keep]
+        for key in gone:
+            self.records[key] = replace(self.records[key], contents=None)
+        return bool(gone)
+
+    @callback
+    def _clean(self) -> None:
+        if self._drop_texts():
+            self._save()
+
+    @callback
+    def _check_people(self) -> None:
+        """Say when a named person is not there or has no login; before Home Assistant has
+        started, the persons may not be loaded yet."""
+        if self.hass.is_running:
+            missing = any(self._login(person) is None for person in self.config.details_for)
+            _issue(self.hass, ISSUE_PEOPLE, missing)
+
+    @callback
+    def _on_person(self, _event: Event[Any]) -> None:
+        self._check_people()
 
     # --- life cycle ---------------------------------------------------------------------------
 
@@ -205,6 +286,14 @@ class ParcelsRuntime:
             async_track_time_change(self.hass, self._on_midnight, hour=0, minute=0, second=1)
         )
         self._unsubs.append(async_at_started(self.hass, self._on_started))
+        if self.config.details_for:
+            self._unsubs.append(
+                async_track_state_change_event(
+                    self.hass, list(self.config.details_for), self._on_person
+                )
+            )
+        self._clean()
+        self._check_people()
 
     async def async_stop(self) -> None:
         """Stop following and store what outlasts the stop."""
@@ -216,6 +305,7 @@ class ParcelsRuntime:
         if self._task is not None and not self._task.done():
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
+        self._drop_texts()
         await self._store.async_save(self._data())
 
     @callback
@@ -255,14 +345,19 @@ class ParcelsRuntime:
 
     @callback
     def _on_started(self, _hass: HomeAssistant) -> None:
+        self._check_people()
         self.async_request_step()
 
     @callback
     def _on_time(self, _now: datetime) -> None:
+        # Also while the mailbox does not answer, when no step comes to its end.
+        self._clean()
+        self._check_people()
         self.async_request_step()
 
     @callback
     def _on_midnight(self, _now: datetime) -> None:
+        self._clean()
         self._changed()
 
     # --- the step -----------------------------------------------------------------------------
@@ -350,6 +445,7 @@ class ParcelsRuntime:
                 previous=self._count,
                 skip=self._skip.keys(),
                 doubted=self._strikes.keys(),
+                details=bool(self.config.details_for),
             )
         except Unreachable as err:
             if isinstance(err, Stuck):
@@ -376,6 +472,7 @@ class ParcelsRuntime:
             _LOGGER.warning("The list of parcels is full; some are left out")
         sweep(records, self._today().date(), self.config.forget_after, self._zone())
         self.records = records
+        self._drop_texts()
         self._hashes = [*self._hashes, *read.hashes][-HASHES_KEPT:]
         self._started = True
         self._count = count

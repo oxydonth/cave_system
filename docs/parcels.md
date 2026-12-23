@@ -8,6 +8,9 @@ It works from the carriers' e-mails: a mailbox of its own receives them through 
 in each person's own mailbox, and Home Assistant's IMAP integration watches that mailbox. Parcels
 are optional: without `cave/parcels.yaml` nothing of them exists.
 
+With `details_for` the page "Parcels" also says what is in a parcel or who sent it, to the named
+people only (section 6 below). **Before you add that key, give the wall tablet a user of its own.**
+
 ## 1. The mailbox
 
 1. Make a mailbox used for nothing else, at any provider with IMAP.
@@ -72,6 +75,8 @@ address. Open the entry's device, the sensor, its settings, and give it the enti
 version: 1
 mailbox: sensor.parcel_mailbox
 forget_after: 3   # optional: days after the expected day until an undelivered parcel is dropped (1 to 14)
+details_for:      # optional: who is told what is in a parcel (section 6)
+  - person.alex
 ```
 
 Then `sudo -u cave ./cave apply`. It validates the file and names each error by its field.
@@ -104,12 +109,57 @@ The list changes at midnight. After the server's clock was put back, the timer a
 until the clock has caught up (issue #255). The hourly reading of the mailbox then shows the list
 anew, at most an hour late.
 
+## 6. What is in a parcel, for named people
+
+Optional. The page "Parcels" then has a card under the list: Amazon's item ("Blue Lamp… and 1
+more") or, for the other carriers, who sent it. The list, the chip and the start view's card stay as
+they are: the wall, the TV and notifications never show a text.
+
+1. **Give the wall tablet a user of its own first**, no administrator. The tablet's chip leads to
+   the same page, and Home Assistant does not tell which device asks: a tablet that is signed in as
+   a named person shows everything on the wall. Under Settings, People, make the user, and sign the
+   tablet in with it. Do not name it below.
+2. Add `details_for` to `parcels.yaml` with 1 to 10 `person` entities, each one with a login, and
+   run `sudo -u cave ./cave apply`.
+3. Open the page on the tablet and with the phone of a person who is not named: no card must
+   appear.
+
+**Everybody named sees every text**, presents included: the mailbox does not say whose a parcel is.
+Before a second person is named or forwards messages, agree on that.
+
+- A parcel gets its text with its next message. Messages already read are not read again.
+- "maybe:" stands before an item when two Amazon parcels travel at once and it is not sure which is
+  in which. An order in two parcels has one item.
+- The texts were written by whoever wrote the message, and a sender can be forged: a forged message
+  can show up to 80 characters of its own words to the named people. A text with a web address is
+  dropped, but an address can still be written out; never follow it.
+- A wording a carrier changes gives no text; the rest is read as before. DHL's "Ihre Sendung" names
+  nobody. UPS names a sender only in messages with a line "From".
+- A sender is taken from one line alone and only when it reads like a name, so that your name or
+  address should not end up in it. A usual legal form at its end ("GmbH & Co. KG", "Inc.", "S.p.A.")
+  is kept; a shop with any other dot or comma in its name gets none, and a message without a
+  plain-text part only what its subject says (nothing for DPD and UPS). An item whose title has a
+  second pair of quotes, or an inch sign in double quotes, is left out.
+- A text is kept while its parcel is in the list. Take the key out and apply, or delete the
+  integration, and all texts are removed. A disabled integration keeps them in its store until it is
+  enabled again; take the key out instead. **Backups made meanwhile keep them**, for up to three
+  months on the server and six outside; those on the server and in `CAVE_BACKUP_COPY_TO` are not
+  encrypted.
+- An administrator can read the texts all the same: with a script or an `intent_script` that calls
+  the action, with debug logging of the websocket, from a downloaded backup, by changing a person's
+  login, or by setting a person's state through the API. So can whoever has the mailbox or can read
+  the server's files. The recorder keeps that the page was opened and by whom, not what it said.
+- A release before this one does not know `details_for` and refuses the file: take the key out
+  before you go back to it by hand.
+- A repair notice says that a named person does not exist or has no login.
+
 ## What it does not do
 
 - **A parcel in the list is a hint, never a fact to act on.** A sender address can be forged and
   Home Assistant does not tell. Nothing but the display depends on the list.
 - It never marks, moves or deletes a message, opens no link and asks no carrier.
-- No shop, product, name or number is shown: the display hangs where everybody sees it. The numbers
+- No shop, product, name or number is shown where everybody sees it (only to named people, with
+  `details_for`, section 6, and never a number). The numbers
   are kept in Home Assistant's `.storage/cave_parcels` (and so in the backups).
 - An Amazon order sent in two parcels is one entry. When the carrier comes on another day than
   Amazon expected, one parcel can be two lines until the next message.

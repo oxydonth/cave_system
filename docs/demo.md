@@ -368,7 +368,8 @@ The same test then opens `/cave-wall`, `/cave-neon` (both its views) and the Pla
 lamp, the dial and the way back to the schedule, a tap on a room, an open window. It then makes
 the Home Assistant container anew and opens all three again. `tests/e2e/test_cards_browser.py` and
 `tests/e2e/test_month_card_browser.py` try the cards alone, against a stand-in for Home Assistant and
-so without a demo, in the job with the stack check. The screenshots are `<size>-wall.png`,
+so without a demo, in the job with the stack check, as does `test_parcels_card_browser.py`, the card of
+what is in the parcels (the demo has no parcels). The screenshots are `<size>-wall.png`,
 `<size>-neon.png`, `<size>-neonplan.png`, `<size>-plan.png` and the same with `-recreated`. It visits `/cave-month` the same
 way, which shows the three actions' answers in the real frontend (`<size>-month.png`).
 

@@ -39,12 +39,20 @@
     "stored_state_unreadable": {
       "title": "Cave Parcels could not read part of its stored state",
       "description": "These parts could not be read and started from their first-start values:\n{parts}"
+    },
+    "details_person": {
+      "title": "A person who may see what is in the parcels is missing",
+      "description": "A person entity named under details_for in cave/parcels.yaml does not exist or has no login, so nobody gets the texts through it. Under Settings, People, check that each named person exists and is allowed to log in, or correct details_for and run ./cave apply."
     }
   },
   "services": {
     "reload": {
       "name": "Reload",
       "description": "Reads the applied parcels.yaml again."
+    },
+    "details": {
+      "name": "Details",
+      "description": "Answers what is in each parcel, to the people named as details_for in parcels.yaml only."
     }
   }
 }

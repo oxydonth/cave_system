@@ -114,17 +114,23 @@ def _html_part(message: Mapping[str, Any]) -> str | None:
 
 
 async def _judge(
-    message: Mapping[str, Any], number: int, fetch_part: FetchPart, now: datetime, zone: tzinfo
+    message: Mapping[str, Any],
+    number: int,
+    fetch_part: FetchPart,
+    now: datetime,
+    zone: tzinfo,
+    details: bool,
 ) -> Report | None:
     sender = str(message.get("sender") or "")
     sent = _sent(message.get("date"))
     if carrier_of(sender) is None or sent is None or sent > now + AHEAD:
         return None
     subject = str(message.get("subject") or "")
-    report = parse(sender, subject, str(message.get("text") or ""), sent, zone)
+    report = parse(sender, subject, str(message.get("text") or ""), sent, zone, details=details)
     if report is None and (part := _html_part(message)) is not None:
         # The text part may be a stub; the content is then in the HTML one only (P1).
-        report = parse(sender, subject, decode_part(await fetch_part(number, part)), sent, zone)
+        html = decode_part(await fetch_part(number, part))
+        report = parse(sender, subject, html, sent, zone, details=details, plain=False)
     if report is not None and sent > now:
         # Its days count from the written date; its place among the messages does not (P3).
         report = replace(report, sent=now, ahead=True)
@@ -163,6 +169,7 @@ async def read_new(
     previous: int | None = None,
     skip: AbstractSet[int] = frozenset(),
     doubted: AbstractSet[int] = frozenset(),
+    details: bool = False,
 ) -> Read:
     """Read from message ``count``, the newest, back to the first three known in a row.
 
@@ -171,6 +178,7 @@ async def read_new(
     messages sent again hide none that arrived before them; after a folder shrank, how much is
     new is not known, and the step reads up to its limit. ``skip`` are messages left out, and
     ``doubted`` ones that did not answer before: they are no proof that the mailbox does not.
+    With ``details`` the reports have the contents of P11.
     """
     limit = FIRST_LIMIT if first_start else LATER_LIMIT
     least = 0 if previous is None else limit if count < previous else count - previous
@@ -194,7 +202,7 @@ async def read_new(
                 in_a_row += 1
             else:
                 in_a_row = 0
-                report = await _judge(message, number, fetch_part, now, zone)
+                report = await _judge(message, number, fetch_part, now, zone, details)
                 if report is None:
                     _LOGGER.debug("A message was left alone")
                 found.append((key, report))

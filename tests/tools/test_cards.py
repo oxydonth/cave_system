@@ -21,6 +21,7 @@ CARDS = sorted(card_check.SERVICES)
 WALL = "cave-wall-card.js"
 NEON = card_check.LOOK
 MONTH = card_check.MONTH_CARD
+PARCELS = card_check.PARCELS_CARD
 PLAN_NEON = card_check.PLAN_LOOK
 LOOKS = sorted(card_check.LOOKS)
 FONTS = sorted(path.name for path in (WWW / "fonts").iterdir())
@@ -632,6 +633,7 @@ def test_the_resources_are_the_cards_with_their_hashes() -> None:
             "cave-neon-plan-card.js",
             "cave-month-card.js",
             "cave-tv-card.js",
+            "cave-parcels-card.js",
         )
     ]
     assert lovelace["resources"] == expected
@@ -669,7 +671,9 @@ def test_the_wall_cards_reasons_are_the_integrations() -> None:
     assert sorted(_list(WALL, "REASONS")) == sorted(reason.value for reason in Reason)
 
 
-@pytest.mark.parametrize("name", [n for n in CARDS if n not in (*LOOKS, card_check.TV, MONTH)])
+@pytest.mark.parametrize(
+    "name", [n for n in CARDS if n not in (*LOOKS, card_check.TV, MONTH, PARCELS)]
+)
 def test_the_weather_states_are_home_assistants(name: str) -> None:
     match = re.search(r"const WEATHER = \{(.*?)\};", source(name), re.DOTALL)
     assert match is not None
@@ -793,6 +797,42 @@ def test_a_weakened_month_card_is_refused(old: str, new: str, said: str) -> None
     assert old in text
     found = card_check.problems(MONTH, text.replace(old, new))
     assert any(said in problem for problem in found), found
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "said"),
+    [
+        ('"cave_parcels", "details", {}', '"cave_parcels", "reload", {}', "`_ask`"),
+        ('"cave_parcels", "details", {}', '"lock", "unlock", {}', "`_ask`"),
+        ("  _check() {", "  _open() { this._h.callService('lock', 'unlock'); }\n  _check() {", "`callService`"),  # noqa: E501
+        ("  _check() {", "  _hook() { this._ask = x => x; }\n  _check() {", "replaced"),
+        ("  _check() {", "  _more() { this._h.callWS({type: 'x'}); }\n  _check() {", "websocket"),
+        ("  _check() {", "  _more() { history.pushState(null, '', '/x'); }\n  _check() {", "`history`"),  # noqa: E501
+        ("  _check() {", "  _more() { this.addEventListener('click', 1); }\n  _check() {", "listener"),  # noqa: E501
+        ("  _check() {", "  _more() { window.dispatchEvent(1); }\n  _check() {", "`window`"),
+        ('new CustomEvent("card-visibility-changed",', 'new CustomEvent("hass-more-info",', "`CustomEvent`"),  # noqa: E501
+        ("  _check() {", "  _more() { localStorage.setItem(1, this._h); }\n  _check() {", "localStorage"),  # noqa: E501
+        ("      } catch {", "        console.log(answer);\n      } catch {", "console"),
+        ("  _check() {", "  _more() { console.warn(this._h); }\n  _check() {", "console"),
+        ("  _check() {", "  _more() { setInterval(() => this._check(), 1); }\n  _check() {", "setInterval"),  # noqa: E501
+        ("  _check() {", "  _more() { setTimeout(() => this._check(), 1); }\n  _check() {", "setTimeout"),  # noqa: E501
+        ("  _check() {", "  _more() { this.title = 'x'; }\n  _check() {", "title"),
+        ("  _check() {", "  _more() { this.setAttribute('title', 'x'); }\n  _check() {", "title"),
+        ("<li><div", '<li title="${esc(what)}"><div', "title"),
+    ],
+)  # fmt: skip
+def test_a_weakened_parcels_card_is_refused(old: str, new: str, said: str) -> None:
+    text = source(PARCELS)
+    assert old in text
+    found = card_check.problems(PARCELS, text.replace(old, new))
+    assert any(said in problem for problem in found), found
+
+
+def test_no_other_card_may_ask_what_is_in_the_parcels() -> None:
+    for name in CARDS:
+        assert ("cave_parcels.details" in card_check.SERVICES[name]) == (name == PARCELS)
+        if name != PARCELS:
+            assert "cave_parcels" not in source(name).replace('"sensor.cave_parcels"', "")
 
 
 def test_the_month_dashboard_is_declared_in_the_sidebar() -> None:

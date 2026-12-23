@@ -4,15 +4,20 @@ Pure: no Home Assistant and no clock. A ``Record`` is what the messages said abo
 number. ``apply`` adds a report, ``sweep`` lets parcels leave, and ``lines`` is what is shown:
 the pairs of Amazon and a carrier are worked out anew each time from the separate records, so
 that a later message can dissolve one.
+
+With ``details_for`` a record also keeps the contents of its messages (P11). A ``Line`` never
+holds them: ``detailed`` puts them beside the lines for the action alone, and ``text_keys`` says
+which records' contents a line shows, so that every other one can be dropped.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any, Final
 
+from .contents import AMAZON_SENDER, Contents, from_stored
 from .parser import (
     AMAZON,
     ANNOUNCED,
@@ -59,6 +64,7 @@ class Record:
     cleared: datetime | None = None  # the last message that made the days before it wrong
     ahead: bool = False  # the last message was dated ahead: any that arrives later counts
     listed: bool = False  # it was in the list at some time
+    contents: Contents | None = field(default=None, repr=False)  # P11; never in a log
 
     @property
     def key(self) -> Key:
@@ -69,7 +75,7 @@ class Record:
         return self.day_latest or self.day
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        found: dict[str, Any] = {
             "carrier": self.carrier,
             "number": self.number,
             "status": self.status,
@@ -86,6 +92,9 @@ class Record:
             "ahead": self.ahead,
             "listed": self.listed,
         }
+        if self.contents is not None:
+            found["contents"] = self.contents.to_dict()
+        return found
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Record:
@@ -123,6 +132,7 @@ class Record:
             cleared=None if data["cleared"] is None else moment(data["cleared"]),
             ahead=bool(data["ahead"]),
             listed=bool(data["listed"]),
+            contents=from_stored(data.get("contents")),
         )
 
 
@@ -161,6 +171,8 @@ def _with_report(record: Record, report: Report) -> Record:
         last=report.sent,
         amazon=record.amazon or report.amazon,
         ahead=report.ahead,
+        # One without a text keeps the one before.
+        contents=report.contents or record.contents,
     )
     wrong = report.moved or report.status == NOT_DELIVERED
     if wrong:
@@ -192,9 +204,16 @@ def apply(records: dict[Key, Record], report: Report) -> None:
     if record.left is None:
         records[key] = _with_report(record, report)
     elif record.status == DELIVERED and not record.ahead:
-        records[key] = replace(record, last=report.sent)
+        records[key] = replace(
+            record, last=report.sent, contents=report.contents or record.contents
+        )
     elif report.status == DELIVERED:
-        records[key] = replace(record, status=DELIVERED, last=report.sent)
+        records[key] = replace(
+            record,
+            status=DELIVERED,
+            last=report.sent,
+            contents=report.contents or record.contents,
+        )
     else:
         records[key] = replace(_with_report(record, report), left=None)
 
@@ -329,11 +348,14 @@ def _order(line: Line) -> tuple[int, date, time, str]:
     return (group, line.day or _LAST_DAY, line.start or line.until or _LAST_TIME, line.carrier)
 
 
-def lines(records: Mapping[Key, Record], today: date) -> list[Line]:
-    """What the list shows, in the order of arrival."""
+def _entries(
+    records: Mapping[Key, Record], today: date
+) -> list[tuple[Line, Record, Record | None]]:
+    """What the list shows, in the order of arrival: each line with its record and, for a
+    carrier's one of a pair, Amazon's half."""
     paired = pairs(records)
     halves = {carrier: amazon for amazon, carrier in paired.items()}
-    shown: list[Line] = []
+    shown: list[tuple[Line, Record, Record | None]] = []
     for key, record in records.items():
         if record.left is not None:
             continue
@@ -345,9 +367,74 @@ def lines(records: Mapping[Key, Record], today: date) -> list[Line]:
                 carrier.listed and (carrier.status == DELIVERED or record.last <= carrier.last)
             ):
                 continue
-        half = halves.get(key)
-        shown.append(_line(record, None if half is None else records[half], today))
-    return sorted(shown, key=_order)
+        half = records[halves[key]] if key in halves else None
+        shown.append((_line(record, half, today), record, half))
+    return sorted(shown, key=lambda entry: _order(entry[0]))
+
+
+def lines(records: Mapping[Key, Record], today: date) -> list[Line]:
+    """What the list shows, in the order of arrival."""
+    return [line for line, _, _ in _entries(records, today)]
+
+
+def _sources(record: Record, half: Record | None) -> tuple[Record | None, Record | None]:
+    """The records whose contents a line shows: Amazon's item, and a carrier's sender. A
+    carrier's parcel of Amazon says "Amazon", so it shows no sender of its own."""
+    if record.carrier == AMAZON:
+        return record, None
+    return half, None if record.amazon else record
+
+
+def text_keys(records: Mapping[Key, Record], today: date) -> set[Key]:
+    """The records whose contents a line of the list shows; no other one's are kept."""
+    return {
+        source.key
+        for _, record, half in _entries(records, today)
+        for source in _sources(record, half)
+        if source is not None
+    }
+
+
+def _doubtful(records: Mapping[Key, Record], amazon: Record, carrier: Record) -> bool:
+    """Whether either half of a pair could go with another record too: which of Amazon's items
+    is in this parcel is then not known (P7)."""
+    return any(
+        (
+            other.carrier != AMAZON
+            and other.amazon
+            and other.key != carrier.key
+            and _may_pair(amazon, other)
+        )
+        or (other.carrier == AMAZON and other.key != amazon.key and _may_pair(other, carrier))
+        for other in records.values()
+    )
+
+
+def detailed(records: Mapping[Key, Record], today: date) -> list[dict[str, Any]]:
+    """The list with the contents of each parcel (P11), for the action's answer alone."""
+    found: list[dict[str, Any]] = []
+    for line, record, half in _entries(records, today):
+        item_of, sender_of = _sources(record, half)
+        item = None if item_of is None else item_of.contents
+        if record.carrier != AMAZON and record.amazon:
+            sender: str | None = AMAZON_SENDER
+        else:
+            sender = (
+                None
+                if sender_of is None or sender_of.contents is None
+                else sender_of.contents.sender
+            )
+        found.append(
+            line.to_dict()
+            | {
+                "item": None if item is None else item.item,
+                "pieces": None if item is None else item.pieces,
+                "more": None if item is None else item.more,
+                "sender": sender,
+                "maybe": half is not None and _doubtful(records, half, record),
+            }
+        )
+    return found
 
 
 def waiting(shown: list[Line]) -> int:

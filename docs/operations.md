@@ -1602,7 +1602,9 @@ Only in a home with parcels ([parcels.md](parcels.md)). The mailbox is only read
 rollback or a restore changes nothing in it.
 
 - **What the backup contains.** `cave/parcels.yaml`, its applied copy and `.storage/cave_parcels`
-  (the parcels' numbers and the hashes of the messages read). The IMAP entry and its password are
+  (the parcels' numbers and the hashes of the messages read; with `details_for` also what is in
+  each parcel of the list on that day, readable in the archive, [parcels.md](parcels.md)). The IMAP
+  entry and its password are
   in Home Assistant's own storage, which the backup includes.
 - **After a restore** the list is the archive's; the next reading adds what arrived since.
 - **A refused update** for the parcels' configuration says `it does not accept the applied

@@ -28,6 +28,7 @@ from tools.render_dashboard import (
     parcels_page_template,
     parcels_summary_template,
     render_file,
+    render_plan_file,
     render_wall_file,
     speaking,
 )
@@ -96,6 +97,34 @@ def test_more_leads_to_the_page_and_holds_no_list_of_its_own() -> None:
 def test_a_home_without_parcels_has_none_of_it() -> None:
     for text in (render_file(HEATING), render_wall_file(HEATING)):
         assert "parcel" not in text.lower()
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_the_card_of_the_contents_is_on_the_parcels_page_only_with_details_for(
+    tmp_path: Path, language: str
+) -> None:
+    path = tmp_path / "parcels.yaml"
+    path.write_text(
+        PARCELS_FILE.read_text(encoding="utf-8") + "details_for: [person.alex]\n", encoding="utf-8"
+    )
+    dashboard: dict[str, Any] = yaml.safe_load(
+        render_file(HEATING, parcels=path, language=language)
+    )
+    assert check_dashboard(dashboard) == []
+    page = view(dashboard, "parcels")
+    assert page[1:] == [{"type": "custom:cave-parcels-card", "language": language}]
+    # The list above it is as without the key, and the card is nowhere else.
+    assert page[0] == {"type": "markdown", "content": page[0]["content"]}
+    assert yaml.safe_dump(dashboard).count("cave-parcels-card") == 1
+    for text in (
+        render_wall_file(HEATING, parcels=path, language=language),
+        render_wall_file(HEATING, parcels=path, language=language, look=NEON),
+        render_plan_file(HEATING, language=language),
+    ):
+        assert "cave-parcels-card" not in text
+        assert "alex" not in text
+    assert "alex" not in yaml.safe_dump(dashboard)
+    assert "cave-parcels-card" not in render_file(HEATING, parcels=PARCELS_FILE, language=language)
 
 
 @pytest.mark.parametrize("text", ["version: 2\n", "- a\n", "version: [\n"])

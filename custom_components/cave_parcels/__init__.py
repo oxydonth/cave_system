@@ -5,6 +5,9 @@ its config entry itself and reads the applied copy of the configuration,
 ``cave/.applied/parcels.yaml``, at start-up and on ``cave_parcels.reload``. A home without that
 file has nothing of the parcels: no entity, no card. An invalid file means no entity either, and
 a repair notice; it never keeps Home Assistant from starting. It only reads the mailbox (P1).
+With ``details_for`` it also keeps what is in a parcel and tells it, through
+``cave_parcels.details``, to the named people alone (P11). Removing the entry, like removing the
+file, drops the texts.
 """
 
 from __future__ import annotations
@@ -21,10 +24,12 @@ from .const import DOMAIN
 from .runtime import (
     ISSUE_FILE_INVALID,
     ISSUE_MAILBOX,
+    ISSUE_PEOPLE,
     ISSUE_SETTINGS,
     CaveParcelsConfigEntry,
     ParcelsRuntime,
     applied_file_path,
+    async_drop_contents,
     async_load_stored,
     read_applied_file,
 )
@@ -64,9 +69,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveParcelsConfigEntry) 
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_FILE_INVALID)
     if result.config is None:
+        await async_drop_contents(hass)
         release(hass, DOMAIN)
         entry.runtime_data = None
-        for issue in (ISSUE_MAILBOX, ISSUE_SETTINGS):
+        for issue in (ISSUE_MAILBOX, ISSUE_SETTINGS, ISSUE_PEOPLE):
             ir.async_delete_issue(hass, DOMAIN, issue)
         registry = er.async_get(hass)
         for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
@@ -90,3 +96,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: CaveParcelsConfigEntry)
     if unloaded:
         await runtime.async_stop()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: CaveParcelsConfigEntry) -> None:
+    """A removed integration leaves no text of a parcel behind (P11)."""
+    await async_drop_contents(hass)
