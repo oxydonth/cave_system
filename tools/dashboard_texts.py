@@ -1,6 +1,6 @@
-"""Every text that ``render_dashboard.py`` writes into the generated dashboards (work package 79), as a
-table: per key one text per language, with named placeholders, ``{name}``, of the shape of the
-integrations' ``texts.py``.
+"""Every text that ``render_dashboard.py`` writes into the generated dashboards (work package 79),
+as a table: per key one text per language, with named placeholders, ``{name}``, of the shape of
+the integrations' ``texts.py``.
 
 A key is a whole sentence or a complete label, never a scrap of one; singular and plural, and each
 form of a sentence that depends on a state, are keys of their own. A new card brings its texts
