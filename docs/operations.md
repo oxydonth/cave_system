@@ -394,7 +394,8 @@ share (concept section 4.5):
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
    an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml`,
    `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml` and `laundry.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
-   and applies nothing. The file is replaced in one step, and left untouched when it comes out
+   and applies nothing. The same run makes the wall's and the floor plan's files beside it
+   (`dashboards/wall.yaml`, `dashboards/floor_plan.yaml`). Each file is replaced in one step, and left untouched when it comes out
    the same. Nothing is reloaded, as after `./cave apply`: Home Assistant reads a changed
    dashboard file by itself the next time the page is opened. If the generator fails, the release
    stays installed (exit status 0), the dashboard stays as it was, and one notification says so
@@ -1099,7 +1100,9 @@ with its reason; `homeassistant/packages/cave_history.yaml` thins it.
 | Cameras, trackers (`device_tracker`), radio quality, the router's throughput, "Last seen" sensors | not recorded |
 
 The automation "Cave: thin the history" runs at 04:05 every night, before Home Assistant's own
-purge. A night missed is made up the next. Switched off, everything stays 90 days. The database
+purge. A night missed is made up the next. After the server's clock was put back, both wait until
+the clock has caught up with the time it had reached (issue #255), and the nights until then are
+made up the same way. Switched off, everything stays 90 days. The database
 file itself shrinks only when Home Assistant repacks it, after the purge of the second Sunday of
 each month.
 

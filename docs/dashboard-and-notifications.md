@@ -388,7 +388,8 @@ set in the FRITZ!Box, so it counts how often a window was opened rather than how
 
 A home with at least one room (`rooms` or `watched_rooms`) has a second dashboard at `/cave-wall`:
 one card that fills the screen, for a tablet on the wall. `./cave apply` and `cave update` write it
-to `dashboards/wall.yaml` from the applied files. It is not in the sidebar, it has no key to
+to `dashboards/wall.yaml` from the applied files. It is not in the sidebar, unless a user makes it
+their default dashboard (it is then listed as **Dashboard**), it has no key to
 switch it off, and a home without rooms gets a note there instead.
 
 | Part | What it shows and does |
@@ -498,6 +499,22 @@ to leave `plan.yaml` in the same `apply`. Removing `cave/plan.yaml` and applying
 The file is private to your home: do not commit it anywhere public. To try positions, change them,
 `./cave apply`, and open the tab again.
 
+#### The plan in the sidebar
+
+The sidebar has an entry **Plan**, at `/cave-plan`: the same floor plan alone, without the map,
+one tap away. The tab stays. Without `cave/plan.yaml` the entry says that there is no floor plan
+yet and what to do; with a version-1 file it says what the Plan tab says. It cannot be switched
+off for the whole home; each user can hide it in their profile, **Change the order and hide items
+from the sidebar**.
+
+`./cave apply` and `cave update` write it to `dashboards/floor_plan.yaml`. After an update from a
+release without this entry, it says that the page is not made yet until the update has made the file,
+a moment later, or, if the generator failed, until the next run or `./cave apply`.
+
+A dashboard for the plan that you made by hand in Home Assistant keeps working beside this one,
+unless its address is exactly `/cave-plan`; then give it another address before the update. To
+remove it: **Settings**, **Dashboards**, its row, **Delete**.
+
 #### From version 1
 
 Version 1 (a picture and positions in percent) is not drawn any more.
@@ -604,7 +621,8 @@ With `cave/cameras.yaml` it validates that file too, adds the line `Applied came
 the cameras' automations ([cameras.md](cameras.md#3-describe-it-and-apply)).
 With `cave/plan.yaml` it validates that file too, after the lamps' and the laundry's files, and
 adds the line `Applied plan:` ([the plan view](#the-plan-view)). The same run writes
-`dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)).
+`dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)) and
+`dashboards/floor_plan.yaml` ([the plan in the sidebar](#the-plan-in-the-sidebar)).
 
 Once the applied copy is stored, a later failure cannot undo it, so the command carries on and
 reports exactly what is left, and exits with status 1:
@@ -939,6 +957,15 @@ is dismissed again when the condition ends, and does not return while Home Assis
 running once you have dismissed it, unless the condition ends and starts again. A restart is
 different: see "Restarts" below, where what you dismissed comes back.
 
+**After the server's clock was put back** while Home Assistant ran, the check of every minute waits
+until the clock has caught up with the time it had reached (issue #255). Until then these five kinds
+of notification do not appear and do not end. Home Assistant has no trigger that repeats at an
+interval without following the clock, so this is accepted. **Restart Home Assistant after a large
+correction**; the checks then run again at once. The heating tells you when to: a repair notice and
+one notification ("Server clock changed", id `cave_heating_clock_step`) after a step of more than
+five minutes, also after the server slept. Check that the server's clock is right before the
+restart.
+
 **A first install pushes nothing** for conditions that already exist when the package starts
 for the first time: a battery that is already low, a device that is already gone. They have
 nothing to be compared with, so they appear in the bell only, and the phone hears of what
@@ -1030,6 +1057,13 @@ not through these sensors (concept section 5.7, rule S9):
 
 A change of the home mode by hand is not notified. While `script.cave_notify` does not exist, each
 appears as a persistent notification in the UI only.
+
+**A changed server clock** (issue #259) is told by `cave_heating` itself, with the title "Server
+clock changed" (concept section 5.4):
+
+| Notification id | When |
+|---|---|
+| `cave_heating_clock_step` | The server's clock was changed by more than five minutes, or the server slept. Once until Home Assistant starts again |
 
 **The learning pre-heat** (only with `preheat:` in `heating.yaml`) notifies through the same
 script, titled "Heating pre-heat", with the id `cave_heating_preheat`, from `cave_heating` itself

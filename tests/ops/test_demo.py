@@ -142,6 +142,15 @@ def test_the_demo_home_is_validated_and_stored_before_the_stack_starts(
     assert "custom_components.cave_heating.validate" in validation.args
 
 
+def test_the_demos_floor_plan_dashboard_has_a_file_before_the_stack_starts(
+    run_cave, docker_works, demo_data
+):
+    assert run_cave("demo").code == 0
+
+    file = demo_data / "homeassistant" / "dashboards" / "floor_plan.yaml"
+    assert "This page is not made yet." in file.read_text()
+
+
 def test_the_dashboard_is_generated_for_the_demo_home_in_the_demos_context(
     run_cave, fake_runner, docker_works, demo_data
 ):
