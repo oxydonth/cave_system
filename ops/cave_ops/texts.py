@@ -1243,6 +1243,11 @@ _add(
     "der Kameradatei",
 )
 _add(
+    "what.bins validator",
+    "bins validator",
+    "der Mülltonnendatei",
+)
+_add(
     "what.plan validator",
     "plan validator",
     "der Grundrissdatei",

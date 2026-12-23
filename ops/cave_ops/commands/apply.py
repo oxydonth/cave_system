@@ -24,6 +24,9 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 1
    ``cave/costs.yaml``, ``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml``,
    ``cave/laundry.yaml`` or ``cave/plan.yaml`` that file's applied copy is removed, if there was
    one: the costs, the door, the cooling, the lamps, the laundry or the plan were taken out.
+   With ``cave/bins.yaml``, the calendar ``cave/bins.ics`` beside it is read and the dates taken
+   from it are stored as ``cave/.applied/bins-dates.json`` (``bins.py``, concept section 21); a
+   calendar that cannot be taken is a warning and changes nothing else.
    When the cost configuration has a ``radio`` block, write wmbusmeters' configuration and
    meter files into the state directory and restart the service if it runs; when the block was
    removed, remove them and stop it (``radio.py``, work package 30).
@@ -90,9 +93,9 @@ from ._update_state import refused_while_pending
 HELP = (
     "Validate cave/heating.yaml (and cave/costs.yaml, cave/garage.yaml, cave/cooling.yaml, "
     "cave/lamps.yaml, cave/laundry.yaml, cave/parcels.yaml, cave/cameras.yaml, "
-    "cave/plan.yaml), then use them: regenerate the dashboard and the generated automations "
-    "and reload cave_heating (and cave_costs, cave_garage, "
-    "cave_cooling, cave_laundry, cave_parcels, the automations)"
+    "cave/bins.yaml, cave/plan.yaml), then use them: regenerate the dashboard "
+    "and the generated automations and reload cave_heating (and cave_costs, cave_garage, "
+    "cave_cooling, cave_laundry, cave_parcels, cave_bins, the automations)"
 )
 
 RESTART_COMMAND = "./cave restart homeassistant"

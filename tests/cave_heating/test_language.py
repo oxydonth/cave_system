@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.cave_bins import texts as bins
 from custom_components.cave_cooling import texts as cooling
 from custom_components.cave_costs import texts as costs
 from custom_components.cave_garage import texts as garage
@@ -33,13 +34,21 @@ from custom_components.cave_heating.language import (
 from custom_components.cave_laundry import texts as laundry
 
 COMPONENTS = Path(__file__).parents[2] / "custom_components"
-INTEGRATIONS = ("cave_heating", "cave_costs", "cave_cooling", "cave_garage", "cave_laundry")
+INTEGRATIONS = (
+    "cave_heating",
+    "cave_costs",
+    "cave_cooling",
+    "cave_garage",
+    "cave_laundry",
+    "cave_bins",
+)
 TABLES: dict[str, Table] = {
     "heating": heating.TEXTS,
     "costs": costs.TEXTS,
     "cooling": cooling.TEXTS,
     "garage": garage.TEXTS,
     "laundry": laundry.TEXTS,
+    "bins": bins.TEXTS,
 }
 # Words that no German sentence of this system has and most English ones do.
 ENGLISH_WORDS = re.compile(
@@ -55,7 +64,7 @@ TABLE = {
 }
 
 
-def test_the_five_copies_of_language_py_are_the_same() -> None:
+def test_the_copies_of_language_py_are_the_same() -> None:
     copies = {name: (COMPONENTS / name / "language.py").read_bytes() for name in INTEGRATIONS}
     assert len(set(copies.values())) == 1, sorted(copies)
 

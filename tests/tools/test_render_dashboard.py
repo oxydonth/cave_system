@@ -664,7 +664,8 @@ def test_the_check_rejects_a_condition_outside_the_list() -> None:
     banner["visibility"].append({"condition": "user", "users": ["x"]})
     leaving = overview[3]
     leaving["visibility"][0]["attribute"] = "options"
-    overview[1]["visibility"] = [{"condition": "state"}]
+    # A card type that takes no conditions.
+    overview[1] = {"type": "thermostat", "visibility": [{"condition": "state"}]}
 
     problems = check_dashboard(dashboard)
 
