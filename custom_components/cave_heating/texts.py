@@ -112,6 +112,24 @@ TEXTS: Final = {
         "{advice}, and heat it to at least {warmth}.",
         "{advice} und heize auf mindestens {warmth}.",
     ),
+    # E16: in place of the advice to air while airing would bring damp in.
+    "mould_unheated_damp": both(
+        "Do not air it now: airing would probably bring damp in. Warm it to at least {warmth} by "
+        "other means: the heating has no thermostat in it.",
+        "Lüfte jetzt nicht: Lüften würde wahrscheinlich Feuchte hineinbringen. Wärme den Raum auf "
+        "andere Weise auf mindestens {warmth}: Die Heizung hat dort kein Thermostat.",
+    ),
+    "mould_protecting_damp": both(
+        "Do not air it now: airing would probably bring damp in. The mould protection heats it "
+        "to at least {warmth} until the risk is low.",
+        "Lüfte jetzt nicht: Lüften würde wahrscheinlich Feuchte hineinbringen. Der "
+        "Schimmelschutz heizt auf mindestens {warmth}, bis die Gefahr gering ist.",
+    ),
+    "mould_heat_damp": both(
+        "Do not air it now: airing would probably bring damp in. Heat it to at least {warmth}.",
+        "Lüfte jetzt nicht: Lüften würde wahrscheinlich Feuchte hineinbringen. Heize auf "
+        "mindestens {warmth}.",
+    ),
     "mould_high": both(
         "{name}: risk of mould for {duration}. On the coldest spot of its outer walls the "
         "humidity is about {surface} ({temperature} and {humidity} in the room, dew point "
@@ -125,6 +143,72 @@ TEXTS: Final = {
         "humidity is about {surface} now.",
         "{name}: Die Schimmelgefahr ist vorbei. An der kältesten Stelle der Außenwände beträgt "
         "die Luftfeuchte jetzt etwa {surface}.",
+    ),
+    # --- the summer hints (5.15) ---
+    "summer_title": both("Summer heat", "Sommerhitze"),
+    "summer_room": both("{name} ({temperature})", "{name} ({temperature})"),
+    "summer_and": both(" and ", " und "),
+    "summer_more_one": both("{more} more room", "{more} weiteren Raum"),
+    "summer_more_many": both("{more} more rooms", "{more} weiteren Räumen"),
+    "summer_evening": both(
+        "It is cooler outside ({outside}) than in {rooms}. Open the windows to let the warmth out.",
+        "Draußen ist es kühler ({outside}) als in {rooms}. Öffne die Fenster, damit die Wärme "
+        "hinauszieht.",
+    ),
+    "summer_evening_sensor": both(
+        "The outdoor sensor reads {outside}, cooler than in {rooms}. Open the windows to let the "
+        "warmth out.",
+        "Der Außenfühler zeigt {outside}, das ist kühler als in {rooms}. Öffne die Fenster, damit "
+        "die Wärme hinauszieht.",
+    ),
+    "summer_morning": both(
+        "It is now warmer outside ({outside}) than in {room}.{close}{perhaps}",
+        "Draußen ist es jetzt wärmer ({outside}) als in {room}.{close}{perhaps}",
+    ),
+    "summer_morning_sensor": both(
+        "The outdoor sensor reads {outside}, now warmer than in {room}.{close}{perhaps}",
+        "Der Außenfühler zeigt {outside}, das ist jetzt wärmer als in {room}.{close}{perhaps}",
+    ),
+    "summer_close": both(" Close the windows: {rooms}.", " Schließe die Fenster: {rooms}."),
+    "summer_perhaps": both(" Perhaps still open: {rooms}.", " Vielleicht noch offen: {rooms}."),
+    "damp_title": both("Airing brings damp in", "Lüften bringt Feuchte"),
+    "damp_change_damper": both(
+        "Better not air {name} for now: the air outside is damper (dew point {outdoor}) than the "
+        "air in it ({inside}). The dashboard shows when airing does no harm again.",
+        "Lüfte {name} jetzt lieber nicht: Die Luft draußen ist feuchter (Taupunkt {outdoor}) als "
+        "drinnen ({inside}). Das Dashboard zeigt, wann Lüften nicht mehr schadet.",
+    ),
+    "damp_change_wall": both(
+        "Better not air {name} for now: water would probably settle on its walls (dew point "
+        "outside {outdoor}). The dashboard shows when airing does no harm again.",
+        "Lüfte {name} jetzt lieber nicht: An den Wänden würde sich wahrscheinlich Wasser "
+        "niederschlagen (Taupunkt draußen {outdoor}). Das Dashboard zeigt, wann Lüften nicht mehr "
+        "schadet.",
+    ),
+    "damp_open_damper": both(
+        "A window in {name} is open and airing brings damp in: the air outside is damper (dew "
+        "point {outdoor}) than the air in it ({inside}). Close the window.",
+        "In {name} ist ein Fenster offen, und Lüften bringt Feuchte hinein: Die Luft draußen ist "
+        "feuchter (Taupunkt {outdoor}) als drinnen ({inside}). Schließe das Fenster.",
+    ),
+    "damp_open_wall": both(
+        "A window in {name} is open: water would probably settle on the walls (dew point outside "
+        "{outdoor}). Close the window.",
+        "In {name} ist ein Fenster offen: An den Wänden würde sich wahrscheinlich Wasser "
+        "niederschlagen (Taupunkt draußen {outdoor}). Schließe das Fenster.",
+    ),
+    "damp_maybe_damper": both(
+        "A window in {name} may be open, and airing brings damp in: the air outside is damper "
+        "(dew point {outdoor}) than the air in it ({inside}). Close it if it is open.",
+        "In {name} ist vielleicht ein Fenster offen, und Lüften bringt Feuchte hinein: Die Luft "
+        "draußen ist feuchter (Taupunkt {outdoor}) als drinnen ({inside}). Schließe es, falls es "
+        "offen ist.",
+    ),
+    "damp_maybe_wall": both(
+        "A window in {name} may be open: water would probably settle on the walls (dew point "
+        "outside {outdoor}). Close it if it is open.",
+        "In {name} ist vielleicht ein Fenster offen: An den Wänden würde sich wahrscheinlich "
+        "Wasser niederschlagen (Taupunkt draußen {outdoor}). Schließe es, falls es offen ist.",
     ),
     # --- the airing reminder (5.14, A7) ---
     "airing_title": both("Airing", "Lüften"),

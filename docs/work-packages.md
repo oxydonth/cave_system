@@ -3868,7 +3868,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP87 — Summer heat
 
-**State:** planned on 23 December 2026; not started. No hurry: it is useful from about May. One pull request.
+**State:** built, in review. Planned on 23 December 2026. No hurry: it is useful from about May. One pull request.
 
 **Waits for:** work packages 71 (the pattern: one module and one entry in the list of features), 73 (the messages' language) and 76 (`sensor.cave_open_windows`). It takes account of the cooling (25) and the weather warnings (83) where a home has them, and needs neither.
 

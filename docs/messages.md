@@ -23,6 +23,7 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | %(name)s has been unavailable for more than %(minutes)s minutes | %(name)s ist seit mehr als %(minutes)s Min. nicht erreichbar |
 | %(name)s: the heating has been paused for more than %(minutes)s minutes because a window is open | %(name)s: Die Heizung pausiert seit mehr als %(minutes)s Min., weil ein Fenster offen ist |
 | %(name)s: humidity is %(number)s %%, time to air the room | %(name)s: %(number)s %% Luftfeuchte. Lüfte den Raum. |
+| %(name)s: humidity is %(number)s %%. Do not air it now: airing would probably bring damp in. | %(name)s: %(number)s %% Luftfeuchte. Lüfte jetzt nicht: Lüften würde wahrscheinlich Feuchte hineinbringen. |
 | %(name)s: %(what)s | %(name)s: %(what)s |
 | something needs attention | etwas stimmt nicht, sieh nach |
 | %(count)s new: %(sentences)s | %(count)s neu: %(sentences)s |
@@ -70,8 +71,29 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | {advice}, and warm it to at least {warmth} by other means: the heating has no thermostat in it. | {advice} und wärme den Raum auf andere Weise auf mindestens {warmth}: Die Heizung hat dort kein Thermostat. |
 | {advice}; the mould protection heats it to at least {warmth} until the risk is low. | {advice}. Der Schimmelschutz heizt auf mindestens {warmth}, bis die Gefahr gering ist. |
 | {advice}, and heat it to at least {warmth}. | {advice} und heize auf mindestens {warmth}. |
+| Do not air it now: airing would probably bring damp in. Warm it to at least {warmth} by other means: the heating has no thermostat in it. | Lüfte jetzt nicht: Lüften würde wahrscheinlich Feuchte hineinbringen. Wärme den Raum auf andere Weise auf mindestens {warmth}: Die Heizung hat dort kein Thermostat. |
+| Do not air it now: airing would probably bring damp in. The mould protection heats it to at least {warmth} until the risk is low. | Lüfte jetzt nicht: Lüften würde wahrscheinlich Feuchte hineinbringen. Der Schimmelschutz heizt auf mindestens {warmth}, bis die Gefahr gering ist. |
+| Do not air it now: airing would probably bring damp in. Heat it to at least {warmth}. | Lüfte jetzt nicht: Lüften würde wahrscheinlich Feuchte hineinbringen. Heize auf mindestens {warmth}. |
 | {name}: risk of mould for {duration}. On the coldest spot of its outer walls the humidity is about {surface} ({temperature} and {humidity} in the room, dew point {dew_point}, {outside}). {what} | {name}: Seit {duration} besteht Schimmelgefahr. An der kältesten Stelle der Außenwände beträgt die Luftfeuchte etwa {surface} (im Raum {temperature} und {humidity}, Taupunkt {dew_point}, {outside}). {what} |
 | {name}: the risk of mould is over. On the coldest spot of its outer walls the humidity is about {surface} now. | {name}: Die Schimmelgefahr ist vorbei. An der kältesten Stelle der Außenwände beträgt die Luftfeuchte jetzt etwa {surface}. |
+| Summer heat | Sommerhitze |
+| {name} ({temperature}) | {name} ({temperature}) |
+| and | und |
+| {more} more room | {more} weiteren Raum |
+| {more} more rooms | {more} weiteren Räumen |
+| It is cooler outside ({outside}) than in {rooms}. Open the windows to let the warmth out. | Draußen ist es kühler ({outside}) als in {rooms}. Öffne die Fenster, damit die Wärme hinauszieht. |
+| The outdoor sensor reads {outside}, cooler than in {rooms}. Open the windows to let the warmth out. | Der Außenfühler zeigt {outside}, das ist kühler als in {rooms}. Öffne die Fenster, damit die Wärme hinauszieht. |
+| It is now warmer outside ({outside}) than in {room}.{close}{perhaps} | Draußen ist es jetzt wärmer ({outside}) als in {room}.{close}{perhaps} |
+| The outdoor sensor reads {outside}, now warmer than in {room}.{close}{perhaps} | Der Außenfühler zeigt {outside}, das ist jetzt wärmer als in {room}.{close}{perhaps} |
+| Close the windows: {rooms}. | Schließe die Fenster: {rooms}. |
+| Perhaps still open: {rooms}. | Vielleicht noch offen: {rooms}. |
+| Airing brings damp in | Lüften bringt Feuchte |
+| Better not air {name} for now: the air outside is damper (dew point {outdoor}) than the air in it ({inside}). The dashboard shows when airing does no harm again. | Lüfte {name} jetzt lieber nicht: Die Luft draußen ist feuchter (Taupunkt {outdoor}) als drinnen ({inside}). Das Dashboard zeigt, wann Lüften nicht mehr schadet. |
+| Better not air {name} for now: water would probably settle on its walls (dew point outside {outdoor}). The dashboard shows when airing does no harm again. | Lüfte {name} jetzt lieber nicht: An den Wänden würde sich wahrscheinlich Wasser niederschlagen (Taupunkt draußen {outdoor}). Das Dashboard zeigt, wann Lüften nicht mehr schadet. |
+| A window in {name} is open and airing brings damp in: the air outside is damper (dew point {outdoor}) than the air in it ({inside}). Close the window. | In {name} ist ein Fenster offen, und Lüften bringt Feuchte hinein: Die Luft draußen ist feuchter (Taupunkt {outdoor}) als drinnen ({inside}). Schließe das Fenster. |
+| A window in {name} is open: water would probably settle on the walls (dew point outside {outdoor}). Close the window. | In {name} ist ein Fenster offen: An den Wänden würde sich wahrscheinlich Wasser niederschlagen (Taupunkt draußen {outdoor}). Schließe das Fenster. |
+| A window in {name} may be open, and airing brings damp in: the air outside is damper (dew point {outdoor}) than the air in it ({inside}). Close it if it is open. | In {name} ist vielleicht ein Fenster offen, und Lüften bringt Feuchte hinein: Die Luft draußen ist feuchter (Taupunkt {outdoor}) als drinnen ({inside}). Schließe es, falls es offen ist. |
+| A window in {name} may be open: water would probably settle on the walls (dew point outside {outdoor}). Close it if it is open. | In {name} ist vielleicht ein Fenster offen: An den Wänden würde sich wahrscheinlich Wasser niederschlagen (Taupunkt draußen {outdoor}). Schließe es, falls es offen ist. |
 | Airing | Lüften |
 | Open the windows wide for a few minutes. | Öffne die Fenster für ein paar Minuten weit. |
 | {name} about {surface} | {name} etwa {surface} |
