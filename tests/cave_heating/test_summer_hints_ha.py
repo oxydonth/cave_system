@@ -22,6 +22,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import redacted
 from custom_components.cave_heating.summer_hints import SummerHints
+from tests.cave_dwd import rig as dwd
 from tests.cave_heating.fakes import FakeHome, config, room
 
 MIN = timedelta(minutes=1)
@@ -344,6 +345,36 @@ async def test_a_weather_warning_holds_the_evening_hint(
     simulated = await started(home, freezer)
     await simulated.set(WARNINGS, state, **attributes)
     await cool_evening(simulated)
+    assert bool(notes.of(HINT_ID)) is told
+
+
+@pytest.mark.parametrize(
+    ("code", "loaded", "state", "told"),
+    [(52, True, "2", False), (247, True, "2", True), (52, False, "unavailable", True)],
+    ids=["storm", "heat", "unavailable"],
+)
+async def test_the_warnings_of_cave_dwd_itself_hold_the_hint_only_for_wet_or_wind(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    code: int,
+    loaded: bool,
+    state: str,
+    told: bool,
+) -> None:
+    """The sensor's attributes as cave_dwd writes them, not as this file makes them up."""
+    simulated = await started(home, freezer)
+    with dwd.service() as weather:
+        warnings = dwd.Home(hass, freezer, weather)
+        await warnings.start(home.now(), stub=False)
+        night = (dwd.at(12, 23).replace(year=2027), dwd.at(13, 2).replace(year=2027))
+        await warnings.poll(dwd.warning(code, 2, *night))
+        assert warnings.state == "2"
+        if not loaded:
+            assert await hass.config_entries.async_unload(warnings.entry.entry_id)
+        await cool_evening(simulated)
+        assert warnings.state == state
     assert bool(notes.of(HINT_ID)) is told
 
 
