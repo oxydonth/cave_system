@@ -76,7 +76,7 @@ button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .clock{font-size:2.5em;font-weight:300;line-height:1;font-variant-numeric:tabular-nums}.clock small{font-size:.38em;color:var(--ink2);margin-left:.7em;font-weight:400}
 .chips{display:flex;flex-wrap:wrap;gap:.6em;align-items:center}.chips.r{justify-content:flex-end}
 .chip{display:inline-flex;align-items:center;gap:.45em;height:2.5em;padding:0 1em;border-radius:1.3em;white-space:nowrap;font-weight:500}
-.chip.wrap{white-space:normal;height:auto;min-height:2.5em;text-align:left;max-width:100%}.chip.wrap ha-icon{flex:none}.chip ha-icon{--mdc-icon-size:1.3em;color:var(--ink2)}.chip.on ha-icon{color:#5fe3a1}.chip.off{color:var(--ink2)}.chip.wx ha-icon{color:var(--cool)}
+.chip.wrap{white-space:normal;height:auto;min-height:max(44px,2.5em);text-align:left;max-width:100%}.chip.wrap ha-icon{flex:none}.chip ha-icon{--mdc-icon-size:1.3em;color:var(--ink2)}.chip.on ha-icon{color:#5fe3a1}.chip.off{color:var(--ink2)}.chip.wx ha-icon{color:var(--cool)}
 .people .chip{padding:0 .75em}.chip.run{border-color:#ffb45c}.chip.run ha-icon{color:#ffb45c;animation:turn 3s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.chip.run ha-icon{animation:none}}
 .chip.warn{background:#6d1f2c;border-color:#ff7b86}.chip.warn ha-icon{color:#ffb3ba}
 .main{display:grid;grid-template-columns:1fr 30em 1fr;grid-template-rows:minmax(0,1fr) auto;gap:0 1.1em;min-height:0}
@@ -284,7 +284,7 @@ class CaveWallCard extends HTMLElement {
     }
     return text ? [goChip("bins", this._c.bins.path, "mdi:trash-can-outline", text)] : [];
   }
-  // Weather warnings (concept 22): chips, the windows once.
+  // Weather warnings (concept 22): the windows once.
   _warnings() {
     const c = this._c.warnings, s = c && this._st(c.entity); if (!s) return "";
     const lines = s.attributes.lines || [], asOf = new Date(s.attributes.as_of || NaN);
