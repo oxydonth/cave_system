@@ -123,6 +123,24 @@ def test_surface_temperature_lies_between_outside_and_inside_by_the_factor() -> 
     assert surface_temperature(20, 0, 1.0) == pytest.approx(20.0)
 
 
+def test_on_a_day_warmer_than_the_room_the_wall_is_as_warm_as_the_room() -> None:
+    assert surface_temperature(19, 18.9, 0.70) == pytest.approx(18.97)
+    assert surface_temperature(19, 19, 0.70) == 19
+    assert surface_temperature(19, 28, 0.70) == 19
+
+
+@pytest.mark.parametrize(
+    ("humidity", "level"),
+    [(69, Level.LOW), (71, Level.ELEVATED), (79, Level.ELEVATED), (81, Level.HIGH)],
+)
+def test_a_damp_cool_room_is_not_called_dry_on_a_warm_day(humidity: float, level: Level) -> None:
+    """A basement in summer: the surface's humidity is the room's, not less."""
+    risk = assess(19, humidity, 28.0, month=7, factor=0.70)
+    assert risk is not None
+    assert risk.surface_humidity == pytest.approx(humidity)
+    assert level_of(risk.surface_humidity, None) is level
+
+
 def test_the_assumed_outdoor_temperature_is_the_months_mean_less_5_k() -> None:
     """M3: in January -4.1 °C, close to DIN 4108-2's -5 °C; every month 5 K below its mean."""
     assert assumed_outdoor(1) == pytest.approx(-4.1)
@@ -411,6 +429,21 @@ def test_the_protection_applies_after_high_for_until_low_and_only_with_the_switc
     mould.protection_temperature = 18.0
     assert mould.floor("bedroom", again + 2 * HOUR) == 18.0
     assert mould.floor("living_room", again + 2 * HOUR) is None, "a room the guard does not cover"
+
+
+def test_a_cool_damp_room_is_protected_on_a_day_warmer_than_it() -> None:
+    """The wall is not taken as warmer than the room: a warm day does not hide the damp, and a
+    warmer afternoon does not end the protection."""
+    mould = guard()
+    mould.switch_on = True
+    mild = assess(14, 82, 22.0, month=5, factor=0.70)
+    warm = assess(14, 82, 30.0, month=5, factor=0.70)
+    assert mild is not None
+    assert warm is not None
+    feed(mould, [mild] * 13, 10 * MIN)
+    assert mould.floor("bedroom", T0 + 2 * HOUR) == 16.0
+    feed(mould, [warm] * 13, 10 * MIN, T0 + 2 * HOUR)
+    assert mould.floor("bedroom", T0 + 4 * HOUR) == 16.0
 
 
 def test_the_protection_falls_due_at_a_deadline_also_after_the_notification() -> None:

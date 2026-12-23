@@ -144,7 +144,8 @@ def test_an_empty_list_of_lamps_is_valid() -> None:
         ),
         pytest.param(
             {"version": 1, "lamps": [], "lights": []},
-            'Field "lights": is not a known field; the known fields are: lamps, remote, version.',
+            'Field "lights": is not a known field; the known fields are: good_night, lamps, '
+            "remote, version.",
             id="unknown key of the file",
         ),
         pytest.param(
@@ -398,7 +399,9 @@ def test_the_automations_are_the_reviewed_ones() -> None:
 
 
 def built(data: dict[str, Any], home: lamps.Heating | None = None) -> list[dict[str, Any]]:
-    return lamps.automations(lamps.parse(data, home or heating()))
+    """B3's automations and those of dusk, without the buttons' (test_good_night.py)."""
+    parsed = lamps.parse(data, home or heating())
+    return lamps.away_automations(parsed) + lamps.dusk_automations(parsed)
 
 
 def entities(automation: dict[str, Any]) -> list[str]:
@@ -585,7 +588,8 @@ def test_a_file_without_a_lamp_b3_switches_leaves_no_file(tmp_path: Path) -> Non
 
     assert generate(tmp_path, "--automations", str(directory), lamps_file=kept) == 0
 
-    assert list(directory.iterdir()) == []
+    [left] = yaml.safe_load((directory / "lamps.yaml").read_text())
+    assert left["id"] == "cave_lamps_everything_off"
 
 
 def test_only_the_generators_files_stay_in_its_directory(tmp_path: Path) -> None:
@@ -1027,8 +1031,8 @@ def test_a_lamp_with_dusk_alone_gives_its_automation_file(tmp_path: Path) -> Non
 
     assert generate(tmp_path, "--automations", str(directory), lamps_file=kept) == 0
 
-    [automation] = yaml.safe_load((directory / "lamps.yaml").read_text())
-    assert automation["id"] == "cave_lamp_dusk_desk"
+    ids = [item["id"] for item in yaml.safe_load((directory / "lamps.yaml").read_text())]
+    assert ids == ["cave_lamp_dusk_desk", "cave_lamps_everything_off"]
 
 
 def test_the_dashboard_does_not_change_for_dusk(tmp_path: Path) -> None:

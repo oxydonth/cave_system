@@ -404,6 +404,17 @@
             "name": "Thermostate"
           }
         }
+      },
+      "open_windows": {
+        "name": "Offene Fenster",
+        "state_attributes": {
+          "rooms": {
+            "name": "Räume mit offenem Fenster"
+          },
+          "watched": {
+            "name": "Überwachte Räume"
+          }
+        }
       }
     },
     "switch": {

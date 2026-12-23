@@ -22,7 +22,11 @@ every ``refresh`` seconds holds it (concept section 17.2).
 * **L4 Tell once.** A run that ended is done: one notification with its duration and energy, and
   the button "Emptied"; with ``remind_after``, the same again every ``remind_after`` until it is
   emptied, at most ``REMINDERS`` times. Done becomes idle when "Emptied" is pressed, when the next
-  run starts, or ``HOLD`` after the end.
+  run starts, or ``HOLD`` after the end. With ``off_power``, a done or stopped machine that is
+  switched off is idle too, as if emptied: its power has been below ``off_power`` for two
+  refreshes, after a reading at or above it since the run was told (the one held at that moment
+  counts). A machine that draws less from then on stays done: nobody has been there. An unknown
+  reading counts as neither, and the two refreshes begin again after it.
 * **L5 No guessing.** While the power is unknown nothing starts or ends, and the waiting of L3
   begins again when the power reads again. An energy counter that goes down during a run gives an
   unknown energy for it, never a negative one.
@@ -30,8 +34,13 @@ every ``refresh`` seconds holds it (concept section 17.2).
   unknown for longer than ``refresh`` and at least ``MIN_LOSS``, ends as ``stopped``: the
   notification says why. Only a change from a known reading to an unknown one is such a loss: a
   reading that is unknown when the rules start (Home Assistant starting) is not.
+* **K13 to K15, the price.** Where a price entity is named, a run is priced when it ends, at
+  the price of that moment (``PriceNow``); without one, or without its energy, it has no euros
+  and ``not_priced`` says why, and the message is the one without a price. Without a price entity
+  nothing of this happens.
 * **L7 Restarts.** ``stored()`` and ``StoredMachine.from_dict`` keep the phase, the run's start,
-  its energy at the start and what the run has seen; L3's waiting begins again after a restart.
+  its energy at the start and what the run has seen, also whether an ended one was seen on
+  (L4); L3's waiting and L4's two refreshes begin again after a restart.
 * **L8 The plug's limit.** A power above ``max_power`` for two refreshes raises the problem, with
   one notification; it ends once the power has been at or below the limit for two refreshes.
   Nothing is switched (L1): this module has no action that could.
@@ -39,9 +48,11 @@ every ``refresh`` seconds holds it (concept section 17.2).
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from typing import Any, Final
 
@@ -49,6 +60,8 @@ from .const import EMPTIED_ACTION
 from .language import Num
 from .schema import MachineConfig
 from .texts import say
+
+_LOGGER = logging.getLogger(__name__)
 
 # A done or stopped machine is idle again this long after its end (L4).
 HOLD: Final = 12 * 3600.0
@@ -126,8 +139,11 @@ class StoredMachine:
     finished: float | None = None  # when the run ended: when L3's waiting began
     ended: float | None = None  # when that was decided and told
     energy: float | None = None  # kWh used by the run that ended
+    euros: float | None = None  # what that cost, priced at its end (K14)
+    not_priced: str | None = None  # why it has no euros, where a price is named
     reason: Reason | None = None
     reminders: int = 0
+    seen_on: bool = False  # at or above off_power since the run ended
 
     def to_dict(self) -> dict[str, Any]:
         """As stored: plain JSON values."""
@@ -148,10 +164,14 @@ class StoredMachine:
             if name in ("phase", "reason") or name not in data:
                 continue
             value = data[name]
-            if name in ("energy_unknown", "switched_off"):
+            if name in ("energy_unknown", "switched_off", "seen_on"):
                 if not isinstance(value, bool):
                     raise ValueError(f"{name} is not true or false")
                 setattr(result, name, value)
+            elif name == "not_priced":
+                if value is not None and not isinstance(value, str):
+                    raise ValueError("not_priced is not a text")
+                result.not_priced = value
             elif name == "reminders":
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                     raise ValueError("reminders is not a count")
@@ -190,6 +210,21 @@ def energy_text(kwh: float | None) -> str:
     return say("energy_unknown") if kwh is None else say("energy", kwh=Num(kwh, ".1f"))
 
 
+type PriceNow = Callable[[], tuple[float | None, str | None]]
+"""The electricity price of this moment in EUR/kWh, or ``None`` and why there is none."""
+
+
+MAX_PRICE: Final = 100.0
+"""EUR/kWh: a price beyond this either way is a fault of its source, not a tariff."""
+
+
+def cost(kwh: float, price: float) -> float:
+    """What ``kwh`` cost at ``price``, in euros, rounded once to cents, half up (K5)."""
+    euros = Decimal(repr(round(kwh, 6))) * Decimal(repr(round(price, 6)))
+    rounded = float(euros.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    return rounded or 0.0  # never "-0.00"
+
+
 def emptied_action(machine_id: str, ended: float) -> str:
     """The phone app's action of the button "Emptied" for the run that ended at ``ended``."""
     return f"{EMPTIED_ACTION}:{machine_id}|{int(ended)}"
@@ -208,6 +243,7 @@ class _Live:
     rise_since: float | None = None  # L3: a rise after min_run under way since
     over_since: float | None = None  # L8: above max_power since
     under_since: float | None = None  # L8: at or below max_power since, while raised
+    off_since: float | None = None  # L4: below off_power since, once seen on
     problem: bool = False
     problem_watts: float | None = None
     since: float | None = None  # when the phase began, for the dashboard
@@ -222,6 +258,7 @@ class MachineLogic:
         refresh: float,
         stored: StoredMachine | None = None,
         format_time: Callable[[float], str] = lambda moment: f"{moment:.0f}",
+        price: PriceNow | None = None,
     ) -> None:
         """Start from what was stored; L3's waiting begins anew (L7)."""
         self.config = config
@@ -230,6 +267,7 @@ class MachineLogic:
         self.run = stored if stored is not None else StoredMachine()
         self.live = _Live()
         self._format_time = format_time
+        self._price = price
         run = self.run
         if run.phase is Phase.RUNNING:
             self.live.since = run.started
@@ -305,7 +343,7 @@ class MachineLogic:
                 actions.append(Save())
             live.watts = None
             live.above_since = live.wait_since = live.rise_since = None
-            live.over_since = live.under_since = None
+            live.over_since = live.under_since = live.off_since = None
             return actions + self._evaluate(now)
         if run.lost_since is not None:
             long_loss = now - run.lost_since > self.loss_limit
@@ -330,6 +368,14 @@ class MachineLogic:
                     live.rise_since = now
                 else:
                     live.wait_since = None
+        if run.phase in (Phase.DONE, Phase.STOPPED) and limits.off_power is not None:
+            if watts >= limits.off_power:
+                live.off_since = None
+                if not run.seen_on:
+                    run.seen_on = True
+                    actions.append(Save())
+            elif run.seen_on and live.off_since is None:
+                live.off_since = now
         if watts > self.config.max_power:
             live.under_since = None
             if live.over_since is None:
@@ -399,6 +445,8 @@ class MachineLogic:
             moments.append(live.above_since + limits.start_after.total_seconds())
         if run.phase in (Phase.DONE, Phase.STOPPED) and run.ended is not None:
             moments.append(run.ended + HOLD)
+            if live.off_since is not None:
+                moments.append(live.off_since + 2 * self.refresh)
             if self._reminder_due_at() is not None:
                 moments.append(self._reminder_due_at())  # type: ignore[arg-type]
         return min(moments) if moments else None
@@ -449,7 +497,9 @@ class MachineLogic:
             return actions  # a new run: nothing of L4 is due for it
         # L4
         if run.phase in (Phase.DONE, Phase.STOPPED) and run.ended is not None:
-            if now - run.ended >= HOLD:
+            if now - run.ended >= HOLD or (
+                live.off_since is not None and now - live.off_since >= 2 * self.refresh
+            ):
                 actions += self._idle(now)
             elif (due := self._reminder_due_at()) is not None and now >= due:
                 run.reminders += 1
@@ -505,12 +555,37 @@ class MachineLogic:
             used = run.energy_last - run.energy_start
             energy = used if used >= 0 else None
         run.energy = energy
+        self._price_run(run)
         if run.switched_off:
             run.reason = Reason.SWITCHED_OFF
         elif run.lost_from is not None:
             run.reason = Reason.UNREACHABLE
         run.phase = Phase.STOPPED if run.reason is not None else Phase.DONE
+        off_power = self.config.thresholds.off_power
+        run.seen_on = off_power is not None and live.watts is not None and live.watts >= off_power
+        live.off_since = None
         return [self._done_notification(reminder=False), Save()]
+
+    def _price_run(self, run: StoredMachine) -> None:
+        """K13, K14: a run is priced once, at its end, at the price of that moment; without a
+        price or without its energy it has no euros, never zero, and says why. A home that names
+        no price entity has neither (K15)."""
+        if self._price is None:
+            return
+        if run.energy is None:
+            run.not_priced = "the energy of this run is not known"
+            return
+        try:
+            price, why = self._price()
+            if price is None:
+                run.not_priced = why
+            elif not abs(price) <= MAX_PRICE:
+                run.not_priced = f"the price is implausible, beyond {MAX_PRICE:.0f} EUR/kWh"
+            else:
+                run.euros = cost(run.energy, price)
+        except Exception:  # Whatever a price or a counter holds, the run must end.
+            _LOGGER.exception("%s: the run could not be priced", self.config.name)
+            run.not_priced = "the run could not be priced"
 
     def _idle(self, now: float) -> list[Action]:
         self.run.phase = Phase.IDLE
@@ -535,12 +610,13 @@ class MachineLogic:
         name = self.config.name
         ran = duration_text(finished - started)
         energy = energy_text(run.energy)
+        paid = None if run.euros is None else say("cost", euros=Num(run.euros, ".2f"))
         if run.phase is Phase.DONE:
-            message = say("done", name=name, ran=ran, energy=energy)
+            message = say("done", name=name, ran=ran, energy=energy, cost=paid)
             if reminder:
                 message = say("reminder", done=message)
         elif run.reason is Reason.SWITCHED_OFF:
-            message = say("stopped_switched_off", name=name, ran=ran, energy=energy)
+            message = say("stopped_switched_off", name=name, ran=ran, energy=energy, cost=paid)
         else:
             message = say(
                 "stopped_unreachable",
@@ -549,6 +625,7 @@ class MachineLogic:
                 end=self._format_time(run.lost_to or 0.0),
                 ran=ran,
                 energy=energy,
+                cost=paid,
             )
         ended = run.ended or 0.0
         return Notify(self.key, message, ((emptied_action(self.config.id, ended), say("emptied")),))

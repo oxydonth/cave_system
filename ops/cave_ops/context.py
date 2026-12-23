@@ -191,12 +191,12 @@ class Context:
         )
 
     # --- Home Assistant
-    def ha(self) -> HAClient | None:
+    def ha(self, *, timeout: float = 10.0) -> HAClient | None:
         """A client with the script token, or ``None`` before ``cave bootstrap`` has made one."""
         token = read_token(self.paths)
         if token is None:
             return None
-        return HAClient(token, base_url=self.ha_url, transport=self.transport)
+        return HAClient(token, base_url=self.ha_url, transport=self.transport, timeout=timeout)
 
     # --- the lock of concept section 4.5
     def lock(self, command: str, *, name: str | None = None, wait_for_check: bool = True) -> Lock:

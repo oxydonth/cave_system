@@ -382,6 +382,10 @@ needs, so presence from the FRITZ!Box is unproven until it runs against a real o
 - [ ] **A sleeping phone.** Leave the phone idle on a table for an hour with the screen off. The home
   must stay occupied. If it flips to away, raise `away_delay` in `heating.yaml` or the tracker's
   **consider home** option ([phone-and-remote.md](phone-and-remote.md#35-what-the-away-delay-does)).
+- [ ] **With an indoor camera** ([cameras.md](cameras.md)): turn the Wi-Fi of one phone off while its
+  owner stays at home and nobody else's listed phone is there. After the away delay the home counts as
+  empty and the camera watches the person at home. Check that this is what you expect, and that
+  **Camera paused** stops it.
 - Result: tracker takes ______ to leave; occupied changes after ______ .
 
 ## 5. Recording a real device's messages for the simulators
@@ -1156,14 +1160,14 @@ repository or an issue.
 
 ## 11. The lamps
 
-For a home with lamps on Shelly Plug M Gen3 plugs, from part 9 of
-[the lamps' guide](lamps.md#9-the-checklist) on. The tests prove rules B1 to B3 and B9 on simulated plugs
+For a home with lamps on Shelly Plug M Gen3 plugs, from part 10 of
+[the lamps' guide](lamps.md#10-the-checklist) on. The tests prove rules B1 to B3 and B9 on simulated plugs
 through Home Assistant's real Shelly integration ([devices.md](devices.md#shelly-plug-m-gen3-lamp));
 this is what only the real plugs show: their settings, which Home Assistant cannot see, "restore
 last", the Wi-Fi where each plug sits, and the rule once in your home. The names below are those of
 a plug named "Wohnzimmer Lampe" (`switch.wohnzimmer_lampe`); use yours. A lamp's history is the
 **History** of its switch and of its power sensor, and the **Logbook**; what rules B3 and B9 did is
-in their automations' traces (guide, part 7). Do every point for each plug.
+in their automations' traces (guide, part 8). Do every point for each plug.
 
 What you write down here stays with you: when a lamp was switched tells when someone was home
 (concept section 18.3, B8). Write no time of day or date of a lamp or of the home being away into
@@ -1255,6 +1259,18 @@ the home mode is **auto**.
   is home, off at …") shows two runs, started by `dusk` and by `off_at`, each switching the lamp.
 - Result: on at the dusk moment yes / no; off at `off_at` yes / no; anything that went other than
   the guide says ______ (no time or date).
+
+### 11.5 Everything off and Good night
+
+With `good_night: {}` or a `stays_on` in `cave/lamps.yaml` applied (guide, part 7).
+
+- [ ] **Both buttons with all lamps on**: press **Everything off** on the dashboard, switch the
+  lamps on again and press **Good night**. The lamps go off; those of `stays_on` stay on at
+  **Good night**. The line under the buttons follows.
+- [ ] **A plug pulled**: it appears in the line as not reachable, and a press leaves it alone.
+- [ ] **A window opened**: the line names its room, within the time its source needs, and no
+  longer after it is closed.
+- Result: anything that went other than the guide says ______ (no time or date).
 
 **Do with it.** A point that went other than the guide or the concept says is an issue in the
 repository, with what you wrote down but no time or date of a lamp or of the home. A setting that
@@ -1361,6 +1377,8 @@ fine.
   The history shows what a turn draws: ______ W (below `start_power`).
 - [ ] **"Emptied"** on the phone and on the card each make the machine idle and remove the
   notification.
+- [ ] With `recipients` only: **"Emptied"** on one phone removes the message from the other phone
+  too: yes / no; with the other phone's app not used for a day: yes / no.
 - Result: power and energy shown yes / no; refresh ______ s; own switching off yes / no; washing
   machine told ______ min after its end; dryer ______ min; crease protection ignored yes / no.
 

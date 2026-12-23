@@ -8,11 +8,12 @@ from __future__ import annotations
 from fractions import Fraction
 from pathlib import Path
 
-from cave_ops.commands.demo import COSTS, HEATING
+from cave_ops.commands.demo import COSTS, HEATING, LAUNDRY
 from cave_sim.home import load_home
 from cave_sim.testing import DEMO_HOME
 from custom_components.cave_costs.money import cents
 from custom_components.cave_costs.schema import load_file, load_heating_rooms
+from custom_components.cave_laundry.schema import load_file as load_laundry
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -55,3 +56,14 @@ def test_the_demo_hall_allocator_is_the_simulated_one_received_by_radio() -> Non
     assert simulated.key is not None
     assert device.key == simulated.key.hex().upper()
     assert config.reference_date == simulated.reference_date
+
+
+def test_the_demo_measures_its_dryer_and_the_laundry_names_that_price() -> None:
+    """Work package 77: the dryer of the demo's home, with a price the laundry names."""
+    config = load_file(REPO / COSTS, load_heating_rooms(REPO / HEATING))
+    assert config.electricity is not None
+    (dryer,) = config.electricity.devices
+    assert (dryer.id, dryer.energy) == ("dryer", "sensor.trockner_energy")
+    assert config.electricity.priced
+    laundry = load_laundry(REPO / LAUNDRY)
+    assert laundry.price_entity == "sensor.cave_costs_electricity_price"

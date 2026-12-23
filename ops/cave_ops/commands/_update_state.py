@@ -43,6 +43,7 @@ from typing import Any
 from ..context import Context
 from ..errors import CaveError
 from ..records import note_stopped
+from ..texts import msg
 from . import _record_names, _server
 
 STATE_FILE = "update.json"
@@ -317,7 +318,11 @@ def take_snapshot(ctx: Context, label: str, entries: list[str] | None = None) ->
     copied = present if entries is None else [entry for entry in present if entry in entries]
     if entries is not None and not copied:
         raise FileNotFoundError(
-            f"none of the state entries {', '.join(entries) or '(none)'} exists in {ctx.paths.data}"
+            msg(
+                "error.no_state",
+                entries=", ".join(entries) or msg("error.none"),
+                data=ctx.paths.data,
+            )
         )
     try:
         (partial / "data").mkdir(parents=True, mode=0o700)
@@ -348,7 +353,9 @@ def restore_snapshot(ctx: Context, name: str) -> None:
     """
     source = snapshot_path(ctx, name)
     if source is None:
-        raise FileNotFoundError(f"there is no snapshot {name!r} in {snapshots_dir(ctx)}")
+        raise FileNotFoundError(
+            msg("error.no_snapshot", name=repr(name), directory=snapshots_dir(ctx))
+        )
     entries, copied = read_manifest(source)
     _require_own_data(source)
     _server.require_own_ops(ctx)
@@ -436,15 +443,15 @@ def read_manifest(source: Path) -> tuple[list[str], list[str]]:
     try:
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except ValueError as error:
-        raise ValueError(f"{path} could not be read ({error})") from error
+        raise ValueError(msg("error.record_unread", path=path, why=str(error))) from error
     if not isinstance(manifest, dict):
-        raise ValueError(f"{path} could not be read (it is not one JSON object)")
+        raise ValueError(msg("error.record_unread", path=path, why=msg("record.not_object")))
     entries: Any = manifest.get("entries")
     copied: Any = manifest.get("copied", entries)
     for place, value in (("entries", entries), ("copied", copied)):
         bad = _record_names.entries_problem(value, place, _server.is_record)
         if bad is not None:
-            raise ValueError(f"{path} could not be read ({bad})")
+            raise ValueError(msg("error.record_unread", path=path, why=bad))
     return entries, copied  # lists of state entries, as checked
 
 

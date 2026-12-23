@@ -290,7 +290,7 @@ def test_a_backup_directory_the_watch_cannot_read_counts_as_none(
 ):
     make_archive(backups, START)
 
-    def refused(directory):
+    def refused(directory, now):
         raise PermissionError(13, "Permission denied", str(directory))
 
     monkeypatch.setattr(_archives, "newest", refused)

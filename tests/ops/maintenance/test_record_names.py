@@ -16,6 +16,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -902,7 +903,7 @@ def test_a_name_with_a_trailing_newline_is_no_archive(tmp_path: Path) -> None:
     os.utime(tmp_path / good, (1, 1))
 
     assert _archives.archives(tmp_path) == [good]
-    newest = _archives.newest(tmp_path)
+    newest = _archives.newest(tmp_path, time.time())
     assert newest is not None
     assert newest[0] == good
     when = datetime.datetime(2026, 12, 1, 1, 0, tzinfo=datetime.UTC)

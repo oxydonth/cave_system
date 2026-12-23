@@ -7,7 +7,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_RESTORED, STATE_ON, STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 
 from cave_sim.home import HomeSpec, PlugSpec
 
@@ -74,11 +74,15 @@ async def test_an_unloaded_entry_leaves_its_plug_unavailable_until_it_loads_agai
     seen: list[str] = []
     hass.bus.async_listen(
         "state_changed",
-        lambda event: (
-            seen.append(event.data["new_state"].state)
-            if event.data["entity_id"] == "switch.wohnzimmer_lampe"
-            and event.data["new_state"] is not None
-            else None
+        # A callback runs in the event loop, in the order of the changes; a plain function would
+        # run in the executor, later and in any order.
+        callback(
+            lambda event: (
+                seen.append(event.data["new_state"].state)
+                if event.data["entity_id"] == "switch.wohnzimmer_lampe"
+                and event.data["new_state"] is not None
+                else None
+            )
         ),
     )
 

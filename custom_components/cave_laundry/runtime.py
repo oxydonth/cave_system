@@ -3,9 +3,10 @@
 The runtime follows each machine's power sensor, energy sensor and switch, feeds every change
 into its ``MachineLogic``, and carries out what it answers: the notifications through
 ``script.cave_notify`` (concept sections 4.5 and 6) or, while that script does not exist, a
-persistent notification, and the storage of what outlasts a restart (L7). It reads the switch and
-never calls a service of it, nor of any other entity of a plug (L1): it calls only
-``script.cave_notify`` and ``persistent_notification``.
+persistent notification, their removal from the recipients' phones through
+``script.cave_notify_clear``, and the storage of what outlasts a restart (L7). It reads the
+switch and never calls a service of it, nor of any other entity of a plug (L1): it calls only
+``script.cave_notify``, ``script.cave_notify_clear`` and ``persistent_notification``.
 
 A power sensor in kW or mW is read in W, an energy sensor in Wh or MWh in kWh; a state that is
 not a number (``unavailable``, ``unknown``) is an unknown reading (L5).
@@ -13,7 +14,9 @@ not a number (``unavailable``, ``unknown``) is an unknown reading (L5).
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -22,17 +25,25 @@ from pathlib import Path
 from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, STATE_OFF, STATE_ON
+from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_state_change_event,
 )
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
     APPLIED_FILE_PARTS,
+    CLEAR_SCRIPT,
     DOMAIN,
     NOTIFICATION_TITLE,
     NOTIFY_SCRIPT,
@@ -41,7 +52,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .language import SETTING, current, written
-from .logic import Action, Dismiss, MachineLogic, Notify, Save, StoredMachine
+from .logic import Action, Dismiss, MachineLogic, Notify, PriceNow, Save, StoredMachine
 from .schema import ConfigError, LaundryConfig, MachineConfig, load_file
 from .stored import async_load, read_part
 
@@ -55,6 +66,7 @@ SAVE_DELAY: Final = 1.0
 
 _POWER_UNITS: Final = {"W": 1.0, "kW": 1000.0, "mW": 0.001}
 _ENERGY_UNITS: Final = {"kWh": 1.0, "Wh": 0.001, "MWh": 1000.0}
+_PRICE_UNITS: Final = ("EUR/kWh", "€/kWh")
 
 type CaveLaundryConfigEntry = ConfigEntry[LaundryRuntime | None]
 
@@ -118,9 +130,32 @@ def _local_time(seconds: float) -> str:
     return dt_util.as_local(datetime.fromtimestamp(seconds, tz=UTC)).strftime("%H:%M")
 
 
-def _restored(machine: MachineConfig, refresh: float, data: object, now: float) -> MachineLogic:
+def price_now(hass: HomeAssistant, entity: str) -> tuple[float | None, str | None]:
+    """The electricity price ``entity`` holds now, in EUR/kWh, or ``None`` and why there is
+    none (K14). The unit has to say that it is a price per kWh."""
+    state = hass.states.get(entity)
+    if state is None:
+        return None, f"the price entity {entity} does not exist"
+    if state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        return None, f"the price entity {entity} is {state.state}"
+    try:
+        value = float(state.state)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value):
+        return None, f"the price entity {entity} is not a number"
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+    if unit not in _PRICE_UNITS:
+        said = "no unit" if unit is None else f"the unit {unit}"
+        return None, f"the price entity {entity} has {said}, not EUR/kWh"
+    return value, None
+
+
+def _restored(
+    machine: MachineConfig, refresh: float, data: object, now: float, price: PriceNow | None
+) -> MachineLogic:
     stored = None if data is None else StoredMachine.from_dict(data, now)
-    return MachineLogic(machine, refresh, stored, format_time=_local_time)
+    return MachineLogic(machine, refresh, stored, format_time=_local_time, price=price)
 
 
 class LaundryRuntime:
@@ -137,6 +172,11 @@ class LaundryRuntime:
         raw = raw if isinstance(raw, dict) else {}
         refresh = config.refresh.total_seconds()
         now = self._now()
+        # K15: without a price entity nothing of the price happens. It is read at a run's end,
+        # so a cost integration that starts after the laundry is no matter.
+        price = (
+            None if config.price_entity is None else partial(price_now, hass, config.price_entity)
+        )
         self.machines: dict[str, MachineLogic] = {}
         for machine in config.machines:
             # A machine's part that cannot be read starts that machine idle, reported
@@ -146,8 +186,8 @@ class LaundryRuntime:
                 DOMAIN,
                 STORAGE_KEY,
                 f"machine {machine.id}",
-                partial(_restored, machine, refresh, raw.get(machine.id), now),
-                partial(_restored, machine, refresh, None, now),
+                partial(_restored, machine, refresh, raw.get(machine.id), now, price),
+                partial(_restored, machine, refresh, None, now, price),
             )
         self._roles: dict[str, list[tuple[str, str]]] = {}
         for machine in config.machines:
@@ -157,6 +197,8 @@ class LaundryRuntime:
         self._unsubs: list[CALLBACK_TYPE] = []
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._stopped = False
+        # Messages and their removal go out in the order the rules asked for them.
+        self._phones = asyncio.Lock()
 
     # --- life cycle ---------------------------------------------------------------------------
 
@@ -267,13 +309,42 @@ class LaundryRuntime:
                     ),
                     f"{DOMAIN} dismiss",
                 )
+                if self.config.recipients:
+                    # Not before Home Assistant has started: until then nothing may be there to
+                    # hear it (a run's hold that ran out while Home Assistant was down).
+                    self._unsubs.append(
+                        async_at_started(self.hass, partial(self._clear, action.key))
+                    )
         if save:
             self._store.async_delay_save(self._data, SAVE_DELAY)
 
+    async def _clear(self, key: str, _hass: HomeAssistant) -> None:
+        """Remove the message under ``key`` from the phone of each of ``recipients``, by the tag
+        it was sent with. A recipient that fails does not keep it on the others' phones."""
+        async with self._phones:
+            for service in self.config.recipients:
+                try:
+                    if not self.hass.services.has_service("script", CLEAR_SCRIPT):
+                        break
+                    await self.hass.services.async_call(
+                        "script",
+                        CLEAR_SCRIPT,
+                        {"tag": f"{DOMAIN}_{key}", "notify_service": service},
+                        blocking=True,
+                    )
+                except Exception as err:  # a notification never stops the rules
+                    _LOGGER.warning("script.%s failed (%s)", CLEAR_SCRIPT, err)
+
     async def _notify(self, notify: Notify) -> None:
+        async with self._phones:
+            await self._send(notify)
+
+    async def _send(self, notify: Notify) -> None:
         """One message for each of ``recipients``, or one to the helper's phone (L4, L8), in
         the setting's language. The persistent notification has one id, so it shows once. A
-        recipient that fails does not keep the message from the others."""
+        recipient that fails does not keep the message from the others. A recipient's copy has
+        the notification's id as its tag: a later one replaces it there, and ``_clear`` removes
+        it."""
         notification_id = f"{DOMAIN}_{notify.key}"
         language = current(self.hass)
         data: dict[str, Any] = {
@@ -295,7 +366,9 @@ class LaundryRuntime:
                 await self.hass.services.async_call(
                     "script",
                     NOTIFY_SCRIPT,
-                    script_data if service is None else {**script_data, "notify_service": service},
+                    script_data
+                    if service is None
+                    else {**script_data, "notify_service": service, "tag": notification_id},
                     blocking=True,
                 )
                 shown = True

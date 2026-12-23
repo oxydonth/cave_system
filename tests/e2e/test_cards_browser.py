@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import os
 from collections.abc import Iterator
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -358,6 +359,7 @@ def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name:
         allowed |= {lamp["entity"] for lamp in floor.get("lamps", [])}
         allowed |= {r["switch"]["entity"] for r in floor["rooms"] if "switch" in r}
     allowed |= {lamp["entity"] for lamp in config.get("lamps", [])} | {config.get("home_mode")}
+    allowed.add(config.get("everything_off"))
     calls = card.calls()
     assert calls
     assert {data["entity_id"] for _, _, data in calls} <= allowed
@@ -370,6 +372,8 @@ def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name:
         ("wall", "homeassistant", "toggle", "lock.front_door"),
         ("wall", "homeassistant", "toggle", "switch.washer_plug"),
         ("wall", "climate", "set_temperature", "climate.other"),
+        ("wall", "input_button", "press", "input_button.other"),
+        ("wall", "input_button", "press", "input_button.cave_good_night"),  # no good_night key
         ("plan", "homeassistant", "toggle", "input_boolean.other"),
         ("plan", "climate", "set_temperature", "climate.cave_living_room"),
     ],
@@ -391,6 +395,8 @@ def test_a_call_outside_the_list_never_reaches_home_assistant(
         ("wall", "c.rooms[0].climate = 'climate.other'"),
         ("wall", "c.rooms[0].resume = 'button.restart'"),
         ("wall", "c.home_mode = 'select.other'"),
+        ("wall", "c.everything_off = 'input_button.other'"),
+        ("wall", "c.good_night = {button: 'input_button.other'}"),
         ("plan", "c.floors[0].lamps[0].entity = 'lock.front_door'"),
         ("plan", "c.floors[1].rooms[0].switch.entity = 'switch.guest'"),
         ("plan", "delete c.floors"),
@@ -537,6 +543,174 @@ def test_a_machine_shows_its_state_and_a_tap_only_opens_it(
     assert card.calls() == []
 
 
+# ----------------------------------------------------------------- expected parcels (WP72)
+
+
+def _parcel(carrier: str, status: str = "announced", days: int | None = 0, **more: Any) -> Any:
+    """One line of sensor.cave_parcels, ``days`` from today."""
+    day = None if days is None else (date.today() + timedelta(days=days)).isoformat()
+    base = {"carrier": carrier, "status": status, "day": day, "day_latest": None}
+    return base | {"from": None, "until": None, "overdue": False} | more
+
+
+def _show(card: cards.Card, waiting: int, lines: list[Any]) -> None:
+    card.js(
+        "([n, l]) => { S('sensor.cave_parcels', n, {parcels: l, listed: l.length}); push(); }",
+        [str(waiting), lines],
+    )
+    card.wait(100)
+
+
+FIVE = [
+    _parcel("hermes", "out_for_delivery", **{"from": "14:00", "until": "16:00"}),
+    _parcel("dhl", days=1),
+    _parcel("dpd", days=2, day_latest="2099-01-01"),
+    _parcel("ups", days=None),
+    _parcel("amazon", "delivered"),
+]
+
+
+@pytest.mark.parametrize(
+    ("waiting", "lines", "words"),
+    [
+        (2, FIVE[:2], "2 parcels · Hermes today 14:00–16:00"),  # noqa: RUF001
+        (1, [_parcel("dhl", days=1)], "1 parcel · DHL tomorrow"),
+        (1, [_parcel("ups", days=0, until="12:00")], "1 parcel · UPS today by 12:00"),
+        (1, [_parcel("hermes", "ready_for_pickup", None)], "1 parcel · Hermes ready for pickup"),
+        (1, [_parcel("dpd", days=None)], "1 parcel · on the way"),
+        (1, [_parcel("dpd", days=-1, overdue=True)], "1 parcel · on the way"),
+        (
+            2,
+            [_parcel("dpd", days=-1, overdue=True), _parcel("dhl", days=1)],
+            "2 parcels · DHL tomorrow",
+        ),
+        (0, [_parcel("dhl", "delivered")], "Parcel delivered"),
+        (
+            2,
+            [_parcel("dhl", "not_delivered"), _parcel("dpd", days=1)],
+            "2 parcels · DPD tomorrow",
+        ),
+        (
+            2,
+            [_parcel("hermes", "ready_for_pickup", None), _parcel("dhl", "out_for_delivery")],
+            "2 parcels · DHL today",
+        ),
+        (
+            2,
+            [_parcel("hermes", "ready_for_pickup", None), _parcel("dhl", days=1)],
+            "2 parcels · Hermes ready for pickup",
+        ),
+    ],
+)
+def test_the_parcel_chip(browser: Browser, waiting: int, lines: list[Any], words: str) -> None:
+    card = wall(browser)
+    _show(card, waiting, lines)
+    assert card.text(".chip.pk") == words
+    quiet(card)
+
+
+def test_no_parcel_no_chip(browser: Browser) -> None:
+    card = wall(browser)
+    assert card.js("all('.chip.pk').length") == 0
+    _show(card, 0, [])
+    assert card.js("all('.chip.pk').length") == 0
+
+
+def test_the_parcel_chip_in_german_and_it_opens_the_list(browser: Browser) -> None:
+    card = wall(browser)
+    card.js("language = 'de'")
+    _show(card, 2, FIVE[:2])
+    assert card.text(".chip.pk") == "2 Pakete · Hermes heute 14:00–16:00"  # noqa: RUF001
+    card.js("sr('.chip.pk').click()")
+    assert card.js("location.pathname") == "/cave-heating/more"
+    assert card.calls() == []
+
+
+@pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+@pytest.mark.parametrize("count", [0, 1, 5])
+def test_the_parcel_chip_fits_every_screen(
+    browser: Browser, size: tuple[int, int], count: int
+) -> None:
+    card = wall(browser, size=size, touch=size[0] < 1000)
+    card.js("language = 'de'")
+    _show(card, count, FIVE[:count])
+    assert card.js("all('.chip.pk').length") == (1 if count else 0)
+    outside = card.js(
+        """(() => { const c = card.getBoundingClientRect(); return all('.chip.pk, .chip.pk span')
+          .filter(e => { const r = e.getBoundingClientRect(); return r.left < c.left - 1
+            || r.right > c.right + 1 || e.scrollWidth > e.clientWidth + 1 && e.clientWidth; })
+          .map(e => e.textContent); })()"""
+    )
+    assert outside == []
+    assert card.js("document.documentElement.scrollWidth <= innerWidth")
+    quiet(card)
+
+
+def test_a_parcels_text_with_markup_is_shown_as_text(browser: Browser) -> None:
+    card = wall(browser)
+    _show(card, 1, [_parcel(MARKUP, days=0, **{"from": MARKUP, "until": MARKUP})])
+    assert card.js("all('img, b img, script').length") == 0
+    assert card.js("window.pwned === undefined")
+    assert MARKUP in card.text(".chip.pk")
+    quiet(card)
+
+
+# ----------------------------------------------------------------- the indoor camera (WP74)
+
+
+def camera_config(**camera: str) -> dict[str, Any]:
+    """The wall's configuration with one made-up camera, as the generator writes it."""
+    return cards.wall_config() | {
+        "occupied": "binary_sensor.cave_home_occupied",
+        "camera_pause": "input_boolean.cave_camera_pause",
+        "cameras": [
+            {"name": MARKUP, "detection": "switch.hall_detection", "live": "camera.hall"} | camera
+        ],
+    }
+
+
+def test_the_camera_is_on_the_wall_while_nobody_is_home_or_it_still_watches(
+    browser: Browser,
+) -> None:
+    card = cards.open_card(browser, "wall", camera_config())
+    selector = "[data-more='camera.hall']"
+    for occupied, detection, shown in [
+        ("on", "off", 0),
+        ("unknown", "off", 0),
+        ("unavailable", "unavailable", 0),
+        ("off", "off", 1),
+        ("off", "unavailable", 1),
+        ("on", "unavailable", 0),
+        ("on", "on", 1),  # it could not be switched off: not hidden
+    ]:
+        card.js(
+            "([o, d]) => { S('binary_sensor.cave_home_occupied', o); "
+            "S('switch.hall_detection', d); push(); }",
+            [occupied, detection],
+        )
+        card.wait(100)
+        assert card.js("q => all(q).length", selector) == shown, (occupied, detection)
+    card.js("S('binary_sensor.cave_home_occupied', 'off'); push();")
+    card.wait(100)
+    assert "watching" in card.text(selector)
+    assert MARKUP in card.text(selector)
+    assert card.js("all('img, video, iframe').length") == 0
+    card.js("q => sr(q).click()", selector)
+    assert card.js("events") == ["camera.hall"]
+    assert card.calls() == []
+    quiet(card)
+
+
+def test_a_live_picture_that_is_no_camera_is_refused(browser: Browser) -> None:
+    card = cards.open_card(browser, "wall", None)
+    refused = card.js(
+        """c => { try { document.createElement('cave-wall-card').setConfig(c); return false; }
+          catch (e) { return true; } }""",
+        camera_config(live="lock.front_door"),
+    )
+    assert refused
+
+
 # ----------------------------------------------------------------- the plan
 
 
@@ -637,3 +811,270 @@ def test_the_dials_graphs_are_drawn_again_in_a_home_of_one_or_two_rooms(
             card.js("e => { S(e, 'heat', {temperature: 18}); push(); }", heated["climate"])
         card.wait(200)
     quiet(card)
+
+
+# ------------------------------------------------ the two buttons of work package 76
+
+
+def night(browser: Browser, **options: Any) -> cards.Card:
+    return cards.open_card(browser, "wall", cards.wall_config(3, good_night=True), **options)
+
+
+def lines(card: cards.Card) -> list[str]:
+    return card.texts(".lines")
+
+
+def test_each_button_presses_its_own_helper_and_nothing_else(browser: Browser) -> None:
+    card = night(browser)
+    assert card.texts("[data-press]") == ["Everything off", "Good night"]
+    for button in ("cave_everything_off", "cave_good_night"):
+        card.js("q => sr(q).click()", f"[data-press='input_button.{button}']")
+        assert card.calls() == [("input_button", "press", {"entity_id": f"input_button.{button}"})]
+    quiet(card)
+
+
+def test_without_good_night_there_is_one_button_and_no_word_of_windows(browser: Browser) -> None:
+    card = wall(browser)
+    assert card.texts("[data-press]") == ["Everything off"]
+    assert lines(card) == ["No lamp is on."]
+
+
+def test_the_lines_name_lamps_on_and_unreachable_and_open_windows(browser: Browser) -> None:
+    card = night(browser)
+    card.js(
+        """() => { S('switch.lamp_1', 'on'); S('switch.lamp_2', 'unavailable');
+          S('switch.lamp_3', 'on');
+          S('sensor.cave_open_windows', '2', {watched: [{id: 'a'}, {id: 'b'}], rooms: [
+            {id: 'a', name: 'Study', source: 'contact'},
+            {id: 'b', name: 'Loft', source: 'guess'}]}); push(); }"""
+    )
+    lamps_line, windows_line = lines(card)
+    assert lamps_line == "On: Lamp 1, Lamp 3 (stays on). Not reachable: Lamp 2."
+    assert windows_line.startswith("Window open: Study. Maybe open: Loft.")
+    assert "No open window known" not in windows_line
+    assert "Watched: 2 of " in windows_line
+
+
+def test_no_open_window_is_never_all_windows_closed(browser: Browser) -> None:
+    card = night(browser)
+    total = cards.wall_config(3, good_night=True)["good_night"]["rooms"]
+    assert lines(card)[1] == f"No open window known. Watched: 0 of {total} rooms."
+    card.js(
+        """n => { S('sensor.cave_open_windows', '0',
+          {rooms: [], watched: [...Array(n).keys()].map(id => ({id}))}); push(); }""",
+        total,
+    )
+    assert lines(card)[1] == "No open window known."
+    assert "closed" not in " ".join(lines(card)).lower()
+
+
+def test_a_name_with_markup_in_the_lines_is_shown_as_text(browser: Browser) -> None:
+    config = cards.wall_config(3, good_night=True)
+    config["lamps"][0]["name"] = MARKUP
+    card = cards.open_card(browser, "wall", config)
+    card.js(
+        """m => { S('switch.lamp_1', 'on'); S('sensor.cave_open_windows', '1',
+          {watched: [], rooms: [{id: 'a', name: m, source: 'contact'}]}); push(); }""",
+        MARKUP,
+    )
+    assert all(MARKUP in line for line in lines(card))
+    assert card.js("all('.lines *, img').length") == 0
+    assert card.js("window.pwned === undefined")
+    quiet(card)
+
+
+@pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+def test_the_buttons_and_lines_fit_at_every_size(browser: Browser, size: tuple[int, int]) -> None:
+    card = night(browser, size=size, touch=size[0] < 1000)
+    card.js(
+        """() => { for (const n of [1, 2, 3]) S(`switch.lamp_${n}`, 'on');
+          S('sensor.cave_open_windows', '1', {watched: [],
+            rooms: [{id: 'a', name: 'Living room', source: 'contact'}]}); push(); }"""
+    )
+    assert card.js("document.documentElement.scrollWidth <= innerWidth")
+    assert card.js(
+        """all('[data-press], .lines').every(e => { const r = e.getBoundingClientRect();
+          return r.width && r.height >= 12 && e.scrollWidth <= e.clientWidth + 1 && r.left >= 0
+          && r.right <= innerWidth; })"""
+    )
+
+
+BOXES = """q => all(q).map(e => { const r = e.getBoundingClientRect();
+  return [r.left, r.top, r.right, r.bottom].map(Math.round); })"""
+
+
+@pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+def test_the_buttons_and_lines_cover_nothing(browser: Browser, size: tuple[int, int]) -> None:
+    """The dial and what stands under it are where they are without the two buttons, or the page
+    scrolls; the buttons and lines lie over no other part of the card."""
+    card = night(browser, size=size, touch=size[0] < 1000)
+    card.js("() => { for (const n of [1, 2, 3]) S(`switch.lamp_${n}`, 'on'); push(); }")
+    others = card.js(BOXES, ".disc, .act:not([data-press]), .room, .chip, .clock")
+    for left, top, right, bottom in card.js(BOXES, "[data-press], .lines"):
+        for other in others:
+            assert right <= other[0] or left >= other[2] or bottom <= other[1] or top >= other[3]
+    plain = cards.wall_config(3)
+    del plain["everything_off"]
+    before = cards.open_card(browser, "wall", plain, size=size, touch=size[0] < 1000)
+    assert card.js(BOXES, ".disc") == before.js(BOXES, ".disc")
+
+
+# A tap on the middle and near each edge of a button lands on it: nothing lies over it.
+COVERED = """q => all(q).filter(b => getComputedStyle(b).visibility !== 'hidden'
+    && b.getClientRects().length).flatMap(b => {
+  const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+  return [[x, y], [r.left + 3, y], [r.right - 3, y], [x, r.top + 3], [x, r.bottom - 3]]
+    .filter(p => !b.contains(card.shadowRoot.elementFromPoint(...p)))
+    .map(p => [b.textContent.trim() || b.dataset.step, Math.round(r.width), Math.round(r.height),
+      ...p.map(Math.round)]); })"""
+
+
+@pytest.mark.parametrize("count", [3, 4, 6])
+@pytest.mark.parametrize("size", [(1280, 800), (1280, 752), (1024, 640)], ids=str)
+def test_every_lamp_and_every_button_of_the_dial_can_be_tapped(
+    browser: Browser, size: tuple[int, int], count: int
+) -> None:
+    config = cards.wall_config(count, good_night=True)
+    card = cards.open_card(browser, "wall", config, size=size, touch=True)
+    climate = config["rooms"][0]["climate"]
+    card.js(
+        """e => { S(e, 'heat', {temperature: 18, current_temperature: 21, min_temp: 8,
+          max_temp: 28, reason: 'override'}); push(); }""",
+        climate,
+    )
+    assert card.js("all('[data-lamp]').length") == count
+    assert card.js("all('.disc button').length") >= 7  # title, minus, plus, presets, resume
+    assert card.js(COVERED, "[data-lamp], .disc button") == []
+
+
+# ------------------------------------------------------- the dial on a small screen (issue 249)
+
+# Screens whose dial is too small for all it holds, with the number of lamps that makes it so; a
+# phone; and two so low that the dial stops shrinking and the card scrolls.
+SMALL = [
+    ((960, 540), 3),
+    ((1024, 600), 4),
+    ((1024, 640), 8),
+    (PHONE, 3),
+    ((960, 540), 12),
+    ((960, 501), 12),
+]
+
+# For minus and plus: what else lies where they are, and what a tap on them lands on, at their
+# middle and near each edge, once they are scrolled to.
+UNDER_MINUS_AND_PLUS = """(() => {
+  const box = e => e.getBoundingClientRect();
+  const others = all('.pre, .res, [data-preset], [data-resume], [data-lamp], [data-press], '
+    + '.act, .lines').filter(e => box(e).width && getComputedStyle(e).visibility !== 'hidden');
+  return all('[data-step]').flatMap(b => {
+    b.scrollIntoView({block: 'center'});
+    const r = box(b), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const over = others.filter(e => { const o = box(e);
+      return o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top; })
+      .map(e => [b.dataset.step, 'under', e.className || e.textContent]);
+    const hit = [[x, y], [r.left + 8, y], [r.right - 8, y], [x, r.top + 3], [x, r.bottom - 3]]
+      .filter(p => !b.contains(card.shadowRoot.elementFromPoint(...p)))
+      .map(p => [b.dataset.step, 'not hit', ...p.map(Math.round)]);
+    return over.concat(hit);
+  });
+})()"""
+
+
+def by_hand(browser: Browser, count: int, **options: Any) -> cards.Card:
+    """The wall card with a room set by hand, so that "Back to the schedule" shows too."""
+    config = cards.wall_config(count, good_night=True)
+    card = cards.open_card(browser, "wall", config, **options)
+    card.js(
+        """e => { S(e, 'heat', {temperature: 18, current_temperature: 21, min_temp: 8,
+          max_temp: 28, reason: 'override'}); push(); }""",
+        config["rooms"][0]["climate"],
+    )
+    card.wait(100)
+    return card
+
+
+@pytest.mark.parametrize("line_height", ["normal", "1.6"])  # 1.6: what Home Assistant sets
+@pytest.mark.parametrize(
+    ("size", "count"), SMALL, ids=[f"{w}x{h}-{n}-lamps" for (w, h), n in SMALL]
+)
+def test_nothing_lies_over_minus_and_plus(
+    browser: Browser, size: tuple[int, int], count: int, line_height: str
+) -> None:
+    card = by_hand(
+        browser,
+        count,
+        size=size,
+        touch=True,
+        before=f"document.getElementById('host').style.lineHeight = '{line_height}'",
+    )
+    assert card.js("all('[data-step]').length") == 2
+    assert card.js(UNDER_MINUS_AND_PLUS) == []
+    before = card.js("card._target(card._st(card._c.rooms[0].climate))")
+    card.js("sr('[data-step=\"1\"]').scrollIntoView({block: 'center'})")
+    card.page.touchscreen.tap(*card.js("centre('[data-step=\"1\"]')")[:2])
+    card.wait(1300)
+    assert [(s, d.get("temperature")) for _, s, d in card.calls()] == [
+        ("set_temperature", before + 0.5)
+    ]
+    quiet(card)
+
+
+def shown_at_the_foot(card: cards.Card) -> list[bool]:
+    """Whether the presets and "Back to the schedule" are on the screen."""
+    found: list[bool] = card.js(
+        "['[data-preset]', '[data-resume]'].map(q => sr(q).getClientRects().length > 0)"
+    )
+    return found
+
+
+@pytest.mark.parametrize(
+    ("size", "count", "shown"),
+    [
+        ((1280, 800), 8, [True, True]),
+        (PHONE, 3, [True, True]),
+        ((960, 540), 3, [False, True]),
+        ((960, 501), 12, [False, False]),
+    ],
+)
+def test_the_foot_of_the_dial_is_left_out_only_where_it_would_reach_minus_and_plus(
+    browser: Browser, size: tuple[int, int], count: int, shown: list[bool]
+) -> None:
+    card = by_hand(browser, count, size=size, touch=True)
+    assert shown_at_the_foot(card) == shown
+
+
+def test_the_presets_come_back_when_the_dial_grows(browser: Browser) -> None:
+    card = by_hand(browser, 3, size=(960, 540))
+    assert shown_at_the_foot(card) == [False, True]
+    card.page.set_viewport_size({"width": 1280, "height": 800})
+    card.wait(200)
+    assert shown_at_the_foot(card) == [True, True]
+    card.page.set_viewport_size({"width": 960, "height": 540})
+    card.wait(200)
+    assert shown_at_the_foot(card) == [False, True]
+    quiet(card)
+
+
+@pytest.mark.parametrize("size", [(960, 540), (960, 501)], ids=str)
+def test_where_the_smallest_dial_does_not_fit_a_swipe_reaches_every_lamp_and_button(
+    browser: Browser, size: tuple[int, int]
+) -> None:
+    card = by_hand(browser, 12, size=size, touch=True)
+    assert card.js("sr('.w').scrollHeight > sr('.w').clientHeight")
+    swipe(card, [(100, 450 - step * 25) for step in range(15)])  # over the rooms
+    assert card.js("sr('.w').scrollTop") > 0
+    unreached = card.js(
+        """all('[data-lamp], [data-press], [data-mode]').filter(b => {
+          b.scrollIntoView({block: 'nearest'}); const r = b.getBoundingClientRect();
+          const x = r.x + r.width / 2, y = r.y + r.height / 2;
+          return !b.contains(card.shadowRoot.elementFromPoint(x, y));
+        }).map(b => b.textContent.trim())"""
+    )
+    assert unreached == []
+    assert card.calls() == []
+    quiet(card)
+
+
+def test_the_card_does_not_scroll_where_everything_fits(browser: Browser) -> None:
+    card = by_hand(browser, 8, size=(1280, 800), touch=True)
+    assert card.js("getComputedStyle(sr('.w')).overflowY") == "hidden"

@@ -16,7 +16,7 @@ from typing import Any
 
 import yaml
 from homeassistant.const import EVENT_CALL_SERVICE
-from homeassistant.core import Event, HomeAssistant, ServiceCall
+from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import async_mock_service
 
@@ -86,6 +86,7 @@ class GarageRig:
         assert await async_setup_component(self.hass, "persistent_notification", {})
         self.notified = async_mock_service(self.hass, "script", "cave_notify")
 
+        @callback
         def count(event: Event[Any]) -> None:
             data = event.data
             if data.get("domain") != "switch":

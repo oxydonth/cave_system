@@ -40,6 +40,8 @@ from typing import Any
 
 from .. import nofollow
 from ..errors import CaveError
+from ..records import ahead_of_clock
+from ..texts import msg
 from ._server import safe_link_target, touches_reserved
 
 DEFAULT_DIR = "/var/backups/cave"
@@ -100,9 +102,10 @@ def archives(directory: Path) -> list[str]:
     return [name for _key, name in found]
 
 
-def newest(directory: Path) -> tuple[str, float] | None:
+def newest(directory: Path, now: float) -> tuple[str, float] | None:
     """The newest archive in ``directory`` and when it was written (seconds since the epoch), or
-    ``None`` when there is none. Raises ``OSError`` when the directory cannot be read."""
+    ``None`` when there is none. One dated ahead of ``now`` does not count. Raises ``OSError`` when
+    the directory cannot be read."""
     found: tuple[str, float] | None = None
     for name in os.listdir(directory):
         if _NAME.fullmatch(name) is None:
@@ -110,6 +113,8 @@ def newest(directory: Path) -> tuple[str, float] | None:
         try:
             written = (directory / name).stat().st_mtime
         except OSError:
+            continue
+        if ahead_of_clock(written, now):
             continue
         if found is None or written > found[1]:
             found = (name, written)
@@ -207,7 +212,7 @@ def online_copy(source: Path, target: Path) -> None:
     finally:
         reader.close()
     if verdict != "ok":
-        raise CaveError(f"the copy of {source} failed SQLite's check: {verdict}")
+        raise CaveError(msg("error.sqlite_check", source=source, verdict=verdict))
 
 
 # --------------------------------------------------------------------------------- writing
@@ -370,7 +375,8 @@ def add_env(archive: tarfile.TarFile, path: Path, top: Path, spool: Path) -> Non
 
 def add_override(archive: tarfile.TarFile, path: Path, spool: Path) -> str | None:
     """Add the checkout's ``compose.override.yaml`` (``path``) as ``OVERRIDE``; return ``file``
-    or ``link`` for what was added, ``None`` when there is none, or why it was left out.
+    or ``link`` for what was added, ``None`` when there is none, or why it was left out (a
+    ``Text``).
 
     A regular file is read only through a descriptor opened without following a link, so that
     root never archives what a link in the checkout points to. A symbolic link is archived as a
@@ -383,24 +389,24 @@ def add_override(archive: tarfile.TarFile, path: Path, spool: Path) -> str | Non
     if stat.S_ISLNK(info.st_mode):
         link = os.readlink(path)
         if not safe_link_target(link):
-            return f"left out: it is a symbolic link to {link}, which is absolute or contains '..'"
+            return msg("override.unsafe_link", link=link)
         entry = _info(OVERRIDE, info, tarfile.SYMTYPE)
         entry.linkname = link
         archive.addfile(entry)
         return "link"
     if not stat.S_ISREG(info.st_mode):
-        return "left out: it is neither a regular file nor a symbolic link"
+        return msg("override.not_regular")
     try:
         fd = os.open(path, _READ)
     except OSError as error:
         if error.errno in (errno.ELOOP, errno.EMLINK):
-            return "left out: it was replaced by a symbolic link while it was read"
+            return msg("override.replaced")
         raise
     copy = spool / "override"
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
-            return "left out: it is neither a regular file nor a symbolic link"
+            return msg("override.not_regular")
         os.set_blocking(fd, True)
         _copy_from(fd, copy)
     finally:

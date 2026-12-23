@@ -7,15 +7,19 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--garage /config/cave/.applied/garage.yaml] \\
         [--cooling /config/cave/.applied/cooling.yaml] \\
         [--lamps /config/cave/.applied/lamps.yaml] [--automations /config/cave/.automations] \\
-        [--laundry /config/cave/.applied/laundry.yaml] [--plan /config/cave/.applied/plan.yaml]
+        [--cameras /config/cave/.applied/cameras.yaml] \\
+        [--laundry /config/cave/.applied/laundry.yaml] \\
+        [--parcels /config/cave/.applied/parcels.yaml] \\
+        [--plan /config/cave/.applied/plan.yaml]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6), laid out for a phone by
 work package 68. Its first tab, the start view (path ``rooms``, title "Home"), shows only what
 matters at a glance: a banner while something needs attention, who is home with the home mode and
 "Leaving now" and "Back home", every room on one line (an open window shown on it), the lamps'
 tiles with ``--lamps`` and under them, with a remote, what each of its buttons does (B7), the
-garage door (``--garage``), each cooled room (``--cooling``) and each machine (``--laundry``) only
-while they have something to say, and one entry to "More". The "More" view (``more``) has the rest,
+garage door (``--garage``), each cooled room (``--cooling``), each machine (``--laundry``) and
+the parcels (``--parcels``) only while they have something to say, and one entry to "More". The
+"More" view (``more``) has the rest,
 each section as it was: the ways to maintenance and to the insights, the home's settings (the away
 temperature, the outdoor temperature while ``outdoor_temperature`` is configured, the season while
 ``summer`` is, the switches of the window-open reminder and the pre-heat, the holiday's card), the
@@ -69,10 +73,12 @@ import yaml
 # as /cave/tools/render_dashboard.py, also with `python -I`, which puts no directory on the path,
 # it is the file beside this one.
 if __package__:
+    from tools import cameras as camera_file
     from tools import lamps as lamp_file
     from tools import plan as plan_file
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import cameras as camera_file  # type: ignore[import-not-found, no-redef]
     import lamps as lamp_file  # type: ignore[import-not-found, no-redef]
     import plan as plan_file  # type: ignore[import-not-found, no-redef]
 
@@ -140,7 +146,8 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     "custom:cave-wall-card": frozenset(
         {"type", "rooms", "people", "machines", "weather", "outdoor_temperature"}
         | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
-        | {"maintenance_path"}
+        | {"maintenance_path", "everything_off", "good_night", "parcels"}
+        | {"cameras", "occupied", "camera_pause"}
     ),
     "custom:cave-plan-card": frozenset(
         {"type", "floors", "people", "outdoor_temperature", "outdoor_humidity", "weather"}
@@ -198,7 +205,8 @@ ALLOWED_BUTTON_OPTIONS = frozenset(
 # source/_dashboards/conditional.markdown on 7 December 2026). `entity` is the documented key.
 ALLOWED_CONDITION_OPTIONS: dict[str, frozenset[str]] = {
     "state": frozenset({"condition", "entity", "state", "state_not"}),
-    "numeric_state": frozenset({"condition", "entity", "above", "below"}),
+    # `attribute` compares an attribute instead of the state (the frontend's condition check).
+    "numeric_state": frozenset({"condition", "entity", "attribute", "above", "below"}),
     "or": frozenset({"condition", "conditions"}),
 }
 
@@ -313,6 +321,17 @@ class Home:
     """Whether the mould guard is configured (``mould:``, possibly empty)."""
     watched_rooms: tuple[WatchedRoom, ...] = field(default_factory=tuple)
     """The rooms without a thermostat, in the order of the file."""
+    other_rooms: tuple[tuple[str, str], ...] = ()
+    """The ``id`` and ``name`` of each entry of the window reminder's ``other_rooms``."""
+
+    @property
+    def room_names(self) -> dict[str, str]:
+        """The name of every room of the file by its id: ``rooms``, ``watched_rooms`` and
+        ``other_rooms``, one room of the home each id."""
+        names = dict(self.other_rooms)
+        names.update({room.id: room.name for room in self.watched_rooms})
+        names.update({room.id: room.name for room in self.rooms})
+        return names
 
 
 def _entity_id(value: Any, where: str) -> str:
@@ -492,6 +511,20 @@ def parse_home(data: Any) -> Home:
         holiday=holiday is not None,
         mould=mould is not None,
         watched_rooms=watched,
+        other_rooms=_other_rooms(reminder),
+    )
+
+
+def _other_rooms(reminder: Mapping[str, Any] | None) -> tuple[tuple[str, str], ...]:
+    """The ``id`` and ``name`` of the entries of ``other_rooms``; one without both is skipped,
+    as the heating's validator judges them."""
+    raw = reminder.get("other_rooms") if reminder is not None else None
+    return tuple(
+        (entry["id"], entry["name"])
+        for entry in (raw if isinstance(raw, list) else [])
+        if isinstance(entry, Mapping)
+        and isinstance(entry.get("id"), str)
+        and isinstance(entry.get("name"), str)
     )
 
 
@@ -1072,6 +1105,217 @@ def remote_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
     return [{"type": "markdown", "content": remote_template(lamps.remote)}]
 
 
+# The indoor camera (work package 74, concept section 20). A tile cannot say "watching", so each
+# camera is a markdown card that does, in the message language; a tap opens Home Assistant's own
+# live view. Nothing here names a picture: no card asks for one before the tap.
+CAMERAS_HEADING = "Cameras"
+CAMERAS_NOTE = (
+    "Not an alarm system: without power, internet or the camera maker's servers it sees nothing "
+    "and says nothing."
+)
+CAMERA_LINE = """\
+{% set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
+**{{ NAME }}**: {% if is_state(SWITCH, 'on') -%}
+{{ 'beobachtet' if de else 'watching' }}
+{%- elif is_state(SWITCH, 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
+{{ 'pausiert' if de else 'paused' }}
+{%- elif is_state(SWITCH, 'off') -%}
+{{ 'beobachtet nicht' if de else 'not watching' }}
+{%- else -%}
+{{ 'nicht erreichbar' if de else 'not reachable' }}
+{%- endif %}
+"""
+CAMERA_TAP_LINE = "\n{{ 'Tippe f\u00fcr das Live-Bild.' if de else 'Tap for the live picture.' }}\n"
+
+
+def camera_card(camera: camera_file.Camera) -> Card:
+    """One camera: its name, whether its detection is watching, and, with ``live``, a tap to Home
+    Assistant's own view of the live picture."""
+    values = {
+        "NAME": json.dumps(markdown_text(camera.name), ensure_ascii=False),
+        "SWITCH": json.dumps(camera.detection),
+    }
+    # In one pass: a name that holds the other placeholder stays as it is written.
+    content = re.sub("NAME|SWITCH", lambda found: values[found[0]], CAMERA_LINE)
+    card: Card = {"type": "markdown", "content": content}
+    if camera.live is None:
+        return card
+    card["content"] = content + CAMERA_TAP_LINE
+    card["tap_action"] = {"action": "more-info", "entity": camera.live}
+    return card
+
+
+def pause_tile() -> Card:
+    """The helper "Camera paused": a tap switches it."""
+    return {
+        "type": "tile",
+        "entity": camera_file.PAUSE,
+        "name": "Camera paused",
+        "icon": "mdi:cctv-off",
+        "tap_action": {"action": "toggle"},
+        "icon_tap_action": {"action": "toggle"},
+        "hold_action": {"action": "more-info"},
+        "double_tap_action": dict(NO_ACTION),
+        "grid_options": {"columns": "full"},
+    }
+
+
+def camera_cards(cameras: Sequence[camera_file.Camera]) -> list[Card]:
+    """The heading, a card per camera, the pause and what the camera is not; nothing for none."""
+    if not cameras:
+        return []
+    return [
+        {"type": "heading", "heading": CAMERAS_HEADING, "icon": "mdi:cctv"},
+        *(camera_card(camera) for camera in cameras),
+        pause_tile(),
+        {"type": "markdown", "content": CAMERAS_NOTE, "text_only": True},
+    ]
+
+
+def away_camera_cards(cameras: Sequence[camera_file.Camera]) -> list[Card]:
+    """The cameras on the start view: each while nobody is home, and also while somebody is home
+    as long as its detection is on, so that a camera that could not be switched off is not hidden
+    (rules C3 and C8)."""
+    return [
+        camera_card(camera)
+        | {
+            "visibility": [
+                {
+                    "condition": "or",
+                    "conditions": [
+                        {"condition": "state", "entity": OCCUPIED, "state": "off"},
+                        {"condition": "state", "entity": camera.detection, "state": "on"},
+                    ],
+                }
+            ]
+        }
+        for camera in cameras
+    ]
+
+
+# "Everything off" and "Good night" (work package 76, concept section 18.3, B10 to B16). Their
+# words and the two lines under them follow the message language (section 4.5): a tile cannot
+# change its name, so each button is two tiles of which one is shown.
+MESSAGE_LANGUAGE = "input_select.cave_message_language"
+OPEN_WINDOWS = "sensor.cave_open_windows"
+BUTTONS: tuple[tuple[str, str, str, str], ...] = (
+    (lamp_file.EVERYTHING_OFF_BUTTON, "Everything off", "Alles aus", "mdi:lightbulb-group-off"),
+    (lamp_file.GOOD_NIGHT_BUTTON, "Good night", "Gute Nacht", "mdi:weather-night"),
+)
+
+LAMPS_LINE = """\
+{% set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
+{%- set ns = namespace(on=[], lost=[]) -%}
+{%- for entity, name, stays in LAMPS -%}
+{%- if is_state(entity, 'on') -%}
+{%- set mark = (' (bleibt an)' if de else ' (stays on)') if stays else '' -%}
+{%- set ns.on = ns.on + [name ~ mark] -%}
+{%- elif not is_state(entity, 'off') -%}
+{%- set ns.lost = ns.lost + [name] -%}
+{%- endif -%}
+{%- endfor -%}
+{%- if ns.on %}{{ 'An' if de else 'On' }}: {{ ns.on | join(', ') }}.
+{%- elif ns.lost -%}
+{{ 'Keine erreichbare Lampe ist an.' if de else 'No reachable lamp is on.' }}
+{%- else %}{{ 'Keine Lampe ist an.' if de else 'No lamp is on.' }}{% endif -%}
+{%- if ns.lost %} {{ 'Nicht erreichbar' if de else 'Not reachable' }}: {{
+  ns.lost | join(', ') }}.{% endif %}
+"""
+
+WINDOWS_LINE = """\
+{% set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
+{%- set names = NAMES -%}
+{%- set ns = namespace(open=[], maybe=[]) -%}
+{%- for room in state_attr('sensor.cave_open_windows', 'rooms') or [] -%}
+{%- set name = names.get(room.id, room.id | replace('_', ' ')) -%}
+{%- if room.source == 'contact' %}{% set ns.open = ns.open + [name] -%}
+{%- else %}{% set ns.maybe = ns.maybe + [name] %}{% endif -%}
+{%- endfor -%}
+{%- set watched = (state_attr('sensor.cave_open_windows', 'watched') or []) | count -%}
+{%- if ns.open %}{{ 'Fenster offen' if de else 'Window open' }}: {{
+  ns.open | join(', ') }}. {% endif -%}
+{%- if ns.maybe %}{{ 'Vielleicht offen' if de else 'Maybe open' }}: {{
+  ns.maybe | join(', ') }}. {% endif -%}
+{%- if not ns.open and not ns.maybe -%}
+{{ 'Kein offenes Fenster bekannt.' if de else 'No open window known.' }} {% endif -%}
+{%- if watched < ROOMS -%}
+{{ 'Überwacht: %d von ROOMS Räumen.' % watched if de else 'Watched: %d of ROOMS rooms.' % watched }}
+{%- endif %}
+"""
+
+
+def _language_condition(german: bool) -> Card:
+    key = "state" if german else "state_not"
+    return {"condition": "state", "entity": MESSAGE_LANGUAGE, key: "Deutsch"}
+
+
+def _press_tile(button: str, name: str, icon: str, *, german: bool, full: bool) -> Card:
+    """One of the two buttons: a press at once, without a question (B12)."""
+    press = _perform("input_button.press", button, {})
+    card: Card = {
+        "type": "tile",
+        "entity": button,
+        "name": name,
+        "icon": icon,
+        "hide_state": True,
+        "tap_action": press,
+        "icon_tap_action": dict(press),
+        "hold_action": dict(NO_ACTION),
+        "visibility": [_language_condition(german)],
+    }
+    if full:
+        card["grid_options"] = {"columns": "full"}
+    return card
+
+
+def lamps_line_template(lamps: lamp_file.Lamps) -> str:
+    """The lamps that are on, those of ``stays_on`` marked, and those that cannot be reached
+    (B13). Each name is a Jinja string literal of the text escaped for Markdown."""
+    stays = lamps.stays_on or frozenset()
+    rows = ",\n  ".join(
+        "["
+        + ", ".join(
+            (
+                json.dumps(lamp.entity),
+                json.dumps(markdown_text(lamp.name), ensure_ascii=False),
+                "true" if lamp.id in stays else "false",
+            )
+        )
+        + "]"
+        for lamp in lamps.lamps
+    )
+    return LAMPS_LINE.replace("LAMPS", f"[{rows}]")
+
+
+def windows_line_template(home: Home) -> str:
+    """The open windows as known (B14): by contact "open", else "maybe open", and how many of the
+    home's rooms are watched when not every one is. It never says that all are closed. The names
+    are the file's, not the sensor's."""
+    names = {room_id: markdown_text(name) for room_id, name in home.room_names.items()}
+    rows = ",\n  ".join(
+        f"{json.dumps(room_id)}: {json.dumps(name, ensure_ascii=False)}"
+        for room_id, name in names.items()
+    )
+    return WINDOWS_LINE.replace("ROOMS", str(len(names))).replace("NAMES", f"{{{rows}}}")
+
+
+def good_night_cards(home: Home, lamps: lamp_file.Lamps | None) -> list[Card]:
+    """ "Everything off", "Good night" (with ``good_night``) and the lines under them; nothing
+    for a home without a lamp."""
+    if lamps is None or not lamps.lamps:
+        return []
+    night = lamps.stays_on is not None
+    cards = [
+        _press_tile(button, german if de else english, icon, german=de, full=not night)
+        for button, english, german, icon in BUTTONS[: 2 if night else 1]
+        for de in (False, True)
+    ]
+    text = lamps_line_template(lamps)
+    if night:
+        text += "\n" + windows_line_template(home)  # a paragraph of its own
+    return [*cards, {"type": "markdown", "content": text, "text_only": True}]
+
+
 def _home_mode_action(name: str, icon: str, shown_in: str, option: str, text: str) -> Card:
     """A home-wide action behind a confirmation, shown only in the home mode it leaves."""
     action = _perform("select.select_option", HOME_MODE, {"option": option}, text)
@@ -1259,7 +1503,12 @@ def _mould_room_sections(room: Room) -> list[dict[str, Any]]:
     ]
 
 
-def _room_view(room: Room, preheat: bool, lamps: Sequence[lamp_file.Lamp] = ()) -> dict[str, Any]:
+def _room_view(
+    room: Room,
+    preheat: bool,
+    lamps: Sequence[lamp_file.Lamp] = (),
+    cameras: Sequence[camera_file.Camera] = (),
+) -> dict[str, Any]:
     """The room's own page: its full card, its warm-up buttons and its week, and the tiles of the
     lamps that name the room."""
     more: list[Card] = [
@@ -1268,6 +1517,8 @@ def _room_view(room: Room, preheat: bool, lamps: Sequence[lamp_file.Lamp] = ()) 
         *_week_cards([room], preheat),
     ]
     lit = [_section(lamp_cards(lamps))] if lamps else []
+    if cameras:
+        lit.append(_section(camera_cards(cameras)))
     return {
         "title": room.name,
         "path": room_path(room),
@@ -1520,6 +1771,8 @@ class Laundry:
     """The machines, in the order of the file."""
 
     machines: tuple[LaundryMachine, ...] = ()
+    priced: bool = False
+    """Whether the file names a price entity, so that the card names what a run cost."""
 
 
 def laundry_entities(machine: str) -> dict[str, str]:
@@ -1559,7 +1812,7 @@ def parse_laundry(data: Any) -> Laundry:
             raise DashboardError(f"machine {machine_id}: name must be a non-empty text")
         kind = item.get("kind", machine_id)
         machines.append(LaundryMachine(machine_id, name.strip(), str(kind)))
-    return Laundry(tuple(machines))
+    return Laundry(tuple(machines), data.get("price_entity") is not None)
 
 
 def load_laundry(path: Path) -> Laundry:
@@ -1585,6 +1838,15 @@ def laundry_template(laundry: Laundry) -> str:
     lines: list[str] = []
     for machine in laundry.machines:
         entity = json.dumps(laundry_entities(machine.id)["state"])
+        euros = (
+            [
+                "  {%- if s.attributes.euros is number %}",
+                "  {{- ', ' ~ ('%.2f' | format(s.attributes.euros)) ~ ' €' }}",
+                "  {%- endif %}",
+            ]
+            if laundry.priced
+            else []
+        )
         lines += [
             f"{{% set s = states[{entity}] -%}}",
             f"- **{markdown_text(machine.name)}**: {{{{ s.state if s else 'not loaded' }}}}",
@@ -1594,7 +1856,7 @@ def laundry_template(laundry: Laundry) -> str:
             "  {%- if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}",
             "  {{- ' (' ~ s.attributes.duration ~ ' min' }}",
             "  {%- if s.attributes.energy is number %}{{ ', ' ~ s.attributes.energy ~ ' kWh' }}",
-            "  {%- endif %})",
+            *(["  {%- endif %}", *euros, "  {{- ')' }}"] if euros else ["  {%- endif %})"]),
             "  {%- endif %}",
         ]
     return "\n".join(lines) + "\n"
@@ -1638,6 +1900,119 @@ def _laundry_section(laundry: Laundry) -> dict[str, Any]:
         ]
     cards.append({"type": "markdown", "content": laundry_template(laundry)})
     return _section(cards)
+
+
+# ---------------------------------------------------------------------------------------------
+# Expected parcels (concept section 19)
+# ---------------------------------------------------------------------------------------------
+
+PARCELS = "sensor.cave_parcels"
+# The version of parcels.yaml this generator reads; the file holds nothing the cards show.
+PARCELS_VERSION = 1
+
+
+def load_parcels(path: Path) -> bool:
+    """Read a ``parcels.yaml``: a home with parcels. The mailbox it names is not read."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise DashboardError(f"{path}: no such file") from None
+    except (OSError, UnicodeDecodeError) as err:
+        raise DashboardError(f"{path}: cannot be read: {type(err).__name__}") from None
+    except yaml.YAMLError:
+        raise DashboardError(f"{path}: not valid YAML") from None
+    if not isinstance(data, Mapping) or data.get("version") != PARCELS_VERSION:
+        raise DashboardError(f"{path}: not a parcels.yaml of version {PARCELS_VERSION}")
+    return True
+
+
+# The words of one parcel of the list, and the list's line: its day and window, or its status.
+# A day with a `day_latest` ("1-2 Werktage") is said as "by" the last one.
+_PARCEL_MACROS = """\
+{%- set carriers = {'dhl': 'DHL', 'hermes': 'Hermes', 'dpd': 'DPD', 'ups': 'UPS',
+                    'amazon': 'Amazon'} -%}
+{%- macro when(p) -%}
+{%- set last = p.day_latest or p.day -%}
+{%- if p.status == 'ready_for_pickup' %}ready for pickup
+{%- elif p.status == 'not_delivered' %}could not be delivered
+{%- elif p.status == 'delivered' %}delivered
+{%- elif p.overdue %}overdue
+{%- elif not last %}on its way
+{%- else -%}
+{%- if p.day_latest %}by {% endif -%}
+{%- if last == now().date().isoformat() %}today
+{%- elif last == (now() + timedelta(days=1)).date().isoformat() %}tomorrow
+{%- else %}{{ (last | as_datetime).strftime('%a %d.%m.') }}
+{%- endif -%}
+{%- if p['from'] and p.until %} {{ p['from'] }}\u2013{{ p.until }}
+{%- elif p.until %} by {{ p.until }}
+{%- endif -%}
+{%- endif -%}
+{%- endmacro -%}
+"""
+
+
+def parcels_summary_template() -> str:
+    """The start view's card: the number of parcels and the next arrival."""
+    return (
+        _PARCEL_MACROS + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}\n"
+        "{%- set n = states('sensor.cave_parcels') | int(0) -%}\n"
+        "{%- set today = now().date().isoformat() -%}\n"
+        "{%- set found = namespace(today=none, shop=none, later=none) -%}\n"
+        "{%- for p in list\n"
+        "      if p.status not in ['delivered', 'not_delivered'] and not p.overdue -%}\n"
+        "{%- if p.status == 'ready_for_pickup' -%}\n"
+        "{%- set found.shop = found.shop or p -%}\n"
+        "{%- elif (p.day_latest or p.day or '') >= today -%}\n"
+        "{%- if p.day <= today -%}{%- set found.today = found.today or p -%}\n"
+        "{%- else -%}{%- set found.later = found.later or p -%}{%- endif -%}\n"
+        "{%- endif -%}\n"
+        "{%- endfor -%}\n"
+        "{%- set next = found.today or found.shop or found.later -%}\n"
+        "**{% if n %}{{ n }} parcel{{ 's' if n > 1 }}{% else %}Parcel delivered{% endif %}**"
+        " \u203a\n"
+        "\n"
+        "{% if next %}{{ carriers[next.carrier] }} {{ when(next) }}"
+        "{% elif n %}On its way{% endif %}\n"
+    )
+
+
+def parcels_list_template() -> str:
+    """The list on "More": every parcel, and the mailbox unreachable for a day."""
+    return (
+        _PARCEL_MACROS + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}\n"
+        "{%- set since = state_attr('sensor.cave_parcels', 'mailbox_since') -%}\n"
+        "{%- for p in list %}\n"
+        "- **{{ carriers[p.carrier] }}**: {{ when(p) }}\n"
+        "{%- else %}\n"
+        "No parcel is expected.\n"
+        "{%- endfor %}\n"
+        "{%- if since and as_timestamp(now()) - as_timestamp(since) > 86400 %}\n"
+        "\n"
+        "The mailbox has not been reachable for more than a day, so the list may be out of date.\n"
+        "{%- endif %}\n"
+    )
+
+
+def parcels_status() -> Card:
+    """The start view's card, only while a parcel is expected or was delivered today."""
+    return {
+        "type": "markdown",
+        "content": parcels_summary_template(),
+        "tap_action": _navigate(MORE_PATH),
+        "visibility": [
+            {"condition": "numeric_state", "entity": PARCELS, "attribute": "listed", "above": 0}
+        ],
+    }
+
+
+def _parcels_section() -> dict[str, Any]:
+    return _section(
+        [
+            {"type": "heading", "heading": "Parcels", "icon": "mdi:package-variant-closed"},
+            {"type": "markdown", "content": parcels_list_template()},
+        ]
+    )
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1961,6 +2336,9 @@ class Costs:
     advance: bool = False
     cooling: tuple[str, ...] = ()
     """The rooms whose cooling is costed (``cooling.rooms``), in the order of the file."""
+    devices: tuple[tuple[str, str], ...] = ()
+    """``(id, name)`` of the measured devices (``electricity.devices``), in the order of the
+    file."""
 
 
 def _text(value: Any) -> str:
@@ -2006,8 +2384,27 @@ def parse_costs(data: Any, home: Home) -> Costs:
     ]
     rooms = tuple((room, names[room]) for room in dict.fromkeys(order))
     return Costs(
-        tuple(radiators), rooms, data.get("advance_payment") is not None, _costed_rooms(data)
+        tuple(radiators),
+        rooms,
+        data.get("advance_payment") is not None,
+        _costed_rooms(data),
+        _measured_devices(data),
     )
+
+
+def _measured_devices(data: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    electricity = data.get("electricity")
+    if electricity is None:
+        return ()
+    if not isinstance(electricity, Mapping) or not isinstance(electricity.get("devices"), list):
+        raise DashboardError("electricity: expected a mapping with a `devices` list")
+    found: dict[str, str] = {}
+    for index, item in enumerate(electricity["devices"]):
+        device = item.get("id") if isinstance(item, Mapping) else None
+        if not isinstance(device, str) or not COST_ID.fullmatch(device):
+            raise DashboardError(f"electricity.devices[{index}]: id {device!r} must be a slug")
+        found[device] = _text(item.get("name")) or device
+    return tuple(found.items())
 
 
 def _costed_rooms(data: Mapping[str, Any]) -> tuple[str, ...]:
@@ -2320,10 +2717,57 @@ No euros: {{ state_attr(s, 'not_priced') }}.
 """
 
 
+# The devices dearest first, by this year: by euros where every one has them, else by kWh.
+ELECTRICITY_TEMPLATE = """\
+{% set devices = DEVICES %}
+{% set ns = namespace(rows=[], euros=true) -%}
+{% for id, name in devices -%}
+{% set s = 'sensor.cave_costs_' ~ id ~ '_electricity_this_year' -%}
+{% set e = state_attr(s, 'euros') -%}
+{% if e is none and is_number(states(s)) %}{% set ns.euros = false %}{% endif -%}
+{% set ns.rows = ns.rows + [[id, name, e if e is not none else 0, states(s) | float(0)]] -%}
+{% endfor -%}
+{% set ordered = ns.rows | sort(attribute='2' if ns.euros else '3', reverse=true) -%}
+{% set scopes = ordered + [['home', 'Measured devices']] %}
+{% for periods in [
+  EARLIER,
+  LATER] %}
+<table width="100%">
+<tr>{% for period, title in periods %}{#
+#}<th width="33%" align="right">{{ title }}</th>{% endfor %}</tr>
+{%- for row in scopes %}
+<tr><th colspan="3" align="left">{{ row[1] | e }}</th></tr>
+<tr>{% for period, title in periods %}{#
+#}{% set s = 'sensor.cave_costs_' ~ row[0] ~ '_electricity_' ~ period -%}
+<td align="right">{{ (states(s) ~ '\u00a0kWh') if is_number(states(s)) else '-' }}{#
+#}{% set euros = state_attr(s, 'euros') -%}
+{{ ('<br>' ~ ('%.2f' | format(euros)) ~ '\u00a0€') if euros is not none else '' }}</td>{#
+#}{% endfor %}</tr>
+{%- endfor %}
+</table>
+
+{% endfor %}
+{% set s = 'sensor.cave_costs_home_electricity_this_year' -%}
+{% set held = state_attr(s, 'held') or [] -%}
+{% if held %}
+**Held** (not counted, see the problem): {% for hour in held %}{% set t = as_datetime(hour) %}{#
+#}{{ t.day }} {{ t.strftime('%B %Y, %H:%M') }}{{ '; ' if not loop.last else '.' }}{% endfor %}
+{% endif -%}
+{% if state_attr(s, 'not_priced') %}
+No euros: {{ state_attr(s, 'not_priced') }}.
+{% endif %}
+*Read* from each plug's counter. Only the devices measured by a plug, dearest first this year. {#
+#}Left out: the basic charge of the electricity contract, and the cooling, which is counted on {#
+#}its own. So this is not the flat's electricity.
+*{{ state_attr(s, 'note') or '' }}*
+"""
+
+
 def _template(text: str, **values: str) -> str:
-    for key, value in values.items():
-        text = text.replace(key, value)
-    return text
+    """Fill in all keys in one pass, so that a key inside a value, such as a name in capitals,
+    stays as it is."""
+    keys = "|".join(sorted(map(re.escape, values), key=len, reverse=True))
+    return re.sub(keys, lambda match: values[match[0]], text)
 
 
 def _exchanges_text(costs: Costs) -> str:
@@ -2370,6 +2814,41 @@ def _cooling_costs_section(cooled: Sequence[tuple[str, str]]) -> dict[str, Any]:
                 "stat_types": ["change"],
                 "chart_type": "bar",
                 "days_to_show": 31,
+            },
+        ]
+    )
+
+
+def _html_rows(rows: Sequence[tuple[str, str]]) -> str:
+    """A Jinja list of ``[id, name]`` pairs, names as they are: for a template that writes HTML
+    and escapes them there (Markdown is not read inside an HTML block)."""
+    items = ",\n".join(
+        f"  [{json.dumps(key)}, {json.dumps(' '.join(name.split()), ensure_ascii=False)}]"
+        for key, name in rows
+    )
+    return f"[\n{items}\n]"
+
+
+def _electricity_section(devices: Sequence[tuple[str, str]]) -> dict[str, Any]:
+    """What each measured device used and cost (rules K12 to K16): a line per device, dearest
+    first, and their sum, for the cooling's periods."""
+    # A device's name has a row of its own above its figures, and three periods make a table: so
+    # the tables fit a phone's width whatever the devices are called.
+    half = len(COOLING_PERIODS) // 2
+    earlier, later = json.dumps(COOLING_PERIODS[:half]), json.dumps(COOLING_PERIODS[half:])
+    return _section(
+        [
+            {"type": "heading", "heading": "Electricity", "icon": "mdi:flash"},
+            {
+                "type": "markdown",
+                "content": _template(
+                    ELECTRICITY_TEMPLATE, DEVICES=_html_rows(devices), EARLIER=earlier, LATER=later
+                ),
+                "entity_id": [
+                    f"sensor.cave_costs_{scope}_electricity_{period}"
+                    for scope in ["home", *(device for device, _name in devices)]
+                    for period, _title in COOLING_PERIODS
+                ],
             },
         ]
     )
@@ -2545,6 +3024,7 @@ def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
             euros,
             estimate,
             *([_cooling_costs_section(cooled)] if cooled else []),
+            *([_electricity_section(costs.devices)] if costs.devices else []),
             calculator,
             bills,
         ],
@@ -2893,6 +3373,8 @@ def more_words(
     garage: Garage | None,
     cooling: Cooling | None,
     laundry: Laundry | None,
+    parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> str:
     """What the "More" view holds, in the order it shows it, for the entry that opens it."""
     # Short words: the card's line stays within the generated file's lines (yamllint, 120).
@@ -2907,6 +3389,10 @@ def more_words(
         parts.append("cooling")
     if laundry is not None:
         parts.append("laundry")
+    if parcels:
+        parts.append("parcels")
+    if cameras is not None and cameras.cameras:
+        parts.append("cameras")
     if home.rooms or home.watched_rooms:
         parts.append("temperatures")
     parts.append("maintenance")
@@ -2922,6 +3408,8 @@ def _start_view(
     cooling: Cooling | None,
     lamps: lamp_file.Lamps | None,
     laundry: Laundry | None,
+    parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> dict[str, Any]:
     """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
     every room on one line with its open window, the lamps, what has something to say now (the
@@ -2931,9 +3419,17 @@ def _start_view(
         to_say.append(garage_status(garage))
     to_say.extend(cooling_status(room) for room in (cooling.rooms if cooling else ()))
     to_say.extend(laundry_status(machine) for machine in (laundry.machines if laundry else ()))
-    more = _link("More", more_words(home, garage, cooling, laundry), MORE_PATH)
-    # Under the lamps' tiles, what the remote's buttons do (rule B7).
-    lit = [*lamp_cards(lamps.lamps if lamps is not None else ()), *remote_cards(lamps)]
+    if parcels:
+        to_say.append(parcels_status())
+    more = _link("More", more_words(home, garage, cooling, laundry, parcels, cameras), MORE_PATH)
+    watching = away_camera_cards(cameras.cameras if cameras is not None else ())
+    # Under the lamps' tiles the two buttons with their lines (B13, B14), and what the remote's
+    # buttons do (B7).
+    lit = [
+        *lamp_cards(lamps.lamps if lamps is not None else ()),
+        *good_night_cards(home, lamps),
+        *remote_cards(lamps),
+    ]
     return {
         "title": "Home",
         "path": ROOMS_PATH,
@@ -2943,6 +3439,7 @@ def _start_view(
             _section([_banner(home.rooms), *_who_is_home(home)]),
             _section(_rooms_cards(home)),
             *([_section(lit)] if lit else []),
+            *([_section(watching)] if watching else []),
             _section([*to_say, more]),
         ],
     }
@@ -2953,6 +3450,8 @@ def _more_view(
     garage: Garage | None,
     cooling: Cooling | None,
     laundry: Laundry | None,
+    parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> dict[str, Any]:
     """What moved off the start view, each section as it was: the ways to maintenance and the
     insights, the home's settings, the mould risk, the week plan, the garage door, the cooled
@@ -2975,6 +3474,7 @@ def _more_view(
         )
     week = _week_cards(home.rooms, home.preheat)
     graph = temperature_graph(home)
+    seen = camera_cards(cameras.cameras if cameras is not None else ())
     return {
         "title": "More",
         "path": MORE_PATH,
@@ -2988,6 +3488,8 @@ def _more_view(
             *([_garage_section(garage)] if garage is not None else []),
             *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
             *([_laundry_section(laundry)] if laundry is not None else []),
+            *([_parcels_section()] if parcels else []),
+            *([_section(seen)] if seen else []),
             *([_section(graph)] if graph else []),
         ],
     }
@@ -3091,7 +3593,11 @@ def _outdoor(home: Home) -> dict[str, str]:
 
 
 def wall_card(
-    home: Home, lamps: lamp_file.Lamps | None = None, laundry: Laundry | None = None
+    home: Home,
+    lamps: lamp_file.Lamps | None = None,
+    laundry: Laundry | None = None,
+    parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> Card:
     """The wall card's configuration: the rooms in the file's order, then the watched ones."""
     rooms: list[Card] = []
@@ -3111,6 +3617,7 @@ def wall_card(
     for index, card in enumerate(rooms):
         card["icon"] = room_icon(card["id"], card["name"])
         card["color"] = ROOM_COLOURS[index % len(ROOM_COLOURS)]
+    stays_on = (lamps.stays_on if lamps is not None else None) or frozenset[str]()
     found: Card = {
         "type": "custom:cave-wall-card",
         "settings_path": f"{DASHBOARD_URL}/{ROOMS_PATH}",
@@ -3128,23 +3635,47 @@ def wall_card(
         **_outdoor(home),
         "lamps": [
             {"entity": lamp.entity, "name": lamp.name}
+            | ({"stays_on": True} if lamp.id in stays_on else {})
             for lamp in (lamps.lamps if lamps is not None else ())
         ],
         "alerts": [
             {"entity": f"sensor.cave_attention_{kind}", "kind": kind} for kind in ATTENTION_KINDS
         ],
     }
+    if cameras is not None and cameras.cameras:
+        # Shown only while the occupancy sensor is off; a tap opens the live view, nothing else.
+        found["occupied"] = OCCUPIED
+        found["camera_pause"] = camera_file.PAUSE
+        found["cameras"] = [
+            {"name": camera.name, "detection": camera.detection}
+            | ({"live": camera.live} if camera.live else {})
+            for camera in cameras.cameras
+        ]
     if home.rooms:
         found["home_mode"] = HOME_MODE
+    if lamps is not None and lamps.lamps:
+        found["everything_off"] = lamp_file.EVERYTHING_OFF_BUTTON
+        if lamps.stays_on is not None:
+            found["good_night"] = {
+                "button": lamp_file.GOOD_NIGHT_BUTTON,
+                "windows": OPEN_WINDOWS,
+                "rooms": len(home.room_names),
+            }
+    if parcels:
+        found["parcels"] = {"entity": PARCELS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
     return found
 
 
 def wall_dashboard(
-    home: Home, lamps: lamp_file.Lamps | None = None, laundry: Laundry | None = None
+    home: Home,
+    lamps: lamp_file.Lamps | None = None,
+    laundry: Laundry | None = None,
+    parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> dict[str, Any]:
     """The wall dashboard: one card that fills the screen, or a note in a home without rooms."""
     if home.rooms or home.watched_rooms:
-        card = wall_card(home, lamps, laundry)
+        card = wall_card(home, lamps, laundry, parcels, cameras)
     else:
         card = {
             "type": "markdown",
@@ -3327,27 +3858,38 @@ def build_dashboard(
     lamps: lamp_file.Lamps | None = None,
     laundry: Laundry | None = None,
     plan: plan_file.Plan | None = None,
+    parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
     tile per lamp on the start view and on the page of the room it names, with ``laundry`` the
-    laundry's card, with ``plan`` the plan view.
+    laundry's card, with ``plan`` the plan view, with ``parcels`` the parcels' cards, with
+    ``cameras`` a card per camera on More and on the page of its room, and on the start view
+    while nobody is home.
 
     The tabs are the start view (Home), Costs (with costs), Plan (with a plan) and More; after
     them, as subviews, maintenance and the insights, whose back arrow leads to More, and each
     room's page, which its line opens and whose back arrow leads to the start view.
     """
-    views: list[dict[str, Any]] = [_start_view(home, garage, cooling, lamps, laundry)]
+    views: list[dict[str, Any]] = [
+        _start_view(home, garage, cooling, lamps, laundry, parcels, cameras)
+    ]
     if costs is not None:
         views.append(_costs_view(costs, cooling))
     if plan is not None:
         views.append(_plan_view(plan, home, lamps, laundry))
-    views.append(_more_view(home, garage, cooling, laundry))
+    views.append(_more_view(home, garage, cooling, laundry, parcels, cameras))
     views.append(_subview_of_more(_maintenance_view(home)))
     if home.insights:
         views.append(_subview_of_more(_insights_view(home)))
     views.extend(
-        _room_view(room, home.preheat, lamps.in_room(room.id) if lamps is not None else ())
+        _room_view(
+            room,
+            home.preheat,
+            lamps.in_room(room.id) if lamps is not None else (),
+            cameras.in_room(room.id) if cameras is not None else (),
+        )
         for room in home.rooms
     )
     dashboard: dict[str, Any] = {"title": "Heating", "views": views}
@@ -3529,14 +4071,34 @@ def render(dashboard: Mapping[str, Any], header: str = "") -> str:
     return (header or HEADER) + body
 
 
-def load_lamps(path: Path, source: Path, garage: Path | None = None) -> lamp_file.Lamps:
+def load_lamps(
+    path: Path, source: Path, garage: Path | None = None, laundry: Path | None = None
+) -> lamp_file.Lamps:
     """Read and validate a ``lamps.yaml`` against the ``heating.yaml`` at ``source`` and the
-    ``garage.yaml`` at ``garage``, if any, with the validator's own rules (``tools/lamps.py``):
-    the garage door's relay is never a lamp's tile. A problem is one line."""
+    ``garage.yaml`` at ``garage`` and the ``laundry.yaml`` at ``laundry``, if any, with the
+    validator's own rules (``tools/lamps.py``): neither the garage door's relay nor a machine's
+    switch is ever a lamp's tile. A problem is one line."""
     try:
         door = lamp_file.load_garage(garage) if garage is not None else None
-        return lamp_file.load(path, lamp_file.load_heating(source), door)
+        washed = lamp_file.load_laundry(laundry) if laundry is not None else None
+        return lamp_file.load(path, lamp_file.load_heating(source), door, washed)
     except lamp_file.LampsError as err:
+        raise DashboardError(" ".join(err.errors)) from None
+
+
+def load_cameras(
+    path: Path,
+    source: Path,
+    garage: Path | None = None,
+    lamps: Path | None = None,
+    laundry: Path | None = None,
+) -> camera_file.Cameras:
+    """Read and validate a ``cameras.yaml`` against the ``heating.yaml`` at ``source`` and the
+    other files, if any, with the validator's own rules (``tools/cameras.py``). A problem is one
+    line."""
+    try:
+        return camera_file.load(path, source, garage, lamps, laundry)
+    except camera_file.CamerasError as err:
         raise DashboardError(" ".join(err.errors)) from None
 
 
@@ -3562,17 +4124,23 @@ def render_file(
     lamps: Path | None = None,
     laundry: Path | None = None,
     plan: Path | None = None,
+    parcels: Path | None = None,
+    cameras: Path | None = None,
 ) -> str:
     """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
-    ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``) and return the dashboard text."""
+    ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``, a ``cameras.yaml``) and return the
+    dashboard text."""
     home = load_home(source)
     cost_view = load_costs(costs, home) if costs is not None else None
     door = load_garage(garage) if garage is not None else None
     cooled = load_cooling(cooling) if cooling is not None else None
-    lit = load_lamps(lamps, source, garage) if lamps is not None else None
+    lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
     placed = load_plan(plan, source, lamps, laundry) if plan is not None else None
-    return render(build_dashboard(home, cost_view, door, cooled, lit, machines, placed))
+    mail = load_parcels(parcels) if parcels is not None else False
+    seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
+    dashboard = build_dashboard(home, cost_view, door, cooled, lit, machines, placed, mail, seen)
+    return render(dashboard)
 
 
 def render_wall_file(
@@ -3580,24 +4148,38 @@ def render_wall_file(
     garage: Path | None = None,
     lamps: Path | None = None,
     laundry: Path | None = None,
+    parcels: Path | None = None,
+    cameras: Path | None = None,
 ) -> str:
     """The text of ``dashboards/wall.yaml`` for the same files."""
-    lit = load_lamps(lamps, source, garage) if lamps is not None else None
+    lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
-    return render(wall_dashboard(load_home(source), lit, machines), WALL_HEADER)
+    mail = load_parcels(parcels) if parcels is not None else False
+    seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
+    return render(wall_dashboard(load_home(source), lit, machines, mail, seen), WALL_HEADER)
 
 
 def automation_files(
-    source: Path, lamps: Path | None, garage: Path | None = None
+    source: Path,
+    lamps: Path | None,
+    garage: Path | None = None,
+    laundry: Path | None = None,
+    cameras: Path | None = None,
 ) -> dict[str, str]:
     """The files of the directory of generated automations, by name, for a ``heating.yaml`` and
-    the applied ``lamps.yaml``, if there is one: B3's automations and the remote's in
-    ``lamps.yaml`` while a lamp is switched off when the home is away or a button is mapped;
-    nothing without either."""
-    if lamps is None:
-        return {}
-    found = lamp_file.automations(load_lamps(lamps, source, garage))
-    return {lamp_file.AUTOMATIONS_FILE: lamp_file.render_automations(found)} if found else {}
+    the applied ``lamps.yaml``, if there is one: B3's automations, the remote's, the dusk rule's
+    and the buttons' in ``lamps.yaml`` while the file has a lamp; the cameras' rules C1 to C5 in
+    ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera."""
+    files: dict[str, str] = {}
+    if lamps is not None:
+        found = lamp_file.automations(load_lamps(lamps, source, garage, laundry))
+        if found:
+            files[lamp_file.AUTOMATIONS_FILE] = lamp_file.render_automations(found)
+    if cameras is not None:
+        seen = load_cameras(cameras, source, garage, lamps, laundry)
+        if items := camera_file.automations(seen):
+            files[camera_file.AUTOMATIONS_FILE] = camera_file.render_automations(items)
+    return files
 
 
 def write_automations(directory: Path, files: Mapping[str, str]) -> None:
@@ -3621,7 +4203,8 @@ def write_automations(directory: Path, files: Mapping[str, str]) -> None:
         _write_atomically(directory / name, text)
     for entry in sorted(directory.iterdir()):
         stale = (entry.suffix == ".yaml" and entry.name not in files) or any(
-            entry.name.startswith(f".{name}.") for name in (*files, lamp_file.AUTOMATIONS_FILE)
+            entry.name.startswith(f".{name}.")
+            for name in (*files, lamp_file.AUTOMATIONS_FILE, camera_file.AUTOMATIONS_FILE)
         )
         if stale and (entry.is_symlink() or entry.is_file()):
             entry.unlink()
@@ -3684,9 +4267,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         "with dusk (concept section 18)",
     )
     parser.add_argument(
+        "--cameras",
+        type=Path,
+        help="the applied cameras.yaml: adds a card per camera, and with --automations the "
+        "automations of concept section 20",
+    )
+    parser.add_argument(
         "--laundry",
         type=Path,
         help="the applied laundry.yaml: adds the laundry's card (concept section 17)",
+    )
+    parser.add_argument(
+        "--parcels",
+        type=Path,
+        help="the applied parcels.yaml: adds the parcels' cards (concept section 19)",
     )
     parser.add_argument(
         "--plan",
@@ -3697,7 +4291,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--automations",
         type=Path,
         help="the directory of generated automations, which only the generator writes: it "
-        "holds the lamps' automations with --lamps, and none of the generator's files without",
+        "holds the lamps' automations with --lamps, the cameras' with --cameras, and none of "
+        "the generator's files without",
     )
     args = parser.parse_args(argv)
     source = cast(Path, args.source)
@@ -3713,9 +4308,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             lamps,
             cast(Path | None, args.laundry),
             cast(Path | None, args.plan),
+            cast(Path | None, args.parcels),
+            cast(Path | None, args.cameras),
         )
         files = (
-            automation_files(source, lamps, cast(Path | None, args.garage))
+            automation_files(
+                source,
+                lamps,
+                cast(Path | None, args.garage),
+                cast(Path | None, args.laundry),
+                cast(Path | None, args.cameras),
+            )
             if args.automations is not None
             else None
         )
@@ -3728,6 +4331,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.garage),
                 lamps,
                 cast(Path | None, args.laundry),
+                cast(Path | None, args.parcels),
+                cast(Path | None, args.cameras),
             )
             _write_atomically(args.output.with_name(WALL_FILE), wall)
             _write_atomically(args.output, text)

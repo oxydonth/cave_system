@@ -175,7 +175,7 @@ check "Home Assistant's configuration entries are those from before" \
 # The restore's alert was about the stack and went out while it was stopped, so it counts as the
 # incident's alert: the watch's next run sends the all-clear. The run is started as its timer
 # starts it, rather than waited for (up to five minutes); the part "watch" shows the timer's runs.
-step "the watch's next run, started as its timer starts it" vm 'sudo systemctl start cave-watch.service'
+step "the watch's next run, started as its timer starts it" run_the_watch
 check "the watch sends the all-clear" wait_until 30 2 alert_count_is "$((alerts_before + 4))"
 check "the alerts of this part: restore stopped half-way, no backup twice, healthy again" \
   equals "$(printf '%s\n' "cave-server: restore stopped half-way (token: true)" \
@@ -232,7 +232,7 @@ check "cave status exits 0 after the undo" exits 0 cave status
 # The restore's alert was about the stack and went out while it was not healthy, so it is the
 # incident's alert: the watch's next run sends the all-clear (or a run while the stack had become
 # healthy before the undo did).
-step "the watch's next run, started as its timer starts it" vm 'sudo systemctl start cave-watch.service'
+step "the watch's next run, started as its timer starts it" run_the_watch
 check "the watch sends the all-clear" wait_until 30 2 alert_count_is "$((alerts_before_unhealthy + 2))"
 check "the alerts of the restore that ended not healthy: restored stack not healthy, healthy again" \
   equals "$(printf '%s\n' "cave-server: restored stack not healthy (token: true)" \

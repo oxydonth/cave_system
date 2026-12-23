@@ -17,6 +17,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from ..texts import msg
+
 COMMIT = re.compile(r"[0-9a-f]{40}")
 """A commit as ``git rev-parse --verify`` writes it into the record."""
 SNAPSHOT = re.compile(r"\d{4}-[A-Za-z0-9._-]{1,80}")
@@ -47,14 +49,14 @@ def entries_problem(value: Any, place: str, is_record: Callable[[str], bool]) ->
     ``None``. ``is_record`` tells a name in ``.cave`` that is one of the commands' own records
     (``_server.is_record``)."""
     if not isinstance(value, list):
-        return f"{place} is not a list of state entries"
+        return msg("record.not_list", place=place)
     for index, entry in enumerate(value):
         if (
             entry == ".cave"
             or not matches(STATE_ENTRY, entry)
             or (entry.startswith(".cave/") and is_record(entry.removeprefix(".cave/")))
         ):
-            return f"{place}[{index}] is not the name of a state entry"
+            return msg("record.not_entry", place=f"{place}[{index}]")
     return None
 
 

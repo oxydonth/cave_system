@@ -1037,6 +1037,35 @@ def test_three_nights_with_one_waiting_give_one_message_and_one_when_it_works(ho
     assert headlines(alerts) == ["offsite upload waiting", "offsite upload works again"]
 
 
+def test_the_phone_gets_german_and_the_alert_english(home, alerts, fake_ha, write_token):
+    write_token()
+    fake_ha.services["script"] = ["cave_notify"]
+    fake_ha.states["input_select.cave_message_language"] = {"state": "Deutsch"}
+    name = _uploaded(home)
+    fake_ha.service_calls.clear()
+    kept = (home.box / name).read_bytes()
+    (home.box / name).unlink()
+    assert home.cave("--check")[0] == 1
+    (home.box / name).write_bytes(kept)
+    assert home.cave("--check")[0] == 0
+
+    assert [data for _domain, _service, data in fake_ha.service_calls] == [
+        {
+            "title": "cave: Sicherung außer Haus",
+            "message": "Der Test der Sicherung außer Haus ist fehlgeschlagen: die zuletzt "
+            "hochgeladene Datei liegt nicht mehr beim Anbieter.",
+        },
+        {
+            "title": "cave: Sicherung außer Haus",
+            "message": "Der Test der Sicherung außer Haus ist wieder erfolgreich.",
+        },
+    ]
+    assert [body.partition("\n\n")[0] for _headline, body in alerts] == [
+        f"The test of the backup outside the home failed: {_offsite_test.MISSING}.",
+        "The test of the backup outside the home passes again.",
+    ]
+
+
 def test_an_alert_that_did_not_arrive_is_sent_again(home, alerts, monkeypatch):
     from cave_ops import alert
 

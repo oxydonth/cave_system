@@ -3,7 +3,7 @@
 A feature of ``cave_heating`` (the insights, the window reminder, the holiday mode, the mould
 guard, ...) is one class that implements :class:`Feature`, and one line in the list the controller
 keeps (``HeatingRuntime._features``). The controller calls each hook of each feature through one
-guarded helper, ``HeatingRuntime._hook``: an error in one feature's hook is logged once until the
+guarded helper, ``HeatingRuntime.hook``: an error in one feature's hook is logged once until the
 hook works again, shown under ``failing`` in the diagnostics, and replaced by that hook's
 first-start value, so that it cannot stop the timer, the state file, the other features or the
 start of the integration. What a feature needs of the controller is :class:`FeatureHost`.
@@ -14,11 +14,22 @@ The hooks and where the controller calls them:
   feature creates itself, keeps itself or removes itself, as its block of the file says. The
   first time it exists, ``restore`` fills it from its part of the state file.
 * ``next_moments(now)``: when the feature next needs the controller to evaluate.
-* ``store()``: the feature's part of the state file, or None for nothing.
+* ``store()``: the feature's part of the state file, or None for nothing. ``store_home()``: its
+  keys of the state file's ``home``, which ``home_keys`` names.
 * ``started(now)``: Home Assistant has finished starting.
+* ``read_home(now)``: an evaluation, first of all, before the home's away is worked out.
 * ``before_rooms(now, away)`` and ``after_rooms(now, away)``: an evaluation, before and after
   the rooms' decisions. ``step_failed(now)`` runs when one of them raised, ``step_ok(now)`` when
   neither did, for a feature whose moments must not fire again at once after a failure.
+* The hooks of one room, inside its evaluation. ``room_preheat(room, now, held_back, schedule)``:
+  whether the room is to be heated to comfort before its schedule says so.
+  ``room_decided(room, now, decision)``: what the room does, after its thermostats were sent.
+  ``room_configured(room, previous, now)``: the room is made, at the start or on reload.
+  ``room_target_offset(room, decision, sensor, now)``: what is added to the target sent to its
+  thermostats. ``room_hand_settled(room, until)``: a change at a thermostat became the room's
+  override. ``room_moments(room, now)``: as ``next_moments``, for one room. ``room_store(room)``:
+  the feature's keys of the room's entry of the state file, which ``room_keys`` names.
+  Each is guarded for each room on its own (``HeatingRuntime.room_hook``).
 * ``stopping(now)``: the controller stops, or Home Assistant does.
 * ``sensors()`` and ``awaits_report()``: the sensors the feature reads in each evaluation (a change
   of one is a reason to evaluate, and each is judged by its device's reports as a room sensor is,
@@ -35,6 +46,10 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from homeassistant.core import State
+
+    from .logic import Decision
+    from .runtime import RoomRuntime
     from .schema import HeatingConfig
 
 
@@ -74,6 +89,10 @@ class Feature[T]:
     name: str
     #: The key of the feature's part of the state file, None when it stores nothing.
     key: str | None = None
+    #: The feature's keys of the state file's ``home``, which ``store_home`` writes.
+    home_keys: tuple[str, ...] = ()
+    #: The feature's keys of a room's entry of the state file, which ``room_store`` writes.
+    room_keys: tuple[str, ...] = ()
 
     def __init__(self, host: FeatureHost, stored: Mapping[str, Any] | None = None) -> None:
         """``stored`` is the feature's part as the state file held it at the start."""
@@ -95,6 +114,10 @@ class Feature[T]:
         """The feature's part of the state file; None writes nothing under its key."""
         return None
 
+    def store_home(self) -> Mapping[str, Any]:
+        """The feature's keys of the state file's ``home``, those of ``home_keys``."""
+        return {}
+
     def sensors(self) -> Iterable[str]:
         """The entities the feature reads in each evaluation. The controller evaluates when one
         changes and judges it by its device's reports (section 5.4); read it with
@@ -109,11 +132,46 @@ class Feature[T]:
     def started(self, now: datetime) -> None:
         """Home Assistant has finished starting."""
 
+    def read_home(self, now: datetime) -> None:
+        """An evaluation, first of all: what the home's mode and away are worked out from."""
+
     def before_rooms(self, now: datetime, away: bool) -> None:
         """An evaluation, before the rooms are decided."""
 
     def after_rooms(self, now: datetime, away: bool) -> None:
         """An evaluation, after the rooms are decided."""
+
+    def room_configured(
+        self, room: RoomRuntime, previous: RoomRuntime | None, now: datetime
+    ) -> None:
+        """A room is made, at the start or on reload; ``previous`` is what it was before."""
+
+    def room_moments(self, room: RoomRuntime, now: datetime) -> Iterable[datetime | None]:
+        """When the feature next needs an evaluation for this room, as ``next_moments``."""
+        return ()
+
+    def room_store(self, room: RoomRuntime) -> Mapping[str, Any]:
+        """The feature's keys of the room's entry of the state file, those of ``room_keys``."""
+        return {}
+
+    def room_target_offset(
+        self, room: RoomRuntime, decision: Decision, sensor: float | None, now: datetime
+    ) -> float:
+        """After a room's decision: what is added to the target sent to its thermostats."""
+        return 0.0
+
+    def room_hand_settled(self, room: RoomRuntime, until: datetime) -> None:
+        """A change at a thermostat of the room became its override, which ends at ``until``."""
+
+    def room_preheat(
+        self, room: RoomRuntime, now: datetime, held_back: bool, schedule: State | None
+    ) -> bool:
+        """Before a room's decision: whether it is to be heated to comfort early. ``held_back``:
+        the room is away or in a holiday; ``schedule`` is its schedule's state now."""
+        return False
+
+    def room_decided(self, room: RoomRuntime, now: datetime, decision: Decision) -> None:
+        """A room's decision of this evaluation, after its thermostats were sent."""
 
     def step_failed(self, now: datetime) -> None:
         """One of this evaluation's hooks raised."""

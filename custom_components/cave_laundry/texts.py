@@ -14,24 +14,27 @@ TEXTS: Final = {
     "hours_minutes": both("{hours} h {minutes} min", "{hours} Std. {minutes} Min."),
     "energy": both("{kwh} kWh", "{kwh} kWh"),
     "energy_unknown": both("energy not known", "Verbrauch unbekannt"),
-    "done": both("{name} is done: {ran}, {energy}.", "{name} ist fertig: {ran}, {energy}."),
+    "cost": both(", {euros} €", ", {euros} €"),
+    "done": both(
+        "{name} is done: {ran}, {energy}{cost}.", "{name} ist fertig: {ran}, {energy}{cost}."
+    ),
     "reminder": both(
         "Reminder: {done} Press “Emptied” once it is emptied.",
         "Erinnerung: {done} Tippe nach dem Ausräumen auf „Ausgeräumt“.",
     ),
     "stopped_switched_off": both(
         "{name} may have stopped before its program ended: its plug was switched off during "
-        "the run. It ran {ran}, {energy}.",
+        "the run. It ran {ran}, {energy}{cost}.",
         "{name} wurde vielleicht vor Programmende unterbrochen: Die Steckdose war während des "
-        "Laufs ausgeschaltet. Laufzeit {ran}, {energy}.",
+        "Laufs ausgeschaltet. Laufzeit {ran}, {energy}{cost}.",
     ),
     "stopped_unreachable": both(
         "{name} may have stopped before its program ended: its plug could not be reached from "
         "{start} to {end}, and a power cut cannot be told from a lost connection. It ran {ran}, "
-        "{energy}.",
+        "{energy}{cost}.",
         "{name} wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von {start} "
         "bis {end} Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt "
-        "sich nicht erkennen. Laufzeit {ran}, {energy}.",
+        "sich nicht erkennen. Laufzeit {ran}, {energy}{cost}.",
     ),
     "overload": both(
         "The plug of {name} carries more than its limit of {limit} W{reading} for longer than "

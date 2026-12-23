@@ -43,6 +43,7 @@ from .. import records
 from ..context import Context
 from ..errors import CaveError
 from ..paths import Paths
+from ..texts import Text, msg
 from . import _releases, _server
 from . import _update_plan as planning
 
@@ -341,16 +342,11 @@ class ButtonState:
     def as_json(self) -> dict[str, Any]:
         return {"state": self.state, "concerned": list(self.concerned)}
 
-    def problem(self) -> str:
+    def problem(self) -> Text:
         """What is wrong: the units or directories concerned, and how."""
-        what = {
-            "missing": "missing",
-            "disabled": "not enabled",
-            "failed": "failed",
-            "outdated": "out of date",
-            "directories": "not right (owner, mode, or not a directory)",
-        }.get(self.state, self.state)
-        return f"{', '.join(self.concerned)} {what}"
+        states = ("missing", "disabled", "failed", "outdated", "directories")
+        state = self.state if self.state in states else "other"
+        return msg(f"button.problem.{state}", units=", ".join(self.concerned), state=self.state)
 
     def describe(self, directories: Sequence[tuple[Path, str]] = ()) -> str:
         """The button's state in words, with the command where one helps (``cave status``);
@@ -1124,11 +1120,18 @@ def parse_request(taken: Taken, now: float, memory: Memory) -> Request:
     if user is not None and (not isinstance(user, str) or _HEX32.fullmatch(user) is None):
         raise Refused("its user was neither null nor a Home Assistant user id", **known)
     if kind == "install":
-        if memory.install is not None and now - memory.install < INSTALL_SPACING:
+        last = memory.install
+        if last is not None and records.ahead_of_clock(last, now):
+            last = None
+        if last is not None and now - last < INSTALL_SPACING:
             raise Refused(
                 "it came less than 5 minutes after the last install the server accepted", **known
             )
-    elif memory.check_ended is not None and now - memory.check_ended < CHECK_SPACING:
+    elif (
+        memory.check_ended is not None
+        and not records.ahead_of_clock(memory.check_ended, now)
+        and now - memory.check_ended < CHECK_SPACING
+    ):
         raise Refused("it came less than a minute after the last check ended", **known)
     return Request(kind, release, request_id, requested_at, user)
 

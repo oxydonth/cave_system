@@ -348,3 +348,67 @@ def test_the_guard_stops_the_rehearsal_when_a_nightly_timer_has_no_next_run(tmp_
 
     assert status == 1
     assert output == "cave-backup.timer has no next run\n"
+
+
+# Stand-ins for the machine: `vm` runs the command here, with a journal of "invocation line" lines
+# and a unit whose n-th start is invocation n and writes the file run-n.
+MACHINE = r"""
+vm() { bash -c "$STUBS
+$1"; }
+export STUBS='
+sudo() { "$@"; }
+systemctl() {
+  n=$(cat n 2>/dev/null || echo 0)
+  if [ "$1" = show ]; then echo "$n"; return; fi
+  n=$((n + 1)); echo $n > n
+  while read -r line; do echo "$n $line"; done < run-$n >> journal
+}
+journalctl() {
+  case "$1" in _SYSTEMD_INVOCATION_ID=*) ;; *) echo "no invocation asked for" >&2; return 2 ;; esac
+  while read -r run line; do if [ "$run" = "${1#*=}" ]; then echo "$line"; fi; done < journal
+}'
+sleep() { command sleep 1.1; }
+"""
+
+SKIPPED = "release check (pid 7, since now) is at work: nothing to say until it has finished."
+
+
+def watch(tmp_path: Path, deadline: int, *runs: str) -> subprocess.CompletedProcess[str]:
+    (tmp_path / "journal").write_text("0 The stack is healthy.\n")
+    for number, text in enumerate(runs, 1):
+        (tmp_path / f"run-{number}").write_text(text + "\n")
+    return subprocess.run(
+        ["bash", "-c", f". '{LIB}'\n{MACHINE}\nWATCH_DEADLINE={deadline} run_the_watch"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        check=False,
+    )
+
+
+def test_the_watch_s_line_is_found_however_many_lines_follow_it(tmp_path):
+    done = watch(tmp_path, 30, "The stack is healthy." + "\nmore" * 20)
+
+    assert done.returncode == 0
+    assert done.stdout.splitlines()[0] == "The stack is healthy."
+
+
+def test_a_line_of_an_earlier_run_of_the_watch_is_not_taken_for_this_one(tmp_path):
+    done = watch(tmp_path, 30, "The stack is not healthy.")
+
+    assert "The stack is healthy." not in done.stdout
+
+
+def test_a_skipped_run_of_the_watch_is_started_again(tmp_path):
+    done = watch(tmp_path, 30, SKIPPED, "The stack is healthy.")
+
+    assert done.returncode == 0
+    assert "The stack is healthy." in done.stdout
+    assert (tmp_path / "n").read_text() == "2\n"
+
+
+def test_a_watch_that_is_skipped_until_the_deadline_fails(tmp_path):
+    done = watch(tmp_path, 1, SKIPPED, SKIPPED, SKIPPED)
+
+    assert done.returncode == 1
+    assert "every run was skipped" in done.stdout

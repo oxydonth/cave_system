@@ -182,7 +182,9 @@ def test_home_assistant_configuration_has_the_hooks_of_the_work_packages(repo_ro
     assert config["automation cave"] == "cave/.automations"
     # What the system needs on top of Home Assistant's core set, and nothing that phones home.
     assert {"history", "logbook", "sun", "mobile_app", "zeroconf", "ssdp"} <= set(config)
-    assert not {"cloud", "homeassistant_alerts", "go2rtc", "bluetooth", "usb"} & set(config)
+    assert not {"cloud", "homeassistant_alerts", "go2rtc", "stream", "bluetooth", "usb"} & set(
+        config
+    )
     # The stack job reads these two log lines.
     assert config["logger"]["logs"]["homeassistant.setup"] == "info"
     assert config["logger"]["logs"]["homeassistant.bootstrap"] == "info"

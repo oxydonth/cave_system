@@ -30,8 +30,8 @@ Find the start of the message in the left column.
 | `The heating dashboard was not regenerated with v… (…)` (once per release; every run that tries again says it in the journal, and while Home Assistant cannot be reached only the journal has it, so the next run that fails sends it again) | After an install, or at a later run that found the dashboard not to be the installed release's ([How an update works](#how-an-update-works), step 5), the release's dashboard generator could not make it from the applied copies; the parenthesis has its message, or why it could not run. The install itself stands. After an install from Home Assistant the last request's message ends with the same sentence. | The release runs; Home Assistant shows the dashboard file as it was, which may lack what the release changes in it. The heating is not affected. | `sudo -u cave ./cave apply` on the server, which regenerates it and shows the generator's message if it fails again (fix what it names in `cave/heating.yaml`, then apply). Otherwise every following update run, and the recovery after it, tries again by itself. |
 | `The heating dashboard was regenerated with v…` / `The heating dashboard is already the one v… makes` (journal and output only) | After an install, or at a recovery or a run that found nothing to install, the dashboard was made with the checked-out release's generator: changed, or found right and left untouched. | Fine. | Nothing. |
 | `The regeneration of the heating dashboard was interrupted` (journal and output only) | Ctrl-C or `systemctl stop` while the dashboard was made. The install, if one was made, stands. | The dashboard file is the old one or the new one, never half of one. | Nothing; the recovery after the run, or the next run, makes it. |
-| `The lamps' automations of v… were written, but Home Assistant could not be told to reload them: …` (journal and output only) | In a home with lamps, after the dashboard was made: the new automations are in place, and Home Assistant did not take the reload (down, still starting, no script token). | Home Assistant runs the lamps' automations it had, until it starts again or is told to reload; it loads the new ones at its next start. | Nothing; the next run tells it again. `sudo -u cave ./cave apply` does it at once. |
-| `The lamps' automations are not known to be loaded: … cannot be read …` (journal and output, and the run's message) | A file in `/var/lib/cave/homeassistant/cave/.automations`, or the applied `lamps.yaml`, is a link or not a regular file: only the generator writes there. | Home Assistant loads whatever it finds there at its next start. | Remove what does not belong there, then `sudo -u cave ./cave apply`. |
+| `The generated automations of v… were written, but Home Assistant could not be told to reload them: …` (journal and output only) | In a home with lamps or cameras, after the dashboard was made: the new automations are in place, and Home Assistant did not take the reload (down, still starting, no script token). | Home Assistant runs the generated automations it had, until it starts again or is told to reload; it loads the new ones at its next start. | Nothing; the next run tells it again. `sudo -u cave ./cave apply` does it at once. |
+| `The generated automations are not known to be loaded: … cannot be read …` (journal and output, and the run's message) | A file in `/var/lib/cave/homeassistant/cave/.automations`, or the applied `lamps.yaml` or `cameras.yaml`, is a link or not a regular file: only the generator writes there. | Home Assistant loads whatever it finds there at its next start. | Remove what does not belong there, then `sudo -u cave ./cave apply`. |
 | `The Install button in Home Assistant is not set up: …` (once per installed release; every run says it in the journal) | The units of the Install button are missing, not enabled, failed or out of date, or its directories are not right. The nightly update and `sudo ./cave update` work as before. | Fine. | `sudo /opt/cave/scripts/provision-host.sh` ([The Install button](#the-install-button-in-home-assistant)). |
 | `Backup cave-backup-… written` | The nightly backup worked. | Fine. | Nothing. |
 | `Up to date` (journal only, no notification) | There was no newer release. | Fine. | Nothing. |
@@ -53,6 +53,7 @@ Find the start of the message in the left column.
 | `Not updating to v…: it does not accept the applied garage.yaml` | In a home with a garage door, the new release's validator found an error in the door's configuration (concept section 13.5). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/garage.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied cooling.yaml` | In a home with cooling, the new release's validator found an error in the cooling's configuration, or a cooled room that no longer fits the applied `heating.yaml` (concept section 14.5). | Unchanged. The release is skipped from now on. | Fix the named room and field in `/var/lib/cave/homeassistant/cave/cooling.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied lamps.yaml` | In a home with lamps, the new release's validator found an error in the lamps' configuration, or a room that no longer fits the applied `heating.yaml`. | Unchanged. The release is skipped from now on. | Fix the named lamp and field in `/var/lib/cave/homeassistant/cave/lamps.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
+| `Not updating to v…: it does not accept the applied cameras.yaml` | In a home with an indoor camera, the new release's validator found an error in the cameras' file, or a room or entity that no longer fits the other applied files. | Unchanged. The release is skipped from now on. | Fix the named camera and field in `/var/lib/cave/homeassistant/cave/cameras.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied plan.yaml` | In a home with a plan view, the new release's validator found an error in the plan's file, or a room, lamp or machine that no longer fits the applied `heating.yaml`, `lamps.yaml` or `laundry.yaml`. | Unchanged. The release is skipped from now on. | Fix the named room or lamp and field in `/var/lib/cave/homeassistant/cave/plan.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: … heating.yaml does not exist` | The applied copy is missing. | Unchanged. | `sudo -u cave ./cave apply`. |
 | `Not updating to v…: it does not accept the applied costs.yaml` | In a home with costs ([costs.md](costs.md)), the new release's validator of the cost configuration ran and found an error in it. A home without costs has no applied `costs.yaml` and nothing to check. | Unchanged. The release is skipped from now on. | Fix the named radiator, room or bill and field in `/var/lib/cave/homeassistant/cave/costs.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
@@ -72,7 +73,7 @@ Find the start of the message in the left column.
 | `Not updating to v…: the validator could not run (the validator could not read the file it was given …)` | The validator ran but could not open the staged copy of `heating.yaml` (it judged nothing). | Unchanged. Not remembered as failed. | Nothing; the next night tries again. If it repeats, look at `journalctl -u cave-update.service`. |
 | `… had put the state in place but was cut off before it started the stack. The stack was started …` | A restore or an `--undo` was cut off (or its `up` failed) after the state was in place; this run (often the boot's) started the stack. | Running, as the message says. | Nothing, or see the stack's health in the message. If it is not healthy after a restore, `sudo ./cave restore --undo` still puts the state from before back ([Restoring a backup](#restoring-a-backup)). |
 | `Restored … The stack is not healthy: … sudo ./cave restore --undo puts the state from before the restore back` | The restore put the state in place and started the stack, but it was not healthy when the restore stopped waiting (15 minutes, `--timeout`). | Running, not healthy; the restore's marker stays, `cave status` shows `RESTORED`. Nothing refuses because of it. | Fix what the message names (`sudo -u cave ./cave status`), or put the state from before back with `sudo ./cave restore --undo`. Once the stack is healthy, the next `cave update` (the nightly run, or `sudo ./cave update --recover`) forgets the restore. |
-| `Restored … This release's validator REJECTS the applied …` | An applied copy in the archive (`heating.yaml`, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml`, `plan.yaml` or `laundry.yaml`) is not accepted by the release checked out here, for example one taken with an older release whose validator was less strict. The validator's messages name the room and field. | Restored and started (unless `--no-start`); what that copy describes does not run, so the stack is not healthy. Exit status 1, alert `restored copy rejected`. | Fix the named edited file (`cave/heating.yaml`, …) and run `sudo -u cave ./cave apply`, or restore another archive. If the message also offers `sudo ./cave restore --undo` (the stack was started and is not healthy), that puts the state from before back. |
+| `Restored … This release's validator REJECTS the applied …` | An applied copy in the archive (`heating.yaml`, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml` or `laundry.yaml`) is not accepted by the release checked out here, for example one taken with an older release whose validator was less strict. The validator's messages name the room and field. | Restored and started (unless `--no-start`); what that copy describes does not run, so the stack is not healthy. Exit status 1, alert `restored copy rejected`. | Fix the named edited file (`cave/heating.yaml`, …) and run `sudo -u cave ./cave apply`, or restore another archive. If the message also offers `sudo ./cave restore --undo` (the stack was started and is not healthy), that puts the state from before back. |
 | `cave restore --undo`: `… is not complete in …/before-restore-… (missing: …), so --undo cannot put it back` / `… had no state before it …: --undo would leave an empty state` | The set-aside state from before the restore was removed (in whole or in part), or there was none (a restore onto a new server or an empty directory). | Nothing was changed. | Restore another archive (`sudo ./cave restore <archive>`), or the same one again. |
 | `cave restore`: `… is neither a file nor a symbolic link, and the archive holds a compose.override.yaml to put in its place` | `/opt/cave/compose.override.yaml` is a directory or something else that cannot be kept as a copy. | Nothing was changed. | Move it away, then restore again. |
 | `cave restore`: `… is neither empty nor a cave state directory` | The chosen target holds something else. | Nothing was changed. | Check `--data` (or `CAVE_DATA` in `.env`); `--force` only if you mean it. |
@@ -153,7 +154,8 @@ proxy from the environment is used, and a redirect is not followed (it counts as
   newest archive in
   `CAVE_BACKUP_DIR` was written more than 50 hours ago (the nightly backup runs at 02:30, up to ten
   minutes late, so two nights are 48 hours, 49 across a change from summer time, plus the
-  difference between the two backups' durations), or there is none. A home without an archive
+  difference between the two backups' durations), or there is none. An archive dated ahead of the
+  server's clock does not count (below). A home without an archive
   yet, and a server that was off for more than six hours, are measured from when the watch began
   to look, so a new home or a server switched on after a long break hears of it only after two
   nights without a backup. A backup directory that the service user cannot read counts as one
@@ -188,6 +190,14 @@ backup that was not made, does not: the watch still reports the stack. What the 
 in `/var/lib/cave/.cave/watch.json`; an alert that could not be delivered is tried again at its
 next run. A send takes at most 10 seconds, whatever the receiver does, and never changes a
 command's exit status.
+
+**A clock that was wrong.** A time more than five minutes ahead of the server's clock was written
+while the clock was ahead, and does not keep the watch quiet. An archive dated so is no backup
+(`cave status` says how many there are, and does not show one as the last backup). A time in the
+watch's memory counts as not there: an alert remembered at one is sent once more if what it told
+of still lasts, and its all-clear may be missing. The same holds for the time of a run of
+`unattended-upgrades` or of a pending reboot, and for the record of a stack stopped on purpose while
+containers run.
 
 **When the watch cannot write its memory** (a full disk, or `/var/lib/cave/.cave` not writable by
 the service user), it trusts nothing it has remembered, because it could not remember what it does
@@ -371,7 +381,7 @@ share (concept section 4.5):
    heating dashboard (`/var/lib/cave/homeassistant/dashboards/heating.yaml`) from the applied
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
    an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml`,
-   `cooling.yaml`, `lamps.yaml`, `plan.yaml` and `laundry.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
+   `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml` and `laundry.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
    and applies nothing. The file is replaced in one step, and left untouched when it comes out
    the same. Nothing is reloaded, as after `./cave apply`: Home Assistant reads a changed
    dashboard file by itself the next time the page is opened. If the generator fails, the release
@@ -384,7 +394,8 @@ share (concept section 4.5):
    rules of v… run.` in the journal. A reload that Home Assistant does not take (still starting,
    down) is said there too, and the next run tells it again; meanwhile a start of Home Assistant
    loads them anyway. A home without `lamps.yaml` has no such directory, nothing is written and
-   nothing is reloaded ([lamps.md](lamps.md)).
+   nothing is reloaded ([lamps.md](lamps.md)). A home with `cameras.yaml` gets `cameras.yaml`
+   in the same directory in the same way ([cameras.md](cameras.md)).
 
 The dashboard is the update's to keep right in one more way: `cave update --recover` (after every
 run of the update units, and at boot) and a run that finds nothing to install make it again when
@@ -397,8 +408,8 @@ by a restore, and one edited by hand or gone. A recovery with only this to do ta
 minutes and 10 seconds while the release check holds it; when it still cannot, it leaves the
 dashboard to the next run and exits 0, never waiting for a backup. What was made last is recorded
 in `/var/lib/cave/.cave/dashboard.json` (the release whose generator made the file and the
-file's checksum, and, as `automations`, a checksum of the applied `lamps.yaml` and the lamps'
-automations Home Assistant was last told to load, `null` without lamps), by the update and by
+file's checksum, and, as `automations`, a checksum of the applied `lamps.yaml` and the generated
+automations Home Assistant was last told to load, `null` without lamps and cameras), by the update and by
 `./cave apply`, so that nothing is owed after an apply. The lamps' automations are owed the same
 way: written but not loaded, because a run was cut off between the two or Home Assistant did not
 take the reload, or put back by a restore with the archive's `lamps.yaml`; the next run makes
@@ -1208,7 +1219,7 @@ this server.
 **The applied copies are checked.** Once the state is in place, the restore runs the validators
 that `cave apply` and `cave update` run (concept section 4.5, "Validator") on the applied
 `heating.yaml` and, where they exist, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml`,
-`plan.yaml` and `laundry.yaml`, with the release checked out here. An archive taken with an older release may hold a copy that this
+`cameras.yaml`, `plan.yaml` and `laundry.yaml`, with the release checked out here. An archive taken with an older release may hold a copy that this
 release's validator rejects. The restore does not refuse it beforehand: before the state is in
 place, the validator could only run against the state and `.env` from before (on a new server there
 are none), and with the release checked out before an interrupted update is put back; and a
@@ -1445,6 +1456,20 @@ update, a rollback or a restore cannot stop a machine.
   [table above](#a-notification-arrived-what-now) (`it does not accept the applied laundry.yaml`).
 - **A home without laundry**, as most are: nothing of the laundry is validated, written,
   generated or reloaded, and "Healthy" does not ask for `cave_laundry`.
+
+## Parcels during updates, backups and restores
+
+Only in a home with parcels ([parcels.md](parcels.md)). The mailbox is only read, so an update, a
+rollback or a restore changes nothing in it.
+
+- **What the backup contains.** `cave/parcels.yaml`, its applied copy and `.storage/cave_parcels`
+  (the parcels' numbers and the hashes of the messages read). The IMAP entry and its password are
+  in Home Assistant's own storage, which the backup includes.
+- **After a restore** the list is the archive's; the next reading adds what arrived since.
+- **A refused update** for the parcels' configuration says `it does not accept the applied
+  parcels.yaml`: fix the named field in `/var/lib/cave/homeassistant/cave/parcels.yaml`, run
+  `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
+- **A home without parcels:** nothing of them is validated, written, generated or reloaded.
 
 ## The garage door during updates, backups and restores
 

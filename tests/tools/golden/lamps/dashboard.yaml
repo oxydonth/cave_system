@@ -253,6 +253,78 @@ views:
         action: more-info
       double_tap_action:
         action: none
+    - type: tile
+      entity: input_button.cave_everything_off
+      name: Everything off
+      icon: mdi:lightbulb-group-off
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.cave_everything_off
+        data: {}
+      icon_tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.cave_everything_off
+        data: {}
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: input_select.cave_message_language
+        state_not: Deutsch
+      grid_options:
+        columns: full
+    - type: tile
+      entity: input_button.cave_everything_off
+      name: Alles aus
+      icon: mdi:lightbulb-group-off
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.cave_everything_off
+        data: {}
+      icon_tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.cave_everything_off
+        data: {}
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: input_select.cave_message_language
+        state: Deutsch
+      grid_options:
+        columns: full
+    - type: markdown
+      content: |
+        {% set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
+        {%- set ns = namespace(on=[], lost=[]) -%}
+        {%- for entity, name, stays in [["switch.living_room_lamp", "Living room lamp", false],
+          ["light.winter_garden_lamp", "Winter garden lamp", false],
+          ["switch.bedroom_lamp", "Bedroom lamp", false],
+          ["switch.night_light", "Night light", false]] -%}
+        {%- if is_state(entity, 'on') -%}
+        {%- set mark = (' (bleibt an)' if de else ' (stays on)') if stays else '' -%}
+        {%- set ns.on = ns.on + [name ~ mark] -%}
+        {%- elif not is_state(entity, 'off') -%}
+        {%- set ns.lost = ns.lost + [name] -%}
+        {%- endif -%}
+        {%- endfor -%}
+        {%- if ns.on %}{{ 'An' if de else 'On' }}: {{ ns.on | join(', ') }}.
+        {%- elif ns.lost -%}
+        {{ 'Keine erreichbare Lampe ist an.' if de else 'No reachable lamp is on.' }}
+        {%- else %}{{ 'Keine Lampe ist an.' if de else 'No lamp is on.' }}{% endif -%}
+        {%- if ns.lost %} {{ 'Nicht erreichbar' if de else 'Not reachable' }}: {{
+          ns.lost | join(', ') }}.{% endif %}
+      text_only: true
   - type: grid
     cards:
     - type: markdown

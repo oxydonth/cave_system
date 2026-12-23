@@ -47,11 +47,12 @@ import types
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from string import Formatter
 from typing import Any
 
 import pytest
 
-from cave_ops import cli, integrations
+from cave_ops import cli, integrations, lock, texts
 from cave_ops.commands import _update_button
 from cave_ops.context import Context
 from cave_ops.envfile import NAMES
@@ -613,3 +614,26 @@ def pump(monkeypatch: pytest.MonkeyPatch, fake_ha: FakeHomeAssistant) -> Pump:
         {"cave_pump": ["reload"], "cave_heating": ["reload"], "automation": ["reload"]}
     )
     return fake
+
+
+@pytest.fixture(autouse=True)
+def every_message_is_whole(monkeypatch):
+    """Whatever a test makes a message of, its key is in the table and every value is given
+    (``texts.render`` itself never raises: the phone would read a key, or a hole)."""
+    broken: list[str] = []
+    render = texts.render
+
+    def checked(key, language, values):
+        template = texts.TEXTS.get(key, {}).get(language)
+        if template is None:
+            broken.append(f"no {language} text for {key}")
+        else:
+            missing = {name for _, name, _, _ in Formatter().parse(template) if name} - set(values)
+            if missing:
+                broken.append(f"{key} lacks {sorted(missing)}")
+        return render(key, language, values)
+
+    monkeypatch.setattr(texts, "render", checked)
+    monkeypatch.setattr(lock, "render", checked)
+    yield
+    assert broken == []

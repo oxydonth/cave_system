@@ -228,6 +228,45 @@
       },
       "room_cooling_last_year": {
         "name": "{room} Kühlstrom letztes Jahr"
+      },
+      "home_electricity_today": {
+        "name": "Strom der gemessenen Geräte heute"
+      },
+      "device_electricity_today": {
+        "name": "{device} Strom heute"
+      },
+      "home_electricity_yesterday": {
+        "name": "Strom der gemessenen Geräte gestern"
+      },
+      "device_electricity_yesterday": {
+        "name": "{device} Strom gestern"
+      },
+      "home_electricity_this_month": {
+        "name": "Strom der gemessenen Geräte diesen Monat"
+      },
+      "device_electricity_this_month": {
+        "name": "{device} Strom diesen Monat"
+      },
+      "home_electricity_last_month": {
+        "name": "Strom der gemessenen Geräte letzten Monat"
+      },
+      "device_electricity_last_month": {
+        "name": "{device} Strom letzten Monat"
+      },
+      "home_electricity_this_year": {
+        "name": "Strom der gemessenen Geräte dieses Jahr"
+      },
+      "device_electricity_this_year": {
+        "name": "{device} Strom dieses Jahr"
+      },
+      "home_electricity_last_year": {
+        "name": "Strom der gemessenen Geräte letztes Jahr"
+      },
+      "device_electricity_last_year": {
+        "name": "{device} Strom letztes Jahr"
+      },
+      "electricity_price": {
+        "name": "Strompreis"
       }
     }
   },

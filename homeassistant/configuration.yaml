@@ -30,7 +30,9 @@ ssdp:
 # Left out of `default_config` on purpose, each for a reason:
 #   homeassistant_alerts  fetches https://alerts.home-assistant.io/alerts.json every 3 hours
 #   cloud                 Nabu Casa's cloud service; this system has no vendor cloud (concept 10)
-#   go2rtc, stream        camera streaming; there are no cameras
+#   go2rtc, stream        camera streaming on the server. An indoor camera (concept section 20)
+#                         needs neither: its live picture goes over WebRTC between the browser and
+#                         the maker's servers
 #   bluetooth, usb        the server has no Bluetooth or USB radio in use, and they log errors on
 #                         a host without them. Home Assistant's Shelly integration (the garage
 #                         door, concept section 13) depends on bluetooth and loads it anyway once
@@ -62,13 +64,20 @@ recorder:
   # `cave_attention_check`; recorded, each quiet minute would add four rows and a logbook line.
   # A push stays in the logbook as "Cave: send a notification copy" triggered, and the
   # attention sensors keep their history (tests/packages/test_recorder.py).
+  # The domain `camera` is left out: a camera's last recording's address is among its attributes,
+  # and the entity IDs are the owner's, so none is listed (concept section 20, rule C8).
   exclude:
+    domains:
+      - camera
     entity_globs:
       - sensor.*_last_seen
     entities:
       - automation.cave_notify_about_what_needs_attention
     event_types:
       - cave_attention_check
+      # The parcels' mailbox (concept section 19): the event holds sender and subject, and a
+      # subject names what somebody ordered.
+      - imap_content
 
 # Only warnings and errors, plus two kinds of line that others read: "Setting up <integration>"
 # (the pipeline's stack job, to see that `cave_heating` was loaded) and "Home Assistant
@@ -79,6 +88,11 @@ logger:
   logs:
     homeassistant.setup: info
     homeassistant.bootstrap: info
+  filters:
+    # A mail too large for an event is logged with its sender and subject, and a subject names
+    # what somebody ordered (concept section 19.3, P9).
+    homeassistant.components.imap.coordinator:
+      - "^Custom imap_content event skipped"
 
 # The heating integration. The empty entry is on purpose: it reads its own configuration from
 # the applied copy of cave/heating.yaml (concept sections 4.5 and 5.1), and Home Assistant
@@ -105,6 +119,11 @@ cave_cooling:
 # (concept section 17.4). It reads the plugs and never switches one (rule L1).
 cave_laundry:
 
+# The expected parcels (concept section 19). Empty on purpose, like cave_heating: it reads the
+# applied copy of cave/parcels.yaml, and a home without that file has no entity or card of it. It
+# only reads the mailbox that Home Assistant's IMAP integration watches (rule P1).
+cave_parcels:
+
 # The update in Home Assistant (concept section 4.6): the entry under Settings › Updates and the
 # button that checks for a new release. Empty on purpose: it reads the files the server writes
 # into /cave/update/status and leaves its requests in /cave/update/request (compose.yaml).
@@ -123,7 +142,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=6868b6064fe2
+    - url: /local/cave/cave-wall-card.js?v=378afae4032a
       type: module
     - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
       type: module
@@ -145,9 +164,10 @@ lovelace:
 
 # The files the UI edits. Home Assistant does not create them, so `./cave init` does.
 automation: !include automations.yaml
-# The automations generated from the applied cave/lamps.yaml (concept section 18.4): written only
+# The automations generated from the applied cave/lamps.yaml and cave/cameras.yaml (concept
+# sections 18.4 and 20.4): written only
 # by tools/render_dashboard.py, which `./cave apply` and `cave update` run, never by hand, and
-# read-only in the UI. A home without lamps.yaml has no file there, or no directory at all, which
+# read-only in the UI. A home without either file has no file there, or no directory at all, which
 # `!include_dir_merge_list` reads as an empty list: no automation.
 automation cave: !include_dir_merge_list cave/.automations
 script: !include scripts.yaml

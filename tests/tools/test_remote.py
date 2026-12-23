@@ -315,8 +315,9 @@ def test_one_automation_per_mapping_after_b3s_with_a_stable_id_and_mode_queued()
         "cave_lamps_off_when_back_while_away",
         "cave_remote_press_sbbt_104cus_53b4_button_1",
         "cave_remote_long_press_sbbt_104cus_53b4_button_2",
+        "cave_lamps_everything_off",
     ]
-    assert [item["mode"] for item in every[2:]] == ["queued", "queued"]
+    assert [item["mode"] for item in every[2:4]] == ["queued", "queued"]
     assert lamps.automations(parsed(data)) == every
 
 
@@ -390,7 +391,8 @@ def test_a_file_with_a_remote_and_no_lamp_b3_switches_has_only_the_remotes() -> 
     data = remote(mapping(lamp="shelf"), lamps_=[SHELF])
 
     assert [item["id"] for item in lamps.automations(parsed(data))] == [
-        "cave_remote_press_sbbt_104cus_53b4_button_1"
+        "cave_remote_press_sbbt_104cus_53b4_button_1",
+        "cave_lamps_everything_off",
     ]
 
 
@@ -442,8 +444,14 @@ def test_the_mapping_is_in_words_under_the_lamps_tiles() -> None:
     position = overview.index(card)
 
     assert overview[0]["heading"] == "Lamps"
-    assert overview[position - 1]["entity"] == "light.winter_garden_lamp"  # the last tile
+    tiles = [item["entity"] for item in overview if item["type"] == "tile"]
+    assert tiles[-3:] == [
+        "light.winter_garden_lamp",  # the last lamp
+        "input_button.cave_everything_off",
+        "input_button.cave_everything_off",
+    ]
     assert position == len(overview) - 1
+    assert overview[position - 1]["content"].startswith("{% set de")  # the lamps' line
     assert card["content"] == (
         "**Remote**\n"
         "\n"
