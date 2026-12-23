@@ -11,6 +11,9 @@ views:
     cards:
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_office_problem", "Office"],
         ] -%}
@@ -24,19 +27,23 @@ views:
         {% for id in m.text | regex_findall('[a-z_]+\\.[a-z0-9_]+') | unique | sort(reverse=true) -%}
         {% set m.text = m.text | replace(id, state_attr(id, 'friendly_name') or id) -%}
         {% endfor -%}
-        {% set said.texts = said.texts + [m.text] -%}
+        {% set said.texts = said.texts + [cave_sentence(m.text)] -%}
         {% endfor -%}
-        {% set ns.lines = ns.lines + ['**' ~ name ~ '**: '
-           ~ (said.texts | join('; ') if said.texts else 'needs attention')] -%}
+        {% set ns.lines = ns.lines + [
+           '**' ~ cave_name(name) ~ '**: ' ~ (said.texts | join('; ')
+           if said.texts else 'needs attention')] -%}
         {% elif s != 'off' -%}
-        {% set ns.lines = ns.lines + ['**' ~ name ~ '**: ' ~ s] -%}
+        {% set ns.lines = ns.lines + ['**' ~ cave_name(name) ~ '**: ' ~ cave_word(s, {'unknown': 'unknown',
+          'unavailable': 'unavailable'})] -%}
         {% endif -%}
         {% endfor -%}
         {% if is_state("automation.cave_notify_about_what_needs_attention", 'on') -%}
         {% for sensor in ["sensor.cave_attention_battery", "sensor.cave_attention_unavailable"] -%}
         {% set entries = state_attr(sensor, 'entries') -%}
         {% if entries is mapping -%}
-        {% set ns.lines = ns.lines + (entries.values() | sort) -%}
+        {% for entry in entries.values() | sort -%}
+        {% set ns.lines = ns.lines + [cave_sentence(entry)] -%}
+        {% endfor -%}
         {% endif -%}
         {% endfor -%}
         {% endif -%}
@@ -172,8 +179,30 @@ views:
     cards:
     - type: markdown
       content: |
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {%- set carriers = {'dhl': 'DHL', 'hermes': 'Hermes', 'dpd': 'DPD', 'ups': 'UPS',
                             'amazon': 'Amazon'} -%}
+        {%- macro day_said(p, last) -%}
+        {%- if last == now().date().isoformat() -%}
+        {%- if p.day_latest %}by today{% else %}today{% endif -%}
+        {%- elif last == (now() + timedelta(days=1)).date().isoformat() -%}
+        {%- if p.day_latest %}by tomorrow{% else %}tomorrow{% endif -%}
+        {%- else -%}
+        {%- set date = cave_date(last | as_datetime, 'weekday') -%}
+        {%- if p.day_latest %}by {{ date }}{% else %}{{ date }}{% endif -%}
+        {%- endif -%}
+        {%- endmacro -%}
         {%- macro when(p) -%}
         {%- set last = p.day_latest or p.day -%}
         {%- if p.status == 'ready_for_pickup' %}ready for pickup
@@ -182,13 +211,9 @@ views:
         {%- elif p.overdue %}overdue
         {%- elif not last %}on its way
         {%- else -%}
-        {%- if p.day_latest %}by {% endif -%}
-        {%- if last == now().date().isoformat() %}today
-        {%- elif last == (now() + timedelta(days=1)).date().isoformat() %}tomorrow
-        {%- else %}{{ (last | as_datetime).strftime('%a %d.%m.') }}
-        {%- endif -%}
-        {%- if p['from'] and p.until %} {{ p['from'] }}–{{ p.until }}
-        {%- elif p.until %} by {{ p.until }}
+        {%- if p['from'] and p.until %}{{ day_said(p, last) }} {{ cave_date(p['from']) }}–{{ cave_date(p.until) }}
+        {%- elif p.until %}{{ day_said(p, last) }} by {{ cave_date(p.until) }}
+        {%- else %}{{ day_said(p, last) }}
         {%- endif -%}
         {%- endif -%}
         {%- endmacro -%}
@@ -206,9 +231,10 @@ views:
         {%- endif -%}
         {%- endfor -%}
         {%- set next = found.today or found.shop or found.later -%}
-        **{% if n %}{{ n }} parcel{{ 's' if n > 1 }}{% else %}Parcel delivered{% endif %}** ›
+        **{% if n > 1 %}{{ cave_number(n) }} parcels{% elif n %}{#
+        #}{{ cave_number(n) }} parcel{% else %}Parcel delivered{% endif %}** ›
 
-        {% if next %}{{ carriers[next.carrier] }} {{ when(next) }}{% elif n %}On its way{% endif %}
+        {% if next %}{{ cave_name(carriers[next.carrier]) }} {{ when(next) }}{% elif n %}On its way{% endif %}
       tap_action:
         action: navigate
         navigation_path: /cave-heating/more
@@ -259,8 +285,28 @@ views:
       icon: mdi:package-variant-closed
     - type: markdown
       content: |
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {%- set carriers = {'dhl': 'DHL', 'hermes': 'Hermes', 'dpd': 'DPD', 'ups': 'UPS',
                             'amazon': 'Amazon'} -%}
+        {%- macro day_said(p, last) -%}
+        {%- if last == now().date().isoformat() -%}
+        {%- if p.day_latest %}by today{% else %}today{% endif -%}
+        {%- elif last == (now() + timedelta(days=1)).date().isoformat() -%}
+        {%- if p.day_latest %}by tomorrow{% else %}tomorrow{% endif -%}
+        {%- else -%}
+        {%- set date = cave_date(last | as_datetime, 'weekday') -%}
+        {%- if p.day_latest %}by {{ date }}{% else %}{{ date }}{% endif -%}
+        {%- endif -%}
+        {%- endmacro -%}
         {%- macro when(p) -%}
         {%- set last = p.day_latest or p.day -%}
         {%- if p.status == 'ready_for_pickup' %}ready for pickup
@@ -269,20 +315,16 @@ views:
         {%- elif p.overdue %}overdue
         {%- elif not last %}on its way
         {%- else -%}
-        {%- if p.day_latest %}by {% endif -%}
-        {%- if last == now().date().isoformat() %}today
-        {%- elif last == (now() + timedelta(days=1)).date().isoformat() %}tomorrow
-        {%- else %}{{ (last | as_datetime).strftime('%a %d.%m.') }}
-        {%- endif -%}
-        {%- if p['from'] and p.until %} {{ p['from'] }}–{{ p.until }}
-        {%- elif p.until %} by {{ p.until }}
+        {%- if p['from'] and p.until %}{{ day_said(p, last) }} {{ cave_date(p['from']) }}–{{ cave_date(p.until) }}
+        {%- elif p.until %}{{ day_said(p, last) }} by {{ cave_date(p.until) }}
+        {%- else %}{{ day_said(p, last) }}
         {%- endif -%}
         {%- endif -%}
         {%- endmacro -%}
         {%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}
         {%- set since = state_attr('sensor.cave_parcels', 'mailbox_since') -%}
         {%- for p in list %}
-        - **{{ carriers[p.carrier] }}**: {{ when(p) }}
+        - **{{ cave_name(carriers[p.carrier]) }}**: {{ when(p) }}
         {%- else %}
         No parcel is expected.
         {%- endfor %}
@@ -311,26 +353,35 @@ views:
       icon: mdi:battery-heart
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {% set ns = namespace(rows=[]) %}
         {% for s in states.sensor
            | selectattr('attributes.device_class', 'defined')
            | selectattr('attributes.device_class', 'eq', 'battery') %}
         {% if is_number(s.state) %}
         {% set unit = s.attributes.unit_of_measurement | default('%', true) %}
-        {% set ns.rows = ns.rows + [[s.state | float(0), s.name, s.state ~ ' ' ~ unit]] %}
+        {% set ns.rows = ns.rows + [[s.state | float(0), s.name, s.state, unit]] %}
         {% else %}
-        {% set ns.rows = ns.rows + [[101, s.name, s.state]] %}
+        {% set ns.rows = ns.rows + [[101, s.name, s.state, '']] %}
         {% endif %}
         {% endfor %}
         {% for s in states.binary_sensor
            | selectattr('attributes.device_class', 'defined')
            | selectattr('attributes.device_class', 'eq', 'battery') %}
-        {% set ns.rows = ns.rows + [[0 if s.state == 'on' else 102, s.name,
-           'low' if s.state == 'on' else ('ok' if s.state == 'off' else s.state)]] %}
+        {% set ns.rows = ns.rows + [[0 if s.state == 'on' else 102, s.name, s.state, none]] %}
         {% endfor %}
         {% if ns.rows %}
         {% for row in ns.rows | sort(attribute='0') -%}
-        - {{ row[1] }}: **{{ row[2] }}**
+        - {{ cave_name(row[1]) }}: **{% if row[3] is none %}{{ cave_word(row[2], {'on': 'low',
+          'off': 'ok',
+          'unknown': 'unknown',
+          'unavailable': 'unavailable'}) }}{#
+        #}{% elif row[3] %}{{ cave_number(row[2]) }} {{ cave_name(row[3]) }}{#
+        #}{% else %}{{ cave_word(row[2], {'unknown': 'unknown',
+          'unavailable': 'unavailable'}) }}{% endif %}**
         {% endfor %}
         {% else %}
         No battery sensors known to Home Assistant.
@@ -342,6 +393,7 @@ views:
       icon: mdi:lan-disconnect
     - type: markdown
       content: |
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
         {% set ns = namespace(names=[]) %}
         {% for s in states | selectattr('state', 'eq', 'unavailable') %}
         {% set d = device_id(s.entity_id) %}
@@ -356,7 +408,7 @@ views:
         {% endfor %}
         {% if ns.names %}
         {% for name in ns.names | sort -%}
-        - {{ name }}
+        - {{ cave_name(name) }}
         {% endfor %}
         {% else %}
         All devices are available.
@@ -368,24 +420,35 @@ views:
       icon: mdi:alert-circle
     - type: markdown
       content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ value }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_office_problem", "Office"],
         ] -%}
+        {% set words = {'ok': 'ok',
+          'pending': 'pending',
+          'unresponsive': 'unresponsive',
+          'blocked': 'blocked',
+          'held': 'held',
+          'unavailable': 'unavailable',
+          'missing': 'missing'} -%}
         {% set ns = namespace(shown=0) -%}
         {% for entity, name in rooms -%}
         {% set s = states(entity) -%}
         {% if s != 'off' -%}
         {% set ns.shown = ns.shown + 1 -%}
         {% if s == 'on' -%}
-        **{{ name }}**: needs attention
+        **{{ cave_name(name) }}**: needs attention
         {% for message in state_attr(entity, 'messages') or [] -%}
-        - {{ message }}
+        - {{ cave_sentence(message) }}
         {% endfor -%}
         {% for thermostat, status in (state_attr(entity, 'thermostats') or {}).items() -%}
-        - {{ thermostat }}: {{ status }}
+        - {{ cave_name(thermostat) }}: {{ cave_word(status, words) }}
         {% endfor -%}
         {% else -%}
-        **{{ name }}**: {{ s }}
+        **{{ cave_name(name) }}**: {{ cave_word(s, {'unknown': 'unknown',
+          'unavailable': 'unavailable'}) }}
         {% endif -%}
         {{ "\n" }}{% endif -%}
         {% endfor -%}

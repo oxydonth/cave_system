@@ -7,6 +7,7 @@ the rows that set it. Every golden home is without it and renders as before;
 text's template is rendered in one in ``templates/test_holiday_template.py``.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -17,8 +18,6 @@ from tests.tools.parts import home_cards, other_sections
 from tools.render_dashboard import (
     HOLIDAY_ROWS,
     HOLIDAY_SENSOR,
-    HOLIDAY_UNTIL,
-    HOLIDAY_UNTIL_PRESENCE,
     ROOMS_PATH,
     DashboardError,
     build_dashboard,
@@ -106,10 +105,12 @@ def test_the_text_says_how_a_warmup_ends_with_and_without_presence() -> None:
     with_presence = home_cards(build_dashboard(parse_home({**data, "holiday": {}})))[-2]
     alone = {key: value for key, value in data.items() if key != "presence"}
     without = home_cards(build_dashboard(parse_home({**alone, "holiday": {}})))[-2]
-    assert HOLIDAY_UNTIL_PRESENCE in with_presence["content"]
-    assert "@UNTIL@" not in with_presence["content"]
-    assert HOLIDAY_UNTIL_PRESENCE not in without["content"]
-    assert f"**Warming up for the return** {HOLIDAY_UNTIL}' ~" in without["content"]
+    # A long sentence stands in the template as pieces joined by ``~``.
+    said = [re.sub(r"' ~\s+'", "", card["content"]) for card in (with_presence, without)]
+    assert "until someone is home, at the latest until " in said[0]
+    assert "@" not in with_presence["content"]
+    assert "someone is home" not in said[1]
+    assert "**Warming up for the return** until ' ~" in said[1]
 
 
 def test_a_null_block_is_no_block() -> None:
