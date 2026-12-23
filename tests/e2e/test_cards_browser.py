@@ -1730,6 +1730,30 @@ def test_a_watched_room_is_ok_only_with_its_values(
     quiet(card)
 
 
+@pytest.mark.parametrize("rooms", [4, 10])
+@pytest.mark.parametrize("size", [(1280, 800), (1024, 640)], ids=lambda s: f"{s[0]}x{s[1]}")
+def test_no_line_of_the_neon_room_list_is_cut(
+    browser: Browser, size: tuple[int, int], rooms: int
+) -> None:
+    config = cards.wall_config()
+    made_up = config["rooms"]
+    config["rooms"] = [made_up[i % len(made_up)] for i in range(rooms)]
+    mould = "\n".join(
+        f"S('{r['climate']}', 'heat', {{temperature: 21.5, reason: 'mould'}});"
+        for r in made_up
+        if r.get("climate")
+    )
+    card = cards.open_card(browser, "neon", config, size=size, before=f"language = 'de';\n{mould}")
+    assert "Ziel 21,5 · Schimmelschutz" in card.texts(".list .sub")
+    cut = card.js(
+        """() => all('.list .room').filter(room => { const s = room.querySelector('.sub'),
+          a = s.getBoundingClientRect(), b = room.getBoundingClientRect();
+          return s.scrollWidth > s.clientWidth + 1 || a.top < b.top || a.bottom > b.bottom; })
+          .map(room => room.textContent)"""
+    )
+    assert cut == []
+
+
 def test_before_there_is_a_history_the_neon_card_shows_none(browser: Browser) -> None:
     card = three(
         browser,
