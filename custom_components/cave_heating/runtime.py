@@ -1,10 +1,11 @@
 """The controller: reads Home Assistant, applies the heating logic, and drives the thermostats.
 
 ``logic.py`` decides what each room wants (concept sections 5.3 and 5.4) and ``driver.py`` holds
-the state of each thermostat (section 5.5). This module is the only place that talks to Home
-Assistant: it listens to the configured entities, keeps one timer for the earliest deadline of
-anything, sends the commands the drivers hand back, writes the temperature feed and the device
-settings, keeps the room and home state across restarts, and raises repair notices.
+the state of each thermostat (section 5.5). This module and the features it lists
+(``features.py``) are the only places that talk to Home Assistant. This module listens to the
+configured entities, keeps one timer for the earliest deadline of anything, sends the commands the
+drivers hand back, writes the temperature feed and the device settings, keeps the room and home
+state across restarts, and raises repair notices.
 
 Everything runs in the event loop; reading the applied file happens in the executor. One room's
 failure is contained: it is logged and reported on that room's problem sensor, and the other
@@ -13,19 +14,17 @@ rooms go on.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
 from homeassistant.components.climate import DATA_COMPONENT as CLIMATE_COMPONENT
-from homeassistant.components.weather import WeatherEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import (
@@ -77,8 +76,9 @@ from .const import (
     WATCHED_DEVICE_PREFIX,
 )
 from .const import HOLIDAY as HOLIDAY
+from .const import SENSOR_CORRECTION as SENSOR_CORRECTION
 from .const import WINDOW_REMINDER as WINDOW_REMINDER
-from .correction import CLOSED_ABOVE, Correction, CorrectionState, Hold
+from .correction import Correction, CorrectionState
 from .driver import (
     DEFAULT_STEP,
     PROBLEM_STATUSES,
@@ -97,6 +97,7 @@ from .driver import (
 from .features import Feature
 from .hiding import Hider
 from .holiday import Holiday, Phase, Refused
+from .home_features import OutdoorFeature, PresenceFeature, SummerFeature
 from .insights import (
     HEAT_CALL,
     MEASURES,
@@ -126,7 +127,6 @@ from .logic import (
     Override,
     PresenceReadings,
     Preset,
-    Reason,
     RoomMode,
     RoomState,
     ScheduleTracker,
@@ -138,38 +138,32 @@ from .logic import (
     is_away,
     presence_of,
     restored,
-    restored_start,
     room_temperature,
     schedule_on,
     sensor_fresh,
-    someone_home,
 )
 from .mould import MouldGuard, assess
 from .open_windows import report
 from .open_windows import sources as window_sources
-from .preheat import Basis, Observation, Preheat, RoomSetup, Situation
+from .preheat import Preheat
+from .room_features import PREHEAT_CHECKPOINT as PREHEAT_CHECKPOINT
+from .room_features import CorrectionFeature, PreheatFeature, correction_hold
 from .schema import (
     ConfigError,
     HeatingConfig,
     RoomConfig,
     ThermostatConfig,
-    Timing,
     WatchedRoomConfig,
     load_file,
 )
-from .source_retry import SourceRetry
 from .stored import read_part, unreadable
 from .summer import (
-    DayClock,
     DayMeans,
     Notification,
-    Outcome,
-    Season,
-    SummerConfig,
     SummerMode,
-    forecast_means,
 )
 from .texts import say
+from .values import number as _float
 from .window_guess import WindowGuess
 from .window_reminder import Message, WindowReminder
 
@@ -235,17 +229,8 @@ HOME_EXTRA_DOMAINS: Final = {
 }
 # Work package 48: the state file's record of the range each thermostat reported last.
 THERMOSTAT_RANGES: Final = "thermostat_ranges"
-# Concept section 5.13: a room's sensor correction, in its state, the attributes and the file.
-SENSOR_CORRECTION: Final = "sensor_correction"
+# Concept section 5.13: the second attribute of a room's sensor correction.
 SENSOR_CORRECTION_STATE: Final = "sensor_correction_state"
-# What holds a room's correction while its decision row is one of these (section 5.13).
-_CORRECTION_HOLDS: Final = {
-    Reason.BOOST: Hold.BOOST,
-    Reason.AWAY: Hold.AWAY,
-    Reason.HOLIDAY: Hold.HOLIDAY,
-    Reason.WARMUP: Hold.HOLIDAY,
-    Reason.PREHEAT: Hold.PREHEAT,
-}
 # Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
 # What removes a notification from the UI and, by its tag, from the phone app (section 6).
@@ -255,11 +240,6 @@ CLEAR_SCRIPT: Final = "cave_notify_clear"
 PHONE_ACTION_EVENT: Final = "mobile_app_notification_action"
 # How long the weather entity may take to answer for its forecast (concept section 5.7, S10).
 FORECAST_TIMEOUT: Final = 10.0
-# How often the pre-heat's running day is stored at the latest (concept section 5.9, P11); what
-# it has to keep at once is stored at the next evaluation. Its timer also evaluates, and so reads,
-# every room at least this often in a quiet home: ``preheat.GAP_MAX`` relies on it, and counts no
-# longer gap between two readings of a room (P11).
-PREHEAT_CHECKPOINT: Final = timedelta(hours=1)
 # A part of the state file that is left out: its ``to_dict`` failed and nothing of it was
 # written or read before (``_part``).
 _ABSENT: Final = object()
@@ -272,10 +252,6 @@ def _none() -> None:
 # After a part failed to say when it is due next, it is asked again this much later; the timer is
 # armed for everything else all the same (issue #166).
 MOMENT_RETRY: Final = timedelta(minutes=5)
-# Thermostat states in which a warm-up is no sample (concept section 5.9, P5, ``thermostat``).
-_PREHEAT_SPOILING: Final = frozenset(
-    {Status.UNRESPONSIVE, Status.BLOCKED, Status.HELD, Status.UNAVAILABLE, Status.MISSING}
-)
 
 
 def applied_file_path(hass: HomeAssistant) -> Path:
@@ -307,17 +283,6 @@ def read_applied_file(path: Path) -> FileResult:
     except Exception as err:  # reported as a repair notice, never raised
         _LOGGER.exception("Reading %s failed", path)
         return FileResult(None, errors=(f"The file {path} cannot be read: {err!r}.",))
-
-
-def _float(value: object) -> float | None:
-    """A finite number, or None."""
-    if isinstance(value, bool) or value is None:
-        return None
-    try:
-        result = float(value)  # type: ignore[arg-type]
-    except TypeError, ValueError, OverflowError:
-        return None
-    return result if math.isfinite(result) else None
 
 
 def _plausible_hand(data: object, config: RoomConfig) -> object:
@@ -406,7 +371,7 @@ class RoomRuntime:
     # ``sensor_correction: true``, and what it added to the target sent at the last evaluation.
     correction: Correction | None = None
     correction_applied: float = 0.0
-    correction_failed: bool = False  # the last update failed, and was logged
+    correction_failed: bool = False  # the last update failed
 
     @property
     def thermostats(self) -> Mapping[str, ThermostatConfig]:
@@ -417,18 +382,6 @@ class RoomRuntime:
     def available(self) -> bool:
         """The room entity is unavailable when none of its thermostats is (section 5.4)."""
         return any(driver.available for driver in self.drivers)
-
-
-def _datetime(value: object) -> datetime | None:
-    if isinstance(value, datetime):
-        return value if value.tzinfo is not None else None
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
 
 
 class HeatingRuntime:
@@ -451,7 +404,6 @@ class HeatingRuntime:
         # What failed at its last try, by name, with the kind of error: logged once until it works
         # again, and shown in the diagnostics (``_guarded``, issue #166).
         self._failing: dict[str, str] = {}
-        now = dt_util.utcnow()
         stored = stored if isinstance(stored, Mapping) else {}
         # The state file as read at the start: a part whose ``to_dict`` fails before anything
         # was written in this run keeps what the file held (``_part``, issue #166).
@@ -471,22 +423,6 @@ class HeatingRuntime:
         stored_away = restored(home.get("away_temperature"), "the away temperature")
         self._away_temperature_stored = stored_away is not None
         self.away_temperature = stored_away if stored_away is not None else 16.0
-        self.away = AwayTracker(self.config.away_delay)
-        # Restored, so that a restart neither restarts the away delay nor, while the trackers
-        # are still loading, counts the home as occupied (concept section 5.5, start-up).
-        # One stored by a clock that was ahead starts now (issue #169).
-        nobody_since = _datetime(home.get("nobody_home_since"))
-        self.away.nobody_home_since = (
-            None
-            if nobody_since is None
-            else restored_start(nobody_since, now, "since when nobody is home")
-        )
-        grace = Timing().presence_unavailable_grace
-        self.presence = self.restored_part(
-            "the presence",
-            lambda: PresenceReadings(grace),
-            lambda presence: presence.restore(home.get("presence"), now),
-        )
         self.rooms: dict[str, RoomRuntime] = {}
         # The rooms without a thermostat (``watched_rooms``): never heated, only watched by
         # the mould guard; the notification package reads their humidity sensors itself.
@@ -515,23 +451,6 @@ class HeatingRuntime:
         self._started = False
         self._running = False
         self._saved: dict[str, Any] | None = None
-        # Concept section 5.7: the outdoor temperature, its days and the summer mode.
-        self.outdoor: float | None = None
-        # While the source has no temperature, it is asked to update every five minutes.
-        self._outdoor_retry = SourceRetry(hass, entry, self._outdoor_to_ask)
-        self.days: DayMeans | None = None
-        self._stored_day = stored.get("summer_day")
-
-        def first_summer() -> SummerMode:
-            mode = SummerMode()
-            mode.restore_owner(self.home_mode, {})
-            return mode
-
-        def summer(mode: SummerMode) -> None:
-            mode.restore(stored.get("summer"))
-            mode.restore_owner(self.home_mode, home)
-
-        self.summer = self.restored_part("the summer mode", first_summer, summer)
         self._home_adders: list[Callable[[set[str]], None]] = []
         self.home_extras: set[str] = set()
         # Concept section 5.10, W8: the window notifications sent with their tag since this
@@ -539,30 +458,30 @@ class HeatingRuntime:
         self._tagged: set[str] = set()
         self._insight_adders: list[Callable[[set[tuple[str, str]]], None]] = []
         self.insight_entities: set[tuple[str, str]] = set()
-        # Concept section 5.9: the learning pre-heat. As the insights, what the state file holds
-        # of it is taken at checkpoints (P11), and kept as stored until a valid file says whether
-        # pre-heat is wanted (P10).
-        self.preheat: Preheat | None = None
-        stored_preheat = stored.get("preheat")
-        self._preheat_saved: Mapping[str, Any] | None = (
-            stored_preheat if isinstance(stored_preheat, Mapping) else None
-        )
-        self._preheat_restore = self._preheat_saved
-        self._preheat_checkpoint: datetime | None = None
-        self._preheat_mark: tuple[Any, ...] | None = None
-        self._preheat_day: date | None = None
         self._preheat_adders: list[Callable[[set[str]], None]] = []
         self.preheat_sensors: set[str] = set()  # the rooms whose pre-heat sensor was added
         # Work package 57: the features that implement the interface of ``features.py``. A
-        # feature is added by its class and one line here; each hook is called through ``_hook``.
+        # feature is added by its class and one line here; each hook is called through ``hook``.
+        self._presence = PresenceFeature(self, home)
+        self._summer = SummerFeature(self, stored.get("summer"), home)
+        self._outdoor = OutdoorFeature(self, stored.get("summer_day"))
+        self._preheat = PreheatFeature(self, stored.get(PREHEAT))
         self._insights = InsightsFeature(self, stored.get(INSIGHTS))
         self._reminder = ReminderFeature(self, stored.get(WINDOW_REMINDER))
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
+        self._correction = CorrectionFeature(self)
         self._failed_steps: set[Feature[Any]] = set()
         self._features: list[Feature[Any]] = [
+            # The outdoor temperature's days are judged by the summer mode, and the mode that
+            # sets is what the presence's away is worked out under.
+            self._outdoor,
+            self._summer,
+            self._presence,
+            # Before the insights: its step follows the rooms' decisions at once.
+            self._preheat,
             self._insights,
             self._reminder,
             self._guess,
@@ -570,6 +489,8 @@ class HeatingRuntime:
             self._mould,
             # After the mould guard: it reads the guard's present risks (concept section 5.14).
             self._airing,
+            # Only rooms' hooks: its place among the others matters to nothing.
+            self._correction,
         ]
         self._mould_adders: list[Callable[[set[str]], None]] = []
         self.mould_sensors: set[str] = set()  # the rooms whose mould risk sensor was added
@@ -592,6 +513,11 @@ class HeatingRuntime:
         # Work package 49: the thermostats' link losses, set by ``async_setup_entry``.
         self.links: LinkWatch | None = None
 
+    def stored_room(self, room_id: str) -> Mapping[str, Any] | None:
+        """The room's entry of the state file as read at the start."""
+        stored = self._stored_rooms.get(room_id)
+        return stored if isinstance(stored, Mapping) else None
+
     @property
     def started(self) -> bool:
         """Whether Home Assistant has finished starting."""
@@ -605,6 +531,46 @@ class HeatingRuntime:
     def evaluate(self) -> None:
         """Bring everything up to date now (a feature that has read something asks for it)."""
         self._evaluate()
+
+    @property
+    def away(self) -> AwayTracker:
+        """Since when nobody is home (concept section 5.5)."""
+        return self._presence.away
+
+    @property
+    def presence(self) -> PresenceReadings:
+        """The presence entities' readings."""
+        return self._presence.readings
+
+    @property
+    def summer_feature(self) -> SummerFeature:
+        """The summer mode's feature, which the outdoor temperature's days are given to."""
+        return self._summer
+
+    @property
+    def summer(self) -> SummerMode:
+        """The summer mode (concept section 5.7)."""
+        return self._summer.mode
+
+    @property
+    def outdoor(self) -> float | None:
+        """``sensor.cave_outdoor_temperature``, as the last evaluation read it."""
+        return self._outdoor.value
+
+    @property
+    def days(self) -> DayMeans | None:
+        """The outdoor temperature's days, while the file names its source."""
+        return self._outdoor.days
+
+    @property
+    def forecast_timeout(self) -> float:
+        """How long the weather entity may take to answer (``FORECAST_TIMEOUT``)."""
+        return FORECAST_TIMEOUT
+
+    @property
+    def preheat(self) -> Preheat | None:
+        """The learning pre-heat while the applied file asks for it (concept section 5.9)."""
+        return self._preheat.instance
 
     @property
     def insights(self) -> Insights | None:
@@ -698,6 +664,65 @@ class HeatingRuntime:
         """The controller or Home Assistant stops."""
         for feature in self._features:
             self.hook(feature, "its stop", partial(feature.stopping, now), _none)
+
+    def _read_home(self, now: datetime) -> None:
+        """The features read what the home's mode and away are worked out from."""
+        for feature in self._features:
+            self.hook(feature, "its readings", partial(feature.read_home, now), _none)
+
+    def room_hook[T](
+        self,
+        feature: Feature[Any],
+        room: RoomRuntime,
+        hook: str,
+        call: Callable[[], T],
+        fallback: Callable[[], T],
+    ) -> T:
+        """A hook of one room, guarded as ``hook`` and for that room alone: its error stops
+        neither the feature in the other rooms nor the other features in this one."""
+        return self._guarded(f"{feature.name}: {hook} of room {room.config.id}", call, fallback)
+
+    def _room_preheat(
+        self, room: RoomRuntime, now: datetime, held_back: bool, schedule: State | None
+    ) -> bool:
+        """Whether a feature has the room heated to comfort early; without an answer it runs its
+        plain schedule."""
+        answers = [
+            self.room_hook(
+                feature,
+                room,
+                "the early heating",
+                partial(feature.room_preheat, room, now, held_back, schedule),
+                lambda: False,
+            )
+            for feature in self._features
+        ]
+        return any(answers)
+
+    def _room_decided(self, room: RoomRuntime, now: datetime, decision: Decision) -> None:
+        for feature in self._features:
+            call = partial(feature.room_decided, room, now, decision)
+            self.room_hook(feature, room, "what it takes from the decision", call, _none)
+
+    def _room_target_offset(
+        self, room: RoomRuntime, decision: Decision, sensor: float | None, now: datetime
+    ) -> float:
+        """What the features add to the target sent to the room's thermostats."""
+        return sum(
+            self.room_hook(
+                feature,
+                room,
+                "what it adds to the target",
+                partial(feature.room_target_offset, room, decision, sensor, now),
+                lambda: 0.0,
+            )
+            for feature in self._features
+        )
+
+    def _room_hand_settled(self, room: RoomRuntime, until: datetime) -> None:
+        for feature in self._features:
+            call = partial(feature.room_hand_settled, room, until)
+            self.room_hook(feature, room, "the change at a thermostat", call, _none)
 
     def _step_features(self, now: datetime, away: bool, *, rooms_decided: bool) -> None:
         """The features' hooks of an evaluation, before or after the rooms'. A feature whose
@@ -847,16 +872,10 @@ class HeatingRuntime:
             if isinstance(room.state.hand, Override) and room.state.hand.schedule is not None:
                 # A schedule change while Home Assistant was down still ends the override.
                 room.schedule.last = room.state.hand.schedule
-        if room_config.sensor_correction:
-            room.correction = self._correction(room_config, previous)
-            hand = room.state.hand
-            if previous is None and isinstance(hand, Override):
-                # An override cut at the restore keeps the correction giving way until its new
-                # end (issue #188, concept section 5.13).
-                stored = self._stored_rooms.get(room_config.id)
-                kept = stored.get("hand") if isinstance(stored, Mapping) else None
-                until = kept.get("until") if isinstance(kept, Mapping) else None
-                room.correction.follow_cut(_datetime(until), hand.until)
+        now = dt_util.utcnow()
+        for feature in self._features:
+            call = partial(feature.room_configured, room, previous, now)
+            self.room_hook(feature, room, "its room", call, _none)
         for trv in room_config.trvs:
             if trv.external_temperature:
                 old_feed = previous.feeds.get(trv.entity) if previous else None
@@ -871,34 +890,6 @@ class HeatingRuntime:
                 room.feeds[trv.entity] = feed
         return room
 
-    def _correction(self, config: RoomConfig, previous: RoomRuntime | None) -> Correction:
-        """A room's sensor correction (section 5.13): kept across a reload that keeps its room
-        sensor, taken from the state file at the start, else from zero."""
-        timing = self.config.timing
-        kept = previous.correction if previous is not None else None
-        if (
-            kept is not None
-            and previous is not None
-            and previous.config.temperature_sensor == config.temperature_sensor
-        ):
-            kept.max_offset = config.sensor_correction_max
-            kept.offset = max(-kept.max_offset, min(kept.max_offset, kept.offset))
-            kept.interval = timing.sensor_correction_interval
-            return kept
-
-        def new() -> Correction:
-            return Correction(config.sensor_correction_max, timing.sensor_correction_interval)
-
-        stored = self._stored_rooms.get(config.id)
-        if previous is None and isinstance(stored, Mapping):
-            now, data = dt_util.utcnow(), stored.get(SENSOR_CORRECTION)
-            return self.restored_part(
-                f"room {config.id}: the sensor correction",
-                new,
-                lambda correction: correction.restore(data, now, timing.sensor_stale),
-            )
-        return new()
-
     @callback
     def apply_config(self, config: HeatingConfig) -> None:
         """Make ``config`` the configuration in effect: at start-up and on reload."""
@@ -910,11 +901,7 @@ class HeatingRuntime:
         self.config = config
         self.loaded = True
         self.watched = {room.id: room for room in config.watched_rooms}
-        self.away.delay = config.away_delay
-        self.presence.grace = config.timing.presence_unavailable_grace
         timing = config.timing
-        self._configure_outdoor(config, now)
-        self._configure_preheat(config, now)
         self._configure_features(config, now)
 
         rooms: dict[str, RoomRuntime] = {}
@@ -984,107 +971,6 @@ class HeatingRuntime:
             for room in self.rooms.values():
                 self._write_all_settings(room, now)
             self._evaluate()
-
-    def _configure_outdoor(self, config: HeatingConfig, now: datetime) -> None:
-        """The outdoor temperature's days (concept section 5.7, S1), kept across a reload.
-
-        The running day is kept while the length of a day and the time zone stay; otherwise it
-        is begun anew. The first time, it is the running day stored before a restart (S8).
-        """
-        if config.outdoor_temperature is None:
-            self.days = None
-            self.outdoor = None
-            return
-        clock = DayClock(config.timing.summer_day, dt_util.get_default_time_zone())
-        coverage = (config.summer or SummerConfig()).min_coverage
-        old = self.days
-        if old is None or old.clock.length != clock.length or old.clock.zone != clock.zone:
-            stored = self._stored_day
-            self._stored_day = None
-
-            def new() -> DayMeans:
-                return DayMeans(clock, coverage, now)
-
-            self.days = (
-                new()
-                if stored is None
-                else self.restored_part("the outdoor day", new, lambda days: days.restore(stored))
-            )
-        else:
-            old.min_coverage = coverage
-
-    def _configure_preheat(self, config: HeatingConfig, now: datetime) -> None:
-        """The pre-heat (concept section 5.9), kept across a reload (P11).
-
-        Without ``preheat`` nothing of it exists and what was stored is forgotten (P10). A room
-        takes part unless it has ``preheat: false`` or no ``schedule`` entity; one whose
-        temperature sensor or thermostats changed starts learning anew. The first time, what was
-        stored before a restart is continued.
-        """
-        if config.preheat is None:
-            self.preheat = None
-            self._preheat_saved = None
-            self._preheat_restore = None
-            self._preheat_checkpoint = None
-            self._preheat_mark = None
-            return
-        setups = {
-            room.id: RoomSetup(
-                name=room.name,
-                basis=Basis.ROOM_SENSOR if room.temperature_sensor else Basis.THERMOSTATS,
-                acts=bool(room.temperature_sensor) or room.preheat is True,
-                identity=(room.temperature_sensor or "", *sorted(trv.entity for trv in room.trvs)),
-            )
-            for room in config.rooms
-            if room.takes_part
-        }
-        zone = dt_util.get_default_time_zone()
-        check = config.timing.preheat_check
-        if self.preheat is None:
-            wanted, stored = config.preheat, self._preheat_restore
-            self._preheat_restore = None
-
-            def new() -> Preheat:
-                preheat = Preheat(wanted, zone, check)
-                preheat.configure(wanted, setups)
-                return preheat
-
-            # A part that cannot be read: the heating starts, and the rooms learn again.
-            self.preheat = (
-                new()
-                if stored is None
-                else self.restored_part(
-                    "the pre-heat", new, lambda preheat: preheat.restore(stored, now)
-                )
-            )
-        else:
-            self.preheat.zone = zone
-            self.preheat.configure(config.preheat, setups, check)
-        self._checkpoint_preheat(now)
-
-    def _checkpoint_preheat(self, now: datetime) -> None:
-        """Take the pre-heat's state for the state file (P11). When that fails, the state file
-        keeps what it had and the next try is at the next checkpoint."""
-        if self.preheat is None:
-            return
-        try:
-            saved, mark = self.preheat.to_dict(), self.preheat.mark()
-        except Exception:  # the heating goes on
-            _LOGGER.exception("Taking the pre-heat's state for the state file failed")
-        else:
-            self._preheat_saved = saved
-            self._preheat_mark = mark
-        self._preheat_checkpoint = now
-
-    def _stop_preheat(self, now: datetime) -> None:
-        """Home Assistant stops: the warm-ups that run are discarded as ``stopped`` (P11)."""
-        if self.preheat is None:
-            return
-        try:
-            self.preheat.stop(now)
-        except Exception:  # the rest of the stop goes on
-            _LOGGER.exception("Stopping the pre-heat failed")
-        self._checkpoint_preheat(now)
 
     def wanted_preheat_sensors(self) -> set[str]:
         """The rooms whose ``sensor.cave_<room>_preheat`` the configuration in effect asks for."""
@@ -1285,14 +1171,11 @@ class HeatingRuntime:
         running day up to now, so that the state file it writes last has it (S1, S8). Its source
         is asked nothing more: the integrations are about to stop."""
         self._unsub_stop = None
-        self._outdoor_retry.stop()
+        self._outdoor.retry.stop()
         if not self._started:
             return
         now = dt_util.utcnow()
-        if self.days is not None:
-            self.days.stop(now)
         self._stop_features(now)
-        self._stop_preheat(now)
         self._save_if_changed()
 
     @callback
@@ -1315,12 +1198,9 @@ class HeatingRuntime:
         """
         if self._started:
             now = dt_util.utcnow()
-            if self.days is not None:
-                self.days.stop(now)
             self._stop_features(now)
-            self._stop_preheat(now)
         self._running = False
-        self._outdoor_retry.stop()
+        self._outdoor.retry.stop()
         self._unsubscribe()
         if self._unsub_stop is not None:
             self._unsub_stop()
@@ -1406,9 +1286,6 @@ class HeatingRuntime:
 
         for entity_id in self.config.presence:
             add(entity_id, self._presence_role(entity_id))
-        if self.config.outdoor_temperature is not None:
-            # Read in each evaluation (_step_outdoor); a change of it is a reason to evaluate.
-            add(self.config.outdoor_temperature, lambda _state, _now: None)
         for room in self.rooms.values():
             for entity_id, field_name in room.config.entities():
                 add(entity_id, self._existence_role(room, entity_id, field_name))
@@ -1446,9 +1323,6 @@ class HeatingRuntime:
             for room in self.rooms.values()
             if room.config.temperature_sensor
         }
-        if self.config.outdoor_temperature is not None:
-            # Judged by its device's reports, as a room sensor is (concept section 5.7).
-            sensors.add(self.config.outdoor_temperature)
         if self.mould is not None:
             # The humidity sensors the mould guard reads, judged as a room sensor is (M2).
             sensors |= {
@@ -1970,7 +1844,7 @@ class HeatingRuntime:
             schedule_is_on=schedule_on(schedule.state if schedule else None),
             away_temperature=self.away_temperature,
             # A holiday holds the pre-heat back as away does (section 5.11).
-            preheat=self._plan_preheat(room, now, away or holiday is not None, schedule),
+            preheat=self._room_preheat(room, now, away or holiday is not None, schedule),
             holiday=holiday,
             mould_floor=self._mould_floor(room, now),
         )
@@ -1978,26 +1852,14 @@ class HeatingRuntime:
         # the nearest they accept, which is what they are sent (work package 48).
         return replace(decision, target=room.limits.fit(decision.target))
 
-    def _someone_home(self, now: datetime) -> bool:
-        return someone_home(
-            self.presence.effective(entity_id, now) for entity_id in self.config.presence
-        )
-
     def _evaluate_once(self, now: datetime) -> None:
         try:
             self._update_limits()
         except Exception:  # the ranges must not stop the rooms; the last ones stand
             _LOGGER.exception("Working out what the thermostats accept failed; the last stands")
-        try:
-            self._step_outdoor(now)
-        except Exception:  # the outdoor temperature must not stop the rooms
-            _LOGGER.exception("Counting the outdoor temperature failed; it counts as missing")
-            self.outdoor = None
-        self.away.update(self._someone_home(now), now)
+        self._read_home(now)
         away = self._is_away(now)
         self._step_features(now, away, rooms_decided=False)
-        if self.preheat is not None:
-            self.preheat.started = self._started
         for room in self.rooms.values():
             try:
                 # A room with follows_away: false is never away (row 5), so neither its decision,
@@ -2008,10 +1870,6 @@ class HeatingRuntime:
                 room.error = str(err) or type(err).__name__
             else:
                 room.error = None
-        try:
-            self._step_preheat(now)
-        except Exception:  # the pre-heat must not stop the heating
-            _LOGGER.exception("The pre-heat failed")
         self._step_features(now, away, rooms_decided=True)
 
     def _evaluate_room(self, room: RoomRuntime, now: datetime, away: bool) -> None:
@@ -2034,7 +1892,7 @@ class HeatingRuntime:
         room.decision = decision
         # The room's target stays what the entities show and the costs count; only what is sent
         # to its thermostats carries the sensor correction (section 5.13).
-        room.correction_applied = self._correct(room, decision, sensor, now)
+        room.correction_applied = self._room_target_offset(room, decision, sensor, now)
         want = Want(heat=decision.heating, target=decision.target + room.correction_applied)
         # Nothing is sent while hand changes settle, nor while Home Assistant is still starting
         # and the room's other inputs may not be known yet.
@@ -2043,7 +1901,7 @@ class HeatingRuntime:
             driver.set_want(want, now)
             if (command := driver.tick(now, may_send=may_send)) is not None:
                 self._send(driver, command)
-        self._observe_preheat(room, now, decision)
+        self._room_decided(room, now, decision)
 
         room.humidity = self._number_state(room.config.humidity_sensor)
         # What the available thermostats say they do. A FRITZ! thermostat says nothing (the box
@@ -2070,68 +1928,8 @@ class HeatingRuntime:
 
     # --- Concept section 5.13: the room-sensor correction ---------------------------------------
 
-    def _correct(
-        self, room: RoomRuntime, decision: Decision, sensor: float | None, now: datetime
-    ) -> float:
-        """What the room's sensor correction adds to the target sent to its thermostats.
-
-        A failure is logged once, adds nothing and shows as the state ``failed`` while it lasts:
-        the room's heating goes on without it."""
-        correction = room.correction
-        if correction is None:
-            return 0.0
-        try:
-            hand = room.state.hand
-            entity = room.config.temperature_sensor
-            state = self.hass.states.get(entity) if entity else None
-            applied = correction.update(
-                now,
-                temperature=sensor,
-                target=decision.target,
-                override_until=hand.until if isinstance(hand, Override) else None,
-                hold=self._correction_hold(room, decision, now),
-                limits=room.limits,
-                closed=self._valves_closed(room),
-                reported=self.sensor_last_report(entity) if entity and sensor is not None else None,
-                unavailable=state is None or state.state in UNAVAILABLE_STATES,
-            )
-        except Exception:  # the correction must not stop the heating
-            if not room.correction_failed:
-                _LOGGER.exception("The sensor correction of %s failed", room.config.id)
-            room.correction_failed = True
-            return 0.0
-        room.correction_failed = False
-        return applied
-
-    @staticmethod
-    def _valves_closed(room: RoomRuntime) -> bool:
-        """Whether every thermostat of the room that reports reads at least ``CLOSED_ABOVE``
-        above the target it has, so that its valve is shut (section 5.13)."""
-        readings = [
-            (driver.report.current, driver.report.target)
-            for driver in room.drivers
-            if driver.available and driver.report is not None
-        ]
-        return bool(readings) and all(
-            current is not None and target is not None and current >= target + CLOSED_ABOVE
-            for current, target in readings
-        )
-
-    @staticmethod
-    def _correction_hold(room: RoomRuntime, decision: Decision, now: datetime) -> Hold | None:
-        """Why the room's correction must not move now, if anything (section 5.13)."""
-        if not decision.heating:
-            return Hold.RADIATORS_OFF
-        if (hold := _CORRECTION_HOLDS.get(decision.reason)) is not None:
-            return hold
-        for driver in room.drivers:
-            if (
-                driver.status(now) is not Status.OK
-                or driver.send_due is not None
-                or not driver.matches()
-            ):
-                return Hold.THERMOSTATS
-        return None
+    # Kept under its old name, which the tests of the correction call.
+    _correction_hold = staticmethod(correction_hold)
 
     def correction_attributes(self, room: RoomRuntime) -> dict[str, Any]:
         """``sensor_correction`` and ``sensor_correction_state`` of the room's climate entity,
@@ -2145,103 +1943,6 @@ class HeatingRuntime:
         }
 
     # --- Concept section 5.9: the learning pre-heat ----------------------------------------------
-
-    def _preheat_basis(self, room: RoomRuntime) -> Basis | None:
-        """The basis of the temperature the room shows (P4)."""
-        if room.temperature is None:
-            return None
-        return Basis.ROOM_SENSOR if room.sensor_fresh else Basis.THERMOSTATS
-
-    def _plan_preheat(
-        self, room: RoomRuntime, now: datetime, away: bool, schedule: State | None
-    ) -> bool:
-        """Whether pre-heat runs for the room now (P2, P3): the schedule's state and its
-        ``next_event`` as they are now, never from the recorder. A failing pre-heat leaves the
-        room on its plain schedule."""
-        preheat = self.preheat
-        if preheat is None or room.config.id not in preheat.rooms:
-            return False
-        try:
-            return preheat.plan(
-                room.config.id,
-                now,
-                Situation(
-                    schedule=schedule.state if schedule else None,
-                    next_comfort=_datetime(schedule.attributes.get("next_event"))
-                    if schedule
-                    else None,
-                    temperature=room.temperature,
-                    basis=self._preheat_basis(room),
-                    comfort=room.state.comfort,
-                    summer=self.home_mode is HomeMode.OFF,
-                    away=away,
-                    room_off=room.state.mode is RoomMode.OFF,
-                    override=isinstance(room.state.hand, Override),
-                ),
-            )
-        except Exception:  # the room runs its plain schedule
-            _LOGGER.exception("The pre-heat of room %s failed", room.config.id)
-            return False
-
-    def _observe_preheat(self, room: RoomRuntime, now: datetime, decision: Decision) -> None:
-        """Feed what the room does after its decision to its warm-ups (P4, P5). Nothing is
-        recorded before Home Assistant has finished starting."""
-        preheat = self.preheat
-        if preheat is None or room.config.id not in preheat.rooms or not self._started:
-            return
-        sources = room.config.windows + room.config.window_detection
-        window_open = room.windows.paused or any(
-            (state := self.hass.states.get(entity_id)) is not None and state.state == "on"
-            for entity_id in sources
-        )
-        statuses = [driver.status(now) for driver in room.drivers]
-        schedule = self.hass.states.get(room.config.schedule) if room.config.schedule else None
-        try:
-            preheat.observe(
-                room.config.id,
-                now,
-                Observation(
-                    reason=decision.reason.value,
-                    temperature=room.temperature,
-                    basis=self._preheat_basis(room),
-                    comfort=room.state.comfort,
-                    window_open=window_open,
-                    thermostats_ok=not any(status in _PREHEAT_SPOILING for status in statuses),
-                    confirmed=decision.heating
-                    and all(
-                        status is Status.OK and driver.matches()
-                        for status, driver in zip(statuses, room.drivers, strict=True)
-                    ),
-                    home_mode=self.home_mode.value,
-                    outdoor=self.outdoor,
-                    schedule_on=schedule is not None and schedule.state == "on",
-                ),
-            )
-        except Exception:  # the heating goes on
-            _LOGGER.exception("Recording the pre-heat of room %s failed", room.config.id)
-
-    def _step_preheat(self, now: datetime) -> None:
-        """Every day P8's check; what the pre-heat tells (P9); its checkpoints (P11)."""
-        preheat = self.preheat
-        if preheat is None or not self._started:
-            return
-        today = now.astimezone(preheat.zone).date()
-        if today != self._preheat_day:
-            self._preheat_day = today
-            preheat.day_check(now)
-        for note in preheat.take_notifications():
-            self.notify(note)
-        checkpoint = self._preheat_checkpoint
-        # A checkpoint after now is a clock stepped back: taken again now, so that the next one,
-        # and with it the next reading of every room, is an hour from now, not an hour after a
-        # time the clock reaches again only later (P11).
-        if (
-            checkpoint is None
-            or now < checkpoint
-            or now >= checkpoint + PREHEAT_CHECKPOINT
-            or preheat.mark() != self._preheat_mark
-        ):
-            self._checkpoint_preheat(now)
 
     def preheat_shown(self, room_id: str) -> tuple[str, dict[str, Any]] | None:
         """``sensor.cave_<room>_preheat``: its state and attributes (P9)."""
@@ -2585,193 +2286,6 @@ class HeatingRuntime:
         ]
         return attributes
 
-    # --- Concept section 5.7: the outdoor temperature and the summer mode -------------------------
-
-    def _read_outdoor(self, now: datetime) -> tuple[float | None, datetime | None]:
-        """``sensor.cave_outdoor_temperature``: the source's temperature in °C, or ``None``, and
-        until when it is valid: its newest report plus ``outdoor_stale``.
-
-        ``None`` while the source is missing, unavailable or not a number, has no unit of
-        temperature, or its newest report is older than ``outdoor_stale``. The newest report is
-        judged as a room sensor's (section 5.4): a weather entity renews it at every poll, a
-        Zigbee2MQTT device by its ``last_seen``.
-        """
-        source = self.config.outdoor_temperature
-        if source is None:
-            return None, None
-        state = self.hass.states.get(source)
-        celsius = _outdoor_celsius(source, state)
-        if celsius is None:
-            return None, None
-        last = self.sensor_last_report(source)
-        stale = self.config.timing.outdoor_stale
-        if last is None or not sensor_fresh(last, now, stale):
-            return None, None
-        return celsius, last + stale
-
-    def _outdoor_to_ask(self) -> str | None:
-        """The source, when it is to be asked to update (``source_retry.py``): Home Assistant
-        is running (started, not stopping) and the source has no temperature (unavailable,
-        unknown, not a number or no unit of temperature). Not when it only has not reported for
-        ``outdoor_stale``: asking a sensor that does not poll writes its last value again, which
-        would renew its report without a new reading."""
-        source = self.config.outdoor_temperature
-        if (
-            source is None
-            or not self._running
-            or not self._started
-            or self.hass.state is not CoreState.running
-        ):
-            return None
-        state = self.hass.states.get(source)
-        if state is None or _outdoor_celsius(source, state) is not None:
-            return None
-        return source
-
-    def _step_outdoor(self, now: datetime) -> None:
-        """Count the outdoor temperature into its day; judge each day that has ended (S1, S4).
-
-        Nothing is counted or switched before Home Assistant has finished starting (S8): the
-        time until then counts as without a value, as the time it was stopped does. A value is
-        counted until its newest report plus ``outdoor_stale`` at the latest, even when no
-        evaluation runs at that moment. Without a ``summer:`` block in a file that was read the
-        summer mode's own ``off`` returns to ``auto``; while no file could be read at all (the
-        applied copy missing or invalid at a start), nothing of the summer mode is changed.
-        """
-        self.outdoor, valid_until = self._read_outdoor(now)
-        self._outdoor_retry.follow()
-        if not self._started:
-            return
-        summer = self.config.summer
-        if summer is None and self.loaded:
-            self._apply_summer(self.summer.unconfigured(self.home_mode))
-        if self.days is None:
-            return
-        items = self.days.observe(now, self.outdoor, valid_until)
-        if not items:
-            return
-        if summer is None:
-            self.summer.record(items)
-            return
-        before = self.summer.season
-        self._apply_summer(self.summer.judge(items, self.home_mode, summer, now))
-        self._ask_forecast(summer, before)
-
-    def _ask_forecast(self, summer: SummerConfig, before: Season) -> None:
-        """S10: after a judgement that found summer and left it, ask for the hourly forecast.
-
-        A judgement runs once a day, when a day has ended, so the forecast is asked at most once
-        a day. Only while ``forecast_days`` is at least 1, the source has a value (S1) and the
-        days are calendar days, and only when this judgement changed nothing of the season, so
-        that the home mode changes at most once a day (S5). Whether the source has an hourly
-        forecast at all is ``_forecast_hours``'s to find out. The answer is judged when it comes
-        (``_judge_forecast``).
-        """
-        source = self.config.outdoor_temperature
-        days = self.days
-        if (
-            summer.forecast_days < 1
-            or source is None
-            or days is None
-            or not days.clock.calendar
-            or before is not Season.SUMMER
-            or self.summer.season is not Season.SUMMER
-            or self.outdoor is None
-        ):
-            return
-        self.entry.async_create_task(
-            self.hass,
-            self._judge_forecast(source, days.day_start),
-            f"{DOMAIN} forecast",
-            eager_start=False,
-        )
-
-    async def _judge_forecast(self, source: str, day_start: datetime) -> None:
-        """S10: the forecast's means of the running day and the next; cold enough, it ends
-        summer. Nothing is done when the answer is empty, or when the configuration, the
-        running day or the season changed while it was asked for."""
-        hours = await self._forecast_hours(source)
-        summer = self.config.summer
-        days = self.days
-        if (
-            not hours
-            or not self._running
-            or summer is None
-            or days is None
-            or days.day_start != day_start
-            or self.config.outdoor_temperature != source
-        ):
-            return
-        forecast = forecast_means(
-            hours, days.clock, day_start, summer.forecast_days, summer.min_coverage
-        )
-        _LOGGER.debug(
-            "The forecast for the summer mode: %s",
-            ", ".join(f"{day.label} {day.mean} ({day.hours:g} h)" for day in forecast),
-        )
-        outcome = self.summer.forecast(forecast, self.home_mode, summer, dt_util.utcnow())
-        if self.summer.season is Season.SUMMER:
-            return
-        _LOGGER.info("The forecast ends summer: the season is %s", self.summer.season)
-        self._apply_summer(outcome)
-        self._evaluate()
-
-    async def _forecast_hours(self, source: str) -> list[tuple[datetime, float]]:
-        """The weather entity's hourly forecast as times and °C, through the action
-        ``weather.get_forecasts``; empty when it has none (a sensor, or a weather entity without
-        an hourly forecast) or the answer fails (S10).
-
-        Met.no's entity answers from the forecast it fetched with its last request: nothing is
-        sent for it (R1).
-        """
-        state = self.hass.states.get(source)
-        if state is None:
-            return []
-        features = state.attributes.get("supported_features")
-        convert = _TEMPERATURE_UNITS.get(state.attributes.get("temperature_unit"))
-        if (
-            not isinstance(features, int)
-            or not features & WeatherEntityFeature.FORECAST_HOURLY
-            or convert is None
-        ):
-            return []
-        try:
-            async with asyncio.timeout(FORECAST_TIMEOUT):
-                response = await self.hass.services.async_call(
-                    "weather",
-                    "get_forecasts",
-                    {ATTR_ENTITY_ID: source, "type": "hourly"},
-                    blocking=True,
-                    return_response=True,
-                )
-        except Exception as err:  # the measured days decide alone; nothing is told
-            _LOGGER.debug("The forecast of %s is not available: %r", source, err)
-            return []
-        answer = response.get(source) if isinstance(response, Mapping) else None
-        entries = answer.get("forecast") if isinstance(answer, Mapping) else None
-        hours: list[tuple[datetime, float]] = []
-        for entry in entries if isinstance(entries, list) else []:
-            if not isinstance(entry, Mapping):
-                continue
-            at = entry.get("datetime")
-            when = dt_util.parse_datetime(at) if isinstance(at, str) else None
-            value = _float(entry.get("temperature"))
-            if when is not None and when.tzinfo is not None and value is not None:
-                hours.append((when, convert(value)))
-        return hours
-
-    def _apply_summer(self, outcome: Outcome) -> None:
-        """Set the home mode the summer mode asks for, and send what it tells (S5, S9)."""
-        if outcome.mode is not None:
-            _LOGGER.info(
-                "The summer mode sets the home mode to %s (season %s)",
-                outcome.mode,
-                self.summer.season,
-            )
-            self._change_home_mode(outcome.mode)
-        for note in outcome.notifications:
-            self.notify(note)
-
     def notify(
         self,
         note: Notification,
@@ -2867,6 +2381,8 @@ class HeatingRuntime:
 
         self.entry.async_create_task(self.hass, clear(), f"{DOMAIN} clear {key}", eager_start=False)
 
+    # --- Concept section 5.7: what the outdoor temperature's and the season's entities show ------
+
     def season_attributes(self) -> dict[str, Any]:
         """The attributes of ``sensor.cave_season``."""
         summer = self.summer
@@ -2916,9 +2432,8 @@ class HeatingRuntime:
                 )
                 # The hand change wins: the correction is zero while its override lasts (5.13).
                 hand = room.state.hand
-                if room.correction is not None and isinstance(hand, Override):
-                    room.correction.give_way(hand.until)
-                    room.correction_applied = 0.0
+                if isinstance(hand, Override):
+                    self._room_hand_settled(room, hand.until)
         for item in room.drivers:
             item.reconcile(now)
 
@@ -3138,14 +2653,9 @@ class HeatingRuntime:
             return [now + MOMENT_RETRY]
 
         parts: list[tuple[str, Callable[[], Iterable[datetime | None]]]] = [
-            ("the presence", partial(self._presence_deadlines, now)),
-            ("the pre-heat", partial(self._preheat_deadlines, now)),
-            ("the outdoor temperature", self._outdoor_deadlines),
-        ]
-        parts.extend(
             (f"room {room_id}", partial(self._room_deadlines, room, now))
             for room_id, room in self.rooms.items()
-        )
+        ]
         deadlines: list[datetime] = []
         for feature in self._features:
             deadlines.extend(
@@ -3156,32 +2666,15 @@ class HeatingRuntime:
                     retry,
                 )
             )
+        for feature in self._features:
+            for room in self.rooms.values():
+                call = partial(upcoming, partial(feature.room_moments, room, now))
+                deadlines.extend(self.room_hook(feature, room, "the next moment", call, retry))
         for name, moments in parts:
             deadlines.extend(
                 self._guarded(f"{name}: the next moment", partial(upcoming, moments), retry)
             )
         return deadlines
-
-    def _presence_deadlines(self, now: datetime) -> list[datetime | None]:
-        return [self.away.next_deadline(now), self.presence.next_deadline(now)]
-
-    def _preheat_deadlines(self, now: datetime) -> list[datetime | None]:
-        if self.preheat is None or not self._started:
-            return []
-        moments = [self.preheat.next_deadline(now)]
-        if self._preheat_checkpoint is not None:
-            moments.append(self._preheat_checkpoint + PREHEAT_CHECKPOINT)
-        return moments
-
-    def _outdoor_deadlines(self) -> list[datetime]:
-        if self.days is None or not self._started:
-            return []
-        moments = [self.days.next_boundary()]
-        if self.outdoor is not None and self.config.outdoor_temperature is not None:
-            last = self.sensor_last_report(self.config.outdoor_temperature)
-            if last is not None:
-                moments.append(last + self.config.timing.outdoor_stale)
-        return moments
 
     def _room_deadlines(self, room: RoomRuntime, now: datetime) -> list[datetime | None]:
         moments: list[datetime | None] = []
@@ -3189,8 +2682,6 @@ class HeatingRuntime:
             moments.append(room.state.hand.until)
         if room.settle is not None:
             moments.append(room.settle.due)
-        if room.correction is not None:
-            moments.append(room.correction.next_deadline())
         moments.append(room.windows.next_deadline(now))
         moments.extend(room.settings_due.values())
         moments.extend(driver.next_deadline(now) for driver in room.drivers)
@@ -3223,7 +2714,7 @@ class HeatingRuntime:
         self._timer_at = None
         self._evaluate()
 
-    def _part(self, name: str, to_dict: Callable[[], Any], *where: str) -> Any:
+    def part(self, name: str, to_dict: Callable[[], Any], *where: str) -> Any:
         """A feature's part of the state file, as ``to_dict()`` gives it. When that fails, the
         part as written last in this run, else as the file held it at the start (at ``where``),
         so that the state file keeps it and the others are written as usual (``_guarded``, issue
@@ -3245,6 +2736,14 @@ class HeatingRuntime:
                 return value
         return _ABSENT
 
+    def last_part(self, *where: str) -> Any:
+        """``_last_part``, for a feature that cannot say its part and must not lose it."""
+        return self._last_part(*where)
+
+    def _last_parts(self, keys: Sequence[str], *where: str) -> dict[str, Any]:
+        """``_last_part`` of each of ``keys`` under ``where``."""
+        return {key: self._last_part(*where, key) for key in keys}
+
     def _serialize(self) -> dict[str, Any]:
         rooms = dict(self._stored_rooms)
         for room_id, room in self.rooms.items():
@@ -3255,38 +2754,39 @@ class HeatingRuntime:
                 "hand": hand_to_dict(room.state.hand),
                 "window_paused": room.windows.paused,
             }
-            if (correction := room.correction) is not None:
-                entry[SENSOR_CORRECTION] = self._part(
-                    f"room {room_id}: the sensor correction",
-                    correction.to_dict,
-                    "rooms",
-                    room_id,
-                    SENSOR_CORRECTION,
+            for feature in self._features:
+                entry.update(
+                    self.room_hook(
+                        feature,
+                        room,
+                        "its part of the state file",
+                        partial(feature.room_store, room),
+                        partial(self._last_parts, feature.room_keys, "rooms", room_id),
+                    )
                 )
             rooms[room_id] = entry
-        since = self.away.nobody_home_since
+        home: dict[str, Any] = {
+            "mode": self.home_mode.value,
+            "away_temperature": self.away_temperature,
+        }
+        for feature in self._features:
+            home.update(
+                self.hook(
+                    feature,
+                    "its part of the home's state",
+                    feature.store_home,
+                    partial(self._last_parts, feature.home_keys, "home"),
+                )
+            )
         data: dict[str, Any] = {
-            "home": {
-                "mode": self.home_mode.value,
-                "away_temperature": self.away_temperature,
-                "nobody_home_since": since.isoformat() if since else None,
-                "presence": self._part("the presence", self.presence.to_dict, "home", "presence"),
-                **self.summer.owner_to_dict(),
-            },
+            "home": home,
             "rooms": rooms,
-            "summer": self._part("the summer mode", self.summer.to_dict, "summer"),
-            THERMOSTAT_RANGES: self._part(
+            THERMOSTAT_RANGES: self.part(
                 "the thermostats' ranges",
                 lambda: ranges_to_dict(self._ranges),
                 THERMOSTAT_RANGES,
             ),
         }
-        if (days := self.days) is not None:
-            data["summer_day"] = self._part("the outdoor day", days.to_dict, "summer_day")
-        elif self._stored_day is not None:
-            data["summer_day"] = self._stored_day
-        if self._preheat_saved is not None:
-            data["preheat"] = self._preheat_saved
         for feature in self._features:
             if feature.key is None:
                 continue
@@ -3540,10 +3040,10 @@ class HeatingRuntime:
         summer mode until the season changes (S6).
         """
         self.summer.on_hand(mode)
-        self._change_home_mode(mode)
+        self.change_home_mode(mode)
         self._evaluate()
 
-    def _change_home_mode(self, mode: HomeMode) -> None:
+    def change_home_mode(self, mode: HomeMode) -> None:
         """A change of the home mode, by hand or by the summer mode, which has the same effects
         (section 5.3; S5)."""
         if mode is not self.home_mode:
@@ -3668,27 +3168,3 @@ type CaveHeatingConfigEntry = ConfigEntry[HeatingRuntime]
 
 def _sensors_of(feature: Feature[Any]) -> tuple[str, ...]:
     return tuple(feature.sensors())
-
-
-# The units an outdoor temperature may come in, and how each becomes °C.
-_TEMPERATURE_UNITS: Final[dict[object, Callable[[float], float]]] = {
-    "°C": lambda value: value,
-    "°F": lambda value: (value - 32) * 5 / 9,
-}
-
-
-def _outdoor_celsius(source: str, state: State | None) -> float | None:
-    """The outdoor temperature's source's temperature in °C, however old: a weather entity's
-    attribute ``temperature``, a sensor's state; ``None`` while it is missing, unavailable, not
-    a number or has no unit of temperature."""
-    if state is None or state.state in UNAVAILABLE_STATES:
-        return None
-    if source.startswith("weather."):
-        value = _float(state.attributes.get("temperature"))
-        unit = state.attributes.get("temperature_unit")
-    else:
-        value = _float(state.state)
-        unit = state.attributes.get("unit_of_measurement")
-    if value is None or unit not in _TEMPERATURE_UNITS:
-        return None
-    return round(_TEMPERATURE_UNITS[unit](value), 2)
