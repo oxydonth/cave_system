@@ -260,8 +260,10 @@ check "Home Assistant runs from the new directory" \
   vm "sudo docker inspect --format '{{range .Mounts}}{{println .Source .Destination}}{{end}}' cave-homeassistant-1"
 step "the owners and modes in the new directory" owners "${NEW}" owners-new
 check "every file has the owner and mode it had in /var/lib/cave" equals "" owner_changes owners-old owners-new
-check "the new directory has every path of the archive: all but the files written after the backup" \
-  equals "homeassistant/written-before-the-half-way-restore" unpaired owners-old owners-new
+# .cave/backup.json is what `cave backup` knows of its archives (work package 78). It is in no
+# backup, and a new state directory gets one with its first backup.
+check "the new directory has every path of the archive: all but the backup's record and the files written after the backup" \
+  equals ".cave/backup.json homeassistant/written-before-the-half-way-restore" unpaired owners-old owners-new
 check "the service user can apply on the new directory" exits 0 cave apply
 check "cave status exits 0" exits 0 cave status
 check "the restore says that the host's files now differ and which command makes them agree" \
