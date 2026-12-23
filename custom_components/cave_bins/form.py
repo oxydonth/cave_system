@@ -21,8 +21,9 @@ import re
 import socket
 import ssl
 import zlib
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from http.cookies import Morsel, SimpleCookie
 from typing import Final
 from urllib.parse import urlencode
 
@@ -72,7 +73,12 @@ _HIDDEN: Final = frozenset(
         "VerifyHash",
     }
 )
-_BOX: Final = re.compile(r"ContainerGewaehlt_\d{1,2}")
+_BOX: Final = re.compile(r"ContainerGewaehlt_[0-9]{1,2}")
+# A cookie whose name or value is anything else is not kept.
+_COOKIE_NAME: Final = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}")
+_COOKIE_VALUE: Final = re.compile(r"""("?)[A-Za-z0-9!#$%&'()*+./:<=>?@\[\]^_`{|}~-]*+\1""")
+# Words of a cookie's attributes, which the standard library takes as no name.
+_RESERVED: Final = frozenset(Morsel()._reserved)  # type: ignore[attr-defined]
 _ENCODINGS: Final = frozenset({"utf-8", "iso8859-1", "iso8859-15", "cp1252", "ascii"})
 
 
@@ -98,7 +104,9 @@ _ATTRIBUTE: Final = re.compile(
 _SCRIPT_END: Final = re.compile("</script", re.IGNORECASE)
 _SCRIPT_TEXT: Final = re.compile(r"var\s++text\s*+=\s*+'((?:[^'\\]++|\\.)*+)'", re.DOTALL)
 _JS_ESCAPE: Final = re.compile(r"\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)", re.DOTALL)
-_CHARSET: Final = re.compile(r"""<meta\s[^>]{0,200}?charset\s*+=\s*+["']?([A-Za-z0-9._-]{1,20})""")
+_CHARSET: Final = re.compile(
+    r"""<meta\s[^>]{0,200}?charset\s*+=\s*+["']?([A-Za-z0-9._-]{1,20})""", re.IGNORECASE
+)
 
 
 def _tag_end(text: str, start: int) -> int:
@@ -277,6 +285,55 @@ class _Resolver(AbstractResolver):
         """Nothing is held."""
 
 
+class _Cookies(aiohttp.DummyCookieJar):
+    """The session's cookies, kept here: name and value only, for the one host of ``url``.
+
+    aiohttp's own jar logs what it cannot read of an answer's headers, and nothing of an answer
+    may reach the log (T12). So its parser is never called: aiohttp hands a jar the headers as
+    they came (``update_cookies_from_headers``) and asks it what to send (``filter_cookies``).
+    """
+
+    def __init__(self, url: URL) -> None:
+        super().__init__()
+        self._url = url
+        self._kept: dict[str, Morsel[str]] = {}
+        self._refused = 0
+
+    def update_cookies_from_headers(self, headers: Sequence[str], response_url: URL) -> None:
+        if response_url.host != self._url.host:
+            return
+        for header in headers:
+            name, equals, value = header.partition(";")[0].partition("=")
+            name, value = name.strip(), value.strip()
+            if (
+                not equals
+                or name.lower() in _RESERVED
+                or not _COOKIE_NAME.fullmatch(name)
+                or not _COOKIE_VALUE.fullmatch(value)
+                # One more than allowed is enough to end the try.
+                or (name not in self._kept and len(self._kept) > MAX_COOKIES)
+            ):
+                self._refused += 1
+                continue
+            morsel: Morsel[str] = Morsel()
+            morsel.set(name, value, value)
+            self._kept[name] = morsel
+
+    def filter_cookies(self, request_url: URL) -> SimpleCookie:
+        found = SimpleCookie()
+        if (request_url.scheme, request_url.host) == ("https", self._url.host):
+            for name, morsel in self._kept.items():
+                found[name] = morsel
+        return found
+
+    def __len__(self) -> int:
+        """The cookies kept and the headers refused: both count against the bound."""
+        return len(self._kept) + self._refused
+
+    def __iter__(self) -> Iterator[Morsel[str]]:
+        return iter(self._kept.values())
+
+
 class _Try:
     """The requests of one try, with their shared bounds."""
 
@@ -439,6 +496,7 @@ async def fetch(form: Form, context: ssl.SSLContext) -> bytes:
             asyncio.timeout(TOTAL_SECONDS),
             aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(ssl=context, resolver=_Resolver()),
+                cookie_jar=_Cookies(url),
                 headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip, deflate"},
                 auto_decompress=False,
                 trust_env=False,

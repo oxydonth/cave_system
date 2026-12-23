@@ -401,7 +401,19 @@ def web_page(handler, request) -> None:
     handler.reply(200, f"<p>{city.STREET} {city.HOUSE}</p>".encode())
 
 
+def headers_back(handler, request) -> None:
+    """A server that answers with headers it should not send, holding what it was sent."""
+    content = city.page("<p>nothing</p>")
+    handler.send_response(200)
+    for name in (f"{city.STREET} {city.HOUSE}", f"{{{city.STREET}}}", city.HOUSE + ",x", "path"):
+        handler.send_header("Set-Cookie", f"{name}=1; Path=/")
+    handler.send_header("Content-Length", str(len(content)))
+    handler.end_headers()
+    handler.wfile.write(content)
+
+
 FAILURES: dict[str, tuple[str, Callable[..., None] | bytes, str]] = {
+    "headers": ("streets", headers_back, "form_changed"),
     "unreachable": ("first", reply(500, city.STREET.encode()), "unreachable"),
     "no http": ("streets", lambda h, r: h.wfile.write(b"HTTP/1.1 " + r.body), "unreachable"),
     "refused": ("address", reply(429), "refused"),
@@ -433,6 +445,8 @@ async def test_no_failure_lets_the_address_out(
     assert str(town.attributes["problem"]) == word
     found = places(town, caplog)
     assert holding(found) == []
+    # The library that asks says nothing of an answer at all.
+    assert [r.getMessage() for r in caplog.records if r.name.startswith("aiohttp")] == []
     # The search finds an address planted in each place, and the server was sent it.
     for place in found:
         assert holding(found | {place: f"x {city.STREET} x"}) == [place]
@@ -534,3 +548,22 @@ async def test_a_block_stored_by_a_wrong_clock_lasts_a_week(town: Town) -> None:
     assert town.tries == 1
     await town.to(at(day(8), 12))
     assert town.tries == 2
+
+
+async def test_a_flood_of_bad_headers_is_bounded_and_says_nothing(
+    town: Town, caplog: pytest.LogCaptureFixture
+) -> None:
+    def flood(handler, request) -> None:
+        handler.send_response(200)
+        for number in range(90):
+            handler.send_header("Set-Cookie", f"{city.STREET} {number} {'x' * 4000}=1")
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+
+    caplog.set_level("DEBUG")
+    town.town.override["first"] = flood
+    await town.begin()
+    assert town.attributes["problem"] == "form_changed"
+    assert holding(places(town, caplog)) == []
+    assert [r.name for r in caplog.records if r.name.startswith("aiohttp")] == []
+    assert max(len(record.getMessage()) for record in caplog.records) < 5000

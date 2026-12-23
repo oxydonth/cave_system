@@ -474,6 +474,58 @@ async def test_a_hostile_calendar_of_2_mb_is_read_in_time_while_the_loop_goes_on
         await beside_the_loop(read, content, load_text(CONFIG), TODAY, ZoneInfo("Europe/Berlin"))
 
 
+async def test_a_charset_written_in_capitals_is_read(
+    serve: Serve, authority: city.Authority
+) -> None:
+    town = city.City(CALENDAR, encoding="iso-8859-1")
+    town.streets = ["Zäunkönigstraße"]
+    for step, markup in (("first", town.first()), ("streets", town.street_list())):
+        content = city.page(markup, "iso-8859-1").replace(
+            b'<meta charset="iso-8859-1">',
+            b'<META HTTP-EQUIV="Content-Type" CONTENT="text/html; CHARSET=ISO-8859-1">',
+        )
+        town.override[step] = answers(step, content)[1]
+    serve(town)
+    await ask(town, authority, street="Zäunkönigstraße")
+    assert town.requests[2].form("iso-8859-1")["Strasse"] == "Zäunkönigstraße"
+
+
+def test_only_ascii_digits_number_a_box() -> None:
+    found = f.read_page(
+        '<input type="checkbox" name="ContainerGewaehlt_1">'
+        '<input type="checkbox" name="ContainerGewaehlt_\u0661">'
+    )
+    assert found.boxes == ["ContainerGewaehlt_1"]
+
+
+async def test_the_cookies_kept_are_name_and_value_for_the_one_host(
+    town: city.City, authority: city.Authority
+) -> None:
+    def answer(handler, request) -> None:
+        content = city.page(town.first())
+        handler.send_response(200)
+        for header in (
+            "JSESSIONID=ab-1!c.d:2; Path=/elsewhere; Domain=other.invalid; Max-Age=60",
+            'quoted="x-y"; Secure',
+            "Path=/",
+            "bad name=1",
+            "semi=a b",
+            "noequals",
+        ):
+            handler.send_header("Set-Cookie", header)
+        handler.send_header("Content-Length", str(len(content)))
+        handler.end_headers()
+        handler.wfile.write(content)
+
+    town.override["first"] = answer
+    await ask(town, authority)
+    for request in town.requests[1:]:
+        assert sorted(request.headers["Cookie"].split("; ")) == [
+            "JSESSIONID=ab-1!c.d:2",
+            'quoted="x-y"',
+        ]
+
+
 def test_a_script_is_read_as_text() -> None:
     found = f.read_page(
         "<script>var text = '<input type=\\'hidden\\' name=\"SessionId\" value=\"a\\u0041\\x42\">';"
