@@ -102,6 +102,7 @@ TECHNICAL = frozenset(
         "color",
         "id",
         "path",
+        "language",
     }
 )
 
