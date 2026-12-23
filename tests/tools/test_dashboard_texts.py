@@ -311,6 +311,7 @@ SAME_IN_BOTH = {
     "wall_dpd",
     "wall_frost",
     "wall_hermes",
+    "wall_tvPause",
     "wall_ups",
 }
 

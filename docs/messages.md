@@ -8,9 +8,9 @@ The last part lists the words of the dashboards (the heating's, the wall's, the 
 the floor plan's); the same setting decides them.
 
 This page is written from the tables the system reads (`texts.py` of each integration and of the
-`cave` command, the notification package, `tools/cameras.py` and `tools/dashboard_texts.py`) and
-checked against them by
-`tests/docs/test_messages.py`: change a table, then this page.
+`cave` command, the notification package, `tools/cameras.py`, `tools/tv.py` and
+`tools/dashboard_texts.py`) and checked against them by `tests/docs/test_messages.py`: change a
+table, then this page.
 
 ## Notification package
 
@@ -700,6 +700,7 @@ checked against them by
 | lamps validator | der Lampendatei |
 | laundry validator | der Wäschedatei |
 | parcels validator | der Paketdatei |
+| tv validator | der Fernseherdatei |
 | cameras validator | der Kameradatei |
 | bins validator | der Mülltonnendatei |
 | dwd validator | der Wetterwarnungsdatei |
@@ -785,6 +786,16 @@ checked against them by
 | %(name)s saw a movement at %(time)s. | %(name)s: Bewegung um %(time)s Uhr. |
 | %(name)s: its motion detection could not be set. Look in the camera maker's app. | %(name)s: Die Bewegungserkennung ließ sich nicht einstellen. Sieh in der App des Kameraherstellers nach. |
 | Open live picture | Live-Bild öffnen |
+
+## The TV (on its screen)
+
+| English | Deutsch |
+|---|---|
+| Parcels | Pakete |
+| %(count)s parcel today: %(list)s | %(count)s Paket heute: %(list)s |
+| %(count)s parcels today: %(list)s | %(count)s Pakete heute: %(list)s |
+| by %(time)s | bis %(time)s |
+| from %(time)s | ab %(time)s |
 
 ## Dashboards
 
@@ -1194,3 +1205,16 @@ checked against them by
 | advance | Vorabinfo |
 | No weather news | Keine Wetterdaten |
 | Check the windows | Fenster prüfen |
+| On | An |
+| Off | Aus |
+| Not reachable. Switch it on with its own remote control. | Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein. |
+| Quieter | Leiser |
+| Play | Abspielen |
+| Pause | Pause |
+| Louder | Lauter |
+| Switch off | Ausschalten |
+| That did not work | Hat nicht geklappt |
+| On | An |
+| Off | Aus |
+| Not reachable. Switch it on with its own remote control. | Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein. |
+| Switch off | Ausschalten |

@@ -2,8 +2,9 @@
 
 Beside ``heating.yaml`` a home may have ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
 ``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml``, ``bins.yaml``,
-``dwd.yaml`` and ``plan.yaml``. Each is one row of ``ROWS``: the file a person edits, its applied
-copy, the validator that judges both, what that validator reads beside the file, and, for the
+``dwd.yaml``, ``tv.yaml`` and ``plan.yaml``. Each is one row of ``ROWS``: the file a person edits,
+its applied copy, the validator that judges both, what that validator reads beside the file, and,
+for the
 seven that are Home Assistant integrations, the component and the repair issues by which it says
 that it refused its applied copy. The health check, ``update``'s check of a new release,
 ``restore``'s check of the applied copies, ``apply``, ``demo``, ``status`` and the dashboard's
@@ -18,7 +19,7 @@ and reloads. A reader looks ``ROWS`` up when it runs, never when it is imported.
 
 Not in the table: ``heating.yaml``, which is not optional and which every other file is judged
 against, and what only one command does for one row (``apply``'s and ``demo``'s radio set-up
-for the costs, the lamps' and cameras' automations).
+for the costs, the lamps', cameras' and TV's automations).
 """
 
 from __future__ import annotations
@@ -98,8 +99,8 @@ class Integration:
     """The file's name, in ``cave/`` and in ``cave/.applied/``: ``costs.yaml``."""
     component: str | None
     """The Home Assistant integration that reads the applied copy (``cave_costs``), or ``None``
-    for a file that is no integration (the lamps', the cameras' and the plan's): nothing is asked
-    of Home Assistant about it, and nothing reloaded."""
+    for a file that is no integration (the lamps', the cameras', the TV's and the plan's): nothing
+    is asked of Home Assistant about it, and nothing reloaded."""
     edited: Callable[[Paths], Path]
     """The file as a person edits it."""
     applied: Callable[[Paths], Path]
@@ -262,6 +263,21 @@ BINS = Integration(
     note=lambda ctx: cast("str | None", _module("bins").note(ctx)),
     generator_flag="--bins",
 )
+TV = Integration(
+    key="tv",
+    name="tv.yaml",
+    component=None,
+    edited=lambda paths: paths.tv,
+    applied=lambda paths: paths.tv_applied,
+    # The demo has no TV, so there is no such file: the demo goes without one.
+    demo_source=Path("sim") / "demo" / "tv.yaml",
+    validate=_validator("tv", with_heating=True),
+    validation_result=_result("tv"),
+    store_applied=_store("tv"),
+    stay="the TV stays",
+    generator_flag="--tv",
+    also_untouched=", the TV's automations",
+)
 PLAN = Integration(
     key="plan",
     name="plan.yaml",
@@ -305,6 +321,7 @@ ROWS: tuple[Integration, ...] = (
     CAMERAS,
     BINS,
     DWD,
+    TV,
     PLAN,
 )
 

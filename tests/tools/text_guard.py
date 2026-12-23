@@ -29,6 +29,8 @@ DATE_STYLES = ("clock", "long", "day_month", "weekday", "duration", "as_is")
 
 # Names that are written the same in every language: the parcel carriers.
 CARRIERS = ("DHL", "Hermes", "DPD", "UPS", "Amazon")
+# Names that are written the same in every language: the apps a TV can name (concept section 23).
+APPS = ("YouTube", "Netflix", "Prime Video", "Disney+", "Spotify", "Plex", "Kodi", "Twitch")
 # The cards whose ``words`` are pairs of ``<language>.<key>`` and a word of the table.
 WALL_CARDS = ("custom:cave-wall-card", "custom:cave-neon-card")
 # Unit symbols, and the one piece of markup inside a string.
@@ -52,6 +54,7 @@ DOMAINS = (
     "input_number",
     "input_select",
     "light",
+    "media_player",
     "number",
     "person",
     "schedule",
@@ -77,6 +80,8 @@ _STRFTIME = re.compile(r"%[a-zA-Z]")
 TECHNICAL = frozenset(
     {
         "type",
+        "controls",
+        "apps",
         "action",
         "perform_action",
         "condition",
@@ -131,7 +136,7 @@ class Guard:
         rest = _MARKED.sub(" ", text)
         rest = _TAG.sub(" ", rest)
         rest = _ENTITY.sub(" ", rest)
-        for name in (*self.owner, *CARRIERS):
+        for name in (*self.owner, *APPS, *CARRIERS):
             rest = re.sub(rf"(?<![^\W_]){re.escape(name)}(?![^\W_])", " ", rest)
         for symbol in SYMBOLS:
             rest = rest.replace(symbol, " ")

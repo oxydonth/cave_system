@@ -881,6 +881,26 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "wall_advance": _("advance", "Vorabinfo"),
     "wall_stale": _("No weather news", "Keine Wetterdaten"),
     "wall_checkWindows": _("Check the windows", "Fenster prüfen"),
+    "wall_tvOn": _("On", "An"),
+    "wall_tvOff": _("Off", "Aus"),
+    "wall_tvLost": _(
+        "Not reachable. Switch it on with its own remote control.",
+        "Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein.",
+    ),
+    "wall_tvDown": _("Quieter", "Leiser"),
+    "wall_tvPlay": _("Play", "Abspielen"),
+    "wall_tvPause": _("Pause", "Pause"),
+    "wall_tvUp": _("Louder", "Lauter"),
+    "wall_tvStop": _("Switch off", "Ausschalten"),
+    "wall_tvFailed": _("That did not work", "Hat nicht geklappt"),
+    # --- the TV (concept section 23), by the file's language ---
+    "tv_on": _("On", "An"),
+    "tv_off": _("Off", "Aus"),
+    "tv_unreachable": _(
+        "Not reachable. Switch it on with its own remote control.",
+        "Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein.",
+    ),
+    "tv_switch_off": _("Switch off", "Ausschalten"),
 }
 
 

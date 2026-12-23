@@ -28,6 +28,12 @@
 # clear then goes to that action instead of to the helper's. cave_laundry clears its messages on
 # each of its `recipients` that way (concept section 17.4).
 #
+# The TV. A caller may set the field `tv` (default false) for a message that is also shown on the
+# TV while it is on (concept section 23.2, rule F14): the laundry, the bins, the window reminder
+# and the weather warnings do. It goes along in the event, which starts an automation of its own
+# that the generator makes from cave/tv.yaml, so no waiting and no failure of the TV reaches this
+# script, its caller or the phones.
+#
 # Tags. A caller may also give the script a tag (its field `tag`), which goes along, under `data`,
 # only to the phone app, as the buttons do: a later notification with the same tag replaces the
 # earlier one on the phone, and script.cave_notify_clear removes it there by that tag. Any other
@@ -290,6 +296,18 @@ template:
              | map(attribute='0') | list %}
         {% set ns.seen = ns.seen + [device] %}
         {% set ids = device_entities(device) %}
+        {#- A TV or a Cast speaker that is switched off is no news (concept section 23.2): a
+            device with an entity of one of these integrations, unless it has "Cave watch". -#}
+        {% set media = namespace(found=false) %}
+        {% if device not in watched_devices %}
+        {% for id in ids %}
+        {% set entry = config_entry_id(id) %}
+        {% if entry and config_entry_attr(entry, 'domain')
+              in ['cast', 'androidtv_remote', 'nfandroidtv'] %}
+        {% set media.found = true %}
+        {% endif %}
+        {% endfor %}
+        {% endif %}
         {% set domains = ids | map('regex_replace', '[.].*$', '') | unique | list %}
         {% set client = not device_attr(device, 'identifiers')
              and 'mac' in (device_attr(device, 'connections') or []) | map(attribute='0') | list
@@ -298,6 +316,7 @@ template:
                   or 'device_tracker' in domains) %}
         {% set matters = device in watched_devices
              or (device not in ignored_devices
+                 and not media.found
                  and (not client
                       or ids | select('in', relied_on) | list | count > 0
                       or (not relied_on_known and device in before))) %}
@@ -664,6 +683,15 @@ script:
         required: false
         selector:
           object:
+      tv:
+        description: >-
+          Optional, false by default. True also shows the message on the TV while it is on, in a
+          home with cave/tv.yaml and its `notify` (concept section 23.2, rule F14). The phones get
+          it as always.
+        example: true
+        required: false
+        selector:
+          boolean:
       tag:
         description: >-
           Optional. A tag for the Home Assistant phone app, sent only when the notify service is
@@ -710,6 +738,8 @@ script:
               message: "{{ message | default('', true) }}"
               actions: "{{ actions if actions is defined and actions is list else [] }}"
               tag: "{{ tag | string if tag is defined and tag is not none else '' }}"
+              # The TV's automation (cave/tv.yaml) starts on this alone; nothing waits for it.
+              tv: "{{ tv | default(false) | bool(false) }}"
               notify_service: &named_recipient >-
                 {% if notify_service is not defined or notify_service is none %}{% elif
                 notify_service is string and notify_service | trim | length > 0

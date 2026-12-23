@@ -1,0 +1,75 @@
+"""Which parts of the system send a message to the TV (concept section 23.2, rule F14): the list
+is closed, so a new caller of ``script.cave_notify`` or a new ``tv`` is seen here.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Every file that names script.cave_notify, by whether it may set `tv`.
+CALLERS = {
+    "custom_components/cave_bins/const.py",
+    "custom_components/cave_bins/runtime.py",
+    "custom_components/cave_cooling/const.py",
+    "custom_components/cave_cooling/logic.py",
+    "custom_components/cave_cooling/runtime.py",
+    "custom_components/cave_dwd/const.py",
+    "custom_components/cave_dwd/runtime.py",
+    "custom_components/cave_garage/const.py",
+    "custom_components/cave_garage/logic.py",
+    "custom_components/cave_garage/runtime.py",
+    "custom_components/cave_heating/airing.py",
+    "custom_components/cave_heating/holiday.py",
+    "custom_components/cave_heating/mould.py",
+    "custom_components/cave_heating/runtime.py",
+    "custom_components/cave_heating/summer.py",
+    "custom_components/cave_heating/window_guess.py",
+    "custom_components/cave_heating/window_reminder.py",
+    "custom_components/cave_laundry/const.py",
+    "custom_components/cave_laundry/runtime.py",
+    "homeassistant/packages/cave_notifications.yaml",
+    "tools/cameras.py",
+    "tools/tv.py",
+}
+# The files that set it, and how often: the laundry (done or stopped, once per message), the
+# bins of the next day, a window (W3, W4, W16), the heating's one place that passes it on, and a
+# weather warning of level 3 or 4 (U8).
+SETS = {
+    "custom_components/cave_bins/runtime.py": 1,
+    "custom_components/cave_dwd/runtime.py": 1,
+    "custom_components/cave_heating/runtime.py": 2,
+    "custom_components/cave_heating/window_guess.py": 1,
+    "custom_components/cave_heating/window_reminder.py": 2,
+    "custom_components/cave_laundry/logic.py": 1,
+    "custom_components/cave_laundry/runtime.py": 1,
+}
+NAMES = re.compile(r"cave_notify\b|NOTIFY_SCRIPT|script\.cave_notify(?!_)")
+SET = re.compile(r"""\btv=(?!False)\w|\["tv"\] = True|"tv": True\}|\btv: true$""", re.MULTILINE)
+
+
+def _sources() -> dict[str, str]:
+    paths = [
+        path
+        for folder in ("custom_components", "homeassistant", "tools")
+        for path in (ROOT / folder).rglob("*")
+        if path.suffix in (".py", ".yaml") and "golden" not in str(path)
+    ]
+    return {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in paths}
+
+
+def test_the_callers_of_the_script_are_the_known_ones() -> None:
+    assert {name for name, text in _sources().items() if NAMES.search(text)} == CALLERS
+
+
+def test_only_the_known_places_ask_for_the_tv() -> None:
+    # tools/tv.py names `tv: true` as the event's filter, not as a caller.
+    found = {
+        name: len(SET.findall(text))
+        for name, text in _sources().items()
+        if name != "tools/tv.py" and SET.search(text)
+    }
+
+    assert found == SETS

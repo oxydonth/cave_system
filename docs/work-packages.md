@@ -3400,7 +3400,7 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 
 ### WP82 — The TV
 
-**State:** planned on 22 December 2026; not started. Three pull requests, one after the other. A builder reads this head and the block of his step.
+**State:** planned on 22 December 2026; step 1 built, in review. Three pull requests, one after the other. A builder reads this head and the block of his step.
 
 **Waits for:** work packages 70, 72, 73 and 76, step 1 of 79 (the table of the dashboard's texts) and step 1 of 81 (the bins' message); step 2 also for its gate, a measurement; step 3 also for 80, which changes the lamps' rules.
 
@@ -3453,7 +3453,7 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 
 **Rules**
 
-- **F1 One way to switch off.** The three buttons start the one automation, mode `single` with `max_exceeded: silent`, so that a second press logs no warning. If the TV is `on`, it calls `media_player.turn_off` and reads the state 5 seconds later. Only if that is `on` it calls once more, and never a third time; 5 seconds after that the run ends. It reads at a fixed moment and does not wait for "no longer `on`", because a lost off shows `unavailable` for an instant. The 5 seconds are more than the 2 the state needs, since a second key too early would switch the TV on again. A press during the run does nothing.
+- **F1 One way to switch off.** The three buttons start the one automation, mode `single` with `max_exceeded: silent`, so that a second press logs no warning. If the TV is `on`, it calls `media_player.turn_off`. Off and on are one key of the TV, so the second key needs proof that `on` is current: the automation waits up to 20 seconds for the TV to report `on` anew and stay so for 5 seconds, and then calls once more only if the state is `on`; never a third time, and 5 seconds of rest follow. A lost off shows `unavailable` for an instant and then `on` anew; an `on` that lasts 20 seconds has a live connection, since the integration's library closes a silent one after 16. (Changed by the review of step 1: a second key 5 seconds after the first could switch a TV on again whose state came late.) A press during the run does nothing.
 - **F2 Only a press acts,** as in B12. A TV that is `off` or `unavailable` is left alone, and nothing is made up for later. The lamps keep their own automations (B10), so a TV that fails holds back no lamp.
 - **F3 What the tile says.** Only the TV's own state decides between on and off:
 

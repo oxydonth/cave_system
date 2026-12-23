@@ -396,9 +396,10 @@ class BinsRuntime:
         }
         try:
             if self.hass.services.has_service("script", NOTIFY_SCRIPT):
-                await self.hass.services.async_call(
-                    "script", NOTIFY_SCRIPT, {**data, "tag": tag}, blocking=True
-                )
+                sent = {**data, "tag": tag}
+                if message.kind == COLLECTION:
+                    sent["tv"] = True  # the next day's bins are shown on the TV (section 23.2)
+                await self.hass.services.async_call("script", NOTIFY_SCRIPT, sent, blocking=True)
                 return
         except Exception as err:  # a notification never stops the rules
             _LOGGER.warning("script.%s failed (%s)", NOTIFY_SCRIPT, err)
