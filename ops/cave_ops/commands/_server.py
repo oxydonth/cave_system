@@ -409,6 +409,7 @@ NOT_STATE = (
     "dashboard.json",
     "offsite.json",
     ".offsite.json.tmp",
+    "backup.json",
     "update",
     CHECK_DIR,
 )
@@ -416,7 +417,8 @@ NOT_STATE = (
 ``ops`` directory, the record of a stack stopped on purpose, what ``cave watch`` has said
 (``records.py``, ``alert.py``), what last made the heating dashboard (``_update_dashboard``),
 what is at the storage outside the home and that command's lock (``offsite.py``: an old record
-brought back would say the wrong checksums),
+brought back would say the wrong checksums), what ``cave backup`` knows of its archives
+(``retention.py``: an old record brought back would name the wrong ones),
 the directories Home Assistant and the update exchange files in (``_update_button``, concept
 section 4.6) and the copy ``cave check`` makes (``CHECK_DIR``). No snapshot, backup or restore
 moves them: a rollback never brings back an earlier progress, a restore never a request, and the

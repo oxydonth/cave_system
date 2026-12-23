@@ -192,13 +192,21 @@ lovelace:
       show_in_sidebar: true
       filename: dashboards/heating.yaml
     # The wall tablet's screen, generated beside the heating dashboard. Not in the sidebar: the
-    # tablet opens it by its address, /cave-wall.
+    # tablet opens it by its address, /cave-wall. A user who makes it the default dashboard sees
+    # its title in the sidebar.
     cave-wall:
       mode: yaml
-      title: Wall
+      title: Dashboard
       icon: mdi:tablet-dashboard
       show_in_sidebar: false
       filename: dashboards/wall.yaml
+    # The floor plan alone, generated beside them; without a plan.yaml it says what is missing.
+    cave-plan:
+      mode: yaml
+      title: Plan
+      icon: mdi:floor-plan
+      show_in_sidebar: true
+      filename: dashboards/floor_plan.yaml
 
 # The files the UI edits. Home Assistant does not create them, so `./cave init` does.
 automation: !include automations.yaml

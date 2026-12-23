@@ -68,6 +68,7 @@ from ..state import (
     HA_FILES,
     MOUNT_DIRS,
     PLACEHOLDER_DASHBOARD,
+    PLACEHOLDER_FLOOR_PLAN,
     PLACEHOLDER_WALL,
     home_assistant_directories,
 )
@@ -244,6 +245,7 @@ def prepare_state(ctx: Context) -> None:
     _write_if_missing(paths.ha_config / "configuration.yaml", "")  # single-file mount point
     _write_if_missing(paths.dashboard, PLACEHOLDER_DASHBOARD)
     _write_if_missing(paths.wall_dashboard, PLACEHOLDER_WALL)
+    _write_if_missing(paths.floor_plan_dashboard, PLACEHOLDER_FLOOR_PLAN)
     # The broker's container takes the directory over at its first start. A demo started before
     # the per-client logins has a password file that only the container can replace.
     try:

@@ -396,7 +396,8 @@ set in the FRITZ!Box, so it counts how often a window was opened rather than how
 
 A home with at least one room (`rooms` or `watched_rooms`) has a second dashboard at `/cave-wall`:
 one card that fills the screen, for a tablet on the wall. `./cave apply` and `cave update` write it
-to `dashboards/wall.yaml` from the applied files. It is not in the sidebar, it has no key to
+to `dashboards/wall.yaml` from the applied files. It is not in the sidebar, unless a user makes it
+their default dashboard (it is then listed as **Dashboard**), it has no key to
 switch it off, and a home without rooms gets a note there instead.
 
 | Part | What it shows and does |
@@ -506,6 +507,22 @@ to leave `plan.yaml` in the same `apply`. Removing `cave/plan.yaml` and applying
 The file is private to your home: do not commit it anywhere public. To try positions, change them,
 `./cave apply`, and open the tab again.
 
+#### The plan in the sidebar
+
+The sidebar has an entry **Plan**, at `/cave-plan`: the same floor plan alone, without the map,
+one tap away. The tab stays. Without `cave/plan.yaml` the entry says that there is no floor plan
+yet and what to do; with a version-1 file it says what the Plan tab says. It cannot be switched
+off for the whole home; each user can hide it in their profile, **Change the order and hide items
+from the sidebar**.
+
+`./cave apply` and `cave update` write it to `dashboards/floor_plan.yaml`. After an update from a
+release without this entry, it says that the page is not made yet until the update has made the file,
+a moment later, or, if the generator failed, until the next run or `./cave apply`.
+
+A dashboard for the plan that you made by hand in Home Assistant keeps working beside this one,
+unless its address is exactly `/cave-plan`; then give it another address before the update. To
+remove it: **Settings**, **Dashboards**, its row, **Delete**.
+
 #### From version 1
 
 Version 1 (a picture and positions in percent) is not drawn any more.
@@ -612,7 +629,8 @@ With `cave/cameras.yaml` it validates that file too, adds the line `Applied came
 the cameras' automations ([cameras.md](cameras.md#3-describe-it-and-apply)).
 With `cave/plan.yaml` it validates that file too, after the lamps' and the laundry's files, and
 adds the line `Applied plan:` ([the plan view](#the-plan-view)). The same run writes
-`dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)).
+`dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)) and
+`dashboards/floor_plan.yaml` ([the plan in the sidebar](#the-plan-in-the-sidebar)).
 
 Once the applied copy is stored, a later failure cannot undo it, so the command carries on and
 reports exactly what is left, and exits with status 1:
@@ -643,6 +661,10 @@ python /cave/tools/render_dashboard.py /config/cave/.applied/heating.yaml /confi
 # In a development checkout; `-` prints to the terminal instead of writing a file:
 uv run python tools/render_dashboard.py path/to/heating.yaml -
 ```
+
+With `--language en` or `--language de` it writes the dashboards in that language; a text that has
+no German yet is written in English, which today is every one. `apply` and the update do not pass
+it, so their dashboards are English, but for the cards that hold both languages of their own.
 
 The output is the same for the same input, byte for byte, so a changed dashboard file always
 means a changed `heating.yaml` or a release with another generator. The file is replaced in one
@@ -709,6 +731,10 @@ listed in `ALLOWED_NAME_ITEM_OPTIONS`, checked against the frontend of Home Assi
 `area`, `floor` and `text`.
 
 ### Changing the generator
+
+Every text the generator writes is in the table of `tools/dashboard_texts.py`, whose docstring says
+how to add one. `tests/tools/test_dashboard_texts.py` fails on a text past the table and on a
+state shown without a word.
 
 The expected output for four example homes is in `tests/tools/golden/<home>/dashboard.yaml`
 next to the `heating.yaml` it comes from. After a deliberate change, rewrite them, review the
