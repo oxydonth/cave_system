@@ -5,14 +5,20 @@ dates changed and when the holiday's state changes, so that a restart or a jump 
 the evening sends what is due (T3). It calls only ``script.cave_notify`` and, without that
 script, ``persistent_notification.create``. No title, place or address of the calendar reaches
 it: it reads dates and bin ids only (T7).
+
+With ``form`` it keeps its own dates, which the city's form (``form.py``) and ``bins-dates.json``
+both feed, by the rules of ``renewal.py``. The calendar the form gives out holds the address: it
+is read in a thread into dates and bin ids and dropped. Nothing about a try is logged but its
+step and one word (T12).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -28,6 +34,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util.ssl import client_context
 
 from .const import (
     APPLIED_FILE_PARTS,
@@ -39,10 +46,24 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .dates import Dates, last_date, loads
-from .due import COLLECTION, Message, Next, Sent, drop_ahead, due, known, next_dates
+from .dates import Dates, last_date, loads, read_mark
+from .due import COLLECTION, UNKNOWN, Message, Next, Sent, drop_ahead, due, known, next_dates
+from .form import FORM_CHANGED, NOT_A_CALENDAR, FormError, fetch
+from .ics import CalendarError, read
 from .language import Date, Joined, current, written
-from .schema import BinsConfig, ConfigError, load_file
+from .renewal import (
+    State,
+    failed,
+    from_data,
+    incomplete,
+    notice_mark,
+    started,
+    take_form,
+    take_hand,
+    to_data,
+    try_due,
+)
+from .schema import BinsConfig, ConfigError, Form, load_file
 from .stored import async_load, read_part
 from .texts import say
 
@@ -50,6 +71,8 @@ _LOGGER = logging.getLogger(__package__)
 
 # A contract: while it is open, `cave` counts the stack as not healthy (concept section 4.5).
 ISSUE_FILE_INVALID: Final = "applied_file_invalid"
+# The dates a message about unknown entries names; the rest it counts.
+NAMED_DAYS: Final = 10
 
 type CaveBinsConfigEntry = ConfigEntry[BinsRuntime | None]
 
@@ -66,6 +89,7 @@ class Applied:
     config: BinsConfig | None
     dates: Dates
     errors: tuple[str, ...] = ()
+    mark: str | None = None
 
 
 def read_applied(hass: HomeAssistant) -> Applied:
@@ -85,13 +109,15 @@ def read_applied(hass: HomeAssistant) -> Applied:
         return Applied(None, {}, errors=(f"The file {path} cannot be read.",))
     dates_path = Path(hass.config.path(*DATES_FILE_PARTS))
     dates: Dates = {}
+    mark: str | None = None
     try:
-        dates = loads(dates_path.read_text(encoding="utf-8"))
+        text = dates_path.read_text(encoding="utf-8")
+        dates, mark = loads(text), read_mark(text)
     except FileNotFoundError:
         pass
     except (OSError, ValueError) as err:
         _LOGGER.warning("The dates in %s cannot be read (%s)", dates_path, type(err).__name__)
-    return Applied(config, dates)
+    return Applied(config, dates, mark=mark)
 
 
 async def async_load_stored(hass: HomeAssistant) -> dict[str, Any] | None:
@@ -127,6 +153,13 @@ class BinsRuntime:
             return read_part(hass, DOMAIN, STORAGE_KEY, name, read, lambda: None)
 
         self.sent = Sent(**{field.name: part(field.name) for field in fields(Sent)})
+        self.state: State = read_part(
+            hass, DOMAIN, STORAGE_KEY, "form", partial(from_data, data.get("form")), State
+        )
+        # Whether the store has the form's part.
+        self._kept = data.get("form") is not None
+        self._file = dates
+        self._fetch: asyncio.Task[None] | None = None
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
         self._lock = asyncio.Lock()
@@ -140,8 +173,31 @@ class BinsRuntime:
     def next_dates(self, today: date) -> list[Next]:
         return next_dates(self.config, self.dates, today)
 
+    def unknown_ahead(self, today: date) -> int:
+        return sum(1 for day in self.state.unknown if day >= today)
+
     def last_date(self) -> date | None:
         return last_date(known(self.config, self.dates))
+
+    async def async_take(self, dates: Dates, mark: str | None) -> None:
+        """Take what ``bins-dates.json`` holds. Without ``form`` it is the truth; with it, one
+        of two sources of the dates the store keeps (T8)."""
+        async with self._lock:
+            self._file = dates
+            if self.config.form is None:
+                self.dates = dates
+                # Taken out of the file, the form's dates are forgotten, not how often the
+                # city was asked.
+                if self._kept:
+                    self.state = self.state.limits()
+                    await self._save(self.sent)
+                return
+            state = notice_mark(self.state, mark)
+            state = take_hand(state, self.config, known(self.config, dates), self.today())
+            if state != self.state or not self._kept:
+                self.state = state
+                await self._save(self.sent)
+            self.dates = self.state.dates
 
     # --- life cycle ---------------------------------------------------------------------------
 
@@ -165,6 +221,11 @@ class BinsRuntime:
             unsub()
         self._unsubs.clear()
         self._started = False
+        if self._fetch is not None:
+            self._fetch.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._fetch
+            self._fetch = None
 
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
@@ -176,10 +237,9 @@ class BinsRuntime:
 
         return remove
 
-    @callback
-    def async_set_dates(self, dates: Dates) -> None:
+    async def async_set_dates(self, dates: Dates, mark: str | None) -> None:
         """Take dates read anew."""
-        self.dates = dates
+        await self.async_take(dates, mark)
         self._changed()
         self._check()
 
@@ -210,6 +270,68 @@ class BinsRuntime:
     def _check(self) -> None:
         if self._started:
             self.hass.async_create_task(self._send_due(), f"{DOMAIN} messages")
+            self._ask_when_due()
+
+    # --- the city's form ----------------------------------------------------------------------
+
+    @callback
+    def _ask_when_due(self) -> None:
+        if self.config.form is None or (self._fetch is not None and not self._fetch.done()):
+            return
+        state, why = self._due_try()
+        # A block set by a wrong clock is cut to a week once, or it would move on every day.
+        if state.blocked != self.state.blocked:
+            self.state = state
+            self.hass.async_create_task(self._save(self.sent), f"{DOMAIN} store")
+        if why is not None:
+            self._fetch = self.hass.async_create_background_task(
+                self._ask(self.config.form), f"{DOMAIN} form"
+            )
+
+    def _due_try(self) -> tuple[State, str | None]:
+        now = dt_util.now()
+        last = self.last_date()
+        days_left = 0 if last is None else (last - now.date()).days
+        return try_due(self.state, now, days_left)
+
+    async def _ask(self, form: Form) -> None:
+        async with self._lock:
+            state, why = self._due_try()
+            if why is None:
+                return
+            # Counted and stored before the city is asked (T9).
+            self.state = started(state, self.today(), why)
+            await self._save(self.sent)
+        word: str | None = None
+        missing = False
+        try:
+            content = await fetch(form, client_context())
+            found = await self.hass.async_add_executor_job(
+                read, content, self.config, self.today(), dt_util.get_default_time_zone()
+            )
+        except FormError as err:
+            word = err.word
+            _LOGGER.warning('The city\'s form failed at the step "%s": %s', err.step, word)
+        except CalendarError as err:
+            missing = err.missing
+            word = None if missing else NOT_A_CALENDAR
+            _LOGGER.warning("The city's calendar is not taken (%s)", word or "bin_missing")
+        except Exception as err:  # its words could quote the address
+            word = FORM_CHANGED
+            _LOGGER.warning("The city's form failed (%s)", type(err).__name__)
+        async with self._lock:
+            today = self.today()
+            if word is not None:
+                self.state = failed(self.state, today, word)
+            elif missing:
+                self.state = incomplete(self.state, today)
+            else:
+                self.state = take_form(self.state, self.config, found, today)
+            await self._save(self.sent)
+            self.dates = self.state.dates
+        self._changed()
+        if self._started:
+            self.hass.async_create_task(self._send_due(), f"{DOMAIN} messages")
 
     def _stopped(self) -> bool:
         # Asked through a method: it changes while the loop below waits.
@@ -229,21 +351,28 @@ class BinsRuntime:
                 await self._save(kept)
             if self._holiday():
                 return
-            for message in due(self.config, self.dates, now, self.sent):
+            unnamed = self.state.to_name if self.config.form is not None else ()
+            for message in due(self.config, self.dates, now, self.sent, unnamed):
                 # A reload may have stopped this controller while the one before was sent: what
                 # is left is the new controller's to send.
                 if self._stopped():
                     return
                 # Stored before it is sent: a stop between the two loses the message and never
                 # repeats it.
+                if message.kind == UNKNOWN:
+                    self.state = replace(self.state, to_name=())
                 await self._save(message.sent)
                 await self._notify(message)
 
     async def _save(self, sent: Sent) -> None:
         self.sent = sent
-        await self._store.async_save(
-            {name: None if day is None else day.isoformat() for name, day in asdict(sent).items()}
-        )
+        data: dict[str, Any] = {
+            name: None if day is None else day.isoformat() for name, day in asdict(sent).items()
+        }
+        if self.config.form is not None or self._kept:
+            data["form"] = to_data(self.state)
+            self._kept = True
+        await self._store.async_save(data)
 
     async def _notify(self, message: Message) -> None:
         """One message to the helper's phone, in the setting's language."""
@@ -251,6 +380,12 @@ class BinsRuntime:
         if message.kind == COLLECTION:
             tag = f"{DOMAIN}_collection"
             said = say("tomorrow", names=Joined(message.names))
+        elif message.kind == UNKNOWN:
+            tag = f"{DOMAIN}_unknown"
+            days: list[object] = [Date(day) for day in message.days[:NAMED_DAYS]]
+            if len(message.days) > NAMED_DAYS:
+                days.append(say("unknown_more", count=len(message.days) - NAMED_DAYS))
+            said = say("unknown", dates=Joined(days, last=say("and")))
         else:
             tag = f"{DOMAIN}_calendar"
             said = say(message.kind, date=None if message.last is None else Date(message.last))

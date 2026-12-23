@@ -2,7 +2,9 @@
 
 The attributes: ``bins``, every bin in the file's order with its ``name`` and next ``date`` (not
 recorded); ``last_date``, of any bin; and ``days_until``, the days to the next collection, by
-which the start view's card is shown. Without a date left the state is unknown.
+which the start view's card is shown. Without a date left the state is unknown. With the city's
+form also ``fetched``, the day of the last calendar taken from it; ``problem``, a word of rule
+T11 or none; and ``unknown_entries``, how many unknown entries lie ahead.
 """
 
 from __future__ import annotations
@@ -85,3 +87,10 @@ class BinsSensor(SensorEntity):
             "last_date": None if last is None else last.isoformat(),
             "days_until": None if soonest is None else (soonest - today).days,
         }
+        if self.runtime.config.form is not None:
+            state = self.runtime.state
+            self._attr_extra_state_attributes |= {
+                "fetched": None if state.fetched is None else state.fetched.isoformat(),
+                "problem": state.problem,
+                "unknown_entries": self.runtime.unknown_ahead(today),
+            }

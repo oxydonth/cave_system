@@ -8,10 +8,11 @@ never quotes a value (rule T7).
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import time
 from pathlib import Path
 from typing import Any, Final
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -22,8 +23,13 @@ LATEST_TIME: Final = time(21, 0)
 MAX_BINS: Final = 10
 MAX_NAME: Final = 40
 MAX_MATCH: Final = 100
+MAX_URL: Final = 500
+MAX_STREET: Final = 100
+MAX_HOUSE: Final = 10
+FORM_KIND: Final = "athos"
 
-_KEYS: Final = ("bins", "ignore", "time", "version")
+_KEYS: Final = ("bins", "form", "ignore", "time", "version")
+_FORM_KEYS: Final = ("addition", "house_number", "kind", "street", "url")
 _BIN_KEYS: Final = ("id", "match", "name", "seasonal")
 _ID: Final = re.compile(r"[a-z0-9][a-z0-9_]{0,31}")
 _TIME: Final = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
@@ -50,6 +56,18 @@ class Bin:
 
 
 @dataclass(frozen=True, slots=True)
+class Form:
+    """The city's form and the address it is asked about. The address and ``url``, which names
+    the city, are in no text of this object (T12)."""
+
+    url: str = field(repr=False)
+    street: str = field(repr=False)
+    house_number: str = field(repr=False)
+    addition: str = field(default="", repr=False)
+    kind: str = FORM_KIND
+
+
+@dataclass(frozen=True, slots=True)
 class BinsConfig:
     """The whole configuration of the bins."""
 
@@ -57,6 +75,7 @@ class BinsConfig:
     ignore: tuple[str, ...] = ()
     time: time = DEFAULT_TIME
     version: int = CURRENT_VERSION
+    form: Form | None = None
 
 
 class _StrictLoader(yaml.SafeLoader):
@@ -171,6 +190,72 @@ def _bin(
     return Bin(bin_id, name.strip(), tuple(words), seasonal)
 
 
+def _https(value: object) -> bool:
+    """An ``https`` address without a user, a query or a fragment."""
+    if not isinstance(value, str) or len(value) > MAX_URL:
+        return False
+    if not value.isascii() or not value.isprintable() or any(c in value for c in " ?#@\\"):
+        return False
+    try:
+        parts = urlsplit(value)
+        parts.port  # noqa: B018  (raises for a port that is none)
+    except ValueError:
+        return False
+    return parts.scheme == "https" and bool(parts.hostname)
+
+
+def _line(value: object, longest: int) -> str | None:
+    """A text or a whole number on one line, trimmed; ``None`` for anything else."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        value = str(value)
+    if not isinstance(value, str) or not 0 < len(value.strip()) <= longest:
+        return None
+    return value.strip() if value.strip().isprintable() else None
+
+
+def _form(data: object, errors: list[str]) -> Form | None:
+    """The field ``form``. No message quotes a value, or the name of an unknown field, which
+    could be the street."""
+    if not isinstance(data, dict):
+        errors.append('field "form": must have the fields kind, url, street and house_number')
+        return None
+    before = len(errors)
+    if any(key not in _FORM_KEYS for key in data):
+        errors.append(
+            f'field "form": has a field that is not known; the known fields are: '
+            f"{', '.join(_FORM_KEYS)}"
+        )
+    if data.get("kind") != FORM_KIND:
+        errors.append(f'field "form.kind": is required: "{FORM_KIND}"')
+    url = data.get("url")
+    if not _https(url):
+        errors.append(
+            'field "form.url": is required: an https address without a user, a "?" or a "#"'
+        )
+    street = data.get("street")
+    street = _line(street, MAX_STREET) if isinstance(street, str) else None
+    if street is None:
+        errors.append(f'field "form.street": is required: a text of up to {MAX_STREET} characters')
+    house = _line(data.get("house_number"), MAX_HOUSE)
+    if house is None:
+        errors.append(
+            f'field "form.house_number": is required: a number, or a text of up to '
+            f"{MAX_HOUSE} characters"
+        )
+    addition: str | None = ""
+    if data.get("addition") not in (None, ""):
+        addition = _line(data["addition"], MAX_HOUSE)
+        if addition is None:
+            errors.append(f'field "form.addition": must be a text of up to {MAX_HOUSE} characters')
+    if len(errors) != before:
+        return None
+    assert isinstance(url, str)  # noqa: S101  (narrowing only: an error was added otherwise)
+    assert street is not None  # noqa: S101
+    assert house is not None  # noqa: S101
+    assert addition is not None  # noqa: S101
+    return Form(url, street, house, addition)
+
+
 def parse(data: object) -> BinsConfig:
     """Validate parsed YAML and build the configuration. Raises ConfigError on any problem."""
     if not isinstance(data, dict):
@@ -210,6 +295,7 @@ def parse(data: object) -> BinsConfig:
             errors.append(
                 'field "time": must be a time in quotes from "12:00" to "21:00", such as "17:00"'
             )
+    form = _form(data["form"], errors) if "form" in data else None
     if errors:
         raise ConfigError(errors)
-    return BinsConfig(bins=tuple(bins), ignore=tuple(ignore), time=at)
+    return BinsConfig(bins=tuple(bins), ignore=tuple(ignore), time=at, form=form)

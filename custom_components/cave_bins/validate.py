@@ -5,16 +5,24 @@ Usage, with Home Assistant's configuration directory as the working directory::
     python -m custom_components.cave_bins.validate cave/bins.yaml
     python -m custom_components.cave_bins.validate cave/bins.yaml --calendar \
         [--dates cave/.applied/bins-dates.json] < bins.ics.base64
+    python -m custom_components.cave_bins.validate cave/bins.yaml --changes \
+        cave/.applied/bins.yaml
 
 Without ``--calendar`` the file alone is judged: exit status 0 means it is valid, one line on
 standard output says so; 1 means it is not valid or cannot be read, and standard error names
 every problem by its field, or a broken YAML file by line and column, never with a value; 2 means
 the command was called wrongly.
 
+With ``--changes`` it compares the file with the applied copy before it and prints one line of
+JSON: ``form``, whether it has the city's form; ``changed``, whether ``form``, ``ignore`` or a
+bin's ``id``, ``match`` or ``seasonal`` differs, or there is no copy that can be read (rule T8).
+
 With ``--calendar`` it reads the calendar, base64 encoded, from standard input and prints one line
 of JSON: ``taken``; ``lines``, what to tell the person; and, when taken, ``dates``, the new
-content of the dates file, with those of ``--dates`` merged in (rule T5). Nothing of an entry but
-its date and its bin is in it (T7). Exit status 0 also for a calendar that is not taken.
+content of the dates file, with those of ``--dates`` merged in (rule T5). With ``form`` the
+integration merges instead, and the file holds the calendar's own dates (rule T8). Nothing of an
+entry but its date and its bin is in it (T7). Exit status 0 also for a calendar that is not
+taken.
 """
 
 from __future__ import annotations
@@ -39,7 +47,7 @@ EXIT_USAGE = 2
 
 USAGE = (
     "Usage: python -m custom_components.cave_bins.validate <bins.yaml> "
-    "[--calendar [--dates <bins-dates.json>]]\n"
+    "[--calendar [--dates <bins-dates.json>] | --changes <applied bins.yaml>]\n"
 )
 
 
@@ -71,6 +79,19 @@ def _counts(config: BinsConfig, found: Calendar) -> list[str]:
     return lines
 
 
+def _own(found: Calendar, old: Dates) -> Dates:
+    """The dates for a home with ``form``, where the integration merges (rule T8): the
+    calendar's own, without the passing of a day changing them, so that one calendar is judged
+    once. A file that already says the same from the calendar's first date on stays as it is,
+    with what it holds before that date."""
+    since = {
+        bin_id: kept
+        for bin_id, days in old.items()
+        if (kept := tuple(day for day in days if day >= found.first))
+    }
+    return old if since == found.dates else found.dates
+
+
 def take(
     config: BinsConfig, content: bytes, old: Dates, today: date, zone: tzinfo
 ) -> dict[str, Any]:
@@ -86,7 +107,29 @@ def take(
     return {
         "taken": True,
         "lines": lines,
-        "dates": dumps(merge(old, found.dates, today, found.first)),
+        "dates": dumps(
+            merge(old, found.dates, today, found.first) if config.form is None else _own(found, old)
+        ),
+    }
+
+
+def _asked(config: BinsConfig) -> object:
+    """What decides what the city is asked and which entries count."""
+    return (
+        config.form,
+        sorted(config.ignore),
+        sorted((item.id, sorted(item.match), item.seasonal) for item in config.bins),
+    )
+
+
+def changes(config: BinsConfig, previous: Path) -> dict[str, bool]:
+    try:
+        before: BinsConfig | None = load_file(previous)
+    except ConfigError:
+        before = None
+    return {
+        "form": config.form is not None,
+        "changed": before is None or _asked(before) != _asked(config),
     }
 
 
@@ -124,6 +167,9 @@ def main(argv: Sequence[str]) -> int:
     dates = rest[1] if calendar and len(rest) == 2 and rest[0] == "--dates" else None
     if dates is not None:
         rest = []
+    previous = rest[1] if not calendar and len(rest) == 2 and rest[0] == "--changes" else None
+    if previous is not None:
+        rest = []
     if not path_given or path_given[0].startswith("-") or rest:
         sys.stderr.write(USAGE)
         return EXIT_USAGE
@@ -138,6 +184,9 @@ def main(argv: Sequence[str]) -> int:
         return EXIT_INVALID
     if calendar:
         return _calendar(config, dates)
+    if previous is not None:
+        sys.stdout.write(json.dumps(changes(config, Path(previous))) + "\n")
+        return EXIT_VALID
     sys.stdout.write(
         f"{path} is valid: version {config.version}, {len(config.bins)} bins, "
         f"message at {config.time:%H:%M}.\n"

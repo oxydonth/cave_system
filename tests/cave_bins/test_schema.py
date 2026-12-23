@@ -44,7 +44,6 @@ def test_another_time_is_refused(value: str) -> None:
         ("version: 2\nbins: []\n", 'field "version"'),
         ("bins: []\n", 'field "version"'),
         ("- a\n", "must be a mapping"),
-        (bins("form: {kind: athos}"), 'field "form": is not a known field'),
         (bins(one="{id: a, name: A, match: A, colour: red}"), 'field "bins[0].colour"'),
         (bins(one="{id: A b, name: A, match: A}"), 'field "bins[0].id"'),
         (bins("  - {id: a, name: B, match: B}"), 'field "bins[1].id"'),
@@ -99,3 +98,71 @@ def test_a_yaml_error_names_line_and_column() -> None:
 def test_a_field_written_twice_is_refused_at_its_line() -> None:
     with pytest.raises(schema.ConfigError, match=r"line 3, column 1"):
         schema.load_text("version: 1\ntime: '17:00'\ntime: '18:00'\n")
+
+
+FORM = """form:
+  kind: athos
+  url: https://calendar.example/WasteManagementExample/WasteManagementServlet
+  street: Zaunkoenigstieg
+  house_number: 12
+"""
+
+
+def test_the_form_is_optional_and_read() -> None:
+    assert schema.load_text(bins()).form is None
+    form = schema.load_text(bins(FORM + "  addition: 1b")).form
+    assert form is not None
+    assert (form.kind, form.street, form.house_number, form.addition) == (
+        "athos",
+        "Zaunkoenigstieg",
+        "12",
+        "1b",
+    )
+    assert "Zaunkoenig" not in repr(form)
+    assert "calendar.example" not in repr(form)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "field"),
+    [
+        ("kind: athos", "kind: other", "form.kind"),
+        ("  kind: athos\n", "", "form.kind"),
+        ("https:", "http:", "form.url"),
+        ("https://", "https://user@", "form.url"),
+        ("https://", "https://user:secret@", "form.url"),
+        ("Servlet\n", "Servlet?a=1\n", "form.url"),
+        ("Servlet\n", "Servlet?\n", "form.url"),
+        ("Servlet\n", "Servlet#top\n", "form.url"),
+        ("Servlet\n", "Serv let\n", "form.url"),
+        ("calendar.example", "calendar.example:99999", "form.url"),
+        ("calendar.example", "", "form.url"),
+        ("calendar.example", "kalender.müll.example", "form.url"),
+        ("calendar.example", "a\\\\@calendar.example", "form.url"),
+        ("street: Zaunkoenigstieg", "street: ''", "form.street"),
+        ("street: Zaunkoenigstieg", "street: 12", "form.street"),
+        ("street: Zaunkoenigstieg", 'street: "a\\nb"', "form.street"),
+        ("street: Zaunkoenigstieg", "street: " + "a" * 101, "form.street"),
+        ("house_number: 12", "house_number: true", "form.house_number"),
+        ("house_number: 12", "house_number: '12345678901'", "form.house_number"),
+        ("  house_number: 12\n", "", "form.house_number"),
+        ("house_number: 12", "house_number: 12\n  addition: [a]", "form.addition"),
+    ],
+)
+def test_each_error_in_the_form_names_its_field_and_no_value(
+    old: str, new: str, field: str
+) -> None:
+    assert old in FORM
+    with pytest.raises(schema.ConfigError) as found:
+        schema.load_text(bins(FORM.replace(old, new)))
+    said = "\n".join(found.value.errors)
+    assert f'field "{field}"' in said
+    for value in ("Zaunkoenig", "calendar.example", "secret", "Servlet"):
+        assert value not in said
+
+
+def test_an_unknown_field_of_the_form_is_not_named() -> None:
+    with pytest.raises(schema.ConfigError) as found:
+        schema.load_text(bins(FORM + "  zaunkoenigstieg: 1"))
+    said = "\n".join(found.value.errors)
+    assert "has a field that is not known" in said
+    assert "zaunkoenigstieg" not in said
