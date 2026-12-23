@@ -74,9 +74,10 @@ presets; a list with the reason the room is at its target, the room's pre-heat (
 `preheat:`, below), the window pause, the comfort and eco temperatures, the button that resumes
 the schedule, the room's schedule and window contacts if the file names them; a history graph of
 the room thermostat and the room's temperature and humidity sensors if the file names them. The
-graph shows the last 24 hours; the entity's dialog and Home Assistant's History reach back 90
-days, as long as Home Assistant keeps the states (`purge_keep_days` in
-`homeassistant/configuration.yaml`), and its hourly long-term statistics longer. A
+graph shows the last 24 hours; the entity's dialog and Home Assistant's History reach back 30
+days for measured numbers and 90 days for everything else (`purge_keep_days` in
+`homeassistant/configuration.yaml`), and the hourly long-term statistics longer ([Looking
+back](#looking-back)). A
 room without window contacts has neither the window pause row nor its badge (below). Beside it,
 only for a room that a lamp of `cave/lamps.yaml` names, the heading "Lamps" with that room's lamp
 tiles (below); then **Warm up now**: three buttons, **30 min**, **1 h** and **2 h**, each a boost
@@ -424,7 +425,9 @@ the geometry you write into the file, with no picture. A home without the file h
   (`guest_switch_at` moves it). No other `input_boolean` can be switched from the card.
 - Above the floors: who is home, the outdoor values and the weather, as on the wall. Below the
   card, Home Assistant's own map card, only if a `presence` entity is a `person` or
-  `device_tracker`; its map tiles come from the internet, everything else does not.
+  `device_tracker`; its map tiles come from the internet, everything else does not. It draws the
+  trail of the last 6 hours for a `person` only: a `device_tracker`'s past positions are not
+  recorded ([operations](operations.md), "What the database holds"), so it shows where it is now.
 
 **The file**, version 2 (`homeassistant/plan.example.yaml` is an example to copy). Coordinates are
 numbers in the floor's own units, `x` to the right and `y` down; centimetres work well.
@@ -490,6 +493,27 @@ Version 1 (a picture and positions in percent) is not drawn any more.
 - **Until you act, `./cave apply` refuses**, because `cave/plan.yaml` is version 1. Rewrite it as
   version 2, or move it away (the tab disappears), then `./cave apply`.
 - The picture in `www/` is no longer used and can be deleted. There is no converter.
+
+### Looking back
+
+Home Assistant keeps the exact course of measured numbers for 30 days, every state for 90 days
+and the hourly figures for good ([what the database holds](operations.md#what-the-database-holds)).
+
+**What happened in a room on a day two months ago:** open History, choose the last 90 days and the
+room's `climate.cave_<room>`, `sensor.cave_<room>_reason` and
+`binary_sensor.cave_<room>_window_open`. They show to the minute when the target changed, why,
+when the room called for heat and when a window was open.
+
+**What is gone:** after 30 days the exact course of every measured number, after 90 days every
+state and the logbook. The hourly mean, lowest and highest value of every sensor with a state
+class stay for ever.
+
+**An empty graph** does not mean a broken sensor: one whose value does not change for 30 days (a
+full battery, a cooling counter in winter) has an empty graph until its next change or a restart
+of Home Assistant, while its hourly statistics go on.
+
+**Developer tools › Statistics** lists sensors that are no longer recorded, such as the signal
+strength or the router's throughput. That is meant; deleting their statistics there is not needed.
 
 ### Coming from the hand-made cards
 

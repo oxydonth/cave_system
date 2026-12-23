@@ -246,6 +246,12 @@ class Memory:
     """When the alert that ``cave offsite`` has not run for three nights was delivered."""
     offsite_test_alerted: float | None = None
     """When the alert that no test of the copy succeeded for 40 days was delivered."""
+    space_low: float | None = None
+    """Since when the disk of the state or of the backups has been short of room without a
+    break."""
+    space_alerted: float | None = None
+    """When the alert that it has been short for an hour was delivered; ``None`` while none was,
+    or once there was room again."""
 
 
 def load_memory(paths: Paths, now: float) -> Memory:
@@ -280,6 +286,8 @@ def load_memory(paths: Paths, now: float) -> Memory:
         number("offsite_watching"),
         number("offsite_run_alerted"),
         number("offsite_test_alerted"),
+        number("space_low"),
+        number("space_alerted"),
     )
 
 

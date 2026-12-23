@@ -301,6 +301,7 @@ def test_every_entity_is_derived_from_the_ids_the_file_names() -> None:
     assert card["weather"] == "weather.cave_outdoor"
     assert map_card["type"] == "map"
     assert map_card["entities"] == ["device_tracker.phone", "zone.home"]
+    assert "hours_to_show" not in map_card  # no trail: nothing records a device_tracker
     # The guest room alone has a switch: the one that is its schedule.
     assert cellar["rooms"][0]["switch"] == {"entity": "input_boolean.guest_mode", "at": [450, 200]}
     assert not any("switch" in room for room in ground["rooms"])
@@ -317,6 +318,16 @@ def test_a_room_with_a_schedule_helper_has_no_switch(tmp_path: Path) -> None:
     cards = _cards(_render(heating=heating))
     assert len(cards) == 1  # nobody who can be on a map: no map card
     assert "switch" not in cards[0]["floors"][1]["rooms"][0]
+
+
+def test_the_map_draws_a_trail_for_a_person(tmp_path: Path) -> None:
+    heating = tmp_path / "heating.yaml"
+    heating.write_text(
+        (HOME / "heating.yaml").read_text().replace("device_tracker.phone", "person.alex")
+    )
+    map_card = _cards(_render(heating=heating))[1]
+    assert map_card["entities"] == ["person.alex", "zone.home"]
+    assert map_card["hours_to_show"] == 6
 
 
 def test_a_home_without_the_file_has_no_plan_view_and_nothing_else_changes() -> None:

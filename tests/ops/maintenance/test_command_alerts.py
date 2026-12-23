@@ -125,12 +125,12 @@ def test_a_receiver_that_fails_changes_neither_the_exit_status_nor_the_outcome(
 
 # ------------------------------------------------------------------------------------ backup
 def test_a_failed_backup_is_alerted(server, run_cave, receiver, backups, monkeypatch):  # noqa: F811
-    def disk_full(*args, **kwargs):
-        raise OSError(errno.ENOSPC, "No space left on device")
+    def broken(*args, **kwargs):
+        raise OSError(errno.EIO, "Input/output error")
 
     from cave_ops.commands import backup
 
-    monkeypatch.setattr(backup, "write_archive", disk_full)
+    monkeypatch.setattr(backup, "write_archive", broken)
 
     assert run_cave("backup").code == 1
 

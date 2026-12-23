@@ -35,13 +35,13 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .. import integrations, nofollow, offsite
+from .. import integrations, nofollow, offsite, retention
 from ..context import Context
 from ..errors import CaveError
 from ..health import check_health
 from ..lock import held_by
 from ..records import ahead_of_clock, stopped
-from . import _archives, _releases, _server
+from . import _archives, _places, _releases, _server
 from . import _host_files as host_files
 from . import _os_updates as os_updates
 from . import _update_button as button
@@ -170,6 +170,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
                 note = row.note(ctx) if row.note is not None else None
                 _line(ctx, row.name, line if note is None else f"{line}; {note}")
     _line(ctx, "Last backup", _last_backup(ctx))
+    _backup_places(ctx)
     if offsite.configured(ctx.env):
         # It does not change the exit status: the command and `cave watch` alert.
         _line(ctx, "Offsite", offsite.describe(offsite.read_summary(ctx.paths)))
@@ -295,7 +296,7 @@ def _optional(ctx: Context, edited: Path, applied: Path, stay: str) -> str | Non
 
 def _last_backup(ctx: Context) -> str:
     try:
-        directory, _keep, _copy = settings(ctx)
+        directory = settings(ctx).directory
     except CaveError as error:
         return str(error)
     try:
@@ -323,3 +324,49 @@ def _last_backup(ctx: Context) -> str:
         return f"none but {ahead} dated ahead of the server's clock in {directory}"
     note = f", {ahead} dated ahead of the server's clock and not counted" if ahead else ""
     return f"{newest}{size}; {len(names)} kept{note}"
+
+
+def _gib(size: int) -> str:
+    return f"{size / 2**30:.1f} GiB" if size >= 2**30 else f"{size / 2**20:.0f} MiB"
+
+
+def _backup_places(ctx: Context) -> None:
+    """The free space of the state's disk and of both places of the backups, and what the last
+    ``cave backup`` recorded about them. It does not change the exit status: the backup notifies
+    and alerts, and ``cave watch`` alerts on a disk that is short."""
+    try:
+        wanted = settings(ctx)
+    except CaveError:
+        return  # said by the line "Last backup"
+    record = retention.read_record(ctx.paths) or retention.Record()
+    places = [(wanted.directory, retention.DIRECTORY)]
+    if wanted.copy_to is not None:
+        places.append((wanted.copy_to, retention.COPY))
+    free = []
+    for path in (ctx.paths.data, *(place for place, _key in places)):
+        room = _places.free_and_count(path)[0]
+        free.append(f"{_gib(room) if room is not None else 'unknown'} on {path}")
+    _line(ctx, "Free space", "; ".join(free))
+    for path, key in places:
+        place = record.places.get(key)
+        said = []
+        if key == retention.COPY:
+            count = _places.free_and_count(path)[1]
+            said.append(
+                f"{path}: cannot be read (not mounted?)"
+                if count is None or not _places.is_directory(path)
+                else f"{path}: {count} archive(s)"
+            )
+            if _places.is_directory(path) and _places.on_own_disk(
+                path, ctx.paths.data, wanted.directory
+            ):
+                said.append("ON THE SERVER'S OWN DISK: it protects against nothing there")
+        if place is not None and place.room:
+            said.append(
+                f"{place.count} archive(s) left in {path}: the last backup deleted some that "
+                "would have been kept, for room"
+            )
+        if place is not None and place.needed is not None:
+            said.append(f"the last backup did not fit in {path}: about {_gib(place.needed)} needed")
+        if said:
+            _line(ctx, "Second place" if key == retention.COPY else "Backup room", "; ".join(said))
