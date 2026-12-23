@@ -789,7 +789,11 @@ def check_bill(
             note = say("bill_no_reading_edge")
         elif read is None:
             problems = [step.problem for step in steps if step.problem]
-            note = problems[0] if problems else say("bill_factor_unknown")
+            note = (
+                say("bill_line_problem", why=problems[0])
+                if problems
+                else say("bill_factor_unknown")
+            )
         elif not steps:
             read = None
             note = say("bill_nothing_read")

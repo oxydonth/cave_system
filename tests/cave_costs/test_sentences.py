@@ -22,6 +22,7 @@ from custom_components.cave_costs.ledger import Ledger
 from tests.cave_costs import seasons, test_calculator, test_cooling, test_electricity
 from tests.cave_costs.synthetic import (
     BILL_2025,
+    MONTHLY,
     REPLACEMENT,
     TZ,
     at,
@@ -88,7 +89,13 @@ def reports() -> Iterator[Mapping[str, Any]]:
         {"from": "2024-11-15", "scale": "unit", "factor": "1.2"},
     ]
     exchanged = load(data)
+    # A bill whose period ends without the reference-date values.
+    unfinished = Ledger()
+    for radiator, values in MONTHLY.items():
+        for (year, month), value in values:
+            record(unfinished, billed, radiator, at(year, month, 1), value)
     for config, ledger, now in (
+        (billed, unfinished, NOW),
         (exchanged, year_of_readings(exchanged), at(2025, 12, 20)),
         (billed, year_of_readings(billed), NOW),
         (billed, year_of_readings(billed), at(2026, 2, 3, 12)),

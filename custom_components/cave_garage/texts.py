@@ -194,7 +194,7 @@ TEXTS: Final = {
     "refusal_waiting": both(
         "After a start, or after the Shelly was unreachable, no impulse is sent for one travel "
         "time, until {until} (rule G6).",
-        "Nach einem Start, oder nachdem der Shelly nicht erreichbar war, wird eine Fahrzeit lang "
+        "Nach einem Start oder nachdem der Shelly nicht erreichbar war, wird eine Fahrzeit lang "
         "kein Impuls gesendet, bis {until} Uhr (Regel G6).",
     ),
     "refusal_not_closed": both(

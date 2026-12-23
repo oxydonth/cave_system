@@ -273,7 +273,7 @@ TEXTS: Final = {
     ),
     "month_raw": both(
         "Raw units: a scale or rating factor is unknown, so they cannot be added to rated ones.",
-        "Rohe Einheiten: Ein Umrechnungsfaktor fehlt, sie lassen sich nicht mit bewerteten "
+        "Roheinheiten: Ein Umrechnungsfaktor fehlt, sie lassen sich nicht mit bewerteten "
         "vergleichen.",
     ),
     "month_base": both(
@@ -349,7 +349,7 @@ TEXTS: Final = {
     # --- the sentences in attributes that a card prints (work package 79, step 3) ---
     # Several sentences in a row, and several reasons.
     "sentences": both("{parts}", "{parts}"),
-    "reasons": both("{parts}", "{parts}"),
+    "reasons": both("{parts}", "nicht berechenbar ({parts})"),
     "span": both("{first} to {last}", "{first} bis {last}"),
     # What a figure was priced with (rule K2's parts).
     "source_bill": both("the bill {start} to {end}", "Abrechnung {start} bis {end}"),
@@ -394,7 +394,7 @@ TEXTS: Final = {
     "no_estimate_yet": both(
         "no estimate after the last reading yet: it needs an interval between two readings with "
         "known degree-hours",
-        "nach der letzten Ablesung noch keine Schätzung: Dafür braucht es einen Abschnitt "
+        "nach der letzten Ablesung noch keine Schätzung, dafür braucht es einen Abschnitt "
         "zwischen zwei Ablesungen mit bekannten Gradstunden",
     ),
     "units_unknown": both(
@@ -447,8 +447,7 @@ TEXTS: Final = {
     ),
     "note_rough_raw": both(
         "They spread euros over raw units, because a scale or factor is unknown.",
-        "Sie verteilen die Euro nach rohen Einheiten, weil eine Skala oder ein Faktor unbekannt "
-        "ist.",
+        "Sie verteilen die Euro nach Roheinheiten, weil eine Skala oder ein Faktor unbekannt ist.",
     ),
     "note_extrapolated": both(
         "Before a year of readings, the year is extrapolated by its degree-days.",
@@ -457,32 +456,33 @@ TEXTS: Final = {
     "note_raw": both(
         "Shares of raw units: while a scale or rating factor is unknown, they may differ from "
         "what will be billed.",
-        "Anteile an rohen Einheiten: Solange eine Skala oder ein Bewertungsfaktor unbekannt ist, "
+        "Anteile an Roheinheiten: Solange eine Skala oder ein Bewertungsfaktor unbekannt ist, "
         "können sie von der Abrechnung abweichen.",
     ),
     "note_week": both(
         "Raw units of each radiator compared with itself: a real measurement in any scale.",
-        "Rohe Einheiten jedes Heizkörpers mit sich selbst verglichen: in jeder Skala eine echte "
+        "Roheinheiten jedes Heizkörpers mit sich selbst verglichen: in jeder Skala eine echte "
         "Messung.",
     ),
     # The bill's comparison (rule K6).
-    "bill_no_readings": both("no readings in this period", "keine Ablesungen in diesem Zeitraum"),
+    "bill_no_readings": both("no readings in this period", "nichts in diesem Zeitraum"),
     "bill_no_reading_after": both(
-        "no reading after the reference date yet", "noch keine Ablesung nach dem Stichtag"
+        "no reading after the reference date yet", "noch nichts nach dem Stichtag"
     ),
     "bill_no_reading_edge": both(
         "no reading at an edge of the period",
-        "keine Ablesung am Anfang oder Ende des Zeitraums",
+        "unbekannt (am Anfang oder Ende des Zeitraums fehlt eine Ablesung)",
     ),
     "bill_factor_unknown": both(
         "the scale or rating factor is unknown",
-        "die Skala oder der Bewertungsfaktor ist unbekannt",
+        "unbekannt (Skala oder Bewertungsfaktor fehlt)",
     ),
-    "bill_nothing_read": both("no readings in the period", "keine Ablesungen im Zeitraum"),
+    "bill_line_problem": both("{why}", "nicht berechenbar ({why})"),
+    "bill_nothing_read": both("no readings in the period", "nichts im Zeitraum"),
     "bill_price_only": both(
         "no readings in this period: the bill gives its price to the periods after it",
-        "keine Ablesungen in diesem Zeitraum: Die Abrechnung liefert ihren Preis für die "
-        "Zeiträume danach",
+        "unbekannt (keine Ablesungen in diesem Zeitraum; die Abrechnung liefert ihren Preis "
+        "für die Zeiträume danach)",
     ),
     # --- the calculator (rule K9): what is missing ---
     "calc_unknown_change": both(
@@ -496,8 +496,8 @@ TEXTS: Final = {
     "calc_no_first_day": both(
         "the period ends on {end} but has no first day: give the first day (from) too, or "
         "neither for the default period",
-        "der Zeitraum endet am {end}, hat aber keinen ersten Tag: Gib auch den ersten Tag (von) "
-        "an, oder keinen der beiden für den Standardzeitraum",
+        "der Zeitraum endet am {end}, hat aber keinen ersten Tag: Gib auch den ersten Tag "
+        "(ab) an, oder keinen der beiden für den Standardzeitraum",
     ),
     "calc_end_before_start": both(
         "the period's end {end} lies before its start {start}",
@@ -511,8 +511,9 @@ TEXTS: Final = {
     "calc_too_few": both(
         "{name}: {count} reading interval(s) with positive degree-hours covering {days} days "
         "from {start} to {end}; the calculator needs at least {least} covering {span} days",
-        "{name}: Ableseabschnitte mit Gradstunden: {count}, zusammen {days} Tage von {start} bis "
-        "{end}. Der Rechner braucht mindestens {least} mit zusammen {span} Tagen",
+        "{name}: zu wenige Ableseabschnitte mit Gradstunden: {count} mit zusammen {days} "
+        "Tagen ({start} bis {end}), der Rechner braucht mindestens {least} mit zusammen "
+        "{span} Tagen",
     ),
     "calc_no_readings": both(
         "no radiator in the chosen rooms has readings",
@@ -547,7 +548,7 @@ TEXTS: Final = {
     "caveat_walls": both(
         "Heat stored in the walls is not modelled: the room follows a changed target with a delay.",
         "Die in den Wänden gespeicherte Wärme ist nicht berücksichtigt: Der Raum folgt einer "
-        "geänderten Solltemperatur mit Verzögerung.",
+        "geänderten Zieltemperatur mit Verzögerung.",
     ),
     "caveat_neighbours": both(
         "Heat from and to the neighbours' flats is not modelled.",
@@ -589,10 +590,10 @@ TEXTS: Final = {
         "the scale or rating factor of an allocator is unknown",
         "die Skala oder der Bewertungsfaktor eines Verteilers ist unbekannt",
     ),
-    "calc_no_price_day": both("no price covers {day}", "kein Preis gilt für den {day}"),
+    "calc_no_price_day": both("no price covers {day}", "für den {day} gilt kein Preis"),
     "calc_no_price_days": both(
         "no price covers {first} to {last} ({count} days with a change)",
-        "kein Preis gilt für {first} bis {last} (Tage mit einer Änderung: {count})",
+        "für {first} bis {last} gilt kein Preis (Tage mit einer Änderung: {count})",
     ),
     # --- the cooling's and the devices' electricity (rules K8 and K13) ---
     "note_hourly": both(
@@ -612,7 +613,7 @@ TEXTS: Final = {
     ),
     "no_price_hours": both(
         "no electricity price covers {count} hour(s) with energy, {span}",
-        "für Stunden mit Verbrauch gilt kein Strompreis (Anzahl: {count}), {span}",
+        "für Stunden mit Verbrauch gilt kein Strompreis ({span}, Anzahl: {count})",
     ),
     "other_rooms_unpriced": both(
         "another room's hours have no price", "Stunden eines anderen Raums haben keinen Preis"
@@ -637,8 +638,8 @@ TEXTS: Final = {
     "cool_recomputed": both(
         "The same hours are recomputed with the changed target: a higher target would also "
         "have started the unit later and less often, which this does not model.",
-        "Es werden dieselben Stunden mit der geänderten Solltemperatur neu berechnet: Bei "
-        "höherer Solltemperatur wäre das Gerät auch später und seltener angelaufen, das ist "
+        "Es werden dieselben Stunden mit der geänderten Zieltemperatur neu berechnet: Bei "
+        "höherer Zieltemperatur wäre das Gerät auch später und seltener angelaufen, das ist "
         "nicht berücksichtigt.",
     ),
     "cool_own_counter": both(
@@ -666,14 +667,14 @@ TEXTS: Final = {
         "{name}: {count} day(s) of verified counter without a held hour from {first} to {end}; "
         "the calculator needs at least {least}",
         "{name}: Tage mit geprüftem Zähler ohne zurückgehaltene Stunde von {first} bis {end}: "
-        "{count}. Der Rechner braucht mindestens {least}",
+        "{count}, der Rechner braucht mindestens {least}",
     ),
     "cool_no_hour": both(
         "{name}: the unit cooled no hour with the outdoor temperature above the target from "
         "{first} to {end}, so the counter cannot be related to the weather",
         "{name}: Von {first} bis {end} hat das Gerät in keiner Stunde gekühlt, in der es "
-        "draußen wärmer als die Solltemperatur war. Der Zähler lässt sich so nicht mit dem "
-        "Wetter verbinden",
+        "draußen wärmer als die Zieltemperatur war. Der Zähler lässt sich so nicht mit dem "
+        "Wetter vergleichen",
     ),
 }
 

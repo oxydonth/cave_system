@@ -46,7 +46,7 @@
             "state": {
               "reconnected": "Shelly war nicht erreichbar",
               "start": "Start",
-              "travel_time": "Laufzeit"
+              "travel_time": "Fahrzeit"
             }
           },
           "blocked_until": {
@@ -79,7 +79,7 @@
             "name": "Lichtschranke"
           },
           "phones": {
-            "name": "Telefone"
+            "name": "Handys"
           }
         }
       }
@@ -92,10 +92,10 @@
   },
   "exceptions": {
     "impulse_dropped": {
-      "message": "Der Impuls wurde nicht gesendet: bevor er hinausging, ist ein Problem aufgetreten. Er gilt als gesendet: für eine Laufzeit kein weiterer Impuls."
+      "message": "Der Impuls wurde nicht gesendet: bevor er hinausging, ist ein Problem aufgetreten. Er gilt als gesendet: für eine Fahrzeit kein weiterer Impuls."
     },
     "impulse_failed": {
-      "message": "Der Shelly hat den Impuls nicht bestätigt ({error}). Er gilt als gesendet: für eine Laufzeit kein weiterer Impuls, und der Kontakt des Tors zeigt, was geschah."
+      "message": "Der Shelly hat den Impuls nicht bestätigt ({error}). Er gilt als gesendet: für eine Fahrzeit kein weiterer Impuls, und der Kontakt des Tors zeigt, was geschah."
     },
     "no_arrival": {
       "message": "Öffnen bei Ankunft ist nicht eingerichtet: cave/garage.yaml hat keinen Abschnitt arrival."
@@ -107,7 +107,7 @@
       "message": "Cave Garage ist nicht geladen."
     },
     "refused_closed": {
-      "message": "Der Kontakt sagt, das Tor ist geschlossen; Schließen wird nicht ausgeführt (Regel G2)."
+      "message": "Der Kontakt meldet, dass das Tor geschlossen ist; Schließen wird nicht ausgeführt (Regel G2)."
     },
     "refused_contact_unknown": {
       "message": "Der Shelly ist nicht erreichbar oder der Kontakt des Tors hat sich noch nicht gemeldet; der Zustand des Tors ist nicht bekannt (Regel G5)."
@@ -116,10 +116,10 @@
       "message": "Schließen wird nicht angeboten: die Konfiguration nennt keine Lichtschranke (Regel G9)."
     },
     "refused_no_phone_home": {
-      "message": "Kein in der Konfiguration genanntes Telefon ist zu Hause; das Tor wird nicht auf Befehl geöffnet oder geschlossen (Regel G9). Ein Telefon mit unbekanntem oder nicht verfügbarem Zustand gilt als nicht zu Hause."
+      "message": "Kein in der Konfiguration genanntes Handy ist zu Hause; das Tor wird nicht auf Befehl geöffnet oder geschlossen (Regel G9). Ein Handy mit unbekanntem oder nicht verfügbarem Zustand gilt als nicht zu Hause."
     },
     "refused_not_closed": {
-      "message": "Der Kontakt sagt, das Tor ist nicht geschlossen; Öffnen wird nicht ausgeführt (Regel G2)."
+      "message": "Der Kontakt meldet, dass das Tor nicht geschlossen ist; Öffnen wird nicht ausgeführt (Regel G2)."
     },
     "refused_problem": {
       "message": "Das Garagentor hat ein Problem, das sich zuerst jemand ansehen und quittieren muss: {messages}"
@@ -128,10 +128,10 @@
       "message": "Home Assistant startet noch (Regel G6)."
     },
     "refused_travel_time": {
-      "message": "Vor weniger als einer Laufzeit wurde ein Impuls gesendet; der nächste ist ab {until} möglich (Regel G1)."
+      "message": "Vor weniger als einer Fahrzeit wurde ein Impuls gesendet; der nächste ist ab {until} möglich (Regel G1)."
     },
     "refused_waiting": {
-      "message": "Nach einem Start oder nachdem der Shelly nicht erreichbar war, wird eine Laufzeit lang kein Impuls gesendet, bis {until} (Regel G6)."
+      "message": "Nach einem Start oder nachdem der Shelly nicht erreichbar war, wird eine Fahrzeit lang kein Impuls gesendet, bis {until} (Regel G6)."
     },
     "reload_failed": {
       "message": "Die übernommene garage.yaml ist nicht verwendbar; die bisherige Konfiguration bleibt in Kraft: {errors}"
@@ -150,8 +150,8 @@
       "description": "Die Entität von Cave Garage hat die ID {actual} bekommen, weil {expected} schon einer anderen Entität gehört, zum Beispiel dem Problemsensor eines Heizungsraums mit der id garage. Die Karte des Garagentors und das Benachrichtigungspaket verwenden {expected} und zeigen deshalb die andere Entität. Gib dem Heizungsraum in cave/heating.yaml eine andere id (oder entferne die andere Entität), führe ./cave apply aus und starte Home Assistant neu."
     },
     "refused_kind": {
-      "title": "{entity} kann nicht sagen, dass ein Telefon zu Hause ist",
-      "description": "{reason}. Ohne Lichtschranke gelten als Telefon zu Hause und als Ankunft nur ein Device Tracker, dessen Quelle der Router ist (der Tracker der FRITZ!Box für das Telefon), oder der Helfer für die WLAN-Verbindung der Telefon-App. Bis das in cave/garage.yaml korrigiert ist, gilt {entity} als nicht zu Hause."
+      "title": "{entity} kann nicht sagen, dass ein Handy zu Hause ist",
+      "description": "{reason}. Ohne Lichtschranke gelten als Handy zu Hause und als Ankunft nur ein Device Tracker, dessen Quelle der Router ist (der Tracker der FRITZ!Box für das Handy), oder der Helfer für die WLAN-Verbindung der Handy-App. Bis das in cave/garage.yaml korrigiert ist, gilt {entity} als nicht zu Hause."
     },
     "stored_state_unreadable": {
       "title": "Ein Teil des gespeicherten Zustands war nicht lesbar",
@@ -165,7 +165,7 @@
     },
     "reload": {
       "name": "Neu laden",
-      "description": "Liest die übernommene cave/garage.yaml neu. Das Tor nimmt danach eine Laufzeit lang keinen Impuls an."
+      "description": "Liest die übernommene cave/garage.yaml neu. Das Tor nimmt danach eine Fahrzeit lang keinen Impuls an."
     }
   }
 }
