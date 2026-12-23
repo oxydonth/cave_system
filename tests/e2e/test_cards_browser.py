@@ -51,9 +51,22 @@ def neon(browser: Browser, lamps: int = 3, **options: Any) -> cards.Card:
     return cards.open_card(browser, "neon", cards.wall_config(lamps), **options)
 
 
-def made(browser: Browser, name: str) -> cards.Card:
+def neon_plan(browser: Browser, floors: int = 2, **options: Any) -> cards.Card:
+    config = cards.neon_views(floors)["/cave-neon/plan"]
+    return cards.open_card(browser, "neon-plan", config, **options)
+
+
+def config_of(name: str) -> dict[str, Any]:
+    """The usual configuration of the card ``name``."""
+    if name == "neon-plan":
+        return cards.neon_views()["/cave-neon/plan"]
+    return cards.plan_config() if name == "plan" else cards.wall_config()
+
+
+def made(browser: Browser, name: str, **options: Any) -> cards.Card:
     """The card ``name`` with its usual configuration."""
-    return {"wall": wall, "plan": plan, "neon": neon}[name](browser)
+    makers = {"wall": wall, "plan": plan, "neon": neon, "neon-plan": neon_plan}
+    return makers[name](browser, **options)
 
 
 def quiet(card: cards.Card) -> None:
@@ -353,7 +366,7 @@ def test_a_room_shows_its_open_window(browser: Browser) -> None:
 # ----------------------------------------------------------------- what a card may do
 
 
-@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
 def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name: str) -> None:
     """Every button and every switch is pressed; what arrives is on the configuration's own."""
     card = made(browser, name)
@@ -362,7 +375,7 @@ def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name:
           if (card.shadowRoot.querySelector('.ask.open')) sr('.yes').click(); } })()"""
     )
     card.wait(1300)
-    config = cards.plan_config() if name == "plan" else cards.wall_config()
+    config = config_of(name)
     allowed = set()
     for room in config.get("rooms", []):
         allowed |= {room.get("climate"), room.get("resume")}
@@ -390,6 +403,9 @@ def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name:
         ("neon", "lock", "unlock", "lock.front_door"),
         ("neon", "homeassistant", "toggle", "switch.washer_plug"),
         ("neon", "climate", "set_temperature", "climate.other"),
+        ("neon-plan", "lock", "unlock", "lock.front_door"),
+        ("neon-plan", "homeassistant", "toggle", "input_boolean.other"),
+        ("neon-plan", "climate", "set_temperature", "climate.cave_living_room"),
     ],
 )
 def test_a_call_outside_the_list_never_reaches_home_assistant(
@@ -416,12 +432,14 @@ def test_a_call_outside_the_list_never_reaches_home_assistant(
         ("plan", "delete c.floors"),
         ("neon", "c.lamps[0].entity = 'lock.front_door'"),
         ("neon", "c.rooms[0].climate = 'climate.other'"),
+        ("neon-plan", "c.floors[0].lamps[0].entity = 'lock.front_door'"),
+        ("neon-plan", "c.floors[1].rooms[0].switch.entity = 'switch.guest'"),
     ],
 )
 def test_a_configuration_with_a_foreign_entity_is_refused(
     browser: Browser, name: str, change: str
 ) -> None:
-    config = cards.plan_config() if name == "plan" else cards.wall_config()
+    config = config_of(name)
     card = cards.open_card(browser, name, None)
     refused = card.js(
         f"""c => {{ {change}; const card = document.createElement('cave-{name}-card');
@@ -431,12 +449,14 @@ def test_a_configuration_with_a_foreign_entity_is_refused(
     assert refused
 
 
-@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
 def test_text_with_markup_is_shown_as_text(browser: Browser, name: str) -> None:
-    config = cards.plan_config() if name == "plan" else cards.wall_config()
+    config = config_of(name)
+    if name == "neon-plan":
+        config["tabs"][0]["path"] = MARKUP
     if name == "neon":  # what stands in an attribute
         config["rooms"][0]["page"] = config["settings_path"] = config["maintenance_path"] = MARKUP
-    if name != "plan":
+    if name not in ("plan", "neon-plan"):
         for item in [*config["rooms"], *config["lamps"], *config["machines"]]:
             item["name"] = MARKUP
             item["icon"] = MARKUP
@@ -464,7 +484,7 @@ def test_text_with_markup_is_shown_as_text(browser: Browser, name: str) -> None:
     quiet(card)
 
 
-@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
 def test_no_timer_or_listener_is_left_over_however_often_the_card_returns(
     browser: Browser, name: str
 ) -> None:
@@ -473,9 +493,7 @@ def test_no_timer_or_listener_is_left_over_however_often_the_card_returns(
     card.js(
         "(() => { for (let i = 0; i < 30; i++) { const p = card.parentNode; card.remove(); p.append(card); } })()"  # noqa: E501
     )
-    card.js(
-        "c => card.setConfig(c)", cards.plan_config() if name == "plan" else cards.wall_config()
-    )
+    card.js("c => card.setConfig(c)", config_of(name))
     assert card.js("[live.timers.size, live.listeners]") == once
     card.js("card.remove()")
     card.wait(200)
@@ -498,7 +516,7 @@ def test_every_word_is_in_both_languages(browser: Browser, name: str) -> None:
         assert set(card.js("REASONS")) <= set(english)
 
 
-@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
 def test_the_language_follows_home_assistants(browser: Browser, name: str) -> None:
     for language, outside, six in (
         ("en", "Outside", "6.4"),
@@ -508,13 +526,13 @@ def test_the_language_follows_home_assistants(browser: Browser, name: str) -> No
         card = cards.open_card(
             browser,
             name,
-            cards.plan_config() if name == "plan" else cards.wall_config(),
+            config_of(name),
             before=f"language = '{language}'",
         )
         assert f"{outside} {six} °C · 80 %" in card.text(".chip.out")
 
 
-@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
 @pytest.mark.parametrize("state", ["unknown", "unavailable", "", "abc", None])
 def test_a_value_that_is_none_is_a_dash(browser: Browser, name: str, state: str | None) -> None:
     card = made(browser, name)
@@ -544,7 +562,7 @@ def test_a_value_that_is_none_is_a_dash(browser: Browser, name: str, state: str 
         ("unavailable", {}, "Not reachable"),
     ],
 )
-@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
 def test_a_machine_shows_its_state_and_a_tap_only_opens_it(
     browser: Browser, name: str, state: str, attributes: dict[str, int], words: str
 ) -> None:
@@ -903,8 +921,9 @@ def test_every_button_of_the_neon_card_has_a_name(
 # ----------------------------------------------------------------- the plan
 
 
-def test_a_tap_on_a_room_of_the_plan_opens_its_page(browser: Browser) -> None:
-    card = plan(browser)
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_a_tap_on_a_room_of_the_plan_opens_its_page(browser: Browser, name: str) -> None:
+    card = made(browser, name)
     card.js("sr('button.r[data-go=\"/cave-heating/room-bedroom\"]').click()")
     assert card.js("location.pathname") == "/cave-heating/room-bedroom"
     card.js("sr('button.r[data-more=\"sensor.hall_temperature\"]').click()")
@@ -912,8 +931,9 @@ def test_a_tap_on_a_room_of_the_plan_opens_its_page(browser: Browser) -> None:
     assert card.calls() == []
 
 
-def test_the_guest_switch_and_a_lamp_toggle_only_themselves(browser: Browser) -> None:
-    card = plan(browser)
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_the_guest_switch_and_a_lamp_toggle_only_themselves(browser: Browser, name: str) -> None:
+    card = made(browser, name)
     assert card.text("[data-switch='input_boolean.guest_mode']") == "Guest mode off"
     card.js("sr(\"[data-switch='input_boolean.guest_mode']\").click()")
     card.js("sr(\"[data-switch='switch.lamp_1']\").click()")
@@ -923,8 +943,9 @@ def test_the_guest_switch_and_a_lamp_toggle_only_themselves(browser: Browser) ->
     ]
 
 
-def test_holding_a_lamp_shows_it_and_does_not_switch_it(browser: Browser) -> None:
-    card = plan(browser)
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_holding_a_lamp_shows_it_and_does_not_switch_it(browser: Browser, name: str) -> None:
+    card = made(browser, name)
     x, y = card.js("centre(\"[data-switch='switch.lamp_1']\")")[:2]
     card.page.mouse.move(x, y)
     card.page.mouse.down()
@@ -935,8 +956,9 @@ def test_holding_a_lamp_shows_it_and_does_not_switch_it(browser: Browser) -> Non
     assert card.calls() == []
 
 
-def test_the_plan_draws_what_it_is_given(browser: Browser) -> None:
-    card = plan(browser)
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_the_plan_draws_what_it_is_given(browser: Browser, name: str) -> None:
+    card = made(browser, name)
     assert card.js("all('.x').length") == 1
     assert card.js("all('path.mk').length") == 1
     assert card.js("all('path.cur').length") == 1
@@ -947,13 +969,12 @@ def test_the_plan_draws_what_it_is_given(browser: Browser) -> None:
     quiet(card)
 
 
-@pytest.mark.parametrize("name", ["wall", "plan", "neon"])
+@pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
 @pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
 def test_nothing_is_cut_off_and_every_target_is_large_enough(
     browser: Browser, name: str, size: tuple[int, int]
 ) -> None:
-    make = {"wall": wall, "plan": plan, "neon": neon}[name]
-    card = make(browser, size=size, touch=size[0] < 1000)
+    card = made(browser, name, size=size, touch=size[0] < 1000)
     assert card.js("w => document.documentElement.scrollWidth <= w", size[0])
     small = card.js(
         """all('button').filter(b => { const r = b.getBoundingClientRect(), s = getComputedStyle(b);
@@ -1383,7 +1404,7 @@ def test_without_its_font_the_neon_card_works_in_the_usual_one(browser: Browser)
 
 def test_the_neon_card_waits_for_the_wall_card(browser: Browser) -> None:
     """Its resource may be read first, or the wall card's never: nothing breaks."""
-    card = cards.open_card(browser, "neon", None, wall_card_first=False)
+    card = cards.open_card(browser, "neon", None, base_first=False)
     card.wait(200)
     assert card.js("customElements.get('cave-neon-card') === undefined")
     card.page.add_script_tag(content=(cards.WWW / "cave-wall-card.js").read_text("utf-8"))
@@ -1776,10 +1797,11 @@ def test_where_the_neon_card_does_not_fit_it_scrolls_and_elsewhere_not(browser: 
 
 
 @AT_THE_WALLS_SIZES
+@pytest.mark.parametrize("name", ["neon", "neon-plan"])
 def test_every_button_of_the_neon_card_shows_its_focus(
-    browser: Browser, size: tuple[int, int]
+    browser: Browser, size: tuple[int, int], name: str
 ) -> None:
-    card = three(browser, size=size)
+    card = three(browser, size=size) if name == "neon" else neon_plan(browser, size=size)
     count = card.js(
         "all('button').filter(b => !b.disabled && b.getBoundingClientRect().width).length"
     )
@@ -1805,3 +1827,397 @@ def test_the_neon_cards_words_are_in_both_languages(browser: Browser) -> None:
     assert card.text(".addr") == "home://räume/Living room"
     assert "Zeitplan" in card.text(".pre")
     assert card.text(".why") == "Ziel"
+
+
+# ------------------------------------------- the floor plan in the neon look (work package 86)
+
+PLAN_TAB, ROOMS_TAB = "/cave-neon/plan", "/cave-neon/neon"
+
+
+def shown(card: cards.Card) -> str:
+    """The element of the card on the screen."""
+    return str(card.js("card.tagName.toLowerCase()"))
+
+
+def press(card: cards.Card, words: str) -> None:
+    """A real click, or tap, on the tab of these words."""
+    card.page.locator(f"#host > * button.tab:has-text('{words}')").click()
+    card.wait(250)
+
+
+@pytest.mark.parametrize(
+    ("size", "touch"), [((1280, 800), True), ((1440, 900), False), (PHONE, True)]
+)
+@pytest.mark.parametrize(
+    ("language", "rooms", "rest"),
+    [("en", "Rooms", ["Settings", "Maintenance"]), ("de", "Räume", ["Einstellungen", "Wartung"])],
+)
+def test_the_tabs_lead_from_the_rooms_to_the_plan_and_back(
+    browser: Browser,
+    size: tuple[int, int],
+    touch: bool,
+    language: str,
+    rooms: str,
+    rest: list[str],
+) -> None:
+    card = cards.open_views(
+        browser,
+        cards.neon_views(),
+        size=size,
+        touch=touch,
+        before=f"language = '{language}'",
+    )
+    assert card.texts(".tab") == [rooms, "Plan", *rest]
+    for path, now, names in [
+        (ROOMS_TAB, rooms, [rooms, "Plan", *rest]),
+        (PLAN_TAB, "Plan", [rooms, "Plan"]),
+        (ROOMS_TAB, rooms, [rooms, "Plan", *rest]),
+    ]:
+        if card.js("location.pathname") != path:
+            press(card, now)
+        assert card.js("location.pathname") == path
+        assert shown(card) == ("cave-neon-plan-card" if path == PLAN_TAB else "cave-neon-card")
+        assert card.texts(".tab") == names
+        assert card.texts(".tab.now") == [now]
+        assert card.js(
+            "all('.tab').map(b => [b.getAttribute('aria-current'), b.hasAttribute('data-go')])"
+        ) == [["page", False] if name == now else [None, True] for name in names]
+    assert card.calls() == []
+    quiet(card)
+
+
+def test_the_present_tab_differs_by_more_than_colour(browser: Browser) -> None:
+    """A solid edge around it, and none around the others (D4)."""
+    card = cards.open_views(browser, cards.neon_views(), start=PLAN_TAB)
+    edges = card.js("all('.tab').map(b => getComputedStyle(b).borderTopColor.endsWith(', 0)'))")
+    assert edges == [True, False]  # the present tab's edge is drawn, the other's is clear
+
+
+#: Addresses a changed configuration might name. None may be reached from a tab.
+ELSEWHERE = [
+    "/config/dashboard",
+    "/cave-neon",
+    "/cave-neon/other",
+    "/cave-neon/neon/x",
+    "/cave-neon/plan/..",
+    "/cave-neon/plan?x=1",
+    "/cave-neon/plan#x",
+    "/cave-neonx/plan",
+    "/cave-neon/Plan",
+    "/cave-wall/wall",
+    "//example.org/cave-neon/plan",
+    "https://example.org/cave-neon/plan",
+    "javascript:alert(1)",
+]
+
+
+@pytest.mark.parametrize("view", [ROOMS_TAB, PLAN_TAB])
+def test_a_tab_with_another_address_goes_nowhere(browser: Browser, view: str) -> None:
+    other = "plan" if view == ROOMS_TAB else "rooms"
+    for path in ELSEWHERE:
+        views = cards.neon_views()
+        for config in views.values():
+            for tab in config["tabs"]:
+                if tab["kind"] == other:
+                    tab["path"] = path
+        card = cards.open_views(browser, views, start=view)
+        press(card, "Plan" if other == "plan" else "Rooms")
+        assert card.js("location.pathname") == view, path
+        assert card.js("locations") == [], path
+        card.page.context.close()
+
+
+@pytest.mark.parametrize("name", ["wall", "plan", "neon", "neon-plan"])
+def test_a_card_goes_to_the_heatings_pages_and_the_neon_two_and_nowhere_else(
+    browser: Browser, name: str
+) -> None:
+    card = made(browser, name)
+    for path in ELSEWHERE:
+        card.js("p => card._go(p)", path)
+    assert card.js("locations") == []
+    for path in ["/cave-heating", "/cave-heating/room-bedroom", ROOMS_TAB, PLAN_TAB]:
+        card.js("p => card._go(p)", path)
+        assert card.js("location.pathname") == path
+    assert len(card.js("locations")) == 4
+
+
+def test_without_tabs_the_plain_plan_card_does_nothing_new(browser: Browser) -> None:
+    """No place for tabs, no whole screen on a touch device, and no listener or observer more."""
+    for make, listeners in [(plan, 2), (neon_plan, 3)]:
+        card = make(browser, size=(1280, 800), touch=True)
+        assert card.js("live.listeners - window.before") == listeners
+        assert card.js("!!sr('.nav')") == (make is neon_plan)
+        assert card.js("sr('.p').classList.contains('full')") == (make is neon_plan)
+        assert card.js("!!card._ro") == (make is neon_plan)
+
+
+def box(card: cards.Card, selector: str) -> dict[str, float]:
+    found: dict[str, float] = card.js("q => sr(q).getBoundingClientRect().toJSON()", selector)
+    return found
+
+
+@pytest.mark.parametrize("view", [ROOMS_TAB, PLAN_TAB])
+def test_on_a_touch_device_the_view_covers_the_header_and_with_a_mouse_it_stays(
+    browser: Browser, view: str
+) -> None:
+    root = ".w" if view == ROOMS_TAB else ".p"
+    touched = cards.open_views(browser, cards.neon_views(), touch=True, start=view)
+    assert box(touched, root)["top"] == 0
+    assert box(touched, root)["height"] == 800
+    moused = cards.open_views(browser, cards.neon_views(), start=view)
+    assert box(moused, root)["top"] == 56
+
+
+def test_the_plan_stands_beside_a_docked_sidebar_and_follows_it(browser: Browser) -> None:
+    card = cards.open_views(browser, cards.neon_views(), touch=True, start=PLAN_TAB)
+    assert box(card, ".p")["left"] == 0
+    for width in (256, 0, 100):
+        card.js("w => document.getElementById('host').style.marginLeft = w + 'px'", width)
+        card.wait(150)
+        assert box(card, ".p")["left"] == width
+
+
+def test_a_dashboard_in_edit_mode_keeps_the_header(browser: Browser) -> None:
+    card = cards.open_views(browser, cards.neon_views(), touch=True, start=PLAN_TAB)
+    card.js("history.pushState(null, '', location.pathname + '?edit=1'); card._full()")
+    assert box(card, ".p")["top"] == 56
+
+
+@pytest.mark.parametrize("size", [PHONE, (915, 412)], ids=["portrait", "low"])
+def test_the_plan_on_a_phone_is_part_of_the_page(browser: Browser, size: tuple[int, int]) -> None:
+    card = cards.open_views(browser, cards.neon_views(), size=size, touch=True, start=PLAN_TAB)
+    assert card.js("getComputedStyle(sr('.p')).position") == "relative"
+
+
+def test_a_plan_higher_than_the_screen_scrolls_inside(browser: Browser) -> None:
+    card = cards.open_views(browser, cards.neon_views(6), touch=True, start=PLAN_TAB)
+    assert card.js("sr('.p').scrollHeight > sr('.p').clientHeight + 200")
+    assert card.js("getComputedStyle(sr('.p')).overflowY") == "auto"
+    card.page.mouse.move(600, 500)
+    for _ in range(30):
+        card.page.mouse.wheel(0, 500)
+    card.wait(300)
+    assert card.js("all('.fl').at(-1).getBoundingClientRect().bottom") <= 800
+    # The monitor's frame is as tall as what scrolls.
+    assert card.js(
+        "sr('.edge').getBoundingClientRect().height >= sr('.grid').getBoundingClientRect().height"
+    )
+
+
+@pytest.mark.parametrize(
+    ("floors", "size"), [(1, (1280, 800)), (1, (1024, 640)), (1, (1920, 1080)), (2, (1280, 800))]
+)
+def test_a_plan_of_one_or_two_floors_fits_a_landscape_screen(
+    browser: Browser, floors: int, size: tuple[int, int]
+) -> None:
+    card = cards.open_views(
+        browser, cards.neon_views(floors), size=size, touch=True, start=PLAN_TAB
+    )
+    assert card.js("sr('.p').scrollHeight <= sr('.p').clientHeight + 1")
+
+
+def test_the_neon_plan_card_takes_over_nothing_that_acts(browser: Browser) -> None:
+    card = neon_plan(browser)
+    own = card.js("Object.getOwnPropertyNames(customElements.get('cave-neon-plan-card').prototype)")
+    assert "_build" in own
+    assert not set(own) & {*ACTING, "hass", "_may", "_listen", "_more", "_full", "_size"}
+    assert card.js("card instanceof customElements.get('cave-plan-card')")
+
+
+def test_the_neon_plan_card_waits_for_the_plan_card(browser: Browser) -> None:
+    card = cards.open_card(browser, "neon-plan", None, base_first=False)
+    card.wait(200)
+    assert card.js("customElements.get('cave-neon-plan-card') === undefined")
+    card.page.add_script_tag(content=(cards.WWW / "cave-plan-card.js").read_text("utf-8"))
+    card.page.wait_for_function("!!customElements.get('cave-neon-plan-card')")
+    quiet(card)
+
+
+def test_the_neon_plan_cards_words_are_in_both_languages(browser: Browser) -> None:
+    card = cards.open_card(browser, "neon-plan", None)
+    english, german = card.js("[PLAN_WORDS.en, PLAN_WORDS.de]")
+    assert set(english) == set(german)
+    assert all(str(word).strip() for word in [*english.values(), *german.values()])
+    card = neon_plan(browser, before="language = 'de'")
+    assert card.texts(".tab") == ["Räume", "Plan"]
+    assert card.text(".addr") == "home://plan"
+    assert "Außen" in card.text(".chips")
+
+
+#: A lamp on and one not reachable, a hot room, a person out, a machine running.
+PLAN_STATES = """() => { S('switch.lamp_1', 'on'); S('sensor.living_temperature', '27');
+  S('sensor.cave_laundry_dryer', 'running',
+    {started: new Date(Date.now() - 2700000).toISOString()});
+  S('device_tracker.two', 'not_home', {friendly_name: 'Robin'});
+  S('sensor.hall_temperature', 'unavailable'); push(); }"""
+
+
+@pytest.mark.parametrize("size", [PHONE, TABLET, DESKTOP], ids=lambda s: f"{s[0]}x{s[1]}")
+@pytest.mark.parametrize("floors", [1, 2])
+def test_every_text_of_the_neon_plan_is_readable(
+    browser: Browser, size: tuple[int, int], floors: int
+) -> None:
+    card = neon_plan(browser, floors, size=size, touch=size[0] < 1000)
+    card.js(PLAN_STATES)
+    card.wait(500)
+    assert faint(card, ".p", 10) == []
+    card.js("S('switch.lamp_1', 'unavailable'); S('input_boolean.guest_mode', 'on'); push()")
+    card.wait(400)
+    assert faint(card, ".p", 10) == []
+
+
+#: Words that are broken apart, or reach out of what clips them, or out of their floor or screen.
+JS_CUT_WORDS = r"""() => { const out = [], walk = document.createTreeWalker(card.shadowRoot, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) { const node = walk.currentNode, el = node.parentElement;
+    if (el.closest('style')) continue;
+    const seen = getComputedStyle(el); if (seen.visibility === 'hidden') continue;
+    for (const word of node.textContent.matchAll(/\S+/g)) {
+      const range = document.createRange(); range.setStart(node, word.index); range.setEnd(node, word.index + word[0].length);
+      const rects = [...range.getClientRects()].filter(r => r.width > .5); if (!rects.length) continue;
+      if (rects.length > 1) out.push(['broken', word[0]]);
+      for (const r of rects) {
+        if (r.left < -1 || r.right > innerWidth + 1) out.push(['off the screen', word[0]]);
+        const floor = el.closest('.fl')?.getBoundingClientRect();
+        if (floor && (r.left < floor.left - 1 || r.right > floor.right + 1)) out.push(['out of its floor', word[0]]);
+        for (let a = el; a; a = a.parentElement) { const s = getComputedStyle(a), b = a.getBoundingClientRect();
+          const x = ['hidden', 'clip', 'auto'].includes(s.overflowX), y = ['hidden', 'clip'].includes(s.overflowY);
+          if (x && (r.left < b.left - 1 || r.right > b.right + 1)) out.push(['cut', word[0], a.className]);
+          if (y && (r.top < b.top - 1 || r.bottom > b.bottom + 1)) out.push(['cut', word[0], a.className]); } } } }
+  return out; }"""  # noqa: E501
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+@pytest.mark.parametrize(
+    "size", [(360, 640), PHONE, (1280, 800), (1920, 1080)], ids=lambda s: f"{s[0]}x{s[1]}"
+)
+@pytest.mark.parametrize("floors", [1, 2, 6])
+def test_no_word_of_the_neon_plan_is_cut_and_nothing_scrolls_sideways(
+    browser: Browser, floors: int, size: tuple[int, int], language: str
+) -> None:
+    card = neon_plan(
+        browser, floors, size=size, touch=size[0] < 1000, before=f"language = '{language}'"
+    )
+    card.js(PLAN_STATES)
+    card.wait(500)
+    assert card.js("all('.fl').length") == floors
+    assert card.js(JS_CUT_WORDS) == []
+    assert card.js("w => document.documentElement.scrollWidth <= w", size[0])
+    assert card.js("sr('.p').scrollWidth <= sr('.p').clientWidth")
+    quiet(card)
+
+
+#: What shows a control's state without its colours: the edge, a ring, a stroke through it, and
+#: whether it is filled light or dark.
+JS_SHAPE = r"""q => { const e = sr(q), s = getComputedStyle(e), after = getComputedStyle(e, '::after');
+  const [r, g, b, a = 1] = s.backgroundColor.match(/[\d.]+/g).map(Number);
+  return [s.borderTopStyle, s.borderTopWidth, s.boxShadow === 'none' ? 'flat' : 'ringed',
+    after.content === 'none' ? 'whole' : 'struck', (r + g + b) / 3 * a > 90 ? 'filled' : 'dark']; }"""  # noqa: E501
+
+
+def test_a_lamp_that_is_on_off_or_not_reachable_differs_by_more_than_colour(
+    browser: Browser,
+) -> None:
+    card = neon_plan(browser)
+    shapes = []
+    for state in ("on", "off", "unavailable"):
+        card.js("s => { S('switch.lamp_1', s); push(); }", state)
+        card.wait(100)
+        shapes.append(tuple(card.js(JS_SHAPE, "[data-switch='switch.lamp_1']")))
+    assert len(set(shapes)) == 3, shapes
+
+
+def test_a_machines_states_differ_by_more_than_colour(browser: Browser) -> None:
+    card = neon_plan(browser)
+    shapes = []
+    for state in ("idle", "running", "done", "stopped", "unavailable"):
+        card.js("s => { S('sensor.cave_laundry_dryer', s); push(); }", state)
+        card.wait(100)
+        shapes.append(tuple(card.js(JS_SHAPE, "[data-machine] i")))
+    assert len(set(shapes)) == 5, shapes
+
+
+def test_nothing_on_the_neon_plan_moves_for_good(browser: Browser) -> None:
+    card = neon_plan(browser)
+    card.js("S('sensor.cave_laundry_dryer', 'running'); push()")
+    card.wait(700)
+    assert card.js("card.shadowRoot.getAnimations().length") == 0
+    card.page.emulate_media(reduced_motion="reduce")
+    card.js("c => card.setConfig(c)", config_of("neon-plan"))
+    assert card.js("card.shadowRoot.getAnimations().length") == 0
+
+
+@pytest.mark.parametrize("view", [ROOMS_TAB, PLAN_TAB])
+@pytest.mark.parametrize("size", [*SIZES, (1920, 1080)], ids=lambda s: f"{s[0]}x{s[1]}")
+def test_every_tab_is_a_fingers_size_on_the_screen(
+    browser: Browser, size: tuple[int, int], view: str
+) -> None:
+    card = cards.open_views(
+        browser, cards.neon_views(), size=size, touch=size[0] < 1000, start=view
+    )
+    assert (
+        card.js(
+            """width => all('.tab').filter(b => { const r = b.getBoundingClientRect();
+              return r.width < 43.5 || r.height < 43.5 || r.left < 0 || r.right > width; })
+              .map(b => b.textContent)""",
+            size[0],
+        )
+        == []
+    )
+
+
+#: The colour in the middle of small patches of a picture: the median of each channel.
+JS_COLOURS = """async ([png, patches]) => {
+  const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+  const canvas = new OffscreenCanvas(image.width, image.height), c = canvas.getContext('2d');
+  c.drawImage(image, 0, 0);
+  return patches.map(([x, y, w, h]) => { const d = c.getImageData(x, y, w, h).data;
+    return [0, 1, 2].map(k => { const v = []; for (let i = k; i < d.length; i += 4) v.push(d[i]);
+      return v.sort((a, b) => a - b)[Math.floor(v.length / 2)]; }); }); }"""
+
+#: Every room of the plan at the same temperature, no lamp on.
+AT = """t => { for (const id of Object.keys(states)) if (id.startsWith('sensor.')
+  && id.endsWith('_temperature') && !id.includes('outdoor')) S(id, t); push(); }"""
+
+
+def colours(card: cards.Card, patches: list[list[int]]) -> list[list[int]]:
+    png = base64.b64encode(card.page.screenshot()).decode()
+    other = card.page.context.browser.new_page()
+    found: list[list[int]] = other.evaluate(JS_COLOURS, [png, patches])
+    other.close()
+    return found
+
+
+@pytest.mark.parametrize("size", [TABLET, (1280, 800)], ids=lambda s: f"{s[0]}x{s[1]}")
+@pytest.mark.parametrize(("temperature", "end"), [("12", 0), ("24", 1)])
+def test_a_rooms_colour_is_the_legends_colour_for_its_temperature(
+    browser: Browser, temperature: str, end: int, size: tuple[int, int]
+) -> None:
+    """The key from 12 to 24 degrees can be read against the rooms (D11)."""
+    card = neon_plan(browser, size=size)
+    card.js(AT, temperature)
+    card.wait(500)
+    key, room = card.js(
+        """(() => [sr('.scale i'), sr('[data-tint="0-1"]')].map(e => {
+          const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))()"""
+    )
+    ends = [
+        [round(key[0]) + 2, round(key[1]) + 2, 3, round(key[3]) - 4],
+        [round(key[0] + key[2]) - 4, round(key[1]) + 2, 3, round(key[3]) - 4],
+    ]
+    inside = [round(room[0] + room[2] * 0.85), round(room[1] + room[3] * 0.2), 9, 9]
+    *legend, drawn = colours(card, [*ends, inside])
+    assert max(abs(a - b) for a, b in zip(drawn, legend[end], strict=True)) <= 8, (drawn, legend)
+    assert max(abs(a - b) for a, b in zip(legend[0], legend[1], strict=True)) > 50
+
+
+@pytest.mark.parametrize("size", [PHONE, TABLET, DESKTOP], ids=lambda s: f"{s[0]}x{s[1]}")
+@pytest.mark.parametrize("temperature", ["12", "16", "20", "24"])
+def test_every_text_in_a_room_of_every_warmth_is_readable(
+    browser: Browser, temperature: str, size: tuple[int, int]
+) -> None:
+    card = neon_plan(browser, size=size, touch=size[0] < 1000)
+    for lamp in ("off", "on"):
+        card.js("s => { S('switch.lamp_1', s); push(); }", lamp)
+        card.js(AT, temperature)
+        card.wait(400)
+        assert faint(card, ".p", 10) == []

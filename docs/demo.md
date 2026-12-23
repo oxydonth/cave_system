@@ -363,12 +363,12 @@ failed card: `hui-error-card` (an unknown card type or a rejected configuration)
 entity that does not exist), the error badges and sections, and an error alert of the markdown
 card (a template that failed).
 
-The same test then opens `/cave-wall`, `/cave-neon` and the Plan tab at a phone's (390 × 844), a tablet's (820 ×
+The same test then opens `/cave-wall`, `/cave-neon` (both its views) and the Plan tab at a phone's (390 × 844), a tablet's (820 ×
 1180) and a desktop's size, with every request to another host refused, and uses both cards: a
 lamp, the dial and the way back to the schedule, a tap on a room, an open window. It then makes
 the Home Assistant container anew and opens all three again. `tests/e2e/test_cards_browser.py` tries the
 cards alone, against a stand-in for Home Assistant. The screenshots are `<size>-wall.png`,
-`<size>-neon.png`, `<size>-plan.png` and the same with `-recreated`. It visits `/cave-month` the same
+`<size>-neon.png`, `<size>-neonplan.png`, `<size>-plan.png` and the same with `-recreated`. It visits `/cave-month` the same
 way, which shows the three actions' answers in the real frontend (`<size>-month.png`).
 
 To run it yourself against a running demo, after `uv run playwright install chromium` once:

@@ -255,7 +255,7 @@ class CaveMonthCard extends HTMLElement {
     }).join(""));
   }
   _range(levels, unit, digits) {
-    const say = key => known(levels.low[key].value) ? `${this._fmt(levels.low[key].value, digits)} … ${this._value(levels.high[key].value, unit, digits)}` : "";
+    const say = side => known(levels.low[side].value) ? `${this._fmt(levels.low[side].value, digits)} … ${this._value(levels.high[side].value, unit, digits)}` : "";
     const now = say("now"), then = say(this._compare);
     return now || then ? `<div class="s">${esc(this._t("low"))} … ${esc(this._t("high"))}: <span class="nw">${esc(now || this._t("noFigure"))}</span></div>${then ? `<div class="s">${esc(this._monthName(this._other, false))}: <span class="nw">${esc(then)}</span></div>` : ""}` : "";
   }

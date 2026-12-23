@@ -49,7 +49,7 @@ const MACHINE = ["running", "done", "stopped", "idle"];
 const REASONS = ["comfort", "eco", "boost", "override", "away", "window", "room_off", "summer", "mould", "holiday", "warmup", "preheat"];
 const PRESETS = [["comfort", "mdi:sofa"], ["eco", "mdi:leaf"], ["boost", "mdi:rocket-launch"]];
 const HOURS = 24, IDLE_MS = 120000, A0 = 135, SWEEP = 270, R = 174;
-const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/, PATH = /^\/cave-heating(\/[a-z0-9_-]+)*$/, COLOR = /^#[0-9a-f]{6}$/;
+const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/, PATH = /^(\/cave-heating(\/[a-z0-9_-]+)*|\/cave-neon\/(neon|plan))$/, COLOR = /^#[0-9a-f]{6}$/;
 const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const pt = (deg, r = R) => { const a = deg * Math.PI / 180; return [200 + r * Math.cos(a), 200 + r * Math.sin(a)]; };
@@ -399,7 +399,7 @@ class CaveWallCard extends HTMLElement {
     if (!this._may[`${domain}.${service}`]?.includes(data.entity_id)) return Promise.reject(new Error(`not allowed: ${domain}.${service}`));
     return this._h.callService(domain, service, data).catch(e => this.dispatchEvent(new CustomEvent("hass-notification", {bubbles: true, composed: true, detail: {message: `${this._t("failed")}: ${e.message || e}`}})));
   }
-  _go(path) {       // only to the heating dashboard's own pages
+  _go(path) {       // only to the system's pages
     if (!PATH.test(path)) return;
     history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", {detail: {replace: false}, bubbles: true, composed: true}));
   }
