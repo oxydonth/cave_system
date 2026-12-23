@@ -3560,7 +3560,7 @@ A lamp that was off when the film began is never switched on. A restart or a rel
 
 ### WP83 — Official weather warnings
 
-**State:** planned on 22 December 2026 and revised the same day after its review; not started. One pull request.
+**State:** built, in review. Planned on 22 December 2026 and revised the same day after its review. One pull request.
 
 **Waits for:** work packages 72 (the pattern of the integration), 73 (the messages' language) and 76 (`sensor.cave_open_windows`).
 
@@ -3823,7 +3823,7 @@ The last row spoils the good ones too: at a start Home Assistant compiles the st
 
 ### WP86 — The floor plan in the neon look
 
-**State:** planned on 23 December 2026; not started. One pull request.
+**State:** built on 23 December 2026, in review. One pull request.
 
 **Waits for:** work package 85 and issue #253, which generates the plan as a dashboard of its own.
 

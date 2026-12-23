@@ -127,6 +127,7 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
 CARD_TEXTS = {
     "wall": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
     "neon": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
+    "neonplan": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
     "plan": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
     "floor": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
 }

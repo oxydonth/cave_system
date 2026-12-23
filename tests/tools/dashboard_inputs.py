@@ -15,8 +15,10 @@ from tools.render_dashboard import NEON, render_file, render_plan_file, render_w
 
 TOOLS = Path(__file__).parent
 # Each file of a home, by the argument of the generator that takes it.
-FILES = ("costs", "garage", "cooling", "lamps", "laundry", "plan", "parcels", "cameras", "bins")
-WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins")
+FILES = (
+    "costs", "garage", "cooling", "lamps", "laundry", "plan", "parcels", "cameras", "bins", "dwd",
+)  # fmt: skip
+WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "dwd")
 PLAN_FILES = ("garage", "lamps", "laundry", "plan")
 
 type Home = dict[str, Any]
@@ -83,6 +85,7 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["laundry"] = copy.deepcopy(golden["measured_costs"]["laundry"])
     home["parcels"] = copy.deepcopy(golden["golden_parcels"]["parcels"])
     home["bins"] = copy.deepcopy(golden["golden_bins"]["bins"])
+    home["dwd"] = {"version": 1}
     home["cameras"] = {
         "version": 1,
         "cameras": [
@@ -150,7 +153,13 @@ def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str,
     heating = render_file(source, language=language, **paths)
     wall_files = {name: path for name, path in paths.items() if name in WALL_FILES}
     wall = render_wall_file(source, language=language, **wall_files)
-    neon = render_wall_file(source, language=language, look=NEON, **wall_files)
+    neon = render_wall_file(
+        source,
+        language=language,
+        look=NEON,
+        **wall_files,
+        **({"plan": paths["plan"]} if "plan" in paths else {}),
+    )
     plan = render_plan_file(
         source,
         language=language,

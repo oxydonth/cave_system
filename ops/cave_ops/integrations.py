@@ -1,17 +1,17 @@
 """The optional files and integrations of a home, in one table (concept sections 4.2, 4.4, 4.5).
 
 Beside ``heating.yaml`` a home may have ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
-``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml``, ``bins.yaml`` and
-``plan.yaml``. Each is one row of ``ROWS``: the file a person edits, its applied copy, the
-validator that judges both, what that validator reads beside the file, and, for the six that are
-Home Assistant integrations, the component and the repair issues by which it says that it refused
-its applied copy. The health check, ``update``'s check of a new release, ``restore``'s check of the
-applied copies, ``apply``, ``demo``, ``status`` and the dashboard's arguments each read the rows in
-order; none of them names a file. A new optional integration is a row here, plus its
-``cave/<name>.yaml`` and ``.applied`` properties in ``paths.py`` and its module (``validate``,
-``validation_result``, ``store_applied``). The validators' modules are imported when a row first
-uses them, not here: the health check, which the watch runs, reads this table, and the validators
-are not the watch's code.
+``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml``, ``bins.yaml``,
+``dwd.yaml`` and ``plan.yaml``. Each is one row of ``ROWS``: the file a person edits, its applied
+copy, the validator that judges both, what that validator reads beside the file, and, for the
+seven that are Home Assistant integrations, the component and the repair issues by which it says
+that it refused its applied copy. The health check, ``update``'s check of a new release,
+``restore``'s check of the applied copies, ``apply``, ``demo``, ``status`` and the dashboard's
+arguments each read the rows in order; none of them names a file. A new optional integration is a
+row here, plus its ``cave/<name>.yaml`` and ``.applied`` properties in ``paths.py`` and its module
+(``validate``, ``validation_result``, ``store_applied``). The validators' modules are imported
+when a row first uses them, not here: the health check, which the watch runs, reads this table,
+and the validators are not the watch's code.
 
 The order of ``ROWS`` is the order in which every command does its steps: validations, stores
 and reloads. A reader looks ``ROWS`` up when it runs, never when it is imported.
@@ -279,6 +279,22 @@ PLAN = Integration(
     generator_flag="--plan",
 )
 
+DWD = Integration(
+    key="dwd",
+    name="dwd.yaml",
+    component="cave_dwd",
+    edited=lambda paths: paths.dwd,
+    applied=lambda paths: paths.dwd_applied,
+    # No demo, test or rehearsal asks the weather service, so there is no such file.
+    demo_source=Path("sim") / "demo" / "dwd.yaml",
+    validate=_validator("dwd", with_heating=False),
+    validation_result=_result("dwd"),
+    store_applied=_store("dwd"),
+    refusals=("applied_file_invalid",),
+    stay="the weather warnings stay",
+    generator_flag="--dwd",
+)
+
 ROWS: tuple[Integration, ...] = (
     COSTS,
     GARAGE,
@@ -288,6 +304,7 @@ ROWS: tuple[Integration, ...] = (
     PARCELS,
     CAMERAS,
     BINS,
+    DWD,
     PLAN,
 )
 

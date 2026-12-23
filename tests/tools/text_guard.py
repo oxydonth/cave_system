@@ -18,7 +18,13 @@ import yaml
 from jinja2 import Environment, nodes
 
 from tools import dashboard_texts
-from tools.render_dashboard import BIN_WORDS, BUTTONS, MESSAGE_LANGUAGE, markdown_text
+from tools.render_dashboard import (
+    BIN_WORDS,
+    BUTTONS,
+    MESSAGE_LANGUAGE,
+    WARNING_WORDS,
+    markdown_text,
+)
 
 LANGUAGE = "xx"
 # The signs the mark holds in its middle, where each place has to escape them.
@@ -76,8 +82,18 @@ _STRFTIME = re.compile(r"%[a-zA-Z]")
 BOTH_LANGUAGES = frozenset(
     [word for _, english, german, _ in BUTTONS for word in (english, german)]
     + list(BIN_WORDS["heading"])
+    + list(WARNING_WORDS["heading"])
     # The two names of the pause's tile, one per language (work package 80).
     + ["Holiday lamps paused", "Urlaubslampen pausiert"]
+)
+# The words the wall card's configuration may hold (work packages 72, 81 and 83): both languages of
+# a ``wall_`` entry of the table, by the browser's language.
+WALL_CARDS = ("custom:cave-wall-card", "custom:cave-neon-card")
+WALL_PAIRS = frozenset(
+    (f"{language}.{key.removeprefix('wall_')}", dashboard_texts.text(key, language))
+    for key in dashboard_texts.TEXTS
+    if key.startswith("wall_")
+    for language in dashboard_texts.LANGUAGES
 )
 # The keys of a card whose value is a word of Home Assistant or of a card, not a text.
 TECHNICAL = frozenset(
@@ -161,6 +177,12 @@ class Guard:
             for name, item in value.items():
                 if name == "content" and value.get("type") == "markdown":
                     self.template(f"{where}.content", item)
+                elif name == "words" and value.get("type") in WALL_CARDS:
+                    self.problems += [
+                        f"{where}.words: not from the table: {pair!r}"
+                        for pair in item
+                        if tuple(pair) not in WALL_PAIRS
+                    ]
                 else:
                     self._value(f"{where}.{name}", str(name), item, bilingual)
         elif isinstance(value, list):

@@ -20,6 +20,8 @@ WWW = REPO / "homeassistant" / "www"
 CARDS = sorted(card_check.SERVICES)
 WALL = "cave-wall-card.js"
 NEON = card_check.LOOK
+PLAN_NEON = card_check.PLAN_LOOK
+LOOKS = sorted(card_check.LOOKS)
 FONTS = sorted(path.name for path in (WWW / "fonts").iterdir())
 
 
@@ -225,7 +227,7 @@ def test_hass_is_not_passed_on_by_its_setter() -> None:
             "`_may`",
         ),
         ("if (!PATH.test(path)) return;", "", "`_go` must check"),
-        (r"PATH = /^\/cave-heating(", r"PATH = /^\/(", "own pages"),
+        (r"PATH = /^(\/cave-heating(", r"PATH = /^(\/(", "own pages"),
         ("if (!this._may[", "if (false && !this._may[", "`_call` must check"),
     ],
 )
@@ -369,6 +371,144 @@ def test_another_form_of_the_fonts_registration_is_refused(old: str, new: str) -
     assert card_check.problems(NEON, text.replace(old, new))
 
 
+def _in_the_neon_plan_cards_class(member: str) -> str:
+    changed = source(PLAN_NEON).replace("  _build() {", f"  {member}\n  _build() {{")
+    assert changed != source(PLAN_NEON)
+    return changed
+
+
+#: What is the plan card's alone (rule D6), and what no look may use: each tried as a member.
+NOT_THE_PLAN_LOOKS = [
+    "setConfig(c) { super.setConfig(c); }",
+    "set hass(h) { super.hass = h; }",
+    "get hass() { return 1; }",
+    "x() { this.hass = 1; }",
+    "x(o) { return o.hass; }",
+    "_call(domain, service, data) { return super._call(domain, service, data); }",
+    '"_call"(domain, service, data) {}',
+    "_go(path) {}",
+    "_listen() {}",
+    "_more(e) {}",
+    "_full() {}",
+    "_size() {}",
+    "x() { this._may = {}; }",
+    'x() { const {_may: m} = this; m["homeassistant.toggle"].push("lock.door"); }',
+    'x() { this._call("homeassistant", "toggle", {entity_id: "lock.door"}); }',
+    'x() { this._h.callService("lock", "unlock", {}); }',
+    'x() { this._h.callWS({type: "config/auth/list"}); }',
+    'x() { this._go("/cave-neon/plan"); }',
+    'x() { this._more("lock.door"); }',
+    "x() { this._listen(); }",
+    "x() { this._full(); }",
+    "x() { this._size(); }",
+    "x() { this._down = 0; }",
+    "x() { this._held = false; }",
+    "x() { clearTimeout(this._hold); }",
+    "x() { this._up(); }",
+    "x() { clearInterval(this._tm); }",
+    "connectedCallback() {}",
+    "disconnectedCallback() {}",
+    'x() { this.$("[data-switch]").click(); }',
+    'x() { this.shadowRoot.addEventListener("click", () => this._draw()); }',
+    'x() { this.dispatchEvent(new Event("hass-more-info")); }',
+    'x() { this.shadowRoot.innerHTML = ""; }',
+    'x() { history.pushState(null, "", "/x"); }',
+    "x() { setInterval(() => this._draw(), 10); }",
+    "x() { setTimeout(() => this._draw(), 10); }",
+    "x() { new ResizeObserver(() => this._draw()).observe(this); }",
+    "x() { this._c = {}; }",
+    "x() { this._sig = {}; }",
+    "[name]() {}",
+    'x() { const {"_ma\\x79": m} = this; }',
+    'x() { customElements.get("cave-plan-card").prototype._go = null; }',
+    'x() { customElements.define("cave-plan-card", class extends HTMLElement {}); }',
+    'x() { customElements.get("cave-wall-card"); }',
+    'x() { customElements.define("cave-neon-card", class extends HTMLElement {}); }',
+    "x() { document.body.append(this); }",
+    'x() { new FontFace("Rajdhani", "url(/local/cave/fonts/x.woff2)").load(); }',
+    "x(k) { return this._c[k]; }",
+    'x() { this.$(".p").setAttribute("onclick", "1"); }',
+]
+
+
+@pytest.mark.parametrize("member", NOT_THE_PLAN_LOOKS)
+def test_the_neon_plan_card_takes_over_nothing_that_acts(member: str) -> None:
+    assert card_check.problems(PLAN_NEON, _in_the_neon_plan_cards_class(member))
+
+
+def test_the_neon_plan_card_may_not_register_the_fonts() -> None:
+    text = source(PLAN_NEON) + "\n" + card_check.FONTS
+    assert any("`document`" in problem for problem in card_check.problems(PLAN_NEON, text))
+
+
+@pytest.mark.parametrize(
+    "member",
+    [
+        "_draw() { super._draw(); }",
+        "_more_words(n) { return this._fmt(n) + this._lang; }",
+    ],
+)
+def test_the_neon_plan_card_may_draw_its_own_frame(member: str) -> None:
+    assert card_check.problems(PLAN_NEON, _in_the_neon_plan_cards_class(member)) == []
+
+
+#: A member named by a composed name, taken through something that only looks like a table of
+#: words: the review's line first.
+COMPOSED = [
+    "x(o, key) { return [o][0][key]; }",
+    "x(o, key) { return o[this._lang][key]; }",
+    "x(o, key) { return {en: o}.en[key]; }",
+    "x(o, key) { return this.WORDS[this._lang][key]; }",
+    "x(o, key) { const WORDS = {en: o, de: o}; return WORDS[this._lang][key]; }",
+    "x(o, key) { const TEXT = {en: o}; return TEXT.en[key]; }",
+    "x(o, key, PLAN_WORDS) { return PLAN_WORDS[this._lang][key]; }",
+    "x(o, key) { const {a: TEXT} = {a: {en: o}}; return TEXT.en[key]; }",
+    "x(o, key) { TEXT.en = o; return TEXT.en[key]; }",
+    "x(o, key) { TEXT[this._lang] = o; return TEXT[this._lang][key]; }",
+    "x(o, key) { [TEXT.en] = [o]; return TEXT.en[key]; }",
+    "x(o, key) {\nconst TEXT = {en: o, de: o};\nreturn TEXT[this._lang][key]; }",
+]
+
+
+@pytest.mark.parametrize("member", COMPOSED)
+@pytest.mark.parametrize("name", CARDS)
+def test_a_member_by_a_composed_name_is_refused(name: str, member: str) -> None:
+    if name in LOOKS:
+        text = source(name).replace("  _build() {", f"  {member}\n  _build() {{")
+    else:
+        text = source(name).replace("  getCardSize() {", f"  {member}\n  getCardSize() {{")
+    assert text != source(name)
+    found = card_check.problems(name, text)
+    assert any("is not allowed" in problem for problem in found), found
+
+
+def test_every_look_is_one_of_a_card_that_is_checked() -> None:
+    for name, look in card_check.LOOKS.items():
+        assert card_check.SERVICES[name] == frozenset()
+        assert f'"{look.base}"' in source(name)
+        assert look.base + ".js" in card_check.SERVICES
+        assert {"_full", "_size"} <= set(look.of_the_base)
+
+
+@pytest.mark.parametrize("name", ["cave-wall-card.js", "cave-plan-card.js"])
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (r"\/cave-neon\/(neon|plan)", r"\/cave-neon\/[a-z]+"),
+        (r"\/cave-neon\/(neon|plan)", r"\/cave-neon(\/[a-z0-9_-]+)*"),
+        (r"\/cave-neon\/(neon|plan)", r"\/cave-neon\/(neon|plan|wall)"),
+        (r")$/, COLOR", r")/, COLOR"),
+    ],
+)
+def test_a_wider_path_pattern_is_refused(name: str, old: str, new: str) -> None:
+    text = source(name)
+    if old not in text:  # the plan card declares no colour
+        old, new = r")$/;", r")/;"
+    assert old in text
+    found = card_check.problems(name, text.replace(old, new))
+    assert any("PATH must allow only" in problem for problem in found), found
+
+
 def test_the_fonts_are_registered_once() -> None:
     assert source(NEON).count(card_check.FONTS) == 1
     assert card_check.problems(NEON, source(NEON) + card_check.FONTS)
@@ -380,9 +520,12 @@ def test_no_other_card_may_use_the_fonts_registration(name: str) -> None:
     assert any("`document`" in problem for problem in card_check.problems(name, text))
 
 
-def test_the_neon_look_animates_only_briefly_and_only_where_motion_is_wanted() -> None:
+@pytest.mark.parametrize(("name", "constant"), [(NEON, "NEON"), (PLAN_NEON, "PLAN_LOOK")])
+def test_the_neon_look_animates_only_briefly_and_only_where_motion_is_wanted(
+    name: str, constant: str
+) -> None:
     """Cheap tablets on a wall: nothing moves for good."""
-    style = re.search(r"const NEON = `([^`]*)`", source(NEON))
+    style = re.search(rf"const {constant} = `([^`]*)`", source(name))
     assert style is not None
     css = style.group(1)
     before = css.partition("@media (prefers-reduced-motion:no-preference){")[0]
@@ -423,7 +566,12 @@ def test_the_resources_are_the_cards_with_their_hashes() -> None:
             f"{hashlib.sha256((WWW / name).read_bytes()).hexdigest()[:12]}",
             "type": "module",
         }
-        for name in ("cave-wall-card.js", "cave-plan-card.js", "cave-neon-card.js")
+        for name in (
+            "cave-wall-card.js",
+            "cave-plan-card.js",
+            "cave-neon-card.js",
+            "cave-neon-plan-card.js",
+        )
     ]
     assert lovelace["resources"] == expected
 
@@ -460,7 +608,7 @@ def test_the_wall_cards_reasons_are_the_integrations() -> None:
     assert sorted(_list(WALL, "REASONS")) == sorted(reason.value for reason in Reason)
 
 
-@pytest.mark.parametrize("name", [name for name in CARDS if name != NEON])
+@pytest.mark.parametrize("name", [name for name in CARDS if name not in LOOKS])
 def test_the_weather_states_are_home_assistants(name: str) -> None:
     match = re.search(r"const WEATHER = \{(.*?)\};", source(name), re.DOTALL)
     assert match is not None
