@@ -36,6 +36,21 @@ HEATING = (
 TODAY = dt.date.today()
 
 
+# The validator with its clock on a day of the test's choosing.
+ON_A_DAY = """
+import datetime, sys
+from custom_components.cave_bins import validate
+
+class Clock(datetime.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime.datetime.fromisoformat("{day}T12:00:00").replace(tzinfo=tz)
+
+validate.datetime = Clock
+sys.exit(validate.main(sys.argv[1:]))
+"""
+
+
 class Container:
     """The one-off containers of ``apply``: the bins' validator run for real, the others
     answering success."""
@@ -47,6 +62,8 @@ class Container:
         self.modes: list[int] = []
         """The mode of each copy of bins.yaml a container was given to judge."""
         self.generator: tuple[str, ...] = ()
+        self.today: dt.date | None = None
+        """The day the validator sees, when it is not today."""
 
     def host(self, argument: str) -> str:
         if not argument.startswith("/config/"):
@@ -62,8 +79,11 @@ class Container:
         arguments = [self.host(arg) for arg in call.args[call.args.index(MODULE) + 1 :]]
         if ".validating-" in arguments[0]:
             self.modes.append(stat.S_IMODE(Path(arguments[0]).stat().st_mode))
+        command = ["-m", MODULE]
+        if self.today is not None:
+            command = ["-c", ON_A_DAY.format(day=self.today.isoformat())]
         done = subprocess.run(
-            [sys.executable, "-m", MODULE, *arguments],
+            [sys.executable, *command, *arguments],
             cwd=ROOT,
             input=call.input_text or "",
             capture_output=True,
@@ -588,3 +608,52 @@ def test_status_says_how_asking_the_form_went(
     assert said in line
     if not any(attributes.values()):
         assert line.endswith("until 2030-09-30")
+
+
+def later_calendar() -> tuple[bytes, bytes]:
+    """A calendar, and the next one, which begins three weeks later."""
+    return c.usual(TODAY, weeks=12), c.usual(TODAY + dt.timedelta(days=21))
+
+
+def test_with_form_the_passing_of_days_does_not_change_the_dates_file(
+    home, run_cave, fake_runner, container
+):
+    home.bins.write_text(WITH_FORM)
+    first, later = later_calendar()
+    for calendar in (first, later):
+        put(home.bins_calendar, calendar)
+        assert run_cave("apply").code == 0
+    written = home.bins_dates.read_bytes()
+    # The calendar's own dates only: merging is the integration's (rule T8).
+    assert dates(home)["paper"][0] == (TODAY + dt.timedelta(days=22)).isoformat()
+    for passed in (1, 10, 30):
+        container.today = TODAY + dt.timedelta(days=passed)
+        result = run_cave("apply")
+        assert result.code == 0, result.err
+        assert "Applied bins:    unchanged" in result.out
+        assert home.bins_dates.read_bytes() == written
+
+
+def test_switching_form_on_and_off_keeps_the_dates_before_the_calendar(home, run_cave, container):
+    first, later = later_calendar()
+    for calendar in (first, later):
+        put(home.bins_calendar, calendar)
+        assert run_cave("apply").code == 0
+    merged = dates(home)
+    assert merged["paper"][0] == (TODAY + dt.timedelta(days=1)).isoformat()
+    # On: the file says the same from the calendar's first date on, so it stays, on any day.
+    home.bins.write_text(WITH_FORM)
+    assert run_cave("apply").code == 0
+    container.today = TODAY + dt.timedelta(days=10)
+    assert run_cave("apply").code == 0
+    assert dates(home) == merged
+    # A new calendar with form holds its own dates only.
+    put(home.bins_calendar, c.usual(TODAY + dt.timedelta(days=35)))
+    assert run_cave("apply").code == 0
+    own = dates(home)
+    assert own["paper"][0] == (TODAY + dt.timedelta(days=36)).isoformat()
+    # Off: the file is the truth again and keeps what it holds.
+    home.bins.write_text(c.CONFIG)
+    assert run_cave("apply").code == 0
+    assert mark(home) is None
+    assert dates(home) == own

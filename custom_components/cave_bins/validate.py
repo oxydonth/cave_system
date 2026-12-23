@@ -19,8 +19,10 @@ bin's ``id``, ``match`` or ``seasonal`` differs, or there is no copy that can be
 
 With ``--calendar`` it reads the calendar, base64 encoded, from standard input and prints one line
 of JSON: ``taken``; ``lines``, what to tell the person; and, when taken, ``dates``, the new
-content of the dates file, with those of ``--dates`` merged in (rule T5). Nothing of an entry but
-its date and its bin is in it (T7). Exit status 0 also for a calendar that is not taken.
+content of the dates file, with those of ``--dates`` merged in (rule T5). With ``form`` the
+integration merges instead, and the file holds the calendar's own dates (rule T8). Nothing of an
+entry but its date and its bin is in it (T7). Exit status 0 also for a calendar that is not
+taken.
 """
 
 from __future__ import annotations
@@ -77,6 +79,19 @@ def _counts(config: BinsConfig, found: Calendar) -> list[str]:
     return lines
 
 
+def _own(found: Calendar, old: Dates) -> Dates:
+    """The dates for a home with ``form``, where the integration merges (rule T8): the
+    calendar's own, without the passing of a day changing them, so that one calendar is judged
+    once. A file that already says the same from the calendar's first date on stays as it is,
+    with what it holds before that date."""
+    since = {
+        bin_id: kept
+        for bin_id, days in old.items()
+        if (kept := tuple(day for day in days if day >= found.first))
+    }
+    return old if since == found.dates else found.dates
+
+
 def take(
     config: BinsConfig, content: bytes, old: Dates, today: date, zone: tzinfo
 ) -> dict[str, Any]:
@@ -92,7 +107,9 @@ def take(
     return {
         "taken": True,
         "lines": lines,
-        "dates": dumps(merge(old, found.dates, today, found.first)),
+        "dates": dumps(
+            merge(old, found.dates, today, found.first) if config.form is None else _own(found, old)
+        ),
     }
 
 
