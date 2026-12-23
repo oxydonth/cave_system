@@ -10,6 +10,7 @@ moves on to the moment it looks at.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -604,3 +605,36 @@ async def test_a_reload_that_marks_a_room_adds_its_sensor_and_one_that_unmarks_r
     await home.reload(unmarked)
     await home.settle()
     assert hass.states.get(DAMP) is None
+
+
+async def test_a_warm_marked_room_is_not_named_in_the_hint(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    simulated = await started(home, freezer, **{CELLAR_T: "27.0"})
+    await cool_evening(simulated)
+    assert "Cellar" not in texts(notes.of(HINT_ID))[0]
+
+
+async def test_a_warm_day_before_yesterday_does_not_count(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    simulated = await started(home, freezer)
+    # The newest stored day is two days old, as after days that were not counted.
+    season = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.summer
+    season.days = [replace(season.days[-1], start=season.days[-1].start - timedelta(days=1))]
+    await cool_evening(simulated)
+    assert notes.of(HINT_ID) == []
+    assert home.state(SWITCH).attributes["last"]["evening"]["result"] == "no_warm_day"
+
+
+async def test_a_silent_outdoor_sensor_decides_nothing_after_90_minutes(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    simulated = await started(home, freezer, **{TEMPERATURE_A: "22.0", TEMPERATURE_B: "22.0"})
+    await simulated.to(12, 16)
+    await simulated.set(OUTDOOR_T, "21.5")
+    simulated.values[OUTDOOR_T] = None
+    simulated.values.update({TEMPERATURE_A: "26.4", TEMPERATURE_B: "25.2"})
+    await simulated.to(12, 19)
+    assert notes.of(HINT_ID) == []
+    assert home.state(SWITCH).attributes["last"]["evening"]["result"] == "no_outdoor_reading"

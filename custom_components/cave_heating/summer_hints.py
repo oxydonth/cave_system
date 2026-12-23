@@ -370,7 +370,7 @@ class SummerHints:
             self._blocked(inputs)
             or (NO_OUTDOOR if not sources else None)
             or (NO_ROOM if not named else None)
-            or (COOLING if inputs.cooling or cooled else None)
+            or (COOLING if cooled else None)  # true while a unit cools (note_cooling)
             or (WARNING if inputs.warning else None)
             or (COLD if inputs.cold else None)
         )

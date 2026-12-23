@@ -684,3 +684,35 @@ def test_the_week_of_a_hot_spell_tells_on_the_days_worked_out_by_hand() -> None:
 
 def test_a_week_of_winter_with_an_overheated_room_tells_nothing() -> None:
     assert week(["cool"] * 7, 28.0, [2.0] * 7) == []
+
+
+def test_a_clock_set_back_begins_the_15_minutes_anew() -> None:
+    clock = run(at(19))
+    clock.step(inputs())
+    clock.now = at(18)
+    clock.until(at(18, 20), inputs())
+    assert clock.times() == [at(18, 15)]
+
+
+def test_between_the_limits_an_open_window_of_a_damp_room_is_not_told_of() -> None:
+    def cellar(humidity: float, window: str | None) -> tuple[DampRoom, ...]:
+        return (DampRoom("cellar", "Cellar", 17.0, humidity, open=window, heated=False),)
+
+    clock = run(at(10))
+    clock.step(inputs(16.0, rooms=(), damp=cellar(70.0, None), humidity=80.0))
+    assert clock.module.damp == {"cellar": True}
+    # Outside 11.8 °C dew point against 11.5 °C inside and 15 °C wall: neither limit.
+    between = inputs(15.2, rooms=(), damp=cellar(70.0, "contact"), humidity=80.0)
+    judged = judge_damp(True, 17.0, 70.0, 15.2, 80.0, 2.0)
+    assert judged is not None and judged.why is None and judged.damp
+    clock.now = at(10, day=20)
+    clock.until(at(10, 5, day=20), between)
+    assert clock.messages == []
+
+
+def test_a_switch_that_was_off_stays_off_after_a_restart() -> None:
+    before = hints()
+    before.turn(False)
+    after = hints()
+    after.restore(before.to_dict(), at(12))
+    assert after.switch_on is False
