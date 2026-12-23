@@ -113,6 +113,8 @@ recorder:
       - input_text.cave_tv_parcels
       # Its runs would be a history of when the TV goes on (rule F5): it starts with every start.
       - automation.cave_tv_shows_today_s_parcels
+      # It runs only when somebody comes home, and its link names the video (rule F12).
+      - automation.cave_tv_music_when_coming_home
     event_types:
       - cave_attention_check
       # The parcels' mailbox (concept section 19): the event holds sender and subject, and a
@@ -202,7 +204,7 @@ lovelace:
       type: module
     - url: /local/cave/cave-month-card.js?v=5af67f063e60
       type: module
-    - url: /local/cave/cave-tv-card.js?v=3eac9eced4a7
+    - url: /local/cave/cave-tv-card.js?v=c1d6bd5df4e2
       type: module
   dashboards:
     cave-heating:

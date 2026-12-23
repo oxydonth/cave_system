@@ -196,7 +196,7 @@ flowchart LR
 | 79 | The dashboard in the household's language | 72, 73, 74, 76, 77 | Sonnet 5.6, medium | Opus 5.6, medium | Every text of the largest file moves into a table without the dashboard showing anything else, then a second language whose change must survive a restore and a server that is not up yet, and a guard that finds a forgotten word in every branch. In three steps. Planned |
 | 80 | A lived-in look during a holiday | 74 | Sonnet 5.6, medium | Opus 5.6, medium | A few lines of generated automation, but the first rule that switches something on in an empty home: it must end in every case, never begin in the night, and tell nobody that the home is empty. Planned |
 | 81 | A reminder of the bin day | 72, 73 | Sonnet 5.6, medium | Opus 5.6, medium | A small integration with a file of its own, but it reads a city's web form by itself with the home's address: the address may appear nowhere, a changed form or a bad calendar must not cost the dates that are known, and a missed bin is worse than a late message. Planned |
-| 82 | The TV | 70, 72, 73, 76, 79, 81 | Sonnet 5.6, medium | Opus 5.6, medium | A tile and an off that is one toggle key, so a second press would switch the TV on; a TV that is off looks like one that is gone and must raise nothing, and a title from outside reaches a card, and a closed list of messages the screen. On and the playlist wait for a measurement. Planned |
+| 82 | The TV | 70, 72, 73, 76, 79, 81 | Sonnet 5.6, medium | Opus 5.6, medium | A tile and an off that is one toggle key, so a second press would switch the TV on; a TV that is off looks like one that is gone and must raise nothing, and a title from outside reaches a card, and a closed list of messages the screen. Its second step switches the TV on by presence: never by a phone that lost the Wi-Fi, and never twice. Planned |
 | 83 | Official weather warnings | 72, 73, 76 | Sonnet 5.6, medium | Opus 5.6, medium | Warnings without an identity that are changed, split and extended: one message per event, none missed at night and none twice, and the region they are asked for must stay on the server. Planned |
 | 84 | The month in numbers | 76, 77, 79 | Sonnet 5.6, medium | Opus 5.6, medium | Comparing two months honestly: days missing, a month not over, an outage that the statistics show as a steady value, and costs that must equal the costs view to the cent. Its first step keeps what is lost every day today. Planned |
 | 85 | The neon look of the wall dashboard | 70, 72, 74, 76 | Sonnet 5.6, medium | Opus 5.6, medium | A second look that may only draw: it lives in the owner's browser and session, so a check has to prove that it calls, switches and loads nothing of its own. In review |
@@ -3400,15 +3400,19 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 
 ### WP82 — The TV
 
-**State:** planned on 22 December 2026; step 1 built, in review. Three pull requests, one after the other. A builder reads this head and the block of his step.
+**State:** planned on 22 December 2026; step 1 built, in review; step 2 planned on 23 December 2026, after its gate, and built, in review. Three pull requests, one after the other. A builder reads this head and the block of his step.
 
-**Waits for:** work packages 70, 72, 73 and 76, step 1 of 79 (the table of the dashboard's texts) and step 1 of 81 (the bins' message); step 2 also for its gate, a measurement; step 3 also for 80, which changes the lamps' rules.
+**Waits for:** work packages 70, 72, 73 and 76, step 1 of 79 (the table of the dashboard's texts) and step 1 of 81 (the bins' message); step 2 also for step 1; step 3 also for 80, which changes the lamps' rules.
 
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of every way in which the TV can go on or a stranger's text can reach a card, and of what can appear on the screen.
 
 **Decided by the owner on 22 December 2026:** a tile; off with "Good night" and "Everything off"; relaxing music when somebody comes home and a lamp that follows a film, both as options that are off; short messages on the TV while it is on, through an app that he installed himself, knowing that it asks for no password. The music is one long video on YouTube.
 
-**Open question for the owner,** for step 2 only: whether Google may learn when somebody comes home, because the TV's YouTube starts then. Until he decides, the option stays off.
+**Decided by the owner on 23 December 2026,** for step 2:
+
+- **It is built although the volume cannot be set** (point 4 of its gate): behind his receiver the music starts as loud as the receiver was last set. He knows that drawback.
+- **Google may learn when somebody comes home,** because the TV's YouTube starts then. The option is off until a household sets it up, and the guide says what Google can see.
+- **The music may be a playlist,** with another song first each time (added while step 2 was built).
 
 **Background.** The TV, here a TCL C727 with Android TV 11, is reached by two of Home Assistant's own integrations on the home network. Read in their sources at the pinned version (`androidtvremote2` 0.3.3, `PyChromecast` 14.1.1), and tried on the real TV:
 
@@ -3422,7 +3426,7 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 - **On and off are one key.** Home Assistant sends `POWER`, which toggles, as long as its own state says the opposite. Two quick presses of "off" can switch the TV on again.
 - **After an off the TV leaves the network,** unless "Screenless Service" is on (step 2's gate): first measured after 20 to 30 seconds, then, with networked standby and quick start on, within 10. Both integrations are then `unavailable`, and wake-on-LAN has no effect. Home Assistant leaves out a call to an unavailable entity without an error.
 - **An off can get lost:** one sent while the connection was just being made, after the TV's start, did nothing and gave no error. The entity went `unavailable` and `on` again within the same second.
-- **The TV's own volume** read 0.95 of its scale when it was measured, so nothing may be started before the volume is set.
+- **The TV's own volume** read 0.95 of its scale when it was measured. Where the TV itself makes the sound, nothing may be started before the volume is set; behind a receiver that level says nothing (step 2, F10).
 - **Through `cast` the server itself would start a video on the internet:** `PyChromecast` sends it to `www.youtube.com/api/lounge`, which Google does not document. Through `androidtv_remote` the server hands the TV a link on the home network and the TV opens it, so this package does that.
 
 **Messages on the TV** need an app of another maker, because neither integration can show a text over a running picture. The owner installed "Notifications for Android TV" himself and tried it: a message stood in the corner for about 12 seconds, over YouTube, without pausing it. Home Assistant's integration for it, `nfandroidtv`, read at the pinned version with `notifications-android-tv` 0.1.5:
@@ -3432,7 +3436,7 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 - **Its entity does not say whether the TV is on.** Once set up it stays available. Only if Home Assistant starts while the TV is away is it `unavailable`, and the set-up is tried again at growing intervals of up to 10 minutes.
 - **A TV that is gone** costs up to 5 seconds for the connection and 5 for the answer, in a worker thread, so Home Assistant itself goes on; the calling run waits, then gets an error, and the library writes one to the log. `nfandroidtv.send_message` turns every failure into that error. `notify.send_message` lets a late answer through as an exception and does not notice a refusal, and the old action `notify.<name>` is deprecated, so neither is used.
 
-**Not part of it either:** switching the TV off when nobody is home, a full remote control, and any history of what was watched.
+**Not part of it either:** switching the TV off when nobody is home, except the music that step 2 itself started (F11), a full remote control, and any history of what was watched.
 
 #### Step 1: the tile, off, and messages
 
@@ -3505,30 +3509,124 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 - **Own:** the module `tv` in `tools/` and in `ops/cave_ops/`, the helper's package, their tests, a guide under `docs/`.
 - **Shared:** `ops/cave_ops/integrations.py` and `paths.py`; `window_reminder.py` and `runtime.py` of `cave_heating` with their tests (and section 5.10, W8: it also shows on the TV); `tools/render_dashboard.py` with its table of texts and golden files; the wall card; `homeassistant/configuration.yaml` (the recorder, the card's version); `homeassistant/packages/cave_notifications.yaml`; the modules of `cave_laundry` and `cave_bins` that call the script; `sim/demo/`; `tests/docs/`; `docs/concept.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, `CLAUDE.md` and this file.
 
-#### Step 2: on, and music when somebody comes home
+#### Step 2: music when somebody comes home
 
-**Goal.** When the home was empty and somebody comes home in the evening, the TV goes on and plays quiet music, one long video on YouTube, if the household switched the option on.
+**Waits for:** step 1, merged. One pull request, about half of step 1: some 250 lines of code, 500 of tests, and the documents.
 
-**Not planned further here** until the gate is passed and the owner has answered the question in the head. The rules F8 to F12 are drafted in this plan's pull request.
+**Implementer:** Sonnet 5.6, medium; the hard part is F8 to F11 as one automation, not the file. **Reviewer:** Opus 5.6, medium, with a read of every way in which the TV can go on, of every way in which "came home" can be wrong, and of where the video or an arrival leaves a trace.
 
-**The gate.** Each point is measured on the real TV, and its result is written down here. Without points 1 and 4 the step is not built.
+**Goal.** When the home was empty and somebody comes home within the hours set, the TV goes on and plays one long video on YouTube, if the household set it up and switched it on.
 
-1. **The TV can be woken.** Passed when, after an off by step 1's way, the TV is `off` and not `unavailable` after an hour and the next morning, and `media_player.turn_on` brings the picture, five times out of five.
-   - **Failed on 22 December 2026** with the two settings that the [manual of the C725, C727 and P725](https://commercial.appliancesonline.com.au/manuals/ak/a/f/8/6/af8662aa75c8645b09ded45940ca92b20834a604_50P725_TCL_User_Manual.pdf) asks for: Networked standby (Settings > Network & Internet) and Quick Start (Settings > Device Preferences). "Screenless Service", a third switch in the Quick Start menu, was off.
-   - **Promising, not yet passed, on the same day** with "Screenless Service" on as well, after the TV was shut down fully once: after `remote.turn_off` it stayed `off` and answered a ping for the 40 seconds measured, and after `remote.turn_on` it was `on` within a second. Home Assistant's documentation names this switch for TCL, and an owner of one [reports](https://github.com/home-assistant/core/issues/107649) that it solved this; for others Networked standby was enough, or helped for minutes only. The offs that are measured are short ones: by the manual a TV that was shut down fully cannot be woken.
-   - **Still to be measured:** after an hour, after a night off, and five times out of five.
-   - **Only if the night fails: an off by the key `SLEEP`** instead of `POWER`. It goes through `remote.send_command` on the `remote` entity, which `tv.yaml` does not name and F1's test forbids. If only this passes, step 2 adds that entity to the file and changes F1 and its test.
-2. **The link plays: passed on 22 December 2026.** `vnd.youtube://<video>` opened YouTube and played within 12 seconds. The form that Home Assistant documents, `https://www.youtube.com/watch?v=<video>`, opened a window of the system, most likely the choice of an app, and played nothing.
-3. **Nothing stands in the way.** In that try no question came first. **Still to be measured:** the same after a night off, when YouTube may ask "Who's watching?", and advertisements, about which the system can do nothing without YouTube Premium.
-4. **The volume can be set before anything plays. Not measured yet, and in doubt:**
-   - the sound goes through a soundbar, and the TV's own level read 0.95, so that level may not decide how loud it is;
-   - `cast`, which alone can set a level, was `unavailable` until the video played.
+**The gate,** measured on the real TV. Points 1 to 3 passed on 23 December 2026, point 4 failed, and the owner decided to build it all the same (head).
 
-   To be found: whose level is heard, whether `cast` or the TV's steps down (`volume_down`) change it while nothing plays, and whether the result can be read. If it cannot be set and read before the video starts, the step is not built.
+| Point | Result |
+|---|---|
+| 1. The TV can be woken | **Passed.** With Networked standby, Quick Start and "Screenless Service" on, and after one full shutdown, it was off for 12 hours and stayed `off`, apart from an instant of `unavailable`. `remote.turn_on` then gave the picture, `on` after 3 seconds. Four more rounds of off and on: `off` after 2.0 to 2.1 seconds, `on` after 1.7 to 3.5. Five out of five. It comes up in the app or input it was in last. Without "Screenless Service" it failed on 22 December 2026. |
+| 2. The link plays | **Passed.** `vnd.youtube://<video>`: YouTube in front after 0.6 seconds, `cast` `playing` after 5.2. The form `https://www.youtube.com/watch?v=…` opened a window of the system and played nothing. |
+| 3. Nothing stands in the way | **Passed.** At the first start after the night the music came at once: no "Who's watching?", no advertisement seen. Neither can be promised. |
+| 4. The volume can be set before anything plays | **Failed here.** The sound goes through a receiver that is not on the network. `volume_down` on the TV and `volume_set` on `cast` (also while `cast` is `off`) change the level that Home Assistant reads, at once, but not what is heard; only the receiver's own remote control does. `volume_set` on the TV's entity is refused. |
+
+**Measured on 23 December 2026,** which the builder's plan asked for first:
+
+- **The app in front after a wake,** five wakes: once the TV's own app, unchanged for the 40 seconds watched; four times YouTube, unchanged for the 6 to 10 seconds watched. It never changed by itself. F10 reads the app 2 seconds after `on`, since the library names it in a message of its own.
+- **The title that `cast` shows** stayed the same for 24 minutes of one long video, then changed when the next video began. It is empty for about 1 second after playing starts, so it is read a few seconds later (F11 reads it within 15 seconds of the link and again a minute after it).
+- **A TV that was switched off while YouTube played** wakes in YouTube, and YouTube goes on with the last video by itself: `playing` on `cast` 1 to 2 seconds after `on`, before any link is sent. So for a few seconds the last video can be heard, at the receiver's (or the TV's) level. In consequence an app already in front and `playing` after the system's own wake is no hand; a configured `volume` is set as soon as the TV is `on` and `cast` answers; the end by F11 recognises the music by what was read after the link.
+
+**A playlist, measured on the TV the same day:** `vnd.youtube://www.youtube.com/watch?v=<video>&list=<playlist>`, sent as the link is, starts that video at once, and "next" on `cast` then plays the next song of the list, so the list is loaded. The playlist must be public or unlisted. `cast` gives the title, the artist and the length, but no id of what plays. A list without a video was not tried and is not used.
+
+- **The keys:** `welcome` takes `video` alone, or `playlist` (the id only) with `starts`, 1 to 50 videos of that list. Each run draws one at random; the one of the last run cannot be left out without a new store, so it can come twice in a row. `video` with `playlist`, `starts` without `playlist` and the reverse are refused.
+- **The end:** the title changes with every song, so the music cannot be told from something a person chose. No time ends it, and `minutes` is refused. The home becoming away still does, but only if YouTube has stayed in front since the link was sent; the run waits for that for a day at most. So the music plays until somebody switches it off, everybody leaves, or the TV stops by itself.
+- **Unchanged:** one key, the hours, once a day, F8 to F10, the traces, and no id in a log or message.
+
+**Settled here, and the owner can overrule it:** the music ends after two hours at the latest and when the home becomes empty (F11); once a day (F9); the limit that remains in F8; the keys hidden behind a receiver.
 
 **What it costs:** more standby power; no figure for the C727 was found, and TCL gives the later [C735](https://support-downloads.tcl.com/file/Manual/Product+Information+Sheet/01BTMKY5243S5WXDESEZFL6XKHL7UUMWKH/Fiche_1138052.pdf) 2.0 W in networked standby and 0.5 W otherwise.
 
-**If point 1 fails for good,** the step is dropped; a streaming stick that wakes the TV over HDMI is not worth buying for this alone.
+**Deliverables**
+
+- **Two optional keys of `tv.yaml`,** still version 1:
+  - `receiver`, `true` or `false` (default): the sound goes through a device that the TV cannot turn up or down. With `true` "louder" and "quieter" are gone from the tile, the wall and the neon card, since they would do nothing. It is worth its few lines: a key without effect looks like a fault, and the file has to say who sets the volume anyway;
+  - `welcome`, a mapping that needs `cast`, and `presence` in `heating.yaml`:
+
+    | Key | Meaning |
+    |---|---|
+    | `video` | Required: the 11 characters (`A` to `Z`, `a` to `z`, `0` to `9`, `-`, `_`) that name a YouTube video, in quotes. No address: the generator writes `vnd.youtube://` before it, so the file can open nothing else on the TV. |
+    | `from`, `until` | Required, `HH:MM`, from `12:00` to `22:00`, `until` after `from`. No default. |
+    | `volume` | From 1 to 100, percent of the TV's own scale. Required without `receiver: true`, refused with it. |
+    | `minutes` | Optional, from 15 to 360, default 120: the longest it plays (F11). |
+
+- **The switch** `input_boolean.cave_tv_welcome`, "Music when coming home" ("Musik beim Heimkommen"), in the package `cave_tv.yaml`, without `initial`: off the first time, then as left. Its tile is on "More", only with `welcome`.
+- **The automation** `cave_tv_welcome` in the TV's file, `single`, `max_exceeded: silent`, with a fixed alias, since the recorder leaves it out by its entity ID, and `stored_traces: 0`. `tools/tv.py` gets what it needs of `heating.yaml` (`presence`, `holiday`, the guest switches) and the lamps of B3. The conditions of F8 and F9 are the automation's own, not in its actions, so that an arrival that starts nothing leaves no event and does not count as the day's one.
+- **The documents:** concept section 23 (F8 to F12, the keys, the switch, the automation; "Nothing switches the TV on" and F2 change) with 4.5, 6, 10 (beside "no vendor cloud is involved") and 11; `docs/tv.md`, `docs/dashboard-and-notifications.md`. The guide says, before it names the switch:
+  - **how loud:** with `receiver: true` the music starts as loud as the receiver was last set, and this system can neither know nor change that. So turn it down before leaving, or do not use the option. A TV that makes the sound itself gets `volume`. In both cases the app or input that the TV was in last is heard for the first seconds;
+  - **what Google sees** (F12);
+  - **the TV's three settings,** the full shutdown, and the test: off for a night, then on from Home Assistant;
+  - **what coming home cannot tell** (F8), to list the phone of everybody who lives there, and that after "Leaving now" the home stays `away` until "Back home", so no music comes;
+  - **how to try it:** "Run actions" in the automation's menu skips the conditions and starts it at once. That counts as the day's one;
+  - **going back:** a release from before this step refuses a `tv.yaml` with one of the new keys, by name, and changes nothing. Take them out and run `./cave apply` before you install an older release by hand. An update that fails and goes back needs none of this: the release before it already read the same file.
+
+**Not part of it:** a key "On" on a dashboard. The way of F10 is the only one that switches the TV on.
+
+**Rules**
+
+- **F8 What coming home is.** The arrival of B9: `binary_sensor.cave_home_occupied` from `off` to `on`. A second person, a start, a reload and a return from `unavailable` are none. The TV makes noise, so all of this must hold too, or nothing happens:
+  - **Somebody is seen.** An entity of `presence` itself says home, read as the heating reads it. A tracker that is unavailable for longer than its grace counts as home for the heating, and would otherwise start music in an empty home.
+  - **The home was empty for an hour:** the sensor had been `off` for 60 minutes (`last_changed` of the trigger's old state). With the default away delay the last phone was gone for an hour and a half, so a phone that lost the Wi-Fi for less, or a router that restarted, starts nothing. Nor does an arrival in the first hour after a start of Home Assistant or a reload of `cave_heating`.
+  - **Nobody was there without a phone:** no lamp that B3 switches off has been on for more than 15 minutes (less can be the person who just came in); in a holiday's warm-up, a lamp with `lived_in` says nothing, since the look (B17) may have left it on; every guest switch, derived as the plan card's is (a room's `schedule` that is an `input_boolean`), is `off`; "Good night" was not pressed since 12:00.
+
+  **What remains:** a listed phone that was off or out of the Wi-Fi for longer than that, while its owner sat at home without a lamp on, looks like an arrival. Nothing this system measures tells the two apart. F9 bounds it to the hours, a TV that is `off`, and once a day.
+- **F9 It starts only if,** at that moment, and is not made up for later:
+  - the switch is on and the time is from `from` to `until`;
+  - the TV is `off`: not `on`, because somebody uses it, and not `unavailable`, as at the mains;
+  - the home mode is `auto` or `off` and, with `holiday`, `sensor.cave_holiday` is not `holiday`, as B9 has it. An arrival in the warm-up counts;
+  - none of F1's three buttons was pressed in the last minute, since F1 may still be proving its off;
+  - it has not run today, by its own `last_triggered`, which survives a restart. A second arrival on the same day is more often a phone than a wish for the same music.
+
+  In F8 and F9 an entity that is `unavailable`, `unknown` or missing starts nothing, with two exceptions: a button that was never pressed is `unknown` and counts as not pressed, and a lamp counts only while it is `on`.
+- **F10 On, proof, volume, link.** Each step once, and no message when one fails:
+  1. **On:** `media_player.turn_on` on `tv`, and up to 20 seconds for `on`. On is the same toggle key as off, so there is never a second one, and 20 seconds are longer than the 16 after which the integration's library closes a silent connection: no key arrives later.
+  2. **Proof:** the TV stays `on` for 5 seconds without a break, and no other app comes in front than the one that stood 2 seconds after `on` (the library names the app after `on`; a change from an empty or missing app counts for nothing). A change is somebody's hand: the run ends and leaves the TV alone.
+  3. **Volume,** only with `volume`: `media_player.volume_set` on `cast`, and up to 10 seconds until the level that `tv` reports is at most 2 percent above it. If it is not, the TV is switched off again (as in F11) and nothing plays. With `receiver: true` nothing is set and nothing is claimed.
+  4. **The link,** only if in the same moment the TV is `on`, the switch is on and none of F1's buttons was pressed since the run began: `media_player.play_media` on `tv` with the type `url`. It is the library's call that was measured as `remote.turn_on` with `activity`, but it never presses the key, so `tv.yaml` needs no `remote` entity.
+
+  **Off wins over a start.** Once the TV is `on`, F1 switches it off and the run ends. Before that F1 finds no TV that is `on` and does nothing; so the run remembers the press, and when `on` comes it presses `input_button.cave_tv_off` once, instead of steps 2 to 4.
+
+  **What is left:** somebody who presses the TV's own key in the same 2 to 4 seconds, before Home Assistant knows of it, can end with a TV that is off. One more press puts it right.
+- **F11 What ends the music.** One tap: "Switch off", pause, "Everything off", "Good night" or the TV's own remote control. Nothing starts it again that day. Otherwise the run waits for the first of two, and then presses `input_button.cave_tv_off`, so that F1 stays the one way to switch off:
+  - the home becomes away, by the three edges of B3;
+  - `minutes` are over.
+
+  It does so **only if the music is still what plays:** the TV `on`, YouTube in front, `cast` `playing`, `paused` or `buffering`, and its title the music's: the first one after the link that differs from the one before it, or the one that stands 15 seconds after the link (only this one where no title stood before the link), and in both cases the same one a minute after the link. Otherwise the run ends without a key: in every doubt the TV stays on. Anything else is somebody's choice and is left alone; so is a TV whose title could not be read then or cannot be now. The switch turned off ends no music. A restart of Home Assistant, or an `apply` that changes this automation, ends the run: the music goes on until somebody ends it.
+- **F12 Who learns of it.**
+  - **Google:** the TV opens YouTube with the account on it, so Google learns when the music starts, which is when somebody comes home. The server sends the link to the TV only, needs no internet for it (R1) and tells nobody else.
+  - **This server:** when somebody comes home is recorded already (`binary_sensor.cave_home_occupied`). The recorder and the nightly thinning leave out the new automation, as they do F15's, and it keeps no trace. The calls stay in the `call_service` rows, as F5 says of every action, here with the video. The guide says so.
+  - **The video** stands only in `cave/tv.yaml`, its applied copy, the automations made from them, those rows and the backups. An error names the field and never quotes the value, also when it is a whole address.
+
+**What changes in step 1's rules and tests**
+
+- **F1 stays the one way to switch off,** and the only automation that calls `turn_off`. The test that lists each automation's services gets a row, with each service on its one entity: `media_player.turn_on` and `media_player.play_media` on `tv`, `input_button.press` on `input_button.cave_tv_off`, and only with `volume` `media_player.volume_set` on `cast`. `turn_on` and `play_media` stand in no other automation, once each.
+- **The stand-in TV,** which today fails at any `turn_on`, does so still without `welcome`; with it `POWER` toggles there too, and the state follows after 1.7 to 3.5 seconds.
+- **The dashboards' check stays as strict:** no action switches a media player or remote on. Only the new switch's tile is added, and with `receiver: true` the tile's controls are `media_play` and `media_pause`.
+- **F6 stays.** The music follows who is home; who is home never follows the TV. The test that no heating, garage door, cooling, lamp or camera names it is unchanged.
+
+**Acceptance**
+
+- With the real `cave_heating`, in fake time: the home empty for two hours, then an arrival within the hours: one `turn_on`, then one link, 5 seconds or more after `on`, and with `volume` the level set and read between the two. A TV at 0.95 gets no link before the level is down.
+- **No call at all** for each condition of F8 and F9 broken alone, each of their entities `unavailable`, `unknown` and missing in turn (with the two exceptions of F9, which do start it), a minute before `from` and after `until`, and a second person coming home. None for a phone gone for 10, 45 and 80 minutes, a router that restarts, a tracker unavailable for two hours, and a start and a reload with somebody and with nobody at home. A phone gone for three hours: none with a lamp on for 20 minutes, one start without. This last one is F8's known limit, and the test says so.
+- A second arrival on the same day, also after a restart and an `apply`: none. An arrival outside the hours and one within them on the same day: one. The next day: one.
+- **Between the call and the link:** the TV never comes `on`; comes after 25 seconds; goes `off` or `unavailable` during the proof; shows another app; was switched on by hand just before; the level cannot be read, is not taken, or `cast` is away; the switch is turned off; `turn_on` raises an error: no link, never a second key, and a TV of another hand is left as it is.
+- Each of the three buttons at every half second from the arrival to 10 seconds after the link: the TV ends off and stays off, and no link follows the press.
+- F11: the home empty and "Leaving now" after half an hour: off. `minutes` over: off. Before either, another app, another video, a TV switched off and on by hand, `cast` unavailable or without a title: left alone. Off is always F1's: exactly one `POWER`.
+- The validator refuses, each by its field: an address in place of the id, 10 and 12 characters, a number without quotes; an hour outside the bounds, `until` not after `from`; `volume` missing, with `receiver: true`, 0 and 101; `minutes` 14 and 361; `welcome` without `cast` or `presence`; any other key. `presence` taken out of `heating.yaml` later is refused by the next `apply` in the same way.
+- No output, error, log or trace holds the video, also when a call fails. The new automation leaves no row and no `automation_triggered` event, started or not.
+- `receiver: true` alone takes the two keys from the three views, in both languages, and changes nothing else.
+- A file without the new keys gives step 1's automations and dashboards byte for byte, and step 1's validator refuses each new key by its name.
+- A test goes through the repository: the only video in it is `example-id_`, which cannot be a real one, since the last of the 11 characters of a real id is never `_`. No text says that an hour in an example is anybody's.
+- "More" with the switch in the real browser at phone and tablet size; the pipeline, the server rehearsal and the ARM64 run are green.
+
+**The owner's checklist** (results stay private): once by "Run actions", with the receiver off before: does the TV wake it, and how loud is it; one real arrival; "Good night" during a start; the end after `minutes`.
+
+**Paths:** step 1's module, package, guide and tests; `tools/render_dashboard.py` with its table of texts and golden files; `cave-tv-card.js`; `homeassistant/configuration.yaml` (the recorder, the card's version); `homeassistant/packages/cave_history.yaml`; `docs/concept.md`, `docs/dashboard-and-notifications.md` and this file.
 
 #### Step 3: a lamp follows the film
 
@@ -3546,11 +3644,11 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 | Anything else changes the lamp; "Good night" or "Everything off"; the home becomes away; the `off_at` of the lamp's `dusk` | Is left alone |
 | `cast` or the TV is `unavailable` for 3 seconds; 5 hours | Stays off |
 
-A lamp that was off when the film began is never switched on. A restart or a reload ends the run, and the lamp stays off.
+A lamp that was off when the film began is never switched on. A restart or a reload ends the run, and the lamp stays off. The music of step 2 is no film: F13 does nothing in the first two minutes after `cave_tv_welcome` was triggered, or it would darken the home just when somebody comes in.
 
 **Acceptance**
 
-- Every row of F13; a pause of one second, buffering, and play and pause ten times in a minute; the next video of a list; an app that is not named; a lamp that was off.
+- Every row of F13; a pause of one second, buffering, and play and pause ten times in a minute; the next video of a list; an app that is not named; a lamp that was off; step 2's music starting with YouTube among the `apps`: the lamp stays on.
 - "Good night" during a film: the TV and the lamp are off and stay off, whichever is slower.
 - A file without the field changes nothing, byte for byte. The pipeline and the server rehearsal are green.
 

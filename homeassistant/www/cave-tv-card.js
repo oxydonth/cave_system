@@ -25,8 +25,11 @@
       const out = [`<div class="lines tvline" style="grid-column:1/-1"><b>${esc(t.name)}</b> · ${esc(said)}${lost}</div>`];
       const key = (span, k, icon, label) => out.push(`<button class="act glass tvkey" style="grid-column:span ${span};justify-content:center;padding:0" data-k="${k}" aria-label="${esc(this._t(label))}"><i><ha-icon icon="${icon}"></ha-icon></i></button>`);
       if (state === "on") {
-        key(1, "volume_down", "mdi:volume-minus", "tvDown"); key(1, "media_play", "mdi:play", "tvPlay"); key(1, "media_pause", "mdi:pause", "tvPause");
-        key(1, "volume_up", "mdi:volume-plus", "tvUp"); key(2, "off", "mdi:power", "tvStop");
+        const loud = t.receiver !== true, wide = loud ? 1 : 2;   // behind a receiver the volume keys would do nothing
+        if (loud) key(1, "volume_down", "mdi:volume-minus", "tvDown");
+        key(wide, "media_play", "mdi:play", "tvPlay"); key(wide, "media_pause", "mdi:pause", "tvPause");
+        if (loud) key(1, "volume_up", "mdi:volume-plus", "tvUp");
+        key(2, "off", "mdi:power", "tvStop");
       }
       this._put(this, out.join(""));
     }

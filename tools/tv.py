@@ -1,5 +1,5 @@
 """The TV's file ``cave/tv.yaml`` (concept section 23.3): its validator, and the automations of
-rules F1, F2, F14 and F15 that the dashboard generator makes from its applied copy.
+rules F1, F2, F8 to F12, F14 and F15 that the dashboard generator makes from its applied copy.
 
 Usage as the validator, inside the Home Assistant container (where PyYAML is installed), as
 ``./cave apply``, the update's check of a new release and ``cave restore`` run it::
@@ -13,6 +13,16 @@ The file, version 1::
     tv: media_player.living_room_tv       # Home Assistant's androidtv_remote
     cast: media_player.living_room_cast   # optional: Home Assistant's cast
     notify: notify.living_room_tv         # optional: Home Assistant's nfandroidtv
+    receiver: false                       # optional: the sound goes through another device
+    welcome:                              # optional: music when somebody comes home
+      video: "example-id_"                # the 11 characters that name a YouTube video
+      # instead of video, a public or unlisted playlist and the songs it may start with:
+      # playlist: "example-playlist_"
+      # starts: ["example-id_", "example-2__"]
+      from: "17:00"                       # from 12:00 to 22:00
+      until: "21:00"
+      volume: 25                          # percent; required without, refused with receiver
+      minutes: 120                        # optional, 15 to 360; not with playlist
 
 Exit status 0 means the file is valid; one line on standard output says so. Exit status 1 means it
 is not valid or cannot be read: standard error gets one line saying so, followed by every problem
@@ -20,19 +30,24 @@ found, one complete sentence per line, each naming the field. Exit status 2 mean
 called wrongly.
 
 Nothing here is Home Assistant's: the automations call ``media_player.turn_off``,
-``nfandroidtv.send_message`` and ``input_text.set_value`` on the parcels' helper, and nothing
-else (the plan's acceptance holds them to that).
+``nfandroidtv.send_message`` and ``input_text.set_value`` on the parcels' helper, and with
+``welcome`` the one automation of F8 to F11 calls ``media_player.turn_on``, ``volume_set`` and
+``play_media`` and presses the off button (the plan's acceptance holds them to that).
+
+The ids of the video, the playlist and its songs are in the file and in the automation made from
+it, and in no message of this module (F12).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 
 # Like render_dashboard.py: from the repository's root it is tools.tv; run as /cave/tools/tv.py,
 # also with `python -I`, the files beside this one.
@@ -45,7 +60,19 @@ else:
     import lamps as lamp_file  # type: ignore[import-not-found, no-redef]
 
 CURRENT_VERSION: Final = 1
-TOP_KEYS: Final = frozenset({"version", "name", "tv", "cast", "notify"})
+TOP_KEYS: Final = frozenset({"version", "name", "tv", "cast", "notify", "receiver", "welcome"})
+WELCOME_KEYS: Final = frozenset(
+    {"video", "playlist", "starts", "from", "until", "volume", "minutes"}
+)
+VIDEO: Final = re.compile(r"[A-Za-z0-9_-]{11}")
+PLAYLIST: Final = re.compile(r"[A-Za-z0-9_-]{13,64}")
+"""Letters, digits, ``-`` and ``_`` only, so nothing of it can add a parameter to the link."""
+MOST_STARTS: Final = 50
+CLOCK: Final = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+HOURS: Final = ("12:00", "22:00")
+"""The earliest ``from`` and the latest ``until`` of the music (F9)."""
+MINUTES: Final = (15, 360)
+DEFAULT_MINUTES: Final = 120
 ENTITY_FIELDS: Final = (("tv", "media_player"), ("cast", "media_player"), ("notify", "notify"))
 REQUIRED: Final = frozenset({"tv"})
 
@@ -63,7 +90,15 @@ MESSAGE_LANGUAGE: Final = "input_select.cave_message_language"
 EVENT: Final = "cave_notify_copy"
 """The event of script.cave_notify; with ``tv: true`` it is also for the TV (F14)."""
 
+WELCOME_SWITCH: Final = "input_boolean.cave_tv_welcome"
+"""The helper of packages/cave_tv.yaml, "Music when coming home"."""
+WELCOME_ALIAS: Final = "Cave: TV music when coming home"
+"""Fixed: the recorder leaves the automation out by the entity ID it gets from it (F12)."""
+YOUTUBE_APP: Final = "com.google.android.youtube.tv"
+PLAYING: Final = "['playing', 'paused', 'buffering']"
+
 OFF_ID: Final = "cave_tv_off"
+WELCOME_ID: Final = "cave_tv_welcome"
 MESSAGE_ID: Final = "cave_tv_message"
 PARCELS_ID: Final = "cave_tv_parcels"
 
@@ -79,6 +114,30 @@ TITLE_LIMIT: Final = 40
 TEXT_LIMIT: Final = 160
 ON_SECONDS: Final = 30
 """The TV has been on this long before the parcels are shown (F15)."""
+EMPTY_SECONDS: Final = 3600
+"""The home was empty this long before an arrival counts for the music (F8)."""
+LAMP_SECONDS: Final = 900
+"""A lamp that has been on longer than this says that somebody was there (F8)."""
+ENDED_SECONDS: Final = 5
+"""A holiday that ended this short a time ago may have been ended by the arrival itself (F8)."""
+QUIET_SECONDS: Final = 60
+"""No press of an off button within this time before the music starts (F9)."""
+ON_WAIT_SECONDS: Final = 20
+"""How long the run waits for ``on``: longer than the 16 after which the integration's library
+closes a silent connection, so no key arrives later (F10)."""
+HAND_SECONDS: Final = 5
+"""The TV stays ``on`` without a break this long before the link (F10)."""
+APP_AFTER_SECONDS: Final = 2
+"""How long after ``on`` the app in front is read, against which a later one is a hand (F10)."""
+LEVEL_WAIT_SECONDS: Final = 10
+LEVEL_TOLERANCE: Final = 2
+"""Percent the TV's level may be above ``volume`` (F10)."""
+TITLE_AFTER_SECONDS: Final = 60
+"""When after the link the title of the music has to stand again (F11)."""
+NAMED_SECONDS: Final = 15
+"""How long after the link another title than the one before may show as the music's (F11)."""
+PLAYLIST_WATCH_SECONDS: Final = 24 * 60 * 60
+"""How long the run of a playlist, which no time ends, waits for the home to become away."""
 QUIET_END: Final = 7
 QUIET_START: Final = 22
 MOST_PARCELS: Final = 10
@@ -128,6 +187,53 @@ def _describe(value: object) -> str:
 
 
 @dataclass(frozen=True)
+class Welcome:
+    """The music when somebody comes home (F8 to F11): one ``video``, or a ``playlist`` with the
+    videos of it that a run may start with."""
+
+    video: str | None
+    start: str
+    until: str
+    volume: int | None = None
+    minutes: int = DEFAULT_MINUTES
+    playlist: str | None = None
+    starts: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Household:
+    """What the music reads of ``heating.yaml``: nothing else of it."""
+
+    presence: tuple[str, ...] = ()
+    holiday: bool = False
+    guest_switches: tuple[str, ...] = ()
+    """The rooms' ``schedule`` helpers that are an ``input_boolean``: the guest modes."""
+
+
+def household_of(data: object) -> Household:
+    """The parts of a parsed ``heating.yaml`` that the music reads. ``cave_heating``'s own
+    validator judges that file."""
+    if not isinstance(data, Mapping):
+        return Household()
+    presence = data.get("presence")
+    listed = [presence] if isinstance(presence, str) else presence
+    rooms = data.get("rooms")
+    return Household(
+        presence=tuple(e for e in listed if isinstance(e, str)) if isinstance(listed, list) else (),
+        holiday=data.get("holiday") is not None,
+        guest_switches=tuple(
+            dict.fromkeys(
+                room["schedule"]
+                for room in (rooms if isinstance(rooms, list) else [])
+                if isinstance(room, Mapping)
+                and isinstance(room.get("schedule"), str)
+                and room["schedule"].startswith("input_boolean.")
+            )
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class Tv:
     """The whole file."""
 
@@ -135,6 +241,8 @@ class Tv:
     tv: str
     cast: str | None = None
     notify: str | None = None
+    receiver: bool = False
+    welcome: Welcome | None = None
     version: int = CURRENT_VERSION
 
     @property
@@ -155,9 +263,131 @@ def read_file(path: Path) -> object:
         raise TvError(err.errors) from None
 
 
-def parse(data: object, used: Mapping[str, str] | None = None) -> Tv:
+def _key_name(prefix: str, key: object) -> str:
+    """How an unknown key is named: one that is not a short word could be a mistyped line with
+    the video in it, which no message quotes (F12)."""
+    if isinstance(key, str) and re.fullmatch(r"[a-z_]{1,20}", key):
+        return f'field "{prefix}{key}": is not a known field'
+    return f"{prefix or 'the file'} has a key that is not a known field"
+
+
+def _whole(value: object, lowest: int, highest: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and lowest <= value <= highest
+
+
+def _music(raw: Mapping[Any, Any], errors: list[str]) -> None:
+    """Either ``video``, or ``playlist`` with ``starts``. No message quotes a value (F12)."""
+    video_said = (
+        "the 11 characters (A-Z, a-z, 0-9, - and _) that name a YouTube video, in quotes, "
+        "not an address"
+    )
+    if "playlist" not in raw:
+        if "starts" in raw:
+            errors.append('field "welcome.starts": needs "welcome.playlist"')
+        video = raw.get("video")
+        if not isinstance(video, str) or not VIDEO.fullmatch(video):
+            errors.append(f'field "welcome.video": must be {video_said}')
+        return
+    if "video" in raw:
+        errors.append('field "welcome.playlist": is not allowed beside "welcome.video"')
+    playlist = raw.get("playlist")
+    if not isinstance(playlist, str) or not PLAYLIST.fullmatch(playlist):
+        errors.append(
+            'field "welcome.playlist": must be the id of a playlist, 13 to 64 characters '
+            "(A-Z, a-z, 0-9, - and _), in quotes, not an address"
+        )
+    if "minutes" in raw:
+        errors.append(
+            'field "welcome.minutes": is not allowed with "welcome.playlist": no time ends a '
+            "playlist"
+        )
+    starts = raw.get("starts")
+    if not isinstance(starts, list) or not 1 <= len(starts) <= MOST_STARTS:
+        errors.append(
+            f'field "welcome.starts": must be a list of 1 to {MOST_STARTS} videos of the playlist'
+        )
+        return
+    seen: set[str] = set()
+    for number, video in enumerate(starts, start=1):
+        where = f'field "welcome.starts", entry {number}'
+        if not isinstance(video, str) or not VIDEO.fullmatch(video):
+            errors.append(f"{where}: must be {video_said}")
+        elif video in seen:
+            errors.append(f"{where}: is already in the list")
+        else:
+            seen.add(video)
+
+
+def _welcome(
+    data: Mapping[Any, Any], receiver: bool, household: Household | None, errors: list[str]
+) -> Welcome | None:
+    """The mapping ``welcome``. No message quotes a value (F12)."""
+    raw = data.get("welcome")
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        errors.append(
+            'field "welcome": must be a mapping of video (or playlist and starts), from and until'
+        )
+        return None
+    before = len(errors)
+    if data.get("cast") is None:
+        errors.append('field "welcome": needs "cast", the TV\'s media_player of Google Cast')
+    if household is None or not household.presence:
+        errors.append('field "welcome": needs "presence" in the heating.yaml it is applied with')
+    for key in raw:
+        if key not in WELCOME_KEYS:
+            errors.append(
+                f"{_key_name('welcome.', key)}; the known fields are: "
+                f"{', '.join(sorted(WELCOME_KEYS))}"
+            )
+    _music(raw, errors)
+    times: dict[str, str] = {}
+    for key in ("from", "until"):
+        value = raw.get(key)
+        if isinstance(value, str) and CLOCK.fullmatch(value) and HOURS[0] <= value <= HOURS[1]:
+            times[key] = value
+        else:
+            errors.append(
+                f'field "welcome.{key}": must be a time "HH:MM" from "{HOURS[0]}" to '
+                f'"{HOURS[1]}", in quotes'
+            )
+    if len(times) == 2 and times["until"] <= times["from"]:
+        errors.append('field "welcome.until": must be later than "welcome.from"')
+    volume = raw.get("volume")
+    if receiver and "volume" in raw:
+        errors.append(
+            'field "welcome.volume": is not allowed with "receiver: true": the TV cannot set how '
+            "loud the other device is"
+        )
+    elif not receiver and not _whole(volume, 1, 100):
+        errors.append('field "welcome.volume": must be a whole number from 1 to 100 (percent)')
+    minutes = DEFAULT_MINUTES if "playlist" in raw else raw.get("minutes", DEFAULT_MINUTES)
+    if not _whole(minutes, *MINUTES):
+        errors.append(
+            f'field "welcome.minutes": must be a whole number from {MINUTES[0]} to {MINUTES[1]}'
+        )
+    if len(errors) > before:
+        return None
+    return Welcome(
+        video=raw.get("video"),
+        playlist=raw.get("playlist"),
+        starts=tuple(raw.get("starts", ())),
+        start=times["from"],
+        until=times["until"],
+        volume=None if receiver else int(cast(int, volume)),
+        minutes=int(cast(int, minutes)),
+    )
+
+
+def parse(
+    data: object,
+    used: Mapping[str, str] | None = None,
+    household: Household | None = None,
+) -> Tv:
     """Validate a parsed ``tv.yaml`` against the texts of ``heating.yaml``
-    (``cameras.used_entities``). Raises ``TvError`` with every problem found."""
+    (``cameras.used_entities``) and, for ``welcome``, its ``presence``. Raises ``TvError`` with
+    every problem found."""
     if data is None:
         raise TvError(['the file is empty; it needs at least "version: 1", "name" and "tv"'])
     if not isinstance(data, Mapping):
@@ -176,8 +406,7 @@ def parse(data: object, used: Mapping[str, str] | None = None) -> Tv:
     for key in data:
         if key not in TOP_KEYS:
             errors.append(
-                f'field "{key}": is not a known field; the known fields are: '
-                f"{', '.join(sorted(TOP_KEYS))}"
+                f"{_key_name('', key)}; the known fields are: {', '.join(sorted(TOP_KEYS))}"
             )
     name = data.get("name")
     if not isinstance(name, str) or not name.strip():
@@ -202,6 +431,11 @@ def parse(data: object, used: Mapping[str, str] | None = None) -> Tv:
         elif value in seen:
             errors.append(f'{where}: "{value}" is already named in "{seen[value]}"')
         seen.setdefault(value, field)
+    receiver = data.get("receiver", False)
+    if not isinstance(receiver, bool):
+        errors.append('field "receiver": must be true or false')
+        receiver = False
+    welcome = _welcome(data, receiver, household, errors)
     if errors:
         raise TvError(errors)
     return Tv(
@@ -209,16 +443,19 @@ def parse(data: object, used: Mapping[str, str] | None = None) -> Tv:
         tv=str(data["tv"]),
         cast=data.get("cast"),
         notify=data.get("notify"),
+        receiver=receiver,
+        welcome=welcome,
         version=version,
     )
 
 
 def load(path: Path, heating_file: Path) -> Tv:
     """Read and validate a ``tv.yaml`` against the ``heating.yaml`` it is applied with."""
-    used = camera_file.used_entities({"heating.yaml": read_file(heating_file)})
+    heating = read_file(heating_file)
+    used = camera_file.used_entities({"heating.yaml": heating})
     data = read_file(path)
     try:
-        return parse(data, used)
+        return parse(data, used, household_of(heating))
     except TvError as err:
         raise TvError([f"{path}: {error}" for error in err.errors]) from None
 
@@ -499,12 +736,410 @@ def parcels_automation(tv: Tv) -> dict[str, Any]:
     }
 
 
-def automations(tv: Tv) -> list[dict[str, Any]]:
-    """The off's automation, and with ``notify`` the messages' and the parcels', with stable
-    ids."""
+# ---------------------------------------------------------------------------------------------
+# Rules F8 to F11: the music when somebody comes home
+# ---------------------------------------------------------------------------------------------
+
+
+def _template(alias: str, expression: str) -> dict[str, Any]:
+    return {
+        "alias": alias,
+        "condition": "template",
+        "value_template": f"{{{{ {expression} }}}}",
+    }
+
+
+def _says_home(entity: str) -> str:
+    """One entity of ``presence`` says home, read as the heating reads it (section 5.4)."""
+    domain = entity.split(".", 1)[0]
+    if domain == "zone":
+        return f"states('{entity}') | float(0) > 0"
+    state = "home" if domain in ("person", "device_tracker") else "on"
+    return f"is_state('{entity}', '{state}')"
+
+
+def _lamp_condition(lamp: str, looked: bool) -> dict[str, Any]:
+    """A lamp that has been on for long says somebody was there. In a holiday's warm-up, a lamp
+    with ``lived_in`` says nothing: the look (B17) may have left it on. The arrival itself ends
+    that holiday (H5), and the sensor may say so before this is read, so a holiday that changed
+    within ``ENDED_SECONDS`` counts like the warm-up."""
+    long = (
+        f"is_state('{lamp}', 'on') and as_timestamp(now()) - "
+        f"as_timestamp(states['{lamp}'].last_changed) > {LAMP_SECONDS}"
+    )
+    warmup = ""
+    if looked:
+        holiday = lamp_file.HOLIDAY
+        warmup = (
+            f"is_state('{holiday}', 'warmup') or (states['{holiday}'] is not none and "
+            f"as_timestamp(now()) - as_timestamp(states['{holiday}'].last_changed) "
+            f"< {ENDED_SECONDS}) or "
+        )
+    return _template("No lamp has been on for long", f"{warmup}not ({long})")
+
+
+def _welcome_conditions(
+    tv: Tv,
+    welcome: Welcome,
+    household: Household,
+    lamps: Sequence[str],
+    looked: Sequence[str],
+) -> list[dict[str, Any]]:
+    """F8 and F9, as the automation's own conditions: an arrival that starts nothing leaves no
+    event and is not the day's one. An entity that is unavailable, unknown or missing starts
+    nothing, but a button never pressed is ``unknown``, and a lamp counts only while ``on``."""
+    heating = lamp_file.Heating(rooms={}, presence=True, holiday=household.holiday)
+    pressed = "states['{0}'] is not none and (states('{0}') == 'unknown' or {1})"
+    since = "as_timestamp(states('{0}'), none) is not none and as_timestamp(states('{0}'), 0) "
+    quiet = [
+        pressed.format(b, since.format(b) + f"<= as_timestamp(now()) - {QUIET_SECONDS}")
+        for b in BUTTONS
+    ]
+    readable = "states('{0}') not in ['unknown', 'unavailable']"
+    listed = household.presence
+    found = [
+        _template("Music when coming home is on", f"is_state('{WELCOME_SWITCH}', 'on')"),
+        {
+            "alias": f"Between {welcome.start} and {welcome.until}",
+            "condition": "time",
+            "after": f"{welcome.start}:00",
+            "before": f"{welcome.until}:00",
+        },
+        _template("The TV is off", f"is_state('{tv.tv}', 'off')"),
+        *lamp_file.someone_home_conditions(heating),
+        _template(
+            "Somebody is seen",
+            " and ".join(readable.format(e) for e in listed)
+            + " and ("
+            + " or ".join(_says_home(e) for e in listed)
+            + ")",
+        ),
+        _template(
+            "The home was empty for an hour",
+            "(trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() "
+            f">= {EMPTY_SECONDS}",
+        ),
+        *(_lamp_condition(lamp, household.holiday and lamp in looked) for lamp in lamps),
+        *(
+            _template("No guest mode", f"is_state('{switch}', 'off')")
+            for switch in household.guest_switches
+        ),
+        _template(
+            '"Good night" was not pressed since noon',
+            pressed.format(
+                lamp_file.GOOD_NIGHT_BUTTON,
+                since.format(lamp_file.GOOD_NIGHT_BUTTON) + "< as_timestamp(today_at('12:00'))",
+            ),
+        ),
+        _template("No off button in the last minute", " and ".join(f"({q})" for q in quiet)),
+        _template(
+            "Not run today",
+            "this is none or this.attributes.get('last_triggered') is none or "
+            "as_local(this.attributes.last_triggered).date() < now().date()",
+        ),
+    ]
+    return found
+
+
+def _pressed_since_began() -> str:
+    """One of F1's buttons was pressed since the run began."""
+    return " or ".join(f"as_timestamp(states('{b}'), 0) >= began" for b in BUTTONS)
+
+
+def _press_off_and_stop(why: str) -> list[dict[str, Any]]:
+    return [{"action": "input_button.press", "target": {"entity_id": OFF_BUTTON}}, {"stop": why}]
+
+
+def _wait(template: str, seconds: int, *, go_on: bool) -> dict[str, Any]:
+    return {
+        "wait_template": f"{{{{ {template} }}}}",
+        "timeout": {"seconds": seconds},
+        "continue_on_timeout": go_on,
+    }
+
+
+def _gone(tv: Tv) -> list[dict[str, Any]]:
+    """The TV is switched off, or away for a minute: whatever plays later is somebody's."""
+    return [
+        {"trigger": "state", "id": "gone", "entity_id": tv.tv, "to": "off"},
+        {
+            "trigger": "state",
+            "id": "gone",
+            "entity_id": tv.tv,
+            "to": "unavailable",
+            "for": {"seconds": TITLE_AFTER_SECONDS},
+        },
+    ]
+
+
+def _link(welcome: Welcome) -> str:
+    """The link of the music. With a playlist, each run draws one of ``starts`` at random; the
+    run before is not known without a new store. The ids hold only ``A-Za-z0-9_-`` (the
+    validator), so none of them can end its string or add a parameter."""
+    if welcome.playlist is None:
+        return f"vnd.youtube://{welcome.video}"
+    choice = ", ".join(f"'{video}'" for video in welcome.starts)
+    return (
+        "vnd.youtube://www.youtube.com/watch?v="
+        f"{{{{ [{choice}] | random }}}}&list={welcome.playlist}"
+    )
+
+
+def _left_youtube(tv: Tv) -> dict[str, Any]:
+    """Another app comes in front. A template trigger fires on the change to true only, so the
+    app the TV woke in does not count before YouTube has been there."""
+    app = f"state_attr('{tv.tv}', 'app_id')"
+    return {
+        "trigger": "template",
+        "id": "left",
+        "value_template": f"{{{{ {app} is not none and {app} != '{YOUTUBE_APP}' }}}}",
+    }
+
+
+def welcome_automation(
+    tv: Tv,
+    welcome: Welcome,
+    household: Household,
+    lamps: Sequence[str],
+    looked: Sequence[str] = (),
+) -> dict[str, Any]:
+    """F8 to F11. ``lamps`` are the lamps that B3 switches off, ``looked`` those with
+    ``lived_in``.
+
+    F10: the key that switches on is sent once and never again. The volume, with ``volume``, is
+    set as soon as the TV is ``on`` and ``cast`` answers, since the TV goes on by itself with
+    what it played last. The link follows once the TV has been ``on`` for ``HAND_SECONDS``
+    without a break; anything else is somebody's hand. So is another app in front than the one
+    that stood ``APP_AFTER_SECONDS`` after ``on``: the library names the app in a message of its
+    own, after ``on``, so an empty or missing app before counts for nothing.
+
+    F11: after the link the run waits for the home to become away or for ``minutes``. The
+    music's title is the first one after the link that differs from the one before it, or the
+    one that stands ``NAMED_SECONDS`` after the link; it has to stand again
+    ``TITLE_AFTER_SECONDS`` after the link, or the run ends. The off button is pressed only
+    while that title plays. A playlist changes its title with every song, so no time ends it,
+    and the home becoming away does only if YouTube has stayed in front since the link.
+
+    No action reads ``trigger``, so that "Run actions" works; no action holds the video but the
+    link; no trace is kept."""
+    cast_entity = str(tv.cast)
+    on = f"is_state('{tv.tv}', 'on')"
+    app = f"state_attr('{tv.tv}', 'app_id')"
+    broken = f"not ({on} and as_timestamp(states['{tv.tv}'].last_changed) == on_since)"
+    # Before the baseline is read, ``app`` is empty.
+    hand = f"{broken} or (app != '' and {app} != app)"
+    pressed = _pressed_since_began()
+    plays = f"{on} and {app} == '{YOUTUBE_APP}' and states('{cast_entity}') in {PLAYING}"
+    title = f"('T:' ~ (state_attr('{cast_entity}', 'media_title') or '') | string | trim)"
+    answers = f"states('{cast_entity}') not in ['unavailable', 'unknown']"
+    since_on = "as_timestamp(now()) - on_since"
+    to_baseline = f"{{{{ [{APP_AFTER_SECONDS} - ({since_on}), 0] | max }}}}"
+    baseline: list[dict[str, Any]] = [
+        {
+            "wait_template": f"{{{{ {broken} or ({pressed}) }}}}",
+            "timeout": {"seconds": to_baseline},
+            "continue_on_timeout": True,
+        },
+        {"variables": {"app": f"{{{{ {app} or '' }}}}"}},
+    ]
+    actions: list[dict[str, Any]] = [
+        {"variables": {"began": "{{ as_timestamp(now()) }}"}},
+        {"action": "media_player.turn_on", "target": {"entity_id": tv.tv}},
+        _wait(on, ON_WAIT_SECONDS, go_on=False),
+        {
+            "alias": "Off wins: pressed before the TV was on",
+            "if": [_template("Pressed", pressed)],
+            "then": _press_off_and_stop("Off was pressed"),
+        },
+        {
+            "variables": {
+                "on_since": f"{{{{ as_timestamp(states['{tv.tv}'].last_changed) }}}}",
+                "app": "",
+            }
+        },
+    ]
+    level = ""
+    if welcome.volume is None:
+        actions += baseline
+    else:
+        level = (
+            f"{answers} and state_attr('{tv.tv}', 'volume_level') is not none and "
+            f"(state_attr('{tv.tv}', 'volume_level') * 100) | round(3) "
+            f"<= {welcome.volume + LEVEL_TOLERANCE}"
+        )
+        ours = f"{answers} and not (({pressed}) or {hand})"
+        set_volume = {
+            "action": "media_player.volume_set",
+            "target": {"entity_id": cast_entity},
+            "data": {"volume_level": welcome.volume / 100},
+            "continue_on_error": True,
+        }
+        # At once if ``cast`` answers, so that what goes on by itself is quiet; else after the
+        # baseline, when ``cast`` has had longer.
+        actions += [
+            {
+                "wait_template": f"{{{{ {answers} or ({pressed}) or {broken} }}}}",
+                "timeout": {"seconds": to_baseline},
+                "continue_on_timeout": True,
+            },
+            {"variables": {"early": f"{{{{ {ours} }}}}"}},
+            {"if": [_template("Ours", "early")], "then": [set_volume]},
+            *baseline,
+            {
+                "if": [_template("Not set yet", "not early")],
+                "then": [
+                    _wait(f"{answers} or ({pressed}) or {hand}", LEVEL_WAIT_SECONDS, go_on=True),
+                    {"if": [_template("Ours", ours)], "then": [set_volume]},
+                ],
+            },
+            {
+                "if": [_template("Ours", ours)],
+                "then": [
+                    _wait(f"({level}) or ({pressed}) or {hand}", LEVEL_WAIT_SECONDS, go_on=True)
+                ],
+            },
+        ]
+    actions += [
+        {
+            "alias": "Somebody's hand shows within this time",
+            "wait_for_trigger": [
+                {"trigger": "template", "value_template": f"{{{{ {hand} or ({pressed}) }}}}"}
+            ],
+            "timeout": {"seconds": f"{{{{ [{HAND_SECONDS} - ({since_on}), 0] | max }}}}"},
+            "continue_on_timeout": True,
+        },
+        _template("No hand on the TV", f"not ({hand})"),
+    ]
+    if welcome.volume is not None:
+        actions.append(
+            {
+                "alias": "Without the level nothing plays",
+                "if": [_template("Not taken", f"not ({level})")],
+                "then": _press_off_and_stop("The volume was not set"),
+            }
+        )
+    listed = welcome.playlist is not None
+    actions.append(
+        _template(
+            "Still wanted",
+            f"{on} and is_state('{WELCOME_SWITCH}', 'on') and not ({pressed})",
+        )
+    )
+    if not listed:
+        actions.append({"variables": {"before": f"{{{{ {title} }}}}"}})
+    actions.append(
+        {
+            "action": "media_player.play_media",
+            "target": {"entity_id": tv.tv},
+            "data": {
+                "media_content_id": _link(welcome),
+                "media_content_type": "url",
+            },
+        }
+    )
+    heating = lamp_file.Heating(rooms={}, presence=True, holiday=household.holiday)
+    away = [
+        f"is_state('{lamp_file.OCCUPIED}', 'off')",
+        f"is_state('{lamp_file.HOME_MODE}', 'away')",
+    ]
+    if household.holiday:
+        away.append(f"is_state('{lamp_file.HOLIDAY}', 'holiday')")
+    is_away = " or ".join(away)
+    watched = [*_gone(tv), *([_left_youtube(tv)] if listed else [])]
+    # For a playlist no time ends the music: after a day the run only stops waiting.
+    rest = PLAYLIST_WATCH_SECONDS if listed else welcome.minutes * 60 - TITLE_AFTER_SECONDS
+    if listed:
+        actions += [
+            {
+                "wait_for_trigger": watched,
+                "timeout": {"seconds": TITLE_AFTER_SECONDS},
+                "continue_on_timeout": True,
+            },
+            _template("The TV stayed", "wait.trigger is none"),
+            _template("YouTube is in front", plays),
+        ]
+    else:
+        # Without a title from before the link, the first one may be the old video's.
+        another = f"before | length > 2 and {title} != before"
+        named = {
+            "trigger": "template",
+            "id": "named",
+            "value_template": f"{{{{ {plays} and {title} | length > 2 and {another} }}}}",
+        }
+        since_link = "as_timestamp(now()) - linked"
+        actions += [
+            {"variables": {"linked": "{{ as_timestamp(now()) }}"}},
+            {
+                "alias": "Another title than before the link shows",
+                "wait_for_trigger": [named, *watched],
+                "timeout": {"seconds": NAMED_SECONDS},
+                "continue_on_timeout": True,
+            },
+            _template("The TV stayed", "wait.trigger is none or wait.trigger.id == 'named'"),
+            {"variables": {"title": f"{{{{ {title} if {plays} else '' }}}}"}},
+            _template("The title of the music is known", "title | length > 2"),
+            {
+                "wait_for_trigger": watched,
+                "timeout": {
+                    "seconds": f"{{{{ [{TITLE_AFTER_SECONDS} - ({since_link}), 0] | max }}}}"
+                },
+                "continue_on_timeout": True,
+            },
+            _template("The TV stayed", "wait.trigger is none"),
+            _template("Nobody has chosen something else", f"{plays} and {title} == title"),
+        ]
+    until = "" if listed else f", or {welcome.minutes} minutes are over"
+    actions += [
+        {
+            "alias": f"Until the home is away{until}",
+            "wait_for_trigger": [*lamp_file.becomes_away_triggers(heating), *watched],
+            "timeout": {"seconds": f"{{{{ 0 if {is_away} else {rest} }}}}"},
+            "continue_on_timeout": True,
+        },
+        _template(
+            "The TV stayed, in YouTube",
+            "wait.trigger is none or wait.trigger.id not in ['gone', 'left']",
+        ),
+    ]
+    if listed:
+        actions += [
+            _template("Everybody has left", is_away),
+            _template("Music still plays", plays),
+        ]
+    else:
+        actions.append(_template("The music is still what plays", f"{plays} and {title} == title"))
+    actions.append({"action": "input_button.press", "target": {"entity_id": OFF_BUTTON}})
+    return {
+        "id": WELCOME_ID,
+        "alias": WELCOME_ALIAS,
+        "trace": {"stored_traces": 0},
+        "description": f"F8 to F11: music on the TV when somebody comes home. {MADE}",
+        "mode": "single",
+        "max_exceeded": "silent",
+        "triggers": [
+            {"trigger": "state", "entity_id": lamp_file.OCCUPIED, "from": "off", "to": "on"}
+        ],
+        "conditions": _welcome_conditions(tv, welcome, household, lamps, looked),
+        "actions": actions,
+    }
+
+
+def automations(
+    tv: Tv,
+    household: Household | None = None,
+    lamps: Sequence[str] = (),
+    looked: Sequence[str] = (),
+) -> list[dict[str, Any]]:
+    """The off's automation, with ``notify`` the messages' and the parcels', and with
+    ``welcome`` the music's, which needs the ``household``, the ``lamps`` that B3 switches off
+    and of the lamps those with ``lived_in`` (``looked``); with stable ids."""
     found = [off_automation(tv)]
     if tv.notify is not None:
         found += [message_automation(tv), parcels_automation(tv)]
+    if tv.welcome is not None:
+        if household is None:
+            raise TvError(['field "welcome": needs the heating.yaml it is applied with'])
+        found.append(welcome_automation(tv, tv.welcome, household, lamps, looked))
     return found
 
 
@@ -541,7 +1176,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             sys.stderr.write(f"{error.removeprefix(f'{path}: ')}\n")
         return EXIT_INVALID
     messages = "with" if tv.notify else "without"
-    sys.stdout.write(f"{path} is valid: version {tv.version}, {messages} messages on the TV.\n")
+    music = ", music when coming home" if tv.welcome else ""
+    sys.stdout.write(
+        f"{path} is valid: version {tv.version}, {messages} messages on the TV{music}.\n"
+    )
     return EXIT_VALID
 
 

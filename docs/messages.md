@@ -1284,3 +1284,4 @@ table, then this page.
 | Off | Aus |
 | Not reachable. Switch it on with its own remote control. | Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein. |
 | Switch off | Ausschalten |
+| Music when coming home | Musik beim Heimkommen |

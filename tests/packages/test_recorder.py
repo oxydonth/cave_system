@@ -243,6 +243,7 @@ LEFT_OUT = (
     "notify.mobile_app_phone",
     "input_text.cave_tv_parcels",
     "automation.cave_tv_shows_today_s_parcels",
+    "automation.cave_tv_music_when_coming_home",
     "device_tracker.max_phone",
     "device_tracker.wohnzimmer_lampe",
     "sensor.thermometer_last_seen",
@@ -325,6 +326,10 @@ def test_the_package_removes_the_rows_of_exactly_what_the_recorder_leaves_out() 
     assert removal["entity_globs"] == exclude["entity_globs"]
     # Of the entities left out by name, one is the notifications' own, which predates the
     # package and whose rows are long gone; the TV's helper is removed with the domains.
-    tv = ["input_text.cave_tv_parcels", "automation.cave_tv_shows_today_s_parcels"]
+    tv = [
+        "input_text.cave_tv_parcels",
+        "automation.cave_tv_shows_today_s_parcels",
+        "automation.cave_tv_music_when_coming_home",
+    ]
     assert exclude["entities"] == [PUSHING, *tv]
     assert removal["entity_id"] == tv

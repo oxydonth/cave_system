@@ -9,6 +9,7 @@ the card says in ``tests/packages/test_tv_card.py``.
 from __future__ import annotations
 
 import os
+import re
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -271,3 +272,356 @@ def test_the_wall_card_gets_the_tv_and_nothing_to_switch_it_on_with() -> None:
     assert set(card["tv"]) == {"entity", "name", "off", "cast", "apps"}
     assert card["tv"]["entity"] == TV
     assert card["tv"]["off"] == tv.OFF_BUTTON
+
+
+# ---- step 2: the receiver and the music when coming home ---------------------------------------
+
+CAST = "media_player.living_room_cast"
+VIDEO = "example-id_"
+WELCOME: dict[str, Any] = {"video": VIDEO, "from": "17:00", "until": "21:00", "volume": 25}
+MUSIC = {**FULL, "welcome": WELCOME}
+HOUSEHOLD = tv.Household(presence=("device_tracker.phone",))
+DROPPED = object()
+
+
+def test_the_keys_of_welcome_and_their_defaults() -> None:
+    found = tv.parse(MUSIC, household=HOUSEHOLD)
+
+    assert found.welcome == tv.Welcome(VIDEO, "17:00", "21:00", 25, 120)
+    assert found.receiver is False
+    behind = {key: value for key, value in WELCOME.items() if key != "volume"}
+    found = tv.parse(
+        {**MUSIC, "receiver": True, "welcome": {**behind, "minutes": 15}}, household=HOUSEHOLD
+    )
+    assert found.welcome == tv.Welcome(VIDEO, "17:00", "21:00", None, 15)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "field"),
+    [
+        ("video", f"https://www.youtube.com/watch?v={VIDEO}", "welcome.video"),
+        ("video", f"vnd.youtube://{VIDEO}", "welcome.video"),
+        ("video", VIDEO[:10], "welcome.video"),
+        ("video", f"{VIDEO}x", "welcome.video"),
+        ("video", 12345678901, "welcome.video"),
+        ("video", DROPPED, "welcome.video"),
+        ("from", "11:59", "welcome.from"),
+        ("from", 1020, "welcome.from"),
+        ("from", DROPPED, "welcome.from"),
+        ("until", "22:01", "welcome.until"),
+        ("until", "17:00", "welcome.until"),
+        ("until", "16:00", "welcome.until"),
+        ("until", DROPPED, "welcome.until"),
+        ("volume", 0, "welcome.volume"),
+        ("volume", 101, "welcome.volume"),
+        ("volume", 2.5, "welcome.volume"),
+        ("volume", True, "welcome.volume"),
+        ("volume", DROPPED, "welcome.volume"),
+        ("minutes", 14, "welcome.minutes"),
+        ("minutes", 361, "welcome.minutes"),
+        ("loop", True, "welcome.loop"),
+    ],
+)
+def test_a_wrong_welcome_is_named_by_its_field_and_never_quotes_the_video(
+    key: str, value: object, field: str
+) -> None:
+    welcome = dict(WELCOME)
+    if value is DROPPED:
+        del welcome[key]
+    else:
+        welcome[key] = value
+
+    with pytest.raises(tv.TvError) as err:
+        tv.parse({**MUSIC, "welcome": welcome}, household=HOUSEHOLD)
+
+    said = " ".join(err.value.errors)
+    assert f'"{field}"' in said
+    assert VIDEO not in said
+    assert VIDEO[:10] not in said
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {**MUSIC, "welcome": f"video:{VIDEO}"},
+        {**MUSIC, "welcome": {**WELCOME, f"video:{VIDEO}": None}},
+        {**MUSIC, f"video:{VIDEO}": None},
+        {**MUSIC, "welcome": [VIDEO]},
+    ],
+    ids=["a text", "a mistyped key", "a mistyped top key", "a list"],
+)
+def test_a_mistyped_line_with_the_video_is_not_quoted(data: dict[str, Any]) -> None:
+    with pytest.raises(tv.TvError) as err:
+        tv.parse(data, household=HOUSEHOLD)
+
+    assert VIDEO not in " ".join(err.value.errors)
+
+
+def test_welcome_needs_cast_presence_and_a_volume_that_fits_the_receiver() -> None:
+    with pytest.raises(tv.TvError) as err:
+        tv.parse({k: v for k, v in MUSIC.items() if k != "cast"}, household=HOUSEHOLD)
+    assert '"cast"' in str(err.value)
+
+    for household in (None, tv.Household()):
+        with pytest.raises(tv.TvError) as err:
+            tv.parse(MUSIC, household=household)
+        assert '"presence"' in str(err.value)
+
+    with pytest.raises(tv.TvError) as err:
+        tv.parse({**MUSIC, "receiver": True}, household=HOUSEHOLD)
+    assert '"welcome.volume": is not allowed with "receiver: true"' in str(err.value)
+
+    with pytest.raises(tv.TvError) as err:
+        tv.parse({**FULL, "receiver": "yes"})
+    assert '"receiver"' in str(err.value)
+
+
+def test_a_presence_taken_out_of_heating_yaml_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    heating = yaml.safe_load(HEATING.read_text(encoding="utf-8"))
+    heating["presence"] = "device_tracker.phone"
+    source = tmp_path / "heating.yaml"
+    source.write_text(yaml.safe_dump(heating), encoding="utf-8")
+    file = tmp_path / "tv.yaml"
+    file.write_text(yaml.safe_dump(MUSIC), encoding="utf-8")
+
+    assert tv.main([str(file), "--heating", str(source)]) == 0
+    out = capsys.readouterr().out
+    assert "music when coming home" in out
+    assert VIDEO not in out
+
+    del heating["presence"]
+    source.write_text(yaml.safe_dump(heating), encoding="utf-8")
+    assert tv.main([str(file), "--heating", str(source)]) == 1
+    err = capsys.readouterr().err
+    assert "presence" in err
+    assert VIDEO not in err
+
+
+def test_step_1s_validator_refuses_each_new_key_by_its_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A release from before this step knows these keys only: it names the new one."""
+    monkeypatch.setattr(tv, "TOP_KEYS", frozenset({"version", "name", "tv", "cast", "notify"}))
+
+    for key, value in (("receiver", False), ("welcome", WELCOME)):
+        with pytest.raises(tv.TvError) as err:
+            tv.parse({**FULL, key: value}, household=HOUSEHOLD)
+        assert f'Field "{key}": is not a known field' in str(err.value)
+
+
+def test_the_household_of_a_heating_yaml() -> None:
+    found = tv.household_of(
+        {
+            "presence": "zone.home",
+            "holiday": {"calendar": "calendar.holidays"},
+            "rooms": [
+                {"id": "a", "schedule": "input_boolean.guest"},
+                {"id": "b", "schedule": "schedule.b"},
+                {"id": "c", "schedule": "input_boolean.guest"},
+                {"id": "d"},
+            ],
+        }
+    )
+
+    assert found == tv.Household(("zone.home",), True, ("input_boolean.guest",))
+
+
+def _home_with(tmp_path: Path, data: dict[str, Any]) -> tuple[Path, Path]:
+    heating = yaml.safe_load(HEATING.read_text(encoding="utf-8"))
+    heating["presence"] = ["device_tracker.phone"]
+    source = tmp_path / "heating.yaml"
+    source.write_text(yaml.safe_dump(heating), encoding="utf-8")
+    file = tmp_path / "tv.yaml"
+    file.write_text(yaml.safe_dump(data), encoding="utf-8")
+    return source, file
+
+
+def _rendered(tmp_path: Path, data: dict[str, Any], language: str) -> list[Any]:
+    source, file = _home_with(tmp_path, data)
+    return [
+        yaml.safe_load(render(source, tv=file, language=language))
+        for render in (render_file, render_wall_file, partial(render_wall_file, look=NEON))
+    ]
+
+
+def _without_volume_keys(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {key: _without_volume_keys(value) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_without_volume_keys(v) for v in node if v not in ("volume_down", "volume_up")]
+    return node
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_a_receiver_takes_louder_and_quieter_from_the_three_views_and_nothing_else(
+    tmp_path: Path, language: str
+) -> None:
+    plain = _rendered(tmp_path, FULL, language)
+    behind = _rendered(tmp_path, {**FULL, "receiver": True}, language)
+
+    assert "volume_up" in yaml.safe_dump(plain[0])
+    assert behind[0] == _without_volume_keys(plain[0])
+    for before, after in zip(plain[1:], behind[1:], strict=True):
+        card = after["views"][0]["cards"][0]
+        assert card["tv"].pop("receiver") is True
+        assert after == before
+    assert check_dashboard(behind[0]) == []
+
+
+@pytest.mark.parametrize(
+    ("language", "name"), [("en", "Music when coming home"), ("de", "Musik beim Heimkommen")]
+)
+def test_welcome_adds_the_switch_to_more_and_nothing_else(
+    tmp_path: Path, language: str, name: str
+) -> None:
+    plain = _rendered(tmp_path, FULL, language)
+    music = _rendered(tmp_path, MUSIC, language)
+
+    assert check_dashboard(music[0]) == []
+    assert music[1:] == plain[1:]
+    (more,) = [view for view in music[0]["views"] if view["path"] == "more"]
+    found = [
+        card
+        for section in more["sections"]
+        for card in section["cards"]
+        if card.get("entity") == tv.WELCOME_SWITCH
+    ]
+    assert [(c["type"], c["name"], c["tap_action"]) for c in found] == [
+        ("tile", name, {"action": "toggle"})
+    ]
+    for section in more["sections"]:
+        section["cards"] = [c for c in section["cards"] if c not in found]
+    assert music[0] == plain[0]
+    assert VIDEO not in yaml.safe_dump(music)
+
+
+def test_without_the_new_keys_the_generated_files_are_step_1s(tmp_path: Path) -> None:
+    """The golden files are step 1's, untouched; the automations of a file without ``welcome``
+    are the three of step 1, whatever the household and the lamps."""
+    parsed = tv.parse(FULL)
+
+    assert tv.automations(parsed) == tv.automations(parsed, HOUSEHOLD, ["switch.lamp"])
+    assert [a["id"] for a in tv.automations(parsed)] == [
+        "cave_tv_off",
+        "cave_tv_message",
+        "cave_tv_parcels",
+    ]
+
+
+def test_the_generator_takes_the_lamps_b3_switches_off(tmp_path: Path) -> None:
+    source, file = _home_with(tmp_path, MUSIC)
+    lamps = tmp_path / "lamps.yaml"
+    lamps.write_text(
+        yaml.safe_dump(
+            {
+                "version": 1,
+                "lamps": [
+                    {"id": "desk", "name": "Desk", "entity": "switch.desk"},
+                    {
+                        "id": "hall",
+                        "name": "Hall",
+                        "entity": "switch.hall",
+                        "off_when_away": False,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    arguments = [str(source), str(tmp_path / "dashboard.yaml"), "--tv", str(file)]
+    arguments += ["--lamps", str(lamps), "--automations", str(tmp_path / "automations")]
+
+    assert main(arguments) == 0
+
+    text = (tmp_path / "automations" / "tv.yaml").read_text(encoding="utf-8")
+    (welcome,) = [a for a in yaml.safe_load(text) if a["id"] == "cave_tv_welcome"]
+    conditions = yaml.safe_dump(welcome["conditions"])
+    assert "switch.desk" in conditions
+    assert "switch.hall" not in conditions
+    assert text.count(VIDEO) == 1
+
+
+def test_every_video_and_playlist_in_the_repository_is_an_invented_one() -> None:
+    """The last of the 11 characters of a real video id is never ``_``; the one playlist named
+    anywhere is ``example-playlist_``."""
+    root = Path(__file__).resolve().parents[2]
+    videos: set[str] = set()
+    lists: set[str] = set()
+    named = re.compile(
+        r"""(?:vnd\.youtube://|[?&]v=|youtu\.be/|\bvideo["']?:\s*["']?)"""
+        r"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])"
+    )
+    starts = re.compile(r"""\bstarts["']?:\s*\[([^\]{}]*)\]""")
+    playlist = re.compile(r"""(?:[?&]list=|\bplaylist["']?:\s*["'])([A-Za-z0-9_-]{13,64})""")
+    for folder in ("custom_components", "docs", "homeassistant", "ops", "sim", "tests", "tools"):
+        for path in (root / folder).rglob("*"):
+            if path.suffix in (".py", ".yaml", ".md", ".js", ".json"):
+                text = path.read_text(encoding="utf-8")
+                videos.update(named.findall(text))
+                lists.update(playlist.findall(text))
+                for listed in starts.findall(text):
+                    videos.update(re.findall(r"""["']([A-Za-z0-9_-]{11})["']""", listed))
+
+    assert VIDEO in videos
+    assert len(videos) > 1, "the guide's songs are found too"
+    assert [video for video in videos if not video.endswith("_")] == []
+    assert lists == {"example-playlist_"}
+
+
+# ---- a playlist --------------------------------------------------------------------------------
+
+PLAYLIST = "example-playlist_"
+STARTS = [VIDEO, "example-2__"]
+LISTED = {key: value for key, value in WELCOME.items() if key != "video"}
+LISTED |= {"playlist": PLAYLIST, "starts": STARTS}
+
+
+def test_a_playlist_with_its_starts() -> None:
+    found = tv.parse({**FULL, "welcome": LISTED}, household=HOUSEHOLD).welcome
+
+    assert found is not None
+    assert (found.video, found.playlist, found.starts) == (None, PLAYLIST, tuple(STARTS))
+    many = [f"example{number:03}_" for number in range(50)]
+    assert tv.parse({**FULL, "welcome": {**LISTED, "starts": many}}, household=HOUSEHOLD)
+
+
+@pytest.mark.parametrize(
+    ("change", "field"),
+    [
+        ({"video": VIDEO}, '"welcome.playlist": is not allowed beside'),
+        ({"playlist": DROPPED}, '"welcome.starts": needs "welcome.playlist"'),
+        ({"playlist": DROPPED, "starts": DROPPED}, '"welcome.video"'),
+        ({"starts": DROPPED}, '"welcome.starts": must be a list'),
+        ({"starts": []}, '"welcome.starts": must be a list'),
+        ({"starts": VIDEO}, '"welcome.starts": must be a list'),
+        ({"starts": [f"example{n:03}_" for n in range(51)]}, '"welcome.starts": must be a list'),
+        ({"starts": [VIDEO, "short"]}, '"welcome.starts", entry 2'),
+        ({"starts": [f"{VIDEO}&t=1"]}, '"welcome.starts", entry 1'),
+        ({"starts": ["a'}}{{x_1_"]}, '"welcome.starts", entry 1'),
+        ({"starts": [12345678901]}, '"welcome.starts", entry 1'),
+        ({"starts": [VIDEO, VIDEO]}, "already in the list"),
+        ({"playlist": f"https://www.youtube.com/playlist?list={PLAYLIST}"}, '"welcome.playlist"'),
+        ({"playlist": f"{PLAYLIST}&index=2"}, '"welcome.playlist"'),
+        ({"playlist": f"{PLAYLIST}#t"}, '"welcome.playlist"'),
+        ({"playlist": VIDEO}, '"welcome.playlist"'),
+        ({"playlist": "x" * 65}, '"welcome.playlist"'),
+        ({"playlist": None}, '"welcome.playlist"'),
+        ({"minutes": 60}, '"welcome.minutes": is not allowed with "welcome.playlist"'),
+        ({"minutes": 120}, '"welcome.minutes": is not allowed'),
+    ],
+)
+def test_a_wrong_playlist_is_named_by_its_field_and_quotes_no_id(
+    change: dict[str, Any], field: str
+) -> None:
+    welcome = {**LISTED, **change}
+    welcome = {key: value for key, value in welcome.items() if value is not DROPPED}
+
+    with pytest.raises(tv.TvError) as err:
+        tv.parse({**FULL, "welcome": welcome}, household=HOUSEHOLD)
+
+    said = " ".join(err.value.errors)
+    assert field in said
+    assert PLAYLIST not in said
+    assert "example-" not in said

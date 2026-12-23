@@ -1,9 +1,16 @@
-# The TV's two helpers (concept section 23, work package 82). The button "Switch off" of the
+# The TV's three helpers (concept section 23, work package 82). The button "Switch off" of the
 # dashboards: a press does nothing by itself; the automation that tools/render_dashboard.py makes
 # from the applied cave/tv.yaml switches the TV off, also on "Everything off" and "Good night". The
 # text holds the parcels shown on the TV today (rule F15): the date, and per parcel the carrier
 # and its window, never a message. It has no `initial`, so a restart keeps it; the recorder leaves
-# it out. A home without tv.yaml has the two helpers and nothing that reads them.
+# it out. The switch "Music when coming home" (rules F8 to F12) has no `initial` either: off the
+# first time, then as left. A home without tv.yaml has the three helpers and nothing that reads
+# them.
+input_boolean:
+  cave_tv_welcome:
+    name: "Cave: music when coming home"
+    icon: mdi:music
+
 input_button:
   cave_tv_off:
     name: "Cave: TV off"
