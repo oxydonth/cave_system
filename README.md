@@ -58,6 +58,10 @@ add the unit and its own checklist; a home without a cooling configuration has n
 Optional, after step 6: [lamps](docs/lamps.md) on Shelly plugs, switched from the dashboard and
 the phone and off when nobody is home, with its own checklist; a home without a lamps
 configuration has none of it.
+Optional, after step 6: an [indoor camera](docs/cameras.md) (Ring, through its maker's cloud), a
+message on movement while nobody is home, detection off while somebody is, the live picture on a
+tap, with its own checklist; no alarm system, and a home without a camera configuration has none
+of it.
 Optional, after step 6: [laundry](docs/laundry.md), a notification when the washing machine or
 the dryer is done, from the power its smart plug measures, which nothing ever switches, with its
 own checklist; a home without a laundry configuration has none of it.

@@ -20,7 +20,8 @@ const TEXT = {
     askBack: "Let the heating follow the schedule again?", failed: "That did not work", minutes: "min", hours: "h",
     off_off: "Off", unit: "°C", page: "Open the room's page",
     allOff: "Everything off", goodNight: "Good night", lampsOn: "On", noLamp: "No lamp is on.", noneReached: "No reachable lamp is on.",
-    stays: "stays on", lampsLost: "Not reachable", winOpen: "Window open", winMaybe: "Maybe open", winNone: "No open window known.", winSeen: "Watched: {n} of {m} rooms."},
+    stays: "stays on", lampsLost: "Not reachable", winOpen: "Window open", winMaybe: "Maybe open", winNone: "No open window known.", winSeen: "Watched: {n} of {m} rooms.",
+    watching: "watching", notWatching: "not watching", paused: "paused"},
   de: {comfort: "Komfort", eco: "Eco", boost: "Boost", override: "Von Hand", away: "Abwesend", window: "Fenster offen",
     room_off: "Aus", summer: "Sommer", mould: "Schimmelschutz", holiday: "Urlaub", warmup: "Aufheizen", preheat: "Vorheizen",
     parcel: "Paket", parcels: "Pakete", parcelDone: "Paket zugestellt", onWay: "unterwegs", today: "heute", tomorrow: "morgen", by: "bis", pickup: "abholbereit",
@@ -38,7 +39,8 @@ const TEXT = {
     askBack: "Heizung wieder nach Zeitplan laufen lassen?", failed: "Hat nicht geklappt", minutes: "Min.", hours: "Std.",
     off_off: "Aus", unit: "°C", page: "Seite des Raums öffnen",
     allOff: "Alles aus", goodNight: "Gute Nacht", lampsOn: "An", noLamp: "Keine Lampe ist an.", noneReached: "Keine erreichbare Lampe ist an.",
-    stays: "bleibt an", lampsLost: "Nicht erreichbar", winOpen: "Fenster offen", winMaybe: "Vielleicht offen", winNone: "Kein offenes Fenster bekannt.", winSeen: "Überwacht: {n} von {m} Räumen."},
+    stays: "bleibt an", lampsLost: "Nicht erreichbar", winOpen: "Fenster offen", winMaybe: "Vielleicht offen", winNone: "Kein offenes Fenster bekannt.", winSeen: "Überwacht: {n} von {m} Räumen.",
+    watching: "beobachtet", notWatching: "beobachtet nicht", paused: "pausiert"},
 };
 const WEATHER = {"clear-night": "mdi:weather-night", cloudy: "mdi:weather-cloudy", fog: "mdi:weather-fog", hail: "mdi:weather-hail",
   lightning: "mdi:weather-lightning", "lightning-rainy": "mdi:weather-lightning-rainy", partlycloudy: "mdi:weather-partly-cloudy",
@@ -135,6 +137,7 @@ class CaveWallCard extends HTMLElement {
     for (const l of c.lamps || []) take("homeassistant.toggle", l.entity, /^(switch|light)\./);
     if (c.home_mode) take("select.select_option", c.home_mode, /^select\.cave_home_mode$/);
     for (const b of [c.everything_off, c.good_night?.button]) if (b) take("input_button.press", b, /^input_button\.cave_(everything_off|good_night)$/);
+    for (const k of c.cameras || []) if (k.live && !/^camera\.[a-z0-9_]+$/.test(k.live)) throw new Error(`not a camera: ${k.live}`);
     this._may = may; this._c = c; this._sel = 0; this._hist = {}; this._local = null; this._pending = null;
     if (!this.shadowRoot) this.attachShadow({mode: "open"});
     this._build(); if (this.isConnected) { this._watch(); this._load(); this._draw(); }
@@ -315,6 +318,10 @@ class CaveWallCard extends HTMLElement {
     (c.lamps || []).forEach((l, i) => { const s = this._st(l.entity), on = s && s.state === "on";
       out.push(`<button class="act glass ${on ? "lit" : ""} ${spans[i] === 2 ? "small" : ""}" style="grid-column:span ${spans[i]}" data-lamp="${esc(l.entity)}" aria-pressed="${!!on}"><i><ha-icon icon="mdi:floor-lamp"></ha-icon></i><span>${esc(l.name)}<small>${esc(on ? this._t("on") : s && s.state === "off" ? this._t("off") : this._t("unreachable"))}</small></span></button>`); });
     const act = (attr, icon, label, small) => out.push(`<button class="act glass" style="grid-column:span 3" ${attr}><i><ha-icon icon="${icon}"></ha-icon></i><span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</span></button>`);
+    const empty = this._st(c.occupied)?.state === "off", paused = this._st(c.camera_pause)?.state === "on";
+    (c.cameras || []).forEach(k => { const s = this._st(k.detection)?.state;
+      if (!empty && s !== "on") return;   // while somebody is home only a camera that still watches; nothing is loaded before a tap
+      act(k.live ? `data-more="${esc(k.live)}"` : "", "mdi:cctv", k.name, this._t(s === "on" ? "watching" : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); });
     if (c.home_mode) {
       const go = `data-go="${esc(c.settings_path)}"`;
       if (!m || !["auto", "away", "off"].includes(m.state)) act(go, "mdi:alert-circle-outline", this._t("heating"), this._t("unreachable"));

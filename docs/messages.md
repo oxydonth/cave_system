@@ -5,7 +5,7 @@ Which one is used is set by the helper **Notify: message language**
 replaced by a value when the message is made. Some entries are pieces of other sentences.
 
 This page is written from the tables the system reads (`texts.py` of each integration and of the
-`cave` command, and the notification package) and checked against them by
+`cave` command, the notification package and `tools/cameras.py`) and checked against them by
 `tests/docs/test_messages.py`: change a table, then this page.
 
 ## Notification package
@@ -574,6 +574,7 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | lamps validator | der Lampendatei |
 | laundry validator | der Wäschedatei |
 | parcels validator | der Paketdatei |
+| cameras validator | der Kameradatei |
 | plan validator | der Grundrissdatei |
 | CAVE_BACKUP_KEEP={value} in .env must be a whole number of at least 1 | CAVE_BACKUP_KEEP={value} in .env muss eine ganze Zahl ab 1 sein |
 | {cause}. .env is read as a regular file, as {override} is: put the file itself in its place, then run `sudo ./cave backup` | Die .env ist keine normale Datei. Lege die Datei selbst an ihre Stelle und starte dann `sudo ./cave backup` |
@@ -644,3 +645,12 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | this release's validators do not accept the home's files in the backup | die Prüfungen dieser Version nehmen die Dateien der Wohnung in der Sicherung nicht an |
 | a validator could not run | eine Prüfung konnte nicht laufen |
 | the backup could not be unpacked (a full disk?) | die Sicherung ließ sich nicht entpacken (Platte voll?) |
+
+## Indoor camera
+
+| English | Deutsch |
+|---|---|
+| Camera | Kamera |
+| %(name)s saw a movement at %(time)s. | %(name)s: Bewegung um %(time)s Uhr. |
+| %(name)s: its motion detection could not be set. Look in the camera maker's app. | %(name)s: Die Bewegungserkennung ließ sich nicht einstellen. Sieh in der App des Kameraherstellers nach. |
+| Open live picture | Live-Bild öffnen |

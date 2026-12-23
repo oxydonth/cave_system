@@ -382,6 +382,10 @@ needs, so presence from the FRITZ!Box is unproven until it runs against a real o
 - [ ] **A sleeping phone.** Leave the phone idle on a table for an hour with the screen off. The home
   must stay occupied. If it flips to away, raise `away_delay` in `heating.yaml` or the tracker's
   **consider home** option ([phone-and-remote.md](phone-and-remote.md#35-what-the-away-delay-does)).
+- [ ] **With an indoor camera** ([cameras.md](cameras.md)): turn the Wi-Fi of one phone off while its
+  owner stays at home and nobody else's listed phone is there. After the away delay the home counts as
+  empty and the camera watches the person at home. Check that this is what you expect, and that
+  **Camera paused** stops it.
 - Result: tracker takes ______ to leave; occupied changes after ______ .
 
 ## 5. Recording a real device's messages for the simulators

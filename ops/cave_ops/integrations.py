@@ -1,9 +1,9 @@
 """The optional files and integrations of a home, in one table (concept sections 4.2, 4.4, 4.5).
 
 Beside ``heating.yaml`` a home may have ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
-``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml`` and ``plan.yaml``. Each is one row of
-``ROWS``: the file a person edits, its applied copy, the validator that judges both, what that
-validator reads beside the file, and, for the five that are Home Assistant integrations, the
+``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml`` and ``plan.yaml``. Each is one
+row of ``ROWS``: the file a person edits, its applied copy, the validator that judges both, what
+that validator reads beside the file, and, for the five that are Home Assistant integrations, the
 component and the repair issues by which it says that it refused its applied copy. The health
 check, ``update``'s check of a new release, ``restore``'s check of the applied copies, ``apply``,
 ``demo``, ``status`` and the dashboard's arguments each read the rows in order; none of them names
@@ -18,7 +18,7 @@ and reloads. A reader looks ``ROWS`` up when it runs, never when it is imported.
 
 Not in the table: ``heating.yaml``, which is not optional and which every other file is judged
 against, and what only one command does for one row (``apply``'s and ``demo``'s radio set-up
-for the costs, the lamps' automations).
+for the costs, the lamps' and cameras' automations).
 """
 
 from __future__ import annotations
@@ -98,8 +98,8 @@ class Integration:
     """The file's name, in ``cave/`` and in ``cave/.applied/``: ``costs.yaml``."""
     component: str | None
     """The Home Assistant integration that reads the applied copy (``cave_costs``), or ``None``
-    for a file that is no integration (the lamps' and the plan's): nothing is asked of Home
-    Assistant about it, and nothing reloaded."""
+    for a file that is no integration (the lamps', the cameras' and the plan's): nothing is asked
+    of Home Assistant about it, and nothing reloaded."""
     edited: Callable[[Paths], Path]
     """The file as a person edits it."""
     applied: Callable[[Paths], Path]
@@ -229,6 +229,23 @@ PARCELS = Integration(
     stay="the parcels stay",
     generator_flag="--parcels",
 )
+CAMERAS = Integration(
+    key="cameras",
+    name="cameras.yaml",
+    component=None,
+    edited=lambda paths: paths.cameras,
+    applied=lambda paths: paths.cameras_applied,
+    demo_source=Path("sim") / "demo" / "cameras.yaml",
+    # Against the files whose entities no camera may name: the garage door's relay would be
+    # switched as a detection, and a movement must decide nothing (rules C6 and C7).
+    validate=_validator("cameras", with_heating=True),
+    validation_result=_result("cameras"),
+    store_applied=_store("cameras"),
+    needs=("garage", "lamps", "laundry"),
+    stay="the cameras stay",
+    generator_flag="--cameras",
+    also_untouched=", the cameras' automations",
+)
 PLAN = Integration(
     key="plan",
     name="plan.yaml",
@@ -246,7 +263,16 @@ PLAN = Integration(
     generator_flag="--plan",
 )
 
-ROWS: tuple[Integration, ...] = (COSTS, GARAGE, COOLING, LAMPS, LAUNDRY, PARCELS, PLAN)
+ROWS: tuple[Integration, ...] = (
+    COSTS,
+    GARAGE,
+    COOLING,
+    LAMPS,
+    LAUNDRY,
+    PARCELS,
+    CAMERAS,
+    PLAN,
+)
 
 
 def components() -> tuple[Integration, ...]:

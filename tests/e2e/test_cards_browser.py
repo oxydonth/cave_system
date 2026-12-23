@@ -655,6 +655,62 @@ def test_a_parcels_text_with_markup_is_shown_as_text(browser: Browser) -> None:
     quiet(card)
 
 
+# ----------------------------------------------------------------- the indoor camera (WP74)
+
+
+def camera_config(**camera: str) -> dict[str, Any]:
+    """The wall's configuration with one made-up camera, as the generator writes it."""
+    return cards.wall_config() | {
+        "occupied": "binary_sensor.cave_home_occupied",
+        "camera_pause": "input_boolean.cave_camera_pause",
+        "cameras": [
+            {"name": MARKUP, "detection": "switch.hall_detection", "live": "camera.hall"} | camera
+        ],
+    }
+
+
+def test_the_camera_is_on_the_wall_while_nobody_is_home_or_it_still_watches(
+    browser: Browser,
+) -> None:
+    card = cards.open_card(browser, "wall", camera_config())
+    selector = "[data-more='camera.hall']"
+    for occupied, detection, shown in [
+        ("on", "off", 0),
+        ("unknown", "off", 0),
+        ("unavailable", "unavailable", 0),
+        ("off", "off", 1),
+        ("off", "unavailable", 1),
+        ("on", "unavailable", 0),
+        ("on", "on", 1),  # it could not be switched off: not hidden
+    ]:
+        card.js(
+            "([o, d]) => { S('binary_sensor.cave_home_occupied', o); "
+            "S('switch.hall_detection', d); push(); }",
+            [occupied, detection],
+        )
+        card.wait(100)
+        assert card.js("q => all(q).length", selector) == shown, (occupied, detection)
+    card.js("S('binary_sensor.cave_home_occupied', 'off'); push();")
+    card.wait(100)
+    assert "watching" in card.text(selector)
+    assert MARKUP in card.text(selector)
+    assert card.js("all('img, video, iframe').length") == 0
+    card.js("q => sr(q).click()", selector)
+    assert card.js("events") == ["camera.hall"]
+    assert card.calls() == []
+    quiet(card)
+
+
+def test_a_live_picture_that_is_no_camera_is_refused(browser: Browser) -> None:
+    card = cards.open_card(browser, "wall", None)
+    refused = card.js(
+        """c => { try { document.createElement('cave-wall-card').setConfig(c); return false; }
+          catch (e) { return true; } }""",
+        camera_config(live="lock.front_door"),
+    )
+    assert refused
+
+
 # ----------------------------------------------------------------- the plan
 
 

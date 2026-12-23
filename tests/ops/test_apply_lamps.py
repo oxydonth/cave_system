@@ -374,6 +374,6 @@ def test_apply_never_records_automations_it_cannot_read_as_loaded(
     result = run_cave("apply")
 
     assert result.code == 1
-    assert "The lamps' automations are not known to be loaded" in result.err
+    assert "The generated automations are not known to be loaded" in result.err
     assert record(home)["automations"] is None
     assert _update_dashboard.owed(ctx) == HEAD

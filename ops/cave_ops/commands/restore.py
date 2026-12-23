@@ -643,8 +643,8 @@ def _restore(
             "restore",
             "restored copy rejected",
             "The state was restored, but this release's validator rejects an applied copy from "
-            "the archive: the heating, the costs, the door, the cooling, the lamps or the laundry "
-            "it describes does not run until it is fixed and applied.",
+            "the archive: the heating, the costs, the door, the cooling, the lamps, the laundry or "
+            "the cameras it describes does not run until it is fixed and applied.",
         )
     if args.no_start:
         message = msg(

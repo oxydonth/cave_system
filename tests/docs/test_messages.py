@@ -15,6 +15,8 @@ from types import ModuleType
 
 import yaml
 
+from tools.cameras import TEXTS as CAMERA_TEXTS
+
 ROOT = Path(__file__).parents[2]
 PAGE = ROOT / "docs" / "messages.md"
 PACKAGE = ROOT / "homeassistant" / "packages" / "cave_notifications.yaml"
@@ -33,7 +35,7 @@ Which one is used is set by the helper **Notify: message language**
 replaced by a value when the message is made. Some entries are pieces of other sentences.
 
 This page is written from the tables the system reads (`texts.py` of each integration and of the
-`cave` command, and the notification package) and checked against them by
+`cave` command, the notification package and `tools/cameras.py`) and checked against them by
 `tests/docs/test_messages.py`: change a table, then this page.
 """
 
@@ -76,6 +78,7 @@ def section(title: str, table: Mapping[str, Mapping[str, str]]) -> str:
 def page() -> str:
     parts = [HEAD, section("Notification package", package_table())]
     parts += [section(title, tables_of(ROOT / folder)) for folder, title in SECTIONS]
+    parts.append(section("Indoor camera", CAMERA_TEXTS))
     return "".join(parts)
 
 

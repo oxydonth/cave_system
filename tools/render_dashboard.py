@@ -7,6 +7,7 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--garage /config/cave/.applied/garage.yaml] \\
         [--cooling /config/cave/.applied/cooling.yaml] \\
         [--lamps /config/cave/.applied/lamps.yaml] [--automations /config/cave/.automations] \\
+        [--cameras /config/cave/.applied/cameras.yaml] \\
         [--laundry /config/cave/.applied/laundry.yaml] \\
         [--parcels /config/cave/.applied/parcels.yaml] \\
         [--plan /config/cave/.applied/plan.yaml]
@@ -72,10 +73,12 @@ import yaml
 # as /cave/tools/render_dashboard.py, also with `python -I`, which puts no directory on the path,
 # it is the file beside this one.
 if __package__:
+    from tools import cameras as camera_file
     from tools import lamps as lamp_file
     from tools import plan as plan_file
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import cameras as camera_file  # type: ignore[import-not-found, no-redef]
     import lamps as lamp_file  # type: ignore[import-not-found, no-redef]
     import plan as plan_file  # type: ignore[import-not-found, no-redef]
 
@@ -144,6 +147,7 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
         {"type", "rooms", "people", "machines", "weather", "outdoor_temperature"}
         | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
         | {"maintenance_path", "everything_off", "good_night", "parcels"}
+        | {"cameras", "occupied", "camera_pause"}
     ),
     "custom:cave-plan-card": frozenset(
         {"type", "floors", "people", "outdoor_temperature", "outdoor_humidity", "weather"}
@@ -1101,6 +1105,94 @@ def remote_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
     return [{"type": "markdown", "content": remote_template(lamps.remote)}]
 
 
+# The indoor camera (work package 74, concept section 20). A tile cannot say "watching", so each
+# camera is a markdown card that does, in the message language; a tap opens Home Assistant's own
+# live view. Nothing here names a picture: no card asks for one before the tap.
+CAMERAS_HEADING = "Cameras"
+CAMERAS_NOTE = (
+    "Not an alarm system: without power, internet or the camera maker's servers it sees nothing "
+    "and says nothing."
+)
+CAMERA_LINE = """\
+{% set de = is_state('input_select.cave_message_language', 'Deutsch') -%}
+**{{ NAME }}**: {% if is_state(SWITCH, 'on') -%}
+{{ 'beobachtet' if de else 'watching' }}
+{%- elif is_state(SWITCH, 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
+{{ 'pausiert' if de else 'paused' }}
+{%- elif is_state(SWITCH, 'off') -%}
+{{ 'beobachtet nicht' if de else 'not watching' }}
+{%- else -%}
+{{ 'nicht erreichbar' if de else 'not reachable' }}
+{%- endif %}
+"""
+CAMERA_TAP_LINE = "\n{{ 'Tippe f\u00fcr das Live-Bild.' if de else 'Tap for the live picture.' }}\n"
+
+
+def camera_card(camera: camera_file.Camera) -> Card:
+    """One camera: its name, whether its detection is watching, and, with ``live``, a tap to Home
+    Assistant's own view of the live picture."""
+    values = {
+        "NAME": json.dumps(markdown_text(camera.name), ensure_ascii=False),
+        "SWITCH": json.dumps(camera.detection),
+    }
+    # In one pass: a name that holds the other placeholder stays as it is written.
+    content = re.sub("NAME|SWITCH", lambda found: values[found[0]], CAMERA_LINE)
+    card: Card = {"type": "markdown", "content": content}
+    if camera.live is None:
+        return card
+    card["content"] = content + CAMERA_TAP_LINE
+    card["tap_action"] = {"action": "more-info", "entity": camera.live}
+    return card
+
+
+def pause_tile() -> Card:
+    """The helper "Camera paused": a tap switches it."""
+    return {
+        "type": "tile",
+        "entity": camera_file.PAUSE,
+        "name": "Camera paused",
+        "icon": "mdi:cctv-off",
+        "tap_action": {"action": "toggle"},
+        "icon_tap_action": {"action": "toggle"},
+        "hold_action": {"action": "more-info"},
+        "double_tap_action": dict(NO_ACTION),
+        "grid_options": {"columns": "full"},
+    }
+
+
+def camera_cards(cameras: Sequence[camera_file.Camera]) -> list[Card]:
+    """The heading, a card per camera, the pause and what the camera is not; nothing for none."""
+    if not cameras:
+        return []
+    return [
+        {"type": "heading", "heading": CAMERAS_HEADING, "icon": "mdi:cctv"},
+        *(camera_card(camera) for camera in cameras),
+        pause_tile(),
+        {"type": "markdown", "content": CAMERAS_NOTE, "text_only": True},
+    ]
+
+
+def away_camera_cards(cameras: Sequence[camera_file.Camera]) -> list[Card]:
+    """The cameras on the start view: each while nobody is home, and also while somebody is home
+    as long as its detection is on, so that a camera that could not be switched off is not hidden
+    (rules C3 and C8)."""
+    return [
+        camera_card(camera)
+        | {
+            "visibility": [
+                {
+                    "condition": "or",
+                    "conditions": [
+                        {"condition": "state", "entity": OCCUPIED, "state": "off"},
+                        {"condition": "state", "entity": camera.detection, "state": "on"},
+                    ],
+                }
+            ]
+        }
+        for camera in cameras
+    ]
+
+
 # "Everything off" and "Good night" (work package 76, concept section 18.3, B10 to B16). Their
 # words and the two lines under them follow the message language (section 4.5): a tile cannot
 # change its name, so each button is two tiles of which one is shown.
@@ -1411,7 +1503,12 @@ def _mould_room_sections(room: Room) -> list[dict[str, Any]]:
     ]
 
 
-def _room_view(room: Room, preheat: bool, lamps: Sequence[lamp_file.Lamp] = ()) -> dict[str, Any]:
+def _room_view(
+    room: Room,
+    preheat: bool,
+    lamps: Sequence[lamp_file.Lamp] = (),
+    cameras: Sequence[camera_file.Camera] = (),
+) -> dict[str, Any]:
     """The room's own page: its full card, its warm-up buttons and its week, and the tiles of the
     lamps that name the room."""
     more: list[Card] = [
@@ -1420,6 +1517,8 @@ def _room_view(room: Room, preheat: bool, lamps: Sequence[lamp_file.Lamp] = ()) 
         *_week_cards([room], preheat),
     ]
     lit = [_section(lamp_cards(lamps))] if lamps else []
+    if cameras:
+        lit.append(_section(camera_cards(cameras)))
     return {
         "title": room.name,
         "path": room_path(room),
@@ -3275,6 +3374,7 @@ def more_words(
     cooling: Cooling | None,
     laundry: Laundry | None,
     parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> str:
     """What the "More" view holds, in the order it shows it, for the entry that opens it."""
     # Short words: the card's line stays within the generated file's lines (yamllint, 120).
@@ -3291,6 +3391,8 @@ def more_words(
         parts.append("laundry")
     if parcels:
         parts.append("parcels")
+    if cameras is not None and cameras.cameras:
+        parts.append("cameras")
     if home.rooms or home.watched_rooms:
         parts.append("temperatures")
     parts.append("maintenance")
@@ -3307,6 +3409,7 @@ def _start_view(
     lamps: lamp_file.Lamps | None,
     laundry: Laundry | None,
     parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> dict[str, Any]:
     """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
     every room on one line with its open window, the lamps, what has something to say now (the
@@ -3318,7 +3421,8 @@ def _start_view(
     to_say.extend(laundry_status(machine) for machine in (laundry.machines if laundry else ()))
     if parcels:
         to_say.append(parcels_status())
-    more = _link("More", more_words(home, garage, cooling, laundry, parcels), MORE_PATH)
+    more = _link("More", more_words(home, garage, cooling, laundry, parcels, cameras), MORE_PATH)
+    watching = away_camera_cards(cameras.cameras if cameras is not None else ())
     # Under the lamps' tiles the two buttons with their lines (B13, B14), and what the remote's
     # buttons do (B7).
     lit = [
@@ -3335,6 +3439,7 @@ def _start_view(
             _section([_banner(home.rooms), *_who_is_home(home)]),
             _section(_rooms_cards(home)),
             *([_section(lit)] if lit else []),
+            *([_section(watching)] if watching else []),
             _section([*to_say, more]),
         ],
     }
@@ -3346,6 +3451,7 @@ def _more_view(
     cooling: Cooling | None,
     laundry: Laundry | None,
     parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> dict[str, Any]:
     """What moved off the start view, each section as it was: the ways to maintenance and the
     insights, the home's settings, the mould risk, the week plan, the garage door, the cooled
@@ -3368,6 +3474,7 @@ def _more_view(
         )
     week = _week_cards(home.rooms, home.preheat)
     graph = temperature_graph(home)
+    seen = camera_cards(cameras.cameras if cameras is not None else ())
     return {
         "title": "More",
         "path": MORE_PATH,
@@ -3382,6 +3489,7 @@ def _more_view(
             *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
             *([_laundry_section(laundry)] if laundry is not None else []),
             *([_parcels_section()] if parcels else []),
+            *([_section(seen)] if seen else []),
             *([_section(graph)] if graph else []),
         ],
     }
@@ -3489,6 +3597,7 @@ def wall_card(
     lamps: lamp_file.Lamps | None = None,
     laundry: Laundry | None = None,
     parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> Card:
     """The wall card's configuration: the rooms in the file's order, then the watched ones."""
     rooms: list[Card] = []
@@ -3533,6 +3642,15 @@ def wall_card(
             {"entity": f"sensor.cave_attention_{kind}", "kind": kind} for kind in ATTENTION_KINDS
         ],
     }
+    if cameras is not None and cameras.cameras:
+        # Shown only while the occupancy sensor is off; a tap opens the live view, nothing else.
+        found["occupied"] = OCCUPIED
+        found["camera_pause"] = camera_file.PAUSE
+        found["cameras"] = [
+            {"name": camera.name, "detection": camera.detection}
+            | ({"live": camera.live} if camera.live else {})
+            for camera in cameras.cameras
+        ]
     if home.rooms:
         found["home_mode"] = HOME_MODE
     if lamps is not None and lamps.lamps:
@@ -3553,10 +3671,11 @@ def wall_dashboard(
     lamps: lamp_file.Lamps | None = None,
     laundry: Laundry | None = None,
     parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> dict[str, Any]:
     """The wall dashboard: one card that fills the screen, or a note in a home without rooms."""
     if home.rooms or home.watched_rooms:
-        card = wall_card(home, lamps, laundry, parcels)
+        card = wall_card(home, lamps, laundry, parcels, cameras)
     else:
         card = {
             "type": "markdown",
@@ -3740,27 +3859,37 @@ def build_dashboard(
     laundry: Laundry | None = None,
     plan: plan_file.Plan | None = None,
     parcels: bool = False,
+    cameras: camera_file.Cameras | None = None,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
     tile per lamp on the start view and on the page of the room it names, with ``laundry`` the
-    laundry's card, with ``plan`` the plan view, with ``parcels`` the parcels' cards.
+    laundry's card, with ``plan`` the plan view, with ``parcels`` the parcels' cards, with
+    ``cameras`` a card per camera on More and on the page of its room, and on the start view
+    while nobody is home.
 
     The tabs are the start view (Home), Costs (with costs), Plan (with a plan) and More; after
     them, as subviews, maintenance and the insights, whose back arrow leads to More, and each
     room's page, which its line opens and whose back arrow leads to the start view.
     """
-    views: list[dict[str, Any]] = [_start_view(home, garage, cooling, lamps, laundry, parcels)]
+    views: list[dict[str, Any]] = [
+        _start_view(home, garage, cooling, lamps, laundry, parcels, cameras)
+    ]
     if costs is not None:
         views.append(_costs_view(costs, cooling))
     if plan is not None:
         views.append(_plan_view(plan, home, lamps, laundry))
-    views.append(_more_view(home, garage, cooling, laundry, parcels))
+    views.append(_more_view(home, garage, cooling, laundry, parcels, cameras))
     views.append(_subview_of_more(_maintenance_view(home)))
     if home.insights:
         views.append(_subview_of_more(_insights_view(home)))
     views.extend(
-        _room_view(room, home.preheat, lamps.in_room(room.id) if lamps is not None else ())
+        _room_view(
+            room,
+            home.preheat,
+            lamps.in_room(room.id) if lamps is not None else (),
+            cameras.in_room(room.id) if cameras is not None else (),
+        )
         for room in home.rooms
     )
     dashboard: dict[str, Any] = {"title": "Heating", "views": views}
@@ -3957,6 +4086,22 @@ def load_lamps(
         raise DashboardError(" ".join(err.errors)) from None
 
 
+def load_cameras(
+    path: Path,
+    source: Path,
+    garage: Path | None = None,
+    lamps: Path | None = None,
+    laundry: Path | None = None,
+) -> camera_file.Cameras:
+    """Read and validate a ``cameras.yaml`` against the ``heating.yaml`` at ``source`` and the
+    other files, if any, with the validator's own rules (``tools/cameras.py``). A problem is one
+    line."""
+    try:
+        return camera_file.load(path, source, garage, lamps, laundry)
+    except camera_file.CamerasError as err:
+        raise DashboardError(" ".join(err.errors)) from None
+
+
 def load_plan(
     path: Path, source: Path, lamps: Path | None = None, laundry: Path | None = None
 ) -> plan_file.Plan:
@@ -3980,9 +4125,11 @@ def render_file(
     laundry: Path | None = None,
     plan: Path | None = None,
     parcels: Path | None = None,
+    cameras: Path | None = None,
 ) -> str:
     """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
-    ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``) and return the dashboard text."""
+    ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``, a ``cameras.yaml``) and return the
+    dashboard text."""
     home = load_home(source)
     cost_view = load_costs(costs, home) if costs is not None else None
     door = load_garage(garage) if garage is not None else None
@@ -3991,7 +4138,8 @@ def render_file(
     machines = load_laundry(laundry) if laundry is not None else None
     placed = load_plan(plan, source, lamps, laundry) if plan is not None else None
     mail = load_parcels(parcels) if parcels is not None else False
-    dashboard = build_dashboard(home, cost_view, door, cooled, lit, machines, placed, mail)
+    seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
+    dashboard = build_dashboard(home, cost_view, door, cooled, lit, machines, placed, mail, seen)
     return render(dashboard)
 
 
@@ -4001,24 +4149,37 @@ def render_wall_file(
     lamps: Path | None = None,
     laundry: Path | None = None,
     parcels: Path | None = None,
+    cameras: Path | None = None,
 ) -> str:
     """The text of ``dashboards/wall.yaml`` for the same files."""
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
     mail = load_parcels(parcels) if parcels is not None else False
-    return render(wall_dashboard(load_home(source), lit, machines, mail), WALL_HEADER)
+    seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
+    return render(wall_dashboard(load_home(source), lit, machines, mail, seen), WALL_HEADER)
 
 
 def automation_files(
-    source: Path, lamps: Path | None, garage: Path | None = None, laundry: Path | None = None
+    source: Path,
+    lamps: Path | None,
+    garage: Path | None = None,
+    laundry: Path | None = None,
+    cameras: Path | None = None,
 ) -> dict[str, str]:
     """The files of the directory of generated automations, by name, for a ``heating.yaml`` and
     the applied ``lamps.yaml``, if there is one: B3's automations, the remote's, the dusk rule's
-    and the buttons' in ``lamps.yaml`` while the file has a lamp; nothing without one."""
-    if lamps is None:
-        return {}
-    found = lamp_file.automations(load_lamps(lamps, source, garage, laundry))
-    return {lamp_file.AUTOMATIONS_FILE: lamp_file.render_automations(found)} if found else {}
+    and the buttons' in ``lamps.yaml`` while the file has a lamp; the cameras' rules C1 to C5 in
+    ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera."""
+    files: dict[str, str] = {}
+    if lamps is not None:
+        found = lamp_file.automations(load_lamps(lamps, source, garage, laundry))
+        if found:
+            files[lamp_file.AUTOMATIONS_FILE] = lamp_file.render_automations(found)
+    if cameras is not None:
+        seen = load_cameras(cameras, source, garage, lamps, laundry)
+        if items := camera_file.automations(seen):
+            files[camera_file.AUTOMATIONS_FILE] = camera_file.render_automations(items)
+    return files
 
 
 def write_automations(directory: Path, files: Mapping[str, str]) -> None:
@@ -4042,7 +4203,8 @@ def write_automations(directory: Path, files: Mapping[str, str]) -> None:
         _write_atomically(directory / name, text)
     for entry in sorted(directory.iterdir()):
         stale = (entry.suffix == ".yaml" and entry.name not in files) or any(
-            entry.name.startswith(f".{name}.") for name in (*files, lamp_file.AUTOMATIONS_FILE)
+            entry.name.startswith(f".{name}.")
+            for name in (*files, lamp_file.AUTOMATIONS_FILE, camera_file.AUTOMATIONS_FILE)
         )
         if stale and (entry.is_symlink() or entry.is_file()):
             entry.unlink()
@@ -4105,6 +4267,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "with dusk (concept section 18)",
     )
     parser.add_argument(
+        "--cameras",
+        type=Path,
+        help="the applied cameras.yaml: adds a card per camera, and with --automations the "
+        "automations of concept section 20",
+    )
+    parser.add_argument(
         "--laundry",
         type=Path,
         help="the applied laundry.yaml: adds the laundry's card (concept section 17)",
@@ -4123,7 +4291,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--automations",
         type=Path,
         help="the directory of generated automations, which only the generator writes: it "
-        "holds the lamps' automations with --lamps, and none of the generator's files without",
+        "holds the lamps' automations with --lamps, the cameras' with --cameras, and none of "
+        "the generator's files without",
     )
     args = parser.parse_args(argv)
     source = cast(Path, args.source)
@@ -4140,10 +4309,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             cast(Path | None, args.laundry),
             cast(Path | None, args.plan),
             cast(Path | None, args.parcels),
+            cast(Path | None, args.cameras),
         )
         files = (
             automation_files(
-                source, lamps, cast(Path | None, args.garage), cast(Path | None, args.laundry)
+                source,
+                lamps,
+                cast(Path | None, args.garage),
+                cast(Path | None, args.laundry),
+                cast(Path | None, args.cameras),
             )
             if args.automations is not None
             else None
@@ -4158,6 +4332,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 lamps,
                 cast(Path | None, args.laundry),
                 cast(Path | None, args.parcels),
+                cast(Path | None, args.cameras),
             )
             _write_atomically(args.output.with_name(WALL_FILE), wall)
             _write_atomically(args.output, text)

@@ -146,7 +146,8 @@ class FakeStack:
     status: ``down``, ``up``, ``pull``, ``check_config``, ``validate``, ``validate_costs`` (the
     cost configuration's validator), ``validate_garage`` (the garage door's), ``validate_cooling``
     (the cooling's), ``validate_lamps`` (the lamps', ``tools/lamps.py``), ``validate_laundry``
-    (the laundry's), ``validate_plan`` (the floor plan's, ``tools/plan.py``), ``dashboard`` (the
+    (the laundry's), ``validate_cameras`` (the cameras', ``tools/cameras.py``),
+    ``validate_plan`` (the floor plan's, ``tools/plan.py``), ``dashboard`` (the
     dashboard generator, in the home's project) and ``config``
     for the check of a release's Compose files), ``fail_times``
     (operation to a number of failures before it works), ``fail_up`` (releases whose ``up``
@@ -467,6 +468,8 @@ class FakeStack:
                 op = "validate_lamps"
             elif "custom_components.cave_laundry.validate" in rest:
                 op = "validate_laundry"
+            elif "/cave/tools/cameras.py" in rest:
+                op = "validate_cameras"
             elif "/cave/tools/plan.py" in rest:
                 op = "validate_plan"
             else:
@@ -488,6 +491,7 @@ class FakeStack:
                 "validate_cooling",
                 "validate_lamps",
                 "validate_laundry",
+                "validate_cameras",
                 "validate_plan",
             ), op
         else:

@@ -1164,6 +1164,11 @@ _add(
     "der Paketdatei",
 )
 _add(
+    "what.cameras validator",
+    "cameras validator",
+    "der Kameradatei",
+)
+_add(
     "what.plan validator",
     "plan validator",
     "der Grundrissdatei",
