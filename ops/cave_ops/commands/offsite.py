@@ -379,15 +379,21 @@ def _scheduled(ctx: Context, check_only: bool) -> int:
 
 
 def _newest_archive(ctx: Context) -> Path | None:
-    """The newest finished archive: ``backup`` gives such a name to a complete file only. One
-    that is dated ahead of the clock (made while the clock was wrong) is not taken as the newest
-    while there are others, or it would stay the newest for good."""
+    """The newest finished archive: ``backup`` gives such a name to a complete file only. The
+    newest by the time in its name, as at the provider: the file's time is that of the last
+    copy, so an old archive that was copied or fetched into the directory would pass for the
+    newest. One that is dated ahead of the clock (made while the clock was wrong), by its name
+    or its file's time, is not taken as the newest while there are others, or it would stay the
+    newest for good."""
     directory = _archives.backup_dir(ctx.env)
     now = ctx.wall()
     past: list[str] = []
     ahead: list[str] = []
     try:
-        for name in _archives.archives(directory):
+        for name in sorted(
+            _archives.archives(directory),
+            key=lambda each: offsite.order(_upload_name(directory / each)),
+        ):
             early = not offsite.in_the_future(_upload_name(directory / name), now)
             written = (directory / name).stat().st_mtime
             (past if early and written <= now + offsite.FUTURE else ahead).append(name)

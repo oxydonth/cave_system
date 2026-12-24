@@ -11,7 +11,8 @@ It is off until you set it up, and nothing leaves the server while `CAVE_OFFSITE
 
 `cave-offsite.timer` runs `cave offsite` at 04:15, after the backup and the update.
 
-* The newest finished archive of `CAVE_BACKUP_DIR` is encrypted with [age](https://age-encryption.org)
+* The newest finished archive of `CAVE_BACKUP_DIR`, by the time in its name (copying a file does
+  not make it newer), is encrypted with [age](https://age-encryption.org)
   for your key, uploaded by [rclone](https://rclone.org) under a temporary name, **downloaded
   again and compared by checksum**, and only then given its name. So a file under its final name
   is a file that was read back whole. An archive that is there already is not sent again.
@@ -26,6 +27,9 @@ It is off until you set it up, and nothing leaves the server while `CAVE_OFFSITE
   than every 45 days never deletes.) When the clock was ahead at a backup, `cave offsite` may
   upload that archive as the newest for one night once its date is reached, and it can take that
   day's place among the kept copies.
+  When the clock was behind as a backup began and was corrected while it ran, that archive has an
+  old name and is passed over: the run says that the one before it is at the provider already, and
+  the next backup is uploaded as usual.
 * Once a month, and after the first upload, the newest file is downloaded, decrypted and unpacked
   into a private directory, with the checks of `cave restore`: the archive's contents, Home
   Assistant's database (SQLite's integrity check), and this release's validators on the applied

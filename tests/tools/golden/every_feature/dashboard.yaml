@@ -698,7 +698,7 @@ views:
         {{ (cave_number('%.2f' | format(states(s) | float)) ~ ' € ' ~ cave_word(kind, kinds))
           if is_number(states(s)) else (cave_word(kind, kinds) if kind else '-') }} |
         {%- endfor %}
-        {% endfor %}
+        {% endfor -%}
         {% set periods = ['last_month', 'this_period', 'previous_period'] -%}
         {% set home = 'sensor.cave_costs_home_cost_' -%}
         {% set ns = namespace(base=false) -%}

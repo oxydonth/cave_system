@@ -3,8 +3,10 @@
 # then print "now" and end. The rehearsal then acts at once: it changes the state that the way back
 # has to put back, cuts the power, or kills the restore.
 #
-#   when.sh stopping DATA    the update record says "before-switch": the update is about to stop
-#                            the stack or is stopping it, and the snapshot is not complete
+#   when.sh stopping DATA    the update record says "before-switch" and the running update has said
+#                            that it stops the stack, which it does only once the record is on the
+#                            disk; the snapshot is not complete. The record alone can be seen a
+#                            moment before it would survive a power cut
 #   when.sh switching DATA   the record says "switching": the snapshot is complete
 #   when.sh starting DATA OLD
 #                            the record says "switching", release 4 is checked out (its own file is
@@ -30,9 +32,17 @@ new_container_runs() {
     [ "${running}" = true ] && [ "${id}" != "${old}" ]
 }
 
+# The nightly update that runs now has said in its journal that it stops something.
+says_it_stops() {
+  local run
+  run=$(systemctl show -p InvocationID --value cave-update.service) && [ -n "${run}" ] &&
+    grep -q '^Stopping .* to switch from ' \
+      < <(journalctl "_SYSTEMD_INVOCATION_ID=${run}" --no-pager -o cat 2> /dev/null)
+}
+
 reached() {
   case "${point}" in
-    stopping) grep -q '"phase": "before-switch"' "${record}" 2> /dev/null ;;
+    stopping) grep -q '"phase": "before-switch"' "${record}" 2> /dev/null && says_it_stops ;;
     switching) grep -q '"phase": "switching"' "${record}" 2> /dev/null ;;
     start-owed) grep -q '"start_owed": true' "${data}/.cave/ops/restore.json" 2> /dev/null ;;
     starting)

@@ -35,7 +35,7 @@ Set `receiver: true` when the sound comes out of a receiver or soundbar that the
 
 - **The dashboard and the wall:** the name of the TV and what is playing, or the app in front, or "On" or "Off". "Not reachable. Switch it on with its own remote control." is the normal state after a switch-off when the TV leaves the network. It can also hide a TV that lost its Wi-Fi, and a lost pairing. If a reconnect ends in a TLS error, Home Assistant stops and asks for a new pairing under Settings.
 - **Off:** "Switch off" on the card, "Everything off" or "Good night". Only a TV that is `on` is switched off. If it still says `on` afterwards, the off is sent once more, up to 20 seconds later; a TV switched on again in those seconds, after it was off for a moment, may be switched off once more. There is no power key on the card and no tap on the tile: on and off are one key of the TV, so pressing twice can switch it on again.
-- **Messages:** top right, for about 12 seconds, only while the TV is on. A message that arrives while the TV is off is not shown later. The phones get theirs as before.
+- **Messages:** top right, for about 20 seconds, only while the TV is on. A message that arrives while the TV is off is not shown later. The phones get theirs as before.
 - **Parcels:** once a day per parcel list, between 07:00 and 22:00, when the TV has been on for 30 seconds: "2 parcels today: DHL · Hermes 14:00–16:00". It needs [`parcels.yaml`](parcels.md). Never a shop or a product.
 
 ## 4. Music when coming home

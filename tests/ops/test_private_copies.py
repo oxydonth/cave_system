@@ -103,6 +103,29 @@ def test_the_service_user_leaves_the_copy_of_root_readable(ctx, owners):
 
 
 @pytest.mark.parametrize("root", [False, True])
+def test_a_file_of_root_that_is_0600_already_is_named_too(ctx, owners, root):
+    put(ctx.paths.dwd, WEATHER, 0o600)
+    owners.roots.add(ctx.paths.dwd)
+    if root:
+        owners.as_root()
+
+    bins.tighten(ctx, ctx.paths.dwd, dwd.HOLDS)
+
+    assert (mode(ctx.paths.dwd), owners.of(ctx.paths.dwd)) == (0o600, 0)
+    said = ctx.out.getvalue() + ctx.err.getvalue()
+    assert chown_command(ctx.paths.dwd) in said
+    assert "others may read it" not in said
+
+
+def test_a_file_of_the_right_owner_at_0600_is_not_named(ctx, owners):
+    put(ctx.paths.dwd, WEATHER, 0o600)
+
+    bins.tighten(ctx, ctx.paths.dwd, dwd.HOLDS)
+
+    assert ctx.out.getvalue() + ctx.err.getvalue() == ""
+
+
+@pytest.mark.parametrize("root", [False, True])
 def test_the_bins_copy_of_root_is_treated_the_same(ctx, owners, root):
     target = ctx.paths.bins_applied
     put(target, BINS)

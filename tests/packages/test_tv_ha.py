@@ -426,7 +426,7 @@ async def test_a_message_for_the_tv_is_shown_once_beside_the_phones(
             "title": "Laundry",
             "message": "Done",
             "position": "top-right",
-            "duration": {"seconds": 12},
+            "duration": {"seconds": 20},
             "background_color": "teal",
         }
     ]

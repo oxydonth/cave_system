@@ -338,7 +338,7 @@ unattended_upgrades_step() {
   local target=$APT_CONF_DIR/$UNATTENDED_DROP_IN timer
   # dpkg-query's status, not `dpkg -s`: a package removed but not purged ("deinstall ok
   # config-files") counts as missing, so that the run the watch's alert asks for installs it again.
-  if dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed'; then
+  if grep -q 'ok installed' <<<"$(dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null)"; then
     say "  unattended-upgrades: installed"
   else
     run apt-get update
@@ -379,7 +379,7 @@ if id -u "$SERVICE_USER" >/dev/null 2>&1; then
 else
   run useradd --system --home-dir "$HOME_DIR" --create-home --shell /usr/sbin/nologin "$SERVICE_USER"
 fi
-if id -nG "$SERVICE_USER" 2>/dev/null | grep -qw docker; then
+if grep -qw docker <<<"$(id -nG "$SERVICE_USER" 2>/dev/null)"; then
   say "  is in the docker group"
 else
   run usermod -aG docker "$SERVICE_USER"
@@ -567,7 +567,7 @@ offsite_step() {
   fi
   if id -u "$OFFSITE_USER" >/dev/null 2>&1; then
     say "  user $OFFSITE_USER: exists"
-    if id -nG "$OFFSITE_USER" | tr ' ' '\n' | grep -qvxF "$OFFSITE_USER"; then
+    if grep -qvxF "$OFFSITE_USER" <<<"$(id -nG "$OFFSITE_USER" | tr ' ' '\n')"; then
       die "the user $OFFSITE_USER is in another group than its own; it must be in none"
     fi
   else
@@ -618,7 +618,7 @@ disabled_timers() {
 enable_units() {
   local unit kept_off=$1
   for unit in $ENABLED_UNITS; do
-    if printf '%s\n' "$kept_off" | grep -qxF "$unit"; then
+    if grep -qxF "$unit" <<<"$kept_off"; then
       say "  $unit: disabled, as it was left; not enabled again"
       say "  (to switch it on: sudo systemctl enable --now $unit)"
     elif [ "$DRY_RUN" -eq 0 ] && systemctl is-enabled --quiet "$unit" 2>/dev/null; then
