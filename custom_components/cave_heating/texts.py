@@ -603,6 +603,18 @@ TEXTS: Final = {
         "setting {entity} was refused: {error}",
         "die Einstellung {entity} wurde abgelehnt: {error}",
     ),
+    # --- the line about pollen (concept section 22.7, U18) ---
+    "with_pollen": both("{text} {pollen}", "{text} {pollen}"),
+    "pollen_airing": both(
+        "Pollen load today: {level}. Shut the windows fully afterwards.",
+        "Pollenbelastung heute: {level}. Schließe die Fenster danach ganz.",
+    ),
+    "pollen_evening": both("Pollen load today: {level}.", "Pollenbelastung heute: {level}."),
+    "pollen_low": both("low", "gering"),
+    "pollen_low_to_medium": both("low to medium", "gering bis mittel"),
+    "pollen_medium": both("medium", "mittel"),
+    "pollen_medium_to_high": both("medium to high", "mittel bis hoch"),
+    "pollen_high": both("high", "hoch"),
 }
 
 

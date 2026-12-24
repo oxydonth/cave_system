@@ -16,6 +16,7 @@ test:
             - snow
             - thaw
             - other
+            - pollen
     level:
       default: 2
       selector:

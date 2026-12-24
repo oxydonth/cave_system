@@ -8,16 +8,22 @@ never quotes a value.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
 import yaml
 
+from .pollen import KINDS as POLLEN_KINDS
+from .pollen import REGIONS, WITH_PARTS
+
 CURRENT_VERSION: Final = 1
 MAX_RECIPIENTS: Final = 10
 
-_KEYS: Final = ("recipients", "version")
+_KEYS: Final = ("pollen", "recipients", "version")
+_POLLEN_KEYS: Final = ("from_level", "kinds", "message", "region")
+FROM_LEVELS: Final = (1.0, 1.5, 2.0, 2.5, 3.0)
+DEFAULT_FROM_LEVEL: Final = 2.5
 _NOTIFY: Final = re.compile(r"notify\.(?!_)[\da-z_]+(?<!_)")
 # A field's name is quoted in a message only when it looks like one.
 _PLAIN_KEY: Final = re.compile(r"[a-z_]{1,30}")
@@ -32,11 +38,23 @@ class ConfigError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
+class PollenConfig:
+    """The ``pollen:`` block. The region and the kinds are in no representation of it: an error's
+    words or a log line must not carry them (U21)."""
+
+    region: int = field(repr=False)
+    kinds: tuple[str, ...] = field(repr=False)
+    from_level: float = DEFAULT_FROM_LEVEL
+    message: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class DwdConfig:
     """The whole configuration of the weather warnings."""
 
     recipients: tuple[str, ...] = ()
     version: int = CURRENT_VERSION
+    pollen: PollenConfig | None = None
 
 
 class _StrictLoader(yaml.SafeLoader):
@@ -104,7 +122,7 @@ def parse(data: object) -> DwdConfig:
                 else ("a field with an unusual name")
             )
             errors.append(
-                f"{name}: is not a known field; the known fields are: recipients, version"
+                f"{name}: is not a known field; the known fields are: pollen, recipients, version"
             )
     listed = data.get("recipients")
     recipients: list[str] = []
@@ -125,6 +143,52 @@ def parse(data: object) -> DwdConfig:
                     errors.append(f'field "recipients[{index}]": is listed twice')
                 else:
                     recipients.append(item)
+    pollen = _pollen(data["pollen"], errors) if "pollen" in data else None
     if errors:
         raise ConfigError(errors)
-    return DwdConfig(recipients=tuple(recipients), version=version)
+    return DwdConfig(recipients=tuple(recipients), version=version, pollen=pollen)
+
+
+def _pollen(block: object, errors: list[str]) -> PollenConfig | None:
+    """The ``pollen:`` block; what is wrong with it is added to ``errors``."""
+    if not isinstance(block, dict):
+        errors.append('field "pollen": must be a mapping with "region" and "kinds"')
+        return None
+    before = len(errors)
+    if not set(block) <= set(_POLLEN_KEYS):
+        # No name of an unknown field: a kind may be written as one (U21).
+        errors.append(
+            f'field "pollen": has a field that is not known; the known fields are: '
+            f"{', '.join(_POLLEN_KEYS)}"
+        )
+    region = block.get("region")
+    if isinstance(region, bool) or not isinstance(region, int):
+        errors.append('field "pollen.region": is required: the number of a region from the guide')
+    elif region in WITH_PARTS:
+        errors.append('field "pollen.region": has parts: enter the number of the part')
+    elif region not in REGIONS:
+        errors.append('field "pollen.region": is not a region\'s number from the guide')
+    listed = block.get("kinds")
+    kinds: list[str] = []
+    known = ", ".join(POLLEN_KINDS)
+    if not isinstance(listed, list) or not 1 <= len(listed) <= len(POLLEN_KINDS):
+        errors.append(f'field "pollen.kinds": is required: a list of 1 to 8 of {known}')
+    else:
+        for index, item in enumerate(listed):
+            if not isinstance(item, str) or item not in POLLEN_KINDS:
+                errors.append(f'field "pollen.kinds[{index}]": must be one of {known}')
+            elif item in kinds:
+                errors.append(f'field "pollen.kinds[{index}]": is listed twice')
+            else:
+                kinds.append(item)
+    from_level = block.get("from_level", DEFAULT_FROM_LEVEL)
+    # ``true`` is 1 to Python, and no level.
+    if isinstance(from_level, bool) or from_level not in FROM_LEVELS:
+        errors.append('field "pollen.from_level": must be 1, 1.5, 2, 2.5 or 3')
+    message = block.get("message", False)
+    if not isinstance(message, bool):
+        errors.append('field "pollen.message": must be true or false')
+    # No number: said above; the test of the type is for the reader of the types.
+    if len(errors) > before or not isinstance(region, int):
+        return None
+    return PollenConfig(region, tuple(kinds), float(from_level), message)

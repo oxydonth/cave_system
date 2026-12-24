@@ -1234,7 +1234,8 @@ Before you go back by hand, remove from `heating.yaml` the keys that the older r
 and run `sudo -u cave ./cave apply`: `dry_air`, `summer_hints`, `radiator_check` and
 `damp_in_summer` are such keys for a release without them. It refuses the whole file, and then no
 room is controlled. The same holds for `care` in `laundry.yaml` and `cooling.yaml` (then there is
-no laundry or no cooling) and for `changes` in `costs.yaml`.
+no laundry or no cooling), for `changes` in `costs.yaml` and for `pollen` in `dwd.yaml` (then there
+are no weather warnings).
 
 A backup is only useful somewhere else as well: set `CAVE_BACKUP_COPY_TO`, or copy the newest
 archive from time to time. Both stay in the home. [A backup outside the home](offsite.md) is the

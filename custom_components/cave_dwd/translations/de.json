@@ -17,6 +17,9 @@
     },
     "reload_failed": {
       "message": "Die übernommene dwd.yaml ist ungültig, deshalb bleibt die laufende Einstellung: {errors}"
+    },
+    "no_pollen": {
+      "message": "Die Pollenvorhersage ist nicht eingerichtet: cave/dwd.yaml hat keinen Block pollen, oder sie ließ sich nicht starten."
     }
   },
   "issues": {
@@ -51,6 +54,10 @@
     "dwd_device_name": {
       "title": "Das Gerät des DWD hat keinen eigenen Namen",
       "description": "Das Gerät des Deutschen Wetterdienstes heißt wie dein Ort, und Home Assistant zeigt diesen Namen an mehreren Stellen. Öffne das Gerät unter Einstellungen, Geräte & Dienste und gib ihm einen Namen ohne den Ort, zum Beispiel DWD."
+    },
+    "pollen_entity_id_taken": {
+      "title": "Die Entität der Pollenvorhersage hat ihre ID nicht bekommen",
+      "description": "{expected} ist von einer anderen Entität belegt, diese heißt deshalb {actual}; das Dashboard nutzt {expected}. Benenne die andere Entität um oder entferne sie und lade dann Cave DWD neu."
     }
   },
   "services": {
@@ -59,8 +66,8 @@
       "description": "Liest die übernommene dwd.yaml neu."
     },
     "test": {
-      "name": "Testwarnung senden",
-      "description": "Sendet sofort die Meldung einer solchen Warnung, mit den Fenstern wie sie gerade sind.",
+      "name": "Testnachricht senden",
+      "description": "Sendet sofort die Nachricht einer solchen Warnung mit den Fenstern, wie sie sind; mit der Art pollen die Pollen-Nachricht.",
       "fields": {
         "kind": {
           "name": "Art",

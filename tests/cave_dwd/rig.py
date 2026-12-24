@@ -180,6 +180,11 @@ class Home:
         assert await async_setup_component(self.hass, "cave_dwd", {"cave_dwd": {}})
         await self.hass.async_block_till_done()
 
+    def entry_id_of(self) -> str:
+        """The entry's id, also while it is not loaded."""
+        (entry,) = self.hass.config_entries.async_entries("cave_dwd")
+        return str(entry.entry_id)
+
     @property
     def entry(self) -> Any:
         (entry,) = self.hass.config_entries.async_entries("cave_dwd")

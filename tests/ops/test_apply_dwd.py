@@ -5,6 +5,7 @@ Assistant.
 
 from __future__ import annotations
 
+import stat
 from pathlib import Path
 
 import pytest
@@ -67,6 +68,41 @@ def test_a_valid_file_is_applied_drawn_and_reloaded(
     fake_runner.on(["git"], out="v1\n")
     fake_runner.on(["docker"])
     assert "dwd.yaml" in run_cave("status").out
+
+
+def mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+@pytest.mark.parametrize("earlier", [0o644, 0o640, 0o660])
+def test_every_copy_is_for_its_owner_only(home, run_cave, fake_runner, write_token, earlier):
+    write_token()
+    modes: list[int] = []
+
+    def record(call):
+        if "custom_components.cave_dwd.validate" in call.args:
+            (staged,) = [arg for arg in call.args if arg.startswith("/config/cave/.validating-")]
+            modes.append(mode(home.ha_config / Path(staged).relative_to("/config")))
+        if "/cave/tools/render_dashboard.py" in call.args:
+            home.dashboard.write_text("# generated\n")
+
+    fake_runner.on(CONTAINER, out="", side_effect=record)
+    home.dwd.chmod(earlier)
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+    assert modes == [0o600]
+    assert mode(home.dwd) == 0o600
+    assert mode(home.dwd_applied) == 0o600
+    assert "may hold private settings: its mode is now 0600" in result.out
+    # A copy an earlier release wrote is tightened although nothing changed.
+    home.dwd_applied.chmod(earlier)
+    result = run_cave("apply")
+    assert result.code == 0, result.err
+    assert "Applied dwd:     unchanged" in result.out
+    assert mode(home.dwd_applied) == 0o600
+    assert home.dwd_applied.read_text() == WEATHER
 
 
 def test_an_invalid_file_changes_nothing(home, run_cave, fake_runner, fake_ha, write_token):

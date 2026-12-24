@@ -42,9 +42,11 @@ import os
 import re
 import resource
 import shutil
+import stat
 import sys
 import types
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import Formatter
@@ -637,3 +639,63 @@ def every_message_is_whole(monkeypatch):
     monkeypatch.setattr(lock, "render", checked)
     yield
     assert broken == []
+
+
+# ------------------------------------------------------------------------------ owners
+class Owners:
+    """Who owns what, as ``cave`` sees it: the paths of ``roots`` are root's until ``fchown``
+    gives the file that is there to somebody."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.me = os.getuid()
+        self.roots: set[Path] = set()
+        self.given: dict[int, tuple[int, int]] = {}
+        self._monkeypatch = monkeypatch
+        real, real_stat = os.fstat, os.stat
+
+        def as_cave_sees(info):
+            if info.st_ino in self.given:
+                return self._as(info, *self.given[info.st_ino])
+            roots = set()
+            for path in self.roots:
+                with suppress(FileNotFoundError):
+                    roots.add(real_stat(path).st_ino)
+            return self._as(info, 0, 0) if info.st_ino in roots else info
+
+        def fstat(fd):
+            return as_cave_sees(real(fd))
+
+        def stat_(*args, **kwargs):
+            return as_cave_sees(real_stat(*args, **kwargs))
+
+        def fchown(fd, uid, gid):
+            self.given[real(fd).st_ino] = (uid, gid)
+
+        monkeypatch.setattr(os, "fstat", fstat)
+        monkeypatch.setattr(os, "stat", stat_)
+        monkeypatch.setattr(os, "fchown", fchown)
+
+    @staticmethod
+    def _as(info: os.stat_result, uid: int, gid: int) -> os.stat_result:
+        fields = list(info)
+        fields[stat.ST_UID], fields[stat.ST_GID] = uid, gid
+        return os.stat_result(fields)
+
+    def as_root(self) -> None:
+        self._monkeypatch.setattr(os, "geteuid", lambda: 0)
+        self._monkeypatch.setattr(os, "chown", lambda *args, **kwargs: None)
+        self._monkeypatch.setattr(os, "lchown", lambda *args, **kwargs: None)
+
+    def of(self, path: Path) -> int:
+        """The owner of the file at ``path`` as ``cave`` sees it."""
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            return os.fstat(fd).st_uid
+        finally:
+            os.close(fd)
+
+
+@pytest.fixture
+def owners(monkeypatch) -> Owners:
+    assert os.getuid() != 0, "root's files are played by giving them uid 0"
+    return Owners(monkeypatch)

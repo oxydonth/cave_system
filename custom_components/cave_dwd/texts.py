@@ -70,6 +70,19 @@ TEXTS: Final = {
         "Wasser kann stehen: sieh nach Abflüssen und Keller.",
     ),
     "hint_other": both("See the dashboard.", "Sieh ins Dashboard."),
+    # --- the pollen forecast (concept section 22.7); no kind is named (U21) ---
+    "pollen_title": both("Pollen", "Pollen"),
+    "pollen_test_title": both("Test: pollen", "Test: Pollen"),
+    "pollen_message": both(
+        "Pollen load today: {level}. The dashboard shows which kinds.",
+        "Pollenbelastung heute: {level}. Welche Arten, zeigt das Dashboard.",
+    ),
+    # A high day starts at level 1 at the lowest; the keys are twice the level.
+    "pollen_level_2": both("low", "gering"),
+    "pollen_level_3": both("low to medium", "gering bis mittel"),
+    "pollen_level_4": both("medium", "mittel"),
+    "pollen_level_5": both("medium to high", "mittel bis hoch"),
+    "pollen_level_6": both("high", "hoch"),
 }
 
 

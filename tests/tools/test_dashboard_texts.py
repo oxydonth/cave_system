@@ -443,6 +443,7 @@ SAME_IN_BOTH = {
     "month_9",
     "month_11",
     "more_sentence",
+    "pollen_heading",
     "problem",
     "remote_line",
     "remote_line_press",

@@ -10,10 +10,16 @@ APPLIED_FILE_PARTS: Final = ("cave", ".applied", "dwd.yaml")
 # What outlasts a restart: the events a message was sent for, and nothing of the region.
 STORAGE_KEY: Final = DOMAIN
 STORAGE_VERSION: Final = 1
+# The pollen forecast's own store: every region's values, and the last morning message.
+POLLEN_STORAGE_KEY: Final = f"{DOMAIN}.pollen"
 
 SENSOR_ENTITY: Final = "sensor.cave_weather_warnings"
 SERVICE_RELOAD: Final = "reload"
 SERVICE_TEST: Final = "test"
+POLLEN_ENTITY: Final = "sensor.cave_pollen"
+POLLEN_UNIQUE_ID: Final = "pollen"
+# The ``kind`` of ``test`` that sends the pollen message.
+POLLEN_KIND: Final = "pollen"
 
 # Home Assistant's own integration of the German weather service and the names the guide gives its
 # two sensors.

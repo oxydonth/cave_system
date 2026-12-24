@@ -7,7 +7,7 @@
   "dependencies": [],
   "documentation": "https://github.com/oxydonth/cave_system/blob/main/docs/weather-warnings.md",
   "integration_type": "hub",
-  "iot_class": "calculated",
+  "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/oxydonth/cave_system/issues",
   "requirements": [],
   "version": "0.1.0"
