@@ -1,7 +1,7 @@
 """``cave apply``: make an edited ``cave/heating.yaml``, and ``cave/costs.yaml``,
 ``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml``, ``cave/laundry.yaml``,
 ``cave/parcels.yaml``, ``cave/cameras.yaml``, ``cave/bins.yaml``, ``cave/dwd.yaml``,
-``cave/tv.yaml`` and ``cave/plan.yaml`` where they exist, take effect.
+``cave/batteries.yaml``, ``cave/tv.yaml`` and ``cave/plan.yaml`` where they exist, take effect.
 
 It holds the lock of concept section 4.5, the same one as ``update``, ``backup`` and ``restore``,
 for its whole run. So two ``apply`` runs cannot interleave (one rendering the dashboard of a copy
@@ -18,7 +18,8 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 1
    ``cave/lamps.yaml`` exists, the laundry's when ``cave/laundry.yaml`` exists, the parcels'
    when ``cave/parcels.yaml`` exists, the cameras' against the edited files when
    ``cave/cameras.yaml`` exists, the bins' when ``cave/bins.yaml`` exists, the weather
-   warnings' when ``cave/dwd.yaml`` exists, the TV's against the edited heating file when
+   warnings' when ``cave/dwd.yaml`` exists, the battery forecast's when ``cave/batteries.yaml``
+   exists, the TV's against the edited heating file when
    ``cave/tv.yaml`` exists, and the floor
    plan's against the edited heating and lamps files when ``cave/plan.yaml`` exists (work package
    68); then store them as the applied copies. Before all of it, a ``www/cave`` of the owner's
@@ -28,7 +29,8 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 1
    Assistant stay as they were. Without
    ``cave/costs.yaml``, ``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml``,
    ``cave/laundry.yaml``, ``cave/parcels.yaml``, ``cave/cameras.yaml``, ``cave/bins.yaml``,
-   ``cave/dwd.yaml``, ``cave/tv.yaml`` or ``cave/plan.yaml`` that file's applied copy is
+   ``cave/dwd.yaml``, ``cave/batteries.yaml``, ``cave/tv.yaml`` or ``cave/plan.yaml`` that
+   file's applied copy is
    removed, if there was one: that part was taken out.
    With ``cave/bins.yaml``, the calendar ``cave/bins.ics`` beside it is read and the dates taken
    from it are stored as ``cave/.applied/bins-dates.json`` (``bins.py``, concept section 21); a
@@ -52,14 +54,15 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 1
    configured, ``cave_garage`` while a garage door is or was configured, ``cave_cooling`` while
    cooling is or was configured (its rooms read the heating's thermostats, so it is reloaded also
    when only ``heating.yaml`` changed), ``cave_laundry`` while laundry is or was configured (it
-   reloads only for a copy that differs from what runs), ``cave_parcels``, ``cave_bins`` and
-   ``cave_dwd`` while their file is or was configured, and its automations while lamps are or
-   were configured, or the generated automations differ from what it was last told to load (B3
-   reads the heating's rooms and settings too). A reload of the automations that did not happen is
-   recorded as owed, and the next run of ``cave update`` does it. ``cave_garage``'s reload restarts
-   the door's controller only when the applied copy differs from what runs (a restart is a start
-   for the door: no impulse for one travel time, rule G6), so an apply that changes only the
-   heating leaves the door alone, and a second apply after a reload that failed still takes effect.
+   reloads only for a copy that differs from what runs), ``cave_parcels``, ``cave_bins``,
+   ``cave_dwd`` and ``cave_batteries`` while their file is or was configured, and its automations
+   while lamps are or were configured, or the generated automations differ from what it was last
+   told to load (B3 reads the heating's rooms and settings too). A reload of the automations that
+   did not happen is recorded as owed, and the next run of ``cave update`` does it.
+   ``cave_garage``'s reload restarts the door's controller only when the applied copy differs from
+   what runs (a restart is a start for the door: no impulse for one travel time, rule G6), so an
+   apply that changes only the heating leaves the door alone, and a second apply after a reload
+   that failed still takes effect.
    Without a script token (before ``cave bootstrap``) it says that Home Assistant has to be
    restarted instead.
 
@@ -101,10 +104,11 @@ from ._update_state import refused_while_pending
 HELP = (
     "Validate cave/heating.yaml (and cave/costs.yaml, cave/garage.yaml, cave/cooling.yaml, "
     "cave/lamps.yaml, cave/laundry.yaml, cave/parcels.yaml, cave/cameras.yaml, "
-    "cave/bins.yaml, cave/dwd.yaml, cave/tv.yaml, cave/plan.yaml), then use them: regenerate "
+    "cave/bins.yaml, cave/dwd.yaml, cave/batteries.yaml, cave/tv.yaml, cave/plan.yaml), "
+    "then use them: regenerate "
     "the dashboard and the generated automations and reload cave_heating (and cave_costs, "
-    "cave_garage, cave_cooling, cave_laundry, cave_parcels, cave_bins, cave_dwd, the "
-    "automations)"
+    "cave_garage, cave_cooling, cave_laundry, cave_parcels, cave_bins, cave_dwd, "
+    "cave_batteries, the automations)"
 )
 
 RESTART_COMMAND = "./cave restart homeassistant"

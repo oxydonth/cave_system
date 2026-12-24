@@ -2,11 +2,11 @@
 
 Beside ``heating.yaml`` a home may have ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
 ``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml``, ``bins.yaml``,
-``dwd.yaml``, ``tv.yaml`` and ``plan.yaml``. Each is one row of ``ROWS``: the file a person edits,
-its applied copy, the validator that judges both, what that validator reads beside the file, and,
-for the
-seven that are Home Assistant integrations, the component and the repair issues by which it says
-that it refused its applied copy. The health check, ``update``'s check of a new release,
+``dwd.yaml``, ``batteries.yaml``, ``tv.yaml`` and ``plan.yaml``. Each is one row of ``ROWS``:
+the file a person edits, its applied copy, the validator that judges both, what that validator
+reads beside the file, and, for the eight that are Home Assistant integrations, the component
+and the repair issues by which it says that it refused its applied copy. The health check,
+``update``'s check of a new release,
 ``restore``'s check of the applied copies, ``apply``, ``demo``, ``status`` and the dashboard's
 arguments each read the rows in order; none of them names a file. A new optional integration is a
 row here, plus its ``cave/<name>.yaml`` and ``.applied`` properties in ``paths.py`` and its module
@@ -311,6 +311,22 @@ DWD = Integration(
     generator_flag="--dwd",
 )
 
+BATTERIES = Integration(
+    key="batteries",
+    name="batteries.yaml",
+    component="cave_batteries",
+    edited=lambda paths: paths.batteries,
+    applied=lambda paths: paths.batteries_applied,
+    # A demo's batteries have no history to judge, so there is no such file.
+    demo_source=Path("sim") / "demo" / "batteries.yaml",
+    validate=_validator("batteries", with_heating=False),
+    validation_result=_result("batteries"),
+    store_applied=_store("batteries"),
+    refusals=("applied_file_invalid",),
+    stay="the battery forecast stays",
+    generator_flag="--batteries",
+)
+
 ROWS: tuple[Integration, ...] = (
     COSTS,
     GARAGE,
@@ -321,6 +337,7 @@ ROWS: tuple[Integration, ...] = (
     CAMERAS,
     BINS,
     DWD,
+    BATTERIES,
     TV,
     PLAN,
 )

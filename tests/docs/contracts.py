@@ -1,7 +1,8 @@
 """The contracts of the concept against the code, as a table (work package 52, area 2).
 
 The concept calls these sections contracts, which are read here: 4.1, 4.2, 4.4, 4.5, 5.1, 5.2,
-13.5, 14.5, 15.9, 19.4, 20.4, 21.3, 22.5 and 23.3. This script reads the names those sections give
+6.1, 13.5, 14.5, 15.9, 19.4, 20.4, 21.3, 22.5 and 23.3. This script reads the names those
+sections give
 and the names the code has, and prints which are on both sides and which on one only. Run it
 from the repository root:
 
@@ -80,6 +81,7 @@ CONTRACT_SECTIONS = (
     "4.5",
     "5.1",
     "5.2",
+    "6.1",
     "13.5",
     "14.5",
     "15.9",
@@ -92,6 +94,7 @@ CONTRACT_SECTIONS = (
 # The configuration file a section describes, and the integration whose schema reads it.
 FILES = {
     "5.1": "heating.yaml",
+    "6.1": "batteries.yaml",
     "13.5": "garage.yaml",
     "14.5": "cooling.yaml",
     "15.9": "costs.yaml",
@@ -108,6 +111,7 @@ INTEGRATIONS = {
     "cave_parcels": "parcels.yaml",
     "cave_bins": "bins.yaml",
     "cave_dwd": "dwd.yaml",
+    "cave_batteries": "batteries.yaml",
     "cave_update": None,
 }
 SERVICES_SECTION = "4.1"

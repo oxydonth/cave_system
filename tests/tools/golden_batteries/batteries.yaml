@@ -1,0 +1,5 @@
+version: 1
+types:
+  - sensor: sensor.hallway_motion_battery
+    type: CR2032
+    count: 2

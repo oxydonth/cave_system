@@ -317,7 +317,7 @@ three sections, and a fourth once the file has rooms.
 
 | Section | Shows |
 |---|---|
-| Batteries | Every battery sensor Home Assistant knows, lowest first: percentage sensors and low-battery flags. The generator knows no device names; the card asks Home Assistant, so a newly paired device appears without regenerating |
+| Batteries | Every battery sensor Home Assistant knows, lowest first: percentage sensors and low-battery flags. The generator knows no device names; the card asks Home Assistant, so a newly paired device appears without regenerating. With `cave/batteries.yaml`, a second card says what to buy and how long each battery still lasts ("When a battery will be low") |
 | Unavailable devices | Every device all of whose entities are unavailable, also the network clients and devices with the label "Cave ignore" that the notifications leave out ("Which devices are watched", below) |
 | Rooms needing attention | The rooms whose problem sensor is not `off`: `needs attention` with the sensor's `messages` and the state of each thermostat from its `thermostats` attribute. "All rooms are ok." when there is none |
 | Thermostat link losses, 7 days | One row per room, under its name: `sensor.cave_<room>_link_losses`, how often the room's thermostats lost their link in the last 7 days (work package 49; the hub's losses, when a whole FRITZ!Box dropped, are not in it). A tap shows the attributes: the 30 days, the hub's losses, the minutes, the last loss and, for a room with several thermostats, each one's, and the history of the count. A count that keeps rising for one room while the others stay at 0 points at that room's thermostat: closer to the box, or a DECT repeater. What a loss is: the heating's README, "Thermostat link losses". Nothing is notified |
@@ -1610,6 +1610,58 @@ wrong about others.
 | `cave_heating_radiator_<room id>` | A room became `slow`; again after four weeks if it still is. No sooner than four weeks after the last one, and not in the four weeks after the building's, unless the radiator hardly ever warms. Removed when it is `ok` or the button is pressed, also after a restart, from the phones named at that moment (`recipients`, or else the helper's); a phone no longer named keeps it. For a room with the id `building` or `no_heat` the id is `cave_heating_radiator__<room id>`. |
 | `cave_heating_radiator_building` | Three days within seven on which most rooms were slow. Removed when the last seven days hold judged mornings and none of them was such a day. |
 | `cave_heating_radiator_no_heat` | Nothing has warmed up two hours after several rooms began. |
+
+### When a battery will be low
+
+Optional: a home without `cave/batteries.yaml` has nothing of this. The file, in the state
+directory (`/var/lib/cave/homeassistant/cave/batteries.yaml` on a server), then `./cave apply`:
+
+```yaml
+version: 1
+time: "10:00"        # optional: when the message goes out, 08:00 to 20:00
+ahead_weeks: 3       # optional: 1 to 8
+types:               # optional: what to buy; the entity ID of the battery sensor
+  - sensor: sensor.hallway_motion_battery
+    type: CR2032
+    count: 1
+  - sensor: sensor.shed_door_battery
+    type: AA
+    count: 2
+```
+
+A type that is only a number goes in quotes: `type: "18650"`. `version: 1` alone is enough. The
+entity IDs are under Developer tools, States. Home Assistant knows no battery type, so without
+`types` a battery is listed without one.
+
+**What you get.** A card under "Batteries" on the maintenance view ("to buy: 2 x CR2032, 4 x
+AA", and "about 3 weeks", "more than 2 months" or "not known yet" per battery), and once a day at
+`time` a message when a battery will be low within `ahead_weeks`, each announced once per
+battery. A new message replaces the one before and lists what is still to be done. "Low battery"
+(below) stays exactly as it is.
+
+**What it cannot do.** It reads the percentage a device reports, which is a rough guess of the
+device itself:
+
+- It starts with no history: the first forecast comes after four weeks at the earliest, and often
+  much later, since it needs a fall of 10 points in at least two steps.
+- A device that reports in steps of 25 % or only "low" or "ok" gets no forecast.
+- A battery's voltage falls unevenly, mostly faster at the end. The weeks are a rough figure. Some
+  cells, lithium ones above all, hold their level for months and then end within days: such a one is
+  named only a few days ahead, or not at all, and "Low battery" is then the first word.
+- Cold lowers the percentage. A spell that passes is not counted, a slow one over weeks looks like
+  wear.
+- A new battery is noticed when the level jumps (25 points, or 15 up to 95 %) and stays there a
+  second day. A change that shows no such jump is not noticed: the message about that battery is
+  then not repeated until one is.
+- A rechargeable device looks like a new battery at every charge.
+- A sensor that stops reporting is only noticed when Home Assistant marks it unavailable. Zigbee
+  (battery devices after 25 hours), FRITZ! and most Bluetooth sensors become unavailable by
+  themselves. Bluetooth buttons, window contacts and motion sensors that sleep (BTHome's sleepy
+  flag) keep their last value: it is read as a level that holds, and the forecast grows longer.
+- A device that is replaced gets a new entity ID and starts with no history; a sensor renamed in
+  Home Assistant keeps its history, but change its ID in `types` too.
+
+The rules in numbers: concept section 6.1.
 
 ### Which devices are watched
 

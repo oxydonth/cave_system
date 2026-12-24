@@ -1254,3 +1254,14 @@ def test_the_weather_warnings_guides_file_is_valid() -> None:
         "notify.mobile_app_pixel_8",
         "notify.mobile_app_sm_a556b",
     )
+
+
+def test_the_batteries_example_of_the_guide_is_valid() -> None:
+    """The batteries.yaml the guide shows passes the validator `./cave apply` runs."""
+    from custom_components.cave_batteries import schema
+
+    guide = (ROOT / "docs" / "dashboard-and-notifications.md").read_text(encoding="utf-8")
+    section = guide.split("### When a battery will be low")[1].split("\n### ")[0]
+    (block,) = yaml_blocks(section)
+
+    assert len(schema.load_text(block).types) == 2

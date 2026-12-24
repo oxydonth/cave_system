@@ -23,7 +23,7 @@ TOOLS = Path(__file__).parent
 # Each file of a home, by the argument of the generator that takes it.
 FILES = (
     "costs", "garage", "cooling", "lamps", "laundry", "plan", "parcels", "cameras", "bins", "dwd",
-    "tv",
+    "tv", "batteries",
 )  # fmt: skip
 WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "dwd", "tv")
 PLAN_FILES = ("garage", "lamps", "laundry", "plan")
@@ -44,6 +44,7 @@ def _golden() -> dict[str, Home]:
     folders = [path for path in (TOOLS / "golden").iterdir() if (path / "heating.yaml").is_file()]
     more = (
         "golden_airing",
+        "golden_batteries",
         "golden_bins",
         "golden_dry_air",
         "golden_hints",
@@ -127,6 +128,7 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["parcels"] = copy.deepcopy(golden["golden_parcels"]["parcels"])
     home["parcels"]["details_for"] = ["person.alex"]  # the card of what is in the parcels
     home["bins"] = copy.deepcopy(golden["golden_bins"]["bins"])
+    home["batteries"] = copy.deepcopy(golden["golden_batteries"]["batteries"])
     home["dwd"] = {"version": 1, "pollen": {"region": 11, "kinds": ["hazel", "alder"]}}
     home["cameras"] = {
         "version": 1,

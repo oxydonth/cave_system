@@ -12,6 +12,7 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--parcels /config/cave/.applied/parcels.yaml] \\
         [--bins /config/cave/.applied/bins.yaml] \\
         [--dwd /config/cave/.applied/dwd.yaml] \\
+        [--batteries /config/cave/.applied/batteries.yaml] \\
         [--tv /config/cave/.applied/tv.yaml] \\
         [--plan /config/cave/.applied/plan.yaml] [--language en]
 
@@ -2042,6 +2043,82 @@ def battery_template() -> str:
     return _fill(BATTERY_TEMPLATE, BINARY=_words(binary), STATES=_words(_NO_VALUE))
 
 
+BATTERIES = "sensor.cave_batteries"
+# The version of batteries.yaml this generator reads; the cards show nothing of the file.
+BATTERIES_VERSION = 1
+
+_OUTLOOK_TEMPLATE = """\
+{% set b = state_attr('@ENTITY@', 'batteries') %}
+{% set buy = state_attr('@ENTITY@', 'to_buy') or [] %}
+{% set bare = state_attr('@ENTITY@', 'without_type') or [] %}
+{% if buy %}
+**@battery_to_buy@** {% for p in buy %}@battery_piece_to_buy@{#
+#}{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+{% if bare %}
+@battery_without_type@ {% for n in bare %}{{ cave_name(n) }}{#
+#}{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+{% if b is none %}
+@battery_not_known@
+{% else %}
+{% for i in b -%}
+- {{ cave_name(i.name) }}: **{% if i.outlook == 'weeks' and i.weeks == 1 %}@battery_in_week@{#
+#}{% elif i.outlook == 'weeks' %}@battery_in_weeks@{#
+#}{% else %}{{ cave_word(i.outlook, @OUTLOOKS@) }}{% endif %}**{#
+#}{% if i.type %} (@battery_piece_of_one@){% endif %}
+
+{% else %}
+@no_battery_sensors@
+{% endfor %}
+{% endif %}
+"""
+
+
+def _battery_piece(item: str) -> str:
+    """The cells of one of the card's loop variables: how many of which type."""
+    return _raw(
+        "battery_piece",
+        count=f"{{{{ cave_number({item}.count) }}}}",
+        type=f"{{{{ cave_name({item}.type) }}}}",
+    )
+
+
+def battery_outlook_template() -> str:
+    """What to buy, and how long each battery still lasts."""
+    words = {
+        "low": "battery_low",
+        "months": "battery_months",
+        "unknown": "battery_not_known",
+        "flag": "battery_flag_only",
+    }
+    return _fill(
+        _OUTLOOK_TEMPLATE,
+        ENTITY=BATTERIES,
+        OUTLOOKS=_words(words),
+        battery_in_weeks=_raw("battery_in_weeks", weeks="{{ cave_number(i.weeks) }}"),
+        battery_piece_to_buy=_battery_piece("p"),
+        battery_piece_of_one=_battery_piece("i"),
+    )
+
+
+def load_batteries(path: Path) -> bool:
+    """Read a ``batteries.yaml``: a home with the battery forecast."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise DashboardError(f"{path}: no such file") from None
+    except (OSError, UnicodeDecodeError) as err:
+        raise DashboardError(f"{path}: cannot be read: {type(err).__name__}") from None
+    except yaml.YAMLError:
+        raise DashboardError(f"{path}: not valid YAML") from None
+    if not isinstance(data, Mapping) or data.get("version") != BATTERIES_VERSION:
+        raise DashboardError(f"{path}: not a batteries.yaml of version {BATTERIES_VERSION}")
+    return True
+
+
 def unavailable_template() -> str:
     """The devices of which every entity is unavailable."""
     return _fill(UNAVAILABLE_TEMPLATE)
@@ -3515,7 +3592,7 @@ def problem_template(rooms: Sequence[Room]) -> str:
     return _with_helpers("\n".join(lines) + "\n")
 
 
-def _maintenance_view(home: Home) -> dict[str, Any]:
+def _maintenance_view(home: Home, batteries: bool = False) -> dict[str, Any]:
     problems: list[Card] = [
         {
             "type": "heading",
@@ -3540,6 +3617,11 @@ def _maintenance_view(home: Home) -> dict[str, Any]:
             [
                 {"type": "heading", "heading": _t("batteries"), "icon": "mdi:battery-heart"},
                 {"type": "markdown", "content": battery_template()},
+                *(
+                    [{"type": "markdown", "content": battery_outlook_template()}]
+                    if batteries
+                    else []
+                ),
             ]
         ),
         _section(
@@ -5608,6 +5690,7 @@ def build_dashboard(
     tv: tv_file.Tv | None = None,
     parcel_details: bool = False,
     pollen: bool = False,
+    batteries: bool = False,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
@@ -5615,7 +5698,8 @@ def build_dashboard(
     laundry's card, with ``plan`` the plan view, with ``parcels`` the parcels' cards and page, with
     ``cameras`` a card per camera on More and on the page of its room, and on the start view
     while nobody is home, with ``bins`` the bin days', with ``warnings`` the weather warnings',
-    with ``pollen`` the pollen forecast's.
+    with ``pollen`` the pollen forecast's, with ``batteries`` the battery forecast's on the
+    maintenance view.
 
     The tabs are the start view (Home), Costs (with costs), Plan (with a plan) and More; after
     them, as subviews, maintenance and the insights, whose back arrow leads to More, the parcels'
@@ -5636,7 +5720,7 @@ def build_dashboard(
             home, garage, cooling, laundry, parcels, cameras, bins, lamps, warnings, tv, pollen
         )
     )
-    views.append(_subview_of_more(_maintenance_view(home)))
+    views.append(_subview_of_more(_maintenance_view(home, batteries)))
     if home.insights:
         views.append(_subview_of_more(_insights_view(home)))
     if parcels:
@@ -5939,6 +6023,7 @@ def render_file(
     dwd: Path | None = None,
     language: str = texts.ENGLISH,
     tv: Path | None = None,
+    batteries: Path | None = None,
 ) -> str:
     """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
     ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``, a ``cameras.yaml``) and return the
@@ -5957,6 +6042,7 @@ def render_file(
     screen = load_tv(tv, source) if tv is not None else None
     warned = load_dwd(dwd) if dwd is not None else False
     forecast = load_pollen(dwd) if dwd is not None else False
+    lasting = load_batteries(batteries) if batteries is not None else False
     with speaking(language):
         dashboard = build_dashboard(
             home,
@@ -5973,6 +6059,7 @@ def render_file(
             screen,
             named,
             forecast,
+            lasting,
         )
         return render(dashboard)
 
@@ -6221,6 +6308,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the applied bins.yaml: adds the bin days' cards (concept section 21)",
     )
     parser.add_argument(
+        "--batteries",
+        type=Path,
+        help="the applied batteries.yaml: adds the battery forecast's card (concept section 6)",
+    )
+    parser.add_argument(
         "--dwd",
         type=Path,
         help="the applied dwd.yaml: adds the weather warnings' cards (concept section 22)",
@@ -6271,6 +6363,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cast(Path | None, args.dwd),
             language,
             cast(Path | None, args.tv),
+            cast(Path | None, args.batteries),
         )
         files = (
             automation_files(

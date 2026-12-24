@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave Batteries",
+        "description": "Cave Batteries sets itself up from the file cave/batteries.yaml on the server."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave Batteries is already set up.",
+      "configured_by_file": "Cave Batteries is configured through the file cave/batteries.yaml on the server and applied with ./cave apply. It sets itself up when Home Assistant starts; there is nothing to add here."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Cave Batteries is not loaded."
+    },
+    "reload_failed": {
+      "message": "The applied batteries.yaml is not valid, so the running configuration stays: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "The batteries' configuration is not valid",
+      "description": "{path} cannot be used, so there is no battery forecast:\n{errors}\n\nCorrect cave/batteries.yaml and run ./cave apply."
+    },
+    "entity_id_taken": {
+      "title": "The batteries' entity did not get its ID",
+      "description": "{expected} is taken by another entity, so this one is {actual}; the dashboard uses {expected}. Rename or remove the other entity, then reload Cave Batteries."
+    },
+    "stored_state_unreadable": {
+      "title": "Cave Batteries could not read part of its stored state",
+      "description": "These parts could not be read and started from their first-start values:\n{parts}"
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Reload",
+      "description": "Reads the applied batteries.yaml again."
+    }
+  }
+}

@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Every file that names script.cave_notify, by whether it may set `tv`.
 CALLERS = {
+    "custom_components/cave_batteries/const.py",
+    "custom_components/cave_batteries/runtime.py",
     "custom_components/cave_bins/const.py",
     "custom_components/cave_bins/runtime.py",
     "custom_components/cave_cooling/const.py",
