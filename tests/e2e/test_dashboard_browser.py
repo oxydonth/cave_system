@@ -154,6 +154,7 @@ def check_the_cards(  # type: ignore[no-untyped-def]
             _use_the_wall(context.new_page(), api, url)
             _use_the_plan(context.new_page(), api, url)
             _see_a_window_on_the_wall(stack, context.new_page(), api, url)
+            _read_the_extras(context.new_page(), url)
         finally:
             browser.close()
     # Nothing was registered by hand: a container made anew from the same release serves the
@@ -161,6 +162,15 @@ def check_the_cards(  # type: ignore[no-untyped-def]
     _recreate_home_assistant(stack)
     again = check.card_pages(url, user, password, out, CARD_TEXTS, channel, suffix="-recreated")
     assert not again.problems, "after recreation:\n" + "\n".join(again.problems)
+
+
+def _read_the_extras(page: Any, url: str) -> None:
+    """The page "Extras" (work package 102) renders its texts and templates for an
+    administrator."""
+    page.goto(f"{url}/cave-extras/extras", wait_until="domcontentloaded")
+    page.get_by_text("What is on and where it is set").wait_for()
+    page.get_by_text("Mould protection").first.wait_for()
+    assert page.get_by_text("could not be made").count() == 0
 
 
 def _attribute(api: Any, entity: str, name: str) -> Any:

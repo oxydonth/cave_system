@@ -61,6 +61,533 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Für den Monat in Zahlen braucht es die Auswertung der Heizung. Ergänze\n"
         "`insights: {}` in `cave/heating.yaml` und führe `./cave apply` aus.",
     ),
+    # --- the page "Extras" (work package 102) ---
+    "extras_insights_name": _("Insights", "Auswertung"),
+    "extras_insights_what": _(
+        "How long each room heats, with a summary on Mondays.",
+        "Wie lange jeder Raum heizt, montags mit einer Zusammenfassung.",
+    ),
+    "extras_insights_summary_name": _("Weekly summary", "Wochenzusammenfassung"),
+    "extras_insights_summary_what": _(
+        "A message on Mondays with last week's heating, room by room.",
+        "Eine Meldung montags über das Heizen der letzten Woche, Raum für Raum.",
+    ),
+    "extras_preheat_name": _("Pre-heat", "Vorheizen"),
+    "extras_preheat_what": _(
+        "Learns how long a room takes to warm up, and starts early.",
+        "Lernt, wie lange ein Raum zum Aufheizen braucht, und beginnt früher.",
+    ),
+    "extras_holiday_name": _("Holiday", "Urlaub"),
+    "extras_holiday_what": _(
+        "Keeps every room low until shortly before you return.",
+        "Hält alle Räume niedrig, bis kurz vor der Rückkehr.",
+    ),
+    "extras_holiday_calendar_name": _("Holiday from a calendar", "Urlaub aus einem Kalender"),
+    "extras_holiday_calendar_what": _(
+        "Takes holidays from the events of a calendar.",
+        "Übernimmt Urlaube aus den Terminen eines Kalenders.",
+    ),
+    "extras_mould_name": _("Mould protection", "Schimmelschutz"),
+    "extras_mould_what": _(
+        "Warns when a room stays too damp for its coldest wall.",
+        "Warnt, wenn ein Raum für seine kälteste Wand zu lange zu feucht ist.",
+    ),
+    "extras_window_reminder_name": _("Window reminder", "Fenster-Erinnerung"),
+    "extras_window_reminder_what": _(
+        "Tells you when a window stays open in the cold.",
+        "Meldet, wenn bei Kälte ein Fenster offen bleibt.",
+    ),
+    "extras_window_on_leaving_name": _("Window message on leaving", "Fenstermeldung beim Gehen"),
+    "extras_window_on_leaving_what": _(
+        "Says at once, on leaving, that a window is open.",
+        "Sagt beim Gehen sofort, dass ein Fenster offen ist.",
+    ),
+    "extras_window_detection_reminder_name": _(
+        "Window reminder by the thermostats",
+        "Fenster-Erinnerung über die Thermostate",
+    ),
+    "extras_window_detection_reminder_what": _(
+        "Also takes a thermostat's own window detection, in rooms without a contact.",
+        "Nutzt in Räumen ohne Kontakt auch die Fensterkennung der Thermostate.",
+    ),
+    "extras_window_guess_name": _(
+        "Window guess from a room sensor",
+        "Fenstervermutung per Raumsensor",
+    ),
+    "extras_window_guess_what": _(
+        "Guesses an open window from a sudden fall of the dew point.",
+        "Vermutet ein offenes Fenster, wenn der Taupunkt plötzlich fällt.",
+    ),
+    "extras_window_guess_shared_name": _(
+        "Rooms that share their air",
+        "Räume mit gemeinsamer Luft",
+    ),
+    "extras_window_guess_shared_what": _(
+        "One guess for rooms that open into each other.",
+        "Eine Vermutung für Räume, die ineinander übergehen.",
+    ),
+    "extras_window_other_rooms_name": _(
+        "Windows of rooms without a thermostat",
+        "Fenster in Räumen ohne Thermostat",
+    ),
+    "extras_window_other_rooms_what": _(
+        "Reminds of windows in rooms that are not heated.",
+        "Erinnert an Fenster in Räumen, die nicht beheizt werden.",
+    ),
+    "extras_summer_name": _("Summer mode", "Sommermodus"),
+    "extras_summer_what": _(
+        "Turns the heating off when it is warm for days, and on again.",
+        "Schaltet die Heizung nach warmen Tagen aus und später wieder ein.",
+    ),
+    "extras_summer_hints_name": _("Summer hints", "Sommerhinweise"),
+    "extras_summer_hints_what": _(
+        "When to open the windows and close them; with cooling, when night air can replace it.",
+        "Wann die Fenster auf und wieder zu sollten; mit Kühlung, wann Nachtluft sie ersetzt.",
+    ),
+    "extras_summer_hints_weather_name": _(
+        "Summer hints with a forecast",
+        "Sommerhinweise mit Vorhersage",
+    ),
+    "extras_summer_hints_weather_what": _(
+        "Reads a forecast to judge the coming night and day.",
+        "Liest eine Vorhersage, um die kommende Nacht und den Tag einzuschätzen.",
+    ),
+    "extras_dry_air_name": _("Dry air", "Hinweis bei trockener Luft"),
+    "extras_dry_air_what": _(
+        "Tells you when a room's air has been too dry for days.",
+        "Meldet, wenn die Luft in einem Raum seit Tagen zu trocken ist.",
+    ),
+    "extras_airing_reminder_name": _("Airing reminder", "Lüftungs-Erinnerung"),
+    "extras_airing_reminder_what": _(
+        "Says in the morning which rooms to air, if it helps.",
+        "Sagt morgens, welche Räume gelüftet werden sollten, wenn es hilft.",
+    ),
+    "extras_radiator_check_name": _("Radiator check", "Heizkörper-Prüfung"),
+    "extras_radiator_check_what": _(
+        "Tells you when a room takes much longer to warm up than it used to.",
+        "Meldet, wenn ein Raum viel länger zum Aufheizen braucht als früher.",
+    ),
+    "extras_leaving_note_name": _("Note: open or on", "Hinweis: offen oder an"),
+    "extras_leaving_note_what": _(
+        "Says on leaving what was left open or on.",
+        "Sagt beim Gehen, was offen oder an geblieben ist.",
+    ),
+    "extras_leaving_machines_name": _("Machines in that note", "Geräte im Hinweis"),
+    "extras_leaving_machines_what": _(
+        "Names a washing machine or dryer that is still running.",
+        "Nennt eine Waschmaschine oder einen Trockner, die noch laufen.",
+    ),
+    "extras_leaving_also_name": _("Further things in that note", "Weitere Dinge im Hinweis"),
+    "extras_leaving_also_what": _(
+        "Also names other things of your choice that are on or open.",
+        "Nennt auch andere gewählte Dinge, die an oder offen sind.",
+    ),
+    "extras_presence_name": _("Presence", "Anwesenheit"),
+    "extras_presence_what": _(
+        "Lowers the heating by itself on leaving.",
+        "Senkt die Heizung beim Gehen von selbst.",
+    ),
+    "extras_outdoor_temperature_name": _("Outdoor temperature", "Außentemperatur"),
+    "extras_outdoor_temperature_what": _(
+        "The source the summer mode and others judge the weather by.",
+        "Die Quelle, nach der Sommermodus und anderes das Wetter beurteilen.",
+    ),
+    "extras_outdoor_humidity_name": _("Outdoor humidity", "Außenfeuchte"),
+    "extras_outdoor_humidity_what": _(
+        "Lets the airing reminder compare the outdoor air with the rooms.",
+        "Damit vergleicht die Lüftungs-Erinnerung die Außenluft mit den Räumen.",
+    ),
+    "extras_watched_rooms_name": _("Rooms without a thermostat", "Räume ohne Thermostat"),
+    "extras_watched_rooms_what": _(
+        "Shows rooms that are measured but never heated.",
+        "Zeigt Räume, die gemessen, aber nie beheizt werden.",
+    ),
+    "extras_window_detection_name": _(
+        "Thermostat window detection counted",
+        "Fensterkennung der Thermostate mitzählen",
+    ),
+    "extras_window_detection_what": _(
+        "Counts a thermostat's window detection for a room.",
+        "Zählt die Fensterkennung eines Thermostats für einen Raum.",
+    ),
+    "extras_sensor_correction_name": _("Room sensor correction", "Fühler-Korrektur"),
+    "extras_sensor_correction_what": _(
+        "Heats by the room sensor, not by the thermostat's own.",
+        "Heizt nach dem Raumsensor statt nach dem Fühler am Thermostat.",
+    ),
+    "extras_damp_in_summer_name": _(
+        "Rooms where airing brings damp",
+        "Räume, in die Lüften Feuchte bringt",
+    ),
+    "extras_damp_in_summer_what": _(
+        "Warns against airing them when the summer air would dampen them.",
+        "Warnt vor dem Lüften, wenn die Sommerluft sie feuchter machen würde.",
+    ),
+    "extras_follows_away_name": _(
+        "Rooms that keep their schedule on leaving",
+        "Räume, die beim Gehen beim Zeitplan bleiben",
+    ),
+    "extras_follows_away_what": _(
+        "Leaving the home does not lower them.",
+        "Beim Gehen werden sie nicht abgesenkt.",
+    ),
+    "extras_costs_name": _("Costs", "Kosten"),
+    "extras_costs_what": _(
+        "Estimates the heating bill from the allocators' readings.",
+        "Schätzt die Heizkostenabrechnung aus den Ablesungen der Verteiler.",
+    ),
+    "extras_costs_cooling_name": _("Cooling costs", "Kühlkosten"),
+    "extras_costs_cooling_what": _(
+        "What the cooling has cost, from its energy readings.",
+        "Was die Kühlung gekostet hat, aus ihren Verbrauchswerten.",
+    ),
+    "extras_costs_electricity_name": _("Electricity costs", "Stromkosten"),
+    "extras_costs_electricity_what": _(
+        "What chosen devices have cost in electricity.",
+        "Was ausgewählte Geräte an Strom gekostet haben.",
+    ),
+    "extras_costs_radio_name": _("Allocator readings by radio", "Verteiler per Funk ablesen"),
+    "extras_costs_radio_what": _(
+        "Reads the allocators' radio telegrams, with a receiver on the server.",
+        "Liest die Funktelegramme der Verteiler, mit einem Empfänger am Server.",
+    ),
+    "extras_costs_changes_name": _("Changes and what they did", "Änderungen und ihre Wirkung"),
+    "extras_costs_changes_what": _(
+        "Compares the time before and after a change you wrote down.",
+        "Vergleicht die Zeit vor und nach einer notierten Änderung.",
+    ),
+    "extras_garage_name": _("Garage door", "Garagentor"),
+    "extras_garage_what": _(
+        "Opens and closes the door and tells when it stays open.",
+        "Öffnet und schließt das Tor und meldet, wenn es offen bleibt.",
+    ),
+    "extras_garage_arrival_name": _("Opening on arrival", "Öffnen bei der Ankunft"),
+    "extras_garage_arrival_what": _(
+        "Opens the door when you arrive by car.",
+        "Öffnet das Tor, wenn du mit dem Auto ankommst.",
+    ),
+    "extras_cooling_name": _("Cooling", "Kühlung"),
+    "extras_cooling_what": _(
+        "Cools rooms with an air conditioner by temperature and schedule.",
+        "Kühlt Räume mit einem Klimagerät nach Temperatur und Zeitplan.",
+    ),
+    "extras_cooling_care_name": _("Care of the air conditioner", "Pflege des Klimageräts"),
+    "extras_cooling_care_what": _(
+        "Reminds of cleaning after so many hours of use.",
+        "Erinnert nach so vielen Betriebsstunden an die Reinigung.",
+    ),
+    "extras_lamps_name": _("Lamps", "Lampen"),
+    "extras_lamps_what": _(
+        "Switches lamps from the dashboards and when you leave.",
+        "Schaltet Lampen über die Dashboards und beim Gehen.",
+    ),
+    "extras_good_night_name": _("Good night", "Gute Nacht"),
+    "extras_good_night_what": _(
+        "One button that puts the home to bed.",
+        "Ein Knopf, der die Wohnung schlafen legt.",
+    ),
+    "extras_stays_on_name": _("Lamps that stay on at night", "Lampen, die nachts anbleiben"),
+    "extras_stays_on_what": _(
+        "Lamps that Good night leaves on.",
+        "Lampen, die „Gute Nacht“ anlässt.",
+    ),
+    "extras_remote_name": _("Remote", "Fernbedienung"),
+    "extras_remote_what": _(
+        "A remote's buttons switch lamps.",
+        "Die Tasten einer Fernbedienung schalten Lampen.",
+    ),
+    "extras_dusk_name": _("Lamps at dusk", "Lampen in der Dämmerung"),
+    "extras_dusk_what": _(
+        "Switches a lamp on at dusk and off later.",
+        "Schaltet eine Lampe zur Dämmerung ein und später aus.",
+    ),
+    "extras_lived_in_name": _("Lived-in look", "Bewohnt wirken"),
+    "extras_lived_in_what": _(
+        "Switches lamps in the evening as if somebody were home.",
+        "Schaltet abends Lampen, als wäre jemand zu Hause.",
+    ),
+    "extras_off_when_away_name": _(
+        "Lamps off on leaving",
+        "Lampen aus beim Gehen",
+    ),
+    "extras_off_when_away_what": _(
+        "Switches lamps off on leaving.",
+        "Schaltet Lampen beim Gehen aus.",
+    ),
+    "extras_laundry_name": _("Laundry", "Wäsche"),
+    "extras_laundry_what": _(
+        "Says when the washing machine or dryer is done.",
+        "Sagt, wann Waschmaschine oder Trockner fertig sind.",
+    ),
+    "extras_laundry_care_name": _("Care of the machines", "Pflege der Geräte"),
+    "extras_laundry_care_what": _(
+        "Reminds of cleaning after so many runs.",
+        "Erinnert nach so vielen Läufen an die Reinigung.",
+    ),
+    "extras_short_run_name": _("A dryer's short run", "Kurzer Trocknerlauf"),
+    "extras_short_run_what": _(
+        "Says when the dryer stops long before its usual time.",
+        "Meldet, wenn der Trockner lange vor der üblichen Zeit aufhört.",
+    ),
+    "extras_remind_after_name": _("Second reminder", "Zweite Erinnerung"),
+    "extras_remind_after_what": _(
+        "Reminds again while the laundry has not been taken out.",
+        "Erinnert noch einmal, solange die Wäsche nicht ausgeräumt ist.",
+    ),
+    "extras_run_cost_name": _("Cost of a run", "Kosten eines Laufs"),
+    "extras_run_cost_what": _(
+        "Says what a run has cost, from a price per kWh.",
+        "Nennt, was ein Lauf gekostet hat, aus einem Preis je kWh.",
+    ),
+    "extras_parcels_name": _("Parcels", "Pakete"),
+    "extras_parcels_what": _(
+        "Shows the parcels expected today, from the mail.",
+        "Zeigt die heute erwarteten Pakete aus den E-Mails.",
+    ),
+    "extras_cameras_name": _("Camera", "Kamera"),
+    "extras_cameras_what": _(
+        "An indoor camera that watches only after leaving.",
+        "Eine Innenkamera, die erst nach dem Gehen wacht.",
+    ),
+    "extras_camera_live_name": _("Live picture", "Live-Bild"),
+    "extras_camera_live_what": _(
+        "Shows the camera's live picture on the dashboard.",
+        "Zeigt das Live-Bild der Kamera auf dem Dashboard.",
+    ),
+    "extras_bins_name": _("Bin days", "Müllabfuhr"),
+    "extras_bins_what": _(
+        "Says which bin goes out, from the city's calendar.",
+        "Sagt aus dem Kalender der Stadt, welche Tonne raus muss.",
+    ),
+    "extras_bins_form_name": _("Fetching the calendar", "Kalender abholen"),
+    "extras_bins_form_what": _(
+        "Fetches the calendar again from the city's form.",
+        "Holt den Kalender erneut über das Formular der Stadt.",
+    ),
+    "extras_dwd_name": _("Weather warnings", "Wetterwarnungen"),
+    "extras_dwd_what": _(
+        "Tells of official storm, frost and heat warnings.",
+        "Meldet amtliche Warnungen vor Sturm, Frost und Hitze.",
+    ),
+    "extras_batteries_name": _("Battery forecast", "Batterie-Vorschau"),
+    "extras_batteries_what": _(
+        "Says weeks ahead which battery to buy.",
+        "Sagt Wochen vorher, welche Batterie zu kaufen ist.",
+    ),
+    "extras_battery_types_name": _("Battery types", "Batterietypen"),
+    "extras_battery_types_what": _(
+        "Names each battery's type, so the forecast says what to buy.",
+        "Nennt den Typ jeder Batterie, damit die Vorschau sagt, was zu kaufen ist.",
+    ),
+    "extras_tv_name": _("TV", "Fernseher"),
+    "extras_tv_what": _(
+        "Shows the TV's state and lets you switch it off.",
+        "Zeigt den Zustand des Fernsehers und lässt ihn ausschalten.",
+    ),
+    "extras_tv_messages_name": _("Messages on the TV", "Meldungen am Fernseher"),
+    "extras_tv_messages_what": _(
+        "Shows some messages on the TV while it is on.",
+        "Zeigt manche Meldungen am Fernseher, solange er läuft.",
+    ),
+    "extras_tv_welcome_name": _("Music when coming home", "Musik beim Heimkommen"),
+    "extras_tv_welcome_what": _(
+        "Plays music on the TV when somebody comes home.",
+        "Spielt Musik am Fernseher, wenn jemand heimkommt.",
+    ),
+    "extras_tv_playlist_name": _("A playlist instead of one video", "Playlist statt eines Videos"),
+    "extras_tv_playlist_what": _(
+        "Starts a different song of a playlist each time.",
+        "Beginnt jedes Mal mit einem anderen Lied einer Playlist.",
+    ),
+    "extras_tv_receiver_name": _("Sound through a receiver", "Ton über einen Receiver"),
+    "extras_tv_receiver_what": _(
+        "The TV's sound comes from a receiver.",
+        "Der Ton des Fernsehers kommt aus einem Receiver.",
+    ),
+    "extras_plan_name": _("Floor plan", "Grundriss"),
+    "extras_plan_what": _(
+        "Draws the home's rooms, lamps and machines.",
+        "Zeichnet Räume, Lampen und Geräte der Wohnung.",
+    ),
+    "extras_recipients_name": _("Who gets a message", "Wer eine Meldung bekommt"),
+    "extras_recipients_what": _(
+        "Some messages can go to named phones instead of the usual one.",
+        "Manche Meldungen können an benannte Handys statt an das übliche gehen.",
+    ),
+    "extras_pollen_name": _("Pollen forecast", "Pollenflug"),
+    "extras_pollen_what": _(
+        "A forecast of chosen pollen for the home's region.",
+        "Eine Vorhersage ausgewählter Pollen für die Region.",
+    ),
+    "extras_details_for_name": _("What is in a parcel", "Was im Paket ist"),
+    "extras_details_for_what": _(
+        "Named people can see what a parcel holds and who sent it.",
+        "Benannte Personen sehen, was im Paket ist und von wem.",
+    ),
+    "extras_phone_messages_name": _("Messages to the phone", "Meldungen aufs Handy"),
+    "extras_phone_messages_what": _(
+        "Sends a copy of each message to a phone.",
+        "Schickt von jeder Meldung eine Kopie an ein Handy.",
+    ),
+    "extras_daily_summary_name": _("Daily summary", "Tagesübersicht"),
+    "extras_daily_summary_what": _(
+        "What can wait comes as one message at a time you choose.",
+        "Was warten kann, kommt gesammelt zu einer Uhrzeit deiner Wahl.",
+    ),
+    "extras_alerts_name": _("Alerts without Home Assistant", "Alarme ohne Home Assistant"),
+    "extras_alerts_what": _(
+        "The server says itself when the stack is down.",
+        "Der Server meldet selbst, wenn das System ausfällt.",
+    ),
+    "extras_silence_name": _("Alarm when the server is silent", "Alarm, wenn der Server schweigt"),
+    "extras_silence_what": _(
+        "A service outside the home tells of a power or internet cut.",
+        "Ein Dienst außerhalb meldet Strom- oder Internetausfall.",
+    ),
+    "extras_plug_name": _("A plug that watches the server", "Steckdose, die den Server prüft"),
+    "extras_plug_what": _(
+        "A Shelly plug at home says when the server does not answer.",
+        "Eine Shelly-Steckdose meldet, wenn der Server nicht antwortet.",
+    ),
+    "extras_auto_update_name": _("Automatic updates", "Automatische Updates"),
+    "extras_auto_update_what": _(
+        "The server installs new releases at night.",
+        "Der Server installiert neue Versionen nachts.",
+    ),
+    "extras_backup_copy_name": _("A second backup copy", "Zweite Kopie der Sicherung"),
+    "extras_backup_copy_what": _(
+        "Backups are also copied to a second place.",
+        "Sicherungen werden zusätzlich an einen zweiten Ort kopiert.",
+    ),
+    "extras_offsite_name": _("Backup outside the home", "Sicherung außer Haus"),
+    "extras_offsite_what": _(
+        "An encrypted copy leaves the home every night.",
+        "Eine verschlüsselte Kopie verlässt jede Nacht das Haus.",
+    ),
+    "extras_weather_location_name": _("Weather location", "Ort für das Wetter"),
+    "extras_weather_location_what": _(
+        "Where the outdoor temperature is asked for.",
+        "Der Ort, für den die Außentemperatur abgefragt wird.",
+    ),
+    "extras_fritz_name": _("FRITZ!Box", "FRITZ!Box"),
+    "extras_fritz_what": _(
+        "Thermostats and presence from the router.",
+        "Thermostate und Anwesenheit aus dem Router.",
+    ),
+    "extras_zigbee_name": _("Zigbee devices", "Zigbee-Geräte"),
+    "extras_zigbee_what": _(
+        "Sensors and valves over a Zigbee coordinator.",
+        "Sensoren und Ventile über einen Zigbee-Koordinator.",
+    ),
+    "extras_radio_receiver_name": _("Receiver for the allocators", "Empfänger für die Verteiler"),
+    "extras_radio_receiver_what": _(
+        "A radio stick that receives the allocators' telegrams.",
+        "Ein Funkstick, der die Telegramme der Verteiler empfängt.",
+    ),
+    "extras_bluetooth_name": _("Bluetooth sensors", "Bluetooth-Sensoren"),
+    "extras_bluetooth_what": _(
+        "Room sensors over the server's Bluetooth.",
+        "Raumsensoren über das Bluetooth des Servers.",
+    ),
+    "title_extras": _("Extras", "Extras"),
+    "extras_heading": _("What is on and where it is set", "Was an ist und wo man es einstellt"),
+    "extras_as_of": _(
+        "As of the last `./cave apply`. Changes made in the files since then are not shown yet.",
+        "Stand des letzten `./cave apply`. "
+        "Spätere Änderungen in den Dateien stehen hier noch nicht.",
+    ),
+    "extras_how": _(
+        "Change a file on the server, then run `sudo -u cave ./cave apply` in `/opt/cave`. "
+        "It checks the file first.",
+        "Ändere die Datei auf dem Server und führe in `/opt/cave` "
+        "`sudo -u cave ./cave apply` aus. Es prüft sie zuerst.",
+    ),
+    "extras_overview": _(
+        "This page only shows. Nothing on it switches anything.",
+        "Diese Seite zeigt nur. Sie schaltet nichts.",
+    ),
+    "extras_switches": _("The switches", "Die Schalter"),
+    "extras_switches_text": _(
+        "They are on “More” of the heating dashboard.",
+        "Sie stehen unter „Mehr“ im Heizungs-Dashboard.",
+    ),
+    "extras_group_heating": _("Heating", "Heizung"),
+    "extras_group_files": _("Other parts", "Weitere Teile"),
+    "extras_group_people": _("About people", "Zu Personen"),
+    "extras_group_ha": _("Set in Home Assistant", "In Home Assistant eingestellt"),
+    "extras_group_elsewhere": _(
+        "Set up on the server or on a device",
+        "Auf dem Server oder an einem Gerät eingerichtet",
+    ),
+    "extras_people_note": _(
+        "This page never says whether these are used.",
+        "Ob sie genutzt werden, zeigt diese Seite nie.",
+    ),
+    "extras_ha_note": _(
+        "The helpers are under Settings → Devices & services → Helpers.",
+        "Die Helfer stehen unter Einstellungen → Geräte & Dienste → Helfer.",
+    ),
+    "extras_elsewhere_note": _(
+        "This page cannot see whether these are on.",
+        "Ob sie an sind, sieht diese Seite nicht.",
+    ),
+    "extras_set_up": _("Set up", "Eingerichtet"),
+    "extras_not_set_up": _("Not set up", "Nicht eingerichtet"),
+    "extras_acts": _("acts", "ist aktiv"),
+    "extras_switched_off": _("switched off", "ausgeschaltet"),
+    "extras_learns_only": _("learns only", "lernt nur"),
+    "extras_warns_only": _("warns only", "warnt nur"),
+    "extras_not_running": _(
+        "Set up, but not running: see Settings → Repairs.",
+        "Eingerichtet, läuft aber nicht: siehe Einstellungen → Reparaturen.",
+    ),
+    "extras_nothing_to_do": _("No room can take part yet.", "Noch kein Raum kann mitmachen."),
+    "extras_needs": _("Needs first: {what}", "Braucht zuerst: {what}"),
+    "extras_need_correctable_room": _(
+        "a room with a temperature sensor whose thermostat takes no outside temperature",
+        "ein Raum mit Temperatursensor, dessen Thermostat keine Außenmessung nimmt",
+    ),
+    "extras_need_room_sensors": _(
+        "a room with a temperature and a humidity sensor",
+        "ein Raum mit Temperatur- und Feuchtesensor",
+    ),
+    "extras_need_lamp": _("a lamp", "eine Lampe"),
+    "extras_line": _("To set it up: {line} in {file}.", "Zum Einrichten: {line} in {file}."),
+    "extras_empty_key": _(
+        "{key} is in the file already, without a value. Write {line} there.",
+        "{key} steht schon ohne Wert in der Datei. Schreibe dort {line}.",
+    ),
+    "extras_guide": _("Guide: {guide}", "Anleitung: {guide}"),
+    "extras_takes_part": _("Takes part: {rooms}.", "Dabei: {rooms}."),
+    "extras_not_taking_part": _("Not: {rooms}.", "Nicht dabei: {rooms}."),
+    "extras_rooms_in": _("In: {rooms}.", "In: {rooms}."),
+    "extras_room_reason": _("{room} ({reason})", "{room} ({reason})"),
+    "extras_reason_left_out": _("left out in the file", "in der Datei ausgenommen"),
+    "extras_reason_no_temperature": _("no temperature sensor", "kein Temperatursensor"),
+    "extras_reason_no_humidity": _("no humidity sensor", "kein Feuchtesensor"),
+    "extras_reason_no_schedule": _("no schedule", "kein Zeitplan"),
+    "extras_reason_other_schedule": _(
+        "its schedule is not a schedule helper",
+        "sein Zeitplan ist kein Zeitplan-Helfer",
+    ),
+    "extras_replaced_by_note": _(
+        "Replaced by the note “open or on”.",
+        "Der Hinweis „offen oder an“ ersetzt sie.",
+    ),
+    "extras_window_off": _(
+        'With the switch off, "Window left open" does not come for the rooms it covers either.',
+        "Ist der Schalter aus, kommt für die Räume, die sie abdeckt, "
+        "auch „Fenster noch offen“ nicht.",
+    ),
+    "extras_leaving_off": _(
+        "While set up, the window reminder's message on leaving is not sent, switch on or off.",
+        "Solange dieser Hinweis eingerichtet ist, schickt die Fenster-Erinnerung beim Gehen "
+        "keine Meldung, auch wenn sein Schalter aus ist.",
+    ),
+    "extras_failed": _(
+        "This page could not be made. The other pages are not affected.",
+        "Diese Seite konnte nicht erzeugt werden. Die anderen Seiten sind nicht betroffen.",
+    ),
     # --- lists ---
     "list_and": _("{items} and {last}", "{items} und {last}"),
     # --- a room's card ---

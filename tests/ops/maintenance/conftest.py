@@ -206,6 +206,8 @@ class FakeStack:
     unhealthy: set[str] = field(default_factory=set)
     fail: dict[str, int] = field(default_factory=dict)
     fail_up: set[str] = field(default_factory=set)
+    said: str = ""
+    """What a generator that succeeds writes to standard error."""
     fail_times: dict[str, int] = field(default_factory=dict)
     """Operation -> how many of its next calls fail (then it works again)."""
     starting: dict[str, int] = field(default_factory=dict)
@@ -244,6 +246,8 @@ class FakeStack:
     neon: str | None = None
     #: The same for ``dashboards/month.yaml``.
     month: str | None = None
+    #: The same for ``dashboards/extras.yaml``.
+    extras: str | None = None
 
     def start(self, release: str, services: Sequence[str] = SERVICES) -> None:
         """Create ``services``' containers from the checkout, as ``up`` does."""
@@ -586,13 +590,15 @@ class FakeStack:
             (ha / "dashboards/neon.yaml").write_text(self.neon)
         if self.month is not None:
             (ha / "dashboards/month.yaml").write_text(self.month)
+        if self.extras is not None:
+            (ha / "dashboards/extras.yaml").write_text(self.extras)
         if automations is not None:
             if "automations" in self.before:
                 self.before["automations"](release)
             self._write_automations(ha, generator, "--lamps" in options)
         if "dashboard" in self.after:
             self.after["dashboard"](release)
-        return Result(args, 0, "")
+        return Result(args, 0, "", self.said)
 
     def _write_automations(self, ha: Path, generator: str, lamps: bool) -> None:
         """The lamps' automations, as the real generator writes them: the file only with lamps,

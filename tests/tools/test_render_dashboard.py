@@ -1077,7 +1077,8 @@ def test_the_dashboard_is_written_to_the_given_file(tmp_path: Path) -> None:
     month = output.with_name("month.yaml")
     assert month.read_text() == rendered_month("demo_home")
     assert month.stat().st_mode & 0o777 == 0o644
-    assert sorted(output.parent.iterdir()) == [floor_plan, output, month, neon, wall]
+    extras = output.with_name("extras.yaml")
+    assert sorted(output.parent.iterdir()) == [extras, floor_plan, output, month, neon, wall]
 
 
 def test_the_command_gives_the_neon_dashboard_the_plan(tmp_path: Path) -> None:
@@ -1107,6 +1108,7 @@ def test_a_dashboard_that_is_already_right_is_not_written_again(tmp_path: Path) 
     after = output.stat()
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
     assert sorted(output.parent.iterdir()) == [
+        output.with_name("extras.yaml"),
         output.with_name("floor_plan.yaml"),
         output,
         output.with_name("month.yaml"),

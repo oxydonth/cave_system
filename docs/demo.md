@@ -342,7 +342,8 @@ sidebar) and the month in numbers at `/cave-month` (**Trends**,
 [what it shows](dashboard-and-notifications.md#the-month-in-numbers)). So that the month has
 something to show, `./cave demo` writes an invented past of three months (the book of days and the
 laundry's list of runs) into the demo's state, once; where it cannot write there, it says so and goes
-on without it.
+on without it. The page **Extras** (`/cave-extras`,
+[what it shows](dashboard-and-notifications.md#the-page-extras)) lists what the demo's files set up.
 
 ## The browser check
 

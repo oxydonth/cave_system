@@ -35,6 +35,7 @@ from ..state import (
     HA_FILES,
     MOUNT_DIRS,
     PLACEHOLDER_DASHBOARD,
+    PLACEHOLDER_EXTRAS,
     PLACEHOLDER_FLOOR_PLAN,
     PLACEHOLDER_MONTH,
     PLACEHOLDER_NEON,
@@ -219,6 +220,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     _write_new(report, paths.floor_plan_dashboard, PLACEHOLDER_FLOOR_PLAN)
     _write_new(report, paths.neon_dashboard, PLACEHOLDER_NEON)
     _write_new(report, paths.month_dashboard, PLACEHOLDER_MONTH)
+    _write_new(report, paths.extras_dashboard, PLACEHOLDER_EXTRAS)
 
     if not paths.z2m_config.exists():
         shutil.copyfile(paths.z2m_template, paths.z2m_config)

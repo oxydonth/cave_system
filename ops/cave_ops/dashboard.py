@@ -60,6 +60,15 @@ class Regenerated:
     def ok(self) -> bool:
         return self.result.ok
 
+    @property
+    def said(self) -> list[str]:
+        """What the generator itself said although it succeeded, such as that the page Extras
+        could not be made. Only its own lines: Compose writes progress to the same stream."""
+        if not self.ok:
+            return []
+        lines = self.result.output.splitlines()
+        return [line.rstrip() for line in lines if line.startswith("render_dashboard:")]
+
 
 def generator_arguments(paths: Paths) -> list[str]:
     """The generator and its files, as the container sees them, for the applied copies there are."""
@@ -80,8 +89,8 @@ def asked_language(ctx: Context) -> str | None:
 
 def file_language(ctx: Context) -> str:
     """The language of the heating dashboard there is, from its header; English when it says
-    none, or cannot be read. The generator writes that file last, so one cut off half-way keeps
-    the language it had."""
+    none, or cannot be read. The generator writes that file after the other dashboards it can
+    fail on, so a run cut off half-way keeps the language it had."""
     try:
         content = nofollow.read_bytes(ctx.paths.dashboard, ctx.paths.data)
     except OSError:
@@ -96,9 +105,9 @@ def file_language(ctx: Context) -> str:
 
 def _content(ctx: Context) -> tuple[tuple[bytes, int] | None, ...]:
     """The bytes and mode of each file the generator writes into ``dashboards/`` (the heating's,
-    the wall's, the neon look's, the floor plan's and the month's): it writes a file when one is
-    not what it makes. ``None`` for one that cannot be read, is not there or is not a regular
-    file (read without following a link, ``nofollow``)."""
+    the wall's, the neon look's, the floor plan's, the month's and the page Extras): it writes a
+    file when one is not what it makes. ``None`` for one that cannot be read, is not there or is
+    not a regular file (read without following a link, ``nofollow``)."""
     found: list[tuple[bytes, int] | None] = []
     paths = ctx.paths
     for path in (
@@ -107,6 +116,7 @@ def _content(ctx: Context) -> tuple[tuple[bytes, int] | None, ...]:
         paths.neon_dashboard,
         paths.floor_plan_dashboard,
         paths.month_dashboard,
+        paths.extras_dashboard,
     ):
         try:
             found.append(nofollow.read_bytes_and_mode(path, ctx.paths.data))

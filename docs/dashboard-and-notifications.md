@@ -620,6 +620,29 @@ Version 1 (a picture and positions in percent) is not drawn any more.
   version 2, or move it away (the tab disappears), then `./cave apply`.
 - The picture in `www/` is no longer used and can be deleted. There is no converter.
 
+### The page Extras
+
+**Extras** in the sidebar of an administrator, at `/cave-extras`, lists everything the system can
+optionally do, in one sentence each, with where it is set. It is an overview: nothing on it switches
+anything. The switches stay on **More** of the heating dashboard, to which its one link leads.
+
+- **Set up / Not set up** is what the files said at the last `./cave apply` (the page says so).
+- Beside a part with a switch of its own: **acts**, **switched off**, **learns only** (pre-heat) or
+  **warns only** (mould protection). **Set up, but not running** means that the integration does not
+  provide its entity: look at Settings, Repairs.
+- **Needs first** names what has to be there before the part can be added. Where one line is enough,
+  it shows it, such as `mould: {}`. Then run `sudo -u cave ./cave apply` in `/opt/cave`.
+- The pre-heat and the mould protection name the rooms that take part and why the others do not.
+- The helpers for messages to the phone and for the daily summary show only whether something is in
+  them. What is set in `.env`, on the server or on a device shows no state, and neither does anything
+  about persons.
+
+Home Assistant keeps the page out of the sidebar of anybody who is no administrator. That hides it and
+is no lock, so it holds no value of your files; room names are the only words of the home on it. An
+administrator can hide the entry in their own sidebar. A file that is named `dashboards/extras.yaml`
+by you would be overwritten, and a dashboard made by hand at the address `/cave-extras` needs
+another one.
+
 ### The month in numbers
 
 **Trends** in the sidebar, at `/cave-month`, puts a month beside the month before or the same month a
@@ -775,7 +798,8 @@ adds the line `Applied plan:` ([the plan view](#the-plan-view)). The same run wr
 `dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)) and `dashboards/neon.yaml`
 ([the neon look](#the-neon-look)), `dashboards/month.yaml` ([the month in numbers](#the-month-in-numbers))
 and `dashboards/floor_plan.yaml`
-([the plan in the sidebar](#the-plan-in-the-sidebar)).
+([the plan in the sidebar](#the-plan-in-the-sidebar)) and `dashboards/extras.yaml`
+([the page Extras](#the-page-extras)).
 
 Once the applied copy is stored, a later failure cannot undo it, so the command carries on and
 reports exactly what is left, and exits with status 1:

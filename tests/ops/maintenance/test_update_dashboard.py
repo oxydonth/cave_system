@@ -198,6 +198,19 @@ def test_an_update_that_installs_nothing_makes_no_dashboard_even_one_owed(
     assert dashboard(server) == made_by(FIRST_GENERATOR)
 
 
+def test_what_a_successful_generator_says_is_passed_on(server, run_cave, journal):
+    with_new_generator(server)
+    line = "render_dashboard: the page Extras could not be made: KeyError"
+    server.stack.said = f" Container cave-run Created\n{line}\n"
+
+    result = run_cave("update")
+
+    assert result.code == 0
+    assert line in result.err
+    assert f"cave update: {line}" in journal
+    assert "Container cave-run" not in result.err
+
+
 # --------------------------------------------------------------------- a generator that fails
 def test_a_generator_that_fails_leaves_the_old_dashboard_and_the_install_stands(
     server, run_cave, notifications, journal, alert_endpoint, ctx
@@ -478,7 +491,7 @@ def test_a_dashboard_changed_by_hand_or_by_a_restore_is_made_again(server, run_c
     assert server.stack.generated == [FIRST]
 
 
-@pytest.mark.parametrize("look", ["wall", "neon", "month"])
+@pytest.mark.parametrize("look", ["wall", "neon", "month", "extras"])
 def test_a_wall_dashboard_changed_or_lost_is_made_again(server, run_cave, look):
     """The heating's file is right and the wall's is not: the dashboard is owed all the same."""
     wall = server.data / f"homeassistant/dashboards/{look}.yaml"
@@ -545,7 +558,7 @@ def test_a_rollback_puts_back_the_floor_plans_file_from_before(server, run_cave,
     assert server.stack.generated == []
 
 
-@pytest.mark.parametrize("look", ["wall", "neon", "month"])
+@pytest.mark.parametrize("look", ["wall", "neon", "month", "extras"])
 def test_an_install_records_the_wall_dashboard_so_that_it_is_not_made_twice(server, run_cave, look):
     with_new_generator(server)
     setattr(server.stack, look, "title: Wall\n")
@@ -556,7 +569,7 @@ def test_an_install_records_the_wall_dashboard_so_that_it_is_not_made_twice(serv
     assert server.stack.generated == [NEW]
 
 
-@pytest.mark.parametrize("file", ["wall", "neon", "floor_plan", "month"])
+@pytest.mark.parametrize("file", ["wall", "neon", "floor_plan", "month", "extras"])
 def test_a_run_that_writes_only_one_other_dashboard_says_it_regenerated(server, run_cave, file):
     assert run_cave("update").code == 0
     forget_stamp(server)
@@ -634,6 +647,7 @@ def test_written_by_root_the_record_is_given_to_the_owner_of_its_directory(
         "floor_plan": None,
         "neon": None,
         "month": None,
+        "extras": None,
     }
 
 

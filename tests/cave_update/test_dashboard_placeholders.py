@@ -21,6 +21,7 @@ PLAN = "dashboards/floor_plan.yaml"
 WALL = "dashboards/wall.yaml"
 NEON = "dashboards/neon.yaml"
 MONTH = "dashboards/month.yaml"
+EXTRAS = "dashboards/extras.yaml"
 
 
 async def _shown(hass: HomeAssistant, filename: str) -> str:
@@ -43,6 +44,7 @@ async def _start(hass: HomeAssistant) -> None:
         (WALL, "With rooms in `cave/heating.yaml`"),
         (NEON, "With rooms in `cave/heating.yaml`"),
         (MONTH, "not made yet"),
+        (EXTRAS, "not made yet"),
     ],
 )
 async def test_a_missing_file_is_made_so_that_the_dashboard_says_what_to_do(
@@ -121,6 +123,7 @@ async def test_a_write_that_fails_leaves_no_half_file_and_the_next_is_still_writ
 
     monkeypatch.undo()
     assert sorted(file.name for file in dashboards.iterdir()) == [
+        "extras.yaml",
         "month.yaml",
         "neon.yaml",
         "wall.yaml",

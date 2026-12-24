@@ -39,7 +39,8 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 1
    meter files into the state directory and restart the service if it runs; when the block was
    removed, remove them and stop it (``radio.py``, work package 30).
 2. Regenerate ``dashboards/heating.yaml``, ``dashboards/wall.yaml``, ``dashboards/neon.yaml``,
-   ``dashboards/floor_plan.yaml`` and ``dashboards/month.yaml`` from the applied copies with
+   ``dashboards/floor_plan.yaml``, ``dashboards/month.yaml`` and ``dashboards/extras.yaml`` from
+   the applied copies with
    ``tools/render_dashboard.py``, run in a one-off Home Assistant container (it needs PyYAML,
    which is there); with costs it has a costs view, with a garage door the door's card, with
    cooling the cooling card, with lamps a tile per lamp, with laundry the laundry's card, with a
@@ -130,8 +131,11 @@ class _Outcome:
 def _regenerate_dashboard(ctx: Context, outcome: _Outcome) -> bool:
     """Run the generator (``dashboard.regenerate``, which ``update`` runs too); on failure show
     its message and say that the old dashboard stands. Whether it ran."""
-    result = dashboard.regenerate(ctx).result
+    made = dashboard.regenerate(ctx)
+    result = made.result
     if result.ok:
+        for line in made.said:
+            ctx.warn(line)
         outcome.dashboard = "regenerated (dashboards/heating.yaml, shown at /cave-heating)"
         return True
     for line in result.output.splitlines():
