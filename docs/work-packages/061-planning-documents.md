@@ -1,6 +1,6 @@
 # WP61 — The planning documents' state and size
 
-**State:** built. Open: the reading rule in `CLAUDE.md` (question 1) waits for the owner, and `CLAUDE.md` still has its own list of the contract sections. Planned on 24 December 2026; the owner approved the package on 22 December 2026 (findings F11.1, F2.1, F2.2 and F7.1 of the [review](../reviews/architecture.md)). Four pull requests, one after the other, each useful without the next. A builder reads this head and the block of his step.
+**State:** built. Planned on 24 December 2026; the owner approved the package on 22 December 2026 (findings F11.1, F2.1, F2.2 and F7.1 of the [review](../reviews/architecture.md)). Four pull requests, one after the other, each useful without the next. A builder reads this head and the block of his step.
 
 **Depends on:** 52
 
@@ -59,7 +59,7 @@
   - *An entity that exists only with a block* is seen only if the run has the block. So it stops when a top-level key of `heating.yaml` is neither in the demo's file nor in its list `EVERY_OPTIONAL_BLOCK`; `leaving_note` and `summer_hints` are added to it now.
 - **D9 Exceptions** are a list in the script, each with its reason: the command `help`, the state `cave_push.ready`, and the six variables that only the host scripts' tests and the simulator set. One that is no longer needed fails too.
 - **D10 The names that are missing** are added to the concept: in 5.1 a table of the `timing:` keys with their defaults as the file writes them (F2.1), and the six keys of `summer_hints`; `CAVE_LAUNDRY_CARE` in 17.4; `input_boolean.cave_lived_in_pause` in 18.4; `CAVE_POWER_GUARD_LOW`, which `docs/operations.md` tells the owner to set, in 4.2 as a sentence below the table of `.env`, because it is set in the service's drop-in; a new subsection 6.2, "Names the parts share", with the notification package's helpers and the attention sensors (F2.2). A test reads the table of `timing:`: its keys are the fields of `Timing`, and the heating's own validator makes of it the same as without the block. The sentences of section 5 keep the same defaults, where they are read; the test compares each "`key` (30 minutes)" with the table. Every key has at least one such sentence, or the test fails; `confirm_timeout_slow` is put into that form.
-- **D11 One list of the contract sections,** at the head of the concept, one line each: the 16 of `CLAUDE.md` and 4.6, 6.1 and 6.2. The script reads it there; `docs/work-packages.md` and the pull request template point to it, and `CLAUDE.md` with question 1. Until then the list marks 4.6, 6.1 and 6.2 as "read by the check"; they become contract sections with the owner's answer.
+- **D11 One list of the contract sections,** at the head of the concept, one line each: the 16 of `CLAUDE.md` and 4.6, 6.1 and 6.2. The script reads it there; `docs/work-packages.md` and the pull request template point to it, and `CLAUDE.md` with question 1. With the owner's answer to question 1, 4.6, 6.1 and 6.2 are contract sections like the others.
 - **D12 The rule for `version`** in 5.1 (F7.1): a new optional key keeps the version. A file that was valid stays valid, or the version changes with a converter. For `heating.yaml` that has no exception, as 5.1 says today. An optional file may instead be refused with a message that says what to do, as `plan.yaml` of version 1 is by `apply`; its applied copy still passes.
 - **D13 Where it runs.** `--check` ends with 1 at a difference. A test in `tests/docs` calls it in a process of its own, with a limit of 60 seconds; it takes about 7. The job `lint` runs `tests/docs` already, also for a pull request that changes only Markdown, so no workflow changes.
 
@@ -83,7 +83,7 @@
 
 **Proof.** The sentences of the old and the new concept as two sets: what is missing and what is new is printed, and the pull request gives for each missing one the place where it now stands or why it was wrong. The reviewer reads that list. From then on nobody writes "work package N added ..." into the concept.
 
-**`CLAUDE.md`**, for the owner to see. Step 1 adds "and your package's file" with the path of the new directory, and nothing else. The rest waits for question 1 and is a small pull request of its own; no step needs it.
+**`CLAUDE.md`**, for the owner to see. Step 1 adds "and your package's file" with the path of the new directory, and nothing else. The rest came with the answer to question 1, in a small pull request of its own.
 
 **Branches in flight, and what can go wrong**
 
@@ -107,6 +107,6 @@
 
 **Size.** Steps 1 and 3: a script of about 100 lines each. Step 2: about 150 lines of Python and 60 of the concept. Step 4 removes about 20 kB and writes about 5.
 
-**Open question for the owner**
+**Question for the owner,** answered on 25 December 2026: yes
 
-1. `CLAUDE.md` tells everyone to read both documents whole before changing anything. May it say instead: read `docs/work-packages.md`, your package's file, and of the concept sections 1, 2, 5.6 and 10, the list of contract sections and the sections under your package's **Reads:**, and search it for every name you change? *Default: yes. "How a work package is delivered" then says the same, and the two lists of contract sections in `CLAUDE.md` point to the one of D11. Until then the rule stays, and little reading is saved.*
+1. `CLAUDE.md` told everyone to read both documents whole before changing anything. May it say instead: read `docs/work-packages.md`, your package's file, and of the concept sections 1, 2, 5.6 and 10, the list of contract sections and the sections under your package's **Reads:**, and search it for every name you change? *Default: yes. "How a work package is delivered" then says the same, and the two lists of contract sections in `CLAUDE.md` point to the one of D11.*
