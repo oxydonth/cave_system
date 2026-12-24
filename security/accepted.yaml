@@ -317,6 +317,32 @@ accepted:
     date: 2026-12-20
     review: 2027-03-20
   - scanner: grype
+    where: ghcr.io/home-assistant/home-assistant
+    ids:
+      - CVE-2026-154739
+      - CVE-2026-154740
+    reason: >-
+      SQLite through 3.55.0 built with FTS5, Alpine's sqlite-libs 3.53.4-r0, which Python's
+      sqlite3 module loads and which has FTS5 built in; no fixed release exists yet (3.55.0 of
+      7 December 2026 is the newest). Both are heap overflows of FTS5 full-text tables: a NEAR
+      query on a table with pages of 65536 bytes, and a prefix query on a malformed index, so
+      they need SQL that someone else chooses or a crafted database file that is then searched
+      with MATCH. The recorder's database is the only one this system has in Home Assistant. No
+      Python code of Home Assistant 2026.12.2 or of a package in its image makes or searches an
+      FTS5 table (searched in the image on 24 December 2026; the only code that writes a MATCH
+      query for SQLite is SQLAlchemy's own compiler, for an operator that the recorder, the
+      history and the logbook do not use),
+      and the system's own code in the container (custom_components, tools) uses no SQLite.
+      Nobody signed in can send SQL: only the integration sql takes a query, the configuration
+      does not have it (homeassistant/configuration.yaml, homeassistant/packages), and only an
+      administrator, who controls Home Assistant anyway, could add it. A database comes from
+      outside only in a backup that the owner restores, which also brings Home Assistant's
+      whole state, its other custom_components included: whoever could forge one would run code
+      there without this flaw. Home Assistant 2026.12.3 (19 December 2026) still has 3.53.4-r0.
+      Removed once Home Assistant's image brings a fixed SQLite.
+    date: 2026-12-24
+    review: 2027-03-24
+  - scanner: grype
     where: eclipse-mosquitto
     ids:
       - CVE-2026-107493
@@ -415,6 +441,24 @@ accepted:
       Removed with a newer image.
     date: 2026-12-20
     review: 2027-03-20
+  - scanner: grype
+    where: ghcr.io/koenkk/zigbee2mqtt
+    ids:
+      - CVE-2026-154739
+      - CVE-2026-154740
+    reason: >-
+      SQLite through 3.55.0 built with FTS5, Alpine's sqlite-libs 3.53.4-r0, in the image only
+      because Alpine's nodejs 24.22.1-r1 links it for its module node:sqlite; no fixed release
+      exists yet. Both are heap overflows of FTS5 full-text tables, reached by a crafted database
+      file or by SQL that someone else chooses. Zigbee2MQTT opens no SQLite database: no program
+      file under /app names SQLite (searched in the image on 24 December 2026, only type
+      declarations and a build record do), its database.db is lines of JSON (zigbee-herdsman,
+      controller/database.js), and Node's own web storage, which would use SQLite, is off in this
+      version. The service runs only with the profile zigbee. 2.14.4, the newest release
+      (1 December 2026), still has 3.53.4-r0. Removed with a newer image that brings a fixed
+      SQLite.
+    date: 2026-12-24
+    review: 2027-03-24
   - scanner: grype
     where: wmbusmeters/wmbusmeters
     ids:
