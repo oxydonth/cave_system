@@ -13,6 +13,7 @@ import yaml
 
 from tools.render_dashboard import (
     NEON,
+    render_extras_file,
     render_file,
     render_month_file,
     render_plan_file,
@@ -181,12 +182,29 @@ def inputs() -> dict[str, Home]:
         }
     }
     found["nothing_but_insights"] = {"heating": {"version": 1, "insights": {}}}
+    # The page Extras: a key without a value, rooms that cannot take part, a note at leaving and
+    # a lamps' file without a lamp.
+    found["extras_edges"] = {
+        "heating": {
+            "version": 1,
+            "presence": ["person.guest"],
+            "preheat": None,
+            "mould": {},
+            "leaving_note": {},
+            "window_reminder": {},
+            "rooms": [
+                _room("a", "Attic", temperature_sensor="sensor.a_temperature"),
+                _room("b", "Box room", mould=False),
+            ],
+        },
+        "lamps": {"version": 1, "lamps": []},
+    }
     return found
 
 
-def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str, str, str]:
-    """The heating, the wall, the floor plan's, the neon and the month's dashboard of ``home``, its
-    files written into ``folder``."""
+def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str, str, str, str]:
+    """The heating, the wall, the floor plan's, the neon, the month's and the Extras dashboard of
+    ``home``, its files written into ``folder``."""
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in home.items():
         (folder / f"{name}.yaml").write_text(
@@ -212,7 +230,8 @@ def render_home(home: Home, folder: Path, language: str) -> tuple[str, str, str,
     month = render_month_file(
         source, costs=paths.get("costs"), laundry=paths.get("laundry"), language=language
     )
-    return heating, wall, plan, neon, month
+    extras = render_extras_file(source, paths, language)
+    return heating, wall, plan, neon, month, extras
 
 
 def owner_strings(home: Home) -> set[str]:

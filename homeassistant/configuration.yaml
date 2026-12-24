@@ -254,6 +254,16 @@ lovelace:
       icon: mdi:floor-plan
       show_in_sidebar: true
       filename: dashboards/floor_plan.yaml
+    # What is on and where it is set (work package 102), in both languages alike: an overview that
+    # switches nothing. For administrators only: the sidebar of anybody else does not get it. That
+    # hides the page and is no lock, so it holds nothing private (concept section 10).
+    cave-extras:
+      mode: yaml
+      title: Extras
+      icon: mdi:puzzle-outline
+      show_in_sidebar: true
+      require_admin: true
+      filename: dashboards/extras.yaml
 
 # The files the UI edits. Home Assistant does not create them, so `./cave init` does.
 automation: !include automations.yaml

@@ -71,6 +71,7 @@ from ..state import (
     HA_FILES,
     MOUNT_DIRS,
     PLACEHOLDER_DASHBOARD,
+    PLACEHOLDER_EXTRAS,
     PLACEHOLDER_FLOOR_PLAN,
     PLACEHOLDER_MONTH,
     PLACEHOLDER_NEON,
@@ -253,6 +254,7 @@ def prepare_state(ctx: Context) -> None:
     _write_if_missing(paths.floor_plan_dashboard, PLACEHOLDER_FLOOR_PLAN)
     _write_if_missing(paths.neon_dashboard, PLACEHOLDER_NEON)
     _write_if_missing(paths.month_dashboard, PLACEHOLDER_MONTH)
+    _write_if_missing(paths.extras_dashboard, PLACEHOLDER_EXTRAS)
     # The broker's container takes the directory over at its first start. A demo started before
     # the per-client logins has a password file that only the container can replace.
     try:

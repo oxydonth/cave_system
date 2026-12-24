@@ -41,7 +41,9 @@ card in the neon look, with ``--plan`` also a second view with the floor plan in
 between the two; ``floor_plan.yaml``,
 the floor plan as a dashboard of its own in the sidebar: the plan card alone, or what is missing;
 and ``month.yaml``, the month in numbers (work package 84): the month card alone, or what is
-missing.
+missing. Last it writes ``extras.yaml``, the page "Extras" (work package 102, the table of
+``features.py``): every optional part, whether it is set up and whether it acts, read-only; an error
+there leaves the other files as they are.
 Maintenance and, while ``insights`` is configured, the insights view of concept section
 5.8 are subviews with their back arrow to "More"; each room has a page of its own (a subview whose
 back arrow leads to the start view) with its full card, its warm-up buttons, its week and the lamps
@@ -102,6 +104,7 @@ import yaml
 if __package__:
     from tools import cameras as camera_file
     from tools import dashboard_texts as texts
+    from tools import features
     from tools import lamps as lamp_file
     from tools import plan as plan_file
     from tools import tv as tv_file
@@ -109,11 +112,18 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import cameras as camera_file  # type: ignore[import-not-found, no-redef]
     import dashboard_texts as texts  # type: ignore[import-not-found, no-redef]
+    import features  # type: ignore[import-not-found, no-redef]
     import lamps as lamp_file  # type: ignore[import-not-found, no-redef]
     import plan as plan_file  # type: ignore[import-not-found, no-redef]
     import tv as tv_file  # type: ignore[import-not-found, no-redef]
 
 SUPPORTED_VERSION = 1
+
+# The options of the generator that take an applied optional file.
+_OPTIONAL_FILES = (
+    "costs", "garage", "cooling", "lamps", "laundry", "parcels", "cameras", "bins", "dwd",
+    "batteries", "tv", "plan",
+)  # fmt: skip
 
 # A file that is not English says so after its header, and ``cave`` reads it back
 # (ops/cave_ops/dashboard.py).
@@ -6174,6 +6184,241 @@ def render_month_file(
         return render(dashboard, WALL_HEADER)
 
 
+# ---------------------------------------------------------------------------------------------
+# The page "Extras" (work package 102): what is on and where it is set
+# ---------------------------------------------------------------------------------------------
+
+EXTRAS_FILE = "extras.yaml"
+EXTRAS_PATH = "extras"
+# The room rows of the pre-heat and the mould guard, the two whose rooms the generator knows.
+_REASONS_ROWS = ("preheat", "mould")
+
+
+def _switch_state(switch: str, off: str) -> str:
+    """The state of a row with a switch of its own. A switch that is neither ``on`` nor ``off``
+    is one its integration does not provide."""
+    return _fill(
+        """\
+{% set e = '@ENTITY@' %}{% if states(e) not in ['on', 'off']
+%}@~extras_not_running@{%
+elif is_state(e, 'on') %}@extras_set_up@ · @extras_acts@{%
+else %}@extras_set_up@ · @OFF@{% endif %}""",
+        ENTITY=switch,
+        OFF=_raw(f"extras_{off}"),
+    )
+
+
+def _running_state(entity: str) -> str:
+    """The state of a row whose integration is asked by one of its entities. Missing, or only
+    restored from the registry, means that nothing provides it; a device that is out of reach
+    leaves its entity unavailable and is no reason to say so."""
+    return _fill(
+        """\
+{% set e = '@ENTITY@' %}{%
+if states[e] is none or state_attr(e, 'restored')
+%}@~extras_not_running@{%
+else %}@extras_set_up@{% endif %}""",
+        ENTITY=entity,
+    )
+
+
+def _helper_state(helper: str) -> str:
+    """Set or empty, never the helper's value."""
+    return _fill(
+        """\
+{% if states('@ENTITY@') | trim
+in ['', 'unknown', 'unavailable'] %}@extras_not_set_up@{% else %}@extras_set_up@{% endif %}""",
+        ENTITY=helper,
+    )
+
+
+def _code(text: str) -> str:
+    return f"`{text}`"
+
+
+def _extras_rooms(row_id: str, home: Home) -> list[str]:
+    """Which rooms take part in the pre-heat or the mould guard, and why the others do not."""
+    takes: list[str] = []
+    others: list[str] = []
+    rooms: Sequence[Room | WatchedRoom] = (
+        home.rooms if row_id == "preheat" else (*home.rooms, *home.watched_rooms)
+    )
+    for room in rooms:
+        if isinstance(room, Room) and row_id == "preheat":
+            taking, reason = room.takes_part, "no_schedule"
+            if room.preheat is False:
+                reason = "left_out"
+            elif room.schedule:
+                reason = "other_schedule"
+        else:
+            taking, reason = room.mould_guarded, "no_humidity"
+            if room.mould is False:
+                reason = "left_out"
+            elif room.temperature_sensor is None:
+                reason = "no_temperature"
+        name = _as_is(markdown_text(room.name))
+        if taking:
+            takes.append(name)
+        else:
+            others.append(
+                _raw("extras_room_reason", room=name, reason=_raw(f"extras_reason_{reason}"))
+            )
+    lines = [] if takes else [_raw("extras_nothing_to_do")]
+    if takes:
+        lines.append(_raw("extras_takes_part", wrap=True, rooms=", ".join(takes)))
+    if others:
+        lines.append(_raw("extras_not_taking_part", wrap=True, rooms=", ".join(others)))
+    return lines
+
+
+def _extras_row(row: features.Row, files: features.Files, home: Home) -> str:
+    """One option as a paragraph: name and state, sentence, what to do, where it is set."""
+    name = f"**{_as_is(_t(f'extras_{row.id}_name'))}**"
+    sentence = _raw(f"extras_{row.id}_what", wrap=True)
+    guide = _raw("extras_guide", guide=_code(row.guide))
+    if row.group == "elsewhere":
+        return "\n".join([name, sentence, f"{_code(row.setting)} · {guide}"])
+    if row.group == "people":
+        where = [f"cave/{row.file}.yaml", row.key] if row.file else [row.key]
+        return "\n".join([name, sentence, f"{', '.join(map(_code, where))} · {guide}"])
+    if row.helper is not None:
+        head = f"{name} · {_helper_state(row.helper)}"
+        return "\n".join([head, sentence, f"{_code(row.helper)} · {guide}"])
+    on = features.configured(row, files)
+    entity = features.running_entity(row, files)
+    if not on:
+        state = _raw("extras_not_set_up")
+    elif row.switch is not None:
+        state = _switch_state(row.switch, row.off)
+    elif entity is not None:
+        state = _running_state(entity)
+    else:
+        state = _raw("extras_set_up")
+    lines = [f"{name} · {state}", sentence]
+    file = _code(f"cave/{row.file}.yaml")
+    if not on:
+        if missing := features.unmet(row, files):
+            what = [
+                features.NEEDS[need][0] or _raw(f"extras_need_{need}", wrap=True)
+                for need in missing
+            ]
+            lines.append(_raw("extras_needs", what=", ".join(what)))
+        elif row.block:
+            line = _code(f"{row.key}: {{}}")
+            if features.empty_key(row, files):
+                lines.append(
+                    _raw("extras_empty_key", wrap=True, key=_code(f"{row.key}:"), line=line)
+                )
+            else:
+                lines.append(_raw("extras_line", line=line, file=file))
+    else:
+        if row.id in _REASONS_ROWS:
+            lines += _extras_rooms(row.id, home)
+        elif features.of_a_room(row):
+            names = [
+                _as_is(markdown_text(str(room.get("name", ""))))
+                for room in features.places(row, files)
+            ]
+            lines.append(_raw("extras_rooms_in", wrap=True, rooms=", ".join(names)))
+        if row.id == "window_on_leaving" and features.configured(
+            features.BY_ID["leaving_note"], files
+        ):
+            lines.append(_raw("extras_replaced_by_note", wrap=True))
+        if row.more:
+            lines.append(_raw(row.more, wrap=True))
+    where_is = f"{file}, {_code(row.key)}" if row.key else file
+    return "\n".join([*lines, f"{where_is} · {guide}"])
+
+
+def extras_dashboard(home: Home, files: features.Files) -> dict[str, Any]:
+    """The page "Extras": markdown only, so that nothing on it can switch anything; the one tap
+    it takes leads to "More", where the switches are."""
+    intro = "\n\n".join(
+        [
+            f"## {_as_is(_t('extras_heading'))}",
+            "\n".join(
+                [
+                    _raw("extras_as_of", wrap=True),
+                    _raw("extras_how", wrap=True),
+                    _raw("extras_overview", wrap=True),
+                ]
+            ),
+        ]
+    )
+    sections = [
+        _section(
+            [
+                {"type": "markdown", "content": intro},
+                _link(_t("extras_switches"), _t("extras_switches_text"), MORE_PATH),
+            ]
+        )
+    ]
+    notes = {"people": "extras_people_note", "ha": "extras_ha_note"}
+    notes["elsewhere"] = "extras_elsewhere_note"
+    for group in ("heating", "files", "people", "ha", "elsewhere"):
+        parts = [f"## {_as_is(_t(f'extras_group_{group}'))}"]
+        if group in notes:
+            parts.append(_raw(notes[group], wrap=True))
+        parts += [
+            _extras_row(row, files, home)
+            for row in features.ROWS
+            if row.group == group and features.listed(row, files)
+        ]
+        sections.append(_section([{"type": "markdown", "content": "\n\n".join(parts)}]))
+    title = _t("title_extras")
+    view = {"title": title, "path": EXTRAS_PATH, "type": "sections", "sections": sections}
+    dashboard: dict[str, Any] = {"title": title, "views": [view]}
+    problems = check_dashboard(dashboard)
+    if problems:
+        raise DashboardError(
+            "the generator produced a card that is not allowed: " + "; ".join(problems)
+        )
+    return dashboard
+
+
+def render_extras_file(
+    source: Path, others: Mapping[str, Path], language: str = texts.ENGLISH
+) -> str:
+    """The text of ``dashboards/extras.yaml``; ``others`` are the applied optional files by
+    name."""
+    files = {
+        name: cast(dict[str, Any], yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+        for name, path in {"heating": source, **others}.items()
+    }
+    home = load_home(source)
+    with speaking(language):
+        return render(extras_dashboard(home, files), WALL_HEADER)
+
+
+def extras_failed(language: str) -> str:
+    """The page when it cannot be made: written without the generator's own helpers, any of
+    which may be what failed."""
+    note = json.dumps(texts.TEXTS["extras_failed"][language], ensure_ascii=False)
+    title = json.dumps(texts.TEXTS["title_extras"][language], ensure_ascii=False)
+    return (
+        f"title: {title}\nviews:\n- title: {title}\n  path: {EXTRAS_PATH}\n  cards:\n"
+        f"  - type: markdown\n    content: {note}\n"
+    )
+
+
+def _write_extras(args: argparse.Namespace, output: Path) -> None:
+    """Make and write the page. An error here holds back no other file (work package 102): the
+    page then says that it could not be made. Only the error's type is printed, since its words
+    may quote the home's files."""
+    others = {name: path for name in _OPTIONAL_FILES if (path := getattr(args, name)) is not None}
+    try:
+        text = render_extras_file(args.source, others, args.language)
+    except Exception as err:
+        sys.stderr.write(
+            f"render_dashboard: the page Extras could not be made: {type(err).__name__}\n"
+        )
+        text = extras_failed(args.language)
+    try:
+        _write_atomically(output.with_name(EXTRAS_FILE), text)
+    except OSError as err:
+        sys.stderr.write(f"render_dashboard: cannot write {EXTRAS_FILE}: {type(err).__name__}\n")
+
+
 def automation_files(
     source: Path,
     lamps: Path | None,
@@ -6440,6 +6685,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         except OSError as err:
             sys.stderr.write(f"render_dashboard: cannot write {args.automations}: {err}\n")
             return 1
+    if str(args.output) != "-":
+        _write_extras(args, args.output)
     return 0
 
 

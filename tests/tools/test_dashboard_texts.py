@@ -17,7 +17,7 @@ import yaml
 from tests.tools.dashboard_inputs import Home, inputs, owner_strings, render_home
 from tests.tools.text_guard import LANGUAGE, Guard, mark_table
 from tools import dashboard_texts, render_dashboard
-from tools.render_dashboard import main
+from tools.render_dashboard import extras_failed, main
 
 INPUTS = inputs()
 
@@ -50,6 +50,8 @@ def test_every_key_is_used(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     made = "".join(
         "".join(render_home(home, tmp_path / name, LANGUAGE)) for name, home in INPUTS.items()
     )
+
+    made += extras_failed(LANGUAGE)
 
     # The number of a mark stands in the file as it is, whatever is escaped around it.
     assert [key for key, number in numbers.items() if number not in made] == []
@@ -395,7 +397,7 @@ def test_a_name_appears_as_the_file_has_it(
         }
     }
 
-    heating, wall, _plan, neon, _month = render_home(home, tmp_path, language)
+    heating, wall, _plan, neon, _month, _extras = render_home(home, tmp_path, language)
 
     dashboard = yaml.safe_load(heating)
     assert NAME in [view["title"] for view in dashboard["views"]]
@@ -443,7 +445,11 @@ SAME_IN_BOTH = {
     "month_8",
     "month_9",
     "month_11",
+    "extras_fritz_name",
+    "extras_room_reason",
+    "extras_rooms_in",
     "more_sentence",
+    "title_extras",
     "pollen_heading",
     "problem",
     "remote_line",
@@ -472,7 +478,7 @@ def test_no_text_is_left_in_english() -> None:
 
 #: English texts that German writes too, or that a file holds as something else: an owner's name
 #: in the inputs, a technical word.
-ALSO_GERMAN = {"Boost", "Status", "Plan", "Laundry", "not priced", "h a day"}
+ALSO_GERMAN = {"Boost", "Status", "Plan", "Laundry", "not priced", "h a day", "Extras", "FRITZ!Box"}
 
 
 def test_no_german_dashboard_holds_an_english_text(tmp_path: Path) -> None:

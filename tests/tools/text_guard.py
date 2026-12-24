@@ -17,7 +17,7 @@ from typing import Any
 import yaml
 from jinja2 import Environment, nodes
 
-from tools import dashboard_texts
+from tools import dashboard_texts, features
 from tools.render_dashboard import _PUNCTUATION, markdown_text
 
 LANGUAGE = "xx"
@@ -63,6 +63,9 @@ CARRIERS = ("DHL", "Hermes", "DPD", "UPS", "Amazon")
 APPS = ("YouTube", "Netflix", "Prime Video", "Disney+", "Spotify", "Plex", "Kodi", "Twitch")
 # The cards whose ``words`` are pairs of ``<language>.<key>`` and a word of the table.
 WALL_CARDS = ("custom:cave-wall-card", "custom:cave-neon-card")
+# Keys, files, guides and commands the page Extras shows as code (work package 102): the same
+# in every language. Only in backticks.
+CODE = tuple(sorted((f"`{word}`" for word in features.code_words()), key=len, reverse=True))
 # Unit symbols, and the one piece of markup inside a string.
 SYMBOLS = ("kWh", "°C", "<br>")
 # An entity ID of a domain that a dashboard may name, or an external statistic's ID
@@ -188,6 +191,8 @@ class Guard:
         or a text past the table."""
         rest = _MARKED.sub(" ", text)
         rest = _TAG.sub(" ", rest)
+        for word in CODE:
+            rest = rest.replace(word, " ")
         rest = _ENTITY.sub(" ", rest)
         for name in (*self.owner, *APPS, *CARRIERS):
             rest = re.sub(rf"(?<![^\W_]){re.escape(name)}(?![^\W_])", " ", rest)

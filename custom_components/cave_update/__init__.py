@@ -30,6 +30,16 @@ CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 PLATFORMS = [Platform.BUTTON, Platform.UPDATE]
 
 PLACEHOLDERS = {
+    "dashboards/extras.yaml": """\
+# Placeholder until `./cave apply` generates the page "Extras" from the applied files.
+title: Extras
+views:
+  - title: Extras
+    cards:
+      - type: markdown
+        content: >-
+          This page is not made yet. `./cave apply` makes it.
+""",
     "dashboards/month.yaml": """\
 # Placeholder until `./cave apply` generates the month's dashboard from cave/heating.yaml.
 title: Trends

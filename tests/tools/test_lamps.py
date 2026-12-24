@@ -661,6 +661,7 @@ def test_without_the_directory_option_no_automation_is_written(tmp_path: Path) -
 
     assert sorted(path.name for path in tmp_path.iterdir()) == [
         "dashboard.yaml",
+        "extras.yaml",
         "floor_plan.yaml",
         "month.yaml",
         "neon.yaml",

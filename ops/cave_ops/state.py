@@ -65,6 +65,17 @@ views:
           This page is not made yet. With rooms in `cave/heating.yaml`, `./cave apply` makes it.
 """
 
+PLACEHOLDER_EXTRAS = """\
+# Placeholder until `./cave apply` generates the page "Extras" from the applied files.
+title: Extras
+views:
+  - title: Extras
+    cards:
+      - type: markdown
+        content: >-
+          This page is not made yet. `./cave apply` makes it.
+"""
+
 # Files Home Assistant includes but does not create (concept section 4.2).
 HA_FILES = {
     "secrets.yaml": SECRETS_YAML,

@@ -95,6 +95,7 @@ class Stamp:
     floor_plan: str | None = None
     neon: str | None = None
     month: str | None = None
+    extras: str | None = None
 
 
 def stamp_file(ctx: Context) -> Path:
@@ -110,8 +111,8 @@ def load(ctx: Context) -> Stamp:
         return Stamp()
     if not isinstance(raw, dict):
         return Stamp()
-    keys = ("commit", "dashboard", "notified", "automations", "wall", "floor_plan", "neon", "month")
-    values = [raw.get(key) for key in keys]
+    keys = ("commit", "dashboard", "notified", "automations", "wall", "floor_plan", "neon")
+    values = [raw.get(key) for key in (*keys, "month", "extras")]
     return Stamp(*(value if isinstance(value, str) else None for value in values))
 
 
@@ -154,6 +155,11 @@ def month_digest(ctx: Context) -> str | None:
     return digest(ctx, ctx.paths.month_dashboard)
 
 
+def extras_digest(ctx: Context) -> str | None:
+    """``digest`` of the page "Extras"."""
+    return digest(ctx, ctx.paths.extras_dashboard)
+
+
 UNREADABLE = "unreadable"
 """What ``automations_now`` gives for an applied ``lamps.yaml`` or generated automations that
 cannot be read: never a recorded value, so they are owed, and the regeneration says why."""
@@ -193,6 +199,7 @@ def owed(ctx: Context) -> str | None:
         made = made and stamp.wall == wall_digest(ctx) and stamp.neon == neon_digest(ctx)
         made = made and stamp.floor_plan == floor_plan_digest(ctx)
         made = made and stamp.month == month_digest(ctx)
+        made = made and stamp.extras == extras_digest(ctx)
         loaded = stamp.automations == automations_now(ctx)
         if not (stamp.commit == commit and made and loaded):
             return commit
@@ -219,6 +226,7 @@ def made_by_apply(ctx: Context, automations: str | None) -> None:
             stamp = Stamp(commit=commit, dashboard=made, automations=automations)
             stamp.wall, stamp.floor_plan = wall_digest(ctx), floor_plan_digest(ctx)
             stamp.neon, stamp.month = neon_digest(ctx), month_digest(ctx)
+            stamp.extras = extras_digest(ctx)
             save(ctx, stamp)
     except Exception:  # whatever goes wrong here, apply's outcome stands
         return
@@ -296,6 +304,9 @@ def _refresh(ctx: Context, title: Text, release: str | None) -> str | None:
     )
     ctx.say(said)
     ctx.journal(f"{title}: {said}")
+    for line in made.said:
+        ctx.warn(line)
+        ctx.journal(f"{title}: {line}")
     before = load(ctx).automations
     now = automations_now(ctx)
     note = None
@@ -325,6 +336,7 @@ def _refresh(ctx: Context, title: Text, release: str | None) -> str | None:
         stamp = Stamp(commit=commit, dashboard=digest(ctx), automations=loaded)
         stamp.wall, stamp.floor_plan = wall_digest(ctx), floor_plan_digest(ctx)
         stamp.neon, stamp.month = neon_digest(ctx), month_digest(ctx)
+        stamp.extras = extras_digest(ctx)
         save(ctx, stamp)
     except OSError as error:
         ctx.warn(f"That could not be recorded ({error}); the next run makes it again.")

@@ -256,6 +256,9 @@ demo's state, once, so that the month in numbers (`/cave-month`) has something t
 rooms `living_room`, `bedroom`, `bathroom` and `hall`, windows and runs, with no past statistics, so
 the past months have no temperatures. Nothing else in the demo reads them.
 
+The demo's dashboards also include the page "Extras" at `/cave-extras`
+([what it shows](../docs/dashboard-and-notifications.md#the-page-extras)).
+
 The demo home also has a garage door: the Shelly `Garage` (ID `shelly1g4-02ca0e000021`, an invented,
 locally administered MAC address), with the settings rule G7 asks for and a travel time of 10 s.
 Home Assistant's Shelly integration (2026.12.2) creates these entities for it, recorded by

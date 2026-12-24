@@ -34,7 +34,14 @@ def home(ctx, run_cave, fake_ha):
 
 
 def containers(
-    fake_runner, home, *, validator=(0, ""), generator=(0, ""), real_generator=None, log=None
+    fake_runner,
+    home,
+    *,
+    validator=(0, ""),
+    generator=(0, ""),
+    real_generator=None,
+    log=None,
+    said="",
 ):
     """Declare the two one-off containers `apply` starts: the validator, then the generator.
 
@@ -73,7 +80,7 @@ def containers(
 
     fake_runner.on(
         CONTAINER,
-        sequence=[(validator[0], validator[1], ""), (generator[0], generator[1], "")],
+        sequence=[(validator[0], validator[1], ""), (generator[0], generator[1], said)],
         side_effect=generate,
     )
 
@@ -278,6 +285,9 @@ def test_apply_records_the_dashboard_it_made_so_that_the_update_finds_nothing_ow
         "month": hashlib.sha256(
             (home.ha_config / "dashboards/month.yaml").read_bytes()
         ).hexdigest(),
+        "extras": hashlib.sha256(
+            (home.ha_config / "dashboards/extras.yaml").read_bytes()
+        ).hexdigest(),
     }
 
 
@@ -324,6 +334,22 @@ def test_a_dashboard_that_cannot_be_generated_leaves_the_old_one_and_still_reloa
     assert "Dashboard:       NOT regenerated" in result.out
     assert "still the previous one" in result.out
     assert "Home Assistant:  cave_heating reloaded" in result.out
+
+
+def test_what_a_successful_generator_says_is_passed_on(
+    run_cave, home, fake_runner, fake_ha, write_token
+):
+    edit(home)
+    write_token()
+    line = "render_dashboard: the page Extras could not be made: KeyError"
+    containers(fake_runner, home, said=f" Container cave-run Created\n{line}\n")
+
+    result = run_cave("apply")
+
+    assert result.code == 0
+    assert line in result.err
+    assert "Container cave-run" not in result.err
+    assert "Dashboard:       regenerated" in result.out
 
 
 def test_a_generator_that_cannot_run_at_all_is_reported_the_same_way(

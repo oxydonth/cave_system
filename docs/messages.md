@@ -963,6 +963,209 @@ table, then this page.
 | Maintenance | Wartung |
 | Insights | Auswertung |
 | The month in numbers needs the heating insights. Add `insights: {}` to `cave/heating.yaml` and run `./cave apply`. | Für den Monat in Zahlen braucht es die Auswertung der Heizung. Ergänze `insights: {}` in `cave/heating.yaml` und führe `./cave apply` aus. |
+| Insights | Auswertung |
+| How long each room heats, with a summary on Mondays. | Wie lange jeder Raum heizt, montags mit einer Zusammenfassung. |
+| Weekly summary | Wochenzusammenfassung |
+| A message on Mondays with last week's heating, room by room. | Eine Meldung montags über das Heizen der letzten Woche, Raum für Raum. |
+| Pre-heat | Vorheizen |
+| Learns how long a room takes to warm up, and starts early. | Lernt, wie lange ein Raum zum Aufheizen braucht, und beginnt früher. |
+| Holiday | Urlaub |
+| Keeps every room low until shortly before you return. | Hält alle Räume niedrig, bis kurz vor der Rückkehr. |
+| Holiday from a calendar | Urlaub aus einem Kalender |
+| Takes holidays from the events of a calendar. | Übernimmt Urlaube aus den Terminen eines Kalenders. |
+| Mould protection | Schimmelschutz |
+| Warns when a room stays too damp for its coldest wall. | Warnt, wenn ein Raum für seine kälteste Wand zu lange zu feucht ist. |
+| Window reminder | Fenster-Erinnerung |
+| Tells you when a window stays open in the cold. | Meldet, wenn bei Kälte ein Fenster offen bleibt. |
+| Window message on leaving | Fenstermeldung beim Gehen |
+| Says at once, on leaving, that a window is open. | Sagt beim Gehen sofort, dass ein Fenster offen ist. |
+| Window reminder by the thermostats | Fenster-Erinnerung über die Thermostate |
+| Also takes a thermostat's own window detection, in rooms without a contact. | Nutzt in Räumen ohne Kontakt auch die Fensterkennung der Thermostate. |
+| Window guess from a room sensor | Fenstervermutung per Raumsensor |
+| Guesses an open window from a sudden fall of the dew point. | Vermutet ein offenes Fenster, wenn der Taupunkt plötzlich fällt. |
+| Rooms that share their air | Räume mit gemeinsamer Luft |
+| One guess for rooms that open into each other. | Eine Vermutung für Räume, die ineinander übergehen. |
+| Windows of rooms without a thermostat | Fenster in Räumen ohne Thermostat |
+| Reminds of windows in rooms that are not heated. | Erinnert an Fenster in Räumen, die nicht beheizt werden. |
+| Summer mode | Sommermodus |
+| Turns the heating off when it is warm for days, and on again. | Schaltet die Heizung nach warmen Tagen aus und später wieder ein. |
+| Summer hints | Sommerhinweise |
+| When to open the windows and close them; with cooling, when night air can replace it. | Wann die Fenster auf und wieder zu sollten; mit Kühlung, wann Nachtluft sie ersetzt. |
+| Summer hints with a forecast | Sommerhinweise mit Vorhersage |
+| Reads a forecast to judge the coming night and day. | Liest eine Vorhersage, um die kommende Nacht und den Tag einzuschätzen. |
+| Dry air | Hinweis bei trockener Luft |
+| Tells you when a room's air has been too dry for days. | Meldet, wenn die Luft in einem Raum seit Tagen zu trocken ist. |
+| Airing reminder | Lüftungs-Erinnerung |
+| Says in the morning which rooms to air, if it helps. | Sagt morgens, welche Räume gelüftet werden sollten, wenn es hilft. |
+| Radiator check | Heizkörper-Prüfung |
+| Tells you when a room takes much longer to warm up than it used to. | Meldet, wenn ein Raum viel länger zum Aufheizen braucht als früher. |
+| Note: open or on | Hinweis: offen oder an |
+| Says on leaving what was left open or on. | Sagt beim Gehen, was offen oder an geblieben ist. |
+| Machines in that note | Geräte im Hinweis |
+| Names a washing machine or dryer that is still running. | Nennt eine Waschmaschine oder einen Trockner, die noch laufen. |
+| Further things in that note | Weitere Dinge im Hinweis |
+| Also names other things of your choice that are on or open. | Nennt auch andere gewählte Dinge, die an oder offen sind. |
+| Presence | Anwesenheit |
+| Lowers the heating by itself on leaving. | Senkt die Heizung beim Gehen von selbst. |
+| Outdoor temperature | Außentemperatur |
+| The source the summer mode and others judge the weather by. | Die Quelle, nach der Sommermodus und anderes das Wetter beurteilen. |
+| Outdoor humidity | Außenfeuchte |
+| Lets the airing reminder compare the outdoor air with the rooms. | Damit vergleicht die Lüftungs-Erinnerung die Außenluft mit den Räumen. |
+| Rooms without a thermostat | Räume ohne Thermostat |
+| Shows rooms that are measured but never heated. | Zeigt Räume, die gemessen, aber nie beheizt werden. |
+| Thermostat window detection counted | Fensterkennung der Thermostate mitzählen |
+| Counts a thermostat's window detection for a room. | Zählt die Fensterkennung eines Thermostats für einen Raum. |
+| Room sensor correction | Fühler-Korrektur |
+| Heats by the room sensor, not by the thermostat's own. | Heizt nach dem Raumsensor statt nach dem Fühler am Thermostat. |
+| Rooms where airing brings damp | Räume, in die Lüften Feuchte bringt |
+| Warns against airing them when the summer air would dampen them. | Warnt vor dem Lüften, wenn die Sommerluft sie feuchter machen würde. |
+| Rooms that keep their schedule on leaving | Räume, die beim Gehen beim Zeitplan bleiben |
+| Leaving the home does not lower them. | Beim Gehen werden sie nicht abgesenkt. |
+| Costs | Kosten |
+| Estimates the heating bill from the allocators' readings. | Schätzt die Heizkostenabrechnung aus den Ablesungen der Verteiler. |
+| Cooling costs | Kühlkosten |
+| What the cooling has cost, from its energy readings. | Was die Kühlung gekostet hat, aus ihren Verbrauchswerten. |
+| Electricity costs | Stromkosten |
+| What chosen devices have cost in electricity. | Was ausgewählte Geräte an Strom gekostet haben. |
+| Allocator readings by radio | Verteiler per Funk ablesen |
+| Reads the allocators' radio telegrams, with a receiver on the server. | Liest die Funktelegramme der Verteiler, mit einem Empfänger am Server. |
+| Changes and what they did | Änderungen und ihre Wirkung |
+| Compares the time before and after a change you wrote down. | Vergleicht die Zeit vor und nach einer notierten Änderung. |
+| Garage door | Garagentor |
+| Opens and closes the door and tells when it stays open. | Öffnet und schließt das Tor und meldet, wenn es offen bleibt. |
+| Opening on arrival | Öffnen bei der Ankunft |
+| Opens the door when you arrive by car. | Öffnet das Tor, wenn du mit dem Auto ankommst. |
+| Cooling | Kühlung |
+| Cools rooms with an air conditioner by temperature and schedule. | Kühlt Räume mit einem Klimagerät nach Temperatur und Zeitplan. |
+| Care of the air conditioner | Pflege des Klimageräts |
+| Reminds of cleaning after so many hours of use. | Erinnert nach so vielen Betriebsstunden an die Reinigung. |
+| Lamps | Lampen |
+| Switches lamps from the dashboards and when you leave. | Schaltet Lampen über die Dashboards und beim Gehen. |
+| Good night | Gute Nacht |
+| One button that puts the home to bed. | Ein Knopf, der die Wohnung schlafen legt. |
+| Lamps that stay on at night | Lampen, die nachts anbleiben |
+| Lamps that Good night leaves on. | Lampen, die „Gute Nacht“ anlässt. |
+| Remote | Fernbedienung |
+| A remote's buttons switch lamps. | Die Tasten einer Fernbedienung schalten Lampen. |
+| Lamps at dusk | Lampen in der Dämmerung |
+| Switches a lamp on at dusk and off later. | Schaltet eine Lampe zur Dämmerung ein und später aus. |
+| Lived-in look | Bewohnt wirken |
+| Switches lamps in the evening as if somebody were home. | Schaltet abends Lampen, als wäre jemand zu Hause. |
+| Lamps off on leaving | Lampen aus beim Gehen |
+| Switches lamps off on leaving. | Schaltet Lampen beim Gehen aus. |
+| Laundry | Wäsche |
+| Says when the washing machine or dryer is done. | Sagt, wann Waschmaschine oder Trockner fertig sind. |
+| Care of the machines | Pflege der Geräte |
+| Reminds of cleaning after so many runs. | Erinnert nach so vielen Läufen an die Reinigung. |
+| A dryer's short run | Kurzer Trocknerlauf |
+| Says when the dryer stops long before its usual time. | Meldet, wenn der Trockner lange vor der üblichen Zeit aufhört. |
+| Second reminder | Zweite Erinnerung |
+| Reminds again while the laundry has not been taken out. | Erinnert noch einmal, solange die Wäsche nicht ausgeräumt ist. |
+| Cost of a run | Kosten eines Laufs |
+| Says what a run has cost, from a price per kWh. | Nennt, was ein Lauf gekostet hat, aus einem Preis je kWh. |
+| Parcels | Pakete |
+| Shows the parcels expected today, from the mail. | Zeigt die heute erwarteten Pakete aus den E-Mails. |
+| Camera | Kamera |
+| An indoor camera that watches only after leaving. | Eine Innenkamera, die erst nach dem Gehen wacht. |
+| Live picture | Live-Bild |
+| Shows the camera's live picture on the dashboard. | Zeigt das Live-Bild der Kamera auf dem Dashboard. |
+| Bin days | Müllabfuhr |
+| Says which bin goes out, from the city's calendar. | Sagt aus dem Kalender der Stadt, welche Tonne raus muss. |
+| Fetching the calendar | Kalender abholen |
+| Fetches the calendar again from the city's form. | Holt den Kalender erneut über das Formular der Stadt. |
+| Weather warnings | Wetterwarnungen |
+| Tells of official storm, frost and heat warnings. | Meldet amtliche Warnungen vor Sturm, Frost und Hitze. |
+| Battery forecast | Batterie-Vorschau |
+| Says weeks ahead which battery to buy. | Sagt Wochen vorher, welche Batterie zu kaufen ist. |
+| Battery types | Batterietypen |
+| Names each battery's type, so the forecast says what to buy. | Nennt den Typ jeder Batterie, damit die Vorschau sagt, was zu kaufen ist. |
+| TV | Fernseher |
+| Shows the TV's state and lets you switch it off. | Zeigt den Zustand des Fernsehers und lässt ihn ausschalten. |
+| Messages on the TV | Meldungen am Fernseher |
+| Shows some messages on the TV while it is on. | Zeigt manche Meldungen am Fernseher, solange er läuft. |
+| Music when coming home | Musik beim Heimkommen |
+| Plays music on the TV when somebody comes home. | Spielt Musik am Fernseher, wenn jemand heimkommt. |
+| A playlist instead of one video | Playlist statt eines Videos |
+| Starts a different song of a playlist each time. | Beginnt jedes Mal mit einem anderen Lied einer Playlist. |
+| Sound through a receiver | Ton über einen Receiver |
+| The TV's sound comes from a receiver. | Der Ton des Fernsehers kommt aus einem Receiver. |
+| Floor plan | Grundriss |
+| Draws the home's rooms, lamps and machines. | Zeichnet Räume, Lampen und Geräte der Wohnung. |
+| Who gets a message | Wer eine Meldung bekommt |
+| Some messages can go to named phones instead of the usual one. | Manche Meldungen können an benannte Handys statt an das übliche gehen. |
+| Pollen forecast | Pollenflug |
+| A forecast of chosen pollen for the home's region. | Eine Vorhersage ausgewählter Pollen für die Region. |
+| What is in a parcel | Was im Paket ist |
+| Named people can see what a parcel holds and who sent it. | Benannte Personen sehen, was im Paket ist und von wem. |
+| Messages to the phone | Meldungen aufs Handy |
+| Sends a copy of each message to a phone. | Schickt von jeder Meldung eine Kopie an ein Handy. |
+| Daily summary | Tagesübersicht |
+| What can wait comes as one message at a time you choose. | Was warten kann, kommt gesammelt zu einer Uhrzeit deiner Wahl. |
+| Alerts without Home Assistant | Alarme ohne Home Assistant |
+| The server says itself when the stack is down. | Der Server meldet selbst, wenn das System ausfällt. |
+| Alarm when the server is silent | Alarm, wenn der Server schweigt |
+| A service outside the home tells of a power or internet cut. | Ein Dienst außerhalb meldet Strom- oder Internetausfall. |
+| A plug that watches the server | Steckdose, die den Server prüft |
+| A Shelly plug at home says when the server does not answer. | Eine Shelly-Steckdose meldet, wenn der Server nicht antwortet. |
+| Automatic updates | Automatische Updates |
+| The server installs new releases at night. | Der Server installiert neue Versionen nachts. |
+| A second backup copy | Zweite Kopie der Sicherung |
+| Backups are also copied to a second place. | Sicherungen werden zusätzlich an einen zweiten Ort kopiert. |
+| Backup outside the home | Sicherung außer Haus |
+| An encrypted copy leaves the home every night. | Eine verschlüsselte Kopie verlässt jede Nacht das Haus. |
+| Weather location | Ort für das Wetter |
+| Where the outdoor temperature is asked for. | Der Ort, für den die Außentemperatur abgefragt wird. |
+| FRITZ!Box | FRITZ!Box |
+| Thermostats and presence from the router. | Thermostate und Anwesenheit aus dem Router. |
+| Zigbee devices | Zigbee-Geräte |
+| Sensors and valves over a Zigbee coordinator. | Sensoren und Ventile über einen Zigbee-Koordinator. |
+| Receiver for the allocators | Empfänger für die Verteiler |
+| A radio stick that receives the allocators' telegrams. | Ein Funkstick, der die Telegramme der Verteiler empfängt. |
+| Bluetooth sensors | Bluetooth-Sensoren |
+| Room sensors over the server's Bluetooth. | Raumsensoren über das Bluetooth des Servers. |
+| Extras | Extras |
+| What is on and where it is set | Was an ist und wo man es einstellt |
+| As of the last `./cave apply`. Changes made in the files since then are not shown yet. | Stand des letzten `./cave apply`. Spätere Änderungen in den Dateien stehen hier noch nicht. |
+| Change a file on the server, then run `sudo -u cave ./cave apply` in `/opt/cave`. It checks the file first. | Ändere die Datei auf dem Server und führe in `/opt/cave` `sudo -u cave ./cave apply` aus. Es prüft sie zuerst. |
+| This page only shows. Nothing on it switches anything. | Diese Seite zeigt nur. Sie schaltet nichts. |
+| The switches | Die Schalter |
+| They are on “More” of the heating dashboard. | Sie stehen unter „Mehr“ im Heizungs-Dashboard. |
+| Heating | Heizung |
+| Other parts | Weitere Teile |
+| About people | Zu Personen |
+| Set in Home Assistant | In Home Assistant eingestellt |
+| Set up on the server or on a device | Auf dem Server oder an einem Gerät eingerichtet |
+| This page never says whether these are used. | Ob sie genutzt werden, zeigt diese Seite nie. |
+| The helpers are under Settings → Devices & services → Helpers. | Die Helfer stehen unter Einstellungen → Geräte & Dienste → Helfer. |
+| This page cannot see whether these are on. | Ob sie an sind, sieht diese Seite nicht. |
+| Set up | Eingerichtet |
+| Not set up | Nicht eingerichtet |
+| acts | ist aktiv |
+| switched off | ausgeschaltet |
+| learns only | lernt nur |
+| warns only | warnt nur |
+| Set up, but not running: see Settings → Repairs. | Eingerichtet, läuft aber nicht: siehe Einstellungen → Reparaturen. |
+| No room can take part yet. | Noch kein Raum kann mitmachen. |
+| Needs first: {what} | Braucht zuerst: {what} |
+| a room with a temperature sensor whose thermostat takes no outside temperature | ein Raum mit Temperatursensor, dessen Thermostat keine Außenmessung nimmt |
+| a room with a temperature and a humidity sensor | ein Raum mit Temperatur- und Feuchtesensor |
+| a lamp | eine Lampe |
+| To set it up: {line} in {file}. | Zum Einrichten: {line} in {file}. |
+| {key} is in the file already, without a value. Write {line} there. | {key} steht schon ohne Wert in der Datei. Schreibe dort {line}. |
+| Guide: {guide} | Anleitung: {guide} |
+| Takes part: {rooms}. | Dabei: {rooms}. |
+| Not: {rooms}. | Nicht dabei: {rooms}. |
+| In: {rooms}. | In: {rooms}. |
+| {room} ({reason}) | {room} ({reason}) |
+| left out in the file | in der Datei ausgenommen |
+| no temperature sensor | kein Temperatursensor |
+| no humidity sensor | kein Feuchtesensor |
+| no schedule | kein Zeitplan |
+| its schedule is not a schedule helper | sein Zeitplan ist kein Zeitplan-Helfer |
+| Replaced by the note “open or on”. | Der Hinweis „offen oder an“ ersetzt sie. |
+| With the switch off, "Window left open" does not come for the rooms it covers either. | Ist der Schalter aus, kommt für die Räume, die sie abdeckt, auch „Fenster noch offen“ nicht. |
+| While set up, the window reminder's message on leaving is not sent, switch on or off. | Solange dieser Hinweis eingerichtet ist, schickt die Fenster-Erinnerung beim Gehen keine Meldung, auch wenn sein Schalter aus ist. |
+| This page could not be made. The other pages are not affected. | Diese Seite konnte nicht erzeugt werden. Die anderen Seiten sind nicht betroffen. |
 | {items} and {last} | {items} und {last} |
 | Window contact | Fensterkontakt |
 | Window contact {number} | Fensterkontakt {number} |

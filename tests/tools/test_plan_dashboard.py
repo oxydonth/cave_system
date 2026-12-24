@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from cave_ops.state import (
+    PLACEHOLDER_EXTRAS,
     PLACEHOLDER_FLOOR_PLAN,
     PLACEHOLDER_MONTH,
     PLACEHOLDER_NEON,
@@ -123,6 +124,7 @@ def test_a_plan_of_version_1_says_what_to_do(tmp_path: Path) -> None:
         ("dashboards/wall.yaml", PLACEHOLDER_WALL),
         ("dashboards/neon.yaml", PLACEHOLDER_NEON),
         ("dashboards/month.yaml", PLACEHOLDER_MONTH),
+        ("dashboards/extras.yaml", PLACEHOLDER_EXTRAS),
     ],
 )
 def test_cave_updates_placeholders_are_those_of_init(name: str, constant: str) -> None:
@@ -131,6 +133,7 @@ def test_cave_updates_placeholders_are_those_of_init(name: str, constant: str) -
 
 def test_cave_update_has_no_placeholder_that_is_not_compared() -> None:
     assert sorted(PLACEHOLDERS) == [
+        "dashboards/extras.yaml",
         "dashboards/floor_plan.yaml",
         "dashboards/month.yaml",
         "dashboards/neon.yaml",

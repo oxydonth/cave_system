@@ -1393,6 +1393,9 @@ guard, the airing reminder and the sensor correction are built this way.
    which the features are configured and stepped.
 3. Test it as `tests/cave_heating/test_features.py` tests a probe: that it takes part in every
    hook, and that its error in each stops nothing.
+4. Add its row to the table of the page "Extras" (`tools/features.py`), its name and sentence to
+   `tools/dashboard_texts.py`, and its keys to the classification there; `tests/tools/test_extras.py`
+   fails until each key is in a row or in the list of what is no option.
 
 The controller calls every hook through one guarded helper, `HeatingRuntime.hook`, and a room's
 hooks through `HeatingRuntime.room_hook`, so that an error in one room leaves the feature's other
