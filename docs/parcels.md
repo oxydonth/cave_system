@@ -102,7 +102,7 @@ After the first apply the integration reads at most the newest 30 messages of th
 | Hermes | yes | a full date | on the day |
 | DPD | yes | "1-2 Werktage" (shown as "bis") or "am nächsten Werktag", then "heute" | on the day |
 | UPS | yes | a full date | sometimes a window or a latest time |
-| Amazon | an order number | "today", "tomorrow" (also "Zustellung heute") | on the day |
+| Amazon | an order number | "today", "tomorrow", a weekday, a day ("30 December") or two ("22 June - 23 June", shown as "bis"); also in German | on the day |
 | GLS | not read yet: there is no example of a current message | | |
 
 The list changes at midnight. After the server's clock was put back, the timer at midnight waits

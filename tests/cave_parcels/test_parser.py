@@ -49,6 +49,12 @@ def told(mail: m.Mail) -> tuple[object, ...]:
         (m.UPS_TOMORROW, ("ups", "announced", TOMORROW, None, time(9), time(13))),
         (m.UPS_DELIVERED, ("ups", "delivered", None, None, None, None)),
         (m.AMAZON_DISPATCHED, ("amazon", "announced", TOMORROW, None, None, None)),
+        (m.AMAZON_WEEKDAY, ("amazon", "announced", date(2026, 4, 16), None, None, None)),
+        (m.AMAZON_DATE, ("amazon", "announced", date(2026, 4, 28), None, None, None)),
+        (
+            m.AMAZON_DATES,
+            ("amazon", "announced", date(2026, 4, 28), date(2026, 5, 2), None, None),
+        ),
         (m.AMAZON_OUT, ("amazon", "out_for_delivery", TODAY, None, time(14), time(16))),
         (m.AMAZON_DELIVERED, ("amazon", "delivered", None, None, None, None)),
         (m.AMAZON_GERMAN, ("amazon", "out_for_delivery", TODAY, None, None, None)),
@@ -106,6 +112,12 @@ def test_the_number_is_the_parcels(mail: m.Mail, number: str) -> None:
         (m.UPS_TOMORROW, "14/04/2026", "04/14/2026"),
         (m.DPD_ANNOUNCED, "in 1-2 Werktagen", "bald"),
         (m.AMAZON_OUT, "Arriving today 2 pm - 4 pm", "Arriving soon 2 pm - 4 pm"),
+        (m.AMAZON_DATE, "28 April", "31 April"),  # no such day
+        (m.AMAZON_DATE, "28 April", "28 June"),  # too far ahead
+        (m.AMAZON_DATE, "28 April", "April 28"),  # month first
+        (m.AMAZON_DATE, "28 April", "28 April - soon"),
+        (m.AMAZON_DATES, "2 May", "27 April"),  # the last day before the first
+        (m.AMAZON_DATES, "2 May", "31 April"),
     ],
 )
 def test_a_changed_part_leaves_the_day_unknown(mail: m.Mail, old: str, new: str) -> None:
@@ -145,6 +157,30 @@ def test_noon_and_midnight_on_the_12_hour_clock() -> None:
     report = read(m.AMAZON_OUT.changed("2 pm - 4 pm", "12 pm - 2 pm"))
     assert report is not None
     assert (report.start, report.until) == (time(12), time(14))
+
+
+@pytest.mark.parametrize(
+    ("written", "day", "latest"),
+    [
+        ("Arriving Monday", date(2026, 4, 20), None),  # sent on a Monday: the next one
+        ("Arriving Sunday", date(2026, 4, 19), None),
+        ("Ankunft Donnerstag", date(2026, 4, 16), None),
+        ("Ankunft 28. April", date(2026, 4, 28), None),
+        ("Zustellung: 28. April \u2013 2. Mai", date(2026, 4, 28), date(2026, 5, 2)),
+    ],
+)
+def test_the_days_amazon_writes(written: str, day: date, latest: date | None) -> None:
+    report = read(m.AMAZON_DATE.changed("Arriving 28 April", written))
+    assert report is not None
+    assert (report.day, report.day_latest) == (day, latest)
+
+
+def test_a_date_of_amazons_over_the_turn_of_the_year() -> None:
+    mail = m.AMAZON_DATE.changed("28 April", "30 December - 2 January")
+    sent = datetime(2026, 12, 23, 13, 0, tzinfo=m.ZONE)
+    report = parse(mail.sender, mail.subject, mail.text, sent, m.ZONE)
+    assert report is not None
+    assert (report.day, report.day_latest) == (date(2026, 12, 30), date(2027, 1, 2))
 
 
 def test_the_status_of_amazon_comes_from_the_subject_only() -> None:

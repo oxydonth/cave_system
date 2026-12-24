@@ -4151,6 +4151,7 @@ What Home Assistant's IMAP integration does, on which the design rests: it annou
 - **P5 Days belong to the message.** "Heute", "morgen", "today" and "tomorrow" count from the message's date in local time; a date without a zone is UTC.
   A day without a year is the one nearest to the message's date, and a day more than 60 days before it or 21 days after it is not taken.
   A date in figures is read day first, and a weekday beside it must agree. "1-2 Werktage" gives a first and a last day, counting Monday to Saturday, shown with "by"; public holidays are not known, so it can be a day early.
+  A weekday alone (Amazon's "Arriving Thursday") is the next one after the message's day.
   What is not clearly a day or a window stays unknown.
 - **P6 One parcel, one entry.** A parcel is its carrier and its number.
   A later message (by its date) updates the entry; an older one changes nothing.
