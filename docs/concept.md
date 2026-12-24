@@ -9,6 +9,28 @@
 
 How the build is split up is in [work-packages.md](work-packages.md).
 
+**Contract sections.** The names in these sections are contracts: a pull request that changes one updates it here. `tests/docs/contracts.py` reads this list.
+
+- 4.1 Runtime services
+- 4.2 Code and state are separate
+- 4.4 The `cave` command
+- 4.5 Contracts between components
+- 4.6 Updates from Home Assistant (read by the check)
+- 5.1 Configuration of the heating
+- 5.2 Entities of the heating
+- 6.1 When a battery will be low (read by the check)
+- 6.2 Names the parts share (read by the check)
+- 13.5 Garage door: configuration and entities
+- 14.5 Cooling: configuration and entities
+- 15.9 Costs: configuration and entities
+- 17.4 Laundry: configuration and entities
+- 18.4 Lamps and the remote: configuration and where the behaviour lives
+- 19.4 Parcels: configuration and entities
+- 20.4 The indoor camera: configuration and entities
+- 21.3 Bin days: configuration and entities
+- 22.5 Official weather warnings: configuration and entities
+- 23.3 The TV: configuration and entities
+
 ## 1. What we are building
 
 A home automation system for a flat in Germany that runs entirely on a small server at home. Heating comes first: every radiator is controlled per room, on a schedule, with pauses while a window is open and a setback while nobody is home. The garage door is the second thing it operates (section 13), and a portable air conditioner that cools a room in summer the third (section 14). It also shows what heating and cooling cost, per room and per period, and what a change would save (section 15). Home Assistant provides the device support, the web UI and the phone apps. This repository provides everything around it: the deployment, the heating logic, the dashboard, simulated devices for testing, and the pipeline that ships tested changes to the server.
@@ -201,6 +223,8 @@ Because code is read-only and state lives elsewhere, moving the server to anothe
 | `CAVE_WMBUS_RECEIVER`, `CAVE_WMBUS_DEVICE` | owner, optional; init writes them empty | wmbusmeters | The allocators' radio receiver (section 15.3): `im871a`, `iu891a`, `amb8465` or `cul` with the stick's `/dev/serial/by-id/` path, or `rtlwmbus` for an RTL-SDR stick with its one node `/dev/bus/usb/BBB/DDD` (never the whole `/dev/bus/usb`). The device is passed into the container, which has no capability but `DAC_OVERRIDE` (never `DAC_READ_SEARCH`, which opens `open_by_handle_at` in Docker's seccomp profile); without a receiver the service refuses to start |
 | `CAVE_WMBUS_PPM` | owner, optional; init writes it empty | wmbusmeters | An RTL-SDR stick's frequency correction in ppm, a whole number from -1000 to 1000, passed to wmbusmeters as `rtlwmbus(ppm=<n>)` (issue #94): a cheap stick without a temperature-compensated crystal can be tens of ppm off (rtl-wmbus's author had to tune 50 kHz, about 58 ppm, below 868.95 MHz). Only with `CAVE_WMBUS_RECEIVER=rtlwmbus`; `cave check` and the service's entry point refuse any other value |
 | `CAVE_WEATHER_LOCATION` | owner, optional; init writes it empty | bootstrap | Where Met.no is asked for the outdoor temperature (5.7): `<latitude>,<longitude>,<elevation in metres>`, all three; bootstrap rounds them to two decimals and 10 m before Home Assistant stores them. Empty: no Met.no entry, nothing is sent |
+
+`CAVE_POWER_GUARD_LOW` is not a key of `.env`: it is the level in percent at which the power guard acts (8), set in a drop-in of `cave-power-guard.service` ([operations.md](operations.md)).
 
 **The update's two directories** (section 4.6), through which Home Assistant and the server exchange the release file and the update request: `CAVE_DATA/.cave/update/status/` (the release file and the last request, mounted read-only into the Home Assistant container) and `CAVE_DATA/.cave/update/request/` (the request, mounted read-write), below `CAVE_DATA/.cave/update/`. All three belong to the owner of `CAVE_DATA`, the service user, modes 0755, 0755 and 0700 for `.cave/update`, `status/` and `request/`. Like the lock and `.cave/ops` they are records of the commands, in no snapshot and no backup. They add no variable.
 
@@ -514,7 +538,7 @@ watched_rooms:                 # optional: rooms without a thermostat, see below
 - A thermostat may be marked `slow: true`. Thermostats from the FRITZ!Box integration are slow by default.
 - A thermostat's `settings` block lists device settings for the controller to set, such as which temperature sensor the thermostat regulates on. The option names are those the device shows in Home Assistant; the pairing guide lists them per model.
 - An optional `timing:` block overrides the timing values named in sections 5.4 and 5.5. The defaults suit real devices. The demo home sets them to seconds so that end-to-end tests finish quickly.
-- `version` is the format of the file. A newer release keeps accepting every earlier version and converts it on load.
+- `version` is the format of the file. A newer release keeps accepting every earlier version and converts it on load. A new optional key keeps the version: a file that was valid stays valid, or the version changes with a converter. For `heating.yaml` that has no exception. An optional file may instead be refused with a message that says what to do, as `plan.yaml` of version 1 is by `apply`; its applied copy still passes.
 - `outdoor_temperature` is optional: a `weather` entity (its attribute `temperature`) or a `sensor` in °C (or °F, converted), from which the system takes the outdoor temperature (section 5.7). At home it is `weather.cave_outdoor`, the Met.no entry `cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`.
 - `summer` is optional, and needs `outdoor_temperature`: the automatic summer mode of section 5.7. `summer: {}` takes every default; its keys are `summer_from` (16.0 °C), `summer_days` (3), `heating_below` (14.0 °C, lower than `summer_from`), `heating_days` (2), `min_coverage` (0.75, from 0.5 to 1), `missing_days` (3) and `forecast_days` (2, from 0 to 2; 0 uses no forecast; section 5.7, S10); the thresholds from -30 to 40 °C, the days whole numbers of at least 1, `summer_days` and `heating_days` at most 7 (the days kept for the notification, S9). Without it the home mode changes only by hand.
 - The `timing:` block also holds `summer_day` (24 hours: a local calendar day; any other value, at least 30 seconds, makes days of exactly that length, counted from the Unix epoch, as in the demo) and `outdoor_stale` (3 hours), both of section 5.7.
@@ -537,8 +561,32 @@ watched_rooms:                 # optional: rooms without a thermostat, see below
 - `radiator_check` is optional: the weak radiator check of section 5.16, and it needs `preheat`, `insights` and `outdoor_temperature`. `radiator_check: {}` takes every default; its keys are `slower` (1.6, from 1.3 to 3: how many times as long as usual a warm-up takes to count as slow) and `recipients` (notify actions that get its messages instead of the one in `input_text.cave_notify_service`, as for `airing_reminder`). Without it nothing of section 5.16 exists.
 - `leaving_note` is optional: the note of what is open or on of section 5.18, and it needs `presence`. `leaving_note: {}` takes every default; its keys are `after` (`"00:10:00"`, or `away_delay` where that is shorter; from 10 seconds to `away_delay`), `only_when_cold` (`false`), `machines` (`true`), `also` (none, at most 10; each with `entity`, a `switch`, `binary_sensor`, `input_boolean` or `media_player` that is not one of the system's own `cave_...`, each once, and `name`, 1 to 40 characters) and `recipients` (as the airing reminder's). Without it nothing of section 5.18 exists.
 - `watched_rooms` is optional (work package 51): rooms without a thermostat, which are watched and never heated, such as a bathroom or a hallway with only a temperature and humidity sensor. Each has `id` (an ASCII slug, as a room's, distinct from every room's and each other's; it may be the id of an entry of the window reminder's `other_rooms`, which then holds the same room's window contacts), `name` (shown, and the Home Assistant area of its device, as a room's), `temperature_sensor` (required, a `sensor`, not a heated room's `sensor.cave_<room>_temperature`), `humidity_sensor` (optional, a `sensor`, not its `temperature_sensor` and not another watched room's, as the notification package keys "High humidity" by it), `mould` (optional and only with the `mould` block, as a room's: `false` leaves it out of the guard, `true` needs its `humidity_sensor`; unset, one with a `humidity_sensor` takes part) and `window_reminder` (optional, whenever the `window_reminder` block exists: `false` leaves it out of the guess from the room sensor, section 5.10, W13), and no other key. Such a room has no room thermostat, schedule, window pause, target or problem sensor, and nothing sends anything to a device for it; the home mode, away, holiday mode, the summer mode, the pre-heat, the insights, the window-open reminder but for its guess from the room sensor (section 5.10, W13: with `guess: true`, a watched room with a `humidity_sensor` and no entry of `other_rooms` of its id gets the guess's notification), what the thermostats accept (section 5.2) and the costs (section 15) do not know it. It gets a line in the dashboard's start view (section 6), the notification package's "High humidity" read from its `humidity_sensor`, and with `mould` the guard's risk and notifications, never its protection (section 5.12). Without the key nothing of it exists.
-- `summer_hints` is optional: the summer hints of section 5.15, which need `outdoor_temperature`. `summer_hints: {}` takes every default; its keys are in section 5.15. `damp_in_summer: true` is a key of a room of `rooms` and of `watched_rooms`: a room where airing in summer can bring damp in (E8). It needs both of the room's sensors, `outdoor_humidity` and the `summer_hints` block, and is refused without them.
+- `summer_hints` is optional: the summer hints of section 5.15, which need `outdoor_temperature`. `summer_hints: {}` takes every default; its keys are in section 5.15: `room_from` (25.0 °C, from 15 to 35), `cooler_by` (2.0 K, from 0.5 to 10), `day_from` (18.0 °C, from 5 to 30), `evening` (`"18:00-22:30"`), `morning` (`"06:30-12:00"`), both two times of day with the first before the second, `weather` (none), `wall_below` (2.0 K, from 0 to 6) and `recipients`. `damp_in_summer: true` is a key of a room of `rooms` and of `watched_rooms`: a room where airing in summer can bring damp in (E8). It needs both of the room's sensors, `outdoor_humidity` and the `summer_hints` block, and is refused without them.
 - `dry_air` is optional: the "Dry air" hint of section 5.17, which needs `mould` and `outdoor_temperature`. `dry_air: {}` takes every default; its keys are `below` (35 %, from 20 to 40), `days` (3, a whole number from 2 to 7) and `recipients` (as the airing reminder's). Without it nothing of section 5.17 exists.
+
+**The `timing:` block.** Every key is optional. Its default, as the file writes it, and the section that says what it does:
+
+| Key | Default | Section |
+|---|---|---|
+| `debounce` | `"00:00:02"` | 5.5 |
+| `confirm_timeout` | `"00:05:00"` | 5.5 |
+| `confirm_timeout_slow` | `"00:20:00"` | 5.5 |
+| `resend_attempts` | `3` | 5.5 |
+| `retry_interval` | `"00:30:00"` | 5.5 |
+| `manual_settle` | `"00:00:45"` | 5.5 |
+| `command_budget_per_hour` | `20` | 5.5 |
+| `budget_exhausted_hours` | `3` | 5.5 |
+| `feed_threshold` | `0.2` | 5.5 |
+| `feed_min_interval` | `"00:10:00"` | 5.5 |
+| `feed_max_interval` | `"00:25:00"` | 5.5 |
+| `sensor_stale` | `"03:00:00"` | 5.4 |
+| `window_unavailable_grace` | `"00:30:00"` | 5.4 |
+| `presence_unavailable_grace` | `"00:30:00"` | 5.4 |
+| `summer_day` | `"24:00:00"` | 5.7 |
+| `outdoor_stale` | `"03:00:00"` | 5.7 |
+| `insights_day` | `"24:00:00"` | 5.8 |
+| `preheat_check` | `"00:05:00"` | 5.9 |
+| `sensor_correction_interval` | `"00:15:00"` | 5.13 |
 
 **How a change takes effect.** Home Assistant never reads the file you edit. `./cave apply` validates it completely, with messages that name the room and field, and only then stores it as the applied copy. The applied copy is the only file `cave_heating` loads, at start-up and on reload. An invalid edit therefore changes nothing: not now, and not after a restart or an update. Before an update is installed, the applied copy is checked against the new release (section 9). Entities named in the file that do not exist yet, because a device is not paired, are handled as in section 5.4; they never stop Home Assistant or the other rooms.
 
@@ -685,7 +733,7 @@ Timing names in `code font` are keys of the `timing:` block with the defaults gi
 - **What is wanted from a thermostat** is either *off*, or *heat at a target*: the room's target, plus its sensor correction where it has one (section 5.13), so that a corrected target the thermostat reports back is what was sent and never a hand change. The target is rounded to the thermostat's step, half up, and clamped to its minimum and maximum before it is sent and before it is compared. The step is the thermostat's `target_temp_step`; where it has none, as with FRITZ!, its precision; otherwise 0.5 K.
 - **Commands.** Heat is one `climate.set_temperature` call with the target, including `hvac_mode: heat` when the thermostat is not in `heat` already. The mode is never set to `heat` on its own, because a FRITZ! thermostat would then apply the FRITZ!Box's own temperatures. Off is `climate.set_hvac_mode` with `off` where the thermostat has that mode, otherwise its minimum temperature.
 - **When a command is sent.** When what is wanted changes. And when a thermostat reports something other than what is wanted, no command for it is waiting for confirmation, and the report is not a hand change. Never otherwise: nothing is sent to a thermostat that already matches. Changes within `debounce` (2 seconds) are sent once.
-- **Confirmation.** The targets sent to a thermostat and not yet reported back form a queue. A report whose target has changed and equals a queued target removes the queue up to and including the first such entry. Heat is confirmed when the thermostat reports the mode `heat` (or its only heating mode) and the wanted target and the queue is empty; off is confirmed by the mode `off`, or by the minimum target where there is no such mode. If the thermostat matches what is wanted while entries remain, the command stays pending, and the queue is dropped when the confirmation timeout passes with the thermostat still matching. When a report removes the last queued target and the thermostat does not match what is wanted, it is corrected at once, unless the only difference is the mode and the command still pending sets the mode that would make it match; then that command's confirmation is awaited as usual. If confirmation does not arrive within `confirm_timeout` (5 minutes; `confirm_timeout_slow`, 20 minutes, for slow thermostats), the command is resent, at most `resend_attempts` (3) times. After that the thermostat is `unresponsive`, the problem sensor turns on, a repair notice is raised, and it is retried every `retry_interval` (30 minutes).
+- **Confirmation.** The targets sent to a thermostat and not yet reported back form a queue. A report whose target has changed and equals a queued target removes the queue up to and including the first such entry. Heat is confirmed when the thermostat reports the mode `heat` (or its only heating mode) and the wanted target and the queue is empty; off is confirmed by the mode `off`, or by the minimum target where there is no such mode. If the thermostat matches what is wanted while entries remain, the command stays pending, and the queue is dropped when the confirmation timeout passes with the thermostat still matching. When a report removes the last queued target and the thermostat does not match what is wanted, it is corrected at once, unless the only difference is the mode and the command still pending sets the mode that would make it match; then that command's confirmation is awaited as usual. If confirmation does not arrive within `confirm_timeout` (5 minutes; for slow thermostats `confirm_timeout_slow` (20 minutes)), the command is resent, at most `resend_attempts` (3) times. After that the thermostat is `unresponsive`, the problem sensor turns on, a repair notice is raised, and it is retried every `retry_interval` (30 minutes).
 - **Refused commands.** If Home Assistant rejects a command — the FRITZ!Box does while its summer or holiday mode or the key lock is active — the thermostat is `blocked`. It is not resent into; it is tried again every `retry_interval`, or sooner when its availability, mode or target changes. A change of a blocked thermostat's target or mode is never adopted as a hand change; it is the trigger to try again.
 - **Changes made on the thermostat.** A report is a hand change only if all of this holds: the thermostat is in a heating mode; its reported target has changed compared with its previous report; and the new target is neither the wanted one, nor a queued target, nor the target it last confirmed. A report that removes entries from the queue is not a hand change, so a late report of an earlier command never counts. Hand changes are collected per room: `manual_settle` (45 seconds) after the last one, the target of the thermostat that changed last becomes the room's override, and the room's other thermostats are brought to it. Turning a dial through intermediate values, or two dials at nearly the same time, therefore produces one override and one round of commands. Only the target is adopted; a thermostat that changes its mode on its own is put back. Nothing is adopted while the radiators are off (rows 1 to 3). Hand changes that are still being collected are discarded when the thermostat is held, when the room is switched off, and when the home mode is switched to `away` or `off` by hand; a held thermostat is never the source of an adopted target. For `confirm_timeout` after a start, after a thermostat returns from being unavailable, and after a hold is released, no report from that thermostat is a hand change; this window is `confirm_timeout` for every thermostat, slow ones included. In all these cases a differing thermostat is corrected.
 - **Command budget.** At most `command_budget_per_hour` (20) mode and target commands go to one thermostat within an hour. Beyond that they are held until the hour has passed, and the problem sensor turns on. This bounds battery use if a device and the controller ever disagree persistently. The budget limits the rate, not the total: a thermostat whose budget is used up in `budget_exhausted_hours` (3) hours in a row is treated as unresponsive. It is then tried again only every `retry_interval`, and a repair notice is raised. The temperature feed and the device settings are not counted; both are limited by their own rules.
@@ -1503,6 +1551,35 @@ A renamed sensor keeps its history; its type is kept until the next start and a 
 
 **The message.** Once a day at `time`, when a battery has been within `ahead_weeks` on three days in a row and was not announced before: one message with it, every other battery that is due, and every announced one not seen changed that has no reading or still has weeks left, with their types and what to buy, since it replaces the one before. A battery is announced once; one that reached the level of "Low battery" first is not named in advance. A start sends nothing by itself.
 
+### 6.2 Names the parts share
+
+Entities that one part makes and another reads, and that no other section lists. The helpers are those of the notification package (`homeassistant/packages/cave_notifications.yaml`); the owner sets them, and an empty threshold means the default.
+
+| Entity | What it holds |
+|---|---|
+| `input_text.cave_notify_service` | The notify action of the phone that gets the notifications. |
+| `input_select.cave_message_language` | `English` or `Deutsch` (section 4.5). |
+| `input_text.cave_notify_summary_at` | The time of day at which what can wait comes (section 6); empty: at once. |
+| `input_text.cave_notify_battery_below` | Battery at or below, percent (20). |
+| `input_text.cave_notify_battery_clear_above` | Battery clears at, percent (30). |
+| `input_text.cave_notify_unavailable_minutes` | Device unavailable for, minutes (60). |
+| `input_text.cave_notify_window_open_minutes` | Window pause longer than, minutes (30). |
+| `input_text.cave_notify_humidity_above` | Humidity above, percent (70). |
+| `input_text.cave_notify_humidity_clear_below` | Humidity clears below, percent (65). |
+| `input_text.cave_notify_problem_minutes` | Room problem for, minutes (10). |
+
+The attention sensors hold what the notifications found, one entry per thing to tell. The banner reads the first two, the wall's card all five.
+
+| Entity | What it counts |
+|---|---|
+| `sensor.cave_attention_battery` | Low batteries. |
+| `sensor.cave_attention_unavailable` | Silent devices. |
+| `sensor.cave_attention_windows` | Windows left open. |
+| `sensor.cave_attention_humidity` | Rooms with high humidity. |
+| `sensor.cave_attention_problems` | Rooms with a heating problem. |
+
+`automation.cave_notify_about_what_needs_attention` is the package's automation that starts their check every minute and sends the notifications. While it is off the sensors keep what they last found, so the banner reads them only while it is on.
+
 ## 7. Phone apps and remote access
 
 - **Apps:** the official Home Assistant apps for Android and iOS are free and open source. They show the same dashboards and deliver notifications, with their buttons (section 6).
@@ -2291,7 +2368,7 @@ Each machine is a device of its own. The action `cave_laundry.reload` reads the 
 
 **The list of runs** (Y6) lives in a store of its own, `.storage/cave_laundry.runs`: `since`, the local date the list began, and `runs`, one line per run in the order recorded, `machine,finished,minutes,kwh,euros`: `finished` in whole seconds since the Unix epoch, `kwh` to three decimals and `euros` to two, each empty where not known. The machine's state is written before the list. A part that cannot be read is set aside as every stored state is (section 11).
 
-**The notifications** go through `script.cave_notify`, once or once per `recipients`, in the setting's language (4.5; the English words follow), with the title "Laundry" and the id `cave_laundry_<id>` (the overload `cave_laundry_<id>_overload`). With `recipients`, each copy has the notification's id as its `tag` (section 6), so the next one of that id replaces it, and when a done or stopped machine becomes idle ("Emptied", switched off, the 12 hours) or starts its next run, `script.cave_notify_clear` is called with the tag once per recipient (`notify_service`), after Home Assistant has started and after any message still going out; a recipient that fails does not keep it from the others. The overload's message is not removed. Without `recipients` no tag is given and nothing is cleared. The app may need to have been used recently to remove a notification (section 16). A machine done: "`<name>` is done: 1 h 42 min, 0.9 kWh." ("energy not known" without one), with the button "Emptied" as the action `CAVE_LAUNDRY_EMPTIED:<id>|<end>`, `<end>` being the moment the run ended in whole seconds since the Unix epoch, which empties only that run; a reminder begins with "Reminder:". A machine stopped: that it may have stopped before its program ended, because its plug was switched off during the run, or because its plug could not be reached from one time of day to another, and how long it ran. Each of those carries "Emptied" and is shown on the TV. A short run (L15), without a button, also on the TV: "`<name>` ended after 8 min: the laundry is probably dry already." or "`<name>` ended after 8 min. Either the laundry is dry already, or it stopped: check the door, the water container and the lint filter."; it goes, at the next run or after 12 hours, as the others do. A due care (L11) is told once per recipient as `cave_laundry_<id>_care_<entry>` with the title "Laundry": "`<name>` has run 30 times since this count began. `<task>`.", with the button "Done" (L13). The notification package's "Heating problem" leaves the problem sensors of `cave_laundry` out; a plug that stays unavailable is reported as "Device unavailable" like every device that matters (section 6).
+**The notifications** go through `script.cave_notify`, once or once per `recipients`, in the setting's language (4.5; the English words follow), with the title "Laundry" and the id `cave_laundry_<id>` (the overload `cave_laundry_<id>_overload`). The button "Done" of a care (L12, L13) is the phone action `CAVE_LAUNDRY_CARE:<machine>|<id>|<since>`. With `recipients`, each copy has the notification's id as its `tag` (section 6), so the next one of that id replaces it, and when a done or stopped machine becomes idle ("Emptied", switched off, the 12 hours) or starts its next run, `script.cave_notify_clear` is called with the tag once per recipient (`notify_service`), after Home Assistant has started and after any message still going out; a recipient that fails does not keep it from the others. The overload's message is not removed. Without `recipients` no tag is given and nothing is cleared. The app may need to have been used recently to remove a notification (section 16). A machine done: "`<name>` is done: 1 h 42 min, 0.9 kWh." ("energy not known" without one), with the button "Emptied" as the action `CAVE_LAUNDRY_EMPTIED:<id>|<end>`, `<end>` being the moment the run ended in whole seconds since the Unix epoch, which empties only that run; a reminder begins with "Reminder:". A machine stopped: that it may have stopped before its program ended, because its plug was switched off during the run, or because its plug could not be reached from one time of day to another, and how long it ran. Each of those carries "Emptied" and is shown on the TV. A short run (L15), without a button, also on the TV: "`<name>` ended after 8 min: the laundry is probably dry already." or "`<name>` ended after 8 min. Either the laundry is dry already, or it stopped: check the door, the water container and the lint filter."; it goes, at the next run or after 12 hours, as the others do. A due care (L11) is told once per recipient as `cave_laundry_<id>_care_<entry>` with the title "Laundry": "`<name>` has run 30 times since this count began. `<task>`.", with the button "Done" (L13). The notification package's "Heating problem" leaves the problem sensors of `cave_laundry` out; a plug that stays unavailable is reported as "Device unavailable" like every device that matters (section 6).
 
 ### 17.5 What the owner still decides
 
@@ -2428,7 +2505,7 @@ Rejected, after the review of the plan:
 - A custom integration: it would add "Healthy" and a runtime for what is two service calls.
 - A feature of `cave_heating`: lamps are not heating.
 
-**The entities** are Home Assistant's own: the plugs' switches and sensors, and the remote's four event entities and battery sensor. The system adds only the generated automations. Home Assistant's `sun` trigger and condition need no entity: they compute sunset from the home's location in Home Assistant's settings (Settings, System, General). `cave bootstrap` does not set it (section 5.7: it completes onboarding before any home location exists), and `homeassistant/configuration.yaml` leaves it to the UI, so the owner sets it; without it Home Assistant computes sunset for latitude and longitude 0, about 18:00 UTC all year. The lamps' guide says so and the checklist checks it.
+**The entities** are Home Assistant's own: the plugs' switches and sensors, and the remote's four event entities and battery sensor. The system adds only the generated automations and the helpers of `homeassistant/packages/cave_lamps.yaml`: the buttons `input_button.cave_everything_off` and `input_button.cave_good_night` and `input_boolean.cave_lived_in_pause` ("Holiday lamps paused", rule B17). Home Assistant's `sun` trigger and condition need no entity: they compute sunset from the home's location in Home Assistant's settings (Settings, System, General). `cave bootstrap` does not set it (section 5.7: it completes onboarding before any home location exists), and `homeassistant/configuration.yaml` leaves it to the UI, so the owner sets it; without it Home Assistant computes sunset for latitude and longitude 0, about 18:00 UTC all year. The lamps' guide says so and the checklist checks it.
 
 **The dashboard:** a tile per lamp, with its switch, on the start view after the rooms' lines (section 6, work package 68), and on the page of the room it names. Under the tiles of the start view, while `remote` maps a button, the remote's mapping in words (B7): a markdown card headed **Remote** with a line per mapping, "Button 1: Living room lamp", and the kind where it is not a press, "Button 2, long press: …". A button whose entity ID does not end in `_button_<n>` is named by its entity ID. A room's page shows no mapping.
 - The remote's battery is in the maintenance view already, as every battery sensor is.
@@ -2717,7 +2794,7 @@ The weather warnings are optional: a home without their file has none of them, n
 | Key | Meaning |
 |---|---|
 | `version` | Required, `1`. |
-| `recipients` | Optional: up to 10 notify actions, as the airing reminder's (section 5.14). Without it the one phone of the helper `input_select.cave_notify_service`. |
+| `recipients` | Optional: up to 10 notify actions, as the airing reminder's (section 5.14). Without it the one phone of the helper `input_text.cave_notify_service`. |
 | `pollen` | Optional: the pollen forecast (22.7). Without it nothing of it exists. A mapping; an unknown field in it is refused. |
 | `region` | Under `pollen`, required: the number of the DWD's pollen region, or of its part where it has parts (the guide has the list). A number with parts is refused with "has parts: enter the number of the part". |
 | `kinds` | Under `pollen`, required: 1 to 8 of `hazel`, `alder`, `ash`, `birch`, `grasses`, `rye`, `mugwort`, `ragweed`, none twice. |

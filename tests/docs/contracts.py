@@ -1,18 +1,17 @@
-"""The contracts of the concept against the code, as a table (work package 52, area 2).
+"""The contracts of the concept against the code (work package 52, area 2; work package 61, D7
+to D13).
 
-The concept calls these sections contracts, which are read here: 4.1, 4.2, 4.4, 4.5, 5.1, 5.2,
-6.1, 13.5, 14.5, 15.9, 19.4, 20.4, 21.3, 22.5 and 23.3. This script reads the names those
-sections give
-and the names the code has, and prints which are on both sides and which on one only. Run it
-from the repository root:
+The concept lists its contract sections at its head ("**Contract sections.**"), and this script
+reads that list. It reads the names those sections give and the names the code has, and prints
+which are on both sides and which on one only. Run it from the repository root:
 
     uv run python tests/docs/contracts.py            the counts, and the names on one side only
     uv run python tests/docs/contracts.py --all      every name
+    uv run python tests/docs/contracts.py --check    ends with 1 at a difference
     uv run python tests/docs/contracts.py --no-run   without starting the integrations
 
-Nothing calls it: it is a way to look, not a check of the pipeline (docs/reviews/architecture.md,
-area 2, says what it would take to make it one). Its test, tests/docs/test_contracts.py, runs the
-readers and the comparison on a made-up concept and a made-up module.
+``tests/docs/test_contracts.py`` runs ``--check`` in the pipeline, and runs the readers and the
+comparison on a made-up concept and a made-up module.
 
 **The names of the concept** are read from its code spans, its ``yaml`` blocks and the first
 column of its tables:
@@ -21,18 +20,14 @@ column of its tables:
 * a command of ``cave``: the first column of the table in 4.4;
 * a name in capitals: ``CAVE_...``, ``TZ`` or ``COMPOSE_PROFILES`` in any contract section, which
   is a variable of ``.env`` or the identifier of a notification's action;
-* a key of ``heating.yaml`` (5.1), ``garage.yaml`` (13.5), ``cooling.yaml`` (14.5) or
-  ``costs.yaml`` (15.9) or ``parcels.yaml`` (19.4) or
-  ``bins.yaml`` (21.3), ``dwd.yaml`` (22.5) or ``tv.yaml`` (23.3), read up to the paragraph
-  "**The entities**" of its section: a key of a ``yaml`` block, the first column of a table headed
-  "Key", and a code span that is one lower-case word (``open_check``, ``timing:``). A word without
-  an underscore (``delay``, ``off``), the name
-  of a Home Assistant domain and the name of an integration cannot be told from a value, so
-  they count only where the code has a key of that name and are never reported as missing in
-  the code. A word with an underscore that is a value (``total_increasing``) is reported as a
-  key the code does not have: the review reads those rows by hand;
-* an entity: ``<domain>.cave_...`` in any contract section, ``<room>`` and the like standing for
-  an id;
+* a key of a home file (``FILES``), read up to the paragraph "**The entities**" of its section: a
+  key of a ``yaml`` block and the first column of a table headed "Key" are surely keys. A code
+  span that is one lower-case word in a sentence (``open_check``, ``timing:``) is matched when
+  the code has a key of that name and is never reported as missing: it may be a value;
+* an entity: ``<domain>.cave_...`` in any contract section. A name without a placeholder stands
+  for itself. ``<room>`` and the like are filled only with the ids of the run (``<period>`` and
+  the like with the periods the costs have), so ``binary_sensor.cave_<room>_problem`` is not the
+  garage's;
 * an action (a Home Assistant service): ``cave_<integration>.<name>`` in any contract section.
 
 A key is compared by its name, not by its place in the file: ``enabled`` is one name, whichever
@@ -44,19 +39,40 @@ blocks have it.
 * the modules of ``ops/cave_ops/commands`` whose name does not start with an underscore;
 * the names in capitals of ``.env.example``, the Compose files, ``scripts/``, ``wmbusmeters/``
   and ``homeassistant/``, and of the strings (not the documentation strings) of the Python code
-  in ``ops/``, ``tools/``, ``cave`` and ``custom_components/``;
-* the keys the schema modules accept: every module-level name that ends in ``KEYS``, and
-  the fields of a data class that a module turns into a set of keys with ``fields(...)``;
-* the entity IDs written in the Python code named above (the dashboard generator's among them,
-  which uses entities and makes none: the last column says where a name was read), the helpers
-  and scripts of the packages in ``homeassistant/packages``, and, unless ``--no-run`` is given,
-  the entities the integrations register when they run in Home Assistant's test harness on
-  the demo home with every optional block of ``heating.yaml`` added: ``cave_heating`` composes
-  its IDs at run time, so reading its code does not give them;
+  in ``ops/``, ``tools/``, ``cave`` and ``custom_components/``; a file that is not text is
+  skipped;
+* the keys the schema modules and the validators in ``tools/`` (``TOOL_FILES``) accept: every
+  module-level name that ends in ``KEYS``, and the fields of a data class that a module turns
+  into a set of keys with ``fields(...)``;
+* the entities the code **makes**: the helpers, scripts, template sensors and automations of the
+  packages in ``homeassistant/packages``, the automations whose alias a module holds in a name
+  that ends in ``_ALIAS``, the weather entity ``cave bootstrap`` names (``DEFINING``), and, unless
+  ``--no-run`` is given, the entities the integrations register when they run in Home Assistant's
+  test harness on the demo home with every optional block of ``heating.yaml`` and every optional
+  file (``cave_heating`` composes its IDs at run time, so reading its code does not give them);
+* an entity ID written out in the Python code is a **use**: the concept has to name it, but it
+  does not count as the code having it. An f-string is not read at all;
 * the keys of each integration's ``services.yaml``.
 
-Not read: the ports of 4.1, the paths of 4.2 and 4.5, and the keys of the JSON records of 4.5.
-The review compared the ports and the records by hand.
+``EXCEPTIONS`` are the names that stand on one side only for a reason. One that is no longer
+needed fails ``--check``. The script stops when ``custom_components/cave_*`` or the optional files
+of ``ops/cave_ops/integrations.py`` differ from its own tables, or a module of ``tools/`` with a
+``TOP_KEYS`` is not in ``TOOL_FILES``, and when a set of keys is written in a way it cannot read.
+
+**Not noticed:**
+
+* the ports of 4.1, the paths of 4.2 and 4.5, the keys of the JSON records of 4.5, and the keys
+  of ``plan.yaml`` (no contract section has them);
+* the keys of the ``care`` entries of the laundry's machines and of the cooling's rooms (each
+  read by its ``care.py``, not by a schema module): the code's side is not read;
+* a key the code lost that the concept has only in a sentence;
+* an entity that exists only with a setting the run does not have, unless the concept names it
+  (then it is reported as missing in the code);
+* a ``CAVE_`` name or a home file read in some other place than the ones above;
+* an entity with a placeholder that the code stops making for some ids only (one room of
+  several), since the name is still made for the others;
+* ``<id>`` stands for a machine's, a measured device's or a care entry's id alike, so a name
+  made with the id of the wrong one of these passes.
 """
 
 from __future__ import annotations
@@ -65,62 +81,88 @@ import argparse
 import ast
 import re
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CONCEPT = Path("docs", "concept.md")
 
-CONTRACT_SECTIONS = (
-    "4.1",
-    "4.2",
-    "4.4",
-    "4.5",
-    "5.1",
-    "5.2",
-    "6.1",
-    "13.5",
-    "14.5",
-    "15.9",
-    "19.4",
-    "20.4",
-    "21.3",
-    "22.5",
-    "23.3",
-)
-# The configuration file a section describes, and the integration whose schema reads it.
+CAPITALS = "name in capitals"
+# The list at the head of the concept: the sections read here.
+LIST_START = "**Contract sections"
+LIST_ITEM = re.compile(r"^- (\d+(?:\.\d+)*) ")
+# The home file a section describes.
 FILES = {
     "5.1": "heating.yaml",
     "6.1": "batteries.yaml",
     "13.5": "garage.yaml",
     "14.5": "cooling.yaml",
     "15.9": "costs.yaml",
+    "17.4": "laundry.yaml",
+    "18.4": "lamps.yaml",
     "19.4": "parcels.yaml",
+    "20.4": "cameras.yaml",
     "21.3": "bins.yaml",
     "22.5": "dwd.yaml",
     "23.3": "tv.yaml",
 }
+# The one home file with keys that no contract section has.
+NOT_A_CONTRACT = ("plan.yaml",)
+# Constants that name an entity the module's own command creates: (module, constant).
+DEFINING = frozenset({("tools/bootstrap.py", "WEATHER_ENTITY")})
+# The integrations, and the home file whose keys each one's schema.py reads.
 INTEGRATIONS = {
     "cave_heating": "heating.yaml",
     "cave_garage": "garage.yaml",
     "cave_cooling": "cooling.yaml",
     "cave_costs": "costs.yaml",
+    "cave_laundry": "laundry.yaml",
     "cave_parcels": "parcels.yaml",
     "cave_bins": "bins.yaml",
     "cave_dwd": "dwd.yaml",
     "cave_batteries": "batteries.yaml",
+    "cave_push": None,
     "cave_update": None,
+}
+# Set up from YAML alone and with no config entry, and registers no entity: not run.
+NOT_RUN = ("cave_push",)
+# The validators in tools/ that read a home file.
+TOOL_FILES = {
+    "tools/cameras.py": "cameras.yaml",
+    "tools/lamps.py": "lamps.yaml",
+    "tools/tv.py": "tv.yaml",
+}
+# Sets of keys of another file than the module's own: tools/lamps.py reads the garage's relay
+# and contact from garage.yaml.
+OTHER_FILES_KEYS = frozenset({"GARAGE_KEYS"})
+# Names that stand on one side only, each with why. One that is no longer needed fails.
+_FOR_TESTS = "only the tests of the host scripts set it"
+_INTERNAL = "internal to its package; no other part reads it"
+EXCEPTIONS: dict[tuple[str, str], str] = {
+    ("command", "help"): "the list of the other commands, which 4.4 gives itself",
+    ("action", "cave_push.ready"): "a state the notification package reads, not an action",
+    (CAPITALS, "CAVE_BLUETOOTH_SYS_DIR"): _FOR_TESTS,
+    (CAPITALS, "CAVE_DIR"): _FOR_TESTS,
+    (CAPITALS, "CAVE_POWER_SUPPLY_DIR"): _FOR_TESTS,
+    (CAPITALS, "CAVE_RESOLV_CONF"): _FOR_TESTS,
+    (CAPITALS, "CAVE_UPTIME_FILE"): _FOR_TESTS,
+    (CAPITALS, "CAVE_SIM_MQTT_HOST"): "only the simulator of compose.sim.yaml reads it",
+    ("entity", "automation.cave_send_a_notification_copy"): _INTERNAL,
+    ("entity", "automation.cave_show_reported_notifications_again_after_a_restart"): _INTERNAL,
+    ("entity", "automation.cave_thin_the_history"): _INTERNAL,
 }
 SERVICES_SECTION = "4.1"
 COMMANDS_SECTION = "4.4"
 # Where a section stops describing its file and starts describing entities.
 ENTITIES_START = "**The entities**"
 
-# Home Assistant's domains: the first part of an entity ID, and words that are never a key.
+# Home Assistant's domains: the first part of an entity ID.
 DOMAINS = (
+    "automation",
     "binary_sensor",
     "button",
     "calendar",
@@ -130,7 +172,9 @@ DOMAINS = (
     "datetime",
     "device_tracker",
     "input_boolean",
+    "input_button",
     "input_number",
+    "input_select",
     "input_text",
     "number",
     "person",
@@ -143,15 +187,22 @@ DOMAINS = (
     "weather",
     "zone",
 )
-HOLE = "<>"
 VARIABLE = re.compile(r"^(?:CAVE_[A-Z0-9_]+|TZ|COMPOSE_PROFILES)$")
 VARIABLE_IN_TEXT = re.compile(r"(?<![A-Za-z0-9_])(CAVE_[A-Z0-9_]*[A-Z0-9]|TZ|COMPOSE_PROFILES)\b")
 ENTITY = re.compile(rf"^(?:{'|'.join(DOMAINS)})\.cave_[a-z0-9_]*(?:<[^<>]*>[a-z0-9_]*)*$")
 ACTION = re.compile(r"^cave_[a-z]+\.(?!(?:yaml|json|py|sh|md)$)[a-z][a-z_]*$")
 WORD = re.compile(r"^[a-z][a-z0-9_]*$")
-CAPITALS = "name in capitals"
 # The domains of a package whose entries are entities named by their key.
-NAMED_BY_KEY = ("counter", "input_boolean", "input_number", "input_text", "script", "timer")
+NAMED_BY_KEY = (
+    "counter",
+    "input_boolean",
+    "input_button",
+    "input_number",
+    "input_select",
+    "input_text",
+    "script",
+    "timer",
+)
 COMMAND = re.compile(r"^[a-z][a-z-]*$")
 HEADING = re.compile(r"^#{2,6}\s+(\d+(?:\.\d+)*)\.?\s")
 FENCE = re.compile(r"^\s*(```|~~~)\s*(\w*)")
@@ -167,8 +218,11 @@ class Name:
     kind: str
     name: str
     where: str
-    # False for a word that may be a key or a value: it is matched, never reported as missing.
+    # False for a name that is matched and never reported as missing on the other side: a word of
+    # the concept that may be a value.
     firm: bool = True
+    # False for an entity the code only uses: it does not count as the code having it.
+    defines: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,11 +271,32 @@ def _spans(text: str) -> list[str]:
     return [match[2].strip() for match in SPAN.finditer(text)]
 
 
-def concept_names(text: str, numbers: Iterable[str] = CONTRACT_SECTIONS) -> list[Name]:
+def contract_sections(text: str) -> tuple[str, ...]:
+    """The section numbers of the concept's own list of its contract sections."""
+    found: list[str] = []
+    started = False
+    for line in text.splitlines():
+        if line.startswith(LIST_START):
+            started = True
+        elif started:
+            item = LIST_ITEM.match(line)
+            if item:
+                found.append(item[1])
+            elif found and line.strip():
+                break
+    if not found:
+        raise ValueError(f"the concept has no list beginning with {LIST_START!r}")
+    missing = sorted(set(found) - set(sections(text)))
+    if missing:
+        raise ValueError(f"the concept lists sections it does not have: {', '.join(missing)}")
+    return tuple(found)
+
+
+def concept_names(text: str, numbers: Iterable[str] | None = None) -> list[Name]:
     """The names the given sections of a concept give, as the module's documentation says."""
     names: list[Name] = []
     by_number = sections(text)
-    for number in numbers:
+    for number in contract_sections(text) if numbers is None else numbers:
         file = FILES.get(number)
         fence: str | None = None
         language = ""
@@ -267,9 +342,7 @@ def concept_names(text: str, numbers: Iterable[str] = CONTRACT_SECTIONS) -> list
                     names.append(Name("action", span, number))
                 elif describes_file and WORD.match(word):
                     in_key_column = key_table and span in _spans(first)
-                    may_be_a_value = "_" not in word or word in DOMAINS or word in INTEGRATIONS
-                    firm = in_key_column or not may_be_a_value
-                    names.append(Name(f"key of {file}", word, number, firm=firm))
+                    names.append(Name(f"key of {file}", word, number, firm=in_key_column))
     return names
 
 
@@ -348,13 +421,6 @@ def _strings(
     return set().union(*(part for part in parts if part is not None))
 
 
-def _skeleton(node: ast.JoinedStr) -> str:
-    """An f-string with ``<>`` in place of each value it fills in."""
-    return "".join(
-        str(part.value) if isinstance(part, ast.Constant) else HOLE for part in node.values
-    )
-
-
 def _documentation(tree: ast.AST) -> set[int]:
     """The documentation strings of a module, its classes and its functions (as ``id``s)."""
     found: set[int] = set()
@@ -364,6 +430,11 @@ def _documentation(tree: ast.AST) -> set[int]:
             if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
                 found.add(id(first.value))
     return found
+
+
+def _slug(text: str) -> str:
+    """The object part of the entity ID Home Assistant makes of a name."""
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 
 
 def _is_entity(text: str) -> bool:
@@ -391,9 +462,7 @@ def module_names(
             for name in sorted(set(VARIABLE_IN_TEXT.findall(node.value))):
                 names.append(Name(CAPITALS, name, where))
             if _is_entity(node.value):
-                names.append(Name("entity", node.value, where))
-        elif isinstance(node, ast.JoinedStr) and _is_entity(_skeleton(node)):
-            names.append(Name("entity", _skeleton(node), where))
+                names.append(Name("entity", node.value, where, defines=False))
     known: dict[str, set[str]] = {}
     keys: set[str] = set()
     for statement in tree.body:
@@ -406,10 +475,17 @@ def module_names(
             continue
         strings = _strings(statement.value, known, known_classes)
         if strings is None:
+            if file is not None and target.id.endswith("KEYS"):
+                raise SystemExit(f"{where}: the set of keys {target.id} cannot be read")
             continue
         known[target.id] = strings
-        if target.id.endswith("KEYS"):
+        if target.id.endswith("_ALIAS"):
+            # An automation the code writes: its entity ID comes from its alias.
+            names.extend(Name("entity", f"automation.{_slug(text)}", where) for text in strings)
+        if target.id.endswith("KEYS") and target.id not in OTHER_FILES_KEYS:
             keys |= strings
+        if (where, target.id) in DEFINING:
+            names.extend(Name("entity", text, where) for text in strings)
         if isinstance(statement.value, ast.JoinedStr):
             # A name put together from the module's own constants: f"{PREFIX}SNOOZE".
             for text in strings:
@@ -417,7 +493,7 @@ def module_names(
                     Name(CAPITALS, name, where) for name in set(VARIABLE_IN_TEXT.findall(text))
                 )
                 if _is_entity(text):
-                    names.append(Name("entity", text, where))
+                    names.append(Name("entity", text, where, defines=False))
     if file is None:
         return names
     for node in ast.walk(tree):
@@ -442,13 +518,27 @@ def text_capitals(text: str, where: str) -> list[Name]:
 
 
 def package_entities(text: str, where: str) -> list[Name]:
-    """The helpers and scripts of a Home Assistant package: the entities named by their key."""
+    """The helpers and scripts of a Home Assistant package (the entities named by their key) and
+    its template entities (named by their name)."""
     package = yaml.load(text, Loader=_TagLoader) or {}  # noqa: S506  (a safe loader)
-    return [
+    names = [
         Name("entity", f"{domain}.{key}", where)
         for domain in NAMED_BY_KEY
         for key in package.get(domain) or {}
     ]
+    for block in package.get("template") or []:
+        for domain in ("binary_sensor", "sensor"):
+            for entity in block.get(domain) or []:
+                names.append(Name("entity", f"{domain}.{_slug(str(entity['name']))}", where))
+    for key, block in package.items():
+        if str(key).split()[0] == "automation":
+            # Its entity ID comes from its alias.
+            names.extend(
+                Name("entity", f"automation.{_slug(str(item['alias']))}", where)
+                for item in block or []
+                if "alias" in item
+            )
+    return names
 
 
 def compose_services(text: str, where: str) -> list[Name]:
@@ -463,6 +553,14 @@ def actions(text: str, integration: str, where: str) -> list[Name]:
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
+
+
+def _is_text(path: Path) -> bool:
+    try:
+        _read(path)
+    except UnicodeDecodeError:
+        return False
+    return True
 
 
 def _relative(path: Path, root: Path) -> str:
@@ -483,7 +581,7 @@ def repository_names(root: Path = ROOT) -> list[Name]:
     for directory in ("scripts", "wmbusmeters", "homeassistant"):
         texts.extend(sorted(path for path in (root / directory).rglob("*") if path.is_file()))
     for path in texts:
-        if path.is_file():
+        if path.is_file() and _is_text(path):
             names.extend(text_capitals(_read(path), _relative(path, root)))
     for path in sorted((root / "homeassistant" / "packages").glob("*.yaml")):
         names.extend(package_entities(_read(path), _relative(path, root)))
@@ -491,7 +589,8 @@ def repository_names(root: Path = ROOT) -> list[Name]:
     modules.extend(sorted((root / "tools").rglob("*.py")))
     for path in modules:
         if path.is_file():
-            names.extend(module_names(_read(path), _relative(path, root)))
+            where = _relative(path, root)
+            names.extend(module_names(_read(path), where, file=TOOL_FILES.get(where)))
 
     for integration, file in INTEGRATIONS.items():
         directory = root / "custom_components" / integration
@@ -516,33 +615,76 @@ EVERY_OPTIONAL_BLOCK = {
     "radiator_check": {},
     "holiday": {},
     "mould": {},
+    "leaving_note": {},
+    "summer_hints": {},
     "watched_rooms": [
         {
             "id": "hallway",
             "name": "Hallway",
             "temperature_sensor": "sensor.hallway_temperature",
             "humidity_sensor": "sensor.hallway_humidity",
+            "damp_in_summer": True,
         }
     ],
 }
+# The optional files the demo has no copy of, for the run only.
+EVERY_OTHER_FILE = {
+    "parcels.yaml": {"version": 1, "mailbox": "sensor.demo_mailbox"},
+    "dwd.yaml": {"version": 1, "pollen": {"region": 50, "kinds": ["hazel"]}},
+    "batteries.yaml": {"version": 1},
+}
 
 
-# One entity that exists only with the block: the run is refused when it is missing, so that a
-# block the schema no longer reads cannot shrink the table without a word.
+# One entity that exists only with the block or the file: the run is refused when it is missing,
+# so that one the schema no longer reads cannot shrink the table without a word.
 RUN_PROOF = {
     "window_reminder": "switch.cave_window_reminder",
+    "outdoor_humidity": "binary_sensor.cave_hallway_airing_damp",
     "airing_reminder": "switch.cave_airing_reminder",
     "dry_air": "switch.cave_dry_air",
     "radiator_check": "sensor.cave_living_room_radiator",
     "holiday": "switch.cave_holiday",
     "mould": "switch.cave_mould_protection",
+    "leaving_note": "switch.cave_leaving_note",
+    "summer_hints": "switch.cave_summer_hints",
     "watched_rooms": "sensor.cave_watched_rooms",
+    "bins.yaml": "sensor.cave_bins",
+    "parcels.yaml": "sensor.cave_parcels",
+    "dwd.yaml": "sensor.cave_pollen",
+    "batteries.yaml": "sensor.cave_batteries",
 }
 
 
-def registered_entities(root: Path = ROOT) -> list[Name]:
-    """The entities the integrations register for the demo home with every optional block,
-    run in Home Assistant's test harness. Needs the development environment (``make setup``)."""
+def run_ids(applied: Mapping[str, Any]) -> dict[str, set[str]]:
+    """What may stand for each placeholder of an entity's name: the ids of the files the run had,
+    and the periods the costs have."""
+    from custom_components.cave_costs.cooling import COOLING_PERIODS
+    from custom_components.cave_costs.report import ESTIMATE_PERIODS, PERIODS
+
+    heating = applied["heating.yaml"]
+    costs = applied["costs.yaml"]
+    machines = applied["laundry.yaml"]["machines"]
+    cooled = applied["cooling.yaml"]["rooms"]
+    rooms = [*heating["rooms"], *heating.get("watched_rooms", []), *cooled]
+    with_care = [*machines, *cooled]
+    care = {entry["id"] for owner in with_care for entry in owner.get("care", [])}
+    devices = costs.get("electricity", {}).get("devices", [])
+    return {
+        "room": {room["id"] for room in rooms} | {item["room"] for item in costs["radiators"]},
+        "radiator": {item["id"] for item in costs["radiators"]},
+        "id": {item["id"] for item in [*machines, *devices]} | care,
+        "entry": care,
+        "period": set(PERIODS),
+        "electricity period": set(COOLING_PERIODS),
+        "cooling period": set(COOLING_PERIODS),
+        "day period": set(ESTIMATE_PERIODS),
+    }
+
+
+def registered_entities(root: Path = ROOT) -> tuple[list[Name], dict[str, set[str]]]:
+    """The entities the integrations register for the demo home with every optional block and
+    file, and what may stand for a placeholder. Run in Home Assistant's test harness; needs the
+    development environment (``make setup``)."""
     import asyncio
     import logging
     import tempfile
@@ -555,25 +697,34 @@ def registered_entities(root: Path = ROOT) -> list[Name]:
 
     # Imported before Home Assistant's loader looks for it, as the tests' conftest.py does.
     import custom_components.cave_heating  # noqa: F401
+    from custom_components.cave_heating import schema
     from homeassistant import loader
 
     demo = root / "sim" / "demo"
     heating = yaml.safe_load(_read(demo / "heating.yaml"))
+    missing = schema._TOP_KEYS - heating.keys() - EVERY_OPTIONAL_BLOCK.keys()
+    if missing:
+        raise SystemExit(
+            f"neither the demo's heating.yaml nor EVERY_OPTIONAL_BLOCK has: {sorted(missing)}"
+        )
     heating.update(
         {key: value for key, value in EVERY_OPTIONAL_BLOCK.items() if key not in heating}
     )
     applied = {"heating.yaml": yaml.safe_dump(heating, sort_keys=False)}
-    for name in ("costs.yaml", "garage.yaml", "cooling.yaml"):
+    for name in ("costs.yaml", "garage.yaml", "cooling.yaml", "laundry.yaml", "bins.yaml"):
         applied[name] = _read(demo / name)
+    applied.update({name: yaml.safe_dump(value) for name, value in EVERY_OTHER_FILE.items()})
+
+    running = [name for name in INTEGRATIONS if name not in NOT_RUN]
 
     async def run(config: str) -> list[Name]:
         async with async_test_home_assistant(config_dir=config) as hass:
             frame.async_setup(hass)
             hass.data.pop(loader.DATA_CUSTOM_COMPONENTS, None)
-            for integration in INTEGRATIONS:
+            for integration in running:
                 await async_setup_component(hass, integration, {integration: None})
             await hass.async_block_till_done()
-            for integration in INTEGRATIONS:
+            for integration in running:
                 entries = hass.config_entries.async_entries(integration)
                 if not entries or entries[0].state is not ConfigEntryState.LOADED:
                     raise SystemExit(f"{integration} did not load in the test harness")
@@ -596,28 +747,31 @@ def registered_entities(root: Path = ROOT) -> list[Name]:
             found = asyncio.run(run(config))
     finally:
         logging.disable(logging.NOTSET)
-    for file in EVERY_OPTIONAL_BLOCK:
-        entity = RUN_PROOF.get(file)
-        if entity and not any(name.name == entity for name in found):
-            raise SystemExit(f"the run did not register {entity}: is the block {file!r} read?")
-    return found
+    registered = {name.name for name in found}
+    for block, entity in RUN_PROOF.items():
+        if entity not in registered:
+            raise SystemExit(f"the run did not register {entity}: is {block!r} read?")
+    return found, run_ids({name: yaml.safe_load(text) for name, text in applied.items()})
 
 
 # --- the comparison
 
 
-def _pattern(name: str) -> re.Pattern[str]:
-    """``name`` as a pattern: ``<room>`` and the like stand for an id."""
-    parts = re.split(r"<[^<>]*>", name)
-    return re.compile("[a-z0-9_]+".join(re.escape(part) for part in parts))
-
-
-def same(one: str, other: str) -> bool:
-    """Whether two spellings name the same thing: equal, or one fits the other's placeholders."""
-    if one == other:
-        return True
-    plain_one, plain_other = (re.sub(r"<[^<>]*>", "x", name) for name in (one, other))
-    return bool(_pattern(one).fullmatch(plain_other) or _pattern(other).fullmatch(plain_one))
+def matches(written: str, name: str, ids: Mapping[str, set[str]]) -> bool:
+    """Whether the code's ``name`` is the concept's ``written``: equal, or ``written`` with each
+    placeholder filled with one of the run's ids."""
+    if "<" not in written:
+        return written == name
+    pattern = ""
+    for index, part in enumerate(re.split(r"<([^<>]*)>", written)):
+        if index % 2 == 0:
+            pattern += re.escape(part)
+            continue
+        if part == "period" and "_electricity_" in written:
+            part = "electricity period"
+        # No id for it: nothing matches.
+        pattern += "(?:" + ("|".join(map(re.escape, sorted(ids.get(part, ())))) or "(?!)") + ")"
+    return bool(re.fullmatch(pattern, name))
 
 
 def _places(names: Iterable[Name]) -> tuple[str, ...]:
@@ -627,10 +781,11 @@ def _places(names: Iterable[Name]) -> tuple[str, ...]:
     return tuple(sorted(counted))
 
 
-def compare(concept: Iterable[Name], code: Iterable[Name]) -> list[Row]:
-    """One row per name of the concept, with where the code has it, and one per name that only
-    the code has. A word of the concept that is not ``firm`` gets a row only when the code has
-    it."""
+def compare(
+    concept: Iterable[Name], code: Iterable[Name], ids: Mapping[str, set[str]] | None = None
+) -> list[Row]:
+    """One row per name of the concept, with where the code makes it, and one per name that only
+    the code has. A name that is not ``firm`` gets a row only when the other side has it."""
     rows: list[Row] = []
     concept, code = list(concept), list(code)
     for kind in sorted({name.kind for name in (*concept, *code)}):
@@ -639,18 +794,39 @@ def compare(concept: Iterable[Name], code: Iterable[Name]) -> list[Row]:
         matched: set[str] = set()
         for written in sorted({name.name for name in in_concept}):
             here = [name for name in in_concept if name.name == written]
-            there = [name for name in in_code if same(written, name.name)]
+            there = [name for name in in_code if matches(written, name.name, ids or {})]
             matched |= {name.name for name in there}
-            if there or any(name.firm for name in here):
-                rows.append(Row(kind, written, _places(here), _places(there)))
+            made = [name for name in there if name.defines]
+            if made or any(name.firm for name in here):
+                rows.append(Row(kind, written, _places(here), _places(made)))
         for written in sorted({name.name for name in in_code} - matched):
             there = [name for name in in_code if name.name == written]
-            rows.append(Row(kind, written, (), _places(there)))
+            if any(name.firm for name in there):
+                rows.append(Row(kind, written, (), _places(there)))
     return rows
 
 
 def differences(rows: Iterable[Row]) -> list[Row]:
     return [row for row in rows if row.status != "both"]
+
+
+def faults(rows: Iterable[Row], exceptions: Mapping[tuple[str, str], str]) -> list[str]:
+    """What ``--check`` fails on: a difference that no exception covers, and an exception that
+    no difference needs."""
+    found: list[str] = []
+    used: set[tuple[str, str]] = set()
+    for row in differences(rows):
+        if (row.kind, row.name) in exceptions:
+            used.add((row.kind, row.name))
+        else:
+            places = ", ".join(row.concept or row.code)
+            found.append(f"{row.status}: {row.kind} `{row.name}` ({places})")
+    found += [
+        f"exception no longer needed: {kind} `{name}`"
+        for kind, name in exceptions
+        if (kind, name) not in used
+    ]
+    return found
 
 
 def render(rows: list[Row], *, everything: bool) -> str:
@@ -667,17 +843,57 @@ def render(rows: list[Row], *, everything: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main(arguments: list[str] | None = None, *, root: Path = ROOT) -> int:
+def not_read(root: Path = ROOT) -> list[str]:
+    """What the code has that the script's own tables do not name, so that it would pass by."""
+    sys.path[:0] = [str(root / "ops")]
+    from cave_ops.integrations import ROWS
+
+    found: list[str] = []
+    # Only with a module in it: git leaves the `__pycache__` of another branch's integration.
+    directories = {path.parent.name for path in (root / "custom_components").glob("cave_*/*.py")}
+    if directories != set(INTEGRATIONS):
+        different = sorted(directories ^ set(INTEGRATIONS))
+        found.append(f"custom_components and INTEGRATIONS differ: {', '.join(different)}")
+    files = {row.name for row in ROWS} - set(NOT_A_CONTRACT) | {"heating.yaml"}
+    if files != set(FILES.values()):
+        different = sorted(files ^ set(FILES.values()))
+        found.append(f"the optional files and FILES differ: {', '.join(different)}")
+    for path in sorted((root / "tools").glob("*.py")):
+        where = _relative(path, root)
+        reads_a_file = re.search(r"^TOP_KEYS\b", _read(path), re.MULTILINE)
+        if reads_a_file and path.name != "plan.py" and where not in TOOL_FILES:
+            found.append(f"{where} reads a home file and is not in TOOL_FILES")
+    return found
+
+
+def main(
+    arguments: list[str] | None = None,
+    *,
+    root: Path = ROOT,
+    exceptions: Mapping[tuple[str, str], str] = EXCEPTIONS,
+    run: Callable[[Path], tuple[list[Name], dict[str, set[str]]]] = registered_entities,
+) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--all", action="store_true", help="every name, not only the differences")
     parser.add_argument(
         "--no-run", action="store_true", help="do not start the integrations to list entities"
     )
+    parser.add_argument("--check", action="store_true", help="end with 1 at a difference")
     options = parser.parse_args(arguments)
+    if options.check and options.no_run:
+        parser.error("--check needs the run")
+    if root == ROOT and (unread := not_read(root)):
+        raise SystemExit("\n".join(unread))
     code = repository_names(root)
+    ids: dict[str, set[str]] = {}
     if not options.no_run:
-        code += registered_entities(root)
-    rows = compare(concept_names(_read(root / CONCEPT)), code)
+        registered, ids = run(root)
+        code += registered
+    rows = compare(concept_names(_read(root / CONCEPT)), code, ids)
+    if options.check:
+        found = faults(rows, exceptions)
+        sys.stdout.write("".join(f"{fault}\n" for fault in found))
+        return 1 if found else 0
     sys.stdout.write(render(rows, everything=options.all))
     return 0
 
