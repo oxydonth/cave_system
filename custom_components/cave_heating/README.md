@@ -90,6 +90,7 @@ outdoor_humidity: sensor.balcony_humidity   # optional, the same place as the te
 airing_reminder: {}             # optional, needs outdoor_humidity and mould; see "The airing reminder"
 summer_hints: {}                # optional, needs outdoor_temperature; see "The summer hints"
 dry_air: {}                     # optional, needs outdoor_temperature and mould; see "The Dry air hint"
+leaving_note: {}                # optional, needs presence; see "The note of what is open or on"
 timing: {}                      # optional; see below
 ```
 
@@ -179,6 +180,12 @@ timing: {}                      # optional; see below
 | `dry_air.below` | 35 | A day whose mean humidity is below this, in %, is a dry day; 20 to 40. |
 | `dry_air.days` | 3 | How many dry days make a room dry; a whole number from 2 to 7. |
 | `dry_air.recipients` | none | As `airing_reminder.recipients`. |
+| `leaving_note` | none | The note of what is open or on (below). It needs `presence`. `leaving_note: {}` takes every default. |
+| `leaving_note.after` | `"00:10:00"`, or `away_delay` where shorter | How long all phones have been gone before the note; 10 seconds to `away_delay`. From 22:00 to 06:00 `away_delay` counts. |
+| `leaving_note.only_when_cold` | `false` | `true`: windows only while it is cold enough for the window reminder. |
+| `leaving_note.machines` | `true` | Name the machines of the laundry that are running. |
+| `leaving_note.also` | none | At most 10 things that count as left on while `on`, each with `entity` (`switch`, `binary_sensor`, `input_boolean` or `media_player`, not one of the system's own) and `name` (up to 40 characters). For a TV only the name is said. |
+| `leaving_note.recipients` | none | As `airing_reminder.recipients`. |
 | `damp_in_summer` (a room of `rooms` or `watched_rooms`) | false | A room where airing in summer can bring damp in, such as a basement. Needs `temperature_sensor`, `humidity_sensor`, `outdoor_humidity` and `summer_hints`. |
 | `rooms[].sensor_correction` | `false` | `true`: the target sent to the room's thermostats is corrected from its `temperature_sensor`, so that the room reaches its target where the sensor is (below). Needs `temperature_sensor`; refused where a thermostat of the room has an `external_temperature`. |
 | `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 5. It is sent in whole steps of the room's thermostats, so a maximum below their step, such as 0.5 for thermostats that take whole degrees, sends nothing; the correction reaches the maximum and holds there (`holding`). |
@@ -281,6 +288,7 @@ home). Each room is a device in the area named like the room.
 | `sensor.cave_holiday` | `off`, `planned`, `holiday` or `warmup`: the holiday in effect, or else the next one planned. Attributes `source` (`dashboard` or `calendar`), `start`, `end`, `warmup_from` and `warmup_until` (ISO times, or null without the warm-up). Named "Holiday" ("Urlaub"). |
 | `sensor.cave_<room>_mould_risk` | Only while `mould` is configured, for a room that takes part, one of `watched_rooms` too. `low`, `elevated` or `high` (shown "Low", "Elevated", "High"; German "Gering", "Erhöht", "Hoch"), with the attributes listed below under "The mould guard"; unavailable while the room's temperature or humidity has no fresh reading. Named "Mould risk" ("Schimmelrisiko"). |
 | `switch.cave_mould_protection` | Only while `mould` is configured. On: a room whose risk has been high for `high_for` is not set back below `number.cave_mould_protection_temperature` until its risk is low (reason `mould`), also during a holiday. Off: the guard only shows and notifies. Off the first time it appears; kept across restarts. Attribute `rooms`: the ids of the rooms the guard covers, which the notification package's "High humidity" leaves out while the switch is on or off. Named "Mould protection" ("Schimmelschutz"). |
+| `switch.cave_leaving_note` | Only while `leaving_note` is configured. On: the note is sent when the home is left. Off: nothing is sent. On the first time it appears, kept across restarts. Attribute `last`, not recorded: `sent`, `nothing`, `came_back`, `switched_off` or `failed`. Named "Note: open or on" ("Hinweis: offen oder an"). |
 | `switch.cave_airing_reminder` | Only while `airing_reminder` is configured. On: the reminder judges each morning and notifies. Off: nothing is sent and no day is counted. On the first time it appears (it only governs messages); kept across restarts. Attributes `rooms`, the ids of the rooms that take part (those the mould guard covers), and `last`, what it judged last: `date`, `result` (`sent`, `no_room`, `holiday`, `nobody_home`, `no_outdoor_reading`, `no_room_reading`, `failed`, or one of the last four behind `waiting_` while the day waits for someone to come home or for a reading), `rooms`, `outdoor_dew_point` and `inside_dew_point`. Named "Airing reminder" ("Lüftungs-Erinnerung"). |
 | `switch.cave_summer_hints` | Only while `summer_hints` is configured. On: the summer hints and the messages about a damp room are sent. It governs messages only; on the first time it appears, kept across restarts. Attribute `last`: what each hint found. Named "Summer hints" ("Sommerhinweise"). |
 | `binary_sensor.cave_<room>_airing_damp` | Only for a room with `damp_in_summer: true`. On while airing would bring damp in; unavailable while a reading is missing. Named "Airing brings damp in" ("Lüften bringt Feuchte"). |
@@ -908,6 +916,34 @@ start it. So its reminder can only ask whether a window opened at 07:12 is still
 contact (`docs/bluetooth-sensors.md`, `docs/pairing.md`) tells when the window was closed, and
 under the room's `windows` it also makes the window pause exact.
 
+## The note of what is open or on
+
+With `leaving_note:` in `heating.yaml` (concept section 5.18, rules J1 to J16), one message says
+what is still open or on once the home has been left. If nothing is, nothing is sent. It switches
+nothing.
+
+- **When.** All entities of `presence` have said "not home" for `after` (10 minutes by day, the
+  `away_delay` from 22:00 to 06:00), or the home mode is set to `away` from `auto` or `off`
+  ("Leaving now"), when it goes at once. It goes once for each departure; the next one counts after
+  10 minutes back at home. A holiday holds nothing back.
+- **What.** Rooms with a window contact that says open ("Window open: Room A."), rooms where it may
+  be open (a silent contact, the guess or the thermostat's detection: "Maybe open: Room B."),
+  running machines of the laundry ("Still running: Dryer.") and the entries of `also` that are
+  `on` ("On: TV."). Title "Open or on", button "Open dashboard". The text never says that nobody is
+  home. No message does not mean that everything is closed.
+- **What it replaces.** While the block exists, the window reminder's message at leaving is not
+  sent, also with the note's switch off, and the next reminder for a room the note named comes at
+  the earliest `repeat_every` later. Without `recipients`, a room reminded in the last 15 minutes is
+  left out.
+- **Removed** when somebody returns, when the home mode is taken back from `away`, when nothing it
+  names holds any more, and after 12 hours. If something of `also` is on at "Leaving now", the note
+  waits 30 seconds, so that a TV that "Everything off" switches off is not named.
+
+To switch it off: `switch.cave_leaving_note`, or remove the block.
+
+The diagnostics keep only whether the switch is on: the rest of its state says when somebody was
+at home.
+
 ## Holiday mode
 
 Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
@@ -960,18 +996,17 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
 
 **What it sends.** One notification per holiday when its warm-up begins, through
 `script.cave_notify`, or as a persistent notification while that script does not exist, with the
-title "Holiday" and the id `cave_heating_holiday`, never twice for one holiday, also across a
-restart. It names when the holiday ends, in the home's time zone. On the Home Assistant phone
+title "Heating" and the id `cave_heating_holiday`, never twice for one holiday, also across a
+restart. A locked phone shows it to anybody, so it names no holiday and no time; the holiday's
+card on the dashboard shows until when it lasts and how warm it gets. On the Home Assistant phone
 app it carries the button **Open dashboard**, a link to the heating dashboard's start view
 (`/cave-heating/rooms`); the holiday's card, one tap further on "More", moves the end of a late
 return or sets a holiday again; it changes nothing itself:
 
 | When | Text |
 |---|---|
-| The warm-up begins | `The holiday lasts until Fri 11 Jan, 15:00. The warm-up for the return has begun: every room that is switched on heats to 26 °C until someone is home, at the latest until Fri 11 Jan, 17:00. Then the rooms follow their schedule again.` |
-| Without `presence` | The same with `until Fri 11 Jan, 17:00`. |
-| The holiday ends at midnight (an all-day event, or a dashboard end at 00:00) | The same, beginning with its last day without a time: `The holiday lasts until the end of Fri 11 Jan.` |
-| Someone is home as it begins | `Someone is home as the warm-up for the return begins, so the holiday ends now and every room follows its schedule again.` |
+| The warm-up begins | `The warm-up has begun.` |
+| Someone is home as it begins | `The rooms follow their schedule again.` |
 
 **Setting one.** On the heating dashboard's holiday card (`docs/dashboard-and-notifications.md`):
 the start, the end, then the switch. Or an event in the calendar named in the file, which needs

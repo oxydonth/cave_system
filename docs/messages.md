@@ -64,6 +64,13 @@ table, then this page.
 | {name} since {time} | {name} seit {time} Uhr |
 | {name} since at least {time} | {name} mindestens seit {time} Uhr |
 | A window is still open: {rooms}. | Ein Fenster ist noch offen: {rooms}. |
+| Open or on | Offen oder an |
+| Window open: {names}. | Fenster offen: {names}. |
+| Maybe open: {names}. | Vielleicht offen: {names}. |
+| Still running: {names}. | Läuft noch: {names}. |
+| On: {names}. | An: {names}. |
+| {parts} | {parts} |
+| {names} and {n} more | {names} und {n} weitere |
 | Window may be open | Fenster vielleicht offen |
 | This is a guess from the room sensor: if a window is open, close it once the room is aired. | Das ist nur eine Vermutung aus den Werten des Raumfühlers. Falls ein Fenster offen ist, schließe es nach dem Lüften. |
 | This is a guess from the room sensor: if a window is open here or in {others}, close it once the room is aired. | Das ist nur eine Vermutung aus den Werten des Raumfühlers. Falls hier oder in {others} ein Fenster offen ist, schließe es nach dem Lüften. |
@@ -116,36 +123,8 @@ table, then this page.
 | {more} more room is dry too. | Auch {more} weiterer Raum ist trocken. |
 | {more} more rooms are dry too. | Auch {more} weitere Räume sind trocken. |
 | The air has been dry for days: {rooms}.{more} When it is cold outside, air only briefly, with the window wide open: long airing makes the rooms drier. A degree cooler, or laundry drying in the room, raises the humidity a little. | Seit Tagen ist die Luft trocken: {rooms}.{more} Lüfte bei Kälte nur kurz und mit weit geöffnetem Fenster: Langes Lüften macht die Räume trockener. Ein Grad weniger oder Wäsche, die im Raum trocknet, erhöht die Feuchte etwas. |
-| Holiday | Urlaub |
-| Mon | Mo. |
-| Tue | Di. |
-| Wed | Mi. |
-| Thu | Do. |
-| Fri | Fr. |
-| Sat | Sa. |
-| Sun | So. |
-| Jan | Jan. |
-| Feb | Feb. |
-| Mar | März |
-| Apr | Apr. |
-| May | Mai |
-| Jun | Juni |
-| Jul | Juli |
-| Aug | Aug. |
-| Sep | Sept. |
-| Oct | Okt. |
-| Nov | Nov. |
-| Dec | Dez. |
-| {weekday} {day} {month} | {weekday}, {day}. {month} |
-| {day}, {time} | {day}, {time} Uhr |
-| until the end of {day} | bis einschließlich {day} |
-| until {when} | bis {when} |
-| until someone is home, at the latest until {when} | bis jemand zu Hause ist, spätestens bis {when} |
-| Someone is home as the warm-up for the return begins, so the holiday ends now and every room follows its schedule again. | Das Aufheizen beginnt, und es ist schon jemand zu Hause. Der Urlaub endet deshalb jetzt, und alle Räume folgen wieder ihrem Zeitplan. |
-| The holiday lasts {lasts}. The warm-up for the return has begun: every room that is switched on heats to {temperature} °C {latest}{kept}. Then the rooms follow their schedule again. | Der Urlaub läuft {lasts}. Das Aufheizen für die Rückkehr hat begonnen: Alle eingeschalteten Räume heizen auf {temperature} °C, {latest}{kept}. Danach gilt wieder der Zeitplan. |
-| , except {rooms}, which keeps its schedule | , außer {rooms} (bleibt beim Zeitplan) |
-| , except {rooms}, which keep their schedule | , außer {rooms} (bleiben beim Zeitplan) |
-| and | und |
+| The rooms follow their schedule again. | Die Räume folgen wieder ihrem Zeitplan. |
+| The warm-up has begun. | Das Aufheizen hat begonnen. |
 | Heating | Heizung |
 | {value} °C | {value} °C |
 | {day}: {value} °C | {day}: {value} °C |

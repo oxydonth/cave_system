@@ -39,6 +39,7 @@ from .const import (
     DRY_AIR,
     HOLIDAY,
     ISSUE_BOOK_WAITS,
+    LEAVING_NOTE,
     MOULD,
     RADIATOR_CHECK,
     SUMMER_HINTS,
@@ -64,7 +65,19 @@ from .insights import (
     windows_open,
 )
 from .language import current
-from .logic import UNAVAILABLE_STATES, Contact, HomeMode, contact_of
+from .leaving import (
+    ALSO,
+    FAILED,
+    MACHINE,
+    MAYBE,
+    NOTHING,
+    WINDOW,
+    Item,
+    Leaving,
+    LeavingConfig,
+    Seen,
+)
+from .logic import UNAVAILABLE_STATES, Contact, HomeMode, Presence, contact_of
 from .mould import Level, MouldConfig, MouldGuard, dew_point
 from .open_windows import CONTACT, DETECTION, GUESS, WindowSource, decided
 from .open_windows import sources as window_sources
@@ -107,6 +120,8 @@ CALENDAR_AHEAD: Final = timedelta(days=60)
 # After the holiday failed, none of its moments, the calendar's read among them, is due again
 # before this long (concept section 5.11).
 HOLIDAY_RETRY: Final = timedelta(minutes=5)
+# Work package 90, rule J7: the integration whose sensors say that a machine is running.
+_LAUNDRY: Final = "cave_laundry"
 # After the airing reminder failed, none of its moments is due again before this long (A2).
 AIRING_RETRY: Final = timedelta(minutes=5)
 # The states of the other integrations the summer hints read (concept section 5.15, E6).
@@ -364,6 +379,264 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
         return Inputs(outdoor_dew_point(host.outdoor, humidity), tuple(rooms), unknown, line)
 
 
+class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
+    """The note of what is still open or on (concept section 5.18, J1 to J16), kept across a
+    reload. It only tells (J16). It stands before the window reminder in the controller's list, so
+    that a reminder due in the same evaluation is put off by the note instead of following it."""
+
+    # A warning that names this feature comes only at a departure, so neither says so (J12).
+    name = "an optional message"
+    failure = "%s failed; the rest goes on"
+    key = LEAVING_NOTE
+    host: HeatingRuntime
+
+    def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
+        super().__init__(host, stored)
+        #: The recipients of a note that stands from before a start at which the block is gone:
+        #: it is removed once Home Assistant has started.
+        self._orphan: tuple[str, ...] | None = None
+        #: Whether a part of the last reading could not be read.
+        self._part_failed = False
+
+    def block(self, config: HeatingConfig) -> LeavingConfig | None:
+        return config.leaving_note
+
+    def create(self, block: LeavingConfig, config: HeatingConfig, now: datetime) -> Leaving:
+        return Leaving(block, config.away_delay, dt_util.get_default_time_zone())
+
+    def restore_into(self, instance: Leaving, stored: Mapping[str, Any], now: datetime) -> None:
+        instance.restore(stored)
+
+    def reconfigure(
+        self, instance: Leaving, block: LeavingConfig, config: HeatingConfig, now: datetime
+    ) -> None:
+        instance.configure(block, config.away_delay)
+
+    def configure(self, config: HeatingConfig, now: datetime) -> None:
+        stored = self.kept
+        if self.block(config) is None and self.instance is None and stored is not None:
+            gone = Leaving(LeavingConfig(), config.away_delay, dt_util.get_default_time_zone())
+            gone.restore(stored)
+            self._orphan = gone.withdraw()
+        super().configure(config, now)
+        if self.host.started:  # a valid file that came only after the start, without the block
+            self.started(now)
+
+    def drop(self, instance: Leaving | None, now: datetime) -> None:
+        """The block is gone: a note that stands is removed."""
+        if instance is not None and (sent_to := instance.withdraw()) is not None:
+            self.host.clear_leaving(sent_to)
+
+    def started(self, now: datetime) -> None:
+        orphan, self._orphan = self._orphan, None
+        if orphan is not None:
+            self.host.clear_leaving(orphan)
+
+    def sensors(self) -> Iterable[str]:
+        """What the note may name and no room's own listening covers: the entries of ``also``
+        and the laundry's machines."""
+        if (leaving := self.instance) is None:
+            return ()
+        found = [also.entity for also in leaving.config.also]
+        if leaving.config.machines:
+            found += [entry.entity_id for entry in self._machines()]
+        return tuple(dict.fromkeys(found))
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        leaving = self.instance if self.host.started else None
+        if leaving is None:
+            return []
+        return [leaving.next_deadline(now, self.host.away.nobody_home_since)]
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        """Follow the departure, send the note when it is due and remove it (J1 to J15). Nothing
+        before Home Assistant has finished starting; it sends no command (J16)."""
+        leaving, host = self.instance, self.host
+        if leaving is None or not host.started:
+            return
+        seen = Seen(
+            gone_since=host.away.nobody_home_since,
+            home=any(
+                host.presence.effective(entity, now) is Presence.HOME
+                for entity in host.config.presence
+            ),
+            mode=host.home_mode.value,
+        )
+        self._part_failed = False
+        outcome = leaving.step(
+            now,
+            seen,
+            read=lambda: self._read(leaving, now),
+            holds=lambda item: self._holds(leaving, item),
+            also_on=lambda: any(self._on(also.entity) for also in leaving.config.also),
+        )
+        if self._part_failed and leaving.last == NOTHING:
+            leaving.last = FAILED  # what could not be read is not "nothing"
+        if outcome.clear is not None:
+            host.clear_leaving(outcome.clear)
+        if outcome.message is None:
+            return
+        reminder = host.window_reminder
+        # J9, at once, so that a reminder due in this evaluation waits; taken back if the note
+        # does not go.
+        undo = None if reminder is None else reminder.told(outcome.named, now)
+        note = leaving.note
+
+        def still() -> bool:
+            """Removed before it went: then it does not go."""
+            if self.instance is leaving and leaving.note is note:
+                return True
+            if undo is not None:
+                undo()
+                host.evaluate()
+            return False
+
+        host.send_leaving(outcome.message, leaving.config.recipients, still)
+
+    def _on(self, entity_id: str) -> bool:
+        state = self.host.hass.states.get(entity_id)
+        return state is not None and state.state == "on"
+
+    def _machines(self) -> list[er.RegistryEntry]:
+        """J7: the laundry's sensors of the machines' states."""
+        return sorted(
+            (
+                entry
+                for entry in er.async_get(self.host.hass).entities.values()
+                if entry.platform == _LAUNDRY
+                and entry.domain == "sensor"
+                and entry.unique_id.endswith(":state")
+            ),
+            key=lambda entry: entry.unique_id,
+        )
+
+    def _contact(self, entity_id: str) -> Contact:
+        state = self.host.hass.states.get(entity_id)
+        return contact_of(state.state if state else None)
+
+    def _window(self, room: WindowSource) -> tuple[str, bool] | None:
+        """J6: what the room's source says of its window: how it is open (``contact``,
+        ``silent``, ``guess``, ``detection``) with True, ``closed`` with False, or None while
+        nothing is known."""
+        if any(self._contact(entity) is Contact.OPEN for entity in room.contacts):
+            return CONTACT, True
+        reminder = self.host.window_reminder
+        if reminder is not None and room.id in reminder.openings:
+            return "silent", True  # a contact fell silent while it was open (W2)
+        found = decided(room, self._contact, self.host.window_guess)
+        if found is None:
+            return None
+        source, is_open = found
+        return (source, True) if is_open else ("closed", False)
+
+    def _held(self, room_id: str) -> bool:
+        """W5 as it holds a reminder back; without a ``window_reminder:`` block its default
+        ``colder_than``."""
+        host = self.host
+        reminder = host.window_reminder
+        return held_back(
+            host.config.window_reminder or WindowReminderConfig(),
+            Conditions(
+                outdoor=host.outdoor,
+                summer_off=host.home_mode is HomeMode.OFF,
+                rooms_off=host.rooms_off(),
+            ),
+            switch_on=reminder is None or reminder.switch_on,
+            room_id=room_id,
+            heating=room_id in host.rooms,
+        )
+
+    def _still_to_tell(self, room_id: str) -> bool:
+        """J9 and W12: whether the phone was not told of this opening, or will not be again: one
+        not reminded yet (the reminder sent lately was an earlier one's) and one whose reminders
+        were stopped are named."""
+        reminder = self.host.window_reminder
+        opening = None if reminder is None else reminder.openings.get(room_id)
+        return opening is not None and (opening.stopped or opening.sent == 0)
+
+    def _read(self, leaving: Leaving, now: datetime) -> list[Item]:
+        """J6 to J9: what is open or on now. A part that cannot be read costs only itself."""
+        items: list[Item] = []
+        parts: tuple[tuple[str, Callable[[], list[Item]]], ...] = (
+            ("windows", lambda: self._read_windows(leaving, now)),
+            ("machines", lambda: self._read_machines(leaving)),
+            ("others", lambda: self._read_also(leaving)),
+        )
+        for part, read in parts:
+
+            def none() -> list[Item]:
+                self._part_failed = True
+                return []
+
+            items += self.host.hook(self, part, read, none)
+        return items
+
+    def _read_machines(self, leaving: Leaving) -> list[Item]:
+        items: list[Item] = []
+        if leaving.config.machines:
+            for entry in self._machines():
+                state = self.host.hass.states.get(entry.entity_id)
+                if state is not None and state.state == "running":
+                    items.append(Item(MACHINE, entry.entity_id, state.name))
+        return items
+
+    def _read_also(self, leaving: Leaving) -> list[Item]:
+        return [
+            Item(ALSO, also.entity, also.name)
+            for also in leaving.config.also
+            if self._on(also.entity)
+        ]
+
+    def _read_windows(self, leaving: Leaving, now: datetime) -> list[Item]:
+        host, config = self.host, leaving.config
+        left_out = {room.id for room in host.config.rooms if not room.window_reminder}
+        items: list[Item] = []
+        guess = host.window_guess
+        for room in window_sources(host.config):
+            found = self._window(room)
+            if room.id in left_out or found is None or not found[1]:
+                continue
+            source = found[0]
+            if (config.only_when_cold or source in (GUESS, DETECTION)) and self._held(room.id):
+                continue
+            # Of rooms that share their air only the one whose notice was sent (W16a).
+            if (
+                source == GUESS
+                and guess is not None
+                and guess.shares(room.id)
+                and not guess.notified(room.id)
+            ):
+                continue
+            if (
+                not config.recipients
+                and leaving.recently_reminded(room.id, now)
+                and not self._still_to_tell(room.id)
+            ):
+                continue  # J9: this phone was just told
+            items.append(Item(WINDOW if source == CONTACT else MAYBE, room.id, room.name))
+        return items
+
+    def _holds(self, leaving: Leaving, item: Item) -> bool:
+        """J14: whether what the note named still holds; what is not known still does, so that
+        a note is removed only when it is known to be over."""
+        host = self.host
+        if item.kind in (WINDOW, MAYBE):
+            for room in window_sources(host.config):
+                if room.id == item.key:
+                    found = self._window(room)
+                    return found is None or found[1]
+            return False
+        state = host.hass.states.get(item.key)
+        unknown = state is None or state.state in UNAVAILABLE_STATES
+        if item.kind == MACHINE:
+            if er.async_get(host.hass).async_get(item.key) is None:
+                return False
+            return unknown or (state is not None and state.state == "running")
+        if item.key not in {also.entity for also in leaving.config.also}:
+            return False
+        return unknown or self._on(item.key)
+
+
 class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
     """The window-open reminder (concept section 5.10, W9), kept across a reload."""
 
@@ -423,6 +696,7 @@ class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
             summer_off=host.home_mode is HomeMode.OFF,
             rooms_off=host.rooms_off(),
             away=away,
+            note=host.config.leaving_note is not None,
             readings={
                 room_id: host.sensor_value(room, now) for room_id, room in host.rooms.items()
             },
@@ -520,12 +794,9 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
 
     def settled(self, config: HeatingConfig, now: datetime) -> None:
         """The calendar is read at once after every change of the block; without a calendar
-        nothing is read, and no read may be due: it would arm the timer. The rooms the holiday
-        does not reach are named in its warm-up's message (H7)."""
+        nothing is read, and no read may be due: it would arm the timer."""
         holiday = config.holiday
         self.calendar_due = now if holiday is not None and holiday.calendar is not None else None
-        if self.instance is not None:
-            self.instance.kept = tuple(room.name for room in config.rooms if not room.follows_away)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         """The holiday's next phase change and the calendar's next read."""

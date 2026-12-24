@@ -166,6 +166,9 @@ def redacted(data: Mapping[str, Any]) -> dict[str, Any]:
         result["summer_hints"] = _only(result["summer_hints"], HINTS_REDACT)
     if isinstance(result.get("dry_air"), Mapping):
         result["dry_air"] = _only(result["dry_air"], DRY_AIR_REDACT)
+    if isinstance(result.get("leaving_note"), Mapping):
+        # Only the switch: everything else of it says when the home was left (J12).
+        result["leaving_note"] = {"switch": result["leaving_note"].get("switch")}
     if "preheat" in result:
         result["preheat"] = _preheat(result["preheat"])
     rooms = result.get("rooms")

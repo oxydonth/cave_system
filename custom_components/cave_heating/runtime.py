@@ -60,6 +60,7 @@ from .builtin_features import (
     GuessFeature,
     HolidayFeature,
     InsightsFeature,
+    LeavingFeature,
     MouldFeature,
     RadiatorFeature,
     ReminderFeature,
@@ -73,6 +74,7 @@ from .const import (
     DRY_AIR,
     HOME_DEVICE_ID,
     INSIGHTS,
+    LEAVING_NOTE,
     MOULD,
     RADIATOR_CHECK,
     ROOM_DEVICE_PREFIX,
@@ -105,6 +107,7 @@ from .dry_air import KEY as DRY_KEY
 from .dry_air import DryAir
 from .features import Feature
 from .hiding import Hider
+from .holiday import KEY as HOLIDAY_KEY
 from .holiday import Holiday, Phase, Refused
 from .home_features import OutdoorFeature, PresenceFeature, SummerFeature
 from .insights import (
@@ -115,6 +118,8 @@ from .insights import (
     key_of,
 )
 from .language import SETTING, current, written
+from .leaving import KEY as LEAVING_KEY
+from .leaving import Leaving
 from .limits import (
     DEFAULT_LIMITS,
     Combined,
@@ -176,7 +181,7 @@ from .summer_hints import SummerHints
 from .texts import say
 from .values import number as _float
 from .window_guess import WindowGuess
-from .window_reminder import Message, WindowReminder
+from .window_reminder import ROOM_KEY_PREFIX, Message, WindowReminder
 
 if TYPE_CHECKING:
     from .entity import RoomDisplay
@@ -238,6 +243,7 @@ HOME_EXTRA_DOMAINS: Final = {
     AIRING_REMINDER: "switch",
     SUMMER_HINTS: "switch",
     DRY_AIR: "switch",
+    LEAVING_NOTE: "switch",
     MOULD_PROTECTION: "switch",
     MOULD_PROTECTION_TEMPERATURE: "number",
     WATCHED_ROOMS: "sensor",
@@ -259,6 +265,12 @@ FORECAST_TIMEOUT: Final = 10.0
 # A part of the state file that is left out: its ``to_dict`` failed and nothing of it was
 # written or read before (``_part``).
 _ABSENT: Final = object()
+
+
+def _logged(key: str) -> str:
+    """A notification as a warning names it. The ids of the note of work package 90 and of the
+    holiday's warm-up say something of who is at home (J12, H7), so they are not written."""
+    return "of this integration" if key in (LEAVING_KEY, HOLIDAY_KEY) else f"{DOMAIN}_{key}"
 
 
 def _none() -> None:
@@ -489,6 +501,7 @@ class HeatingRuntime:
         self._outdoor = OutdoorFeature(self, stored.get("summer_day"))
         self._preheat = PreheatFeature(self, stored.get(PREHEAT))
         self._insights = InsightsFeature(self, stored.get(INSIGHTS))
+        self._leaving = LeavingFeature(self, stored.get(LEAVING_NOTE))
         self._reminder = ReminderFeature(self, stored.get(WINDOW_REMINDER))
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
@@ -511,6 +524,9 @@ class HeatingRuntime:
             # Before the insights: its step follows the rooms' decisions at once.
             self._preheat,
             self._insights,
+            # Before the window reminder: the note puts off a reminder due in the same
+            # evaluation, so that one message goes and not two (work package 90, J9).
+            self._leaving,
             self._reminder,
             self._guess,
             self._holiday,
@@ -629,6 +645,11 @@ class HeatingRuntime:
         self._insights.checkpoint = value
 
     @property
+    def leaving(self) -> Leaving | None:
+        """The note of what is open or on while the applied file asks for it (section 5.18)."""
+        return self._leaving.instance
+
+    @property
     def window_reminder(self) -> WindowReminder | None:
         """The window-open reminder while the applied file asks for it (section 5.10)."""
         return self._reminder.instance
@@ -694,7 +715,13 @@ class HeatingRuntime:
 
         return self._read(part, read, new)
 
-    def _guarded[T](self, name: str, call: Callable[[], T], fallback: Callable[[], T]) -> T:
+    def _guarded[T](
+        self,
+        name: str,
+        call: Callable[[], T],
+        fallback: Callable[[], T],
+        failure: str = Feature.failure,
+    ) -> T:
         """``call()`` of one part of the controller's shared paths (the next timer, the state
         file); when it fails, ``fallback()``, so that one part's error leaves the others as they
         are. Logged once until it works again, and shown in the diagnostics."""
@@ -702,7 +729,7 @@ class HeatingRuntime:
             result = call()
         except Exception as err:  # one part must not stop the timer or the state file
             if name not in self._failing:
-                _LOGGER.exception("%s failed; it is tried again, the rest goes on", name)
+                _LOGGER.exception(failure, name)
             self._failing[name] = type(err).__name__
             return fallback()
         self._failing.pop(name, None)
@@ -715,7 +742,7 @@ class HeatingRuntime:
         it fails ``fallback()``, so that one feature's error stops neither the timer, the state
         file, the other features nor the start. Logged once until the hook works again, and shown
         in the diagnostics under ``failing`` as ``<feature>: <hook>``."""
-        return self._guarded(f"{feature.name}: {hook}", call, fallback)
+        return self._guarded(f"{feature.name}: {hook}", call, fallback, feature.failure)
 
     def _configure_features(self, config: HeatingConfig, now: datetime) -> None:
         for feature in self._features:
@@ -1169,6 +1196,8 @@ class HeatingRuntime:
             wanted.add(SUMMER_HINTS)
         if self.config.dry_air is not None:
             wanted.add(DRY_AIR)
+        if self.config.leaving_note is not None:
+            wanted.add(LEAVING_NOTE)
         if self.config.holiday is not None:
             wanted.add(HOLIDAY)
         if self.config.mould is not None:
@@ -2259,6 +2288,8 @@ class HeatingRuntime:
                 self.dismiss(message.key)
         else:
             self._tagged.add(message.key)
+            if message.copy and (leaving := self.leaving) is not None:
+                leaving.reminder_sent(message.key.removeprefix(ROOM_KEY_PREFIX), dt_util.utcnow())
             self.notify(
                 Notification(message.key, message.title, message.message),
                 copy=message.copy,
@@ -2389,6 +2420,27 @@ class HeatingRuntime:
         if self.summer_hints is None:
             return
         self.summer_hints.turn(on)
+        self._evaluate()
+
+    # --- Work package 90: the note of what is open or on -----------------------------------------
+
+    def send_leaving(
+        self, message: Message, recipients: Sequence[str], still: Callable[[], bool]
+    ) -> None:
+        """The note, sent as the airing reminder's: the state file says that the departure was
+        judged before anything goes (J15)."""
+        self._send_stored(message, recipients, "queued", still)
+
+    def clear_leaving(self, recipients: Sequence[str]) -> None:
+        """Remove the note from the UI and from each phone it went to (J14)."""
+        self.clear_hint(LEAVING_KEY, recipients)
+
+    @callback
+    def set_leaving_note(self, on: bool) -> None:
+        """``switch.cave_leaving_note``: off sends no note; it governs messages only."""
+        if self.leaving is None:
+            return
+        self.leaving.turn(on)
         self._evaluate()
 
     # --- Concept section 5.17: the "Dry air" hint -------------------------------------------------
@@ -2522,6 +2574,7 @@ class HeatingRuntime:
         ``tv`` asks the script to show the copy on the TV too (section 23.2, F14).
         """
         notification_id = f"{DOMAIN}_{note.key}"
+        logged = _logged(note.key)
         # In the setting's language, read as the message is made. A plain text (a kept one) goes
         # as it is.
         language = current(self.hass)
@@ -2557,7 +2610,7 @@ class HeatingRuntime:
             try:
                 await self.hass.services.async_call("persistent_notification", "create", data)
             except Exception as err:  # logged; the heating goes on
-                _LOGGER.warning("The notification %s could not be shown: %s", notification_id, err)
+                _LOGGER.warning("The notification %s could not be shown: %s", logged, err)
 
         self.entry.async_create_task(
             self.hass, send(), f"{DOMAIN} notify {note.key}", eager_start=False
@@ -2573,6 +2626,7 @@ class HeatingRuntime:
         exist or fails. The script sends the app ``clear_notification``, which shows nothing, and
         any other notify action nothing at all."""
         notification_id = f"{DOMAIN}_{key}"
+        logged = _logged(key)
 
         async def clear() -> None:
             try:
@@ -2594,9 +2648,7 @@ class HeatingRuntime:
                     "persistent_notification", "dismiss", {"notification_id": notification_id}
                 )
             except Exception as err:  # logged; the heating goes on
-                _LOGGER.warning(
-                    "The notification %s could not be removed: %s", notification_id, err
-                )
+                _LOGGER.warning("The notification %s could not be removed: %s", logged, err)
 
         self.entry.async_create_task(self.hass, clear(), f"{DOMAIN} clear {key}", eager_start=False)
 
@@ -3330,6 +3382,7 @@ class HeatingRuntime:
             "mould": stored.get(MOULD),
             "airing_reminder": stored.get(AIRING_REMINDER),
             "summer_hints": stored.get(SUMMER_HINTS),
+            "leaving_note": stored.get(LEAVING_NOTE),
             "dry_air": stored.get(DRY_AIR),
             "limits": {
                 "home": self.home_limits.to_dict(),

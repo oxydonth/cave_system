@@ -1,8 +1,7 @@
 """The documents quote holiday mode's notification as cave_heating sends it (work package 42).
 
-The texts are built here by the module itself, for the documents' example: a holiday that ends at
-15:00 on 11 January, with the warm-up's defaults (26 °C, until 2 hours after the end). A text
-changed in the module or in a document fails this test.
+The texts are built here by the module itself. A text changed in the module or in a document
+fails this test.
 """
 
 from __future__ import annotations

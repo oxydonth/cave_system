@@ -309,6 +309,15 @@ class WindowGuess:
         track = self.tracks.get(room_id)
         return track is not None and track.opening is not None
 
+    def shares(self, room_id: str) -> bool:
+        """Whether the room shares its air with another (W16a)."""
+        return bool(self._group(room_id))
+
+    def notified(self, room_id: str) -> bool:
+        """Whether the room's guessed opening was notified (W16)."""
+        track = self.tracks.get(room_id)
+        return track is not None and track.opening is not None and track.opening.notified
+
     def judges(self, room_id: str) -> bool:
         """Whether the room's guess has readings to go on: begun, not broken or stale (W17), and
         both sensors known (section 5.2, ``watched``)."""

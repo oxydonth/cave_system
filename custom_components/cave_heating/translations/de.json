@@ -448,6 +448,14 @@
           }
         }
       },
+      "leaving_note": {
+        "name": "Hinweis: offen oder an",
+        "state_attributes": {
+          "last": {
+            "name": "Letztes Ergebnis"
+          }
+        }
+      },
       "airing_reminder": {
         "name": "Lüftungs-Erinnerung",
         "state_attributes": {

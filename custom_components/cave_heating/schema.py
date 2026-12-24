@@ -23,6 +23,14 @@ from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
 from .dry_air import DryAirConfig
 from .holiday import WAIT_MOST, HolidayConfig
 from .insights import InsightsConfig
+from .leaving import (
+    DEFAULT_AFTER,
+    MOST_ALSO,
+    NAME_LENGTH,
+    SHORTEST_AFTER,
+    Also,
+    LeavingConfig,
+)
 from .mould import MouldConfig
 from .preheat import PreheatConfig, parse_heat_hours
 from .radiator_check import SLOWER_RANGE, RadiatorConfig
@@ -212,6 +220,8 @@ class HeatingConfig:
     watched_rooms: tuple[WatchedRoomConfig, ...] = ()
     # Concept section 5.14: the airing reminder.
     airing_reminder: AiringConfig | None = None
+    # Concept section 5.18: the note of what is open or on.
+    leaving_note: LeavingConfig | None = None
     # Concept section 5.16: the weak radiator check.
     radiator_check: RadiatorConfig | None = None
 
@@ -610,6 +620,7 @@ _TOP_KEYS: Final = {
     "mould",
     "watched_rooms",
     "airing_reminder",
+    "leaving_note",
     "radiator_check",
     "summer_hints",
     "dry_air",
@@ -1524,6 +1535,75 @@ def _recipients(err: _Collector, raw: object, block: str) -> tuple[str, ...]:
     return tuple(result)
 
 
+# Concept section 5.18: what the leaving note's keys and the entries of ``also`` may be.
+_LEAVING_KEYS: Final = {f.name for f in fields(LeavingConfig)}
+_ALSO_KEYS: Final = {f.name for f in fields(Also)}
+_ALSO_DOMAINS: Final = ("switch", "binary_sensor", "input_boolean", "media_player")
+
+
+def _also(err: _Collector, raw: object) -> tuple[Also, ...]:
+    path = "leaving_note.also"
+    if not isinstance(raw, list) or len(raw) > MOST_ALSO:
+        err.add(path, f"must be a list of at most {MOST_ALSO} entries of entity and name")
+        return ()
+    result: list[Also] = []
+    for index, item in enumerate(raw):
+        where = f"{path}[{index}]"
+        data = _mapping(err, where, item)
+        if data is None:
+            continue
+        _unknown_keys(err, f"{where}.", data, _ALSO_KEYS)
+        entity = _entity(err, f"{where}.entity", data.get("entity"), _ALSO_DOMAINS)
+        name = data.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name) > NAME_LENGTH:
+            err.add(
+                f"{where}.name",
+                f"must be a text of 1 to {NAME_LENGTH} characters, but is {_describe(name)}",
+            )
+            name = None
+        if entity is None or name is None:
+            continue
+        if entity.split(".", 1)[1].startswith("cave_"):
+            err.add(f"{where}.entity", f'"{entity}" is an entity of the system itself')
+        elif any(other.entity == entity for other in result):
+            err.add(f"{where}.entity", f'"{entity}" is listed twice')
+        else:
+            result.append(Also(entity, name.strip()))
+    return tuple(result)
+
+
+def _leaving(err: _Collector, value: object, away_delay: timedelta) -> LeavingConfig | None:
+    """The ``leaving_note:`` block (concept section 5.18); an empty mapping means every default,
+    ``after`` at most the ``away_delay``."""
+    data = _mapping(err, "leaving_note", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "leaving_note.", data, _LEAVING_KEYS)
+    values: dict[str, Any] = {"after": min(DEFAULT_AFTER, away_delay)}
+    if "after" in data:
+        after = _duration(err, "leaving_note.after", data["after"], positive=True)
+        if after is not None:
+            if after < SHORTEST_AFTER:
+                err.add("leaving_note.after", "must be at least 10 seconds")
+            elif after > away_delay:
+                err.add("leaving_note.after", "must not be longer than away_delay")
+            else:
+                values["after"] = after
+    for name in ("only_when_cold", "machines"):
+        if name in data:
+            if isinstance(data[name], bool):
+                values[name] = data[name]
+            else:
+                err.add(
+                    f"leaving_note.{name}", f"must be true or false, but is {_describe(data[name])}"
+                )
+    if "also" in data:
+        values["also"] = _also(err, data["also"])
+    if "recipients" in data:
+        values["recipients"] = _recipients(err, data["recipients"], "leaving_note")
+    return LeavingConfig(**values)
+
+
 # Concept section 5.15: what the summer hints' keys may be.
 _HINTS_KEYS: Final = {f.name for f in fields(SummerHintsConfig)}
 _HINTS_NUMBERS: Final = (
@@ -1963,6 +2043,17 @@ def parse(data: object) -> HeatingConfig:
                 'walls: add "mould: {}"',
             )
 
+    leaving: LeavingConfig | None = None
+    if data.get("leaving_note") is not None:
+        away_delay = top.get("away_delay")
+        leaving = _leaving(
+            err,
+            data["leaving_note"],
+            HeatingConfig().away_delay if away_delay is None else away_delay,
+        )
+        if not presence:
+            err.add("leaving_note", "needs presence: the note comes when everybody has left")
+
     radiator_check: RadiatorConfig | None = None
     if data.get("radiator_check") is not None:
         radiator_check = _radiator(err, data["radiator_check"])
@@ -2076,6 +2167,7 @@ def parse(data: object) -> HeatingConfig:
         mould=mould,
         watched_rooms=watched,
         airing_reminder=airing,
+        leaving_note=leaving,
         radiator_check=radiator_check,
         summer_hints=hints,
         dry_air=dry_air,

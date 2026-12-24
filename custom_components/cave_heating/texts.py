@@ -70,6 +70,14 @@ TEXTS: Final = {
         "A window is still open: {rooms}.",
         "Ein Fenster ist noch offen: {rooms}.",
     ),
+    # --- the note of what is open or on (5.18, J13): it never says why it comes ---
+    "leaving_note_title": both("Open or on", "Offen oder an"),
+    "leaving_note_window": both("Window open: {names}.", "Fenster offen: {names}."),
+    "leaving_note_maybe": both("Maybe open: {names}.", "Vielleicht offen: {names}."),
+    "leaving_note_machine": both("Still running: {names}.", "Läuft noch: {names}."),
+    "leaving_note_also": both("On: {names}.", "An: {names}."),
+    "leaving_note_parts": both("{parts}", "{parts}"),
+    "leaving_note_more": both("{names} and {n} more", "{names} und {n} weitere"),
     # --- the guess from the room sensor (5.10, W16) ---
     "guess_title": both("Window may be open", "Fenster vielleicht offen"),
     "guess_ask": both(
@@ -295,58 +303,16 @@ TEXTS: Final = {
         "geöffnetem Fenster: Langes Lüften macht die Räume trockener. Ein Grad weniger oder "
         "Wäsche, die im Raum trocknet, erhöht die Feuchte etwas.",
     ),
-    # --- the holiday (5.11, H7) ---
-    "holiday_title": both("Holiday", "Urlaub"),
-    "weekday_0": both("Mon", "Mo."),
-    "weekday_1": both("Tue", "Di."),
-    "weekday_2": both("Wed", "Mi."),
-    "weekday_3": both("Thu", "Do."),
-    "weekday_4": both("Fri", "Fr."),
-    "weekday_5": both("Sat", "Sa."),
-    "weekday_6": both("Sun", "So."),
-    "month_1": both("Jan", "Jan."),
-    "month_2": both("Feb", "Feb."),
-    "month_3": both("Mar", "März"),
-    "month_4": both("Apr", "Apr."),
-    "month_5": both("May", "Mai"),
-    "month_6": both("Jun", "Juni"),
-    "month_7": both("Jul", "Juli"),
-    "month_8": both("Aug", "Aug."),
-    "month_9": both("Sep", "Sept."),
-    "month_10": both("Oct", "Okt."),
-    "month_11": both("Nov", "Nov."),
-    "month_12": both("Dec", "Dez."),
-    "day_of": both("{weekday} {day} {month}", "{weekday}, {day}. {month}"),
-    "moment": both("{day}, {time}", "{day}, {time} Uhr"),
-    "until_end_of": both("until the end of {day}", "bis einschließlich {day}"),
-    "until": both("until {when}", "bis {when}"),
-    "latest": both(
-        "until someone is home, at the latest until {when}",
-        "bis jemand zu Hause ist, spätestens bis {when}",
-    ),
+    # --- the holiday (5.11, H7): a locked phone shows it to anybody, so it names neither a holiday
+    # nor a time (WP90, question 8) ---
     "holiday_home": both(
-        "Someone is home as the warm-up for the return begins, so the holiday ends now and "
-        "every room follows its schedule again.",
-        "Das Aufheizen beginnt, und es ist schon jemand zu Hause. Der Urlaub endet deshalb "
-        "jetzt, und alle Räume folgen wieder ihrem Zeitplan.",
+        "The rooms follow their schedule again.",
+        "Die Räume folgen wieder ihrem Zeitplan.",
     ),
     "holiday_warmup": both(
-        "The holiday lasts {lasts}. The warm-up for the return has begun: every room that is "
-        "switched on heats to {temperature} °C {latest}{kept}. Then the rooms follow their "
-        "schedule again.",
-        "Der Urlaub läuft {lasts}. Das Aufheizen für die Rückkehr hat begonnen: Alle "
-        "eingeschalteten Räume heizen auf {temperature} °C, {latest}{kept}. Danach gilt wieder "
-        "der Zeitplan.",
+        "The warm-up has begun.",
+        "Das Aufheizen hat begonnen.",
     ),
-    "kept_one": both(
-        ", except {rooms}, which keeps its schedule",
-        ", außer {rooms} (bleibt beim Zeitplan)",
-    ),
-    "kept_many": both(
-        ", except {rooms}, which keep their schedule",
-        ", außer {rooms} (bleiben beim Zeitplan)",
-    ),
-    "list_and": both(" and ", " und "),
     # --- the summer mode (5.7, S9) ---
     "heating_title": both("Heating", "Heizung"),
     "mean": both("{value} °C", "{value} °C"),

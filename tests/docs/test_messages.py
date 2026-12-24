@@ -107,31 +107,7 @@ DASHBOARD = "tools/dashboard_texts.py"
 # (table, key): why the text may stay as it is.
 CONFIRM = "asked of the person who is pressing the button to set the mode, on the dashboard"
 SETTING = "names a temperature or a number of days to calculate with, not who is at home"
-# H7, the holiday's warm-up: the owner's wording of 11 December 2026 (WP90, question 8). It is
-# sent to the phone, so its wording is pinned below.
-H7 = {
-    "holiday_title": ("Holiday", "Urlaub"),
-    "latest": (
-        "until someone is home, at the latest until {when}",
-        "bis jemand zu Hause ist, spätestens bis {when}",
-    ),
-    "holiday_home": (
-        "Someone is home as the warm-up for the return begins, so the holiday ends now and "
-        "every room follows its schedule again.",
-        "Das Aufheizen beginnt, und es ist schon jemand zu Hause. Der Urlaub endet deshalb "
-        "jetzt, und alle Räume folgen wieder ihrem Zeitplan.",
-    ),
-    "holiday_warmup": (
-        "The holiday lasts {lasts}. The warm-up for the return has begun: every room that is "
-        "switched on heats to {temperature} °C {latest}{kept}. Then the rooms follow their "
-        "schedule again.",
-        "Der Urlaub läuft {lasts}. Das Aufheizen für die Rückkehr hat begonnen: Alle "
-        "eingeschalteten Räume heizen auf {temperature} °C, {latest}{kept}. Danach gilt wieder "
-        "der Zeitplan.",
-    ),
-}
 EXCEPTIONS = {
-    **{("custom_components/cave_heating", key): "H7, pinned in H7" for key in H7},
     ("custom_components/cave_garage", "refusal_no_phone_home"): (
         "the error and the cover's attribute for a person's own command (rule G9), never sent"
     ),
@@ -235,8 +211,3 @@ def test_no_text_of_any_table_says_that_the_home_is_empty() -> None:
 )
 def test_such_a_text_is_seen(text: str) -> None:
     assert says_empty_home(text)
-
-
-def test_the_wording_of_the_excepted_holiday_message_is_the_owners() -> None:
-    table = message_tables()["custom_components/cave_heating"]
-    assert {key: (table[key]["en"], table[key]["de"]) for key in H7} == H7

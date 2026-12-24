@@ -1296,3 +1296,59 @@ def test_the_module_imports_nothing_of_home_assistant_and_only_returns_messages(
     home = opened(Home())
     home.to(100)
     assert all(isinstance(message, Message) for _at, message in home.messages)
+
+
+# --- A note at leaving that did not go after all (J9 of work package 90) --------------------------
+
+SEEN = Room("living", "Wohnzimmer", window_detection=(LIVING_DETECTED,))
+DETECTING = WindowReminderConfig(detection=True)
+
+
+def test_a_note_that_did_not_go_gives_a_waiting_detection_its_notice_back() -> None:
+    home = opened(Home(SEEN, config=DETECTING), LIVING_DETECTED)
+    home.to(5)
+    take_back = home.reminder.told(["living"], home.now)
+    home.to(10)
+    take_back()
+    home.to(60)
+    assert home.minutes("window_living") == [20]
+
+
+@pytest.mark.parametrize(
+    "rooms",
+    [(BATHROOM,), (BATHROOM, replace(SEEN, window_detection=(), windows=(LIVING,)))],
+    ids=["room gone", "detection gone"],
+)
+def test_a_reload_before_a_note_is_taken_back_leaves_the_reminders_working(
+    rooms: tuple[Room, ...],
+) -> None:
+    """The room lost its detection meanwhile: nothing is put back, and the others are reminded."""
+    home = opened(Home(BATHROOM, SEEN, config=DETECTING), LIVING_DETECTED)
+    take_back = home.reminder.told(["living"], home.now)
+    home.reminder.configure(DETECTING, sources(DETECTING, rooms))
+    take_back()
+    opened(home)
+    home.to(60)
+    assert home.minutes() == [20, 50]
+    assert home.minutes("window_living") == []
+
+
+def test_taking_a_note_back_leaves_a_later_choice_on_the_phone_alone() -> None:
+    """ "Remind me in 15 min" pressed between the note and its end counts, not the old time."""
+    home = opened(Home())
+    home.to(20)
+    snooze = home.messages[-1][1].buttons[0].action
+    home.to(45)
+    take_back = home.reminder.told(["bathroom"], home.now)
+    assert home.press(snooze)
+    take_back()
+    home.to(65)
+    assert home.minutes() == [20, 60], "15 minutes after the press, not at the old 50"
+
+
+def test_a_note_that_did_not_go_gives_the_reminder_its_old_time_back() -> None:
+    home = opened(Home())
+    home.to(15)
+    home.reminder.told(["bathroom"], home.now)()
+    home.to(25)
+    assert home.minutes() == [20]

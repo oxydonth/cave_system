@@ -196,6 +196,7 @@ class Conditions:
     summer_off: bool = False  # the home mode is ``off``
     rooms_off: frozenset[str] = frozenset()  # rooms of heating.yaml switched ``off``
     away: bool = False  # row 5's condition: home mode ``away``, or nobody home past the delay
+    note: bool = False  # ``leaving_note:`` is configured: its note takes W6's place
     readings: Mapping[str, float | None] = field(default_factory=dict)  # fresh room sensors
 
 
@@ -579,7 +580,7 @@ class WindowReminder:
             self.away_noted = True
             return
         self.away_noted = True
-        if not self.config.on_leaving:
+        if not self.config.on_leaving or conditions.note:
             return
         rooms = sorted(
             (
@@ -603,6 +604,34 @@ class WindowReminder:
             ]
         )
         self._outbox.append(Message(AWAY_KEY, TITLE, say("leaving", rooms=named)))
+
+    def told(self, room_ids: Iterable[str], now: datetime) -> Callable[[], None]:
+        """J9 of work package 90: the note named these rooms. Each one's next reminder is due at
+        the earliest ``repeat_every`` from now, and a detected opening waiting for its one notice
+        (W4) sends none. The reminders still count as before.
+
+        Returns what takes this back, for a note that did not go after all."""
+        waiting: dict[str, Detected] = {}
+        moved: list[tuple[Opening, datetime, datetime]] = []
+        for room_id in room_ids:
+            if (detected := self.detected.pop(room_id, None)) is not None:
+                waiting[room_id] = detected
+            if (opening := self.openings.get(room_id)) is not None:
+                due = max(opening.due, now + self.config.repeat_every)
+                moved.append((opening, opening.due, due))
+                opening.due = due
+
+        def undo() -> None:
+            for room_id, detected in waiting.items():
+                # A reload since then may have taken the room or its detection away (configure).
+                room = self.rooms.get(room_id)
+                if room is not None and room.detection:
+                    self.detected.setdefault(room_id, detected)
+            for opening, before, after in moved:
+                if opening.due == after:
+                    opening.due = before
+
+        return undo
 
     def next_deadline(self, now: datetime) -> datetime | None:
         """When a reminder falls due next without new input."""

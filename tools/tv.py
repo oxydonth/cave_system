@@ -44,7 +44,7 @@ import argparse
 import json
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, cast
@@ -384,10 +384,12 @@ def parse(
     data: object,
     used: Mapping[str, str] | None = None,
     household: Household | None = None,
+    noted: Collection[str] = (),
 ) -> Tv:
     """Validate a parsed ``tv.yaml`` against the texts of ``heating.yaml``
-    (``cameras.used_entities``) and, for ``welcome``, its ``presence``. Raises ``TvError`` with
-    every problem found."""
+    (``cameras.used_entities``) and, for ``welcome``, its ``presence``. ``noted`` is what
+    ``heating.yaml`` names only in ``leaving_note.also``, where the TV itself (``tv``) may stand.
+    Raises ``TvError`` with every problem found."""
     if data is None:
         raise TvError(['the file is empty; it needs at least "version: 1", "name" and "tv"'])
     if not isinstance(data, Mapping):
@@ -426,7 +428,7 @@ def parse(
             errors.append(f'{where}: must be an entity of the domain {domain}, but is "{value}"')
         elif value.split(".", 1)[1].startswith("cave_"):
             errors.append(f'{where}: "{value}" is an entity of the system itself, not the TV\'s')
-        elif used and value in used:
+        elif used and value in used and not (field == "tv" and value in noted):
             errors.append(f'{where}: "{value}" is named in {used[value]}: the TV decides nothing')
         elif value in seen:
             errors.append(f'{where}: "{value}" is already named in "{seen[value]}"')
@@ -449,13 +451,22 @@ def parse(
     )
 
 
+def _without_also(heating: object) -> object:
+    """``heating`` without the entries of ``leaving_note.also`` (concept section 5.18)."""
+    note = heating.get("leaving_note") if isinstance(heating, Mapping) else None
+    if not isinstance(heating, Mapping) or not isinstance(note, Mapping):
+        return heating
+    return {**heating, "leaving_note": {key: note[key] for key in note if key != "also"}}
+
+
 def load(path: Path, heating_file: Path) -> Tv:
     """Read and validate a ``tv.yaml`` against the ``heating.yaml`` it is applied with."""
     heating = read_file(heating_file)
     used = camera_file.used_entities({"heating.yaml": heating})
+    elsewhere = camera_file.used_entities({"heating.yaml": _without_also(heating)})
     data = read_file(path)
     try:
-        return parse(data, used, household_of(heating))
+        return parse(data, used, household_of(heating), used.keys() - elsewhere.keys())
     except TvError as err:
         raise TvError([f"{path}: {error}" for error in err.errors]) from None
 

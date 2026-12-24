@@ -374,6 +374,8 @@ class Home:
     """Whether the summer hints are configured (``summer_hints:``, possibly empty)."""
     dry_air: bool = False
     """Whether the "Dry air" hint is configured (``dry_air:``, possibly empty)."""
+    leaving_note: bool = False
+    """Whether the note at leaving is configured (``leaving_note:``, possibly empty)."""
     holiday: bool = False
     """Whether holiday mode is configured (``holiday:``, possibly empty)."""
     mould: bool = False
@@ -556,6 +558,11 @@ def parse_home(data: Any) -> Home:
             replace(room, damp_in_summer=_marked(raw_watched[index]))
             for index, room in enumerate(watched)
         )
+    leaving = data.get("leaving_note")
+    if leaving is not None and not isinstance(leaving, Mapping):
+        raise DashboardError(
+            "leaving_note: expected a mapping of the settings of the note at leaving, or {}"
+        )
     holiday = data.get("holiday")
     if holiday is not None and not isinstance(holiday, Mapping):
         raise DashboardError("holiday: expected a mapping of holiday mode's settings, or {}")
@@ -598,6 +605,7 @@ def parse_home(data: Any) -> Home:
         airing_reminder=airing is not None,
         summer_hints=hints is not None,
         dry_air=dry_air is not None,
+        leaving_note=leaving is not None,
         holiday=holiday is not None,
         mould=mould is not None,
         radiator_check=radiator is not None,
@@ -1050,12 +1058,13 @@ WINDOW_REMINDER = "switch.cave_window_reminder"
 AIRING_REMINDER = "switch.cave_airing_reminder"
 SUMMER_HINTS = "switch.cave_summer_hints"
 DRY_AIR = "switch.cave_dry_air"
+LEAVING_NOTE = "switch.cave_leaving_note"
 
 
 def _reminder_cards(home: Home) -> list[Card]:
     """The reminders' switches, each only while its block is configured: the window-open
-    reminder's, the airing reminder's, the summer hints' and the "Dry air" hint's (concept
-    sections 5.10, 5.14, 5.15 and 5.17)."""
+    reminder's, the airing reminder's, the summer hints', the "Dry air" hint's and the note at
+    leaving's (concept sections 5.10, 5.14, 5.15, 5.17 and 5.18)."""
     cards: list[Card] = []
     if home.window_reminder:
         cards.append({"type": "tile", "entity": WINDOW_REMINDER, "name": dict(OWN_NAME)})
@@ -1065,6 +1074,8 @@ def _reminder_cards(home: Home) -> list[Card]:
         cards.append({"type": "tile", "entity": SUMMER_HINTS, "name": dict(OWN_NAME)})
     if home.dry_air:
         cards.append({"type": "tile", "entity": DRY_AIR, "name": dict(OWN_NAME)})
+    if home.leaving_note:
+        cards.append({"type": "tile", "entity": LEAVING_NOTE, "name": dict(OWN_NAME)})
     return cards
 
 

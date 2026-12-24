@@ -87,6 +87,8 @@ class Feature[T]:
 
     #: How the log and the diagnostics name the feature ("the mould guard").
     name: str
+    #: The log line of a hook that failed, with the feature and the hook in place of ``%s``.
+    failure: str = "%s failed; it is tried again, the rest goes on"
     #: The key of the feature's part of the state file, None when it stores nothing.
     key: str | None = None
     #: The feature's keys of the state file's ``home``, which ``store_home`` writes.
