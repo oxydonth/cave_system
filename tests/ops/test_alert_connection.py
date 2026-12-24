@@ -290,6 +290,7 @@ class _Quiet(http.server.HTTPServer):
 @pytest.fixture
 def tls_receiver(certificate):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(*certificate)
     server = _Quiet(("127.0.0.1", 0), _Handler)
     server.socket = context.wrap_socket(server.socket, server_side=True)
@@ -315,6 +316,18 @@ def test_an_own_authority_is_trusted_as_before(tls_receiver, certificate, monkey
     resolve(monkeypatch, four("127.0.0.1", tls_receiver))
 
     assert post(f"https://{NAME}:{tls_receiver}/topic").status == 200
+
+
+def test_the_lowest_version_of_tls_is_the_codes_own(tls_receiver, certificate, monkeypatch):
+    """TLS 1.2, whatever Python's default is: here it starts at another one."""
+    monkeypatch.setenv("SSL_CERT_FILE", str(certificate[0]))
+    resolve(monkeypatch, four("127.0.0.1", tls_receiver))
+    default = ssl.create_default_context()
+    default.minimum_version = ssl.TLSVersion.TLSv1_3
+    monkeypatch.setattr(ssl, "create_default_context", lambda: default)
+
+    assert post(f"https://{NAME}:{tls_receiver}/topic").status == 200
+    assert default.minimum_version == ssl.TLSVersion.TLSv1_2
 
 
 def test_the_certificate_has_to_name_the_host(tls_receiver, certificate, monkeypatch):

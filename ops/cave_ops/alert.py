@@ -127,6 +127,7 @@ def _connect(host: str, port: int, tls: bool) -> socket.socket:
     chosen = firsts + [entry for entry in found if entry not in firsts]
     context = ssl.create_default_context() if tls else None
     if context is not None:
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.set_alpn_protocols(["http/1.1"])
     last = OSError("the name has no address")
     for index, (family, kind, protocol, _, address) in enumerate(chosen):
