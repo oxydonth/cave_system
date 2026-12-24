@@ -14,10 +14,10 @@ which are on both sides and which on one only. Run it from the repository root:
 comparison on a made-up concept and a made-up module.
 
 **The names of the concept** are read from its code spans, its ``yaml`` blocks and the first
-column of its tables:
+column of its tables, and from the bold labels of a list:
 
 * a Compose service: the first column of the table in 4.1;
-* a command of ``cave``: the first column of the table in 4.4;
+* a command of ``cave``: the labels of the list in 4.4 (``- **`up`, `down`.** ...``);
 * a name in capitals: ``CAVE_...``, ``TZ`` or ``COMPOSE_PROFILES`` in any contract section, which
   is a variable of ``.env`` or the identifier of a notification's action;
 * a key of a home file (``FILES``), read up to the paragraph "**The entities**" of its section: a
@@ -189,6 +189,8 @@ DOMAINS = (
 )
 VARIABLE = re.compile(r"^(?:CAVE_[A-Z0-9_]+|TZ|COMPOSE_PROFILES)$")
 VARIABLE_IN_TEXT = re.compile(r"(?<![A-Za-z0-9_])(CAVE_[A-Z0-9_]*[A-Z0-9]|TZ|COMPOSE_PROFILES)\b")
+# An item of a list that stands for a row (D15): its label.
+ITEM_LABEL = re.compile(r"^- \*\*(.+?)\.\*\*")
 ENTITY = re.compile(rf"^(?:{'|'.join(DOMAINS)})\.cave_[a-z0-9_]*(?:<[^<>]*>[a-z0-9_]*)*$")
 ACTION = re.compile(r"^cave_[a-z]+\.(?!(?:yaml|json|py|sh|md)$)[a-z][a-z_]*$")
 WORD = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -324,12 +326,15 @@ def concept_names(text: str, numbers: Iterable[str] | None = None) -> list[Name]
                 key_table = first == "Key" or (key_table and set(first) <= set("-: "))
             elif not is_row:
                 key_table = False
+            label = ITEM_LABEL.match(line) if number == COMMANDS_SECTION else None
+            for span in _spans(label[1] if label else ""):
+                for part in re.split(r"[\s,]+", span):
+                    if COMMAND.match(part):
+                        names.append(Name("command", part, number))
             for span in _spans(first):
                 for part in re.split(r"[\s,]+", span):
                     if number == SERVICES_SECTION and WORD.match(part):
                         names.append(Name("Compose service", part, number))
-                    if number == COMMANDS_SECTION and COMMAND.match(part):
-                        names.append(Name("command", part, number))
             for span in _spans(line):
                 for part in re.split(r"[\s=,;:()]+", span):
                     if VARIABLE.match(part):

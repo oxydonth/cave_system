@@ -56,10 +56,8 @@ The state is in `CAVE_DATA`, and the broker listens where `CAVE_BROKER_PORT=1883
 
 ### 4.4 The `cave` command
 
-| Command | Does |
-|---|---|
-| `up`, `down` | Start and stop. |
-| `device-check` | Looks at the devices. |
+- **`up`, `down`.** Start and stop.
+- **`device-check`.** Looks at the devices, not at `every` other thing.
 
 ## 5. Heating
 
@@ -351,7 +349,10 @@ def test_a_service_missing_in_the_compose_files_has_its_row(tmp_path: Path) -> N
     [
         ("| `broker` | Carries the messages. |\n", {("Compose service", "broker")}),
         ("`CAVE_BROKER_PORT=1883`", {("name in capitals", "CAVE_BROKER_PORT")}),
-        ("| `device-check` | Looks at the devices. |\n", {("command", "device-check")}),
+        (
+            "- **`device-check`.** Looks at the devices, not at `every` other thing.\n",
+            {("command", "device-check")},
+        ),
         ("`up`, ", {("command", "up")}),
         ("defaults:\n  comfort_temperature: 21\n", None),
         (
@@ -415,6 +416,18 @@ def test_a_word_in_a_sentence_is_matched_but_never_missed(tmp_path: Path) -> Non
     concept = contracts.concept_names(CONCEPT)
     rows = contracts.compare(concept, contracts.repository_names(root))
     assert [row.status for row in rows if row.name == "off"] == ["both"]
+
+
+def test_only_the_labels_of_the_list_in_4_4_are_commands() -> None:
+    invented = CONCEPT.replace("- **`up`, `down`.**", "- **`vanish`.** Gone.\n- **`up`, `down`.**")
+    elsewhere = CONCEPT.replace("The state is in", "- **`vanish`.** Gone.\n\nThe state is in")
+
+    def commands(concept: str) -> set[str]:
+        return {name.name for name in contracts.concept_names(concept) if name.kind == "command"}
+
+    assert commands(CONCEPT) == {"up", "down", "device-check"}
+    assert commands(invented) == {"up", "down", "device-check", "vanish"}
+    assert commands(elsewhere) == commands(CONCEPT)
 
 
 def test_the_sections_come_from_the_concepts_list() -> None:
