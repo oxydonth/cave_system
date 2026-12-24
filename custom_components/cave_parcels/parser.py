@@ -14,7 +14,7 @@ and ``*`` removed, every run of white space one blank, so that a phrase may wrap
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
 from html.parser import HTMLParser
@@ -148,9 +148,15 @@ _MONTHS: Final = {
     )
     for index, name in enumerate(names.split(), start=1)
 }
-_DASH: Final = r"[-\u2013]"
-# "30 December", "30. Dezember": the day and the month's name.
-_NAMED: Final = rf"(\d{{1,2}})\.? ({'|'.join(_MONTHS)})"
+_MONTH: Final = f"(?:{'|'.join(_MONTHS)})"
+# "30 December", "Donnerstag, 30. Dezember", "30 December 2026".
+_WRITTEN: Final = rf"(?:({_WEEKDAY}),? )?(\d{{1,2}})\.? ({_MONTH})\b(?: (\d{{4}})\b)?"
+# What stands between two days: any dash, or a word.
+_BETWEEN: Final = r"(?: ?[-\u2010-\u2015] ?| (?:to|until|or|and|bis|oder|und) )"
+# Behind a day this says that it is not the whole of it: another day, a month or a year.
+_GOES_ON: Final = re.compile(
+    rf"{_BETWEEN}|,? (?:{_WEEKDAY}|{_MONTH}|\d{{1,2}}\.? {_MONTH}|\d{{4}})\b", re.I
+)
 
 
 def _day(sent: date, day: str, month: str, year: str | None, weekday: str | None) -> date | None:
@@ -168,14 +174,25 @@ def _day(sent: date, day: str, month: str, year: str | None, weekday: str | None
     nearest = min(found, key=lambda value: abs((value - sent).days))
     if not -MAX_DAYS_AWAY <= (nearest - sent).days <= MAX_DAYS_AHEAD:
         return None
-    if weekday and nearest.weekday() != _WEEKDAYS[weekday.lower()]:
+    if weekday and nearest.weekday() != _WEEKDAYS.get(weekday.lower()):
         return None
     return nearest
 
 
-def _next_weekday(sent: date, weekday: str) -> date:
-    """The first day of this name after ``sent``: the day itself is written "today" (P5)."""
-    return sent + timedelta(days=(_WEEKDAYS[weekday.lower()] - sent.weekday() - 1) % 7 + 1)
+def _named_day(sent: date, parts: Sequence[str | None]) -> date | None:
+    """The date that ``_WRITTEN`` found: weekday, day, month's name and year."""
+    weekday, day, month, year = parts
+    number = _MONTHS.get((month or "").lower())
+    if day is None or number is None:
+        return None
+    return _day(sent, day, str(number), year, weekday)
+
+
+def _next_weekday(sent: date, weekday: str) -> date | None:
+    """The first day of this name after ``sent``. The name of ``sent`` itself may mean that day
+    or the one a week later: unknown (P5)."""
+    ahead = (_WEEKDAYS.get(weekday.lower(), sent.weekday()) - sent.weekday()) % 7
+    return sent + timedelta(days=ahead) if ahead else None
 
 
 def _time(hour: str, minute: str | None, half: str | None = None) -> time | None:
@@ -415,18 +432,30 @@ def _ups(subject: str, text: str, sent: date) -> _Found | None:
     return _Found(status, day=day, start=start, until=until, moved=moved)
 
 
-def _amazon_date(status: str, arriving: str, text: str, sent: date) -> _Found:
-    """The day of "Arriving 30 December", or the two of "Arriving 22 June - 23 June"."""
-    match = re.search(rf"{arriving} {_NAMED}\b(?: ?{_DASH} ?{_NAMED}\b| ?({_DASH}))?", text, re.I)
-    if not match or match[5]:  # a dash and no second day behind it
-        return _Found(status)
-    day = _day(sent, match[1], str(_MONTHS[match[2].lower()]), None, None)
-    if day is None or not match[3]:
-        return _Found(status, day=day)
-    latest = _day(sent, match[3], str(_MONTHS[match[4].lower()]), None, None)
-    if latest is None or latest <= day:
-        return _Found(status)
-    return _Found(status, day=day, day_latest=latest)
+# The first of these in Amazon's text: "today", one or two dates, or a weekday alone.
+_ARRIVING: Final = re.compile(
+    r"\b(?:Arriving|Zustellung ?:?|Ankunft ?:?) (?:(?P<near>today|tomorrow|heute|morgen)\b"
+    rf"|{_WRITTEN}(?:{_BETWEEN}{_WRITTEN})?|(?P<weekday>{_WEEKDAY})\b)",
+    re.I,
+)
+
+
+def _amazon_days(match: re.Match[str], text: str, sent: date) -> tuple[date | None, date | None]:
+    """The day of ``_ARRIVING``, or the first and the last of two; unknown when more follows."""
+    if match["near"]:
+        return sent + timedelta(days=0 if match["near"].lower() in ("today", "heute") else 1), None
+    if _GOES_ON.match(text, match.end()):
+        return None, None
+    if match["weekday"]:
+        return _next_weekday(sent, match["weekday"]), None
+    first, last = match.group(2, 3, 4, 5), match.group(6, 7, 8, 9)
+    day = _named_day(sent, first)
+    if last[1] is None:
+        return day, None
+    latest = _named_day(sent, last)
+    if day is None or latest is None or latest <= day:
+        return None, None
+    return day, latest
 
 
 def _amazon(subject: str, text: str, sent: date) -> _Found | None:
@@ -443,14 +472,12 @@ def _amazon(subject: str, text: str, sent: date) -> _Found | None:
         return None
     if status == DELIVERED:
         return _Found(status)
-    arriving = r"\b(?:Arriving|Zustellung ?:?|Ankunft ?:?)"
-    match = re.search(rf"{arriving} (?:(today|tomorrow|heute|morgen)|({_WEEKDAY}))\b", text, re.I)
+    match = _ARRIVING.search(text)
     if not match:
-        return _amazon_date(status, arriving, text, sent)
-    if match[2]:
-        day = _next_weekday(sent, match[2])
-    else:
-        day = sent + timedelta(days=0 if match[1].lower() in ("today", "heute") else 1)
+        return _Found(status)
+    day, latest = _amazon_days(match, text, sent)
+    if day is None or latest is not None:
+        return _Found(status, day=day, day_latest=latest)
     after = text[match.end() : match.end() + 30]
     start, until = None, None
     twelve = re.match(
