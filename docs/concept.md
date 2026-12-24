@@ -895,7 +895,7 @@ watched_rooms:                 # optional: rooms without a thermostat, see below
   `leaving_note: {}` takes every default; its keys are `after` (`"00:10:00"`, or `away_delay` where that is shorter; from 10 seconds to `away_delay`), `only_when_cold` (`false`), `machines` (`true`), `also` (none, at most 10; each with `entity`, a `switch`, `binary_sensor`, `input_boolean` or `media_player` that is not one of the system's own `cave_...`, each once, and `name`, 1 to 40 characters) and `recipients` (as the airing reminder's).
   Without it nothing of section 5.18 exists.
 - `guest_mode` is optional: guest mode of section 5.19.
-  Its keys are `entity` (required: an `input_boolean` that is not one of the system's own `cave_...`; it may be a room's `schedule` and may not stand in `presence` as well), `remind_after` (3, a whole number of days from 1 to 14) and `recipients` (as the airing reminder's).
+  Its keys are `entity` (required: an `input_boolean` that is not one of the system's own `cave_...`; it may be a room's `schedule` and may not stand in `presence` as well), `remind_after` (3, a whole number of days from 1 to 14), `recipients` (as the airing reminder's) and `ask_new_devices` (`false`; `true`: a new device on the Wi-Fi asks whether a guest stays, G13 to G17).
   Without it nothing of section 5.19 exists, also where a guest switch is a room's schedule.
 - `watched_rooms` is optional (work package 51): rooms without a thermostat, which are watched and never heated, such as a bathroom or a hallway with only a temperature and humidity sensor.
   Each has `id` (an ASCII slug, as a room's, distinct from every room's and each other's; it may be the id of an entry of the window reminder's `other_rooms`, which then holds the same room's window contacts), `name` (shown, and the Home Assistant area of its device, as a room's), `temperature_sensor` (required, a `sensor`, not a heated room's `sensor.cave_<room>_temperature`), `humidity_sensor` (optional, a `sensor`, not its `temperature_sensor` and not another watched room's, as the notification package keys "High humidity" by it), `mould` (optional and only with the `mould` block, as a room's: `false` leaves it out of the guard, `true` needs its `humidity_sensor`; unset, one with a `humidity_sensor` takes part) and `window_reminder` (optional, whenever the `window_reminder` block exists: `false` leaves it out of the guess from the room sensor, section 5.10, W13), and no other key.
@@ -2258,7 +2258,7 @@ It only tells.
 
 ### 5.19 Guest mode
 
-Built by work package 103, step 1: one module, `guest_mode.py`, and one entry in the controller's list of features.
+Built by work package 103: step 1 in `guest_mode.py`, step 3, the question about a new device, in `guest_devices.py`, each one entry in the controller's list of features.
 While a guest stays, the home does not shut down when the residents leave, and one switch does it.
 The switch is an `input_boolean` that the household names under `guest_mode` in `heating.yaml` (section 5.1); it may be the schedule of a guest room.
 Without the key nothing of this subsection exists.
@@ -2285,6 +2285,18 @@ When the key is taken out, the home takes over since when the residents have bee
 
 "Leaving now" and a holiday give way because each would leave a guest in the cold.
 It never ends by itself: a date that is too early would leave the guest in a cold, dark home.
+
+**A new device asks** (`ask_new_devices: true`).
+Without it nothing listens to the registry and nothing is kept, and what was kept before is dropped with the next write of the state file.
+It needs a router integration that makes a device and a `device_tracker` for each client, such as FRITZ!Box Tools with its network device tracking.
+
+| ID | Rule |
+|---|---|
+| G13 | **It asks and decides nothing.** A new device leads to one message, "A new device is on the Wi-Fi. Is a guest staying?", with the title "Guest mode", the id and tag `cave_heating_guest_question` and one button, "Open dashboard", to `recipients` as the messages above. Nothing listens for an answer. |
+| G14 | **What counts as new.** A `device_tracker` that is created in the entity registry, whose device has no identifiers of an integration, has a network (MAC) address that no other device with identifiers has, and has no other enabled entities than device trackers, switches and buttons (`fritz` registers a client's link sensors, disabled, before its tracker). An update of an entry (a rename, a new entity id, a tracker enabled) is not one. Not counted: what comes while Home Assistant starts; what comes in the first hour after the router's integration was added; more than five within ten minutes; and a device that was asked about before. |
+| G15 | **One question at a time, one a day.** Devices that join within ten minutes, or while a question is open, are one question. It is asked ten minutes after the device, from 08:00 to 22:00, else at 08:00; after the day's one it waits for the next morning, and a device that could not be asked about for 24 hours is let go. While guest mode is on nothing is asked and nothing is kept. The question is removed when guest mode goes on, or 24 hours after it came, at the next full hour. |
+| G16 | **Never twice for the same device.** Kept in the state file for each device asked about or waiting: a hash of its address, keyed with a random key made in this home, and a date; at most 200, for 12 months. |
+| G17 | **Nobody is watched.** No tracker is enabled, and nothing records when a device comes or goes. |
 
 ## 6. Web UI
 
@@ -2416,6 +2428,7 @@ It never ends by itself: a date that is too early would leave the guest in a col
 - **The note of what is open or on** (section 5.18), while `leaving_note` is configured: one message when the home is left while a window is or may be open, a machine runs or something of its `also` is on, under the id `cave_heating_leaving`, through the same script, with the button "Open dashboard"; it takes the place of the window reminder's message at leaving.
 - **Guest mode** (section 5.19), while `guest_mode` is configured: the start view gets a tile of its helper under "Who is home", with a sentence under it while it is on; "Leaving now" is hidden meanwhile, the holiday's card says that the holiday waits, and "Extras" lists the part.
   One message when the residents leave while it is on and a reminder after some days go through `script.cave_notify`, under the id `cave_heating_guest_mode`, with the button "Open dashboard".
+  With `ask_new_devices`, the question about a new device goes the same way, under the id `cave_heating_guest_question`; it names no device.
 - **The mould guard** (section 5.12), while `mould` is configured: per room with a temperature and a humidity sensor, "Mould risk" once the humidity estimated on the coldest spot of its outer walls has been high for two hours, saying what helps, and once more when the risk is over, through the same script, under the id `cave_heating_mould_<room id>`.
   It takes the place of "high humidity" above for the rooms it covers (M11).
 - **The airing reminder** (section 5.14), while `airing_reminder` is configured: once each morning, when someone is home and the outdoor air is drier than the rooms' by a margin, "Airing" names the rooms whose walls are dampest and says to open the windows wide for a few minutes, through the same script, under the id `cave_heating_airing`, to the owner's phone or to each of its `recipients`, with the button "Open dashboard".
@@ -2630,6 +2643,11 @@ flowchart LR
   The backups on the server and in `CAVE_BACKUP_COPY_TO` are not encrypted (mode 0600 on the server); the copy outside the home is encrypted.
   A backup keeps the texts of its day for as long as it is kept, by default up to three months on the server and six outside; the same holds for an update's snapshot and for a copy set aside because the store could not be read.
 - No port is opened to the internet. Remote access is through the FRITZ!Box VPN.
+- **The question about a new device** (section 5.19, `ask_new_devices`) is about other people's devices.
+  Its message names no device, and no name, address or time of coming and going goes into it, the log, the diagnostics, the state file or the recorder.
+  Kept are a keyed hash and a date for each device, and the hour at which a question that stands is removed.
+  The key lies beside the hashes in the state file, so it is in the backups too, and whoever has both can find out by trying whether a known address was among them.
+  Apart from this part, the router and Home Assistant's registries hold the names and addresses of the devices that joined, and so do the backups; Home Assistant's own log names a new tracker.
 - **The alarm of a silent home** (`CAVE_SILENCE_URL`, section 4.5; empty by default) sends to an ntfy server outside the home every 15 minutes, where an alert goes out only when something is wrong.
   That service learns the topic, the home's public IP address, the time of each report and so when the home was offline, and the server's name in the title; ntfy.sh keeps its logs for up to 60 days.
   No room, device or reading is sent, and no text says anything about who is at home.
@@ -4707,7 +4725,7 @@ The app takes messages from everybody on the home network, without a password an
   - **The home was empty for an hour:** the sensor had been `off` for 60 minutes.
     With the default away delay the last phone was gone for an hour and a half, so a phone that lost the Wi-Fi for less, or a router that restarted, starts nothing.
     Nor does an arrival in the first hour after a start of Home Assistant or a reload of `cave_heating`.
-  - **Nobody was there without a phone:** no lamp that B3 switches off has been on for more than 15 minutes; in a holiday's warm-up, a lamp with `lived_in` says nothing, since the look (B17) may have left it on (the arrival itself ends that holiday, so one that changed within the last 5 seconds counts like the warm-up); every guest switch (a room's `schedule` that is an `input_boolean`) is `off`; "Good night" was not pressed since 12:00.
+  - **Nobody was there without a phone:** no lamp that B3 switches off has been on for more than 15 minutes; in a holiday's warm-up, a lamp with `lived_in` says nothing, since the look (B17) may have left it on (the arrival itself ends that holiday, so one that changed within the last 5 seconds counts like the warm-up); every guest switch (a room's `schedule` that is an `input_boolean`, or the helper of guest mode) is `off`; "Good night" was not pressed since 12:00.
 
   **What remains:** a listed phone that was off or out of the Wi-Fi for longer than that, while its owner sat at home without a lamp on, looks like an arrival.
   Nothing this system measures tells the two apart.

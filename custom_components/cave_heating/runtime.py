@@ -63,6 +63,7 @@ from .builtin_features import (
     InsightsFeature,
     LeavingFeature,
     MouldFeature,
+    NewDeviceFeature,
     RadiatorFeature,
     ReminderFeature,
     SummerHintsFeature,
@@ -107,6 +108,7 @@ from .driver import (
 from .dry_air import KEY as DRY_KEY
 from .dry_air import DryAir
 from .features import Feature
+from .guest_devices import KEY as QUESTION_KEY
 from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestMode
 from .hiding import Hider
@@ -275,7 +277,7 @@ def _logged(key: str) -> str:
     """A notification as a warning names it. The ids of the note of work package 90, of the
     holiday's warm-up and of guest mode say something of who is at home, so they are not
     written."""
-    hidden = (LEAVING_KEY, HOLIDAY_KEY, GUEST_KEY)
+    hidden = (LEAVING_KEY, HOLIDAY_KEY, GUEST_KEY, QUESTION_KEY)
     return "of this integration" if key in hidden else f"{DOMAIN}_{key}"
 
 
@@ -512,6 +514,7 @@ class HeatingRuntime:
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
         self._guest_mode = GuestFeature(self, stored.get(GUEST_KEY))
+        self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
         self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
@@ -540,6 +543,8 @@ class HeatingRuntime:
             self._guess,
             self._holiday,
             self._mould,
+            # Only the question of guest mode's step 3; it reads the guest mode's reading only.
+            self._new_devices,
             # Before the airing reminder: a morning hint sent now keeps it from judging the day
             # (concept section 5.15, E7).
             self._hints,
@@ -1410,6 +1415,8 @@ class HeatingRuntime:
         if self._started:
             now = dt_util.utcnow()
             self._stop_features(now)
+        # Also without a finished start: nothing may go on listening to the registry.
+        self._new_devices.stopping(dt_util.utcnow())
         self._running = False
         self._outdoor.retry.stop()
         self._unsubscribe()

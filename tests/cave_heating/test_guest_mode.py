@@ -362,6 +362,7 @@ def test_no_safety_rule_reads_guest_mode() -> None:
     }
     assert knows == {
         "builtin_features.py",
+        "guest_devices.py",  # step 3: it asks about a new device, and only reads guest mode
         "guest_mode.py",
         "home_features.py",
         "runtime.py",

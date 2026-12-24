@@ -776,6 +776,7 @@ dev = [
     { name = "cryptography" },
     { name = "dbus-fast" },
     { name = "dwdwfsapi" },
+    { name = "fritzconnection" },
     { name = "midea-local" },
     { name = "mypy" },
     { name = "numpy" },
@@ -818,6 +819,7 @@ dev = [
     { name = "cryptography" },
     { name = "dbus-fast", specifier = "==5.2.0" },
     { name = "dwdwfsapi", specifier = "==1.2.0" },
+    { name = "fritzconnection", specifier = "==1.15.1" },
     { name = "midea-local", specifier = "==15.5.0" },
     { name = "mypy" },
     { name = "numpy", specifier = "==2.3.2" },
@@ -1341,6 +1343,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/95/dd/23e2f4e357f8fd3bdff613c1fe4466d21bfb00a6177f238079b17f7b1c84/freezegun-1.5.5.tar.gz", hash = "sha256:ac7742a6cc6c25a2c35e9292dfd554b897b517d2dec26891a2e8debf205cb94a", size = 35914, upload-time = "2025-08-09T10:39:08.338Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/5e/2e/b41d8a1a917d6581fc27a35d05561037b048e47df50f27f8ac9c7e27a710/freezegun-1.5.5-py3-none-any.whl", hash = "sha256:cd557f4a75cf074e84bc374249b9dd491eaeacd61376b9eb3c423282211619d2", size = 19266, upload-time = "2025-08-09T10:39:06.636Z" },
+]
+
+[[package]]
+name = "fritzconnection"
+version = "1.15.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e0/9f/c21ecd5e3c7b43ac550cb843c79241d3461da07900d810053df5dfa74875/fritzconnection-1.15.1.tar.gz", hash = "sha256:aa40b0a850f65fd7ea0483e65f733aa534d63c5e5bb9a8306c63e9dfd0bcf5dd", size = 59132, upload-time = "2026-01-26T16:11:59.025Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/99/b0/873ca479f2e729cbd3f864f5c34fde4bb900f7c3fb3733b6376f21506ce8/fritzconnection-1.15.1-py3-none-any.whl", hash = "sha256:741a43f339e3ec87c17ed00d3818f3e2d5c1aec3635b3d69eb68ff11eae8394c", size = 73059, upload-time = "2026-01-26T16:11:57.606Z" },
 ]
 
 [[package]]

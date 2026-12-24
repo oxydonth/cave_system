@@ -4,8 +4,8 @@ Home Assistant's version appears in three places that must agree: ``homeassistan
 ``uv.lock``, the image tag of the ``homeassistant`` service in ``compose.yaml`` and the hassfest
 image tag in ``.github/workflows/ci.yml``. And the client libraries of Home Assistant's MQTT,
 FRITZ!, Supervisor, Shelly, Met.no, Midea, BTHome, IMAP and DWD integrations, ``paho-mqtt``,
-``pyfritzhome``, ``aiohasupervisor``, ``aioshelly``, ``pymetno``, ``midea-local`` and
-``bthome-ble``, ``aioimaplib`` and ``dwdwfsapi``, and those of the
+``pyfritzhome``, ``fritzconnection``, ``aiohasupervisor``, ``aioshelly``, ``pymetno``,
+``midea-local`` and ``bthome-ble``, ``aioimaplib`` and ``dwdwfsapi``, and those of the
 integrations the Shelly integration needs that are pinned by hand (Bluetooth's ``bleak`` and
 ``dbus-fast``, camera's and stream's ``pyturbojpeg`` and ``numpy``: ``CLIENT_LIBRARIES``), must
 be locked at exactly the
@@ -45,6 +45,7 @@ from pathlib import Path
 CLIENT_LIBRARIES = {
     "paho-mqtt": "mqtt",
     "pyfritzhome": "fritzbox",
+    "fritzconnection": "fritz",
     "aiohasupervisor": "hassio",
     "aioshelly": "shelly",
     "pymetno": "met",
@@ -101,7 +102,7 @@ def installed_manifest_requirement(integration: str, library: str) -> str | None
     requirements: list[str] = json.loads(path.read_text(encoding="utf-8")).get("requirements", [])
     for requirement in requirements:
         name, _, version = requirement.partition("==")
-        if name.strip().lower() == library:
+        if name.partition("[")[0].strip().lower() == library:
             return version.strip()
     return None
 

@@ -48,6 +48,11 @@ dev = [
     # Bump together with Home Assistant; Dependabot ignores them.
     "paho-mqtt==2.1.0",
     "pyfritzhome==0.6.21",
+    # The client library of Home Assistant's FRITZ!Box Tools integration (fritz), pinned the same
+    # way (homeassistant/components/fritz/manifest.json), without its extra for QR codes. The
+    # test of guest mode's question runs the real integration with the box's answers played
+    # (work package 103).
+    "fritzconnection==1.15.1",
     # The client library of Home Assistant's Supervisor integration (hassio), pinned the same way
     # (homeassistant/components/hassio/manifest.json). The MQTT integration's config flow imports
     # hassio, so without it every test that sets up MQTT fails with "Platform mqtt.config_flow not

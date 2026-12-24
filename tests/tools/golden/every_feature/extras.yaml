@@ -59,6 +59,11 @@ views:
         While a guest stays, the home keeps running when you leave.
         `cave/heating.yaml`, `guest_mode` · Guide: `docs/phone-and-remote.md`
 
+        **Question about a new device** · Not set up
+        Asks once whether a guest is staying when a new device joins the Wi-Fi.
+        Needs first: `guest_mode`
+        `cave/heating.yaml`, `guest_mode.ask_new_devices` · Guide: `docs/phone-and-remote.md`
+
         **Mould protection** · Not set up
         Warns when a room stays too damp for its coldest wall.
         To set it up: `mould: {}` in `cave/heating.yaml`.

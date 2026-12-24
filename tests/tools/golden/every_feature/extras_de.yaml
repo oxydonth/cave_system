@@ -61,6 +61,11 @@ views:
         Solange ein Gast da ist, läuft zu Hause alles weiter, wenn ihr geht.
         `cave/heating.yaml`, `guest_mode` · Anleitung: `docs/phone-and-remote.md`
 
+        **Frage bei einem neuen Gerät** · Nicht eingerichtet
+        Fragt einmal, ob ein Gast bleibt, wenn ein neues Gerät ins WLAN kommt.
+        Braucht zuerst: `guest_mode`
+        `cave/heating.yaml`, `guest_mode.ask_new_devices` · Anleitung: `docs/phone-and-remote.md`
+
         **Schimmelschutz** · Nicht eingerichtet
         Warnt, wenn ein Raum für seine kälteste Wand zu lange zu feucht ist.
         Zum Einrichten: `mould: {}` in `cave/heating.yaml`.

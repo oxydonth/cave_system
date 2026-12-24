@@ -1645,6 +1645,12 @@ def _guest(err: _Collector, value: object, presence: tuple[str, ...]) -> GuestCo
             )
     if "recipients" in data:
         values["recipients"] = _recipients(err, data["recipients"], "guest_mode")
+    if "ask_new_devices" in data:
+        ask = data["ask_new_devices"]
+        if isinstance(ask, bool):
+            values["ask_new_devices"] = ask
+        else:
+            err.add("guest_mode.ask_new_devices", f"must be true or false, but is {_describe(ask)}")
     return None if entity is None else GuestConfig(entity, **values)
 
 

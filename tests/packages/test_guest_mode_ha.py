@@ -52,6 +52,7 @@ TV_FILE: dict[str, Any] = {
     "name": "TV",
     "tv": TV,
     "cast": CAST,
+    "room": "living_room",
     "welcome": {"video": "example-id_", "from": "14:00", "until": "21:00", "volume": 30},
 }
 
@@ -233,3 +234,22 @@ async def test_an_arrival_after_guest_mode_has_ended_lights_the_lamp_and_starts_
 
     assert stand.of(HALL) == ["turn_on"]
     assert "turn_on" in stand.of(TV)
+
+
+async def test_a_guest_alone_switches_the_tv_on_and_it_stays_on(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Guest mode and the TV in its room (concept section 23, F16) together."""
+    home, stand = await set_up(hass, freezer, at=12, guest="on", phone="home")
+    home.set(PHONE, "not_home")
+    await passes(hass, freezer, 60 * MIN)
+    stand.calls.clear()
+
+    await hass.services.async_call(
+        "input_button", "press", {"entity_id": "input_button.cave_tv_on"}, blocking=True
+    )
+    await settle()
+    home.set(TV, "on")
+    await passes(hass, freezer, 60 * MIN)
+
+    assert stand.of(TV) == ["turn_on"]

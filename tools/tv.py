@@ -219,7 +219,7 @@ class Welcome:
 
 @dataclass(frozen=True)
 class Household:
-    """What the music reads of ``heating.yaml``: nothing else of it."""
+    """What the TV's file reads of ``heating.yaml``: nothing else of it."""
 
     presence: tuple[str, ...] = ()
     holiday: bool = False
@@ -232,7 +232,7 @@ class Household:
 
 
 def household_of(data: object) -> Household:
-    """The parts of a parsed ``heating.yaml`` that the music reads. ``cave_heating``'s own
+    """The parts of a parsed ``heating.yaml`` that the TV's file reads. ``cave_heating``'s own
     validator judges that file."""
     if not isinstance(data, Mapping):
         return Household()

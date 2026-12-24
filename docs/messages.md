@@ -131,6 +131,7 @@ table, then this page.
 | Guest mode is on: the home keeps running. | Der Gastmodus ist an: Zu Hause läuft alles weiter. |
 | Guest mode has been on for a day. Switch it off when it is no longer needed. | Der Gastmodus ist seit einem Tag an. Schalte ihn aus, wenn er nicht mehr gebraucht wird. |
 | Guest mode has been on for {days} days. Switch it off when it is no longer needed. | Der Gastmodus ist seit {days} Tagen an. Schalte ihn aus, wenn er nicht mehr gebraucht wird. |
+| A new device is on the Wi-Fi. Is a guest staying? | Ein neues Gerät ist im WLAN. Bleibt ein Gast? |
 | Heating | Heizung |
 | {value} °C | {value} °C |
 | {day}: {value} °C | {day}: {value} °C |
@@ -977,6 +978,8 @@ table, then this page.
 | Keeps every room low until shortly before you return. | Hält alle Räume niedrig, bis kurz vor der Rückkehr. |
 | Guest mode | Gastmodus |
 | While a guest stays, the home keeps running when you leave. | Solange ein Gast da ist, läuft zu Hause alles weiter, wenn ihr geht. |
+| Question about a new device | Frage bei einem neuen Gerät |
+| Asks once whether a guest is staying when a new device joins the Wi-Fi. | Fragt einmal, ob ein Gast bleibt, wenn ein neues Gerät ins WLAN kommt. |
 | Holiday from a calendar | Urlaub aus einem Kalender |
 | Takes holidays from the events of a calendar. | Übernimmt Urlaube aus den Terminen eines Kalenders. |
 | Mould protection | Schimmelschutz |
