@@ -2167,6 +2167,247 @@ def test_only_the_tvs_entity_may_be_played_and_nothing_is_called_by_itself(
     assert card.calls() == []
 
 
+# --- the TV in its room (concept section 23, F16) ------------------------------------------------
+
+LOOKS = ("plan", "neon-plan")
+STARTING = "The TV is being switched on. If it stays off, tap again in half a minute."
+
+
+def tv_on_plan(browser: Browser, name: str, **options: Any) -> cards.Card:
+    return cards.open_card(browser, name, cards.tv_plan_config(), **options)
+
+
+def the_tv(card: cards.Card, state: str | None) -> None:
+    card.js(
+        "([e, s]) => { if (s === null) { const rest = {...states}; delete rest[e]; "
+        "states = rest; } "
+        "else S(e, s); push(); }",
+        [TV, state],
+    )
+    card.wait(150)
+
+
+def seen(card: cards.Card) -> tuple[str, str, bool, str | None]:
+    """The TV's symbol: its icon, its words, whether it is lit, and the word under it."""
+    return tuple(  # type: ignore[return-value]
+        card.js(
+            "() => { const b = sr('[data-tv]'), w = sr('[data-tvl]'); return ["
+            "b.querySelector('ha-icon').getAttribute('icon'), b.getAttribute('aria-label'), "
+            "b.classList.contains('on'), w.hidden ? null : w.textContent]; }"
+        )
+    )
+
+
+def tap_tv(card: cards.Card) -> list[tuple[str, str, str]]:
+    card.calls()
+    card.js("() => sr('[data-tv]').click()")
+    card.wait(100)
+    return [(domain, service, data["entity_id"]) for domain, service, data in card.calls()]
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_tv_on_the_plan_says_on_off_or_lost_and_a_tap_presses_the_right_button(
+    browser: Browser, name: str
+) -> None:
+    card = tv_on_plan(browser, name)
+    notices = "() => (window.notices ||= [])"
+    card.js(
+        "() => { window.notices = []; "
+        "card.addEventListener('hass-notification', e => notices.push(e.detail.message)); }"
+    )
+
+    the_tv(card, "on")
+    assert seen(card) == ("mdi:television-play", "Living room TV: on", True, None)
+    assert tap_tv(card) == [("input_button", "press", "input_button.cave_tv_off")]
+
+    the_tv(card, "off")
+    assert seen(card) == ("mdi:television", "Living room TV: off", False, None)
+    assert tap_tv(card) == [("input_button", "press", "input_button.cave_tv_on")]
+    assert card.js(notices) == [STARTING]
+    the_tv(card, "on")
+    assert tap_tv(card) == [], "a second tap just after the press switches nothing off"
+    card.wait(5000)
+    assert tap_tv(card) == [("input_button", "press", "input_button.cave_tv_off")]
+    card.js("() => { notices.length = 0; }")
+
+    for state in ("unavailable", "unknown", None):
+        the_tv(card, state)
+        assert seen(card) == (
+            "mdi:television-off",
+            "Living room TV: off, Not reachable",
+            False,
+            "Not reachable",
+        )
+        assert tap_tv(card) == [], state
+    assert card.js(notices) == ["The TV cannot be reached. Switch it on with its remote."] * 3
+    assert card.errors == []
+    assert card.requests == []
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_a_long_press_on_the_tv_opens_no_dialog_with_a_power_key(
+    browser: Browser, name: str
+) -> None:
+    card = tv_on_plan(browser, name)
+    x, y, *_ = card.js("centre('[data-tv]')")
+
+    card.page.mouse.move(x, y)
+    card.page.mouse.down()
+    card.wait(800)
+    card.page.mouse.up()
+    card.wait(200)
+
+    assert card.js("events") == []
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"entity": "switch.heater"},
+        {"on": "input_button.cave_everything_off"},
+        {"off": "input_button.cave_tv_on"},
+    ],
+    ids=["entity", "on", "off"],
+)
+def test_the_plan_card_takes_no_other_tv_and_buttons(
+    browser: Browser, wrong: dict[str, str]
+) -> None:
+    config = cards.tv_plan_config()
+    config["floors"][0]["tv"] |= wrong
+    card = cards.open_card(browser, "plan", None)
+
+    refused = card.js(
+        "c => { try { document.createElement('cave-plan-card').setConfig(c); return false; } "
+        "catch { return true; } }",
+        config,
+    )
+
+    assert refused
+
+
+def _boxes(card: cards.Card, selector: str) -> list[list[float]]:
+    return card.js(
+        "q => all(q).filter(e => e.getClientRects().length).map(e => { "
+        "const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; })",
+        selector,
+    )
+
+
+@pytest.mark.parametrize("name", LOOKS)
+@pytest.mark.parametrize("size", [PHONE, TABLET, (1280, 800)])
+def test_the_tv_overlaps_no_lamp_no_value_and_no_name(
+    browser: Browser, name: str, size: tuple[int, int]
+) -> None:
+    card = tv_on_plan(browser, name, size=size)
+
+    for state in ("off", "unavailable"):
+        the_tv(card, state)
+        mine = _boxes(card, "[data-tv], [data-tvl]")
+        others = _boxes(card, "[data-switch], [data-machine] i, .r .n, .r .t, .r .s, .lab")
+        assert mine
+        for a in mine:
+            for b in others:
+                apart = a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+                assert apart, (state, a, b)
+
+
+@pytest.mark.parametrize("name", ["wall", "neon"])
+def test_the_wall_has_switch_on_only_while_the_tv_is_off_and_only_with_the_button(
+    browser: Browser, name: str
+) -> None:
+    card = tv_switch(browser, name)
+    for state in ("on", "unavailable"):
+        tv_is(card, state)
+        assert card.js("() => all('.tvkey[data-k=on]').length") == 0
+
+    tv_is(card, "off")
+    assert card.js("() => all('.tvkey').map(b => b.getAttribute('aria-label'))") == ["Switch on"]
+    card.calls()
+    card.js("() => sr('.tvkey').click()")
+    card.wait(100)
+
+    assert [(d, s, x["entity_id"]) for d, s, x in card.calls()] == [
+        ("input_button", "press", "input_button.cave_tv_on")
+    ]
+    tv_is(card, "on")
+    card.js("() => sr('.tvkey[data-k=off]').click()")
+    card.wait(100)
+    assert card.calls() == [], "a second tap just after the press switches nothing off"
+    card.wait(5000)
+    card.js("() => sr('.tvkey[data-k=off]').click()")
+    card.wait(100)
+    assert [(d, s, x["entity_id"]) for d, s, x in card.calls()] == [
+        ("input_button", "press", "input_button.cave_tv_off")
+    ]
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_after_a_failed_press_on_the_plan_the_tv_can_be_tapped_again_at_once(
+    browser: Browser, name: str
+) -> None:
+    card = tv_on_plan(browser, name)
+    the_tv(card, "off")
+    card.js("() => { refuse = true; }")
+    assert tap_tv(card) == [("input_button", "press", "input_button.cave_tv_on")]
+
+    card.js("() => { refuse = false; }")
+
+    assert tap_tv(card) == [("input_button", "press", "input_button.cave_tv_on")]
+    assert tap_tv(card) == [], "this press worked, so the pause holds"
+
+
+def tv_switch(browser: Browser, name: str) -> cards.Card:
+    """The wall with the button "Switch on" beside "Switch off"."""
+    config = {
+        "entity": TV,
+        "name": "Living room TV",
+        "off": "input_button.cave_tv_off",
+        "on": "input_button.cave_tv_on",
+        "apps": [],
+    }
+    words = cards.wall_config()["words"] + render_dashboard._wall_words(["tv", "tv_switch"])
+    return with_tv(browser, name=name, config={"tv": config, "words": words})
+
+
+def tap_key(card: cards.Card, key: str) -> list[str]:
+    """The entities of the calls that a tap on this key of the TV makes."""
+    card.calls()
+    card.js("k => sr(`.tvkey[data-k=${k}]`).click()", key)
+    card.wait(100)
+    return [data["entity_id"] for _, _, data in card.calls()]
+
+
+@pytest.mark.parametrize("name", ["wall", "neon"])
+def test_the_walls_pause_after_switch_on_outlives_a_redrawn_row(
+    browser: Browser, name: str
+) -> None:
+    card = tv_switch(browser, name)
+    tv_is(card, "off")
+    assert tap_key(card, "on") == ["input_button.cave_tv_on"]
+    card.js("() => { sr('cave-tv-card').old = true; }")
+
+    card.js("e => { S(e, 'on'); push(); }", cards.wall_config()["lamps"][0]["entity"])
+    tv_is(card, "on")
+
+    assert not card.js("() => !!sr('cave-tv-card').old"), "the row was not redrawn"
+    assert tap_key(card, "off") == []
+
+
+@pytest.mark.parametrize("name", ["wall", "neon"])
+def test_after_a_failed_switch_on_the_walls_switch_off_works_at_once(
+    browser: Browser, name: str
+) -> None:
+    card = tv_switch(browser, name)
+    tv_is(card, "off")
+    card.js("() => { refuse = true; }")
+    assert tap_key(card, "on") == ["input_button.cave_tv_on"]
+    card.js("() => { refuse = false; }")
+
+    tv_is(card, "on")
+
+    assert tap_key(card, "off") == ["input_button.cave_tv_off"]
+
+
 # ------------------------------------------- the floor plan in the neon look (work package 86)
 
 PLAN_TAB, ROOMS_TAB = "/cave-neon/plan", "/cave-neon/neon"

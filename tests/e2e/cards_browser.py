@@ -7,6 +7,7 @@ is refused and recorded, so a card that fetches anything fails its test.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from playwright.sync_api import Browser, Page
 
 from tools import lamps as lamp_file
 from tools import plan as plan_file
+from tools import tv as tv_file
 from tools.render_dashboard import (
     NEON,
     parse_home,
@@ -150,6 +152,19 @@ def plan_config(floors: int = 2) -> dict[str, Any]:
     return without_language(card)
 
 
+TV = tv_file.Tv(name="Living room TV", tv="media_player.living_room_tv", placed=True)
+TV_AT = [430, 370]
+
+
+def tv_plan_config(floors: int = 2, at: list[int] | None = None) -> dict[str, Any]:
+    """The plan card with the TV in the living room (concept section 23, F16)."""
+    plan = floor_plan(floors)
+    ground = replace(plan.floors[0], tv=tuple(at or TV_AT))
+    plan = replace(plan, floors=(ground, *plan.floors[1:]))
+    machines = parse_laundry(yaml.safe_load(LAUNDRY))
+    return without_language(plan_card(plan, home(), lamps(1), machines, TV))
+
+
 def neon_views(floors: int = 2) -> dict[str, dict[str, Any]]:
     """The cards of the neon dashboard of a home with a plan, by their views' addresses, as the
     generator writes them."""
@@ -172,12 +187,12 @@ customElements.define("ha-icon", class extends HTMLElement {
   connectedCallback() { this.style.cssText = "display:inline-block;width:var(--mdc-icon-size,24px);"
     + "height:var(--mdc-icon-size,24px);background:currentColor;border-radius:30%"; } });
 window.calls = []; window.wsCalls = []; window.events = []; window.locations = [];
-window.language = "en"; window.delay = 10; window.states = {};
+window.language = "en"; window.delay = 10; window.refuse = false; window.states = {};
 window.addEventListener("hass-more-info", e => events.push(e.detail.entityId));
 window.addEventListener("location-changed", () => locations.push(location.pathname));
 window.S = (e, s, a = {}) => { states = {...states, [e]: {entity_id: e, state: s, attributes: a}}; };
 window.hass = () => ({states, locale: {language},
-  callService: (d, s, x) => { calls.push([d, s, x]); return new Promise(r => setTimeout(r, delay)); },
+  callService: (d, s, x) => { calls.push([d, s, x]); return new Promise((r, no) => setTimeout(refuse ? no : r, delay, refuse ? new Error("refused") : undefined)); },
   callWS: async m => { wsCalls.push(m.type); const o = {}, now = Date.now() / 1000;
     for (const i of m.entity_ids) o[i] = [...Array(40)].map((_, k) => ({s: String(20 + Math.sin(k / 5)), lu: now - 86400 + k * 2160}));
     return o; }});
@@ -210,6 +225,7 @@ STATES = """([config, extra]) => {
   S("sensor.cave_outdoor_temperature", "6.4"); S("sensor.garden_humidity", "80");
   S("weather.cave_outdoor", "cloudy", {temperature: 3.5}); S("select.cave_home_mode", "auto");
   for (const m of config.machines || config.floors.flatMap(f => f.machines || [])) S(m.entity, "idle");
+  for (const f of config.floors || []) if (f.tv) S(f.tv.entity, "off");
 }"""  # noqa: E501
 
 

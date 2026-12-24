@@ -1,15 +1,16 @@
 /* cave-plan-card: the home's floor plan as one Home Assistant card (concept sections 6 and 10),
    drawn from the card's configuration, which tools/render_dashboard.py makes from cave/plan.yaml
    and the other applied files. No dependencies and no connection of its own. It switches only the
-   lamps and the guest-mode switches of its configuration (_may); everything else only shows. */
+   lamps and the guest-mode switches of its configuration, and the TV through its two buttons
+   (_may); everything else only shows. */
 const TEXT = {
   en: {target: "Target", off: "Off", on: "on", offWord: "off", running: "running", done: "done", stopped: "interrupted", idle: "off",
-    unreachable: "Not reachable", home: "home", out: "out", unknown: "unknown", outside: "Outside", guest: "Guest mode", minutes: "min", hours: "h",
+    unreachable: "Not reachable", noTv: "The TV cannot be reached. Switch it on with its remote.", tvStarting: "The TV is being switched on. If it stays off, tap again in half a minute.", home: "home", out: "out", unknown: "unknown", outside: "Outside", guest: "Guest mode", minutes: "min", hours: "h",
     "clear-night": "Clear", cloudy: "Cloudy", fog: "Fog", hail: "Hail", lightning: "Thunderstorm", "lightning-rainy": "Thunderstorm",
     partlycloudy: "Partly cloudy", pouring: "Heavy rain", rainy: "Rain", snowy: "Snow", "snowy-rainy": "Sleet", sunny: "Sunny",
     windy: "Windy", "windy-variant": "Windy", exceptional: "Severe weather", failed: "That did not work"},
   de: {target: "Ziel", off: "Aus", on: "an", offWord: "aus", running: "läuft", done: "fertig", stopped: "unterbrochen", idle: "aus",
-    unreachable: "nicht erreichbar", home: "zu Hause", out: "unterwegs", unknown: "unbekannt", outside: "Außen", guest: "Gastmodus", minutes: "Min.", hours: "Std.",
+    unreachable: "nicht erreichbar", noTv: "Der Fernseher ist nicht erreichbar. Schalte ihn mit seiner Fernbedienung ein.", tvStarting: "Der Fernseher wird eingeschaltet. Bleibt er aus, tippe in einer halben Minute noch einmal.", home: "zu Hause", out: "unterwegs", unknown: "unbekannt", outside: "Außen", guest: "Gastmodus", minutes: "Min.", hours: "Std.",
     "clear-night": "Klar", cloudy: "Bewölkt", fog: "Nebel", hail: "Hagel", lightning: "Gewitter", "lightning-rainy": "Gewitter",
     partlycloudy: "Leicht bewölkt", pouring: "Starkregen", rainy: "Regen", snowy: "Schnee", "snowy-rainy": "Schneeregen", sunny: "Sonnig",
     windy: "Windig", "windy-variant": "Windig", exceptional: "Unwetter", failed: "Hat nicht geklappt"},
@@ -65,6 +66,7 @@ button.r{pointer-events:auto}
 @container (max-width:350px){.r{font-size:9.2px;padding-top:.35em}.sw.pill{width:44px;padding:0;justify-content:center}.sw.pill span{display:none}}
 @container (max-width:520px){.r.up .v{justify-content:flex-start}.r.down .v{justify-content:flex-end}}   /* clear of a machine in the room */
 @media (max-width:600px){.sw.pill{padding:0 10px;gap:5px;font-size:12px}.sw.pill ha-icon{--mdc-icon-size:20px}}
+.tvl{position:absolute;transform:translate(-50%,max(24px,3cqw));font-size:clamp(10px,1.7cqw,13px);white-space:nowrap;color:var(--ink2);background:rgba(20,16,38,.85);padding:0 .35em;border-radius:.4em;pointer-events:none}.tvl[hidden]{display:none}@container (max-width:520px){.tvl{display:none}}   /* no room for the word: the struck icon and a tap say it */
 .dev{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:4px;min-width:44px;font-size:clamp(11px,2cqw,15px);line-height:1.2;color:var(--ink2);white-space:nowrap;text-align:center}
 .dev i{width:max(48px,7cqw);height:max(48px,7cqw);border-radius:50%;display:grid;place-items:center;background:rgba(20,16,38,.75);border:1px solid rgba(255,255,255,.22)}.dev ha-icon{--mdc-icon-size:max(28px,4cqw)}
 .dev b{display:block;font-weight:600;color:var(--ink)}.dev.running i{border-color:#ffb45c;box-shadow:0 0 18px rgba(255,180,92,.6)}.dev.running ha-icon{color:#ffb45c;animation:turn 3s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
@@ -78,13 +80,16 @@ button.r{pointer-events:auto}
 class CavePlanCard extends HTMLElement {
   setConfig(c) {
     if (!c || !Array.isArray(c.floors) || !c.floors.length) throw new Error("floors is missing");
-    const may = [];
+    const may = [], press = [];
     const take = (entity, pattern) => { if (!ENTITY.test(entity) || !pattern.test(entity)) throw new Error(`not an entity this card may switch: ${entity}`); may.push(entity); };
     for (const f of c.floors) {
       for (const l of f.lamps || []) take(l.entity, /^(switch|light)\./);
       for (const r of f.rooms || []) if (r.switch) take(r.switch.entity, /^input_boolean\./);
+      if (f.tv) { const t = f.tv;
+        if (!/^media_player\.[a-z0-9_]+$/.test(t.entity) || t.on !== "input_button.cave_tv_on" || t.off !== "input_button.cave_tv_off") throw new Error(`not a TV this card may switch: ${t.entity}`);
+        press.push(t.on, t.off); this._tv = t; }
     }
-    this._may = {"homeassistant.toggle": may}; this._c = c; this._sig = {};
+    this._may = {"homeassistant.toggle": may, "input_button.press": press}; this._c = c; this._sig = {};
     if (!this.shadowRoot) { this.attachShadow({mode: "open"}); this._listen(); }
     this._build(); if (this._h) this._draw();
   }
@@ -126,7 +131,7 @@ class CavePlanCard extends HTMLElement {
         (f.arrows || []).map(a => `<path class="mk" d="${arrow(a.points)}"/>`).join("");
       const tile = (box, name, extra, cls, attrs, tag) => `<${tag} class="r ${cls} ${box[2] / vw < .15 ? "narrow slim" : box[2] / vw < .2 ? "narrow" : ""}" style="${pos(box[0], box[1])};width:${box[2] / vw * 100}%;height:${box[3] / vh * 100}%" ${attrs}><span class="n">${esc(name).replace(/\|/g, "&shy;")}</span>${extra}</${tag}>`;
       const swAt = r => { const b = r.label_box || boxOf(r.shape); return r.switch.at || [b[0] + b[2] / 2, b[1] + b[3] - 30]; };
-      const things = [...(f.machines || []), ...lamps].map(x => x.at).concat(rooms.filter(r => r.switch).map(swAt));
+      const things = [...(f.machines || []), ...lamps, ...(f.tv ? [f.tv] : [])].map(x => x.at).concat(rooms.filter(r => r.switch).map(swAt));
       // A room with a machine moves its values to a half that has no symbol in or near it, if there is one.
       const aside = r => { const [x, y, w, h] = r.label_box || boxOf(r.shape), near = vw / 12;
         const free = (a, b) => !things.some(([p, q]) => +p > x - near && +p < x + w + near && +q >= a && +q <= b);
@@ -135,6 +140,7 @@ class CavePlanCard extends HTMLElement {
         outside.filter(o => o.label).map(o => tile(boxOf(o.shape), o.label, "", "other", "", "div")).join("") +
         rooms.filter(r => r.switch).map(r => `<button class="sw pill" style="${pos(...swAt(r))}" data-switch="${esc(r.switch.entity)}"><ha-icon icon="mdi:account-group"></ha-icon><span></span></button>`).join("") +
         lamps.map(l => `<button class="sw" style="${pos(l.at[0], l.at[1])}" data-switch="${esc(l.entity)}" aria-label="${esc(l.name)}" title="${esc(l.name)}"><ha-icon icon="mdi:floor-lamp"></ha-icon></button>`).join("") +
+        (f.tv ? `<button class="sw tv" style="${pos(f.tv.at[0], f.tv.at[1])}" data-tv="1"><ha-icon icon="mdi:television"></ha-icon></button><span class="tvl" style="${pos(f.tv.at[0], f.tv.at[1])}" data-tvl="1" hidden></span>` : "") +
         (f.machines || []).map(m => `<button class="dev" style="${pos(m.at[0], m.at[1])}" data-machine="${esc(m.entity)}" data-more="${esc(m.entity)}"><i><ha-icon icon="${esc(m.icon)}"></ha-icon></i><span></span></button>`).join("") +
         (f.labels || []).map(l => `<span class="lab" style="${pos(l.at[0], l.at[1])}">${esc(l.text)}</span>`).join("");
       return `<section class="fl"><h2>${esc(f.name)}${i ? "" : `<span class="scale">${COLD}°<i></i>${WARM}°</span>`}</h2><div class="draw"><svg viewBox="${[vx, vy, vw, vh].join(" ")}" aria-hidden="true"><defs>
@@ -176,6 +182,13 @@ class CavePlanCard extends HTMLElement {
       const label = b.querySelector("span");
       if (label) this._put("l" + b.dataset.switch, label, esc(`${this._t("guest")} ${na ? "?" : on ? this._t("on") : this._t("offWord")}`));
     }
+    for (const b of this.$$("[data-tv]")) {            // on or off by its icon and its name, not by colour alone
+      const t = this._tv, state = this._st(t.entity)?.state, on = state === "on", na = !on && state !== "off";
+      const said = `${t.name}: ${on ? this._t("on") : this._t("offWord")}${na ? `, ${this._t("unreachable")}` : ""}`;
+      b.classList.toggle("on", on); b.classList.toggle("na", na); b.setAttribute("aria-pressed", on); b.setAttribute("aria-label", said); b.title = said;
+      this._put("tvi", b, `<ha-icon icon="${on ? "mdi:television-play" : na ? "mdi:television-off" : "mdi:television"}"></ha-icon>`);   // struck through: lost
+      const word = this.$("[data-tvl]"); word.hidden = !na; this._put("tvl", word, esc(this._t("unreachable")));
+    }
     for (const x of this.$$("[data-glow]")) x.setAttribute("opacity", this._st(x.dataset.glow)?.state === "on" ? 1 : 0);
   }
 
@@ -183,7 +196,14 @@ class CavePlanCard extends HTMLElement {
   // The one way to a service: homeassistant.toggle on this card's own lamps and guest-mode switches.
   _call(domain, service, data) {
     if (!this._may[`${domain}.${service}`]?.includes(data.entity_id)) return Promise.reject(new Error(`not allowed: ${domain}.${service}`));
-    return this._h.callService(domain, service, data).catch(e => this.dispatchEvent(new CustomEvent("hass-notification", {bubbles: true, composed: true, detail: {message: `${this._t("failed")}: ${e.message || e}`}})));
+    return this._h.callService(domain, service, data).catch(e => { if (data.entity_id === this._tv?.on) this._onAt = 0; this.dispatchEvent(new CustomEvent("hass-notification", {bubbles: true, composed: true, detail: {message: `${this._t("failed")}: ${e.message || e}`}})); });
+  }
+  _tvTap(t) {       // one key on the TV: each button only in the state it is for, nothing while it cannot be reached
+    const state = this._st(t.entity)?.state, say = key => this.dispatchEvent(new CustomEvent("hass-notification", {bubbles: true, composed: true, detail: {message: this._t(key)}}));
+    if (Date.now() - this._onAt < 5000) return say("tvStarting");   // an impatient second tap, once it is on, would switch it off
+    if (state === "off") { this._onAt = Date.now(); say("tvStarting"); this._call("input_button", "press", {entity_id: t.on}); }
+    else if (state === "on") this._call("input_button", "press", {entity_id: t.off});
+    else say("noTv");
   }
   _go(path) {       // only to the system's pages
     if (!PATH.test(path)) return;
@@ -196,8 +216,8 @@ class CavePlanCard extends HTMLElement {
     for (const n of ["pointerup", "pointercancel", "pointerleave"]) root.addEventListener(n, stop);
     root.addEventListener("contextmenu", e => { if (e.target.closest("[data-switch]")) e.preventDefault(); });
     root.addEventListener("click", e => { if (this._held && e.detail) { this._held = false; return; }
-      const b = e.target.closest("[data-switch],[data-more],[data-go]"); if (!b) return;
-      if (b.dataset.switch) this._call("homeassistant", "toggle", {entity_id: b.dataset.switch}); else if (b.dataset.go) this._go(b.dataset.go); else this._more(b.dataset.more); });
+      const b = e.target.closest("[data-switch],[data-tv],[data-more],[data-go]"); if (!b) return;
+      if (b.dataset.tv) this._tvTap(this._tv); else if (b.dataset.switch) this._call("homeassistant", "toggle", {entity_id: b.dataset.switch}); else if (b.dataset.go) this._go(b.dataset.go); else this._more(b.dataset.more); });
   }
 }
 if (!customElements.get("cave-plan-card")) customElements.define("cave-plan-card", CavePlanCard);

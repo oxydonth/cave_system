@@ -399,6 +399,11 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Starts a different song of a playlist each time.",
         "Beginnt jedes Mal mit einem anderen Lied einer Playlist.",
     ),
+    "extras_tv_room_name": _("TV in its room", "Fernseher im Zimmer"),
+    "extras_tv_room_what": _(
+        "On or off and a switch for both, on the room's page or on the floor plan.",
+        "An oder aus und beides schaltbar, auf der Seite des Zimmers oder im Grundriss.",
+    ),
     "extras_tv_receiver_name": _("Sound through a receiver", "Ton über einen Receiver"),
     "extras_tv_receiver_what": _(
         "The TV's sound comes from a receiver.",
@@ -1499,6 +1504,12 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "wall_tvPause": _("Pause", "Pause"),
     "wall_tvUp": _("Louder", "Lauter"),
     "wall_tvStop": _("Switch off", "Ausschalten"),
+    "wall_tvStart": _("Switch on", "Einschalten"),
+    "wall_tvStarting": _(
+        "The TV is being switched on. If it stays off, tap again in half a minute.",
+        "Der Fernseher wird eingeschaltet. "
+        "Bleibt er aus, tippe in einer halben Minute noch einmal.",
+    ),
     "wall_tvFailed": _("That did not work", "Hat nicht geklappt"),
     # --- the TV (concept section 23), by the file's language ---
     "tv_on": _("On", "An"),
@@ -1508,6 +1519,13 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein.",
     ),
     "tv_switch_off": _("Switch off", "Ausschalten"),
+    "tv_switch_on": _("Switch on", "Einschalten"),
+    "tv_room_on": _("{name}: on", "{name}: an"),
+    "tv_room_off": _("{name}: off", "{name}: aus"),
+    "tv_cannot": _(
+        "The TV cannot be reached. Switch it on with its remote.",
+        "Der Fernseher ist nicht erreichbar. Schalte ihn mit seiner Fernbedienung ein.",
+    ),
     "tv_welcome": _("Music when coming home", "Musik beim Heimkommen"),
 }
 

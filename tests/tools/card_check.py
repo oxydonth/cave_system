@@ -220,6 +220,11 @@ PARCELS_ONLY_AS = ONLY_AS | {
 }
 #: The wall card's one form of its own: it hands ``hass`` and its configuration to the TV card.
 WALL_OWN_AS = {"_h": ONLY_AS["_h"] + r'|this\.\$\("cave-tv-card"\)\?\.show\(this\._h, this\._c\)'}
+#: The plan card's table: its lamps and switches, and the TV's two buttons, in one written form.
+PLAN_OWN_AS = {
+    "_may": ONLY_AS["_may"]
+    + r'|this\._may = \{"homeassistant\.toggle": may, "input_button\.press": press\};'
+}
 
 
 def _look_only_as(look: Look) -> dict[str, str]:
@@ -359,7 +364,8 @@ SERVICES: dict[str, frozenset[str]] = {
             "input_button.press",
         }
     ),
-    "cave-plan-card.js": frozenset({"homeassistant.toggle"}),
+    # The TV on the plan only through its two buttons (concept section 23, F16).
+    "cave-plan-card.js": frozenset({"homeassistant.toggle", "input_button.press"}),
 }
 WEBSOCKET_CALLS: dict[str, tuple[str, ...]] = {
     TV: (),
@@ -597,7 +603,8 @@ def _general(name: str, text: str, source: Source) -> list[str]:
     elif name in LOOKS:
         forms = ONLY_AS | _look_only_as(LOOKS[name])
     else:
-        forms = ONLY_AS | (WALL_OWN_AS if name == "cave-wall-card.js" else {})
+        own = {"cave-wall-card.js": WALL_OWN_AS, "cave-plan-card.js": PLAN_OWN_AS}
+        forms = ONLY_AS | own.get(name, {})
     for word, form in forms.items():
         # The form is read with its strings (the source as written has the same positions).
         allowed = [m.span() for m in re.finditer(form, text)]

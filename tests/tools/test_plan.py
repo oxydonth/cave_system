@@ -381,3 +381,54 @@ def test_the_check_holds_the_system_cards_and_the_map_to_their_options() -> None
         f"{where}[0]: card option `service` is not allowed",
         f"{where}[1]: card option `camera_image` is not allowed",
     ]
+
+
+# --- The TV (work package 104) --------------------------------------------------------------------
+
+
+def _with_tv(floor: int = 0, value: object = None) -> dict[str, Any]:
+    data = _data()
+    data["floors"][floor]["tv"] = value if value is not None else {"at": [100, 100]}
+    return data
+
+
+def test_a_tv_is_placed_on_one_floor_and_only_where_there_is_a_tv_yaml() -> None:
+    assert _parse(_with_tv(), has_tv=True).floors[0].tv == (100, 100)
+    assert _parse(_data()).floors[0].tv is None
+    assert 'field "tv": the home has no tv.yaml' in " ".join(_errors(_with_tv()))
+
+
+@pytest.mark.parametrize(
+    ("value", "said"),
+    [
+        ([100, 100], 'field "tv": must be a mapping with at'),
+        ({}, 'field "tv.at": must be a point'),
+        ({"at": [100, 100], "id": "x"}, 'field "tv.id": is not a known field'),
+        ({"at": [-900, 100]}, "lies outside the floor's view_box"),
+    ],
+)
+def test_a_wrong_tv_is_named(value: object, said: str) -> None:
+    assert said in " ".join(_errors(_with_tv(value=value), has_tv=True))
+
+
+def test_the_tv_stands_once_in_the_file() -> None:
+    data = _with_tv()
+    data["floors"][1]["tv"] = {"at": [100, 100]}
+
+    assert 'Floor "cellar", field "tv": the TV is already placed' in " ".join(
+        _errors(data, has_tv=True)
+    )
+
+
+def test_the_command_takes_the_tv_yaml_as_the_proof_that_there_is_a_tv(tmp_path: Path) -> None:
+    text = yaml.safe_dump(_with_tv())
+    other = ["--lamps", str(HOME / "lamps.yaml"), "--laundry", str(HOME / "laundry.yaml")]
+    tv_file = tmp_path / "tv.yaml"
+    tv_file.write_text("version: 1\n", encoding="utf-8")
+
+    without = _validate(tmp_path, text, *other)
+    with_it = _validate(tmp_path, text, *other, "--tv", str(tv_file))
+
+    assert without.returncode == 1
+    assert "no tv.yaml" in without.stderr
+    assert with_it.returncode == 0, with_it.stderr

@@ -446,7 +446,9 @@ def test_the_household_of_a_heating_yaml() -> None:
         }
     )
 
-    assert found == tv.Household(("zone.home",), True, ("input_boolean.guest",))
+    assert found == tv.Household(
+        ("zone.home",), True, ("input_boolean.guest",), ("a", "b", "c", "d")
+    )
 
 
 def _home_with(tmp_path: Path, data: dict[str, Any]) -> tuple[Path, Path]:
@@ -646,3 +648,135 @@ def test_a_wrong_playlist_is_named_by_its_field_and_quotes_no_id(
     assert field in said
     assert PLAYLIST not in said
     assert "example-" not in said
+
+
+# ---- F16: the TV in its room and on the floor plan (work package 104) ---------------------------
+
+IN_A_ROOM = {**FILE, "room": "office"}
+ON_A_PLAN = (
+    "version: 2\nfloors:\n  - id: ground\n    name: Ground\n    view_box: [0, 0, 100, 100]\n"
+    "    rooms:\n      - {id: office, shape: {rect: [0, 0, 90, 90]}}\n    tv: {at: [70, 70]}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("room", "said"),
+    [
+        ("attic", '"attic" is not a room of heating.yaml; its rooms are: "office"'),
+        (5, "must be the id of a room"),
+        ("hall", "watched_rooms"),
+    ],
+)
+def test_a_room_that_is_no_heated_room_is_refused(room: object, said: str) -> None:
+    household = tv.Household(rooms=("office",), watched_rooms=("hall",))
+
+    with pytest.raises(tv.TvError) as raised:
+        tv.parse({**FILE, "room": room}, household=household)
+
+    assert said in " ".join(raised.value.errors)
+    assert raised.value.errors[0].startswith('Field "room"')
+
+
+def _files(tmp_path: Path, data: dict[str, Any]) -> tuple[Path, Path]:
+    path = tmp_path / "tv.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(ON_A_PLAN, encoding="utf-8")
+    return path, plan
+
+
+def _room_page(text: str) -> list[dict[str, Any]]:
+    (page,) = [v for v in yaml.safe_load(text)["views"] if v["path"] == "room-office"]
+    return [card for section in page["sections"] for card in section["cards"]]
+
+
+@pytest.mark.parametrize(
+    ("language", "on", "off", "lost"),
+    [
+        (
+            "en",
+            "Living room TV: on",
+            "Living room TV: off",
+            "The TV cannot be reached. Switch it on with its remote.",
+        ),
+        (
+            "de",
+            "Living room TV: an",
+            "Living room TV: aus",
+            "Der Fernseher ist nicht erreichbar. Schalte ihn mit seiner Fernbedienung ein.",
+        ),
+    ],
+)
+def test_the_rooms_page_has_one_tile_for_each_state_and_none_while_lost(
+    tmp_path: Path, language: str, on: str, off: str, lost: str
+) -> None:
+    path, _plan = _files(tmp_path, IN_A_ROOM)
+    cards = _room_page(render_file(HEATING, tv=path, language=language))
+
+    found = {
+        card["name"]: (card["entity"], card["icon"], card["visibility"][0]["state"])
+        for card in cards
+        if str(card.get("entity", "")).startswith("input_button.cave_tv")
+    }
+    assert found == {
+        on: (tv.OFF_BUTTON, "mdi:television-play", "on"),
+        off: (tv.ON_BUTTON, "mdi:television", "off"),
+    }
+    (said,) = [c for c in cards if lost in str(c.get("content", ""))]
+    assert said["visibility"] == [{"condition": "state", "entity": TV, "state_not": ["on", "off"]}]
+    assert "tap_action" not in said
+
+
+def test_a_tv_without_a_room_or_a_place_changes_nothing(tmp_path: Path) -> None:
+    path, plan = _files(tmp_path, FILE)
+    plan.write_text(ON_A_PLAN.replace("    tv: {at: [70, 70]}\n", ""), encoding="utf-8")
+
+    heating = render_file(HEATING, tv=path, plan=plan)
+    wall = render_wall_file(HEATING, tv=path, plan=plan, look=NEON)
+
+    assert tv.ON_BUTTON not in heating + wall
+    assert "tvStart" not in wall
+
+
+@pytest.mark.parametrize("placed_by", ["room", "plan"])
+def test_a_room_or_a_place_gives_the_start_view_and_the_wall_switch_on(
+    tmp_path: Path, placed_by: str
+) -> None:
+    path, plan = _files(tmp_path, IN_A_ROOM if placed_by == "room" else FILE)
+    place = plan if placed_by == "plan" else None
+
+    dashboard = render_file(HEATING, tv=path, plan=place)
+    start = [c for c in _cards(dashboard) if c.get("entity") == tv.ON_BUTTON]
+    wall = yaml.safe_load(render_wall_file(HEATING, tv=path, plan=place))
+    card = wall["views"][0]["cards"][0]
+
+    assert [c["visibility"][0]["state"] for c in start] == ["off"]
+    assert card["tv"]["on"] == tv.ON_BUTTON
+    assert ["en.tvStart", "Switch on"] in card["words"]
+    assert check_dashboard(yaml.safe_load(dashboard)) == []
+
+
+def test_the_generator_writes_the_floor_plan_and_switch_on_from_the_plan(tmp_path: Path) -> None:
+    path, plan = _files(tmp_path, FILE)
+    output, automations = tmp_path / "heating-dashboard.yaml", tmp_path / "automations"
+
+    code = main(
+        [
+            *(str(HEATING), str(output), "--tv", str(path), "--plan", str(plan)),
+            *("--automations", str(automations)),
+        ]
+    )
+
+    assert code == 0
+    written = yaml.safe_load((automations / "tv.yaml").read_text(encoding="utf-8"))
+    assert [item["id"] for item in written] == ["cave_tv_off", "cave_tv_on"]
+    for name in ("floor_plan.yaml", "neon.yaml", output.name):
+        assert TV in (tmp_path / name).read_text(encoding="utf-8"), name
+    floors = yaml.safe_load((tmp_path / "floor_plan.yaml").read_text(encoding="utf-8"))
+    assert floors["views"][0]["cards"][0]["floors"][0]["tv"] == {
+        "entity": TV,
+        "name": "Living room TV",
+        "at": [70, 70],
+        "on": tv.ON_BUTTON,
+        "off": tv.OFF_BUTTON,
+    }

@@ -1087,6 +1087,8 @@ table, then this page.
 | Plays music on the TV when somebody comes home. | Spielt Musik am Fernseher, wenn jemand heimkommt. |
 | A playlist instead of one video | Playlist statt eines Videos |
 | Starts a different song of a playlist each time. | Beginnt jedes Mal mit einem anderen Lied einer Playlist. |
+| TV in its room | Fernseher im Zimmer |
+| On or off and a switch for both, on the room's page or on the floor plan. | An oder aus und beides schaltbar, auf der Seite des Zimmers oder im Grundriss. |
 | Sound through a receiver | Ton über einen Receiver |
 | The TV's sound comes from a receiver. | Der Ton des Fernsehers kommt aus einem Receiver. |
 | Floor plan | Grundriss |
@@ -1614,9 +1616,15 @@ table, then this page.
 | Pause | Pause |
 | Louder | Lauter |
 | Switch off | Ausschalten |
+| Switch on | Einschalten |
+| The TV is being switched on. If it stays off, tap again in half a minute. | Der Fernseher wird eingeschaltet. Bleibt er aus, tippe in einer halben Minute noch einmal. |
 | That did not work | Hat nicht geklappt |
 | On | An |
 | Off | Aus |
 | Not reachable. Switch it on with its own remote control. | Nicht erreichbar. Schalte ihn mit seiner eigenen Fernbedienung ein. |
 | Switch off | Ausschalten |
+| Switch on | Einschalten |
+| {name}: on | {name}: an |
+| {name}: off | {name}: aus |
+| The TV cannot be reached. Switch it on with its remote. | Der Fernseher ist nicht erreichbar. Schalte ihn mit seiner Fernbedienung ein. |
 | Music when coming home | Musik beim Heimkommen |

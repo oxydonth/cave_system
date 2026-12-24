@@ -1200,7 +1200,12 @@ def test_the_plans_example_and_the_guides_block_are_valid() -> None:
             if "id" in room
         }
         found = plan.parse(
-            example, lamps.Heating(rooms=named), ("reading_lamp",), ("dryer",), edited=True
+            example,
+            lamps.Heating(rooms=named),
+            ("reading_lamp",),
+            ("dryer",),
+            edited=True,
+            has_tv=True,
         )
         assert [place.id for floor in found.floors for place in floor.lamps] == ["reading_lamp"]
         assert [place.id for floor in found.floors for place in floor.machines] == ["dryer"]

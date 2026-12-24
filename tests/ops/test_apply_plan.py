@@ -240,3 +240,20 @@ def test_the_check_of_an_applied_copy_takes_an_old_version(
     assert result.ok
     validator = next(args for args in seen if VALIDATOR in args)
     assert "--edited" not in validator
+
+
+def test_the_plans_validator_gets_the_tv_yaml_it_is_applied_with(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    write_token()
+    tv_yaml = "version: 1\nname: TV\ntv: media_player.tv\n"
+    home.tv.write_text(tv_yaml)
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 0, 0], seen)
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+    validator = next(args for args in seen if VALIDATOR in args)
+    assert "--tv" in validator
+    assert tv_yaml in seen[seen.index(validator) + 1]

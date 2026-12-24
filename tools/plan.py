@@ -4,17 +4,19 @@ Usage as the validator, inside the Home Assistant container (where PyYAML is ins
 ``./cave apply``, the update's check of a new release and ``cave restore`` run it::
 
     python /cave/tools/plan.py /config/cave/plan.yaml --heating /config/cave/heating.yaml \
-        [--lamps /config/cave/lamps.yaml] [--laundry /config/cave/laundry.yaml] [--edited]
+        [--lamps /config/cave/lamps.yaml] [--laundry /config/cave/laundry.yaml] \\
+        [--tv /config/cave/tv.yaml] [--edited]
 
 The file is optional. With it, the dashboard generator puts the floor plan card into the Plan tab
 (work package 70): the owner's geometry, drawn by the card, with the values of the rooms, the
 lamps and the machines. The rooms it may name are those of ``rooms`` and ``watched_rooms`` of the
 ``heating.yaml``, the lamps those of the ``lamps.yaml`` and the machines those of the
-``laundry.yaml`` it is applied with. Nothing it names is an entity: the generator derives every
-entity from those ids. Exit status 0 means the file is valid; one line on standard output says
-so. Exit status 1 means it is not valid or cannot be read: standard error gets one line saying
-so, followed by every problem found, one complete sentence per line, each naming the floor, room,
-lamp or machine and the field. Exit status 2 means the command was called wrongly.
+``laundry.yaml`` it is applied with; the TV only where there is a ``tv.yaml``. Nothing it
+names is an entity: the generator derives every entity from those ids. Exit status 0 means the file
+is valid; one line on standard output says so. Exit status 1 means it is not valid or cannot be
+read: standard error gets one line saying so, followed by every problem found, one complete sentence
+per line, each naming the floor, room, lamp or machine and the field. Exit status 2 means the
+command was called wrongly.
 
 Version 1 (the picture with positions in percent, work package 68) is not drawn any more. With
 ``--edited``, which ``cave apply`` passes, it is refused with a hint; without, which is how an
@@ -40,6 +42,7 @@ The file, version 2 (``homeassistant/plan.example.yaml`` is an example)::
           - {shape: {rect: [620, 20, 100, 300]}, label: Neighbour}
         lamps:    [{id: reading_lamp, at: [210, 260]}]
         machines: [{id: dryer, at: [500, 600]}]
+        tv:       {at: [300, 80]}       # optional, on one floor; needs a tv.yaml
         labels:   [{at: [60, 340], text: Entrance}]
         arrows:   [{points: [[60, 300], [60, 340]]}]
         walls_open: [[[420, 20], [420, 120]]]
@@ -91,6 +94,7 @@ FLOOR_KEYS: Final = (
     "outside",
     "lamps",
     "machines",
+    "tv",
     "labels",
     "arrows",
     "walls_open",
@@ -169,6 +173,7 @@ class Floor:
     arrows: tuple[tuple[Point, ...], ...] = ()
     walls_open: tuple[tuple[Point, Point], ...] = ()
     curtains: tuple[tuple[Point, Point], ...] = ()
+    tv: Point | None = None
 
 
 @dataclass(frozen=True)
@@ -190,6 +195,8 @@ class _Known:
     seen_rooms: dict[str, str] = field(default_factory=dict)
     seen_lamps: dict[str, str] = field(default_factory=dict)
     seen_machines: dict[str, str] = field(default_factory=dict)
+    tv: bool = False
+    seen_tv: str = ""
 
 
 def ids_of(data: object, key: str) -> tuple[str, ...]:
@@ -443,6 +450,23 @@ def _rooms(check: _Floor, raw: object, known: _Known) -> tuple[Room, ...]:
     return tuple(rooms)
 
 
+def _tv(check: _Floor, raw: object, known: _Known) -> Point | None:
+    """The floor's ``tv``: ``{at: [x, y]}``, once in the file, only in a home with a tv.yaml."""
+    if raw is None:
+        return None
+    if not known.tv:
+        check.fail("tv", "the home has no tv.yaml, so there is nothing to place; leave it out")
+    elif not isinstance(raw, Mapping):
+        check.fail("tv", f"must be a mapping with at, but is {lamp_file._describe(raw)}")
+    elif known.seen_tv:
+        check.fail("tv", f"the TV is already placed by {known.seen_tv}")
+    else:
+        check.keys("tv", raw, ("at",))
+        known.seen_tv = check.where
+        return check.point("tv.at", raw.get("at"))
+    return None
+
+
 def _floor(errors: list[str], index: int, raw: object, known: _Known, ids: set[str]) -> Floor:
     nothing = Floor("", "", (0, 0, 1, 1))
     if not isinstance(raw, Mapping):
@@ -538,6 +562,7 @@ def _floor(errors: list[str], index: int, raw: object, known: _Known, ids: set[s
         tuple(arrows),
         segments["walls_open"],
         segments["curtains"],
+        _tv(check, raw.get("tv"), known),
     )
 
 
@@ -548,9 +573,11 @@ def parse(
     machines: Sequence[str] | None = None,
     *,
     edited: bool = False,
+    has_tv: bool = False,
 ) -> Plan:
     """Validate a parsed ``plan.yaml`` against the heating's rooms and the ids of the lamps and
-    machines it is applied with (``None``: there is no ``lamps.yaml`` or ``laundry.yaml``).
+    machines it is applied with (``None``: there is no ``lamps.yaml`` or ``laundry.yaml``);
+    ``has_tv`` says that there is a ``tv.yaml``.
     An old version passes as ``outdated`` unless it is the file as edited (``edited``). Raises
     ``PlanError`` with every problem found."""
     if data is None:
@@ -584,6 +611,7 @@ def parse(
         errors.append(f'field "floors": has {len(raw)} floors; at most {MAX_FLOORS} are allowed')
         raw = []
     known = _Known([*heating.rooms, *sorted(heating.watched_rooms)], lamps, machines)
+    known.tv = has_tv
     ids: set[str] = set()
     floors = tuple(_floor(errors, index, item, known, ids) for index, item in enumerate(raw))
     if errors:
@@ -596,11 +624,13 @@ def load(
     heating: lamp_file.Heating,
     lamps: Sequence[str] | None,
     machines: Sequence[str] | None = None,
+    *,
+    has_tv: bool = False,
 ) -> Plan:
     """Read and validate a ``plan.yaml``."""
     data = _read(path)
     try:
-        return parse(data, heating, lamps, machines)
+        return parse(data, heating, lamps, machines, has_tv=has_tv)
     except PlanError as err:
         raise PlanError([f"{path}: {error}" for error in err.errors]) from None
 
@@ -642,6 +672,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--laundry", type=Path, help="the laundry.yaml it is applied with, in a home with one"
     )
     parser.add_argument(
+        "--tv", type=Path, help="the tv.yaml it is applied with, in a home with one"
+    )
+    parser.add_argument(
         "--edited",
         action="store_true",
         help="the file as a person edits it, as `cave apply` passes it: version 1 is refused",
@@ -654,7 +687,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         lamps = load_lamp_ids(args.lamps) if args.lamps is not None else None
         machines = load_machine_ids(args.laundry) if args.laundry is not None else None
-        plan = parse(_read(path), load_heating(args.heating), lamps, machines, edited=args.edited)
+        plan = parse(
+            _read(path),
+            load_heating(args.heating),
+            lamps,
+            machines,
+            edited=args.edited,
+            has_tv=args.tv is not None,
+        )
     except PlanError as err:
         count = len(err.errors)
         sys.stderr.write(f"{path} is not valid ({_count(count, 'problem')}):\n")
