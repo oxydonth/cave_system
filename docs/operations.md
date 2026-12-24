@@ -2361,7 +2361,7 @@ GHSA-69fq-xp46-6x23); Grype's two published advisories concern registry credenti
 workflow gives it none: it reads images saved to files, without Docker's socket.
 
 **CodeQL on a development machine.** The workflow's job `codeql` names the version (the bundle of
-its codeql-action, CodeQL 2.27.6 for v4.39.6) and the query suites (the default ones,
+its codeql-action, CodeQL 2.27.7 for v4.39.7) and the query suites (the default ones,
 `python-code-scanning.qls` and `actions-code-scanning.qls`), and reports everything on a pull
 request too. To run the same before pushing a new query or a change it might flag, from a clean
 checkout (no `.venv` in it), with that version's bundle from github/codeql-action's releases:
