@@ -479,6 +479,7 @@ class LaundryRuntime:
                     f"{machine_id}_care_{entry_id}",
                     say("care", name=name, count=count, task=entry.task),
                     ((action, say("care_done")),),
+                    later=True,
                 )
             )
 
@@ -589,6 +590,8 @@ class LaundryRuntime:
                 {"action": action, "title": written(title, language)}
                 for action, title in notify.buttons
             ]
+        if notify.later:
+            script_data["later"] = True
         shown = False
         for index, service in enumerate(self.config.recipients or (None,)):
             sent = script_data

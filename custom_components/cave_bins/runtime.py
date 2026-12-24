@@ -47,7 +47,18 @@ from .const import (
     STORAGE_VERSION,
 )
 from .dates import Dates, last_date, loads, read_mark
-from .due import COLLECTION, UNKNOWN, Message, Next, Sent, drop_ahead, due, known, next_dates
+from .due import (
+    COLLECTION,
+    RUNNING_OUT,
+    UNKNOWN,
+    Message,
+    Next,
+    Sent,
+    drop_ahead,
+    due,
+    known,
+    next_dates,
+)
 from .form import FORM_CHANGED, NOT_A_CALENDAR, FormError, fetch
 from .ics import CalendarError, read
 from .language import Date, Joined, current, written
@@ -399,6 +410,15 @@ class BinsRuntime:
                 sent = {**data, "tag": tag}
                 if message.kind == COLLECTION:
                     sent["tv"] = True  # the next day's bins are shown on the TV (section 23.2)
+                # It can wait for the daily summary while the first date it names is at least
+                # two days away: an entry for tomorrow would be read on the day itself.
+                first = None
+                if message.kind == UNKNOWN:
+                    first = message.days[0]
+                elif message.kind == RUNNING_OUT:
+                    first = message.last
+                if first is not None and first >= self.today() + timedelta(days=2):
+                    sent["later"] = True
                 await self.hass.services.async_call("script", NOTIFY_SCRIPT, sent, blocking=True)
                 return
         except Exception as err:  # a notification never stops the rules

@@ -160,6 +160,7 @@ from .mould import MouldGuard, assess
 from .open_windows import report
 from .open_windows import sources as window_sources
 from .preheat import Preheat
+from .radiator_check import NOHEAT_KEY
 from .radiator_check import View as RadiatorView
 from .room_features import PREHEAT_CHECKPOINT as PREHEAT_CHECKPOINT
 from .room_features import CorrectionFeature, PreheatFeature, correction_hold
@@ -1131,6 +1132,8 @@ class HeatingRuntime:
                 actions=actions,
                 tag=True,
                 notify_service=service,
+                # Found over weeks, it can wait; that the home gets cold, or warm again, not.
+                later=message.key != NOHEAT_KEY,
             )
 
     def wanted_mould_sensors(self) -> set[str]:
@@ -2449,7 +2452,7 @@ class HeatingRuntime:
         self, message: Message, recipients: Sequence[str], still: Callable[[], bool]
     ) -> None:
         """The message, sent as the airing reminder's; not if it was removed meanwhile (DA9)."""
-        self._send_stored(message, recipients, "dry air", still)
+        self._send_stored(message, recipients, "dry air", still, later=True)
 
     @callback
     def set_dry_air(self, on: bool) -> None:
@@ -2467,6 +2470,7 @@ class HeatingRuntime:
         recipients: Sequence[str],
         what: str,
         still: Callable[[], bool] | None = None,
+        later: bool = False,
     ) -> None:
         """Send a message whose day is in the state file, once for each recipient; ``still``,
         asked after the file is written, says whether it is still to go."""
@@ -2496,6 +2500,7 @@ class HeatingRuntime:
                     actions=actions,
                     tag=True,
                     notify_service=service,
+                    later=later,
                 )
 
         self.entry.async_create_task(self.hass, send(), f"{DOMAIN} {what}", eager_start=False)
@@ -2561,6 +2566,7 @@ class HeatingRuntime:
         tag: bool = False,
         notify_service: str | None = None,
         tv: bool = False,
+        later: bool = False,
     ) -> None:
         """Through ``script.cave_notify``, or in the UI while that script does not exist (S9).
 
@@ -2571,7 +2577,8 @@ class HeatingRuntime:
         notification id as its field ``tag``, which the phone app replaces and clears by.
         ``notify_service`` names the notify action that gets the copy instead of the one in
         ``input_text.cave_notify_service`` (the script's field of that name, section 6).
-        ``tv`` asks the script to show the copy on the TV too (section 23.2, F14).
+        ``tv`` asks the script to show the copy on the TV too (section 23.2, F14). ``later`` says
+        that the copy can wait for the daily summary (the script's field, section 6).
         """
         notification_id = f"{DOMAIN}_{note.key}"
         logged = _logged(note.key)
@@ -2599,6 +2606,8 @@ class HeatingRuntime:
                         script_data = {**script_data, "notify_service": notify_service}
                     if tv and copy:
                         script_data = {**script_data, "tv": True}
+                    if later:
+                        script_data = {**script_data, "later": True}
                     await self.hass.services.async_call(
                         "script", NOTIFY_SCRIPT, script_data, blocking=True
                     )

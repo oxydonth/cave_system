@@ -227,6 +227,7 @@ async def test_the_message_once_with_its_words_and_its_button(
     action = f"CAVE_LAUNDRY_CARE:washing_machine|lint|{int(SINCE)}"
     assert message.data["actions"] == [{"action": action, "title": "Done"}]
     assert "tv" not in message.data
+    assert message.data["later"] is True, "it can wait for the daily summary"
     assert stored(hass_storage)["told"] == 30
     await reload(home, cared(task="Another task"))
     assert home.state(CARE) == "on"

@@ -24,6 +24,7 @@ from pytest_homeassistant.common import (
 )
 
 from custom_components.cave_bins.dates import dumps
+from custom_components.cave_bins.due import Message, Sent
 from custom_components.cave_bins.ics import read
 from custom_components.cave_bins.schema import load_text
 
@@ -176,6 +177,28 @@ async def test_one_message_at_the_time(home: Home) -> None:
             "tv": True,
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("kind", "away", "waits"),
+    [
+        ("unknown", 1, False),
+        ("unknown", 2, True),
+        ("running_out", 1, False),
+        ("running_out", 2, True),
+        ("last_day", 0, False),
+    ],
+)
+async def test_the_calendars_messages_wait_while_the_first_date_is_two_days_away(
+    home: Home, kind: str, away: int, waits: bool
+) -> None:
+    """Work package 100: an entry for tomorrow would be read on the day itself."""
+    await home.start(at(EVE, 12))
+    day = EVE + timedelta(days=away)
+    runtime = home.hass.config_entries.async_entries("cave_bins")[0].runtime_data
+    message = Message(kind, Sent(), last=day, days=(day, day + timedelta(days=9)))
+    await runtime._notify(message)
+    assert home.sent[-1].data.get("later", False) is waits
 
 
 async def test_the_message_in_german(hass: HomeAssistant, home: Home) -> None:

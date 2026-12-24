@@ -323,6 +323,8 @@ class Notify:
     message: str
     buttons: tuple[tuple[str, str], ...] = ()
     """(action, title) for the phone app."""
+    later: bool = False
+    """It can wait for the daily summary (concept section 6)."""
 
 
 @dataclass(frozen=True, slots=True)

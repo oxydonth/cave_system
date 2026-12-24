@@ -346,6 +346,7 @@ async def test_the_weekly_summary_goes_through_script_cave_notify(
     (call,) = calls
     assert call["title"] == "Heating last week"
     assert call["notification_id"] == "cave_heating_insights_week"
+    assert call["later"] is True, "it can wait for the daily summary"
     lines = call["message"].splitlines()
     assert lines[1].startswith("Living Room: called for heat ")
     assert lines[-1].startswith("These are durations, not energy")

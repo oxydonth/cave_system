@@ -113,6 +113,8 @@ class Notify:
     tv: bool = False
     """Also shown on the TV while it is on (concept section 23.2, F14): a machine that is done or
     may have stopped, not a reminder and not an overload."""
+    later: bool = False
+    """It can wait for the daily summary (concept section 6)."""
 
 
 @dataclass(frozen=True, slots=True)

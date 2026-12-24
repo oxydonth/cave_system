@@ -276,6 +276,7 @@ async def test_the_message_its_words_and_its_button(
         {"action": "CAVE_COOLING_CARE:bedroom|filter|1000", "title": "Done"}
     ]
     assert "tv" not in call.data
+    assert call.data["later"] is True, "it can wait for the daily summary"
     assert stored(hass_storage)["told"] == 10
     assert state(cooling.hass, CARE) == "on"
 

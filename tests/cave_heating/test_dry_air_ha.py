@@ -267,6 +267,7 @@ async def test_it_is_sent_once_at_eight_through_the_script_with_its_button_and_t
             {"action": "URI", "title": "Open dashboard", "uri": "/cave-heating/room-room_a"}
         ],
         "tag": ID,
+        "later": True,
     }
     await house.to(9, 12)
     assert len(notes.dry()) == 1

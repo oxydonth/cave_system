@@ -20,6 +20,22 @@ send:
       example: cave_battery_hall
       selector:
         text:
+    later:
+      name: Can wait
+      description: >-
+        The message may wait for the daily summary, in a home whose helper "Notify: what can wait
+        comes at" holds a time (concept section 6).
+      required: false
+      selector:
+        boolean:
+    named:
+      name: Named recipient
+      description: >-
+        The sender named the notify action itself; otherwise the action is the one of
+        input_text.cave_notify_service.
+      required: false
+      selector:
+        boolean:
     data:
       name: Data
       description: What the notify action gets, with message, title and data.

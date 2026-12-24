@@ -221,6 +221,7 @@ async def test_a_contact_says_window_open(
     assert (sent["title"], sent["message"], sent["tag"]) == (title, text, ID)
     assert [action["uri"] for action in sent["actions"]] == ["/cave-heating/rooms"]
     assert "tv" not in sent
+    assert "later" not in sent
     assert "notify_service" not in sent
 
 

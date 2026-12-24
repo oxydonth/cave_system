@@ -151,6 +151,7 @@ flowchart LR
   wp64 --> wp99["WP99 The server is silent"]
   wp73 --> wp96
   wp84 --> wp96
+  wp73 --> wp100["WP100 One daily summary"]
 ```
 
 | # | Work package | Depends on | Implementer | Reviewer | Why this level |
@@ -249,6 +250,7 @@ flowchart LR
 | 97 | Batteries that run low soon | 58, 73, 79 | Sonnet 5.6, medium | Opus 5.6, medium | A small calculation, but on coarse and noisy readings: it must say "not known yet" rather than guess, and tell each battery once. Built, in review |
 | 98 | Night air instead of cooling | 25, 87 | Sonnet 5.6, medium | Opus 5.6, medium | One more sentence, but wrong advice costs cooled air or lets muggy air in: it must be silent when a reading or the reason for the rest is unclear |
 | 99 | The server is silent | 64 | Opus 5.6, medium | Opus 5.6, medium | A script on a plug nobody watches: a false alarm at night is ignored the next time, and a script that stops says nothing. Built, in review |
+| 100 | One daily summary | 73, 93, 94, 97; `cave_push` (issue #263) | Sonnet 5.6, medium | Opus 5.6, medium | A small list in one place, but it holds messages back: one that matters must never be in it, one whose reason has ended must drop out, and when anything goes wrong it comes at once. Planned |
 
 Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work packages 18 and 20 run in parallel, next to a tidy-up of the operations commands (branch `tidy/operations-leftovers`, issues #35 and #27). 20 changes workflows, which the other two do not. The three overlap in documents: 18 and 20 both edit `docs/hardware.md`, `docs/install.md` and `docs/hardware-acceptance.md` (18 for a home without Zigbee, 20 for the server's processor), and the tidy-up and 20 both edit `docs/operations.md`. 18 and 20 may both touch `tests/e2e/`; 20 changes a test there only where the test assumes x86-64. Each edits only its own sentences, and whichever merges second rebases. Work packages 21, 22 and 23 run one after the other: 22 builds on the simulated device of 21, and 23 describes what 22 built. Work packages 24, 25 and 26 run one after the other in the same way. The two series are independent of each other and may run side by side, but they touch the same places: the version check, the first-run tool and `cave demo` (21 and 24), the demo home, `sim/README.md`, `docs/devices.md`, `docs/demo.md` and `docs/hardware-acceptance.md`, and, for 22 and 25, what a second custom integration needs from `apply`, `update`, the pipeline and the `Makefile`. Whichever of 22 and 25 comes first makes that general, and updates the contract sections it touches in the same pull request: concept section 4.2 (a second home description and its applied copy in the state directory), 4.4 (`apply` validating and reloading more than `cave_heating`) and 4.5 ("Home description", "Validator" and "Healthy"). The other uses it and adds its own file to the same sentences. Whichever merges second rebases. Cooling does not need work package 19: a room sensor from it can be named later. It does gain from work package 15, because Home Assistant's Midea integration is changing fast (concept section 14.1); if the test library pins a newer Home Assistant when work package 24 starts, 15 goes first. Work packages 27, 28 and 29 run one after the other. The heating's part, 27 and 28, needs neither cooling nor the garage door and may start before them; 29 waits for 25 and 26 (it adds a point to the cooling's checklist that 26 creates), and for 15, because Home Assistant 2026.11.0 changed how the PortaSplit's power is decoded and the energy counter is to be checked against the version that will run (concept section 15.5). 27 is a third custom integration with a file of its own, so it meets 22 and 25 in the same places: whichever of the three comes first makes `apply`, `update`, "Healthy" and the pipeline general, and the others add their file to the same sentences of concept sections 4.2, 4.4 and 4.5. All three add a view or card to the generated dashboard and a notification; each edits only its own part, and whichever merges second rebases. Work package 14 also plans a view of the heating dashboard: the costs view is a view of its own, and whichever of the two comes second places its view after the other. 28 counts, per room, the hours its radiators were wanted on, which is part of what work package 14 plans; whichever comes second uses the other's sensors instead of adding its own. 30 is optional: it starts after 27 only when the owner has answered question 4 of concept section 15.11, and may run beside 28 and 29; it adds a service to the Compose file and a source to the simulator, which 29 also touches (`sim/`), so whichever merges second rebases. 31 waits for the first monthly information by e-mail and the owner's answer to question 5 of concept section 15.11. Work package 32 needs 18 (its tests run on the FRITZ! home) and, only for the costs' part, 28, which adds the key `outdoor_temperatures.entity` that 32 feeds: whichever of 28 and 32 is merged second names `sensor.cave_outdoor_temperature` there in the demo's cost configuration and adds the test of the counters with it. The plan of 32 (pull request #67) is merged after 28's pull request (#66) and rebased onto it, and then brings the sentence of concept section 15.9 about an outdoor entity in line with question 6, answered. It is the first package since 10 to change the behaviour and contract of `cave_heating` (15 changed its code, not its behaviour; #55 changed only what a room shows when its thermostats report no action), and it meets 13 and 14, which are later work packages that change it too, in `logic.py`, `runtime.py`, `sensor.py`, the schema and concept sections 5.1 and 5.2; whichever comes second rebases and adds its keys and entities beside the others. It adds a variable to `.env.example` and `init`, as 11 did, and changes the first-run tool and the demo home, which 21, 22, 24 and 25 also touch, and a line to the dashboard's header, which the cards and views of 22, 25, 27 and 28 do not touch. The cooling (25) reads `select.cave_home_mode` and is not changed by its new attribute: if 25 is merged first, 32 shows with a test that C1 holds when the summer mode sets `off`; if 32 is merged first, 25 adds that test. Whichever merges second rebases. Work package 34 depends on neither 23 nor 32, which are under way, but it edits what both edit, `docs/operations.md` (23: what an update does to the door; 34: the button, the check and the request), `ops/cave_ops/commands/init.py` (32: a variable; 34: two directories) and, with 32, concept section 4.2; whichever merges second rebases. It changes `ops/cave_ops/commands/update.py` and `status.py`, which 25 also changes (the cooling's validator), and `compose.yaml` and `homeassistant/configuration.yaml`, which 25 and 30 also change, each in lines of its own; whichever merges second rebases. In the server rehearsal it adds a part of its own, between `power-cut` and `down-up`, and three releases to `releases.sh`; the part `down-up` checks every alert of the run so far, in order (work package 33), so 34 adds its part's alerts at the end of that list; whether the part `watch` runs on its pull request is for `tests/server/scope.py` to decide, from the imports, with no list to edit. The rehearsal does not start today for a change under `custom_components/`, so 34 adds its integration's directory to the rehearsal's paths and to the sentence of `CLAUDE.md` that lists them. Work package 35 comes after 34, whose units it installs beside its own in the same step of `scripts/provision-host.sh`; it adds checks to the rehearsal's parts `provision` and `reboot` and no part of its own, and it edits `docs/operations.md` and `docs/install.md` only in sections of its own and in the lines that list what provisioning installs. Work package 14 was built beside 19, which added FRITZ! window contacts. 19 changes neither `cave_heating` nor the keys of `heating.yaml`: a contact of 19 goes under `windows:` and is counted by the insights as every contact is, while 14's `window_detection` takes the thermostat's own detection, which pauses nothing. Both edit `docs/pairing.md`, `docs/dashboard-and-notifications.md`, the FRITZ! home's tests (`tests/fritz_home/`) and the concept, each in sentences and tests of its own; 14 also edits `schema.py` and `runtime.py` of `cave_heating`, beside 32's keys and entities, and 19 changes the fake FRITZ!Box and `sim/README.md`, which 24 and 30 also touch, in its own parts. Whichever merges second rebases. Work package 36 comes after 35 and adds a step of its own to `scripts/provision-host.sh`, after 35's; it was built beside 19, which also writes about the FRITZ! thermostat's offset (19: the automatic offset from a FRITZ!Smart Control 440; 36: the offset set by hand with a Bluetooth sensor) and edits `README.md`, `docs/hardware.md`, `docs/hardware-acceptance.md`, `docs/concept.md` and `tests/docs/test_documentation.py`, each in parts of its own; 19 merged first, and 36 was rebased onto it. Work package 38 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, `sensor.py`, the schema and concept sections 5.1, 5.2 and 5.3, which work package 13 would change too if it is ever built, and the costs' counters and calculator, which the follow-ups of work package 29 may touch; each edits only its own lines, and whichever merges second rebases. Its line on each room's card and its switch in the header of the generated dashboard sit beside the lines of 14 and 32 and change none of them. Work package 39 changes `cave_heating`'s `runtime.py`, the schema, `const.py`, the translations and concept sections 5.1 and 5.2, as 38 does, and adds a switch as 38 adds one: whichever comes first adds the switch platform, and the other adds its switch to it; its switch in the dashboard's header sits beside 38's. It also changes the notification package's window check, which nothing else under way touches. Whichever merges second rebases. Work package 40 changes `tools/render_dashboard.py`, which every package that adds a card or a line to the dashboard also changes; the home's section stays built from small functions (`_weather_cards`, `_reminder_cards`), so that a card added to it later is one more such function. It adds an attribute to `sensor.cave_<room>_reason` in `sensor.py` and concept section 5.2 and touches nothing of the controller, beside the pre-heat's follow-ups in `runtime.py`. Whichever merges second rebases. Work package 41 changes `script.cave_notify` and the automation that sends the copy, which every message goes through, and the window-open reminder of 39 in `window_reminder.py` and `runtime.py`, in functions of its own beside the pre-heat's follow-ups; its link points at the maintenance view that 40 generates, and a test fails if that path changes. The holiday mode and the mould guard planned beside it send messages through the same script and may offer buttons through its new field; whichever merges second rebases. Work package 45 changes the templates `battery_entries` and `unavailable_entries` of `homeassistant/packages/cave_notifications.yaml` and adds the block of variables before them, which work package 41 also edits for its buttons; each keeps to its own part, and whichever merges second rebases. It adds an attribute to `binary_sensor.cave_home_occupied` in `binary_sensor.py` and touches nothing of the controller, and the attributes `phones` and `arrival_entity` to `cover.cave_garage_door` in `cave_garage`'s `cover.py`, which change nothing the door does. Work package 43 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, the schema, the entity platforms and translations, the notification package's humidity check and the dashboard generator, beside the holiday mode (42), which changes the same files for its own rows: each keeps its row and its code in functions of its own. 43 was rebased onto 42 and orders the two rows in concept section 5.3: the mould protection first (4a), since it raises the holiday's temperature, then the holiday (4b) and its warm-up (4c). 43 also adds the reason `mould` to the costs' counters, beside 42's reasons. Its humidity check in `homeassistant/packages/cave_notifications.yaml` is apart from the parts that 41 and 45 edit. Work package 44 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `docs/operations.md` and concept section 4.6, which the fix that makes `cave update` regenerate the heating dashboard (pull request #116) also touches, in `update.py`, `docs/operations.md` and concept sections 4.4 and 4.5; each edits only its own lines, and whichever merges second rebases. Work package 47 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `_update_state.py` and `custom_components/cave_update/model.py`, which work package 44 also changes (the release notes and the latest release offered), and concept section 4.6 and `docs/operations.md`; it waits for 44 and rebases onto it. In the server rehearsal it adds two releases to `releases.sh` and changes the parts `update`, `update-broken`, `power-cut` and `update-button` only in their checks of what an update restarts and of the snapshots' names. Work package 50 changes `tools/render_dashboard.py`, its golden files and tests and `docs/dashboard-and-notifications.md`, which work package 49 also changes for the maintenance view; 50 adds a function of its own (`_glance_cards`) to the top of the rooms view and touches nothing of the maintenance view. Since its review it also changes, as 49 does, `custom_components/cave_heating/sensor.py` (one more sensor per room), the translations, the heating README, concept section 5.2, `tests/cave_heating/test_setup.py` (the entity list) and `tests/packages/test_real_integration.py` (the dashboard's entities), and besides `custom_components/cave_heating/schema.py` and concept section 5.1. Whichever merges second rebases. Work packages 52 and 53 run side by side: 52 writes one document, a script in `tests/docs/` and outlines under the later work packages; 53 adds a workflow and changes the pipeline's `lint` job, `.github/dependabot.yml`, `compose.yaml`, the version check, `pyproject.toml`, `uv.lock`, the `Makefile`, the rehearsal's checks, `docs/operations.md`, `SECURITY.md` and `CLAUDE.md`. Both edit this file, each in its own section, and whichever merges second rebases. Work package 54 starts once both are merged.
 
@@ -5400,3 +5402,220 @@ The two JavaScript cards are left as they are until step 2.
 
 **Paths:**
 - **Shared:** in `custom_components/cave_heating/` `summer_hints.py`, `builtin_features.py`, `texts.py` and the README, with their tests; `docs/concept.md`, `docs/messages.md`, `docs/dashboard-and-notifications.md`, this file.
+
+### WP100 — One daily summary
+
+**State:** planned on 24 December 2026, revised the same day after a review. Step 1 is built (24 December 2026). Step 2 is to be built in a pull request of its own after it; step 1 is complete without it. Step 3 is an option for later.
+
+**Waits for:** work packages 73 (the messages' language), 93, 94 and 97 (senders of messages that can wait), and `cave_push` (issue #263).
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, who looks for a message that is lost or late although it matters, and for a home without the setting in which anything changes.
+
+**Goal.** What can wait arrives as one message at a time of day the owner chooses. What is urgent or tied to a moment comes at once, as today. Without the setting everything comes at once.
+
+**Is it worth it?** Yes, with a limit. In a home with every option on, an ordinary week has the weekly summary and perhaps one to three other messages that can wait. So on most days the "one message" is a single one or none, and the gain is the hour: a buzz at any other time means something. It is not worth it in a home that uses two or three of the options. Without step 2 the message that comes most often, the nightly backup's at about 02:30, still comes at night.
+
+**The simpler ways, weighed**
+
+| Way | What it gives | Why not |
+|---|---|---|
+| **Quiet delivery on the phone:** the same mark on the sender, but the message goes at once without a sound (Android: a channel with `importance: low`; iPhone: `interruption-level: passive`, [Companion app](https://companion.home-assistant.io/docs/notifications/notifications-basic/), read on 24 December 2026) | The smallest: about 30 lines, nothing is held, so nothing can be lost | It keeps the phones quiet but gives neither one message nor a chosen time |
+| The iPhone's own scheduled summary ([Apple](https://support.apple.com/guide/iphone/change-notification-settings-iph7c3d96bab/ios), read on 24 December 2026) | No code | It is set per app, so it would hold the urgent messages of the same app too |
+| One delivery time shared by the daily messages | A few settings | They still arrive as several messages, and "Low battery", care and the bins' calendar are not daily |
+| Each feature collects for itself | No common part | Several messages again, and the same code many times |
+
+**Chosen:** the collector below, the smallest that fulfils the wish as it was said.
+
+**Background, read in the code**
+
+- **One way out.** Every message for a phone goes through `script.cave_notify`, which first creates the notification in Home Assistant and then starts "Cave: send a notification copy" by the event `cave_notify_copy`. Two exceptions: `cave_costs` calls the phone's action itself for all its messages, because the script drops the field for typing a value; and the group message "4 new: ..." starts the event itself.
+- **`cave_push` already sees every copy for the phone app.** It knows the action, the tag and the notification's id, and hears when a notification is removed from the interface. It keeps nothing across a restart. An action that does not exist fails at the first attempt and is not repeated.
+- **The helper names the phone at the moment of sending,** so a new phone gets every message from then on.
+- **Most senders store "told" before they send** (batteries soon, the bins, care, dry air). "Low battery", the pre-heat, the weekly summary and the radiator check save it a little later, so a power cut can bring one of them twice (V4).
+- **`cave_bins` and `cave_batteries` never remove their notification.**
+- **A `Store` hides a failed write:** it logs the error and returns, and while Home Assistant stops it does not write at once (`helpers/storage.py`, Home Assistant 2026.12.2). `save_json` of `helpers/json.py` raises, and `load_json` of `util/json.py` raises for a file that cannot be read.
+- **Notifications in the interface are in memory only.** A restart empties them, and the update at night restarts.
+- **The package's settings are helpers** without `initial`: empty means the default, and they survive restarts and updates.
+- **Size.** Apple and Google take a push of at most 4,096 bytes ([Apple](https://developer.apple.com/library/archive/documentation/NetworkingInternet/Conceptual/RemoteNotificationsPG/CreatingtheNotificationPayload.html), [Firebase](https://firebase.google.com/docs/cloud-messaging/customize-messages/set-message-type), read on 24 December 2026). What the app adds to it is not known here, so the plan stays well below.
+
+**Decided**
+
+- **The collector lives in `cave_push`,** the one place every sender passes. Rejected: a template sensor in the package (hard to test, and it cannot see whether a push failed); a new integration (a second place that sends).
+- **The sender says that a message can wait,** with the optional field `later` of `script.cave_notify`. Rejected: a list of ids in the collector, where a room or machine with an unlucky name could delay an urgent message.
+- **The setting is a helper,** not a file: no home needs a new block, validator or `apply`.
+- **The text is made of the messages as they are,** never shortened.
+- **Pollen comes at once.** It is true for one day and of use in the morning. Holding it needs a latest hour for this one message, which costs more rules than it saves buzzes.
+
+**Every message and its class,** compared with `docs/messages.md` as of 24 December 2026. What is in doubt comes at once. The number is the step.
+
+| Messages | Class | Reason |
+|---|---|---|
+| Low battery, by a percentage | **waits (1)** | Mostly days or weeks before the end; a device that does go silent is told at once |
+| Low battery, by a low flag, or of a device that is charged | at once | How long it lasts is not known, or it is hours |
+| "4 new: ..." of the package, also of batteries | at once | Many at once is a fault, not a chore |
+| Device unavailable, Heating problem (the costs' problem sensor among them), Window left open, High humidity | at once | Something fails, or an act is asked for now |
+| Batteries soon | **waits (1)** | It speaks of weeks |
+| Window open, Window may be open, "A window is still open" | at once | A moment |
+| Mould risk, and that it is over | at once | A risk; its end takes a warning off the phone that is no longer true |
+| Airing | at once | This morning's advice |
+| Summer heat, Airing brings damp in | at once | True only now |
+| Dry air | **waits (1)** | Dry for days, and nothing to do at this minute |
+| Holiday: the warm-up begins | at once | The home begins to heat |
+| Heating: the summer mode, the season, a missing outdoor temperature and its return | at once | It tells whether the home heats. In doubt, so not delayed |
+| Heating last week | **waits (1)** | It looks back |
+| Heating pre-heat: ready, doubtful, ready again, no heat early in the morning | **waits (1)** | The rooms follow their schedules meanwhile |
+| Radiator: one room, all rooms slower | **waits (1)** | Found over weeks |
+| Radiator: nothing has warmed up, it is warming again | at once | The home is getting cold |
+| Server clock changed | at once | Schedules may be wrong now |
+| Cooling: everything but care | at once | It cools wrongly or not at all, or does again |
+| Care of a machine or the air conditioner | **waits (1)** | Counted over weeks |
+| Laundry done, the reminder, stopped, a dryer's short run, a plug over its limit | at once | A moment, or safety |
+| Garage door: everything | at once | Safety |
+| Bins: tomorrow's; the calendar ends today | at once | This evening |
+| Bins: the calendar runs out, entries that fit no bin | **waits (1)** if the first date it names is at least two days away, else at once | An entry for tomorrow would be read on the day itself |
+| Weather warnings, pollen, all tests by hand | at once | Safety; a morning's advice; a test wants its answer |
+| Costs: readings due | at once; waits with step 3 | Any day will do |
+| Costs: refused, held, the reference-date value | at once | The answer to somebody who has just typed |
+| `cave backup` and `cave update`: a plain success (step 2 says exactly which) | **waits (2)** | Good news in the night |
+| Everything else of `cave`: failed, any warning or remark, not updated, rolled back, restore, the copy outside | at once | A fault, or somebody is waiting for it |
+| The camera, the note at leaving (work package 90) | at once | A moment |
+
+**What stays out altogether:** the alerts of `CAVE_ALERT_URL` and `cave watch`, and the plug's script (work package 99). They exist for the time when Home Assistant is silent, so nothing in Home Assistant may hold them. The TV: a message for it is always one of the moment.
+
+#### Step 1: the collector
+
+**Configuration**
+
+| Setting | Meaning |
+|---|---|
+| `input_text.cave_notify_summary_at`, "Notify: what can wait comes at, HH:MM (empty: at once)" | A time from 06:00 to 21:59, by the helper's pattern; at most 5 characters, so that a saved `unknown` is not taken for a value. Empty at first: off |
+| `later`, a field of `script.cave_notify` | `true`: may wait for the next summary. Absent or anything else: at once |
+
+**Rules: what waits**
+
+- **V1 At once unless everything is right.** A message waits only if it carries `later`, the helper holds a valid time, its recipient is the phone app (`notify.mobile_app_...`) and the collector has taken it. In every other case it goes the way it goes today: `cave_push` missing or not ready, any error while taking it, more than 50 waiting for one recipient. A message whose line (V10) is longer than 3,000 bytes does not wait: the push service would refuse it every time, and it would hold up what waits behind it. A message with `tv` or `copy: false` never waits.
+- **V2 In the interface nothing changes.** The notification appears in Home Assistant at once, with its full text. Only the copy on the phone waits.
+- **V3 Taken means written.** The list is `.storage/cave_push.later` (version 1), written as a whole by `save_json(..., private=True, atomic_writes=True)`, which raises, and not by `Store`. The writes run in the executor, one at a time under a lock, and each writes the list as it is when it begins, so an older list never lands last. If the write fails, the message goes at once. Per message it holds a number of its own, the recipient, title, text, buttons, tag, id and when it came. The recipient is the action the sender named, or "the helper's phone". A message without a tag gets its own when it is taken, so that a second delivery replaces the first. Every change of the list is written, a removal too.
+- **V4 What leaves the list.** "The same recipient" is that of V3, before it is looked up (V9).
+  - A message whose notification is removed from the interface, by the system or by a person: dismissing it there counts as having read it, for every phone, as the repeats of `cave_push` have it already. A removal can come before the message is taken, while the queue of copies is slow. So a message with an id that has no notification in the interface is left out when it is taken, and again when the summary is made.
+  - One with the tag of a clear for the same recipient. The clear still goes to the phone, where an earlier message of that tag may lie.
+  - One with the tag of a newer message for the same recipient, which takes its place, or goes at once if it has no `later`.
+  - One with the same id, title and text as a newer one for the same recipient. Different texts under one id both stay: the pre-heat tells of several rooms under one.
+  - One that is older than 7 days, with one line in the log that holds only a number. It can come from a restored backup, or from a phone or server that was away as long.
+
+  "Batteries soon" and the bins' two messages are never removed by their senders. A battery changed, or a calendar put in, before the summary is still named in it.
+- **V5 After a restart** `cave_push` shows the notifications of the waiting messages in the interface again, silently, while it is set up; one without an id is not shown again. The senders judge and withdraw only once Home Assistant has started, or at its start trigger, so whatever ends the reason finds a notification to remove.
+
+**Rules: when**
+
+- **V6 In the chosen minute** of each day, by the clock, or the first minute after it in which the helper can be read (V7), and only once Home Assistant has started. If it has not, or does not run, in that minute, what waits goes at the next day's. So after an outage in the night it comes at the usual time, not in the night, and after one over the chosen minute a day later. Nothing is lost by that within the 7 days of V4. No clock change touches these hours.
+- **V7 The setting changed.** Another time holds from the next minute. Emptied, or empty once Home Assistant has started: each waiting message is given back. A helper that is `unavailable` or absent (the package is being reloaded) is not empty: what waits stays, and the next minute looks again. The same holds for the helper that names the phone (V9).
+- **V8 Given back** means: `cave_push` fires the event of the copy again, without `later`, and takes the message from the list. It then goes the way every message goes today, singly.
+- **V9 The recipients are looked up first, when the summary is made;** then everything for the same action becomes one message, in the order it came. So a phone that the helper names and a file names too gets one summary, not two that replace each other. "The helper's phone" is the one the helper names then, so a new phone gets what was meant for the old one. If the helper names no phone app any more, its messages are given back. If a phone's action does not exist, its messages stay in the list, with one line a day in the log, and the attempt has failed (V13).
+
+**Rules: the message**
+
+- **V10 One message for each action.** Two people get what was meant for each.
+  - **One waiting message is sent as it is,** with its own title, text, buttons and tag, so "Done" and its later removal work as today.
+  - **Two or more** become one message with the title of the table below and the tag `cave_push_summary`, each a line "title: text", in the order they came, in the words they came with. Its one button is "Open dashboard", to the start view, on which low batteries, a due care and the ways to every other page are. "Done" beside other lines would not say what is done; care is then marked done on the dashboard.
+  - Nothing waiting: nothing is sent.
+- **V11 Its length** is at most 3,000 bytes of UTF-8 text. Lines are added while they fit; the rest stays in the list for the next day, and a last line, not counted in the 3,000, says how many. Nothing is cut.
+- **V12 It carries its date,** since the phone may show it until tomorrow. A new summary replaces the old one; a single message does not. It is not changed when one of its lines ends: an iPhone would sound again.
+- **V13 Forgotten only when it has arrived, as far as can be seen.** One minute after the call has returned, if neither an error nor a rate limit was heard, exactly the messages that were in it are taken from the list, by their numbers. One that came meanwhile stays for the next summary, also one that took an older one's place by its tag. The minute, failures and retries are counted for each action.
+  - While an attempt's minute runs, no other attempt begins for that action and its messages are not given back. Afterwards what arrived is removed, and only the rest follows a setting that was changed meanwhile.
+  - Only an attempt of a summary counts a warning of the app's integration, the rate limit, as a failure. For every other push nothing changes: a rate limit is not repeated.
+  - After a failed attempt the list stays, and a summary of what waits then is tried again each hour until 21:59, afterwards at the next day's chosen minute. The repeats of `cave_push` after 1, 5, 15 and 30 minutes do not apply to it.
+  - A restart forgets the minute and the hourly try: what is still in the list goes at the next day's chosen minute, which can send a summary a second time.
+  - The minute is for a push over the local connection, which falls back to the push service after 10 seconds and gives that up after 10 more.
+- **V14 If the list cannot be written,** after a summary or after any other change but a taking (V3), a removal too, the log says so once. The change holds in memory, and until a write succeeds, tried again each hour, nothing more is taken and everything comes at once (V1). A restart in that time can bring back what had left the list: a summary is sent again, or a message whose reason had ended is in the next one.
+- **V15 If the summary's text cannot be made,** each of its messages is given back.
+- **V16 No nagging.** What was in a summary is not in the next one. It comes again only when its sender would send it again.
+- **V17 Nothing new is told.** The log names no title, text or phone. The collector calls no service but the phone app's notify action, through the one place `cave_push` has for it.
+
+**Which "Low battery" waits.** The package marks an entry of a `sensor` (a percentage). It does not mark one of a `binary_sensor`, nor one of a device that is charged: the phone app's, one with a vacuum or lawn mower entity, or one with a binary sensor of the class `battery_charging` or `plug`.
+
+**Texts** (a new `texts.py` in `cave_push`, with the copy of `language.py`)
+
+| | English | German |
+|---|---|---|
+| Title | Daily summary, 2030-01-07 | Tagesübersicht, 07.01.2030 |
+| Line | Low battery: Hall contact is at 12 % | Batterie schwach: Kontakt Flur: nur noch 12 % |
+| The rest (V11) | and 3 more to come | und 3 weitere folgen |
+| Button | Open dashboard | Dashboard öffnen |
+| Helper | Notify: what can wait comes at, HH:MM (empty: at once) | (the helpers have English names) |
+
+**Security and privacy.** A locked phone shows the lines that it shows today one by one; none says that nobody is home, and the test of work package 90 covers the new texts. The summary comes at a fixed time whether somebody is home or not, so it tells nothing about that. The list is in the backups like the other stores. No new port, login, address or right.
+
+**How it fails, and what is seen**
+
+- `cave_push` does not start, or the disk takes nothing: every message comes at once.
+- The internet or the push service is down at the chosen time: the summary is tried again hourly that day, then at the chosen minute of the next (V13).
+- A message is too long for a push: it comes at once and fails by itself, as today.
+- The phone was replaced: V9. A recipient named in a file that no longer exists keeps its messages for 7 days.
+- A damaged list is set aside under another name with a line in the log, and an empty one begins.
+- An older release after a rollback does not know the list. What waited stays in the file and comes after the next upgrade, if it is not older than 7 days.
+- **What can be lost is the copy on the phone of a message that was allowed to wait:** after 7 days without a summary, by a damaged list, or by a push that failed without a word (as today). That is why the class table decides more than the code does.
+
+**The guide** (`docs/dashboard-and-notifications.md`) says what waits and what does not, and recommends **08:30**: care, the radiator check and the weekly summary are judged at 08:00, so 08:00 itself would make them wait a day. A message with a later time of its own (the batteries' `time`, 10:00 unless changed) comes the next morning.
+
+**Acceptance** (each a test that can fail; the real `mobile_app` with a played push service, as in `tests/packages/test_push_repeat.py`)
+
+- **Without the setting,** and with one that is `unknown`: for every sender with `later`, the calls to the phone are the same as before, byte for byte, and no list is written. The golden files are unchanged.
+- **V1, V3:** each reason to send at once, one test each; an error thrown while taking the message; a write that fails while taking it; a removal while a write is held (it is not back after a restart); the 51st message; a line of 3,000 bytes, which waits, and one of 3,001, which comes at once; another notify action; a call with `tv` and `later`. A list that is no JSON, and one of another shape: set aside, and `cave_push` still sends and repeats.
+- **The class table is closed:** a test lists the places that set `later`, as `tests/docs/test_tv_callers.py` does for `tv`, and none of them sets `tv`. No text of a waiting message says today or tomorrow. "Low battery" of a percentage, a flag, a vacuum and a device with a charging sensor. The bins' two messages with a first date tomorrow and in two days.
+- **V4:** a low battery that is replaced, "Done" pressed, "Dry air" cleared, a notification dismissed: each before the summary, not in it, and not back after a restart. A notification removed while the copy still queued. Two recipients of one message with one tag: both get it. A clear that empties the list still reaches the phone. A newer "Batteries soon" takes the older one's place; two pre-heat messages of two rooms in one minute are both in it; the same low battery told twice is there once. A list from three weeks ago: nothing is sent or shown.
+- **V5, V6:** a restart before, in and after the chosen minute; the server off from 08:00 to 09:00, and from 22:00 to 02:00; a reason that ended while it was off, withdrawn at the first check after the start; a message without an id; a start that ends within the chosen minute, before and after it; the clock set back and forward by a day; both days of the clock change.
+- **V7 to V9:** the time moved and emptied while two wait; the helper changed to another phone, to another kind of action and to nothing while two wait; both helpers `unavailable` and absent for a minute while two wait: nothing is given back or lost; the helper and a named recipient that are the same phone: one summary with the messages of both; an action that is missing at the chosen time and back ten minutes later (sent an hour after the attempt), and one that stays missing for two days: two lines in the log.
+- **V10, V11:** none, one and two messages; one keeps its buttons, tag and removal; two phones with different lists, one of which fails; 40 long messages with umlauts: every one arrives once over the next days, none above 3,000 bytes without its last line; a line of 3,000 bytes with two messages behind it goes out and holds up neither.
+- **V12, V13:** the date in both languages; the second summary replaces the first; a message taken while the push service holds its answer is in the next summary, and so is one taken within the minute with the tag of one just sent; the helper emptied, and the time moved by one minute, within the minute: nothing is sent twice; the service down for three hours: one summary, with what came meanwhile; a local push that fails after 10 seconds; a rate limit: the summary is tried again an hour later, an ordinary message is not repeated, as before; a stop in the minute after sending: sent again once, at the next day's chosen minute; a restart after a failed attempt: sent at the next day's.
+- **V14, V15:** a write that fails after sending, and one that fails after a removal: no second summary and no removed message while Home Assistant runs, new messages come at once, and wait again after a write that succeeds; an error in the text: every message comes singly, once.
+- **V16:** a battery still low is not in the next day's summary.
+- `cave_push` still calls services in one place and only of `notify` (`tests/cave_laundry/test_never_switches.py`, widened to every file of it). `make check`, the pipeline and the server rehearsal are green.
+
+**Paths**
+- **Own:** `later.py` (when, what is left, the text; without Home Assistant), `texts.py` and `language.py` in `custom_components/cave_push/`; `test_daily_summary.py` in `tests/packages/` and a test of the pure module.
+- **Shared:** `custom_components/cave_push/__init__.py` and `services.yaml`; `homeassistant/packages/cave_notifications.yaml` (the helper, the field, the copy's automation, which also passes on whether the recipient was named, and "Low battery"); the senders, a mark each: `cave_batteries`, `cave_bins`, `cave_cooling`, `cave_laundry`, and in `cave_heating` `runtime.py`, `builtin_features.py` and `room_features.py`, with their tests; `tests/docs/test_messages.py`, `tests/docs/test_tv_callers.py` or a neighbour of it, `tests/cave_heating/test_language.py`; `docs/concept.md`, `docs/messages.md`, `docs/dashboard-and-notifications.md`, this file.
+
+**Contracts:** concept section 4.5 (the script's field `later`, the helper), and section 6 (the field, the class table in short, V1 to V17); the implementer changes them in the same pull request.
+
+**Size:** about 300 lines in `cave_push`, 60 at the senders, two to three times as much in tests.
+
+#### Step 2: the night's good news
+
+`cave` passes `later: true` with two results only:
+
+- **a backup** whose message holds nothing but `backup.written` and, if they are there, `backup.pruned`, `backup.copied` and `backup.same_directory`. Every other key brings a warning or a remark and comes at once. The command's own choice between saying and warning is not enough: a copy on the server's own disk (`backup.same_disk`) and space that was not freed (`backup.room_held`) are warnings only in the text;
+- **an update** that ended as `installed`, with neither `update.note` nor `update.record_unwritten` in its message. The second is the sign of a full disk.
+
+Every other call of `notify` in `ops/` stays as it is, and so do the journal and `CAVE_ALERT_URL`. A Home Assistant without the field ignores it. The messages have no id, so they are not shown again after a restart (V5) and nothing withdraws them.
+
+It means a line every morning, since the backup runs every night (question 2).
+
+**Acceptance:** one case per text key that a backup's message can hold and per outcome of `cave update`, with whether it carries `later`, and a test that fails when a new key is in no list; on Python 3.11. The server rehearsal is green.
+
+**Paths:** `ops/cave_ops/notify.py`, `commands/backup.py` and `commands/update.py`, `tests/ops/`, concept section 4.5, `ops/README.md`, `docs/operations.md`. **Size:** about 40 lines and the tests.
+
+#### Step 3 (an option for later, not to be built now): the readings
+
+Today each allocator sends a message of its own, with a field for its value. In a home whose helper holds a time **and** where `notify_target()` names a phone, the monthly reminder would be one message instead, through the script with `later: true`, under the id `cave_costs_readings_due` and with the button "Enter the value" to the costs view, whose form takes them all. Everywhere else, with `readings.by: dashboard` or another notify action, nothing changes. It names no allocator, so it stays true while some are entered; the notification in the interface lists them under the same id. Once every reading is in, that notification is removed, and with it the message that still waits. What follows a value typed on the phone stays as it is. The field for typing in the notification is what is lost.
+
+| English | German |
+|---|---|
+| The allocators' readings are due. Enter them on the costs view. | Die Heizkostenverteiler sind abzulesen. Gib die Werte in der Kostenansicht ein. |
+
+**Acceptance:** one, five and no radiator due; all entered before the summary; the helper set and emptied within the month: no second request; "Later" of an old message still works; `readings.by: dashboard`, another notify action, and a home without the helper's time: as today.
+
+**Paths:** `custom_components/cave_costs/runtime.py`, `texts.py`, its tests, concept sections 15.3 and 15.6 (K11), `docs/costs.md`, `docs/messages.md`, `docs/dashboard-and-notifications.md`. **Size:** about 60 lines and the tests.
+
+**Risks**
+
+- **A message in the wrong class.** The table is the owner's to correct; a doubtful one is at once.
+- **A charged device that does not say so** (a tablet with nothing but a percentage) waits although 20 % is hours. The label "Cave ignore" takes such a device out of "Low battery" altogether.
+- **A summary every day is no longer read.** That is why V16 repeats nothing.
+
+**Not part of it:** a summary at two times, one per person, a list of what waits on the dashboard (the interface's notifications are that list), "nothing to report", quiet hours for urgent messages, other notify actions than the phone app's.
+
+**Open questions for the owner** (the builder takes the recommendations)
+
+1. Is the class table right? Two are close: "Low battery" by a percentage waits, and the heating's own messages (season, summer mode) come at once, also at midnight. *Recommended: as in the table.*
+2. The successful backup: a line every morning, or silence and only failures? *Recommended: the line, as it is told today. Silence would take away the daily sign that the backup ran.*
