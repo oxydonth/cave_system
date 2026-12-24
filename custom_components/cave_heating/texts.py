@@ -313,6 +313,21 @@ TEXTS: Final = {
         "The warm-up has begun.",
         "Das Aufheizen hat begonnen.",
     ),
+    # --- guest mode (5.19): it names no person or device and never says who is where ---
+    "guest_title": both("Guest mode", "Gastmodus"),
+    "guest_left": both(
+        "Guest mode is on: the home keeps running.",
+        "Der Gastmodus ist an: Zu Hause läuft alles weiter.",
+    ),
+    "guest_reminder_day": both(
+        "Guest mode has been on for a day. Switch it off when it is no longer needed.",
+        "Der Gastmodus ist seit einem Tag an. Schalte ihn aus, wenn er nicht mehr gebraucht wird.",
+    ),
+    "guest_reminder_days": both(
+        "Guest mode has been on for {days} days. Switch it off when it is no longer needed.",
+        "Der Gastmodus ist seit {days} Tagen an. Schalte ihn aus, wenn er nicht mehr gebraucht "
+        "wird.",
+    ),
     # --- the summer mode (5.7, S9) ---
     "heating_title": both("Heating", "Heizung"),
     "mean": both("{value} °C", "{value} °C"),

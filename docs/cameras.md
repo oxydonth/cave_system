@@ -118,6 +118,7 @@ camera and has Home Assistant reload. An error names the camera and the field, a
   without a listed phone, switch Camera paused on.**
 - After the last person left, detection begins only after the away delay (30 minutes unless you
   changed it), also when you pressed "Leaving now".
+- While [guest mode](phone-and-remote.md#6-guests) is on, the home counts as occupied, so the detection is off and the camera does not watch.
 - A phone that is unavailable for longer than its grace time counts as home. The detection then goes
   off although the home may be empty. The dashboard says "not watching": look there.
 - **A change by hand does not last.** Switching detection in Ring's app or in Home Assistant holds

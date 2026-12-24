@@ -55,6 +55,10 @@ views:
         Needs first: `holiday`
         `cave/heating.yaml`, `holiday.calendar` · Guide: `docs/dashboard-and-notifications.md`
 
+        **Guest mode** · Not set up
+        While a guest stays, the home keeps running when you leave.
+        `cave/heating.yaml`, `guest_mode` · Guide: `docs/phone-and-remote.md`
+
         **Mould protection** · Not set up
         Warns when a room stays too damp for its coldest wall.
         To set it up: `mould: {}` in `cave/heating.yaml`.

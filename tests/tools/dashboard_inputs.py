@@ -174,6 +174,9 @@ def inputs() -> dict[str, Home]:
         ],
     }.items():
         found[name] = {"heating": {"version": 1, "presence": ["person.guest"], "rooms": rooms}}
+    found["guest_mode"] = {
+        "heating": {**one, "holiday": {}, "guest_mode": {"entity": "input_boolean.guest_mode"}}
+    }
     found["plan_version_1"] = {"heating": one, "plan": {"version": 1}}
     found["only_watched_rooms"] = {
         "heating": {

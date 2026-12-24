@@ -127,6 +127,10 @@ table, then this page.
 | The air has been dry for days: {rooms}.{more} When it is cold outside, air only briefly, with the window wide open: long airing makes the rooms drier. A degree cooler, or laundry drying in the room, raises the humidity a little. | Seit Tagen ist die Luft trocken: {rooms}.{more} Lüfte bei Kälte nur kurz und mit weit geöffnetem Fenster: Langes Lüften macht die Räume trockener. Ein Grad weniger oder Wäsche, die im Raum trocknet, erhöht die Feuchte etwas. |
 | The rooms follow their schedule again. | Die Räume folgen wieder ihrem Zeitplan. |
 | The warm-up has begun. | Das Aufheizen hat begonnen. |
+| Guest mode | Gastmodus |
+| Guest mode is on: the home keeps running. | Der Gastmodus ist an: Zu Hause läuft alles weiter. |
+| Guest mode has been on for a day. Switch it off when it is no longer needed. | Der Gastmodus ist seit einem Tag an. Schalte ihn aus, wenn er nicht mehr gebraucht wird. |
+| Guest mode has been on for {days} days. Switch it off when it is no longer needed. | Der Gastmodus ist seit {days} Tagen an. Schalte ihn aus, wenn er nicht mehr gebraucht wird. |
 | Heating | Heizung |
 | {value} °C | {value} °C |
 | {day}: {value} °C | {day}: {value} °C |
@@ -971,6 +975,8 @@ table, then this page.
 | Learns how long a room takes to warm up, and starts early. | Lernt, wie lange ein Raum zum Aufheizen braucht, und beginnt früher. |
 | Holiday | Urlaub |
 | Keeps every room low until shortly before you return. | Hält alle Räume niedrig, bis kurz vor der Rückkehr. |
+| Guest mode | Gastmodus |
+| While a guest stays, the home keeps running when you leave. | Solange ein Gast da ist, läuft zu Hause alles weiter, wenn ihr geht. |
 | Holiday from a calendar | Urlaub aus einem Kalender |
 | Takes holidays from the events of a calendar. | Übernimmt Urlaube aus den Terminen eines Kalenders. |
 | Mould protection | Schimmelschutz |
@@ -1177,6 +1183,8 @@ table, then this page.
 | 1 h | 1 Std. |
 | 2 h | 2 Std. |
 | Who is home | Wer ist zu Hause |
+| Guest mode | Gastmodus |
+| The home stays as it is when you leave: heating, lamps and cooling go on. | Wenn ihr geht, bleibt alles an: Heizung, Lampen und Kühlung laufen weiter. |
 | Home mode | Modus |
 | Leaving now | Wir gehen |
 | Back home | Wieder da |
@@ -1232,6 +1240,7 @@ table, then this page.
 | The warm-up for the return begins at {begins}. | Beginn des Aufheizens für die Rückkehr: {begins}. |
 | No warm-up: the holiday temperature holds until the end. | Kein Aufheizen: Die Urlaubstemperatur gilt bis zum Ende. |
 | From the calendar. | Aus dem Kalender. |
+| The holiday begins when guest mode is switched off. | Der Urlaub beginnt, wenn der Gastmodus ausgeschaltet wird. |
 | Set on this dashboard. | In diesem Dashboard eingestellt. |
 | The holiday is not available. | Keine Angabe zum Urlaub. |
 | Week plan | Wochenplan |

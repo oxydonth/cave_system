@@ -21,6 +21,7 @@ import yaml
 from .airing import DEFAULT_CATCH_UP, DEFAULT_TIME, AiringConfig
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
 from .dry_air import DryAirConfig
+from .guest_mode import REMIND_MOST, GuestConfig
 from .holiday import WAIT_MOST, HolidayConfig
 from .insights import InsightsConfig
 from .leaving import (
@@ -222,6 +223,8 @@ class HeatingConfig:
     airing_reminder: AiringConfig | None = None
     # Concept section 5.18: the note of what is open or on.
     leaving_note: LeavingConfig | None = None
+    # Concept section 5.19: guest mode.
+    guest_mode: GuestConfig | None = None
     # Concept section 5.16: the weak radiator check.
     radiator_check: RadiatorConfig | None = None
 
@@ -621,6 +624,7 @@ _TOP_KEYS: Final = {
     "watched_rooms",
     "airing_reminder",
     "leaving_note",
+    "guest_mode",
     "radiator_check",
     "summer_hints",
     "dry_air",
@@ -1604,6 +1608,46 @@ def _leaving(err: _Collector, value: object, away_delay: timedelta) -> LeavingCo
     return LeavingConfig(**values)
 
 
+# Concept section 5.19: what guest mode's keys may be.
+_GUEST_KEYS: Final = {f.name for f in fields(GuestConfig)}
+
+
+def _guest(err: _Collector, value: object, presence: tuple[str, ...]) -> GuestConfig | None:
+    """The ``guest_mode:`` block (concept section 5.19)."""
+    data = _mapping(err, "guest_mode", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "guest_mode.", data, _GUEST_KEYS)
+    entity: str | None = None
+    if "entity" not in data:
+        err.add("guest_mode.entity", "is needed: the input_boolean that switches guest mode")
+    else:
+        entity = _entity(err, "guest_mode.entity", data["entity"], ("input_boolean",))
+    if entity is not None and entity.startswith("input_boolean.cave_"):
+        err.add(
+            "guest_mode.entity", f'"{entity}" is a helper of the system\'s own; name one of yours'
+        )
+    elif entity is not None and entity in presence:
+        err.add(
+            "guest_mode.entity",
+            f'"{entity}" is listed in presence as well: take it out there, guest mode counts as '
+            "presence by itself",
+        )
+    values: dict[str, Any] = {}
+    if "remind_after" in data:
+        days = data["remind_after"]
+        if isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= REMIND_MOST:
+            values["remind_after"] = days
+        else:
+            err.add(
+                "guest_mode.remind_after",
+                f"must be a number of days from 1 to {REMIND_MOST}, but is {_describe(days)}",
+            )
+    if "recipients" in data:
+        values["recipients"] = _recipients(err, data["recipients"], "guest_mode")
+    return None if entity is None else GuestConfig(entity, **values)
+
+
 # Concept section 5.15: what the summer hints' keys may be.
 _HINTS_KEYS: Final = {f.name for f in fields(SummerHintsConfig)}
 _HINTS_NUMBERS: Final = (
@@ -2054,6 +2098,10 @@ def parse(data: object) -> HeatingConfig:
         if not presence:
             err.add("leaving_note", "needs presence: the note comes when everybody has left")
 
+    guest: GuestConfig | None = None
+    if data.get("guest_mode") is not None:
+        guest = _guest(err, data["guest_mode"], presence)
+
     radiator_check: RadiatorConfig | None = None
     if data.get("radiator_check") is not None:
         radiator_check = _radiator(err, data["radiator_check"])
@@ -2168,6 +2216,7 @@ def parse(data: object) -> HeatingConfig:
         watched_rooms=watched,
         airing_reminder=airing,
         leaving_note=leaving,
+        guest_mode=guest,
         radiator_check=radiator_check,
         summer_hints=hints,
         dry_air=dry_air,

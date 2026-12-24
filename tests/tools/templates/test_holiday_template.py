@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.template import Template
 
 from tests.tools.parts import home_cards
-from tools.render_dashboard import HOLIDAY_SENSOR, build_dashboard, parse_home
+from tools.render_dashboard import HOLIDAY_SENSOR, build_dashboard, holiday_template, parse_home
 
 GOLDEN = Path(__file__).parents[1] / "golden" / "all_optional" / "heating.yaml"
 # 12:00 on 9 January and 15:00 on 11 January 2030 in Berlin, written in UTC.
@@ -98,3 +98,24 @@ async def test_the_warmup_with_and_without_presence(hass: HomeAssistant) -> None
     assert _render(hass, presence=False)[0] == (
         "**Warming up for the return** until 17:00 on 11 January."
     )
+
+
+@pytest.mark.parametrize(
+    ("guest", "start", "said"),
+    [
+        ("on", "2020-01-09T11:00:00+00:00", True),
+        ("off", "2020-01-09T11:00:00+00:00", False),
+        ("on", "2099-01-09T11:00:00+00:00", False),
+    ],
+)
+async def test_a_holiday_that_waits_for_guest_mode_says_so(
+    hass: HomeAssistant, guest: str, start: str, said: bool
+) -> None:
+    """Work package 103, G6: only a holiday that has begun waits."""
+    helper = "input_boolean.guest_mode"
+    hass.states.async_set(helper, guest)
+    _holiday(hass, "planned", start=start)
+    text = Template(holiday_template(True, helper), hass).async_render(
+        parse_result=False, strict=True
+    )
+    assert ("The holiday begins when guest mode is switched off." in str(text)) is said

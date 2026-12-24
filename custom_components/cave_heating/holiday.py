@@ -216,6 +216,9 @@ class Holiday:
         self.spans: tuple[Span, ...] = ()
         self.done: set[Span] = set()
         self.told: set[Span] = set()
+        # G6 of concept section 5.19: while guest mode is on, a holiday waits as planned. Set at
+        # every evaluation and never stored.
+        self.waiting = False
 
     def configure(self, config: HolidayConfig) -> None:
         """A reload: another calendar or title makes what was read of the old one void."""
@@ -262,7 +265,12 @@ class Holiday:
                 yield span, Source.CALENDAR
 
     def current(self, now: datetime) -> Effective | None:
-        """The holiday in effect at ``now``: the dashboard's when both are (H4)."""
+        """The holiday in effect at ``now``: the dashboard's when both are (H4). None while it
+        waits for guest mode to go off (G6)."""
+        return None if self.waiting else self.due_now(now)
+
+    def due_now(self, now: datetime) -> Effective | None:
+        """The holiday that the time asks for at ``now``, whether it waits or not."""
         for span, source in self._candidates():
             phase = self.phase_of(span, now)
             if phase in (Phase.HOLIDAY, Phase.WARMUP):
@@ -270,9 +278,10 @@ class Holiday:
         return None
 
     def shown(self, now: datetime) -> Effective | None:
-        """``sensor.cave_holiday``: the holiday in effect, or else the next one planned."""
-        if (current := self.current(now)) is not None:
-            return current
+        """``sensor.cave_holiday``: the holiday in effect, or else the next one planned. One that
+        waits shows as planned, with its real dates (G6)."""
+        if (due := self.due_now(now)) is not None:
+            return Effective(due.span, due.source, Phase.PLANNED) if self.waiting else due
         planned = [(span, source) for span, source in self._candidates() if now < span.start]
         if not planned:
             return None
@@ -333,9 +342,9 @@ class Holiday:
 
     def end_now(self, now: datetime) -> bool:
         """``button.cave_end_holiday``: end every holiday in effect now (H5). False when none
-        is."""
+        is. One that waits for guest mode ends as well (G6)."""
         ended = False
-        while (current := self.current(now)) is not None:
+        while (current := self.due_now(now)) is not None:
             self._end(current)
             ended = True
         return ended

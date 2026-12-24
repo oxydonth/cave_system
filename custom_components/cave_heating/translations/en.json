@@ -564,6 +564,9 @@
     },
     "unknown_thermostat": {
       "message": "{entity} is not a thermostat of any room in heating.yaml."
+    },
+    "refused_guest_mode": {
+      "message": "Guest mode is on, so the home stays as it is. Switch it off first."
     }
   },
   "issues": {
@@ -606,6 +609,14 @@
     "stored_state_unreadable": {
       "title": "A part of the stored state could not be read",
       "description": "Cave Heating could not read these parts of what it keeps across a restart in Home Assistant's .storage directory, and started each of them anew, as at its first start; everything else runs as usual:\n\n{parts}\n\nThe log has the details. Each file is kept as it was, beside it under the name given after its part, and in the backups of the nights before; the operations guide (docs/operations.md, \"A part of the stored state could not be read\") says how to bring a copy back. This message goes away at the next start of Home Assistant that reads everything."
+    },
+    "missing_guest_helper": {
+      "title": "Guest mode helper {entity} does not exist",
+      "description": "heating.yaml names {entity} for guest mode, but Home Assistant has no such entity. Guest mode counts as off. Create the helper, or take the block guest_mode out of cave/heating.yaml and run ./cave apply."
+    },
+    "missing_guest_helper_on": {
+      "title": "Guest mode is still on: {entity} does not exist",
+      "description": "heating.yaml names {entity} for guest mode, but Home Assistant has no such entity. Its last reading was on, so guest mode is still on: the home keeps running and \"Leaving now\" is refused. Restore the helper and switch it off, or take the block guest_mode out of cave/heating.yaml and run ./cave apply."
     }
   },
   "services": {
