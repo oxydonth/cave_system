@@ -36,6 +36,16 @@ TEXTS: Final = {
         "bis {end} Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt "
         "sich nicht erkennen. Laufzeit {ran}, {energy}{cost}.",
     ),
+    "short_dry": both(
+        "{name} ended after {ran}: the laundry is probably dry already.",
+        "{name} war nach {ran} zu Ende: Die Wäsche ist wahrscheinlich schon trocken.",
+    ),
+    "short_check": both(
+        "{name} ended after {ran}. Either the laundry is dry already, or it stopped: check the "
+        "door, the water container and the lint filter.",
+        "{name} war nach {ran} zu Ende. Entweder ist die Wäsche schon trocken, oder das Programm "
+        "hat aufgehört: Prüfe die Tür, den Wasserbehälter und das Flusensieb.",
+    ),
     "overload": both(
         "The plug of {name} carries more than its limit of {limit} W{reading} for longer than "
         "two refreshes. Replace it by a plug that carries the machine; the system does not "

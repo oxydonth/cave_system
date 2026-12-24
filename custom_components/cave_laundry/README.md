@@ -54,6 +54,7 @@ that depend on how long the plug holds a reading follow `refresh`:
 | `stop_after` | 10 minutes, or 4 min 30 s + `refresh` + `ignore_short` when longer | 5 minutes, or `ignore_short` + 2 minutes when longer |
 | `min_run` | 10 minutes | 10 minutes |
 | `remind_after` | none | none |
+| `tell_short_run` | refused | `false` |
 | `off_power` | none | none |
 
 With a FRITZ!Box's refresh of two minutes (the default) that gives `ignore_short` 1 and 3 minutes
@@ -129,6 +130,15 @@ takes the time and the readings. All times count from the readings' changes, nev
   notification; it goes off once the power has been at or below the limit for two refreshes.
   Nothing is switched off.
 
+- **L15** (only with a dryer's `tell_short_run: true`): a run shorter than `min_run` whose dryer
+  is still switched on is told once, without a button. It is no run: the machine is idle. Begun
+  within an hour of a done run's end (`done_at` in the store) the message says the laundry is
+  probably dry already, else to check the dryer; it never says that it broke off. Nothing is said
+  after an unknown reading or a restart until the dryer draws `start_power` again. The message goes
+  at the next run or after 12 hours (`short_told`). With the key,
+  `start_after` must be longer than `refresh`, or the file is refused. An older release refuses a file with the key:
+  remove it before going back.
+
 ## Care by use
 
 A machine's `care` (concept section 17.3, L9 to L14) reminds somebody after real use:
@@ -187,6 +197,8 @@ script does not exist:
 | A reminder | `Reminder: Waschmaschine is done: 1 h 42 min, 0.9 kWh. Press “Emptied” once it is emptied.` |
 | Switched off | `Waschmaschine may have stopped before its program ended: its plug was switched off during the run. It ran 31 min, 0.3 kWh.` |
 | Not reachable | `Waschmaschine may have stopped before its program ended: its plug could not be reached from 10:20 to 10:27, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.` |
+| Short run, soon after a done one (L15) | `Trockner ended after 8 min: the laundry is probably dry already.` |
+| Short run (L15) | `Trockner ended after 8 min. Either the laundry is dry already, or it stopped: check the door, the water container and the lint filter.` |
 | Overloaded | `The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.` |
 
 The id is `cave_laundry_<id>` (the overload's `cave_laundry_<id>_overload`). The done and stopped

@@ -129,6 +129,8 @@ class MachineConfig:
     energy: str | None = None
     switch: str | None = None
     care: tuple[CareEntry, ...] = ()
+    tell_short_run: bool = False
+    """L15, a dryer's only."""
 
     def entities(self) -> Iterator[tuple[str, str]]:
         """Yield every entity the machine names, with the key that names it."""
@@ -369,6 +371,7 @@ _MACHINE_KEYS: Final = {
     "remind_after",
     "off_power",
     "care",
+    "tell_short_run",
 }
 
 
@@ -469,6 +472,29 @@ def _machine(err: _Collector, where: str, raw: object, refresh: timedelta) -> Ma
             f"must be shorter than stop_after ({wait.total_seconds():g} seconds), but is "
             f"{ignore.total_seconds():g} seconds{given}",
         )
+    tell_short_run = raw.get("tell_short_run", False)
+    if "tell_short_run" in raw:
+        if kind == "washing_machine":
+            err.add(
+                f"{where}.tell_short_run",
+                "is for a dryer only: a washing machine has no crease protection, and its pauses "
+                "can look like a stop; remove it",
+            )
+        elif not isinstance(tell_short_run, bool):
+            err.add(
+                f"{where}.tell_short_run",
+                f"must be true or false, but is {_describe(tell_short_run)}",
+            )
+    after = values["start_after"]
+    if tell_short_run is True and kind == "dryer" and after is not None and after <= refresh:
+        default = "" if "start_after" in raw else " (its default)"
+        err.add(
+            f"{where}.tell_short_run",
+            f"needs start_after longer than refresh ({refresh.total_seconds():g} seconds), but it "
+            f"is {after.total_seconds():g} seconds{default}: one turn of the drum, held that long "
+            "by a slow plug, would count as a short run; write for example "
+            f'start_after: "{refresh + timedelta(minutes=1)!s:0>8}"',
+        )
     care: tuple[CareEntry, ...] = ()
     if "care" in raw:
         care = parse_care(raw["care"], f"{where}.care", "every_runs", 2, 1000, err.add)
@@ -491,6 +517,7 @@ def _machine(err: _Collector, where: str, raw: object, refresh: timedelta) -> Ma
         max_power=max_power,
         thresholds=Thresholds(**values),
         care=care,
+        tell_short_run=tell_short_run is True,
     )
 
 

@@ -18,7 +18,7 @@ every ``refresh`` seconds holds it (concept section 17.2).
   while it stays below ``start_power`` (a dryer's crease protection delays no "done"); one at or
   above ``start_power`` may be the program going on after a pause shorter than ``stop_after``, so
   the end waits until the rise is over or has lasted longer than ``ignore_short``. A run that
-  ends before ``min_run`` is no run: the machine is idle again and nothing is said.
+  ends before ``min_run`` is no run: the machine is idle again and nothing is said (but see L15).
 * **L4 Tell once.** A run that ended is done: one notification with its duration and energy, and
   the button "Emptied"; with ``remind_after``, the same again every ``remind_after`` until it is
   emptied, at most ``REMINDERS`` times. Done becomes idle when "Emptied" is pressed, when the next
@@ -44,6 +44,14 @@ every ``refresh`` seconds holds it (concept section 17.2).
 * **L8 The plug's limit.** A power above ``max_power`` for two refreshes raises the problem, with
   one notification; it ends once the power has been at or below the limit for two refreshes.
   Nothing is switched (L1): this module has no action that could.
+* **L15 A short run**, only with ``tell_short_run``. A run that ended before ``min_run``, whose
+  dryer is still switched on, is told once. It stays no run: the machine is idle and nothing is
+  listed (Y6). A dryer with a moisture sensor ends like this when the laundry is dry already, so
+  the message never says that it broke off: begun within ``SOON`` of the end of a run that was
+  done, it says the laundry is probably dry; else to check the dryer. Nothing is said after an
+  unknown reading or a restart until the program is heard drawing ``start_power`` again: when the
+  machine stood still is not known then. The message goes at the next run or ``HOLD`` after it was
+  sent.
 """
 
 from __future__ import annotations
@@ -74,6 +82,8 @@ REMINDERS: Final = 3
 MIN_LOSS: Final = 120.0
 # A rise ends L3's waiting once it has lasted longer than ``ignore_short``: the moment after.
 _AFTER: Final = 0.001
+# L15: a short run begun this long after a done run at most is a "bit more, to be sure".
+SOON: Final = 3600.0
 
 
 class Phase(StrEnum):
@@ -147,6 +157,8 @@ class StoredMachine:
     reason: Reason | None = None
     reminders: int = 0
     seen_on: bool = False  # at or above off_power since the run ended
+    done_at: float | None = None  # L15: the end of the last run, if it was done; kept
+    short_told: float | None = None  # L15: when a short run's message, still there, was sent
 
     def to_dict(self) -> dict[str, Any]:
         """As stored: plain JSON values."""
@@ -186,7 +198,8 @@ class StoredMachine:
                 setattr(result, name, number)
         if data.get("reason") is not None:
             result.reason = Reason(data["reason"])
-        for name in ("started", "lost_from", "lost_to", "lost_since", "finished", "ended"):
+        moments = ("started", "lost_from", "lost_to", "lost_since", "finished", "ended")
+        for name in (*moments, "done_at", "short_told"):
             moment = getattr(result, name)
             if moment is not None and moment > now:
                 setattr(result, name, now)
@@ -250,6 +263,7 @@ class _Live:
     problem: bool = False
     problem_watts: float | None = None
     since: float | None = None  # when the phase began, for the dashboard
+    witnessed: bool = False  # L15: the program was heard, and no reading missed since
 
 
 class MachineLogic:
@@ -347,6 +361,7 @@ class MachineLogic:
             live.watts = None
             live.above_since = live.wait_since = live.rise_since = None
             live.over_since = live.under_since = live.off_since = None
+            live.witnessed = False  # when the machine stands still may be missed (L15)
             return actions + self._evaluate(now)
         if run.lost_since is not None:
             long_loss = now - run.lost_since > self.loss_limit
@@ -356,6 +371,7 @@ class MachineLogic:
             actions.append(Save())
         live.watts = watts
         if watts >= limits.start_power:
+            live.witnessed = True
             if live.above_since is None:
                 live.above_since = now
                 live.energy_candidate = live.energy_now
@@ -446,6 +462,8 @@ class MachineLogic:
                 moments.append(live.wait_since + limits.stop_after.total_seconds())
         elif live.above_since is not None:
             moments.append(live.above_since + limits.start_after.total_seconds())
+        if run.short_told is not None:
+            moments.append(run.short_told + HOLD)
         if run.phase in (Phase.DONE, Phase.STOPPED) and run.ended is not None:
             moments.append(run.ended + HOLD)
             if live.off_since is not None:
@@ -453,6 +471,19 @@ class MachineLogic:
             if self._reminder_due_at() is not None:
                 moments.append(self._reminder_due_at())  # type: ignore[arg-type]
         return min(moments) if moments else None
+
+    def _tell_short(self) -> bool:
+        """L15: whether a run that ended before ``min_run`` is told."""
+        live, run, off = self.live, self.run, self.config.thresholds.off_power
+        return (
+            self.config.tell_short_run
+            and live.witnessed
+            and not run.switched_off
+            and live.switch_on is not False
+            and run.lost_from is None
+            and live.watts is not None
+            and (off is None or live.watts >= off)
+        )
 
     # --- the rules ----------------------------------------------------------------------------
 
@@ -498,6 +529,10 @@ class MachineLogic:
         ):
             actions += self._start(now)
             return actions  # a new run: nothing of L4 is due for it
+        # L15
+        if run.short_told is not None and now - run.short_told >= HOLD:
+            run.short_told = None
+            actions += [Dismiss(self.key), Save()]
         # L4
         if run.phase in (Phase.DONE, Phase.STOPPED) and run.ended is not None:
             if now - run.ended >= HOLD or (
@@ -524,7 +559,7 @@ class MachineLogic:
     def _start(self, now: float) -> list[Action]:
         live, run = self.live, self.run
         actions: list[Action] = []
-        if run.phase in (Phase.DONE, Phase.STOPPED):
+        if run.phase in (Phase.DONE, Phase.STOPPED) or run.short_told is not None:
             actions.append(Dismiss(self.key))
         started = live.above_since if live.above_since is not None else now
         self.run = StoredMachine(
@@ -533,6 +568,7 @@ class MachineLogic:
             energy_start=live.energy_candidate,
             energy_last=live.energy_now,
             switched_off=live.switch_on is False,
+            done_at=run.done_at,
         )
         live.wait_since = live.rise_since = None
         live.since = started
@@ -546,10 +582,7 @@ class MachineLogic:
         finished = live.wait_since
         live.wait_since = live.rise_since = None
         if finished - run.started < self.config.thresholds.min_run.total_seconds():
-            # No run (L3): idle again, nothing said.
-            self.run = StoredMachine()
-            live.since = now
-            return [Save()]
+            return self._no_run(now, run, finished)
         run.finished = finished
         run.ended = now
         live.since = now
@@ -564,10 +597,27 @@ class MachineLogic:
         elif run.lost_from is not None:
             run.reason = Reason.UNREACHABLE
         run.phase = Phase.STOPPED if run.reason is not None else Phase.DONE
+        run.done_at = finished if run.phase is Phase.DONE else None
         off_power = self.config.thresholds.off_power
         run.seen_on = off_power is not None and live.watts is not None and live.watts >= off_power
         live.off_since = None
         return [self._done_notification(reminder=False), Save()]
+
+    def _no_run(self, now: float, run: StoredMachine, finished: float) -> list[Action]:
+        """No run (L3): idle again, and nothing said but by L15."""
+        tell = self._tell_short()
+        self.run = StoredMachine(done_at=run.done_at, short_told=now if tell else None)
+        self.live.since = now
+        if not tell:
+            return [Save()]
+        started = run.started or 0.0
+        soon = run.done_at is not None and 0 <= started - run.done_at <= SOON
+        message = say(
+            "short_dry" if soon else "short_check",
+            name=self.config.name,
+            ran=duration_text(finished - started),
+        )
+        return [Notify(self.key, message, tv=True), Save()]
 
     def _price_run(self, run: StoredMachine) -> None:
         """K13, K14: a run is priced once, at its end, at the price of that moment; without a

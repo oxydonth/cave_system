@@ -1149,7 +1149,7 @@ def test_the_laundry_documents_name_its_entities_and_quote_its_texts() -> None:
         piece
         for quote in quotes
         for piece in re.split(
-            r"Waschmaschine|\d[\d.:]* ?(?:h|min|kWh|W)?\b|energy not known|\(|\)", quote
+            r"Waschmaschine|Trockner|\d[\d.:]* ?(?:h|min|kWh|W)?\b|energy not known|\(|\)", quote
         )
         if len(piece.strip(" ,.")) > 3
     ]
