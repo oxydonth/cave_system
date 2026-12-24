@@ -3,7 +3,10 @@
 The server updates itself at night and makes a backup before that. Both report every result
 as a notification in Home Assistant (and on the phone, once the notify service is set). When Home
 Assistant itself is down it cannot tell you, so the server can also send short alerts that do not
-depend on it ([Alerts without Home Assistant](#alerts-without-home-assistant)). This page is what
+depend on it ([Alerts without Home Assistant](#alerts-without-home-assistant)). With a time for the
+[daily summary](dashboard-and-notifications.md#one-daily-summary) set, the phone gets a plain success
+at that time: a backup without any warning or remark, and an update that installed without a note.
+Everything else comes at once. This page is what
 to read when such a notification or alert says something went wrong.
 
 **First, always:**

@@ -36,7 +36,7 @@ from .. import alert, nofollow, retention
 from ..context import Context
 from ..errors import CaveError, worded
 from ..lock import LockBusy
-from ..notify import notify
+from ..notify import BACKUP_WAITS, can_wait, notify
 from ..texts import Text, join, msg, word
 from . import _archives, _places, _releases, _server
 from ._common import require_initialised
@@ -566,7 +566,8 @@ def _backup(ctx: Context) -> int:
         or any(headline != "backup copy failed" for headline in run_.alerts)
     )
     (ctx.say if run_.status == 0 and not warning else ctx.warn)(message)
-    notify(ctx, TITLE, message)
+    # Not ``warning``: the same disk and unfreed space are warnings in the text alone.
+    notify(ctx, TITLE, message, later=can_wait(message, BACKUP_WAITS))
     for headline in run_.alerts:
         _alert(ctx, headline)
     return run_.status

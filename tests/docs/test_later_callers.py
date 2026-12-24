@@ -26,6 +26,10 @@ SETS = {
     "custom_components/cave_heating/room_features.py": 1,
     "custom_components/cave_heating/runtime.py": 3,
     "custom_components/cave_laundry/runtime.py": 2,
+    # `cave backup` and an installed `cave update`, and the one place that puts the field on.
+    "ops/cave_ops/commands/backup.py": 1,
+    "ops/cave_ops/commands/update.py": 1,
+    "ops/cave_ops/notify.py": 1,
 }
 SET = re.compile(r"""\blater=(?!False\b|later\b)\w|\["later"\] = True|"later": True\b""")
 # The YAML places with a `later`, by file and the action or event whose data holds it: the
@@ -96,7 +100,7 @@ A_DAY = re.compile(r"\b(today|tomorrow|tonight|heute)\b|\b(bis|ab|für) morgen\b
 def _sources(suffix: str = ".py") -> dict[str, str]:
     return {
         path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8")
-        for folder in ("custom_components", "homeassistant", "tools")
+        for folder in ("custom_components", "homeassistant", "tools", "ops/cave_ops")
         for path in (ROOT / folder).rglob(f"*{suffix}")
         if "golden" not in str(path) and "cave_push" not in str(path)
     }

@@ -5407,7 +5407,7 @@ The two JavaScript cards are left as they are until step 2.
 
 ### WP100 — One daily summary
 
-**State:** planned on 24 December 2026, revised the same day after a review. Step 1 is built (24 December 2026). Step 2 is to be built in a pull request of its own after it; step 1 is complete without it. Step 3 is an option for later.
+**State:** planned on 24 December 2026, revised the same day after a review. Steps 1 and 2 are built (24 December 2026), step 2 in a pull request of its own. Step 3 is an option for later.
 
 **Waits for:** work packages 73 (the messages' language), 93, 94 and 97 (senders of messages that can wait), and `cave_push` (issue #263).
 

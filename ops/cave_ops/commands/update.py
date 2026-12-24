@@ -89,7 +89,7 @@ from ..ha import read_token
 from ..health import Health, check_health, wait_healthy
 from ..heating import validation_result
 from ..lock import CHECK_NAME, Lock, LockBusy, holder_text, holder_words
-from ..notify import notify
+from ..notify import INSTALLED_WAITS, can_wait, notify
 from ..paths import CONTAINER_CONFIG
 from ..pull import pull
 from ..records import clear_stopped, stopped
@@ -1884,7 +1884,13 @@ class _Update:
                 self.ctx.warn(f"The used-up snapshot could not be removed: {error}")
         self.outcome, self.message = outcome, message
         (self.ctx.say if status == OK else self.ctx.warn)(message)
-        notify(self.ctx, TITLE, message)
+        # A note or an unwritten record (a full disk) adds its key, so it comes at once.
+        notify(
+            self.ctx,
+            TITLE,
+            message,
+            later=outcome == "installed" and can_wait(message, INSTALLED_WAITS),
+        )
         if status in (ROLLED_BACK, BROKEN):
             headline, happened = WARNINGS.get(outcome, WARNINGS["broken"])
             alert.warn_owner(

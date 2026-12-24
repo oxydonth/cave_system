@@ -2,7 +2,9 @@
 
 Which one is used is set by the helper **Language of messages and dashboard**
 (`input_select.cave_message_language`): `English` or `Deutsch`. A name in braces, or `%(name)s`, is
-replaced by a value when the message is made. Some entries are pieces of other sentences.
+replaced by a value when the message is made. Some entries are pieces of other sentences. With a
+time for the daily summary set, some messages wait for it: the
+[guide](dashboard-and-notifications.md#one-daily-summary) says which.
 
 The last part lists the words of the dashboards (the heating's, the wall's, the neon look's and
 the floor plan's); the same setting decides them.
