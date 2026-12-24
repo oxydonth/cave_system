@@ -109,4 +109,4 @@
 
 **Question for the owner,** answered on 25 December 2026: yes
 
-1. `CLAUDE.md` tells everyone to read both documents whole before changing anything. May it say instead: read `docs/work-packages.md`, your package's file, and of the concept sections 1, 2, 5.6 and 10, the list of contract sections and the sections under your package's **Reads:**, and search it for every name you change? *Default: yes. "How a work package is delivered" then says the same, and the two lists of contract sections in `CLAUDE.md` point to the one of D11.*
+1. `CLAUDE.md` told everyone to read both documents whole before changing anything. May it say instead: read `docs/work-packages.md`, your package's file, and of the concept sections 1, 2, 5.6 and 10, the list of contract sections and the sections under your package's **Reads:**, and search it for every name you change? *Default: yes. "How a work package is delivered" then says the same, and the two lists of contract sections in `CLAUDE.md` point to the one of D11.*

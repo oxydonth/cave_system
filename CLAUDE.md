@@ -11,7 +11,7 @@ Then search the concept for every entity, key, command and variable you change, 
 package file, read the sections about what you change. Whoever writes or reviews a plan reads more than its **Reads:**,
 because they judge whether that line is complete.
 
-Do not edit either document to make your work fit; describe a mismatch in the pull request. The exception is a contract
+Do not edit any of them to make your work fit; describe a mismatch in the pull request. The exception is a contract
 change (a name in one of the sections listed under "Contract sections" at the head of the concept), which updates the
 concept in the same pull request.
 
