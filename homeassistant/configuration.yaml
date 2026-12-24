@@ -176,6 +176,11 @@ cave_bins:
 # reads the two sensors of Home Assistant's DWD integration and only tells (rule U11).
 cave_dwd:
 
+# When a battery will be low, and what to buy (concept section 6). Empty on purpose, like
+# cave_heating: it reads the applied copy of cave/batteries.yaml, and a home without that file has
+# no entity, card or message of it. It only reads battery sensors.
+cave_batteries:
+
 # The update in Home Assistant (concept section 4.6): the entry under Settings › Updates and the
 # button that checks for a new release. Empty on purpose: it reads the files the server writes
 # into /cave/update/status and leaves its requests in /cave/update/request (compose.yaml).

@@ -1,9 +1,9 @@
 """The language of the messages (concept section 4.5): English or German.
 
 Kept identical in cave_heating, cave_laundry, cave_costs, cave_cooling, cave_garage,
-cave_bins and cave_dwd, held so by a test (``tests/cave_heating/test_language.py``). Each of them
-has its own ``texts.py``, the table of its sentences: per key one text per language, with named
-placeholders.
+cave_bins, cave_dwd and cave_batteries, held so by a test
+(``tests/cave_heating/test_language.py``). Each of them has its own ``texts.py``, the table of
+its sentences: per key one text per language, with named placeholders.
 
 The setting is ``input_select.cave_message_language`` of the notification package, read when a
 message is made, so a change needs no restart. Missing, unknown or unavailable means English.

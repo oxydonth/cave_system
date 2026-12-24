@@ -436,6 +436,7 @@ def test_every_text_has_both_languages() -> None:
 
 #: The texts that are the same in German: names, units, months and lines that are only values.
 SAME_IN_BOTH = {
+    "battery_piece",
     "calculator_change",
     "laundry_line",
     "month_4",

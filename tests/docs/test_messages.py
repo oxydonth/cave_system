@@ -33,6 +33,7 @@ SECTIONS = (
     ("custom_components/cave_garage", "Garage door"),
     ("custom_components/cave_bins", "Bins"),
     ("custom_components/cave_dwd", "Weather warnings"),
+    ("custom_components/cave_batteries", "Batteries"),
     ("custom_components/cave_costs", "Costs"),
     ("ops/cave_ops", "The `cave` command"),
 )

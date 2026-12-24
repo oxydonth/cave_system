@@ -86,6 +86,7 @@ MOUNT_DIRS = (
     "custom_components/cave_parcels",
     "custom_components/cave_bins",
     "custom_components/cave_dwd",
+    "custom_components/cave_batteries",
     "custom_components/cave_update",
 )
 

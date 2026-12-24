@@ -409,6 +409,21 @@ table, then this page.
 | medium to high | mittel bis hoch |
 | high | hoch |
 
+## Batteries
+
+| English | Deutsch |
+|---|---|
+| Batteries soon | Bald neue Batterien |
+| To change soon: {items}. | Bald zu wechseln: {items}. |
+| {name} in about 1 week | {name} in etwa 1 Woche |
+| {name} in about {weeks} weeks | {name} in etwa {weeks} Wochen |
+| {name} is low now | {name} ist jetzt schwach |
+| {name} soon | {name} bald |
+| {item} ({count} x {type}) | {item} ({count} x {type}) |
+| To buy: {list}. | Zu kaufen: {list}. |
+| {count} x {type} | {count} x {type} |
+| {soon}{buy} | {soon}{buy} |
+
 ## Costs
 
 | English | Deutsch |
@@ -840,6 +855,7 @@ table, then this page.
 | tv validator | der Fernseherdatei |
 | cameras validator | der Kameradatei |
 | bins validator | der Mülltonnendatei |
+| batteries validator | der Batteriedatei |
 | dwd validator | der Wetterwarnungsdatei |
 | plan validator | der Grundrissdatei |
 | CAVE_BACKUP_KEEP={value} in .env must be a whole number of at least 1 | CAVE_BACKUP_KEEP={value} in .env muss eine ganze Zahl ab 1 sein |
@@ -1044,6 +1060,14 @@ table, then this page.
 | Batteries | Batterien |
 | low | schwach |
 | ok | in Ordnung |
+| To buy: | Zu kaufen: |
+| {count} x {type} | {count} x {type} |
+| To change, no type written: | Zu wechseln, ohne Typ: |
+| about 1 week | etwa 1 Woche |
+| about {weeks} weeks | etwa {weeks} Wochen |
+| more than 2 months | mehr als 2 Monate |
+| not known yet | noch nicht bekannt |
+| ok (no forecast) | in Ordnung (keine Vorhersage) |
 | No battery sensors known to Home Assistant. | Home Assistant kennt keine Batteriesensoren. |
 | Unavailable devices | Nicht erreichbare Geräte |
 | All devices are available. | Alle Geräte sind erreichbar. |

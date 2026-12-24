@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave Batteries",
+        "description": "Cave Batteries richtet sich aus der Datei cave/batteries.yaml auf dem Server ein."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave Batteries ist schon eingerichtet.",
+      "configured_by_file": "Cave Batteries wird über die Datei cave/batteries.yaml auf dem Server eingestellt und mit ./cave apply übernommen. Es richtet sich beim Start von Home Assistant selbst ein; hier ist nichts hinzuzufügen."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Cave Batteries ist nicht geladen."
+    },
+    "reload_failed": {
+      "message": "Die übernommene batteries.yaml ist ungültig, daher bleibt die laufende Konfiguration: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "Die Konfiguration der Batterien ist ungültig",
+      "description": "{path} kann nicht verwendet werden, daher gibt es keine Batterie-Vorhersage:\n{errors}\n\nKorrigiere cave/batteries.yaml und führe ./cave apply aus."
+    },
+    "entity_id_taken": {
+      "title": "Die Entität der Batterien hat ihre ID nicht bekommen",
+      "description": "{expected} ist von einer anderen Entität belegt, daher heißt diese {actual}; das Dashboard verwendet {expected}. Benenne die andere um oder entferne sie und lade Cave Batteries neu."
+    },
+    "stored_state_unreadable": {
+      "title": "Cave Batteries konnte einen Teil des gespeicherten Zustands nicht lesen",
+      "description": "Diese Teile konnten nicht gelesen werden und beginnen mit ihren Anfangswerten:\n{parts}"
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Neu laden",
+      "description": "Liest die übernommene batteries.yaml neu."
+    }
+  }
+}

@@ -209,6 +209,18 @@ class Paths:
         return self.ha_config / "cave" / ".applied" / "bins-dates.json"
 
     @property
+    def batteries(self) -> Path:
+        """``cave/batteries.yaml``: the battery forecast's settings, as edited; optional
+        (concept 6)."""
+        return self.ha_config / "cave" / "batteries.yaml"
+
+    @property
+    def batteries_applied(self) -> Path:
+        """``cave/.applied/batteries.yaml``: the last version that passed validation; only in a
+        home with the battery forecast."""
+        return self.ha_config / "cave" / ".applied" / "batteries.yaml"
+
+    @property
     def dwd(self) -> Path:
         """``cave/dwd.yaml``: the weather warnings' settings, as edited; optional (concept
         22.5)."""

@@ -1253,6 +1253,11 @@ _add(
     "der Mülltonnendatei",
 )
 _add(
+    "what.batteries validator",
+    "batteries validator",
+    "der Batteriedatei",
+)
+_add(
     "what.dwd validator",
     "dwd validator",
     "der Wetterwarnungsdatei",

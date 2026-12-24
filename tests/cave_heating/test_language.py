@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.cave_batteries import texts as batteries
 from custom_components.cave_bins import texts as bins
 from custom_components.cave_cooling import texts as cooling
 from custom_components.cave_costs import texts as costs
@@ -43,6 +44,7 @@ INTEGRATIONS = (
     "cave_laundry",
     "cave_bins",
     "cave_dwd",
+    "cave_batteries",
 )
 TABLES: dict[str, Table] = {
     "heating": heating.TEXTS,
@@ -52,6 +54,7 @@ TABLES: dict[str, Table] = {
     "laundry": laundry.TEXTS,
     "bins": bins.TEXTS,
     "dwd": dwd.TEXTS,
+    "batteries": batteries.TEXTS,
 }
 # Words that no German sentence of this system has and most English ones do.
 ENGLISH_WORDS = re.compile(
