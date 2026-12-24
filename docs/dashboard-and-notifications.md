@@ -1468,13 +1468,14 @@ it. A sensor that reads low makes a room dry that is not: two sensors side by si
 | Notification id | When | Text |
 |---|---|---|
 | `cave_heating_summer_windows` | Evening, 18:00 to 22:30, after a warm day | `The outdoor sensor reads 21.5 °C, cooler than in Room A (26.4 °C) and Room B (25.2 °C). Open the windows to let the warmth out.` With `weather` set: `It is cooler outside (21.5 °C) than in …` |
+| `cave_heating_summer_windows` | Evening, as above, while a cooling unit cools (in place of the one above) | `The outdoor sensor reads 21.5 °C, cooler than in Room A (26.4 °C). Switch the cooling off on the dashboard first, then open the windows. That saves electricity.` A cooled room is named from 22 °C. Not sent while the outdoor dew point is 16 °C or above, or a cooled room is not 2 K (`cooler_by`) warmer than outside. After a unit cooled that day, the dew point limit holds for the plain hint too |
 | `cave_heating_summer_windows` | Morning, 06:30 to 12:00 (replaces the evening's) | `The outdoor sensor reads 24.6 °C, now warmer than in Room A (24.1 °C). Close the windows: Room A. Perhaps still open: Room B.` With `weather` set: `It is now warmer outside (24.6 °C) than in …` |
 | `cave_heating_damp_<room>` | A marked room turns damp (at most once a week), or its window is open while it is | `Better not air Cellar for now: the air outside is damper (dew point 17.2 °C) than the air in it (13.1 °C). The dashboard shows when airing does no harm again.` |
 
 A message that is no longer true is removed, from the interface and the phone: the evening hint
 when it gets warmer outside than in the coolest room it named, or at once when a cooling unit
-starts or a storm, thunderstorm or rain warning comes for the night (it is not sent again that
-evening), the morning hint when it is no
+starts (not the one that says to switch the cooling off) or a storm, thunderstorm or rain warning
+comes for the night (it is not sent again that evening), the morning hint when it is no
 longer warmer outside than in the room it named (at the latest at midnight), a damp room's when
 airing has done no harm for 15 minutes or its window is closed (at the latest, a window's at the
 end of its day, the other after 7 days). The "Mould risk" and "High humidity" messages of a marked

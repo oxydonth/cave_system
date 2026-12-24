@@ -1158,7 +1158,7 @@ holds back and changes nothing else.
 
 ## The summer hints
 
-Concept section 5.15 has the rules E1 to E16; in short. They only tell: nothing is switched, heated
+Concept section 5.15 has the rules E1 to E17; in short. They only tell: nothing is switched, heated
 or cooled.
 
 - **In the evening** (18:00 to 22:30): "Open the windows" once it is cooler outside than in a room
@@ -1167,12 +1167,22 @@ or cooled.
   open window that is 22 °C or warmer. Only a window contact says "open"; a guess, a detection or a
   room without a source is "perhaps still open". A room that is still warmer than it is outside may
   keep its window open.
+- **While a unit cools** (or did in the last 30 minutes and only rests), the evening hint says
+  instead: switch the cooling off on the dashboard first, then open the windows. A cooled room
+  counts from 22 °C, not from `room_from`, when the air outside is 2 K (`cooler_by`) cooler than
+  it, and, with `outdoor_humidity`, the dew point outside is below 16 °C; without it the message
+  says that the humidity is not known. After a unit cooled that day, the plain hint too is held
+  back from that dew point on. A cooled room should have its heating room's id, or the morning
+  hint only finds it by its name; one without a `temperature_sensor` gets none. Nothing is
+  switched for you. A unit switched off at its remote may be switched on again by the cooling
+  after 6 hours or at its schedule's next change; switched off on the dashboard it stays off until
+  you switch the room on again.
 - **A damp room** (`damp_in_summer: true`): `binary_sensor.cave_<room>_airing_damp` says whether
   airing would bring damp in. You are told at the change to damp (at most once a week) and when the
   window is open while it is damp (once a day), between 07:00 and 21:00.
 - **A message that is no longer true is removed**, from the interface and the phone.
-- **Silent** when nobody is home or in a holiday, while a cooling unit cools and 30 minutes after,
-  with a storm, thunderstorm or rain warning until 07:00 (an evening hint already sent is removed
+- **Silent** when nobody is home or in a holiday, while a cooling unit cools (but for the hint to
+  stop it) and 30 minutes after, with a storm, thunderstorm or rain warning until 07:00 (an evening hint already sent is removed
   when such a warning comes or a cooling unit starts), and while the window reminder would ask to
   close again.
 - **Where the outdoor sensor hangs matters:** north side, shade, free air. In the sun it reads

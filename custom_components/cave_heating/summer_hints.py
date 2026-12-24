@@ -1,12 +1,13 @@
-"""The summer hints: rules E1 to E16 of concept section 5.15.
+"""The summer hints: rules E1 to E17 of concept section 5.15.
 
 Pure logic without Home Assistant, as ``airing.py``: every function takes the time as an argument,
 so the tests drive simulated time, clock changes included. The feature in ``builtin_features.py``
 gives it, at each evaluation, the readings of the moment (:class:`Inputs`), and sends and removes
 the messages it gets back.
 
-* :class:`SummerHints` follows the two hints (E1 to E7, E11 to E15) and each marked room's damp
-  state and messages (E8 to E10), and what a restart and a reload keep (E14).
+* :class:`SummerHints` follows the two hints (E1 to E7, E11 to E15, and E17: night air instead
+  of cooling) and each marked room's damp state and messages (E8 to E10), and what a restart and a
+  reload keep (E14).
 * :func:`judge_damp` is whether airing a room would bring damp in (E8, E9).
 
 It only tells: all it returns is messages (E15).
@@ -38,6 +39,7 @@ DAMP_TITLE: Final = say("damp_title")
 HELD: Final = timedelta(minutes=15)  # E5: how long the comparison must hold
 FRESH: Final = timedelta(minutes=90)  # E12
 COOLED_FOR: Final = timedelta(minutes=30)  # E6
+MUGGY: Final = 16.0  # E17: °C, an outdoor dew point from here undoes what a unit dried
 NIGHT_END: Final = clock(7)  # E6
 AFTER_AIRING: Final = timedelta(hours=1)  # E7
 DAMP_EVERY: Final = timedelta(days=7)  # E10
@@ -53,6 +55,8 @@ _TOLERANCE: Final = 1e-9
 # What ``last`` shows, the attribute of the switch.
 SENT: Final = "sent"
 SENT_WINDOW: Final = "sent_window"
+SENT_NIGHT_AIR: Final = "sent_night_air"
+HUMID: Final = "humid_outside"
 NO_ROOM: Final = "no_room"
 NOT_WARM: Final = "no_warm_day"
 HOLIDAY: Final = "holiday"
@@ -97,6 +101,19 @@ class Room:
 
 
 @dataclass(frozen=True, slots=True)
+class Unit:
+    """A cooled room's air conditioner that can be reached (E17). ``name`` is the cooled room's,
+    ``temperature`` the one the cooling decides by, None where it has none; ``on`` is False
+    unless it cools or only rests."""
+
+    id: str
+    name: str
+    temperature: float | None
+    cooling: bool = False
+    on: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class DampRoom:
     """A room marked ``damp_in_summer``, with its readings and its window's source."""
 
@@ -126,6 +143,7 @@ class Inputs:
     home: bool = True
     holiday: bool = False
     cooling: bool = False  # a unit cools now
+    units: Sequence[Unit] = ()
     warning: bool = False  # E6: a weather warning holds or begins before 07:00
     warning_in_force: bool = False
     cold: bool = False  # the window reminder would soon ask to close (W5)
@@ -231,6 +249,8 @@ class SummerHints:
     #: The rooms the last evening hint named (E4), and whether it still stands (E15).
     evening_rooms: tuple[str, ...] = ()
     evening_open: bool = False
+    #: Whether that hint was the one to stop cooling (E17): a unit that cools does not take it back.
+    evening_night_air: bool = False
     #: The room the morning hint names, while the hint stands (E15); "" otherwise.
     morning_room: str = ""
     #: Which message stands for a marked room: ``change`` or ``window`` (E10).
@@ -241,6 +261,9 @@ class SummerHints:
     damp: dict[str, bool] = field(default_factory=dict)
     pending: set[str] = field(default_factory=set)
     cooled_at: datetime | None = None
+    #: When each unit last cooled (E17), and those that cooled at the last evaluation.
+    units_cooled: dict[str, datetime] = field(default_factory=dict)
+    _units_cooling: set[str] = field(default_factory=set)
     last: dict[str, Any] = field(default_factory=dict)
     #: Each marked room's judgement of this moment; missing while a reading is (the sensor's).
     now_damp: dict[str, bool] = field(default_factory=dict)
@@ -277,6 +300,7 @@ class SummerHints:
         moments += [since + HELD for since in self._since.values()]
         if self.cooled_at is not None:
             moments.append(self.cooled_at + COOLED_FOR)
+        moments += [moment + COOLED_FOR for moment in self.units_cooled.values()]
         if self._airing_sent is not None:
             moments.append(self._airing_sent + AFTER_AIRING)
         if self.evening_open:
@@ -318,6 +342,7 @@ class SummerHints:
         self.window_sent = {key: min(day, today) for key, day in self.window_sent.items()}
         if self.cooled_at is not None:
             self.cooled_at = min(self.cooled_at, now)
+        self.units_cooled = {key: min(at, now) for key, at in self.units_cooled.items()}
 
     # --- Cooling (E6) ---------------------------------------------------------------------------
 
@@ -326,6 +351,18 @@ class SummerHints:
         if cooling or self._cooling:
             self.cooled_at = now
         self._cooling = cooling
+
+    def _cooled_units(self, units: Sequence[Unit], now: datetime) -> list[Unit]:
+        """E17: the units that cool now or did in the last 30 minutes, but for those somebody
+        has switched off."""
+        cooling = {unit.id for unit in units if unit.cooling}
+        for unit_id in cooling | self._units_cooling:
+            self.units_cooled[unit_id] = now
+        self._units_cooling = cooling
+        self.units_cooled = {
+            key: at for key, at in self.units_cooled.items() if now < at + COOLED_FOR
+        }
+        return [unit for unit in units if unit.on and unit.id in self.units_cooled]
 
     # --- An evaluation --------------------------------------------------------------------------
 
@@ -352,6 +389,7 @@ class SummerHints:
             "morning_removal",
         }
         known |= {f"damp:{room.id}" for room in inputs.damp}
+        known |= {f"unit:{unit.id}" for unit in inputs.units}
         for key in set(self._since) - known:  # a room gone from the file
             del self._since[key]
         sources = [
@@ -409,6 +447,20 @@ class SummerHints:
             )
             if self._held(f"evening:{room.id}", holds, now):
                 qualified.append(room)
+        # E17: the same comparison with each unit's room, whether it cools or pauses just now,
+        # so that a pause does not begin the 15 minutes anew.
+        replaceable: set[str] = set()
+        for unit in inputs.units:
+            temperature = _usable(unit.temperature)
+            holds = (
+                temperature is not None
+                and bool(sources)
+                and all(temperature - value >= config.cooler_by - _TOLERANCE for value in sources)
+            )
+            if self._held(f"unit:{unit.id}", holds, now):
+                replaceable.add(unit.id)
+        cooled_units = self._cooled_units(inputs.units, now)
+        night_air = bool(cooled_units)
         today = self._day(now)
         if (
             not self.switch_on
@@ -416,16 +468,51 @@ class SummerHints:
             or not self._within(now, config.evening)
         ):
             return
-        named = sorted(
-            (room for room in qualified if room.open != CONTACT),
-            key=lambda room: -(room.temperature or 0.0),  # stable: ties as given
+        # E17: a cooled room is named by its unit, from 22 °C and whether or not a contact says
+        # its window is open (the unit's hose holds it ajar); the others as in E3.
+        ids = {unit.id for unit in cooled_units}
+        names = {unit.name for unit in cooled_units}
+        candidates = [
+            Room(unit.id, unit.name, unit.temperature, cooling=True)
+            for unit in cooled_units
+            if unit.id in replaceable and (unit.temperature or 0.0) >= CLOSE_FROM - _TOLERANCE
+        ]
+        candidates += [
+            room
+            for room in qualified
+            if room.open != CONTACT and room.id not in ids and room.name not in names
+        ]
+        # Stable: ties as given.
+        named = sorted(candidates, key=lambda room: -(room.temperature or 0.0))
+        # E4: a heating room left out for its cooled room's name, under another id, is still the
+        # one whose window the morning looks at.
+        cooled_names = {room.name for room in named if room.id in ids}
+        aliases = tuple(
+            room.id for room in inputs.rooms if room.id not in ids and room.name in cooled_names
         )
         cooled = self.cooled_at is not None and now < self.cooled_at + COOLED_FOR
+        dew = outdoor_dew_point(_usable(inputs.sensor), inputs.humidity)
+        if night_air:
+            # Open windows must be able to do what each cooling unit does.
+            silent = None
+            if any(unit.id not in replaceable for unit in cooled_units):
+                running = all(f"unit:{unit.id}" in self._since for unit in cooled_units)
+                silent = COMPARING if running else COOLING
+            elif dew is not None and dew >= MUGGY - _TOLERANCE:
+                silent = HUMID
+        elif cooled:  # true while a unit cools (note_cooling)
+            silent = COOLING
+        else:
+            # E17: after a unit cooled today, humid air holds the plain hint back too.
+            dried = self.cooled_at is not None and self._day(self.cooled_at) == today
+            muggy = dew is not None and dew >= MUGGY - _TOLERANCE
+            silent = HUMID if dried and muggy else None
         blocked = (
             self._blocked(inputs)
             or (NO_OUTDOOR if not sources else None)
+            or (silent if night_air else None)
             or (NO_ROOM if not named else None)
-            or (COOLING if cooled else None)  # true while a unit cools (note_cooling)
+            or silent
             or (WARNING if inputs.warning else None)
             or (COLD if inputs.cold else None)
         )
@@ -438,16 +525,21 @@ class SummerHints:
         if more > 0:
             items.append(say(f"summer_more_{'one' if more == 1 else 'many'}", more=more))
         # The warmer of the two: cooler than each named room by both.
+        kind = "summer_night_air" if night_air else "summer_evening"
         text = say(
-            "summer_evening_sensor" if self._alone(inputs) else "summer_evening",
+            f"{kind}_sensor" if self._alone(inputs) else kind,
             outside=celsius_text(max(sources)),
             rooms=_listed(items),
+            # The plain hint's text has no place for it and leaves it out.
+            humidity=say("summer_humidity_unknown") if night_air and dew is None else "",
         )
         self.evening_sent = today
-        self.evening_rooms = tuple(room.id for room in named)
+        self.evening_rooms = tuple(room.id for room in named) + aliases
         self.evening_open = True
+        self.evening_night_air = night_air
         self.morning_room = ""  # replaced: the same id
-        self._note("evening", now, SENT, self.evening_rooms)
+        sent_as = SENT_NIGHT_AIR if night_air else SENT
+        self._note("evening", now, sent_as, [room.id for room in named])
         outcome.messages.append(Message(HINT_KEY, TITLE, with_line(text, inputs.pollen)))
 
     @staticmethod
@@ -524,13 +616,22 @@ class SummerHints:
         self, now: datetime, inputs: Inputs, sources: list[float], outcome: Outcome
     ) -> None:
         """E15: the evening hint goes once it is warmer outside than in a room it named, and at
-        once when a unit cools or a warning would have held it back (E6). It is not sent again
-        that day."""
+        once when a unit cools (not the hint to stop cooling, E17) or a warning would have held
+        it back (E6). It is not sent again that day."""
+        readings = {room.id: _usable(room.temperature) for room in inputs.rooms}
+        if self.evening_night_air:  # E17: a cooled room is named by its unit, by its reading
+            for unit in inputs.units:
+                found = _usable(unit.temperature)
+                if found is None or unit.id not in self.evening_rooms:
+                    continue
+                for room in inputs.rooms:
+                    if room.name == unit.name:
+                        readings.pop(room.id, None)
+                readings[unit.id] = found
         temperatures = [
             temperature
-            for room in inputs.rooms
-            if room.id in self.evening_rooms
-            and (temperature := _usable(room.temperature)) is not None
+            for room_id in self.evening_rooms
+            if (temperature := readings.get(room_id)) is not None
         ]
         holds = (
             self.evening_open
@@ -545,7 +646,10 @@ class SummerHints:
         night = now < self._at(sent + timedelta(days=1), NIGHT_END)
         warned = inputs.warning if night else inputs.warning_in_force
         if self.evening_open and (
-            held or warned or inputs.cooling or now >= self._removal_end(now)
+            held
+            or warned
+            or (inputs.cooling and not self.evening_night_air)
+            or now >= self._removal_end(now)
         ):
             self.evening_open = False
             self._since.pop("removal", None)
@@ -694,11 +798,13 @@ class SummerHints:
             "window_sent": {key: day.isoformat() for key, day in self.window_sent.items()},
             "evening_rooms": list(self.evening_rooms),
             "evening_open": self.evening_open,
+            "night_air": self.evening_night_air,
             "morning_room": self.morning_room,
             "damp_stands": dict(self.damp_stands),
             "damp": dict(self.damp),
             "pending": sorted(self.pending),
             "cooled_at": self.cooled_at.isoformat() if self.cooled_at else None,
+            "units_cooled": {key: at.isoformat() for key, at in self.units_cooled.items()},
             "last": {key: dict(value) for key, value in self.last.items()},
         }
 
@@ -729,6 +835,7 @@ class SummerHints:
         self.window_sent = days(data.get("window_sent"))
         self.evening_rooms = tuple(names(data.get("evening_rooms")))
         self.evening_open = data.get("evening_open") is True and self.evening_sent is not None
+        self.evening_night_air = data.get("night_air") is True
         room = data.get("morning_room")
         self.morning_room = room if isinstance(room, str) and self.morning_sent else ""
         stands = data.get("damp_stands")
@@ -745,6 +852,12 @@ class SummerHints:
         }
         self.pending = set(names(data.get("pending")))
         self.cooled_at = _moment(data.get("cooled_at"))
+        units = data.get("units_cooled")
+        self.units_cooled = {
+            key: found
+            for key, raw in (units.items() if isinstance(units, Mapping) else ())
+            if isinstance(key, str) and (found := _moment(raw)) is not None
+        }
         last = data.get("last")
         if isinstance(last, Mapping):
             self.last = {

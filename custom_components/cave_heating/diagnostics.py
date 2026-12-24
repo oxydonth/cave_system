@@ -71,6 +71,8 @@ HINTS_REDACT = frozenset(
         "damp_stands",
         "pending",
         "cooled_at",
+        "units_cooled",
+        "night_air",
         "last",
     }
 )
