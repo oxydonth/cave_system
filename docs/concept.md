@@ -10,11 +10,11 @@ How the build is split up is in [work-packages.md](work-packages.md).
 - 4.2 Code and state are separate
 - 4.4 The `cave` command
 - 4.5 Contracts between components
-- 4.6 Updates from Home Assistant (read by the check)
+- 4.6 Updates from Home Assistant
 - 5.1 Configuration of the heating
 - 5.2 Entities of the heating
-- 6.1 When a battery will be low (read by the check)
-- 6.2 Names the parts share (read by the check)
+- 6.1 When a battery will be low
+- 6.2 Names the parts share
 - 13.5 Garage door: configuration and entities
 - 14.5 Cooling: configuration and entities
 - 15.9 Costs: configuration and entities
