@@ -4,7 +4,7 @@ This splits the [concept](concept.md) into work packages. Each is implemented by
 
 ## How a work package is delivered
 
-1. **Implement.** The implementer works on branch `wp/<number>-<slug>` created from the current `main`, reads the concept and its work package, and builds exactly the deliverables listed.
+1. **Implement.** The implementer works on branch `wp/<number>-<slug>` created from the current `main`, reads what [CLAUDE.md](../CLAUDE.md) names (this page, the package's file, and of the concept the sections 1, 2, 5.6 and 10, the list of contract sections and those under the package's `**Reads:**`), searches the concept for every name it changes, and builds exactly the deliverables listed.
 2. **Verify.** `make check` passes locally. It covers everything that can run on the development machine: linting, type checking and the tests. Docker is not available there, so hassfest and anything that needs containers are verified by the pipeline on the pull request.
 3. **Pull request.** One pull request per work package, with a description that states what was built, how it was verified, and every deviation from the concept. A deviation that changes a contract (the sections listed under "Contract sections" at the head of [the concept](concept.md)) updates the concept in the same pull request.
 4. **Review.** A reviewer running on an Opus-class model or better reviews the pull request against the concept and the acceptance criteria, runs the checks itself, and posts a review comment that starts with `VERDICT: APPROVE` or `VERDICT: REQUEST CHANGES`. GitHub does not allow approving one's own pull request, so the verdict comment is the approval record.

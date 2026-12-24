@@ -1,10 +1,19 @@
 # cave_system
 
-Local-first home automation on Home Assistant, heating first. Read [docs/concept.md](docs/concept.md)
-(what and why) and [docs/work-packages.md](docs/work-packages.md) (how it is split and delivered)
-before changing anything. Do not edit either to make your work fit; describe a mismatch in the pull request.
-The exception is a contract change (the names in concept sections 4.1, 4.2, 4.4, 4.5, 5.1, 5.2, 13.5, 14.5, 15.9, 17.4, 18.4, 19.4, 20.4, 21.3, 22.5 and 23.3), which
-updates the concept in the same pull request.
+Local-first home automation on Home Assistant, heating first. Before changing anything, read:
+
+- [docs/work-packages.md](docs/work-packages.md) (how the work is split and delivered) and your package's own file in
+  [docs/work-packages/](docs/work-packages/);
+- of [docs/concept.md](docs/concept.md) (what and why) the sections 1, 2, 5.6 and 10, the list "Contract sections" at
+  its head, and the sections under your package's **Reads:**.
+
+Then search the concept for every entity, key, command and variable you change, and read what you find. Without a
+package file, read the sections about what you change. Whoever writes or reviews a plan reads more than its **Reads:**,
+because they judge whether that line is complete.
+
+Do not edit either document to make your work fit; describe a mismatch in the pull request. The exception is a contract
+change (a name in one of the sections listed under "Contract sections" at the head of the concept), which updates the
+concept in the same pull request.
 
 ## Commands
 
@@ -17,7 +26,7 @@ updates the concept in the same pull request.
 | `make typecheck` | mypy `--strict` on `custom_components`, `sim` and `tools` (the ones that exist); `ops/` and `cave` against Python 3.11 |
 | `make test` | pytest with coverage, in parallel: one process per CPU, or `PYTEST_WORKERS=<n>` (`0`: none) |
 | `make test-py311` | `tests/ops` on Python 3.11 without Home Assistant, in parallel the same way (needs network once, for uv to fetch Python 3.11) |
-| `make versions` | The Home Assistant version in `uv.lock`, `compose.yaml` and `ci.yml` agree; the client libraries `paho-mqtt`, `pyfritzhome`, `aiohasupervisor`, `aioshelly`, `PyMetno`, `midea-local`, `bthome-ble`, `aioimaplib` and `dwdwfsapi`, and those of the integrations the Shelly integration needs that are pinned by hand (`bleak`, `dbus-fast`, `pyturbojpeg`, `numpy`; `CLIENT_LIBRARIES` in `ops/cave_ops/versioncheck.py`), match Home Assistant; every image of `compose.yaml` is pinned by tag and digest, no digest twice, wmbusmeters at 3.1.1 or newer |
+| `make versions` | The Home Assistant version in `uv.lock`, `compose.yaml` and `ci.yml` agree; the client libraries `paho-mqtt`, `pyfritzhome`, `fritzconnection`, `aiohasupervisor`, `aioshelly`, `PyMetno`, `midea-local`, `bthome-ble`, `aioimaplib` and `dwdwfsapi`, and those of the integrations the Shelly integration needs that are pinned by hand (`bleak`, `dbus-fast`, `pyturbojpeg`, `numpy`; `CLIENT_LIBRARIES` in `ops/cave_ops/versioncheck.py`), match Home Assistant; every image of `compose.yaml` is pinned by tag and digest, no digest twice, wmbusmeters at 3.1.1 or newer |
 | `make scan` | The security scan's parts without Docker, over the network: pip-audit over `uv.lock` and the verdict against `security/accepted.yaml`, and the digest pins against the registries (`docs/operations.md`, "The security scan"). Not part of `make check` |
 
 The pipeline's `lint` and `test` jobs run what `make check` runs, plus the provision-host dry run, hassfest and the
@@ -35,7 +44,7 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
 - A local pre-push hook on the owner's machine may refuse a push whose new lines contain a private value of the
   owner. Never bypass it (`--no-verify`): remove the value from the commits.
 - The pull request description states what was built, how it was verified, and every deviation.
-  A change to a contract (concept sections 4.1, 4.2, 4.4, 4.5, 5.1, 5.2, 13.5, 14.5, 15.9, 17.4, 18.4, 19.4, 20.4, 21.3, 22.5 and 23.3) updates the concept in the same pull request.
+  A change to a contract (the list "Contract sections" at the head of the concept) updates the concept in the same pull request.
 - Done means: acceptance criteria demonstrated, review verdict `VERDICT: APPROVE`, and the branch rebased on the
   current `main` with the pipeline (`ci-ok`) green on its latest commit.
 - The server rehearsal (`.github/workflows/server-rehearsal.yml`, `docs/operations.md`, "The server rehearsal") is
