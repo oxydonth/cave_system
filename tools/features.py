@@ -46,6 +46,8 @@ class Row:
     """A key that is on unless it says ``false``, while the block that holds it is there."""
     path: tuple[str, ...] = ()
     """Where the file holds it, if not the dotted ``key``; ``*`` is every item of a list."""
+    also: tuple[str, ...] = ()
+    """Another file and a path in it that set the row up too."""
     wanted: object = None
     """The value that counts as set up; ``None``: anything but nothing, ``false`` or empty."""
     switch: str | None = None
@@ -186,6 +188,7 @@ ROWS: Final[tuple[Row, ...]] = (
     _file("batteries", _HEATING_GUIDE, runs="sensor.cave_batteries"),
     _in_file("battery_types", "batteries", "types", _HEATING_GUIDE),
     _file("tv", "docs/tv.md"),
+    _in_file("tv_room", "tv", "room", "docs/tv.md", also=("plan", "floors", "*", "tv")),
     _in_file("tv_messages", "tv", "notify", "docs/tv.md"),
     _in_file("tv_welcome", "tv", "welcome", "docs/tv.md", switch="input_boolean.cave_tv_welcome"),
     _in_file("tv_playlist", "tv", "welcome.playlist", "docs/tv.md", needs=("welcome",)),
@@ -327,6 +330,8 @@ def configured(row: Row, files: Files) -> bool:
     if row.file is None or row.file not in files:
         return False
     data = files[row.file]
+    if row.also and any(_counts(row, v) for v in _values(files.get(row.also[0]), row.also[1:])):
+        return True
     if not row.key:
         return True
     if of_a_room(row):
@@ -650,6 +655,7 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
     "tv.TOP_KEYS": {
         **_no(_FORMAT, "version"),
         **_no(_NAMING, "name tv cast"),
+        "room": "tv_room",
         "notify": "tv_messages",
         "receiver": "tv_receiver",
         "welcome": "tv_welcome",
@@ -690,7 +696,8 @@ HELPERS: Final[Mapping[str, str]] = {
     **_no(
         "a button or a pause of the dashboards",
         "input_boolean.cave_camera_pause input_boolean.cave_lived_in_pause "
-        "input_button.cave_everything_off input_button.cave_good_night input_button.cave_tv_off",
+        "input_button.cave_everything_off input_button.cave_good_night input_button.cave_tv_off "
+        "input_button.cave_tv_on",
     ),
     **_no("what the system itself keeps", "input_text.cave_tv_parcels"),
 }

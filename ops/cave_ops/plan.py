@@ -4,10 +4,10 @@ Concept sections 4.2, 4.4, 4.5 and 6 (work package 68): the edited file is ``cav
 optional; the applied copy ``cave/.applied/plan.yaml`` is what the dashboard generator reads for
 its plan view, and a home without a plan has neither. No integration reads it. The validator is
 ``python3 /cave/tools/plan.py <file> --heating <heating.yaml> [--lamps <lamps.yaml>]
-[--laundry <laundry.yaml>] [--edited]``, beside the generator, run in a one-off Home Assistant
-container with ``/config`` as the working directory, because the rooms, lamps and machines it
-places must be those of the files it is applied with. This module only runs it through the runner
-and never imports it.
+[--laundry <laundry.yaml>] [--tv <tv.yaml>] [--edited]``, beside the generator, run in a
+one-off Home Assistant container with ``/config`` as the working directory, because the rooms, lamps
+and machines it places must be those of the files it is applied with. This module only runs it
+through the runner and never imports it.
 
 ``--edited`` marks the file as a person edits it: an old version of the format is then refused.
 The check of an *applied* copy (``validation_result``) leaves it out, so that a home whose applied
@@ -39,23 +39,29 @@ def validate(
     label: str,
     lamps: bytes | None = None,
     laundry: bytes | None = None,
+    tv: bytes | None = None,
     *,
     applied: bool = False,
 ) -> tuple[Result, tuple[str, ...]]:
     """Validate exactly these bytes of ``plan.yaml`` against these bytes of ``heating.yaml`` and,
-    in a home with lamps or a laundry, of ``lamps.yaml`` and ``laundry.yaml``; ``applied`` for
+    in a home with lamps, a laundry or a TV, of ``lamps.yaml``, ``laundry.yaml`` and ``tv.yaml``;
+    ``applied`` for
     the applied copy, which may be of an old version.
 
     They are staged in ``cave/`` under names of their own for this run and removed afterwards,
     so that the file a person saves meanwhile is not the one judged. Returns the validator's
     result and its messages, with the staged names replaced by ``label``, ``heating.yaml``,
-    ``lamps.yaml`` and ``laundry.yaml``.
+    ``lamps.yaml``, ``laundry.yaml`` and ``tv.yaml``.
     """
     try:
         staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
     except NotRegularFile as error:
         return refused(error)
-    others = {"lamps.yaml": ("--lamps", lamps), "laundry.yaml": ("--laundry", laundry)}
+    others = {
+        "lamps.yaml": ("--lamps", lamps),
+        "laundry.yaml": ("--laundry", laundry),
+        "tv.yaml": ("--tv", tv),
+    }
     replaced: dict[str, str] = {}
     with staging:
         plan_name = staging.add(plan, STAGED_PREFIX, ".yaml", 0o644)
@@ -88,13 +94,13 @@ def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     try:
         plan = nofollow.read_bytes(paths.plan_applied, paths.data)
         heating = nofollow.read_bytes(paths.heating_applied, paths.data)
-        lamps, laundry = (
+        lamps, laundry, tv = (
             nofollow.read_bytes(path, paths.data) if path.is_file() else None
-            for path in (paths.lamps_applied, paths.laundry_applied)
+            for path in (paths.lamps_applied, paths.laundry_applied, paths.tv_applied)
         )
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, plan, heating, str(paths.plan_applied), lamps, laundry, applied=True)
+    return validate(ctx, plan, heating, str(paths.plan_applied), lamps, laundry, tv, applied=True)
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:

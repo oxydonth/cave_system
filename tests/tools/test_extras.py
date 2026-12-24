@@ -590,3 +590,19 @@ def test_only_administrators_get_the_page_and_no_other_page_names_it(tmp_path: P
     assert dashboards["cave-extras"]["filename"] == "dashboards/extras.yaml"
     for other in render_home(INPUTS["everything"], tmp_path, "en")[:5]:
         assert "cave-extras" not in other
+
+
+@pytest.mark.parametrize(
+    ("tv_file", "floor", "said"),
+    [
+        ({}, {}, "· Not set up"),
+        ({"room": "office"}, {}, "· Set up"),
+        ({}, {"tv": {"at": [1, 1]}}, "· Set up"),
+    ],
+)
+def test_the_tv_in_its_room_is_set_up_by_either_file(
+    tv_file: dict[str, str], floor: dict[str, object], said: str
+) -> None:
+    files = {"tv": tv_file, "plan": {"floors": [{"id": "ground", **floor}]}}
+
+    assert features.configured(features.BY_ID["tv_room"], files) is (said == "· Set up")

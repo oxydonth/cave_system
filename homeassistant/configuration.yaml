@@ -115,6 +115,9 @@ recorder:
       - automation.cave_tv_shows_today_s_parcels
       # It runs only when somebody comes home, and its link names the video (rule F12).
       - automation.cave_tv_music_when_coming_home
+      # "Switch on" (rule F16): the button's state and the runs say when the TV went on (F5).
+      - input_button.cave_tv_on
+      - automation.cave_tv_on
     event_types:
       - cave_attention_check
       # The parcels' mailbox (concept section 19): the event holds sender and subject, and a
@@ -205,7 +208,7 @@ lovelace:
   resources:
     - url: /local/cave/cave-wall-card.js?v=2b99efe3f7d9
       type: module
-    - url: /local/cave/cave-plan-card.js?v=8703f240d958
+    - url: /local/cave/cave-plan-card.js?v=6f0d7a098b0a
       type: module
     - url: /local/cave/cave-neon-card.js?v=3798c7c5cce8
       type: module
@@ -213,7 +216,7 @@ lovelace:
       type: module
     - url: /local/cave/cave-month-card.js?v=5af67f063e60
       type: module
-    - url: /local/cave/cave-tv-card.js?v=c1d6bd5df4e2
+    - url: /local/cave/cave-tv-card.js?v=a73fafc7497c
       type: module
     - url: /local/cave/cave-parcels-card.js?v=51e80ea1d54a
       type: module

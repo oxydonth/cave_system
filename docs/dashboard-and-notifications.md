@@ -530,6 +530,8 @@ the geometry you write into the file, with no picture. A home without the file h
   watched room the sensor's details.
 - A lamp is a round button: a tap switches it, holding it opens its details.
 - A machine of `laundry.yaml` is a symbol with its state, as on the wall; a tap opens its details.
+- The TV of [`tv.yaml`](tv.md) is a round button with a TV icon, lit and with a different icon while
+  it is on. A tap switches it on or off; while it cannot be reached a tap only says so.
 - **Guest mode** is derived, not configured: a room of the plan whose `schedule` in `heating.yaml`
   is an `input_boolean` gets a "Guest mode" button that toggles exactly that helper
   (`guest_switch_at` moves it). No other `input_boolean` can be switched from the card.
@@ -562,6 +564,7 @@ floors:
       - {id: reading_lamp, at: [260, 320]}
     machines:                       # optional, only with cave/laundry.yaml
       - {id: dryer, at: [640, 620]}
+    tv: {at: [460, 60]}             # optional, only with cave/tv.yaml, on one floor
     labels:
       - {at: [560, 460], text: Entrance}
     arrows:
@@ -580,14 +583,15 @@ floors:
 | `rooms` | Per room either `id` (each once in the file) or `name` (only drawn, with no values), and `shape`: `rect: [x, y, width, height]` or `polygon` with 3 to 40 points that does not cross itself. Optional `label_box`, a rectangle for name and values (default: around the shape; make it smaller to keep place for a lamp), and `guest_switch_at` |
 | `outside` | A `shape` and an optional `label` |
 | `lamps`, `machines` | `id` (a lamp of `lamps.yaml`, a machine of `laundry.yaml`, each once in the file) and `at: [x, y]` |
+| `tv` | `at: [x, y]`, on one floor; only with `cave/tv.yaml` |
 | `labels`, `arrows`, `walls_open`, `curtains` | A text at a point; an arrow along at least two points; segments of two points |
 
 Texts have at most 40 characters and no control characters; a `|` in a room's name is a place where
 a narrow room may break it. No other key is accepted. A floor takes at most 40 rooms and 40 of
 each kind of mark. A room, lamp or machine you leave out is not on the plan.
 
-`./cave apply` validates the file with `tools/plan.py` against the `heating.yaml`, `lamps.yaml` and
-`laundry.yaml` applied with it, before anything is stored, adds the line `Applied plan:` and stores
+`./cave apply` validates the file with `tools/plan.py` against the `heating.yaml`, `lamps.yaml`,
+`laundry.yaml` and `tv.yaml` applied with it, before anything is stored, adds the line `Applied plan:` and stores
 the applied copy `cave/.applied/plan.yaml`; an invalid file changes nothing, and each message names
 the floor, room or lamp and the field. A room, lamp or machine that you remove from its file has
 to leave `plan.yaml` in the same `apply`. Removing `cave/plan.yaml` and applying removes the tab.

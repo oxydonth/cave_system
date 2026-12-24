@@ -1,5 +1,5 @@
 """The TV's file ``cave/tv.yaml`` (concept section 23.3): its validator, and the automations of
-rules F1, F2, F8 to F12, F14 and F15 that the dashboard generator makes from its applied copy.
+rules F1, F2, F8 to F12, F14 to F16 that the dashboard generator makes from its applied copy.
 
 Usage as the validator, inside the Home Assistant container (where PyYAML is installed), as
 ``./cave apply``, the update's check of a new release and ``cave restore`` run it::
@@ -10,6 +10,7 @@ The file, version 1::
 
     version: 1
     name: Living room TV                  # shown on the dashboards
+    room: living_room                     # optional: the room of heating.yaml the TV stands in
     tv: media_player.living_room_tv       # Home Assistant's androidtv_remote
     cast: media_player.living_room_cast   # optional: Home Assistant's cast
     notify: notify.living_room_tv         # optional: Home Assistant's nfandroidtv
@@ -32,7 +33,9 @@ called wrongly.
 Nothing here is Home Assistant's: the automations call ``media_player.turn_off``,
 ``nfandroidtv.send_message`` and ``input_text.set_value`` on the parcels' helper, and with
 ``welcome`` the one automation of F8 to F11 calls ``media_player.turn_on``, ``volume_set`` and
-``play_media`` and presses the off button (the plan's acceptance holds them to that).
+``play_media`` and presses the off button (the plan's acceptance holds them to that). With ``room``,
+or a place in ``plan.yaml``, the automation of F16 calls ``media_player.turn_on`` on a person's
+press.
 
 The ids of the video, the playlist and its songs are in the file and in the automation made from
 it, and in no message of this module (F12).
@@ -60,7 +63,9 @@ else:
     import lamps as lamp_file  # type: ignore[import-not-found, no-redef]
 
 CURRENT_VERSION: Final = 1
-TOP_KEYS: Final = frozenset({"version", "name", "tv", "cast", "notify", "receiver", "welcome"})
+TOP_KEYS: Final = frozenset(
+    {"version", "name", "tv", "room", "cast", "notify", "receiver", "welcome"}
+)
 WELCOME_KEYS: Final = frozenset(
     {"video", "playlist", "starts", "from", "until", "volume", "minutes"}
 )
@@ -83,6 +88,9 @@ EXIT_USAGE: Final = 2
 OFF_BUTTON: Final = "input_button.cave_tv_off"
 """The helper of packages/cave_tv.yaml; "Everything off" and "Good night" switch off too."""
 BUTTONS: Final = (OFF_BUTTON, lamp_file.EVERYTHING_OFF_BUTTON, lamp_file.GOOD_NIGHT_BUTTON)
+ON_BUTTON: Final = "input_button.cave_tv_on"
+"""The helper of packages/cave_tv.yaml, "Switch on": only a person's press on the TV in its room
+or on the plan (F16). Nothing of the system presses it."""
 PARCELS_SHOWN: Final = "input_text.cave_tv_parcels"
 """The helper of packages/cave_tv.yaml with the parcels shown today (F15)."""
 PARCELS: Final = "sensor.cave_parcels"
@@ -101,6 +109,15 @@ OFF_ID: Final = "cave_tv_off"
 WELCOME_ID: Final = "cave_tv_welcome"
 MESSAGE_ID: Final = "cave_tv_message"
 PARCELS_ID: Final = "cave_tv_parcels"
+OFF_ALIAS: Final = "Cave: TV off"
+ON_ID: Final = "cave_tv_on"
+ON_ALIAS: Final = "Cave: TV on"
+"""The entity IDs of the three automations follow from their aliases; each asks after the other."""
+OFF_AUTOMATION: Final = "automation.cave_tv_off"
+ON_AUTOMATION: Final = "automation.cave_tv_on"
+WELCOME_AUTOMATION: Final = "automation.cave_tv_music_when_coming_home"
+OFF_WAIT_SECONDS: Final = 40
+"""Longer than a run of F1 can last: how long "Switch on" waits for one to end."""
 
 CHECK_SECONDS: Final = 5
 """How long the TV must have reported ``on`` anew before the second key, and how long the run
@@ -208,6 +225,9 @@ class Household:
     holiday: bool = False
     guest_switches: tuple[str, ...] = ()
     """The rooms' ``schedule`` helpers that are an ``input_boolean``: the guest modes."""
+    rooms: tuple[str, ...] = ()
+    """The ids of ``rooms``, where ``room`` may put the TV."""
+    watched_rooms: tuple[str, ...] = ()
 
 
 def household_of(data: object) -> Household:
@@ -218,7 +238,10 @@ def household_of(data: object) -> Household:
     presence = data.get("presence")
     listed = [presence] if isinstance(presence, str) else presence
     rooms = data.get("rooms")
+    known = lamp_file.heating_of(data)
     return Household(
+        rooms=tuple(known.rooms),
+        watched_rooms=tuple(sorted(known.watched_rooms)),
         presence=tuple(e for e in listed if isinstance(e, str)) if isinstance(listed, list) else (),
         holiday=data.get("holiday") is not None,
         guest_switches=tuple(
@@ -244,6 +267,14 @@ class Tv:
     receiver: bool = False
     welcome: Welcome | None = None
     version: int = CURRENT_VERSION
+    room: str | None = None
+    placed: bool = False
+    """Whether the applied ``plan.yaml`` puts the TV on a floor; the generator says so."""
+
+    @property
+    def switchable(self) -> bool:
+        """The TV stands in a room or on the plan, so "Switch on" is there (F16)."""
+        return self.room is not None or self.placed
 
     @property
     def entities(self) -> tuple[str, ...]:
@@ -380,6 +411,28 @@ def _welcome(
     )
 
 
+def _room(data: Mapping[Any, Any], household: Household, errors: list[str]) -> str | None:
+    """``room``, as a lamp names its own: a room of ``rooms``, which has a page."""
+    room = data.get("room")
+    if room is None:
+        return None
+    if not isinstance(room, str):
+        errors.append(f'field "room": must be the id of a room, but is {_describe(room)}')
+    elif room in household.watched_rooms:
+        errors.append(
+            f'field "room": "{room}" is a room of watched_rooms in heating.yaml, which has no '
+            "page: leave room out; the plan can still show the TV there"
+        )
+    elif room not in household.rooms:
+        known = ", ".join(f'"{item}"' for item in household.rooms) or "none"
+        errors.append(
+            f'field "room": "{room}" is not a room of heating.yaml; its rooms are: {known}'
+        )
+    else:
+        return room
+    return None
+
+
 def parse(
     data: object,
     used: Mapping[str, str] | None = None,
@@ -438,6 +491,7 @@ def parse(
         errors.append('field "receiver": must be true or false')
         receiver = False
     welcome = _welcome(data, receiver, household, errors)
+    room = _room(data, household or Household(), errors)
     if errors:
         raise TvError(errors)
     return Tv(
@@ -448,6 +502,7 @@ def parse(
         receiver=receiver,
         welcome=welcome,
         version=version,
+        room=room,
     )
 
 
@@ -509,7 +564,7 @@ def off_automation(tv: Tv) -> dict[str, Any]:
     rest = {"delay": {"seconds": CHECK_SECONDS}}
     return {
         "id": OFF_ID,
-        "alias": "Cave: TV off",
+        "alias": OFF_ALIAS,
         "description": (
             f'F1: "Switch off", "Everything off" and "Good night" switch the TV off. {MADE}'
         ),
@@ -517,6 +572,49 @@ def off_automation(tv: Tv) -> dict[str, Any]:
         "max_exceeded": "silent",
         "triggers": [{"trigger": "button.pressed", "target": {"entity_id": list(BUTTONS)}}],
         "actions": [_is_on(tv.tv), off, anew, _is_on(tv.tv), off, rest],
+    }
+
+
+def on_automation(tv: Tv) -> dict[str, Any]:
+    """F16: a person's press of "Switch on" switches a TV that is exactly ``off`` on. On and off
+    are one key of the TV, so it is sent once, and for ``ON_WAIT_SECONDS`` after it the run goes
+    on, during which a press does nothing: longer than the 16 seconds after which the
+    integration's library closes a silent connection. It stands back while the music's run may
+    still send its key, and waits for a run of F1 to end, whose second key would undo it; a press
+    of an off button meanwhile wins. ``unavailable`` and ``unknown`` get nothing."""
+    off = f"is_state('{tv.tv}', 'off')"
+    mine = f"state_attr('{ON_AUTOMATION}', 'last_triggered')"
+    again = f"as_timestamp(now()) - as_timestamp({mine}, 0) > {ON_WAIT_SECONDS}"
+    conditions = [_template("The TV is off", off), _template("Not just pressed", again)]
+    if tv.welcome is not None:
+        last = f"state_attr('{WELCOME_AUTOMATION}', 'last_triggered')"
+        conditions.append(
+            _template(
+                "The music has not just sent the key",
+                f"as_timestamp(now()) - as_timestamp({last}, 0) > {ON_WAIT_SECONDS}",
+            )
+        )
+    idle = f"state_attr('{OFF_AUTOMATION}', 'current') | int(0) == 0"
+    return {
+        "id": ON_ID,
+        "alias": ON_ALIAS,
+        "trace": {"stored_traces": 0},
+        "description": f'F16: "Switch on" in the TV\'s room and on the floor plan. {MADE}',
+        "mode": "single",
+        "max_exceeded": "silent",
+        "triggers": [{"trigger": "button.pressed", "target": {"entity_id": [ON_BUTTON]}}],
+        "conditions": conditions,
+        "actions": [
+            {"variables": {"began": "{{ as_timestamp(now()) }}"}},
+            _wait(idle, OFF_WAIT_SECONDS, go_on=False),
+            _template("Still off, and no off since", f"{off} and not ({_pressed_since_began()})"),
+            {
+                "action": "media_player.turn_on",
+                "target": {"entity_id": tv.tv},
+                "continue_on_error": True,
+            },
+            {"delay": {"seconds": ON_WAIT_SECONDS}},
+        ],
     }
 
 
@@ -1130,7 +1228,19 @@ def welcome_automation(
         "triggers": [
             {"trigger": "state", "entity_id": lamp_file.OCCUPIED, "from": "off", "to": "on"}
         ],
-        "conditions": _welcome_conditions(tv, welcome, household, lamps, looked),
+        "conditions": [
+            *_welcome_conditions(tv, welcome, household, lamps, looked),
+            *(
+                [
+                    _template(
+                        '"Switch on" is not at work',
+                        f"state_attr('{ON_AUTOMATION}', 'current') | int(0) == 0",
+                    )
+                ]
+                if tv.switchable
+                else []
+            ),
+        ],
         "actions": actions,
     }
 
@@ -1141,10 +1251,13 @@ def automations(
     lamps: Sequence[str] = (),
     looked: Sequence[str] = (),
 ) -> list[dict[str, Any]]:
-    """The off's automation, with ``notify`` the messages' and the parcels', and with
-    ``welcome`` the music's, which needs the ``household``, the ``lamps`` that B3 switches off
-    and of the lamps those with ``lived_in`` (``looked``); with stable ids."""
+    """The off's automation, for a TV in a room or on the plan "Switch on"'s, with ``notify``
+    the messages' and the parcels', and with ``welcome`` the music's, which needs the ``household``,
+    the ``lamps`` that B3 switches off and of the lamps those with ``lived_in`` (``looked``); with
+    stable ids."""
     found = [off_automation(tv)]
+    if tv.switchable:
+        found.append(on_automation(tv))
     if tv.notify is not None:
         found += [message_automation(tv), parcels_automation(tv)]
     if tv.welcome is not None:

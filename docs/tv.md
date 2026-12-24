@@ -1,6 +1,6 @@
 # The TV
 
-The dashboard and the wall say whether the TV is on and what is playing, with play, pause, louder, quieter and off. "Good night" and "Everything off" switch it off. While it is on, it can show for a moment that a machine is done, which bins go out, an open window, a severe weather warning and the parcels of the day. Nothing switches the TV on, except the [music when coming home](#4-music-when-coming-home), which is off until you set it up and switch it on. The rules are in [concept section 23](concept.md#23-the-tv).
+The dashboard and the wall say whether the TV is on and what is playing, with play, pause, louder, quieter and off. "Good night" and "Everything off" switch it off. While it is on, it can show for a moment that a machine is done, which bins go out, an open window, a severe weather warning and the parcels of the day. Nothing switches the TV on, except you (with [the TV in its room](#the-tv-in-its-room-and-on-the-floor-plan)) and the [music when coming home](#4-music-when-coming-home), which is off until you set it up and switch it on. The rules are in [concept section 23](concept.md#23-the-tv).
 
 A home without `cave/tv.yaml` has none of this.
 
@@ -21,6 +21,7 @@ The TV's own app for messages, "Notifications for Android TV", comes from the TV
 ```yaml
 version: 1
 name: Living room TV
+room: living_room                        # optional: the room of heating.yaml it stands in
 tv: media_player.living_room_tv          # from Android TV Remote
 cast: media_player.living_room_cast      # optional, from Google Cast
 notify: notify.living_room_tv            # optional, from Android TV notifications
@@ -37,6 +38,26 @@ Set `receiver: true` when the sound comes out of a receiver or soundbar that the
 - **Off:** "Switch off" on the card, "Everything off" or "Good night". Only a TV that is `on` is switched off. If it still says `on` afterwards, the off is sent once more, up to 20 seconds later; a TV switched on again in those seconds, after it was off for a moment, may be switched off once more. There is no power key on the card and no tap on the tile: on and off are one key of the TV, so pressing twice can switch it on again.
 - **Messages:** top right, for about 20 seconds, only while the TV is on. A message that arrives while the TV is off is not shown later. The phones get theirs as before.
 - **Parcels:** once a day per parcel list, between 07:00 and 22:00, when the TV has been on for 30 seconds: "2 parcels today: DHL · Hermes 14:00–16:00". It needs [`parcels.yaml`](parcels.md). Never a shop or a product.
+
+### The TV in its room and on the floor plan
+
+Two optional lines, each on its own:
+
+```yaml
+# cave/tv.yaml
+room: living_room             # a room of rooms in heating.yaml: a tile on that room's page
+```
+
+```yaml
+# cave/plan.yaml, under one floor, beside lamps
+    tv: {at: [300, 80]}       # a symbol on every form of the floor plan
+```
+
+Then run `./cave apply`. The TV shows on or off in words or by its icon, and is lit while on. A tap switches it, without a question, as a lamp. "Switch on" also appears on the start view and the wall while the TV is off. While the TV cannot be reached, a tap says "The TV cannot be reached. Switch it on with its remote." On the room's page there is then only that sentence.
+
+- **Try on your TV first.** Switching on works only if the TV stays reachable when off: see [the TV's settings](#4-music-when-coming-home). Switch it off, wait a minute, then look at the tile. If it says it cannot be reached, only the TV's own remote can switch it on.
+- **Once.** On and off are one key, so for 20 seconds after "Switch on" a second tap does nothing. Just after "Switch off" the switch-on waits until the off is finished, up to about half a minute.
+- **A release from before this** refuses a `tv.yaml` with `room` and a `plan.yaml` with `tv`. Take the lines out and run `./cave apply` before you install one by hand.
 
 ## 4. Music when coming home
 

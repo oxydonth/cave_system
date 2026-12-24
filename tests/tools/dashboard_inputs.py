@@ -98,6 +98,7 @@ def _everything(golden: dict[str, Home]) -> Home:
         "version": 1,
         "name": "Living room TV",
         "tv": "media_player.living_room_tv",
+        "room": heating["rooms"][0]["id"],
         "cast": "media_player.living_room_cast",
         "notify": "notify.living_room_tv",
         "welcome": {"video": "example-id_", "from": "17:00", "until": "21:00", "volume": 20},

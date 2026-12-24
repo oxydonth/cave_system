@@ -244,6 +244,8 @@ LEFT_OUT = (
     "input_text.cave_tv_parcels",
     "automation.cave_tv_shows_today_s_parcels",
     "automation.cave_tv_music_when_coming_home",
+    "input_button.cave_tv_on",
+    "automation.cave_tv_on",
     "device_tracker.max_phone",
     "device_tracker.wohnzimmer_lampe",
     "sensor.thermometer_last_seen",
@@ -330,6 +332,8 @@ def test_the_package_removes_the_rows_of_exactly_what_the_recorder_leaves_out() 
         "input_text.cave_tv_parcels",
         "automation.cave_tv_shows_today_s_parcels",
         "automation.cave_tv_music_when_coming_home",
+        "input_button.cave_tv_on",
+        "automation.cave_tv_on",
     ]
     assert exclude["entities"] == [PUSHING, *tv]
     assert removal["entity_id"] == tv

@@ -1975,6 +1975,7 @@ def _room_view(
     lamps: Sequence[lamp_file.Lamp] = (),
     cameras: Sequence[camera_file.Camera] = (),
     radiator: bool = False,
+    tv: tv_file.Tv | None = None,
 ) -> dict[str, Any]:
     """The room's own page: its full card, its warm-up buttons and its week, and the tiles of the
     lamps that name the room."""
@@ -1985,6 +1986,8 @@ def _room_view(
         *(_radiator_cards(room) if radiator else []),
     ]
     lit = [_section(lamp_cards(lamps))] if lamps else []
+    if tv is not None and tv.room == room.id:
+        lit.append(_section(tv_room_cards(tv)))
     if cameras:
         lit.append(_section(camera_cards(cameras)))
     return {
@@ -2900,6 +2903,29 @@ def tv_welcome_cards(tv: tv_file.Tv | None) -> list[Card]:
     ]
 
 
+def tv_room_cards(tv: tv_file.Tv) -> list[Card]:
+    """The TV on its room's page (concept section 23, F16), as a lamp is there: one tile that says
+    on or off in words and icon, and a tap switches it, through the button of F1 or of F16. While
+    it cannot be reached there is nothing to tap, only the words."""
+
+    def tile(state: str, button: str, name: str, icon: str) -> Card:
+        card = _press_tile(button, _t(name, name=tv.name), icon, full=True)
+        card["visibility"] = [{"condition": "state", "entity": tv.tv, "state": state}]
+        return card
+
+    on = tile("on", tv_file.OFF_BUTTON, "tv_room_on", "mdi:television-play")
+    on["color"] = "amber"
+    off = tile("off", tv_file.ON_BUTTON, "tv_room_off", "mdi:television")
+    lost = {
+        "type": "markdown",
+        "content": _as_is(
+            f"**{markdown_text(_t('tv_room_off', name=tv.name))}**\n\n{_t('tv_cannot')}"
+        ),
+        "visibility": [{"condition": "state", "entity": tv.tv, "state_not": ["on", "off"]}],
+    }
+    return [{"type": "heading", "heading": tv.name, "icon": "mdi:television"}, on, off, lost]
+
+
 def tv_cards(tv: tv_file.Tv) -> list[Card]:
     """The TV on the start view: what it does, and while it is on, its play, pause and volume
     keys and "Switch off". No tap, hold or double tap: the dialog behind them has a power key
@@ -2922,7 +2948,12 @@ def tv_cards(tv: tv_file.Tv) -> list[Card]:
     }
     switch_off = _press_tile(tv_file.OFF_BUTTON, _t("tv_switch_off"), "mdi:power", full=True)
     switch_off["visibility"] = [on]
-    return [{"type": "markdown", "content": tv_template(tv)}, remote, switch_off]
+    cards = [{"type": "markdown", "content": tv_template(tv)}, remote, switch_off]
+    if tv.switchable:
+        switch_on = _press_tile(tv_file.ON_BUTTON, _t("tv_switch_on"), "mdi:power", full=True)
+        switch_on["visibility"] = [{"condition": "state", "entity": tv.tv, "state": "off"}]
+        cards.append(switch_on)
+    return cards
 
 
 def tv_wall(tv: tv_file.Tv) -> Card:
@@ -2932,15 +2963,18 @@ def tv_wall(tv: tv_file.Tv) -> Card:
         found["cast"] = tv.cast
     if tv.receiver:
         found["receiver"] = True
+    if tv.switchable:
+        found["on"] = tv_file.ON_BUTTON
     found["apps"] = [[app, name] for app, name in TV_APPS.items()]
     return found
 
 
-def load_tv(path: Path, source: Path) -> tv_file.Tv:
+def load_tv(path: Path, source: Path, plan: plan_file.Plan | None = None) -> tv_file.Tv:
     """Read and validate a ``tv.yaml`` against the ``heating.yaml`` at ``source``, with the
     validator's own rules (``tools/tv.py``). A problem is one line."""
+    placed = plan is not None and any(floor.tv is not None for floor in plan.floors)
     try:
-        return tv_file.load(path, source)
+        return replace(tv_file.load(path, source), placed=placed)
     except tv_file.TvError as err:
         raise DashboardError(" ".join(err.errors)) from None
 
@@ -5354,6 +5388,7 @@ WALL_WORDS: dict[str, tuple[str, ...]] = {
     "tv": (
         "tvOn", "tvOff", "tvLost", "tvDown", "tvPlay", "tvPause", "tvUp", "tvStop", "tvFailed",
     ),
+    "tv_switch": ("tvStart", "tvStarting"),
 }  # fmt: skip
 
 
@@ -5455,7 +5490,8 @@ def wall_card(
             "path": f"{DASHBOARD_URL}/{MORE_PATH}",
             "windows": OPEN_WINDOWS,
         }
-    if words := _wall_words(found):
+    switch = ["tv_switch"] if tv is not None and tv.switchable else []
+    if words := _wall_words([*found, *switch]):
         found["words"] = words
     return found
 
@@ -5492,7 +5528,10 @@ def wall_dashboard(
             {"kind": "plan", "path": f"{url}/{PLAN_PATH}"},
         ]
         card["tabs"] = tabs
-        floors = plan_card(plan, home, lamps, laundry) | {"type": look.plan_card, "tabs": tabs}
+        floors = plan_card(plan, home, lamps, laundry, tv) | {
+            "type": look.plan_card,
+            "tabs": tabs,
+        }
         views.append(
             {"title": _t("title_plan"), "path": PLAN_PATH, "type": "panel", "cards": [floors]}
         )
@@ -5525,6 +5564,7 @@ def plan_card(
     home: Home,
     lamps: lamp_file.Lamps | None = None,
     laundry: Laundry | None = None,
+    tv: tv_file.Tv | None = None,
 ) -> Card:
     """The plan card's configuration: the file's geometry with every entity derived from the ids
     it names."""
@@ -5582,6 +5622,14 @@ def plan_card(
                 }
                 for item in floor.machines
             ]
+        if floor.tv is not None and tv is not None:
+            entry["tv"] = {
+                "entity": tv.tv,
+                "name": tv.name,
+                "at": _numbers(floor.tv),
+                "on": tv_file.ON_BUTTON,
+                "off": tv_file.OFF_BUTTON,
+            }
         if floor.labels:
             entry["labels"] = [
                 {"at": _numbers(item.at), "text": item.text} for item in floor.labels
@@ -5609,10 +5657,11 @@ def _plan_or_note(
     home: Home,
     lamps: lamp_file.Lamps | None,
     laundry: Laundry | None,
+    tv: tv_file.Tv | None = None,
 ) -> Card:
     """The floor plan card; for a file of an old version, what to do about it."""
     if not plan.outdated:
-        return plan_card(plan, home, lamps, laundry)
+        return plan_card(plan, home, lamps, laundry, tv)
     return {
         "type": "markdown",
         "content": _as_is(_t("plan_outdated")),
@@ -5624,11 +5673,12 @@ def plan_dashboard(
     plan: plan_file.Plan | None = None,
     lamps: lamp_file.Lamps | None = None,
     laundry: Laundry | None = None,
+    tv: tv_file.Tv | None = None,
 ) -> dict[str, Any]:
     """The floor plan's own dashboard: the plan card alone, filling the view, or without a
     ``plan.yaml`` what is missing."""
     card = (
-        _plan_or_note(plan, home, lamps, laundry)
+        _plan_or_note(plan, home, lamps, laundry, tv)
         if plan is not None
         else {"type": "markdown", "content": _as_is(_t("plan_missing"))}
     )
@@ -5649,10 +5699,11 @@ def _plan_view(
     home: Home,
     lamps: lamp_file.Lamps | None,
     laundry: Laundry | None,
+    tv: tv_file.Tv | None = None,
 ) -> dict[str, Any]:
     """The floor plan card, with Home Assistant's map card where someone can be on a map; for a
     file of an old version, what to do about it."""
-    cards: list[Card] = [_plan_or_note(plan, home, lamps, laundry)]
+    cards: list[Card] = [_plan_or_note(plan, home, lamps, laundry, tv)]
     if not plan.outdated:
         located = [
             entity
@@ -5735,7 +5786,7 @@ def build_dashboard(
     if costs is not None:
         views.append(_costs_view(costs, cooling))
     if plan is not None:
-        views.append(_plan_view(plan, home, lamps, laundry))
+        views.append(_plan_view(plan, home, lamps, laundry, tv))
     views.append(
         _more_view(
             home, garage, cooling, laundry, parcels, cameras, bins, lamps, warnings, tv, pollen
@@ -5753,6 +5804,7 @@ def build_dashboard(
             lamps.in_room(room.id) if lamps is not None else (),
             cameras.in_room(room.id) if cameras is not None else (),
             room in _radiator_rooms(home),
+            tv,
         )
         for room in home.rooms
     )
@@ -6017,7 +6069,11 @@ def load_cameras(
 
 
 def load_plan(
-    path: Path, source: Path, lamps: Path | None = None, laundry: Path | None = None
+    path: Path,
+    source: Path,
+    lamps: Path | None = None,
+    laundry: Path | None = None,
+    tv: Path | None = None,
 ) -> plan_file.Plan:
     """Read and validate a ``plan.yaml`` against the ``heating.yaml`` at ``source`` and the
     ``lamps.yaml`` and ``laundry.yaml``, if any, with the validator's own rules
@@ -6025,7 +6081,8 @@ def load_plan(
     try:
         lit = plan_file.load_lamp_ids(lamps) if lamps is not None else None
         washed = plan_file.load_machine_ids(laundry) if laundry is not None else None
-        return plan_file.load(path, plan_file.load_heating(source), lit, washed)
+        heating = plan_file.load_heating(source)
+        return plan_file.load(path, heating, lit, washed, has_tv=tv is not None)
     except plan_file.PlanError as err:
         raise DashboardError(" ".join(err.errors)) from None
 
@@ -6055,12 +6112,12 @@ def render_file(
     cooled = load_cooling(cooling) if cooling is not None else None
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
-    placed = load_plan(plan, source, lamps, laundry) if plan is not None else None
+    placed = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
     read = load_parcels(parcels) if parcels is not None else None
     mail, named = read is not None, bool(read and read.get("details_for"))
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
     days = load_bins(bins) if bins is not None else False
-    screen = load_tv(tv, source) if tv is not None else None
+    screen = load_tv(tv, source, placed) if tv is not None else None
     warned = load_dwd(dwd) if dwd is not None else False
     forecast = load_pollen(dwd) if dwd is not None else False
     lasting = load_batteries(batteries) if batteries is not None else False
@@ -6108,10 +6165,9 @@ def render_wall_file(
     days = load_bins(bins) if bins is not None else False
     warned = load_dwd(dwd) if dwd is not None else False
     home = load_home(source)
-    screen = load_tv(tv, source) if tv is not None else None
-    placed = None
-    if plan is not None and look.plan_card:
-        placed = load_plan(plan, source, lamps, laundry)
+    # Read for every look: a place on the plan gives the TV "Switch on" on the wall too.
+    placed = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
+    screen = load_tv(tv, source, placed) if tv is not None else None
     with speaking(language):
         dashboard = wall_dashboard(
             home, lit, machines, mail, seen, days, warned, look, placed, screen
@@ -6126,14 +6182,16 @@ def render_plan_file(
     laundry: Path | None = None,
     plan: Path | None = None,
     language: str = texts.ENGLISH,
+    tv: Path | None = None,
 ) -> str:
     """The text of ``dashboards/floor_plan.yaml`` for the same files."""
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
-    placed = load_plan(plan, source, lamps, laundry) if plan is not None else None
+    placed = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
     home = load_home(source)
+    screen = load_tv(tv, source, placed) if tv is not None else None
     with speaking(language):
-        return render(plan_dashboard(home, placed, lit, machines), WALL_HEADER)
+        return render(plan_dashboard(home, placed, lit, machines, screen), WALL_HEADER)
 
 
 def month_dashboard(home: Home, costs: bool = False, laundry: bool = False) -> dict[str, Any]:
@@ -6426,6 +6484,7 @@ def automation_files(
     laundry: Path | None = None,
     cameras: Path | None = None,
     tv: Path | None = None,
+    plan: Path | None = None,
 ) -> dict[str, str]:
     """The files of the directory of generated automations, by name, for a ``heating.yaml`` and
     the applied ``lamps.yaml``, if there is one: B3's automations, the remote's, the dusk rule's
@@ -6448,7 +6507,8 @@ def automation_files(
             files[camera_file.AUTOMATIONS_FILE] = camera_file.render_automations(items)
     if tv is not None:
         household = tv_file.household_of(tv_file.read_file(source))
-        screen = tv_file.automations(load_tv(tv, source), household, switched, looked)
+        floors = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
+        screen = tv_file.automations(load_tv(tv, source, floors), household, switched, looked)
         files[tv_file.AUTOMATIONS_FILE] = tv_file.render_automations(screen)
     return files
 
@@ -6629,6 +6689,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.laundry),
                 cast(Path | None, args.cameras),
                 cast(Path | None, args.tv),
+                cast(Path | None, args.plan),
             )
             if args.automations is not None
             else None
@@ -6661,6 +6722,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.laundry),
                 cast(Path | None, args.plan),
                 language,
+                cast(Path | None, args.tv),
             )
             month = render_month_file(
                 source,
