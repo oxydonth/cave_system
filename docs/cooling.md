@@ -381,6 +381,15 @@ EH44 on its display)." After draining, press **resume** on the card. What the un
 its tank is full is **not confirmed**: if it reports as before, cooling, there is no notification,
 and only the room getting warm shows it.
 
+**When the night is cooler.** With `summer_hints` in `heating.yaml`, an evening on which the unit
+cools although it is cooler outside (the room 22 °C or warmer) brings "Switch the cooling off on
+the dashboard first, then open the windows"
+([concept 5.15](concept.md#515-summer-hints), E17). Nothing is switched for you. Switched off on
+the card, the room stays off until you switch it on again; switched off at the remote, the hold
+above ends by itself and the system may cool again, with the windows still open. A unit started at
+the remote while its room is already off on the dashboard is switched off by choosing "off" there
+once more.
+
 **The window stays ajar.** The refrigerant line passes through a window or door, held with a
 window lock or a sealing cloth [PM 17, 20, 22]. Cooling has no window pause: the window it would
 watch is the one that has to stay open ([concept 14.3](concept.md#143-rules)). If the unit stays

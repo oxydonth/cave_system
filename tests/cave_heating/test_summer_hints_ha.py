@@ -18,7 +18,9 @@ from zoneinfo import ZoneInfo
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import redacted
@@ -319,6 +321,136 @@ async def test_a_unit_that_is_unavailable_holds_nothing_back(
     assert len(notes.of(HINT_ID)) == 1
 
 
+@pytest.mark.parametrize(
+    ("language", "says"),
+    [
+        ("English", "Switch the cooling off on the dashboard first, then open the windows."),
+        ("Deutsch", "Schalte zuerst die Kühlung im Dashboard aus und öffne dann die Fenster."),
+    ],
+)
+async def test_a_cooling_unit_in_a_cooled_down_evening_is_told_to_stop(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes, language: str, says: str
+) -> None:
+    home.hass.states.async_set("input_select.cave_message_language", language)
+    simulated = await started(home, freezer)
+    await simulated.set(
+        UNIT, "cool", hvac_action="cooling", current_temperature=24.0, friendly_name="Study Cooling"
+    )
+    await cool_evening(simulated)
+    [call] = notes.of(HINT_ID)
+    assert says in call["message"]
+    assert "actions" not in call
+    assert "Study Cooling (24 °C)" in call["message"]
+    await simulated.set(
+        UNIT, "off", hvac_action="off", current_temperature=24.0, friendly_name="Study Cooling"
+    )
+    await simulated.to(12, 22, 30)
+    assert len(notes.of(HINT_ID)) == 1
+    assert notes.cleared == []
+
+
+async def cooled_then(simulated: Home, state: str, **attributes: Any) -> None:
+    """A unit cools while it is still warm outside; then it gets cool and its state changes."""
+    await simulated.set(UNIT, "cool", hvac_action="cooling", current_temperature=23.5)
+    await simulated.to(12, 19)
+    await simulated.set(UNIT, state, current_temperature=23.5, **attributes)
+    await simulated.set(OUTDOOR_T, "21.5")
+
+
+@pytest.mark.parametrize("reason", ["idle", "start_delay", "protection"])
+async def test_a_unit_that_rests_still_brings_the_hint_to_stop_cooling(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes, reason: str
+) -> None:
+    simulated = await started(home, freezer)
+    await cooled_then(simulated, "cool", hvac_action="idle", reason=reason)
+    await simulated.to(12, 19, 20)
+    [call] = notes.of(HINT_ID)
+    assert "Switch the cooling off" in call["message"]
+
+
+@pytest.mark.parametrize(
+    ("state", "reason"),
+    [
+        ("off", "room_off"),
+        ("off", "idle"),
+        ("cool", "override"),
+        ("cool", "room_off"),
+        ("cool", "unreachable"),
+        ("cool", "starting"),
+        ("cool", "cannot_cool"),
+        ("cool", "heating"),
+        ("cool", "away"),
+        ("cool", "schedule"),
+        ("cool", "no_temperature"),
+        ("cool", "cooling"),
+    ],
+)
+async def test_a_unit_that_does_not_merely_rest_counts_as_switched_off(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes, state: str, reason: str
+) -> None:
+    simulated = await started(home, freezer)
+    action = "off" if state == "off" else "idle"
+    await cooled_then(simulated, state, hvac_action=action, reason=reason)
+    await simulated.to(12, 19, 29)
+    assert notes.calls == []
+    await simulated.to(12, 19, 31)
+    [call] = notes.of(HINT_ID)
+    assert call["message"].endswith("Open the windows to let the warmth out.")
+
+
+async def test_a_unit_that_cools_by_hand_counts(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    simulated = await started(home, freezer)
+    await simulated.set(
+        UNIT, "off", hvac_action="cooling", reason="override", current_temperature=24.0
+    )
+    await cool_evening(simulated)
+    [call] = notes.of(HINT_ID)
+    assert "Switch the cooling off" in call["message"]
+
+
+async def test_a_cooled_room_is_named_by_its_device(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    cooling = MockConfigEntry(domain="cave_cooling")
+    cooling.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=cooling.entry_id, identifiers={("cave_cooling", "study")}, name="Study"
+    )
+    er.async_get(hass).async_get_or_create(
+        "climate",
+        "cave_cooling",
+        "study",
+        device_id=device.id,
+        suggested_object_id="cave_cooling_study",
+    )
+    simulated = await started(home, freezer)
+    await simulated.set(
+        "climate.cave_cooling_study",
+        "cool",
+        hvac_action="cooling",
+        current_temperature=24.0,
+        friendly_name="Study Cooling",
+    )
+    await cool_evening(simulated)
+    [call] = notes.of(HINT_ID)
+    assert "and Study (24 °C). Switch the cooling off" in call["message"]
+
+
+async def test_a_restart_keeps_the_hint_to_stop_cooling(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    simulated = await started(home, freezer)
+    await simulated.set(UNIT, "cool", hvac_action="cooling", current_temperature=25.0)
+    await cool_evening(simulated)
+    assert len(notes.of(HINT_ID)) == 1
+    await restart(hass, freezer)
+    await simulated.to(12, 22, 30)
+    assert len(notes.of(HINT_ID)) == 1
+    assert notes.cleared == []
+
+
 def warning(kind: str, start: str, end: str) -> dict[str, Any]:
     return {"warnings": [{"kind": kind, "level": 2, "start": start, "end": end}]}
 
@@ -483,9 +615,7 @@ async def test_the_diagnostics_leave_out_what_says_who_was_home(
     simulated = await started(home, freezer)
     await cool_evening(simulated)
     shown = redacted(home.runtime().diagnostics())["summer_hints"]
-    for key in ("evening_sent", "morning_sent", "last", "cooled_at", "pending", "evening_rooms"):
-        assert shown[key] == "**REDACTED**", key
-    assert shown["switch"] is True
+    assert {key for key, value in shown.items() if value != "**REDACTED**"} == {"switch", "damp"}
 
 
 # --- E8 to E10: the marked room --------------------------------------------------------------

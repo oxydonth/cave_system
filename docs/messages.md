@@ -90,6 +90,9 @@ table, then this page.
 | {more} more rooms | {more} weiteren Räumen |
 | It is cooler outside ({outside}) than in {rooms}. Open the windows to let the warmth out. | Draußen ist es kühler ({outside}) als in {rooms}. Öffne die Fenster, damit die Wärme hinauszieht. |
 | The outdoor sensor reads {outside}, cooler than in {rooms}. Open the windows to let the warmth out. | Der Außenfühler zeigt {outside}, das ist kühler als in {rooms}. Öffne die Fenster, damit die Wärme hinauszieht. |
+| It is cooler outside ({outside}) than in {rooms}. Switch the cooling off on the dashboard first, then open the windows. That saves electricity.{humidity} | Draußen ist es kühler ({outside}) als in {rooms}. Schalte zuerst die Kühlung im Dashboard aus und öffne dann die Fenster. Das spart Strom.{humidity} |
+| The outdoor sensor reads {outside}, cooler than in {rooms}. Switch the cooling off on the dashboard first, then open the windows. That saves electricity.{humidity} | Der Außenfühler zeigt {outside}, das ist kühler als in {rooms}. Schalte zuerst die Kühlung im Dashboard aus und öffne dann die Fenster. Das spart Strom.{humidity} |
+| How humid it is outside is not known. | Wie feucht es draußen ist, ist nicht bekannt. |
 | It is now warmer outside ({outside}) than in {room}.{close}{perhaps}{stay} | Draußen ist es jetzt wärmer ({outside}) als in {room}.{close}{perhaps}{stay} |
 | The outdoor sensor reads {outside}, now warmer than in {room}.{close}{perhaps}{stay} | Der Außenfühler zeigt {outside}, das ist jetzt wärmer als in {room}.{close}{perhaps}{stay} |
 | Close the windows: {rooms}. | Schließe die Fenster: {rooms}. |

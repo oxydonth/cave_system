@@ -1,4 +1,4 @@
-"""The summer hints' rules (concept section 5.15, E1 to E16), without Home Assistant.
+"""The summer hints' rules (concept section 5.15, E1 to E17), without Home Assistant.
 
 The home of these tests is in Europe/Berlin in July 2027. Room A and Room B are living rooms,
 the Cellar is marked ``damp_in_summer``. A test gives the module the readings of a moment and
@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from custom_components.cave_heating import summer_hints
 from custom_components.cave_heating.summer_hints import (
     DampRoom,
     Inputs,
@@ -21,6 +22,7 @@ from custom_components.cave_heating.summer_hints import (
     Room,
     SummerHints,
     SummerHintsConfig,
+    Unit,
     judge_damp,
 )
 from custom_components.cave_heating.window_reminder import Message
@@ -262,6 +264,366 @@ def test_a_warning_or_a_cold_window_reminder_holds_the_evening_hint(
     assert clock.messages == []
     clock.until(at(21, 30), inputs())
     assert len(clock.messages) == 1, "and it goes once that is over"
+
+
+# --- E17: night air instead of cooling --------------------------------------------------------
+
+NIGHT_AIR = (
+    "The outdoor sensor reads 21.5 °C, cooler than in Room A (26.4 °C), Room B (25.2 °C) and "
+    "Room C (24 °C). Switch the cooling off on the dashboard first, then open the windows. "
+    "That saves electricity."
+)
+NIGHT_AIR_DE = (
+    "Der Außenfühler zeigt 21,5 °C, das ist kühler als in Room A (26,4 °C), Room B (25,2 °C) und "
+    "Room C (24 °C). Schalte zuerst die Kühlung im Dashboard aus und öffne dann die Fenster. "
+    "Das spart Strom."
+)
+NOT_KNOWN = " How humid it is outside is not known."
+
+
+def cooled(
+    temperature: float | None = 24.0, name: str = "c", cooling: bool = True, on: bool = True
+) -> Unit:
+    return Unit(f"room_{name}", f"Room {name.upper()}", temperature, cooling, on)
+
+
+def with_units(*units: Unit, **fields: Any) -> Inputs:
+    units = units or (cooled(),)
+    fields.setdefault("humidity", 60.0)  # at 21.5 °C a dew point of 13.5 °C
+    return inputs(units=units, cooling=any(unit.cooling for unit in units), **fields)
+
+
+def alone(temperature: float | None, outdoor: float = 18.0, **fields: Any) -> Inputs:
+    """The usual case: the only room is the cooled one, far below ``room_from``."""
+    return with_units(
+        cooled(temperature, "a"),
+        rooms=(room("a", temperature, open="contact", cooling=True),),
+        sensor=outdoor,
+        **fields,
+    )
+
+
+def test_while_a_unit_cools_the_hint_says_to_stop_it_first() -> None:
+    clock = run(at(19)).until(at(19, 14), with_units())
+    assert clock.messages == [], "the 15 minutes hold here too"
+    clock.until(at(21), with_units())
+    assert clock.times() == [at(19, 15)]
+    assert clock.texts() == [NIGHT_AIR]
+    assert german(clock.messages[0][1]) == NIGHT_AIR_DE
+    assert clock.messages[0][1].key == HINTS
+    assert clock.module.last["evening"]["result"] == "sent_night_air"
+
+
+def test_with_two_sources_the_night_air_hint_says_how_cool_it_is() -> None:
+    clock = run(at(19), weather="weather.x").until(at(19, 20), with_units(weather=20.0))
+    assert clock.texts()[0].startswith("It is cooler outside (21.5 °C) than in Room A")
+    assert german(clock.messages[0][1]).startswith("Draußen ist es kühler (21,5 °C) als in")
+
+
+def test_a_cooled_room_needs_no_room_from() -> None:
+    clock = run(at(19)).until(at(21), alone(23.0))
+    assert clock.texts() == [
+        "The outdoor sensor reads 18 °C, cooler than in Room A (23 °C). Switch the cooling off "
+        "on the dashboard first, then open the windows. That saves electricity."
+    ]
+    assert german(clock.messages[0][1]) == (
+        "Der Außenfühler zeigt 18 °C, das ist kühler als in Room A (23 °C). Schalte zuerst die "
+        "Kühlung im Dashboard aus und öffne dann die Fenster. Das spart Strom."
+    )
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+@pytest.mark.parametrize(("temperature", "told"), [(21.9, False), (22.0, True), (22.1, True)])
+def test_a_cooled_room_counts_from_22_degrees(
+    language: str, temperature: float, told: bool
+) -> None:
+    clock = run(at(19)).until(at(21), alone(temperature))
+    assert bool(clock.messages) is told
+    if told:
+        said = clock.messages[0][1].message.in_(language)  # type: ignore[union-attr]
+        number = f"{temperature:g}".replace(".", "," if language == "de" else ".")
+        assert f"Room A ({number} °C)" in said
+    else:
+        assert clock.module.last["evening"]["result"] == "no_room"
+
+
+@pytest.mark.parametrize(("outdoor", "told"), [(20.9, True), (21.0, True), (21.1, False)])
+def test_outside_must_be_cooler_than_the_cooled_room(outdoor: float, told: bool) -> None:
+    clock = run(at(19)).until(at(21), alone(23.0, outdoor))
+    assert bool(clock.messages) is told
+    if not told:
+        assert clock.module.last["evening"]["result"] == "cooling"
+
+
+def test_other_warm_rooms_still_need_room_from() -> None:
+    rooms = (room("b", 24.9), room("d", 25.0))
+    clock = run(at(19)).until(at(21), with_units(cooled(23.0), rooms=rooms, sensor=18.0))
+    assert "than in Room D (25 °C) and Room C (23 °C). Switch" in clock.texts()[0]
+
+
+def test_a_cooled_room_is_named_once_and_despite_the_window_at_the_hose() -> None:
+    hose = (room("a", 26.4, open="contact", cooling=True), room("b", 25.2, open="contact"))
+    clock = run(at(19)).until(at(19, 20), with_units(cooled(26.4, "a"), rooms=hose))
+    assert "than in Room A (26.4 °C). Switch" in clock.texts()[0]
+    other_id = Unit("cooled", "Room A", 26.4, True)
+    again = run(at(19)).until(at(19, 20), with_units(other_id, rooms=(room("a", 26.4),)))
+    assert "than in Room A (26.4 °C). Switch" in again.texts()[0]
+
+
+@pytest.mark.parametrize("fields", [{"weather": 22.1}, {"sensor": None, "weather": None}])
+def test_both_sources_must_be_cooler_than_the_cooled_room(fields: dict[str, Any]) -> None:
+    clock = run(at(19), weather="weather.x").until(at(21), with_units(**fields))
+    assert clock.messages == []
+
+
+def test_a_cooled_room_without_a_temperature_keeps_the_hint_silent() -> None:
+    clock = run(at(19)).until(at(21), with_units(cooled(None)))
+    assert clock.messages == []
+
+
+def test_every_cooled_room_must_be_warmer_and_a_unit_that_did_not_cool_does_not_count() -> None:
+    both = run(at(19)).until(at(21), with_units(cooled(), cooled(22.0, "d")))
+    assert both.messages == [], "one cooled room is cooler than the air outside would make it"
+    idle = run(at(19)).until(at(21), with_units(cooled(), cooled(22.0, "d", cooling=False)))
+    assert idle.texts() == [NIGHT_AIR]
+    two = run(at(19)).until(at(21), with_units(cooled(), cooled(25.0, "d")))
+    assert "Room D (25 °C) and Room C (24 °C). Switch" in two.texts()[0]
+    assert len(two.messages) == 1, "one message for several units"
+
+
+def test_the_cooled_rooms_comparison_holds_15_minutes_unbroken() -> None:
+    clock = run(at(19))
+    clock.until(at(19, 13), with_units())
+    clock.step(with_units(cooled(23.0)))
+    clock.now += MIN
+    broken = clock.now
+    clock.until(at(19, 40), with_units())
+    assert clock.times() == [broken + 15 * MIN]
+
+
+@pytest.mark.parametrize(("minutes", "night_air"), [(14, True), (15, False), (16, False)])
+def test_a_unit_that_rests_counts_for_30_minutes(minutes: int, night_air: bool) -> None:
+    clock = run(at(18, 30)).until(at(18, 40), with_units(sensor=25.0))
+    stopped = clock.now
+    clock.until(stopped + (minutes - 1) * MIN, with_units(cooled(cooling=False), sensor=25.0))
+    assert clock.messages == []
+    clock.until(stopped + 60 * MIN, with_units(cooled(cooling=False)))
+    assert clock.times() == [stopped + (minutes + 15) * MIN]
+    assert ("Switch the cooling off on the dashboard first" in clock.texts()[0]) is night_air
+
+
+def test_a_restart_keeps_which_unit_rests() -> None:
+    first = run(at(18, 30)).until(at(18, 40), with_units(sensor=25.0))
+    restarted = run(at(18, 41))
+    restarted.module.restore(first.module.to_dict(), at(18, 41))
+    restarted.until(at(19, 30), with_units(cooled(cooling=False)))
+    assert restarted.times() == [at(18, 56)]
+    assert restarted.texts() == [NIGHT_AIR]
+
+
+@pytest.mark.parametrize(("minutes", "told"), [(29, False), (31, True)])
+def test_a_unit_switched_off_before_the_hint_leaves_the_plain_one(minutes: int, told: bool) -> None:
+    clock = run(at(18, 30)).until(at(18, 40), with_units(cooled(22.0)))
+    assert clock.messages == []
+    stopped = clock.now
+    clock.until(stopped + minutes * MIN, with_units(cooled(22.0, cooling=False, on=False)))
+    assert bool(clock.messages) is told
+    if told:
+        assert clock.texts()[0].endswith("Open the windows to let the warmth out.")
+
+
+def test_the_night_air_hint_stays_while_the_unit_stops_and_starts() -> None:
+    clock = run(at(19)).until(at(19, 20), with_units())
+    clock.until(at(19, 30), with_units(cooled(cooling=False)))
+    clock.until(at(23), with_units())
+    assert len(clock.messages) == 1, "one a day"
+    assert clock.cleared == []
+
+
+def test_the_night_air_hint_stays_after_a_restart_too() -> None:
+    first = run(at(19)).until(at(19, 20), with_units())
+    restarted = run(at(19, 21))
+    restarted.module.restore(first.module.to_dict(), at(19, 21))
+    restarted.until(at(21), with_units())
+    assert restarted.messages == []
+    assert restarted.cleared == []
+
+
+def test_the_night_air_hint_goes_when_it_is_warmer_outside_or_a_storm_comes() -> None:
+    warmer = run(at(19)).until(at(19, 20), alone(23.0))
+    warmer.until(at(20), alone(23.0, 23.1))
+    assert [key for _, key in warmer.cleared] == [HINTS]
+    storm = run(at(19)).until(at(19, 20), with_units())
+    storm.until(at(19, 22), with_units(warning=True))
+    assert [key for _, key in storm.cleared] == [HINTS]
+
+
+def test_a_cooling_unit_still_takes_back_the_plain_hint() -> None:
+    clock = run(at(19)).until(at(19, 20), inputs())
+    clock.until(at(21), with_units())
+    assert [key for _, key in clock.cleared] == [HINTS]
+    assert len(clock.messages) == 1, "and no second message that day"
+
+
+# Outdoor 21.5 °C: 70 % is a dew point of 15.9 °C, 72 % of 16.3 °C.
+@pytest.mark.parametrize(("humidity", "told"), [(70.0, True), (72.0, False), (95.0, False)])
+def test_humid_air_outside_keeps_it_silent(humidity: float, told: bool) -> None:
+    clock = run(at(19)).until(at(21), with_units(humidity=humidity))
+    assert bool(clock.messages) is told
+    if not told:
+        assert clock.module.last["evening"]["result"] == "humid_outside"
+
+
+@pytest.mark.parametrize(("dew", "told"), [(15.99, True), (16.0, False), (16.01, False)])
+def test_the_limit_of_the_humidity(monkeypatch: pytest.MonkeyPatch, dew: float, told: bool) -> None:
+    monkeypatch.setattr(summer_hints, "outdoor_dew_point", lambda *_: dew)
+    clock = run(at(19)).until(at(21), with_units())
+    assert bool(clock.messages) is told
+
+
+def test_humidity_does_not_touch_the_plain_hint() -> None:
+    clock = run(at(19)).until(at(19, 20), inputs(humidity=95.0))
+    assert len(clock.messages) == 1
+    assert NOT_KNOWN not in clock.texts()[0]
+
+
+@pytest.mark.parametrize("fields", [{"humidity": None}, {"sensor": None, "weather": 21.5}])
+def test_without_a_humidity_or_the_sensor_it_says_that_it_is_not_known(
+    fields: dict[str, Any],
+) -> None:
+    clock = run(at(19), weather="weather.x").until(at(19, 20), with_units(**fields))
+    assert clock.texts()[0].endswith("That saves electricity." + NOT_KNOWN)
+    assert german(clock.messages[0][1]).endswith(
+        "Das spart Strom. Wie feucht es draußen ist, ist nicht bekannt."
+    )
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"warm_day": False},
+        {"home": False},
+        {"holiday": True},
+        {"warning": True},
+        {"cold": True},
+    ],
+)
+def test_what_holds_the_evening_hint_holds_this_one(fields: dict[str, Any]) -> None:
+    clock = run(at(19)).until(at(21), with_units(**fields))
+    assert clock.messages == []
+
+
+@pytest.mark.parametrize("moment", [at(17, 30), at(22, 31)])
+def test_it_keeps_the_evenings_hours(moment: datetime) -> None:
+    clock = run(moment).until(moment + 25 * MIN, with_units())
+    assert clock.messages == []
+
+
+def test_switched_off_no_night_air_hint() -> None:
+    clock = run(at(19))
+    clock.module.turn(False)
+    clock.until(at(21), with_units())
+    assert clock.messages == []
+
+
+def test_a_unit_switched_off_as_it_gets_cool_leaves_the_plain_hint_after_30_minutes() -> None:
+    clock = run(at(18, 30)).until(at(18, 40), with_units(sensor=25.0))
+    off = clock.now
+    clock.until(off + 29 * MIN, with_units(cooled(cooling=False, on=False)))
+    assert clock.messages == []
+    clock.until(off + 31 * MIN, with_units(cooled(cooling=False, on=False)))
+    assert clock.times() == [off + 30 * MIN]
+    assert clock.texts()[0].endswith("Open the windows to let the warmth out.")
+
+
+# Outdoor 21.5 °C: 72 % is a dew point of 16.3 °C.
+@pytest.mark.parametrize(("day", "told"), [(12, False), (13, True)])
+def test_after_a_unit_cooled_that_day_humid_air_holds_the_plain_hint_too(
+    day: int, told: bool
+) -> None:
+    off = with_units(cooled(cooling=False, on=False), sensor=28.0)
+    clock = run(at(15)).until(at(15, 10), with_units(sensor=28.0)).until(at(15, 20), off)
+    clock.now = at(19, day=day)
+    clock.until(at(21, day=day), with_units(cooled(cooling=False, on=False), humidity=72.0))
+    assert bool(clock.messages) is told
+
+
+def test_after_a_unit_cooled_that_day_dry_air_brings_the_plain_hint() -> None:
+    clock = run(at(15)).until(at(15, 10), with_units(sensor=28.0))
+    clock.now = at(19)
+    clock.until(at(21), with_units(cooled(cooling=False, on=False), humidity=60.0))
+    assert clock.texts()[0].endswith("Open the windows to let the warmth out.")
+
+
+def test_a_sent_hint_stays_when_the_air_turns_humid() -> None:
+    clock = run(at(19)).until(at(19, 20), with_units())
+    clock.until(at(21), with_units(humidity=95.0))
+    assert len(clock.messages) == 1
+    assert clock.cleared == []
+
+
+def test_the_night_air_hint_goes_by_the_units_own_temperature() -> None:
+    clock = run(at(19)).until(at(19, 20), with_units(cooled(23.0), rooms=(), sensor=18.0))
+    assert len(clock.messages) == 1
+    clock.until(at(20), with_units(cooled(23.0), rooms=(), sensor=23.1))
+    assert [key for _, key in clock.cleared] == [HINTS]
+
+
+@pytest.mark.parametrize("unit_temperature", [None, 23.0])
+def test_a_unit_that_loses_its_temperature_leaves_the_rooms_own_to_take_the_hint_back(
+    unit_temperature: float | None,
+) -> None:
+    clock = run(at(19)).until(at(19, 20), alone(23.0))
+    later = with_units(cooled(unit_temperature, "a"), rooms=(room("a", 23.0),), sensor=26.0)
+    clock.until(at(19, 35), later)
+    assert clock.cleared == []
+    clock.until(at(19, 37), later)
+    assert clock.cleared == [(at(19, 36), HINTS)]
+
+
+def test_a_unit_the_hint_does_not_name_takes_no_heating_rooms_reading_away() -> None:
+    resting = Unit("other", "Room A", 27.0, False)
+    units = (cooled(27.0), resting)
+    rooms = (room("a", 25.2),)
+    clock = run(at(19)).until(at(19, 20), with_units(*units, rooms=rooms))
+    assert "Room A (25.2 °C)" in clock.texts()[0]
+    clock.until(at(20), with_units(*units, rooms=rooms, sensor=26.0))
+    assert [key for _, key in clock.cleared] == [HINTS]
+
+
+def test_a_cooled_room_goes_by_its_unit_not_by_its_heating_rooms_other_reading() -> None:
+    unit = Unit("cooled", "Room A", 24.0, True)
+    clock = run(at(19)).until(at(19, 20), with_units(unit, rooms=(room("a", 22.0),), sensor=18.0))
+    assert clock.module.evening_rooms == ("cooled", "room_a")
+    clock.until(at(20), with_units(unit, rooms=(room("a", 22.0),), sensor=23.0))
+    assert clock.cleared == [], "warmer than the heating sensor, not than the cooled room"
+
+
+def test_a_cooled_room_beyond_the_five_named_still_reaches_the_morning_hint() -> None:
+    unit = Unit("cooled", "Room Z", 24.0, True)
+    rooms = (*(room(name, 27.0) for name in "abcde"), room("z", 24.0))
+    clock = run(at(19)).until(at(19, 20), with_units(unit, rooms=rooms, sensor=18.0))
+    assert "Room Z (24" not in clock.texts()[0]
+    assert "room_z" in clock.module.evening_rooms
+
+
+def test_the_next_evenings_plain_hint_goes_again_when_a_unit_cools() -> None:
+    clock = run(at(19)).until(at(19, 20), with_units())
+    clock.until(at(19, 21), inputs())
+    clock.now = at(19, day=13)
+    clock.until(at(19, 20, day=13), inputs())
+    assert len(clock.messages) == 2
+    clock.until(at(19, 30, day=13), with_units())
+    assert clock.cleared[-1][0] == at(19, 21, day=13)
+
+
+def test_the_morning_hint_finds_the_cooled_room_under_its_heating_id() -> None:
+    unit = Unit("cooled", "Room A", 26.4, True)
+    clock = run(at(19)).until(at(19, 20), with_units(unit, rooms=(room("a", 26.4),)))
+    assert clock.module.evening_rooms == ("cooled", "room_a")
+    clock.now = at(8, day=13)
+    clock.until(at(9, day=13), inputs(27.0, (room("a", 24.0),)))
+    assert "Perhaps still open: Room A." in clock.texts()[-1]
 
 
 # --- E4: the morning hint --------------------------------------------------------------------

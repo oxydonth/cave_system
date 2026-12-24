@@ -20,8 +20,10 @@ from homeassistant.core import (
     Event,
     EventStateChangedData,
     HomeAssistant,
+    State,
     callback,
 )
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import TrackStates, async_track_state_change_filtered
@@ -81,6 +83,7 @@ from .summer_hints import (
 )
 from .summer_hints import Inputs as HintInputs
 from .summer_hints import Room as HintRoom
+from .summer_hints import Unit as HintUnit
 from .window_guess import WindowGuess, guessed
 from .window_reminder import Conditions, Message, WindowReminder, WindowReminderConfig, held_back
 from .window_reminder import room_key as window_key
@@ -120,6 +123,16 @@ BOOK_KEY: Final = f"{DOMAIN}.days"
 BOOK_VERSION: Final = 1
 
 _LOGGER = logging.getLogger(__package__)
+# The reasons (concept section 14.5) with which a unit that does not cool only rests (E17).
+_RESTING: Final = frozenset({"idle", "start_delay", "protection"})
+
+
+def _unit_on(state: State) -> bool:
+    """E17: whether a unit cools or only rests. Any other reason, such as an off at the remote
+    (C9) or a unit out of reach, counts as switched off, though the entity stays ``cool``."""
+    if state.attributes.get("hvac_action") == "cooling":
+        return True
+    return state.state != "off" and state.attributes.get("reason") in _RESTING
 
 
 class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
@@ -780,7 +793,7 @@ class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
 
 
 class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
-    """The summer hints (concept section 5.15, E1 to E16), kept across a reload. They read other
+    """The summer hints (concept section 5.15, E1 to E17), kept across a reload. They read other
     integrations' states and send messages; nothing here switches, heats or cools (E15)."""
 
     name = "the summer hints"
@@ -943,17 +956,34 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
             closed,
         )
 
-    def cooling_rooms(self) -> set[str]:
-        """The cooled rooms whose unit cools now (E6); a unit that cannot say does not."""
-        found = set()
+    def units(self) -> tuple[HintUnit, ...]:
+        """The cooled rooms' units that are available (E6, E17): whether each cools now, only
+        rests or counts as switched off, and its room's name and temperature as the cooling
+        decides by it."""
+        found = []
         for state in self.host.hass.states.async_all("climate"):
-            if (
-                state.entity_id.startswith(COOLING_PREFIX)
-                and state.attributes.get("hvac_action") == "cooling"
-                and state.state not in UNAVAILABLE_STATES
-            ):
-                found.add(state.entity_id.removeprefix(COOLING_PREFIX))
-        return found
+            if not state.entity_id.startswith(COOLING_PREFIX) or state.state in UNAVAILABLE_STATES:
+                continue
+            temperature = state.attributes.get("current_temperature")
+            found.append(
+                HintUnit(
+                    state.entity_id.removeprefix(COOLING_PREFIX),
+                    self._cooled_name(state),
+                    float(temperature) if isinstance(temperature, int | float) else None,
+                    cooling=state.attributes.get("hvac_action") == "cooling",
+                    on=_unit_on(state),
+                )
+            )
+        return tuple(found)
+
+    def _cooled_name(self, state: State) -> str:
+        """The cooled room's name, which its device has; the entity's where there is none."""
+        entry = er.async_get(self.host.hass).async_get(state.entity_id)
+        if entry is not None and entry.device_id is not None:
+            device = dr.async_get(self.host.hass).async_get(entry.device_id)
+            if device is not None and (name := device.name_by_user or device.name):
+                return name
+        return state.name
 
     def _warning(self, now: datetime) -> bool:
         """A warning that holds or begins before 07:00 (E6)."""
@@ -991,7 +1021,8 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
         config = host.config
         stale = config.timing.sensor_stale
         opened, watched, closed = self._windows()
-        cooling = self.cooling_rooms()
+        units = self.units()
+        cooling = {unit.id for unit in units if unit.cooling}
         rooms = tuple(
             HintRoom(
                 room.id,
@@ -1034,6 +1065,7 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
             home=not away,
             holiday=holiday is not None and holiday.current(now) is not None,
             cooling=bool(cooling),
+            units=units,
             warning=self._warning(now),
             warning_in_force=_warning_in_force(host.hass, now),
             cold=self._cold(outdoor, weather),

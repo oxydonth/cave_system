@@ -188,6 +188,22 @@ TEXTS: Final = {
         "Der Außenfühler zeigt {outside}, das ist kühler als in {rooms}. Öffne die Fenster, damit "
         "die Wärme hinauszieht.",
     ),
+    "summer_night_air": both(
+        "It is cooler outside ({outside}) than in {rooms}. Switch the cooling off on the dashboard "
+        "first, then open the windows. That saves electricity.{humidity}",
+        "Draußen ist es kühler ({outside}) als in {rooms}. Schalte zuerst die Kühlung im "
+        "Dashboard aus und öffne dann die Fenster. Das spart Strom.{humidity}",
+    ),
+    "summer_night_air_sensor": both(
+        "The outdoor sensor reads {outside}, cooler than in {rooms}. Switch the cooling off on the "
+        "dashboard first, then open the windows. That saves electricity.{humidity}",
+        "Der Außenfühler zeigt {outside}, das ist kühler als in {rooms}. Schalte zuerst die "
+        "Kühlung im Dashboard aus und öffne dann die Fenster. Das spart Strom.{humidity}",
+    ),
+    "summer_humidity_unknown": both(
+        " How humid it is outside is not known.",
+        " Wie feucht es draußen ist, ist nicht bekannt.",
+    ),
     "summer_morning": both(
         "It is now warmer outside ({outside}) than in {room}.{close}{perhaps}{stay}",
         "Draußen ist es jetzt wärmer ({outside}) als in {room}.{close}{perhaps}{stay}",
