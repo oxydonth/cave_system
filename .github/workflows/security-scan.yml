@@ -147,7 +147,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    # CodeQL 2.27.6, the bundle that codeql-action v4.39.6 names (its src/defaults.json), with its
+    # CodeQL 2.27.7, the bundle that codeql-action v4.39.7 names (its src/defaults.json), with its
     # default query suites, python-code-scanning.qls and actions-code-scanning.qls: the same as the
     # run on a development machine in docs/operations.md ("The security scan"). On a pull request
     # the action would otherwise report its data-flow queries' results only where the pull request
@@ -160,14 +160,14 @@ jobs:
           persist-credentials: false
       # Before anything installs a virtual environment into the checkout, which CodeQL would
       # read as the project's own code.
-      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: python, actions
           build-mode: none
           config: |
             paths-ignore:
               - .venv
-      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           output: ${{ runner.temp }}/codeql
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
