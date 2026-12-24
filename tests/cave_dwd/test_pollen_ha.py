@@ -615,6 +615,29 @@ async def test_a_request_that_a_reload_ended_does_not_count(home: Home, dwd_serv
     await expire(home)
 
 
+async def test_no_ok_while_a_reload_has_cut_off_the_save_of_the_first_file(
+    home: Home, dwd_server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saving = asyncio.Event()
+
+    async def save(self: Any) -> None:
+        saving.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(pollen_runtime.PollenRuntime, "_save", save)
+    dwd_server.answer = answer(hazel(1, "1"))
+    await home.start(at(1, 12), config())
+    await saving.wait()
+    dwd_server.answer = silent
+    home.write(config(kinds="[hazel]"))  # an unchanged file would reload nothing
+    await home.hass.services.async_call("cave_dwd", "reload", blocking=True)
+    await asked(dwd_server, 2)
+
+    assert value(home, "as_of") is None
+    assert value(home, "service") is None
+    await expire(home)
+
+
 async def test_an_answer_that_is_ended_while_it_waits_counts_for_nothing(
     home: Home, dwd_server: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:

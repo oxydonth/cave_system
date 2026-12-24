@@ -701,6 +701,46 @@ def test_a_stick_that_is_not_mounted_is_named_and_one_that_is_is_not(
         assert "OWN DISK" not in run_cave("status").out
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+@pytest.mark.parametrize(
+    ("closed", "permissions"),
+    [("second", 0o000), ("second", 0o600), (".", 0o600)],
+    ids=["not readable", "not searchable", "parent not searchable"],
+)
+def test_status_says_that_this_user_may_not_read_the_second_place(
+    server, run_cave, ctx, tmp_path, closed, permissions
+):
+    mounted = tmp_path / "drive"
+    second = mounted / "second"
+    second.mkdir(parents=True)
+    make_archive(second, 0)
+    ctx.env["CAVE_BACKUP_COPY_TO"] = str(second)
+    locked = mounted / closed
+    locked.chmod(permissions)
+    try:
+        said = run_cave("status").out
+    finally:
+        locked.chmod(0o755)
+
+    assert f"{second}: this user may not read it: run `sudo ./cave status`" in said
+    assert "not mounted?" not in said
+
+
+@pytest.mark.parametrize("kind", ["missing", "a file"])
+def test_status_calls_a_second_place_that_is_no_directory_not_mounted(
+    server, run_cave, ctx, tmp_path, kind
+):
+    second = tmp_path / "second"
+    if kind == "a file":
+        second.write_bytes(b"")
+    ctx.env["CAVE_BACKUP_COPY_TO"] = str(second)
+
+    said = run_cave("status").out
+
+    assert f"{second}: cannot be read (not mounted?)" in said
+    assert "may not read" not in said
+
+
 def test_a_second_place_that_is_the_backup_directory_loses_nothing(
     server, run_cave, disk, ctx, now
 ):

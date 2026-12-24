@@ -1610,6 +1610,19 @@ def test_a_directory_that_is_not_the_commands_own_is_refused(home, which):
 
 
 # ------------------------------------------------------------------------------- a wrong clock
+def test_an_older_archive_copied_in_later_is_not_taken_for_the_newest(home):
+    """A copy without its times, or one ``--fetch`` wrote, has the time of the copying."""
+    home.key()
+    older = home.backup(home.now - 3 * DAY)
+    newest = home.backup(home.now - 3600)
+    os.utime(older, (home.now, home.now))
+
+    code, output = home.night()
+
+    assert code == 0, output
+    assert home.files() == [encrypted_name(newest)]
+
+
 def test_an_archive_dated_ahead_does_not_stop_the_uploads(home):
     home.key()
     ahead = home.backup(home.now + 400 * DAY)

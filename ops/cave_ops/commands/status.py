@@ -354,11 +354,12 @@ def _backup_places(ctx: Context) -> None:
         said = []
         if key == retention.COPY:
             count = _places.free_and_count(path)[1]
-            said.append(
-                f"{path}: cannot be read (not mounted?)"
-                if count is None or not _places.is_directory(path)
-                else f"{path}: {count} archive(s)"
-            )
+            if _places.denied(path):
+                said.append(f"{path}: this user may not read it: run `sudo ./cave status`")
+            elif count is None or not _places.is_directory(path):
+                said.append(f"{path}: cannot be read (not mounted?)")
+            else:
+                said.append(f"{path}: {count} archive(s)")
             if _places.is_directory(path) and _places.on_own_disk(
                 path, ctx.paths.data, wanted.directory
             ):

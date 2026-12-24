@@ -50,6 +50,18 @@ def is_directory(path: Path) -> bool:
         return False
 
 
+def denied(place: Path) -> bool:
+    """Whether this user may not look for archives at ``place``: it, or a directory above it,
+    is closed to them. ``False`` for a path that is not there or is no directory."""
+    try:
+        scan(place)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def known(path: Path) -> Known:
     info = path.lstat()
     return Known(path.name, info.st_size, info.st_mtime_ns)

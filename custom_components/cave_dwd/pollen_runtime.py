@@ -148,12 +148,13 @@ class PollenRuntime:
 
     @property
     def service(self) -> str | None:
-        """U16: ``None`` while there is neither a file nor an ended request."""
+        """U16: ``None`` while there is neither a file nor an ended request. Never ``ok`` without
+        a file: a reload that cuts off the save of the first one leaves the word, not the file."""
         word = self._asked.word
         if word not in (None, OK):
             return word
         if self.forecast is None:
-            return word
+            return None
         return OK if self.config.region in self.forecast.regions else pollen_source.CHANGED
 
     # --- life cycle ---------------------------------------------------------------------------

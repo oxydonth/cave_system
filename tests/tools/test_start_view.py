@@ -53,7 +53,8 @@ REWRITTEN = {
     # Each card that prints a name or a sentence does it through helpers that escape for Markdown.
     # Among them the calculator, which names the room and says "all rooms" (work package 79), and
     # the estimate, which writes only the first letter of "how" large (work package 79).
-    # The costs table, the estimate and the calculator print money with two decimals.
+    # The costs table, the estimate and the calculator print money with two decimals, and the
+    # base share is a row of the costs table.
     "markdown: 397d88ed4cd3bb42": "markdown: 3a1e01a6182f8d06",
     "markdown: eb598a4e49c50269": "markdown: 7d0de37a2140600e",
     "markdown: a6be166d5d042f07": "markdown: acbcd6a7d4fa7f0c",
@@ -73,7 +74,7 @@ REWRITTEN = {
     "markdown: 9ce5c8022d8d7e6d": "markdown: 048f44002c001afd",
     "markdown: 60da961b4348bb82": "markdown: e85080c9a41983c2",
     "markdown: 74e5e8ac51d56d99": "markdown: d82a92d33c4d8f77",
-    "markdown: 8cdcaf7e97f93fbc": "markdown: 240ae9a09fa9df81",
+    "markdown: 8cdcaf7e97f93fbc": "markdown: beacbc91bc79bbd2",
     "markdown: 37afebe43d8d8dfb": "markdown: c8174e001fe1580b",
 }
 #: Cards of before whose entities are chips of who is home now: whether the home is occupied, and

@@ -109,7 +109,7 @@ rests after it (rule F1)."""
 PROOF_SECONDS: Final = 20
 """How long the run waits for that report: the state follows about 2 seconds after a key, and a
 second key sent too early would switch the TV on again."""
-SHOWN_SECONDS: Final = 12
+SHOWN_SECONDS: Final = 20
 TITLE_LIMIT: Final = 40
 TEXT_LIMIT: Final = 160
 ON_SECONDS: Final = 30
@@ -526,7 +526,7 @@ def _cleaned(value: str, limit: int) -> str:
 
 
 def _send(tv: Tv, title: str, message: str) -> dict[str, Any]:
-    """One call of ``nfandroidtv.send_message`` as rule F14 has it: top right, 12 seconds, teal,
+    """One call of ``nfandroidtv.send_message`` as rule F14 has it: top right, 20 seconds, teal,
     not interactive. A failure ends here: nothing is tried again."""
     return {
         "action": "nfandroidtv.send_message",

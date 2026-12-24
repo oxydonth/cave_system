@@ -2739,7 +2739,7 @@ The app takes messages from everybody on the home network, without a password an
   - **When** (F15 has its own rule): only if the TV is `on` just before sending. Otherwise it is dropped, never shown later.
   - **Beside the phones, never instead.** What is sent to them does not change.
   - **The text** is the phones' own, without buttons: white space folded, `<`, `>` and `&` taken out, the title cut at 40 characters and the text at 160, after a whole word and with "…".
-  - **How:** `nfandroidtv.send_message`, top right, 12 seconds, teal, not interactive, once, no second try. Two messages at the same time are shown one after the other.
+  - **How:** `nfandroidtv.send_message`, top right, 20 seconds, teal, not interactive, once, no second try. Two messages at the same time are shown one after the other.
 - **F15 The parcels expected today,** only with `notify` and only with `sensor.cave_parcels` (section 19). No phone gets a message for them.
   - **What:** one message, "2 parcels today: DHL · Hermes 14:00–16:00". A parcel counts if its last expected day (`day_latest`, else `day`) is today, its status is `announced` or `out_for_delivery` and it is not overdue. At most ten. Never a shop, a product or a number.
   - **When:** when the TV has been `on` for 30 seconds, at any change of the sensor, at 07:00 and when the `notify` entity comes back. Sent only between 07:00 and 22:00, with the TV `on` for 30 seconds, `notify` available and the mailbox read (`mailbox: ok`).

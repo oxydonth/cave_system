@@ -73,23 +73,30 @@ def left_to_root(ctx: Context, path: Path) -> bool:
 def tighten(ctx: Context, path: Path, holds: str) -> None:
     """Take from others a file that ``holds`` what is not theirs: mode 0600, never through a
     link. A file of another user than its directory keeps its mode: at 0600 the service user
-    could not read it, and no ``apply`` would run. A file that is not there or cannot be opened
-    is left to whoever reads it."""
+    could not read it, and no ``apply`` would run. Its owner is never changed; the ``chown`` to
+    run is named, also when the mode is 0600 already. A file that is not there or cannot be
+    opened is left to whoever reads it."""
     try:
         fd = nofollow.open_file(path, ctx.paths.data)
     except OSError:
         return
     try:
-        if not stat.S_IMODE(os.fstat(fd).st_mode) & 0o177:
-            return
+        others = stat.S_IMODE(os.fstat(fd).st_mode) & 0o177
         owner = _stranger_to_its_directory(ctx, path, fd)
         if owner is not None:
             ctx.warn(
-                f"{path} {holds} and others may read it. Its mode stays, because it belongs to "
-                "another user than its directory. Run "
-                f"`sudo chown {owner[0]}:{owner[1]} {shlex.quote(str(path))}`, then "
+                (
+                    f"{path} {holds} and others may read it. Its mode stays, because it belongs "
+                    "to another user than its directory. "
+                    if others
+                    else f"{path} {holds} and belongs to another user than its directory, so the "
+                    "directory's owner may not be able to read it. "
+                )
+                + f"Run `sudo chown {owner[0]}:{owner[1]} {shlex.quote(str(path))}`, then "
                 "`./cave apply`."
             )
+            return
+        if not others:
             return
         try:
             os.fchmod(fd, 0o600)
