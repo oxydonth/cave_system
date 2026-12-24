@@ -56,18 +56,18 @@ SECOND = """\
 """
 
 
-def files(tmp_path: Path, **texts: str) -> list[str]:
+def files(tmp_path: Path, *, concept: str = CONCEPT, **texts: str) -> list[str]:
     """What the check says of a directory with these files (default: two that are right)."""
     directory = tmp_path / "work-packages"
-    directory.mkdir()
-    concept = tmp_path / "concept.md"
-    concept.write_text(CONCEPT, encoding="utf-8")
+    directory.mkdir(parents=True)
+    path = tmp_path / "concept.md"
+    path.write_text(concept, encoding="utf-8")
     written = {"001-first.md": FIRST, "002-second.md": SECOND}
     written |= {name.replace("_", "-") + ".md": text for name, text in texts.items()}
     for name, text in written.items():
         if text:
             (directory / name).write_text(text, encoding="utf-8")
-    return packages.check(directory, concept)
+    return packages.check(directory, path)
 
 
 def test_right_files_have_no_problem(tmp_path: Path) -> None:
@@ -177,3 +177,55 @@ def test_by_hand_it_prints_the_overview(capsys: pytest.CaptureFixture[str]) -> N
 
     rows = capsys.readouterr().out.splitlines()[2:]
     assert [int(row.split("|")[1]) for row in rows] == expected
+
+
+@pytest.mark.parametrize(
+    ("state", "mark", "message"),
+    [
+        ("planned.", "2", None),
+        ("partly built: step 1.", "2", None),
+        ("outline: waits.", "N", "a mark says (work package N) instead of"),
+        ("built (#3).", "2", "work package 2 is built, and is still marked"),
+        ("dropped.", "2", "work package 2 is dropped, and is still marked"),
+        ("planned.", "9", "names work package 9, which there is not"),
+        ("planned.", "2 and 3", "a mark says (work package 2 and 3) instead of"),
+    ],
+)
+def test_a_mark_of_the_concept_names_a_package_that_is_not_built(
+    tmp_path: Path, state: str, mark: str, message: str | None
+) -> None:
+    marked = f"{CONCEPT}\n**Planned (work package {mark}).** Something.\n"
+    problems = files(tmp_path, concept=marked, **{"002_second": SECOND.replace("planned.", state)})
+
+    assert [problem for problem in problems if "concept.md" in problem] == (
+        [] if message is None else [problem for problem in problems if message in problem]
+    )
+    assert message is None or any(message in problem for problem in problems)
+
+
+@pytest.mark.parametrize("form", ["work packages 2 and 3", "WP2", "work package"])
+def test_a_mark_in_another_form_is_a_fault(tmp_path: Path, form: str) -> None:
+    problems = files(tmp_path, concept=f"{CONCEPT}\n**Planned ({form}).** Something.\n")
+
+    assert any(f"a mark says ({form}) instead of" in problem for problem in problems), problems
+
+
+def test_the_concepts_head_may_say_once_what_a_mark_looks_like(tmp_path: Path) -> None:
+    example = "What is not built begins with **Planned (work package N).**\n"
+    title, rest = CONCEPT.split("\n", 1)
+
+    once = files(tmp_path / "once", concept=f"{title}\n{example}{rest}")
+    twice = files(tmp_path / "twice", concept=f"{title}\n{example}{example}{rest}")
+
+    assert not [problem for problem in once if "concept.md" in problem]
+    assert [problem for problem in twice if "concept.md" in problem]
+
+
+def test_a_marks_fault_is_named_beside_a_files(tmp_path: Path) -> None:
+    marked = f"{CONCEPT}\n**Planned (work package 9).** Something.\n"
+    broken = SECOND.replace("planned.", "waiting.")
+
+    problems = files(tmp_path, concept=marked, **{"002_second": broken})
+
+    assert any("does not begin with" in problem for problem in problems), problems
+    assert any("concept.md: a mark names work package 9" in problem for problem in problems)

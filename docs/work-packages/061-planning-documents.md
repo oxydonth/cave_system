@@ -1,6 +1,6 @@
 # WP61 — The planning documents' state and size
 
-**State:** partly built: steps 1 (one file per work package), 2 (the contracts are checked) and 3 (one sentence per line) are built. Planned on 24 December 2026; the owner approved the package on 22 December 2026 (findings F11.1, F2.1, F2.2 and F7.1 of the [review](../reviews/architecture.md)). Four pull requests, one after the other, each useful without the next. A builder reads this head and the block of his step.
+**State:** built. Open: the reading rule in `CLAUDE.md` (question 1) waits for the owner, and `CLAUDE.md` still has its own list of the contract sections. Planned on 24 December 2026; the owner approved the package on 22 December 2026 (findings F11.1, F2.1, F2.2 and F7.1 of the [review](../reviews/architecture.md)). Four pull requests, one after the other, each useful without the next. A builder reads this head and the block of his step.
 
 **Depends on:** 52
 
