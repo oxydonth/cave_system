@@ -224,7 +224,8 @@ class Household:
     presence: tuple[str, ...] = ()
     holiday: bool = False
     guest_switches: tuple[str, ...] = ()
-    """The rooms' ``schedule`` helpers that are an ``input_boolean``: the guest modes."""
+    """The rooms' ``schedule`` helpers that are an ``input_boolean``, and the helper of
+    ``guest_mode`` (concept section 5.19): the guest modes, each once."""
     rooms: tuple[str, ...] = ()
     """The ids of ``rooms``, where ``room`` may put the TV."""
     watched_rooms: tuple[str, ...] = ()
@@ -238,6 +239,8 @@ def household_of(data: object) -> Household:
     presence = data.get("presence")
     listed = [presence] if isinstance(presence, str) else presence
     rooms = data.get("rooms")
+    block = data.get("guest_mode")
+    guest = block.get("entity") if isinstance(block, Mapping) else None
     known = lamp_file.heating_of(data)
     return Household(
         rooms=tuple(known.rooms),
@@ -246,11 +249,14 @@ def household_of(data: object) -> Household:
         holiday=data.get("holiday") is not None,
         guest_switches=tuple(
             dict.fromkeys(
-                room["schedule"]
-                for room in (rooms if isinstance(rooms, list) else [])
-                if isinstance(room, Mapping)
-                and isinstance(room.get("schedule"), str)
-                and room["schedule"].startswith("input_boolean.")
+                [
+                    room["schedule"]
+                    for room in (rooms if isinstance(rooms, list) else [])
+                    if isinstance(room, Mapping)
+                    and isinstance(room.get("schedule"), str)
+                    and room["schedule"].startswith("input_boolean.")
+                ]
+                + ([guest] if isinstance(guest, str) else [])
             )
         ),
     )

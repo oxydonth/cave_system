@@ -396,6 +396,8 @@ class Home:
     """The rooms without a thermostat, in the order of the file."""
     other_rooms: tuple[tuple[str, str], ...] = ()
     """The ``id`` and ``name`` of each entry of the window reminder's ``other_rooms``."""
+    guest_mode: str | None = None
+    """The helper of ``guest_mode`` (concept section 5.19)."""
 
     @property
     def room_names(self) -> dict[str, str]:
@@ -576,6 +578,9 @@ def parse_home(data: Any) -> Home:
     holiday = data.get("holiday")
     if holiday is not None and not isinstance(holiday, Mapping):
         raise DashboardError("holiday: expected a mapping of holiday mode's settings, or {}")
+    guest = data.get("guest_mode")
+    if guest is not None and not isinstance(guest, Mapping):
+        raise DashboardError("guest_mode: expected a mapping of guest mode's settings")
     mould = data.get("mould")
     if mould is not None and not isinstance(mould, Mapping):
         raise DashboardError("mould: expected a mapping of the mould guard's settings, or {}")
@@ -621,6 +626,7 @@ def parse_home(data: Any) -> Home:
         radiator_check=radiator is not None,
         watched_rooms=watched,
         other_rooms=_other_rooms(reminder),
+        guest_mode=None if guest is None else _entity_id(guest.get("entity"), "guest_mode.entity"),
     )
 
 
@@ -1119,7 +1125,7 @@ HOLIDAY_TEMPLATE = """\
 {% elif phase in ['planned', 'holiday', 'warmup'] -%}
 {% if phase == 'planned' -%}
 {% set ns.lines = [@PLANNED@] -%}
-{% elif phase == 'holiday' -%}
+@WAITS@{% elif phase == 'holiday' -%}
 {% set ns.lines = [@ON_HOLIDAY@] -%}
 {% else -%}
 {% set ns.lines = [@WARMING@] -%}
@@ -1143,11 +1149,22 @@ HOLIDAY_TEMPLATE = """\
 """
 
 
-def holiday_template(presence: bool) -> str:
-    """The holiday's card, for a home with or without presence."""
+# Guest mode (concept section 5.19, G6): a holiday that has begun and waits says so.
+HOLIDAY_WAITS = """\
+{% set start = as_datetime(state_attr(s, 'start'), none) -%}
+{% if is_state(@GUEST@, 'on') and start and start <= now() -%}
+{% set ns.lines = ns.lines + [@=holiday_waits@] -%}
+{% endif -%}
+"""
+
+
+def holiday_template(presence: bool, guest: str | None = None) -> str:
+    """The holiday's card, for a home with or without presence, and with ``guest``'s helper."""
     warming = "holiday_warming_presence" if presence else "holiday_warming"
+    waits = "" if guest is None else _fill(HOLIDAY_WAITS, GUEST=json.dumps(guest))
     return _fill(
         HOLIDAY_TEMPLATE,
+        WAITS=waits,
         TIME_ON_DAY=_raw(
             "holiday_time_on_day",
             time="{{ cave_date(t, 'clock') }}",
@@ -1170,8 +1187,8 @@ def _holiday_cards(home: Home) -> list[Card]:
         {"type": "tile", "entity": HOLIDAY_SENSOR, "name": dict(OWN_NAME)},
         {
             "type": "markdown",
-            "content": holiday_template(bool(home.presence)),
-            "entity_id": [HOLIDAY_SENSOR],
+            "content": holiday_template(bool(home.presence), home.guest_mode),
+            "entity_id": [HOLIDAY_SENSOR, *([home.guest_mode] if home.guest_mode else [])],
         },
         {
             "type": "entities",
@@ -4918,6 +4935,17 @@ def _who_is_home(home: Home) -> list[Card]:
         {**_entity_badge(OCCUPIED), "name": dict(OWN_NAME)},
         *(_presence_badge(entity) for entity in home.presence),
     ]
+    leaving = _home_mode_action(
+        _t("leaving_now"),
+        "mdi:home-export-outline",
+        "auto",
+        "away",
+        leaving_confirmation(home.rooms),
+    )
+    if home.guest_mode is not None:  # G5: refused while guest mode is on, so hidden
+        leaving["visibility"].append(
+            {"condition": "state", "entity": home.guest_mode, "state_not": "on"}
+        )
     return [
         {
             "type": "heading",
@@ -4931,13 +4959,7 @@ def _who_is_home(home: Home) -> list[Card]:
             "name": _t("home_mode"),
             "grid_options": {"columns": "full"},
         },
-        _home_mode_action(
-            _t("leaving_now"),
-            "mdi:home-export-outline",
-            "auto",
-            "away",
-            leaving_confirmation(home.rooms),
-        ),
+        leaving,
         _home_mode_action(
             _t("back_home"),
             "mdi:home-import-outline",
@@ -4945,7 +4967,32 @@ def _who_is_home(home: Home) -> list[Card]:
             "auto",
             _t("back_confirmation"),
         ),
+        *_guest_cards(home),
     ]
+
+
+def _guest_cards(home: Home) -> list[Card]:
+    """Guest mode's tile, and while it is on what it does (concept section 5.19)."""
+    if home.guest_mode is None:
+        return []
+    tile: Card = {
+        "type": "tile",
+        "entity": home.guest_mode,
+        "name": _t("guest_mode"),
+        "icon": "mdi:account-plus",
+        "tap_action": {"action": "toggle"},
+        "icon_tap_action": {"action": "toggle"},
+        "hold_action": {"action": "more-info"},
+        "double_tap_action": dict(NO_ACTION),
+        "grid_options": {"columns": "full"},
+    }
+    sentence: Card = {
+        "type": "markdown",
+        "content": _as_is(_t("guest_mode_on")),
+        "text_only": True,
+        "visibility": [{"condition": "state", "entity": home.guest_mode, "state": "on"}],
+    }
+    return [tile, sentence]
 
 
 def window_open_conditions(room: Room) -> list[Card]:

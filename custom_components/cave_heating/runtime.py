@@ -58,6 +58,7 @@ from .builtin_features import (
     BookFeature,
     DryAirFeature,
     GuessFeature,
+    GuestFeature,
     HolidayFeature,
     InsightsFeature,
     LeavingFeature,
@@ -106,6 +107,8 @@ from .driver import (
 from .dry_air import KEY as DRY_KEY
 from .dry_air import DryAir
 from .features import Feature
+from .guest_mode import KEY as GUEST_KEY
+from .guest_mode import GuestMode
 from .hiding import Hider
 from .holiday import KEY as HOLIDAY_KEY
 from .holiday import Holiday, Phase, Refused
@@ -269,9 +272,11 @@ _ABSENT: Final = object()
 
 
 def _logged(key: str) -> str:
-    """A notification as a warning names it. The ids of the note of work package 90 and of the
-    holiday's warm-up say something of who is at home (J12, H7), so they are not written."""
-    return "of this integration" if key in (LEAVING_KEY, HOLIDAY_KEY) else f"{DOMAIN}_{key}"
+    """A notification as a warning names it. The ids of the note of work package 90, of the
+    holiday's warm-up and of guest mode say something of who is at home, so they are not
+    written."""
+    hidden = (LEAVING_KEY, HOLIDAY_KEY, GUEST_KEY)
+    return "of this integration" if key in hidden else f"{DOMAIN}_{key}"
 
 
 def _none() -> None:
@@ -506,6 +511,7 @@ class HeatingRuntime:
         self._reminder = ReminderFeature(self, stored.get(WINDOW_REMINDER))
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
+        self._guest_mode = GuestFeature(self, stored.get(GUEST_KEY))
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
         self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
@@ -519,6 +525,8 @@ class HeatingRuntime:
             # sets is what the presence's away is worked out under.
             self._outdoor,
             self._summer,
+            # Before the presence: it counts the residents from what stood before (G3).
+            self._guest_mode,
             self._presence,
             # Its place in this list does not matter (WP88): the pre-heat asks it when it judges.
             self._radiator,
@@ -664,6 +672,20 @@ class HeatingRuntime:
     def holiday(self) -> Holiday | None:
         """Holiday mode while the applied file asks for it (concept section 5.11)."""
         return self._holiday.instance
+
+    @property
+    def guest(self) -> GuestMode | None:
+        """Guest mode while the applied file asks for it (concept section 5.19)."""
+        return self._guest_mode.instance
+
+    @property
+    def guest_on(self) -> bool:
+        """Whether guest mode is on, by the helper's last reading (G4)."""
+        return self.guest is not None and self.guest.on
+
+    def presence_home(self, now: datetime) -> bool:
+        """Whether the entities of ``presence`` count as somebody at home, guest mode aside."""
+        return self._presence.residents(now)
 
     @property
     def mould(self) -> MouldGuard | None:
@@ -1475,6 +1497,8 @@ class HeatingRuntime:
 
         for entity_id in self.config.presence:
             add(entity_id, self._presence_role(entity_id))
+        if self.config.guest_mode is not None:
+            add(self.config.guest_mode.entity, self._guest_role)
         for room in self.rooms.values():
             for entity_id, field_name in room.config.entities():
                 add(entity_id, self._existence_role(room, entity_id, field_name))
@@ -1639,6 +1663,8 @@ class HeatingRuntime:
                 driver.on_report(report, now, exists=state is not None)
         for entity_id in self.config.presence:
             self._presence_role(entity_id)(self.hass.states.get(entity_id), now)
+        if (block := self.config.guest_mode) is not None:
+            self._guest_role(self.hass.states.get(block.entity), now)
 
     def _existence_role(
         self, room: RoomRuntime, entity_id: str, field_name: str
@@ -1769,6 +1795,10 @@ class HeatingRuntime:
             )
 
         return role
+
+    def _guest_role(self, state: State | None, now: datetime) -> None:
+        if self.guest is not None:
+            self.guest.hear(state.state if state else None, now)
 
     def _report(self, entity_id: str, state: State | None) -> Report | None:
         """Read a thermostat's state into a report; None while it cannot be used."""
@@ -2445,6 +2475,14 @@ class HeatingRuntime:
             return
         self.leaving.turn(on)
         self._evaluate()
+
+    # --- Concept section 5.19: guest mode ---------------------------------------------------------
+
+    def send_guest(
+        self, message: Message, recipients: Sequence[str], still: Callable[[], bool]
+    ) -> None:
+        """Guest mode's message, sent as the leaving note."""
+        self._send_stored(message, recipients, "queued", still)
 
     # --- Concept section 5.17: the "Dry air" hint -------------------------------------------------
 
@@ -3129,6 +3167,15 @@ class HeatingRuntime:
         calendar = self.config.holiday.calendar if self.config.holiday else None
         if self._started and calendar is not None and self.hass.states.get(calendar) is None:
             wanted[f"missing_calendar_{calendar}"] = ("missing_calendar", {"entity": calendar})
+        guest = self.guest
+        if (
+            self._started
+            and guest is not None
+            and self.hass.states.get(guest.config.entity) is None
+        ):
+            # G4: the last reading stands; the notice says so when it is "on".
+            key = "missing_guest_helper_on" if guest.on else "missing_guest_helper"
+            wanted[f"{key}_{guest.config.entity}"] = (key, {"entity": guest.config.entity})
         for issue_id in self._issues - wanted.keys():
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         for issue_id in wanted.keys() - self._issues:
@@ -3321,6 +3368,10 @@ class HeatingRuntime:
         away not in a room with ``follows_away: false``. A change by hand holds against the
         summer mode until the season changes (S6).
         """
+        if mode is HomeMode.AWAY and self.guest_on:  # G5
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="refused_guest_mode"
+            )
         self.summer.on_hand(mode)
         self.change_home_mode(mode)
         self._evaluate()

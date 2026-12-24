@@ -284,6 +284,8 @@ class Heating:
     """Whether ``presence`` names an entity: without, the home always counts as occupied."""
     holiday: bool = False
     """Whether ``holiday`` is configured, so that ``sensor.cave_holiday`` exists."""
+    guest: str | None = None
+    """The helper of ``guest_mode`` (concept section 5.19): switching it on is no arrival."""
 
 
 def heating_of(data: object) -> Heating:
@@ -302,11 +304,14 @@ def heating_of(data: object) -> Heating:
         if isinstance(room, Mapping) and isinstance(room.get("id"), str):
             watched.add(room["id"])
     presence = data.get("presence")
+    block = data.get("guest_mode")
+    entity = block.get("entity") if isinstance(block, Mapping) else None
     return Heating(
         rooms=rooms,
         watched_rooms=frozenset(watched),
         presence=bool(presence) if isinstance(presence, str | list) else False,
         holiday=data.get("holiday") is not None,
+        guest=entity if isinstance(entity, str) else None,
     )
 
 
@@ -1339,6 +1344,25 @@ def evening_condition(dusk: Dusk) -> dict[str, Any]:
     }
 
 
+def _no_guest_arrival(heating: Heating) -> list[dict[str, Any]]:
+    """G7 of concept section 5.19: an arrival that guest mode made lights nothing. A helper
+    that is missing or unavailable is not ``on``: the residents' arrival still counts."""
+    if not heating.presence or heating.guest is None:
+        return []
+    return [
+        {
+            "alias": "Not the arrival of guest mode",
+            "condition": "or",
+            "conditions": [
+                {"condition": "trigger", "id": "dusk"},
+                # A template: a state condition fails on a helper that does not exist, also
+                # under ``not``, and the residents' arrival would light nothing.
+                _template(f"{{{{ not is_state('{heating.guest}', 'on') }}}}"),
+            ],
+        }
+    ]
+
+
 def dusk_automation(lamp: Lamp, dusk: Dusk, heating: Heating) -> dict[str, Any]:
     """A lamp and its ``dusk`` as an automation (rule B9).
 
@@ -1395,6 +1419,7 @@ def dusk_automation(lamp: Lamp, dusk: Dusk, heating: Heating) -> dict[str, Any]:
                         "alias": "At dusk or an arrival: on if someone is home in the evening",
                         "conditions": [
                             {"condition": "trigger", "id": on_by},
+                            *_no_guest_arrival(heating),
                             *someone_home_conditions(heating),
                             evening_condition(dusk),
                             {

@@ -107,13 +107,17 @@ class PresenceFeature(Feature[None]):
         self.away.delay = config.away_delay
         self.readings.grace = config.timing.presence_unavailable_grace
 
-    def read_home(self, now: datetime) -> None:
-        self.away.update(
-            someone_home(
-                self.readings.effective(entity_id, now) for entity_id in self.host.config.presence
-            ),
-            now,
+    def residents(self, now: datetime) -> bool:
+        """Whether the entities of ``presence`` count as somebody at home (section 5.4)."""
+        return someone_home(
+            self.readings.effective(entity_id, now) for entity_id in self.host.config.presence
         )
+
+    def read_home(self, now: datetime) -> None:
+        # G2 of concept section 5.19, and the one place guest mode counts as presence. Without
+        # ``presence`` somebody is home either way: the helper is never one reading beside an
+        # empty list.
+        self.away.update(self.host.guest_on or self.residents(now), now)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         return [self.away.next_deadline(now), self.readings.next_deadline(now)]

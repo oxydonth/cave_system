@@ -50,6 +50,8 @@ from .dry_air import Conditions as DryConditions
 from .dry_air import DryAir, DryAirConfig, RoomSpec
 from .dry_air import Reading as DryReading
 from .features import Feature, OptionalFeature
+from .guest_mode import KEY as GUEST_KEY
+from .guest_mode import GuestConfig, GuestMode
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
 from .holiday import Holiday, HolidayConfig, calendar_spans
 from .home_features import _outdoor_celsius
@@ -456,7 +458,9 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
             return
         seen = Seen(
             gone_since=host.away.nobody_home_since,
-            home=any(
+            # G8 of section 5.19: guest mode counts as somebody at home.
+            home=host.guest_on
+            or any(
                 host.presence.effective(entity, now) is Presence.HOME
                 for entity in host.config.presence
             ),
@@ -761,6 +765,108 @@ class GuessFeature(Feature[WindowGuess]):
             host.send_reminder(message)
 
 
+class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
+    """Guest mode (concept section 5.19, G1 to G11), kept across a reload. It stands before the
+    presence in the controller's list: the residents are counted from what the home's absence was
+    before guest mode counted as presence in it."""
+
+    name = "guest mode"
+    key = GUEST_KEY
+    host: HeatingRuntime
+
+    def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
+        super().__init__(host, stored)
+        #: The recipients of a message that stands from before a start at which the block is gone.
+        self._orphan: tuple[str, ...] | None = None
+
+    def block(self, config: HeatingConfig) -> GuestConfig | None:
+        return config.guest_mode
+
+    def create(self, block: GuestConfig, config: HeatingConfig, now: datetime) -> GuestMode:
+        return GuestMode(block, config.away_delay, dt_util.get_default_time_zone())
+
+    def restore_into(self, instance: GuestMode, stored: Mapping[str, Any], now: datetime) -> None:
+        instance.restore(stored, now)
+
+    def reconfigure(
+        self, instance: GuestMode, block: GuestConfig, config: HeatingConfig, now: datetime
+    ) -> None:
+        instance.configure(block, config.away_delay)
+
+    def configure(self, config: HeatingConfig, now: datetime) -> None:
+        stored = self.kept
+        if self.block(config) is None and self.instance is None and stored is not None:
+            gone = GuestMode(GuestConfig(""), config.away_delay, dt_util.get_default_time_zone())
+            gone.restore(stored, now)
+            self._orphan = gone.withdraw()
+            self._hand_over(gone)
+        super().configure(config, now)
+        if self.host.started:
+            self.started(now)
+
+    def drop(self, instance: GuestMode | None, now: datetime) -> None:
+        if instance is None:
+            return
+        self._hand_over(instance)
+        if (sent_to := instance.withdraw()) is not None:
+            self.host.clear_hint(GUEST_KEY, sent_to)
+
+    def _hand_over(self, guest: GuestMode) -> None:
+        """The block is gone: the home takes over since when the residents have been gone, or a
+        home that guest mode held occupied would count somebody as just gone, and a warm-up of a
+        holiday that waited would end as if a resident had come (G6)."""
+        if (gone := guest.residents.nobody_home_since) is not None:
+            self.host.away.nobody_home_since = gone
+
+    def started(self, now: datetime) -> None:
+        orphan, self._orphan = self._orphan, None
+        if orphan is not None:
+            self.host.clear_hint(GUEST_KEY, orphan)
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        guest = self.instance if self.host.started else None
+        return [] if guest is None else [guest.next_deadline(now)]
+
+    def read_home(self, now: datetime) -> None:
+        guest, host = self.instance, self.host
+        if guest is None:
+            return
+        guest.count(host.presence_home(now), host.away.nobody_home_since, now)
+        # G5: only a helper that says "on" now, not a kept reading, and not during the start.
+        state = host.hass.states.get(guest.config.entity)
+        if (
+            host.started
+            and state is not None
+            and state.state == "on"
+            and host.home_mode is HomeMode.AWAY
+        ):
+            host.summer.on_hand(HomeMode.AUTO)
+            host.change_home_mode(HomeMode.AUTO)
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        guest, host = self.instance, self.host
+        if guest is None or not host.started:
+            return
+        outcome = guest.step(
+            now,
+            said_home=any(
+                host.presence.effective(entity, now) is Presence.HOME
+                for entity in host.config.presence
+            ),
+        )
+        if outcome.clear is not None:
+            host.clear_hint(GUEST_KEY, outcome.clear)
+        if outcome.message is None:
+            return
+        standing = guest.standing
+
+        def still() -> bool:
+            """Removed before it went: then it does not go."""
+            return self.instance is guest and guest.standing == standing
+
+        host.send_guest(outcome.message, guest.config.recipients, still)
+
+
 class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
     """Holiday mode (concept section 5.11, H8), kept across a reload. It also reads the holiday
     calendar (H1), whose answer the controller evaluates at once."""
@@ -797,6 +903,8 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
         nothing is read, and no read may be due: it would arm the timer."""
         holiday = config.holiday
         self.calendar_due = now if holiday is not None and holiday.calendar is not None else None
+        # A waiting holiday is not shown as in effect before the first evaluation (G6 of 5.19).
+        self.read_home(now)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         """The holiday's next phase change and the calendar's next read."""
@@ -818,17 +926,26 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
         retry = self.retry
         return moments if retry is None else [max(m, retry) for m in moments]
 
+    def read_home(self, now: datetime) -> None:
+        """G6 of concept section 5.19: a holiday waits while guest mode is on."""
+        if self.instance is not None:
+            self.instance.waiting = self.host.guest_on
+
     def before_rooms(self, now: datetime, away: bool) -> None:
         """What the holiday does at an evaluation (H3, H5, H7), and the calendar read when it is
         due (H1). Nothing is told or ended before Home Assistant has finished starting.
 
-        Someone is home while ``binary_sensor.cave_home_occupied`` is on; in a home without
-        ``presence`` nobody is ever known to come home, and the warm-up holds until its end.
+        Someone is home while ``binary_sensor.cave_home_occupied`` is on; with ``guest_mode``
+        only the residents count (G6 of section 5.19). In a home without ``presence`` nobody is
+        ever known to come home, and the warm-up holds until its end.
         """
         holiday, host = self.instance, self.host
         if holiday is None or not host.started:
             return
-        home = host.away.occupied(now) if host.config.presence else None
+        home = None
+        if host.config.presence:
+            guest = host.guest
+            home = host.away.occupied(now) if guest is None else guest.residents_home(now)
         for note in holiday.step(now, home):
             host.notify(note, actions=HOLIDAY_BUTTONS)
         self.ask_calendar(now)

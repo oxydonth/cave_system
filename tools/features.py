@@ -101,6 +101,7 @@ ROWS: Final[tuple[Row, ...]] = (
              off="learns_only", runs=None),
     _heating("holiday", "holiday", _HEATING_GUIDE, block=True, runs="sensor.cave_holiday"),
     _heating("holiday_calendar", "holiday.calendar", _HEATING_GUIDE, needs=("holiday",)),
+    _heating("guest_mode", "guest_mode", "docs/phone-and-remote.md"),
     _heating("mould", "mould", _HEATING_GUIDE, block=True,
              switch="switch.cave_mould_protection", off="warns_only", runs=None),
     _heating("window_reminder", "window_reminder", _HEATING_GUIDE, block=True,
@@ -424,6 +425,7 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
                 "presence", "outdoor_temperature", "outdoor_humidity", "summer", "insights",
                 "preheat", "window_reminder", "holiday", "mould", "watched_rooms",
                 "airing_reminder", "leaving_note", "radiator_check", "summer_hints", "dry_air",
+                "guest_mode",
             )
         },
     },
@@ -447,6 +449,11 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
         "heating_below summer_from heating_days summer_days forecast_days min_coverage "
         "missing_days",
     ),
+    "cave_heating._GUEST_KEYS": {
+        **_no(_NAMING, "entity"),
+        **_no(_THRESHOLD, "remind_after"),
+        **_no(_PEOPLE, "recipients"),
+    },
     "cave_heating._INSIGHTS_KEYS": {
         "summary": "insights_summary",
         **_no(_THRESHOLD, "summary_time"),

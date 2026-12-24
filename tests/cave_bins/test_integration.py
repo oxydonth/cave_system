@@ -273,7 +273,7 @@ async def test_the_end_of_a_holiday_sends_once_and_others_hold_nothing_back(
     assert len(home.sent) == 1
 
 
-@pytest.mark.parametrize("state", ["warmup", "unknown", "unavailable", "none"])
+@pytest.mark.parametrize("state", ["planned", "warmup", "unknown", "unavailable", "none"])
 async def test_only_a_holiday_holds_back(hass: HomeAssistant, home: Home, state: str) -> None:
     hass.states.async_set("sensor.cave_holiday", state)
     hass.states.async_set("input_select.cave_home_mode", "away")

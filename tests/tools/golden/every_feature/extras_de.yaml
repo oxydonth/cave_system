@@ -57,6 +57,10 @@ views:
         Braucht zuerst: `holiday`
         `cave/heating.yaml`, `holiday.calendar` · Anleitung: `docs/dashboard-and-notifications.md`
 
+        **Gastmodus** · Nicht eingerichtet
+        Solange ein Gast da ist, läuft zu Hause alles weiter, wenn ihr geht.
+        `cave/heating.yaml`, `guest_mode` · Anleitung: `docs/phone-and-remote.md`
+
         **Schimmelschutz** · Nicht eingerichtet
         Warnt, wenn ein Raum für seine kälteste Wand zu lange zu feucht ist.
         Zum Einrichten: `mould: {}` in `cave/heating.yaml`.

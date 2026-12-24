@@ -90,6 +90,8 @@ The delay is there because phones drop off the Wi-Fi when they sleep, and the FR
 
 If the tracker is unavailable or missing, the system assumes you are home.
 
+While a guest stays, [guest mode](#6-guests) keeps the home from being set back when you leave.
+
 ## 4. Access from outside: the FRITZ!Box VPN
 
 No port is opened to the internet and no cloud is involved. You connect the phone to your FRITZ!Box with its built-in WireGuard VPN, and the app then uses the same address as at home. The AVM articles this part follows are listed under Sources as archived copies, because the live AVM knowledge base needs JavaScript; labels on your box may differ slightly.
@@ -158,6 +160,40 @@ The MyFRITZ! address from 4.1 is what the phone connects to. To find out whether
 | Presence through the FRITZ!Box | The VPN from outside, and MyFRITZ! name lookup |
 | Notifications inside Home Assistant | |
 | Radiators keep their last setpoint and frost protection even if the server is off | |
+
+## 6. Guests
+
+If somebody stays with you, one switch keeps the home running after you have left: heating, lamps and cooling go on as with somebody home. It needs a helper of yours and one block in `heating.yaml`.
+
+1. In Home Assistant: **Settings > Devices & services > Helpers > Create helper > Toggle**, name it for example "Guest mode". A helper that already is a guest room's `schedule` does as well.
+2. In `cave/heating.yaml`, at the top level, then `sudo -u cave ./cave apply`:
+
+   ```yaml
+   guest_mode:
+     entity: input_boolean.guest_mode
+     # remind_after: 3                  # days from 1 to 14
+     # recipients: [notify.mobile_app_phone]   # without it, the phone of input_text.cave_notify_service
+   ```
+
+   The helper must not stand in `presence` as well. If it does today, install the release first, then take it out of `presence` and add the block in one edit.
+
+Switch it on before you leave, on the start view under "Who is home". A guest needs no account.
+
+While it is on:
+
+- the home is not set back: rooms follow their schedules, dusk lamps go on, the cooling goes on, the lamps do not go off when you leave, and the note at leaving does not come;
+- "Leaving now" is hidden, and the home mode `away` is refused. `off` stays possible;
+- a holiday waits, shown as planned. It begins when you switch guest mode off; if you return during it, the card says so beforehand. A warm-up runs only with every listed phone gone;
+- **the camera does not watch**, so that a guest is not watched for movement; the live picture stays available;
+- the TV's music does not start by itself.
+
+**Messages.** Ten minutes after you have left (from 22:00 to 06:00 after `away_delay`) one message says that guest mode is on. At most one a day, never lost, only later: if the day's message has been used and the residents are still gone while guest mode is on, it comes at 08:00 the next morning, once, and never between 22:00 and 08:00; a phone that is back or guest mode going off cancels it. After `remind_after` days a reminder comes in the evening, and again after as many days. They also stand in the notification list of everybody signed in, the wall tablet too. To hide message texts on a locked phone, see [dashboard and notifications](dashboard-and-notifications.md).
+
+**Forgotten on**, the home is heated and cooled, the camera does not watch and a holiday's warm-up does not run, until somebody acts on a message. **Forgotten off**, everything is set back after the away delay; you can switch it on from afar over the VPN.
+
+**Fair to tell the guest:** while guest mode is on, the camera does not watch for movement, and heating and lamps follow their schedules.
+
+**Going back by hand** to a release without guest mode: take the block out first, such a release refuses it by name.
 
 ## Sources
 

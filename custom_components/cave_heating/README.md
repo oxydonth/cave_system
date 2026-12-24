@@ -181,6 +181,7 @@ timing: {}                      # optional; see below
 | `dry_air.days` | 3 | How many dry days make a room dry; a whole number from 2 to 7. |
 | `dry_air.recipients` | none | As `airing_reminder.recipients`. |
 | `leaving_note` | none | The note of what is open or on (below). It needs `presence`. `leaving_note: {}` takes every default. |
+| `guest_mode` | none | Guest mode (below): while it is on, the home is not set back. `entity` is required. |
 | `leaving_note.after` | `"00:10:00"`, or `away_delay` where shorter | How long all phones have been gone before the note; 10 seconds to `away_delay`. From 22:00 to 06:00 `away_delay` counts. |
 | `leaving_note.only_when_cold` | `false` | `true`: windows only while it is cold enough for the window reminder. |
 | `leaving_note.machines` | `true` | Name the machines of the laundry that are running. |
@@ -395,7 +396,9 @@ user, so a non-admin household account keeps everyday heating control.
 from what is wanted for `budget_exhausted_hours`, `book_waits` while the clock is earlier than what the insights counted
 ([The book of days](#the-book-of-days)), and `missing_calendar_<entity>` for a holiday
 calendar (`holiday.calendar`) that Home Assistant does not have: holidays already read from it stay
-in effect, and the dashboard's holiday works as before. `stored_state_unreadable` names every part
+in effect, and the dashboard's holiday works as before. `missing_guest_helper_<entity>` says that
+Home Assistant does not have the helper of `guest_mode`; `missing_guest_helper_on_<entity>` that its
+last reading was `on`, so that guest mode is still on. `stored_state_unreadable` names every part
 of what the integration keeps in `.storage` that it could not read at a start (the state file
 `cave_heating.state` as a whole, or one part of it such as a room, the insights or the pre-heat,
 the book of days or one of its days,
@@ -1015,6 +1018,29 @@ would follow two masters.
 
 **Diagnostics.** The download redacts whether a holiday is set, its dates and those read from the
 calendar, as it redacts presence: they say when the home is empty ([Diagnostics](#diagnostics)).
+
+## Guest mode
+
+With `guest_mode:` in `heating.yaml` (concept section 5.19), one helper of yours says that a guest stays:
+
+```yaml
+guest_mode:
+  entity: input_boolean.guest_mode   # yours; it may also be a room's schedule
+  # remind_after: 3                  # days from 1 to 14
+  # recipients: [notify.mobile_app_phone]   # without it, the phone of input_text.cave_notify_service
+```
+
+- While it is on, `binary_sensor.cave_home_occupied` is `on`: rooms, lamps, cooling and the camera behave as with somebody home. It switches no device itself.
+- "Leaving now" (`away`) is refused while it is on; switching it on in a home that is `away` sets `auto`. A holiday waits, shown as planned, and begins when guest mode goes off; only the residents, the entities of `presence`, count as coming home during its warm-up.
+- When the residents have been gone for 10 minutes (from 22:00 to 06:00 for `away_delay`), one message says that guest mode is on. At most one a day, never lost, only later: if the day's message has been used and the residents are still gone while guest mode is on, it comes at 08:00 the next morning, once, and never between 22:00 and 08:00; a phone that is back or guest mode going off cancels it. It is removed when a phone is back or guest mode goes off.
+- Once it has been on for `remind_after` days, a reminder comes from 18:00 to 21:00, and again after as many days, whoever is home. It is removed when guest mode goes off.
+- Switched off in an empty home, the away delay begins at that moment.
+- A helper that is unavailable or gone keeps its last reading; a repair notice says so.
+- The block needs neither `presence` nor `holiday`. `entity` is an `input_boolean` that does not start with `cave_` and is not listed in `presence`.
+
+**A helper that stands in `presence` today:** install the release first, which alone changes nothing. Then, in one edit, take the helper out of `presence` and add the block, and run `./cave apply`, also while the helper is on.
+
+**Going back by hand** to a release without guest mode: take the block out first, such a release refuses it by name.
 
 ## The mould guard
 

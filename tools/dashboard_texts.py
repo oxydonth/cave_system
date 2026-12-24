@@ -82,6 +82,11 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Keeps every room low until shortly before you return.",
         "Hält alle Räume niedrig, bis kurz vor der Rückkehr.",
     ),
+    "extras_guest_mode_name": _("Guest mode", "Gastmodus"),
+    "extras_guest_mode_what": _(
+        "While a guest stays, the home keeps running when you leave.",
+        "Solange ein Gast da ist, läuft zu Hause alles weiter, wenn ihr geht.",
+    ),
     "extras_holiday_calendar_name": _("Holiday from a calendar", "Urlaub aus einem Kalender"),
     "extras_holiday_calendar_what": _(
         "Takes holidays from the events of a calendar.",
@@ -605,6 +610,11 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "warm_up_2_h": _("2 h", "2 Std."),
     # --- the start view ---
     "who_is_home": _("Who is home", "Wer ist zu Hause"),
+    "guest_mode": _("Guest mode", "Gastmodus"),
+    "guest_mode_on": _(
+        "The home stays as it is when you leave: heating, lamps and cooling go on.",
+        "Wenn ihr geht, bleibt alles an: Heizung, Lampen und Kühlung laufen weiter.",
+    ),
     "home_mode": _("Home mode", "Modus"),
     "leaving_now": _("Leaving now", "Wir gehen"),
     "back_home": _("Back home", "Wieder da"),
@@ -744,6 +754,10 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Kein Aufheizen: Die Urlaubstemperatur gilt bis zum Ende.",
     ),
     "holiday_from_calendar": _("From the calendar.", "Aus dem Kalender."),
+    "holiday_waits": _(
+        "The holiday begins when guest mode is switched off.",
+        "Der Urlaub beginnt, wenn der Gastmodus ausgeschaltet wird.",
+    ),
     "holiday_from_dashboard": _("Set on this dashboard.", "In diesem Dashboard eingestellt."),
     "holiday_not_available": _("The holiday is not available.", "Keine Angabe zum Urlaub."),
     # --- the week plan ---

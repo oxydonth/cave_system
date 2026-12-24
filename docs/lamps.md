@@ -346,7 +346,7 @@ on off, once. The home becomes away when one of these changes
   in `heating.yaml`. Its warm-up before the return is not away.
 
 Each of them counts on its own: after **Leaving now**, the phones going for the away delay is
-another change, and switches off a lamp that is on again by then. A lamp whose plug is unavailable
+another change, and switches off a lamp that is on again by then. While [guest mode](phone-and-remote.md#6-guests) is on, the home counts as occupied, so B3 switches nothing off when everybody has left. A lamp whose plug is unavailable
 at the change is not switched (Home Assistant could not reach it); it goes off when it is back,
 below.
 
@@ -418,6 +418,7 @@ conditions. **Someone is home** means all of these:
 - the home mode is `auto` or `off`, not `away`: after **Leaving now** the lamp stays off, also if
   the phones are still at home;
 - in a home with `holiday`, no holiday is in effect (its warm-up does not count).
+- in a home with `guest_mode`, an arrival does not count while the helper of guest mode is on: switching it on lights no lamp. The lamp still goes on at dusk ([guests](phone-and-remote.md#6-guests)).
 
 A plug that is unavailable is not switched (B1), and is not switched later when it comes back.
 

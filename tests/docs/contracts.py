@@ -621,6 +621,7 @@ EVERY_OPTIONAL_BLOCK = {
     "holiday": {},
     "mould": {},
     "leaving_note": {},
+    "guest_mode": {"entity": "input_boolean.guest_mode"},
     "summer_hints": {},
     "watched_rooms": [
         {

@@ -111,7 +111,7 @@ If you switch "Music when coming home" off, or run an `apply` that changes it, w
 - the switch is on, the time is between `from` and `until`, and the TV is off;
 - somebody is seen (a `presence` entity says home, and every one of them can be read);
 - the home was empty for an hour, the home mode is `auto` or `off`, and no holiday is on;
-- no lamp that goes off when you leave has been on for more than 15 minutes (in a holiday's warm-up, lamps with the lived-in look do not count), no guest mode is on, "Good night" was not pressed since 12:00, and no "off" button in the last minute;
+- no lamp that goes off when you leave has been on for more than 15 minutes (in a holiday's warm-up, lamps with the lived-in look do not count), no guest switch is on (a room's `schedule` helper, or the helper of [guest mode](phone-and-remote.md#6-guests), so switching guest mode on starts no music), "Good night" was not pressed since 12:00, and no "off" button in the last minute;
 - it has not run today. Once a day.
 
 **What coming home cannot tell.** A phone on the list that was off or out of the Wi-Fi for more than an hour and a half, while its owner sat at home without a lamp on, looks like an arrival. List the phone of everybody who lives there, so that nobody is at home without being seen. After "Leaving now" the home stays away until "Back home", so no music comes then.
