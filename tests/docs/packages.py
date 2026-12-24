@@ -23,6 +23,7 @@ DIRECTORY = ROOT / "docs" / "work-packages"
 CONCEPT = ROOT / "docs" / "concept.md"
 
 OPEN = ("outline", "planned", "partly built")
+MARK = re.compile(r"\*\*Planned \(([^)]*)\)")
 STATE = re.compile(r"(outline|planned|partly built|built|dropped)\b")
 FILE_NAME = re.compile(r"(\d{3})-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
 TITLE = re.compile(r"# WP(\d+) — (.+)")
@@ -178,6 +179,37 @@ def check(directory: Path = DIRECTORY, concept: Path = CONCEPT) -> list[str]:
                 for section in reads[1].split(", "):
                     if section not in sections:
                         wrong(f"reads concept section {section}, which there is not")
+    states = {
+        number: head_of((directory / name).read_text(encoding="utf-8")).get("State", "")
+        for number, name in numbers.items()
+    }
+    return problems + check_marks(concept.read_text(encoding="utf-8"), states)
+
+
+def check_marks(concept: str, states: dict[int, str]) -> list[str]:
+    """The concept's marks of what is not built (D17, D18): each names a work package that there
+    is and whose state is neither built nor dropped."""
+    problems: list[str] = []
+    head = concept.split("\n## ", 1)[0]
+    explained = MARK.search(head)
+    for mark in MARK.finditer(concept):
+        # The head of the concept says once what a mark looks like.
+        if explained and mark.start() == explained.start() and mark[1] == "work package N":
+            continue
+        number = re.fullmatch(r"work package (\d+)", mark[1])
+        if number is None:
+            problems.append(
+                f"concept.md: a mark says ({mark[1]}) instead of (work package <number>)"
+            )
+            continue
+        named = number[1]
+        if int(named) not in states:
+            problems.append(f"concept.md: a mark names work package {named}, which there is not")
+        elif states[int(named)].startswith(("built", "dropped")):
+            state = states[int(named)].split()[0].rstrip(".,:;")
+            problems.append(
+                f"concept.md: work package {named} is {state}, and is still marked as planned"
+            )
     return problems
 
 

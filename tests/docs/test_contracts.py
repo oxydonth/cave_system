@@ -9,6 +9,8 @@ section 5 (D10).
 
 from __future__ import annotations
 
+import importlib
+import inspect
 import re
 import subprocess
 import sys
@@ -20,6 +22,7 @@ from typing import Any
 import pytest
 import yaml
 
+from cave_ops import integrations
 from custom_components.cave_heating import schema
 from tests.docs import contracts
 
@@ -780,3 +783,90 @@ def test_another_table_of_keys_in_5_1_is_no_timing_table() -> None:
     text = concept_text().replace("**The `timing:` block.**", other, 1)
 
     assert timing_faults(text) == []
+
+
+# --- the table of the optional files (D20)
+
+TABLE = '| File | Read by | Judged against | "Healthy" asks | Demo has one | Section |'
+
+
+def optional_files(concept: str) -> list[list[str]]:
+    """The rows of the table of the optional files in section 4.5, each as its cells."""
+    lines = contracts.sections(concept)["4.5"]
+    start = next(number for number, line in enumerate(lines) if line.startswith(TABLE))
+    rows = []
+    for line in lines[start + 2 :]:
+        if not line.startswith("|"):
+            break
+        rows.append([cell.strip().replace("`", "") for cell in line.strip("| ").split("|")])
+    return rows
+
+
+def table_faults(concept: str) -> list[str]:
+    """Where the table and ``ROWS`` of ``ops/cave_ops/integrations.py`` differ."""
+    table = optional_files(concept)
+    names = [row[0] for row in table]
+    rows = {row.name: row for row in integrations.ROWS}
+    faults = [f"no row for {name}" for name in sorted(rows.keys() - set(names))]
+    faults += [f"a row for {name}, which ROWS has not" for name in sorted(set(names) - rows.keys())]
+    if names != sorted(set(names)):
+        faults.append("the rows are not sorted by name, each once")
+    sections = contracts.sections(concept)
+    for name, reader, judged, healthy, demo, section in table:
+        if name not in rows:
+            continue
+        row = rows[name]
+        if reader != (row.component or "the dashboard generator"):
+            faults.append(f"{name}: read by {reader}")
+        validator = importlib.import_module(f"cave_ops.{row.key}").validate
+        needs = {integrations_by_key()[key].name for key in row.needs}
+        if "heating" in inspect.signature(validator).parameters:
+            needs.add("heating.yaml")
+        if set(judged.split(", ")) - {"—"} != needs:
+            faults.append(f"{name}: judged against {judged}")
+        if healthy != ("yes" if row.component else "no"):
+            faults.append(f"{name}: Healthy asks: {healthy}")
+        if demo != ("yes" if (contracts.ROOT / row.demo_source).is_file() else "no"):
+            faults.append(f"{name}: the demo has one: {demo}")
+        if section not in sections:
+            faults.append(f"{name}: there is no section {section}")
+        elif name not in "\n".join(sections[section]):
+            faults.append(f"{name}: section {section} does not name it")
+    return faults
+
+
+def integrations_by_key() -> dict[str, integrations.Integration]:
+    return {row.key: row for row in integrations.ROWS}
+
+
+def test_the_table_of_optional_files_is_the_codes() -> None:
+    assert table_faults(concept_text()) == []
+
+
+LAUNDRY_ROW = "| `laundry.yaml` | `cave_laundry` | — | yes | yes | 17.4 |\n"
+
+
+@pytest.mark.parametrize(
+    ("new", "fault"),
+    [
+        ("", "no row for laundry.yaml"),
+        (
+            LAUNDRY_ROW + LAUNDRY_ROW.replace("laundry.yaml", "oven.yaml"),
+            "a row for oven.yaml, which ROWS has not",
+        ),
+        (LAUNDRY_ROW + LAUNDRY_ROW, "not sorted by name, each once"),
+        (LAUNDRY_ROW.replace("`cave_laundry`", "`cave_oven`"), "read by cave_oven"),
+        (LAUNDRY_ROW.replace("—", "`heating.yaml`"), "judged against heating.yaml"),
+        (LAUNDRY_ROW.replace("| yes | yes |", "| no | yes |"), "Healthy asks: no"),
+        (LAUNDRY_ROW.replace("| yes | yes |", "| yes | no |"), "the demo has one: no"),
+        (LAUNDRY_ROW.replace("17.4", "17.9"), "no section 17.9"),
+        (LAUNDRY_ROW.replace("17.4", "13.5"), "section 13.5 does not name it"),
+    ],
+)
+def test_a_wrong_table_of_optional_files_is_named(new: str, fault: str) -> None:
+    text = concept_text()
+    assert text.count(LAUNDRY_ROW) == 1
+
+    faults = table_faults(text.replace(LAUNDRY_ROW, new))
+
+    assert any(fault in found for found in faults), faults

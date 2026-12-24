@@ -1,11 +1,6 @@
 # cave_system — concept
 
-| | |
-|---|---|
-| Status | Proposed, third revision after review. Becomes binding when this pull request is merged. |
-| Date | 2026-11-15 |
-| Owner | Max |
-| Owner decisions | Build on Home Assistant. Hot-water radiators only. Everything runs locally. The garage door is part of the system (30 November 2026). The Midea PortaSplit air conditioner is part of the system: it cools by room temperature, on a schedule, and not while nobody is home (1 December 2026). The system shows what heating and cooling cost: per period and per room, from the heat cost allocators' readings and the landlord's bill for heating and from the air conditioner's own reading for cooling, with a calculator for "what if" (2 December 2026). The system may take the outdoor temperature from Met.no over the internet, sending nothing but the home's location rounded to about a kilometre, and switches the heating to summer and back by itself after a sustained warm or cold spell, never against a mode set by hand and never off on missing data (3 December 2026). Home Assistant shows the installed release against the newest one under Settings › Updates, and its Install button, for administrators only, starts the same update as `cave update`, with its checks, snapshot and rollback: Home Assistant runs nothing on the server and reaches no new address on the internet, it only leaves a request that the server checks strictly; the same entry offers a check for a new release now (3 December 2026). The system shows per room and day how long the room called for heat and how long its windows were open, with a weekly summary, as durations and never as energy (5 December 2026). A learning pre-heat is planned, which starts each room's heating just early enough that the room is warm when its comfort period begins; it learns live from each room's own warm-ups, finds the boiler's day by itself, acts only in rooms with a room sensor and never in the bedroom, and is built in December 2026, switched off at first, so that it starts learning at once (6 December 2026; section 5.9). A reminder is planned when a window stays open too long while it is cold, so that a forgotten window does not cool a room for hours, from a Bluetooth window contact on each bathroom window, also in a room without a thermostat, and not from the thermostats' own window detection, which cannot tell whether a window is still open (6 December 2026; section 5.10). A holiday, set on the dashboard or in a calendar, holds every room low, and warms every room high some hours before its end, so that the walls take up heat again, until someone is home (section 5.11). |
+This document describes the system as it is built. What is not built yet begins with **Planned (work package N).** Owner: Max.
 
 How the build is split up is in [work-packages.md](work-packages.md).
 
@@ -34,7 +29,7 @@ How the build is split up is in [work-packages.md](work-packages.md).
 ## 1. What we are building
 
 A home automation system for a flat in Germany that runs entirely on a small server at home.
-Heating comes first: every radiator is controlled per room, on a schedule, with pauses while a window is open and a setback while nobody is home.
+Heating comes first: every hot-water radiator is controlled per room, on a schedule, with pauses while a window is open and a setback while nobody is home.
 The garage door is the second thing it operates (section 13), and a portable air conditioner that cools a room in summer the third (section 14).
 It also shows what heating and cooling cost, per room and per period, and what a change would save (section 15).
 Home Assistant provides the device support, the web UI and the phone apps.
@@ -173,6 +168,7 @@ flowchart LR
   subgraph home["Home network"]
     subgraph box["Server: Debian + Docker Compose"]
       ha["Home Assistant<br/>+ cave_heating"]
+      opt["Optional integrations"]
       mq["Mosquitto<br/>MQTT broker"]
       z2m["Zigbee2MQTT"]
       ops["cave update / backup<br/>systemd timers"]
@@ -184,6 +180,7 @@ flowchart LR
     ui["Browser and<br/>Home Assistant phone apps"]
   end
   gh["GitHub: repository,<br/>Actions, Releases"]
+  ext["Services outside<br/>that a home may ask"]
 
   zdev <-- "Zigbee" --> coord
   coord <-- "TCP or USB" --> z2m
@@ -191,6 +188,8 @@ flowchart LR
   mq <-- "MQTT" --> ha
   fdev <-- "DECT ULE" --> fb
   fb <-- "local HTTP API" --> ha
+  opt --- ha
+  ha -. "only when set up" .-> ext
   ui <-- "HTTP + WebSocket, port 8123" --> ha
   ops -- "pulls releases, outbound only" --> gh
 ```
@@ -216,16 +215,14 @@ The entity IDs Home Assistant derives from it follow Zigbee2MQTT's scheme: the d
 
 - **Code.** The repository checkout, mounted **read-only** into the containers
 
-  `compose.yaml`; `homeassistant/configuration.yaml` and `homeassistant/packages/`; `custom_components/cave_heating/`, `custom_components/cave_costs/`, `custom_components/cave_garage/`, `custom_components/cave_cooling/` and `custom_components/cave_update/`; `tools/`; `wmbusmeters/` (the entry point of the service `wmbusmeters`)
+  `compose.yaml`; `homeassistant/configuration.yaml`, `homeassistant/packages/` and `homeassistant/www/`; `custom_components/`, each integration by itself; `tools/`; `mosquitto/`; `wmbusmeters/` (the entry point of the service `wmbusmeters`)
 
 - **State.** `CAVE_DATA`: `/var/lib/cave` on the server, `./data` in a development checkout; never in Git
 
-  Home Assistant's `/config`: `.storage`, the database, `secrets.yaml`, `automations.yaml`, `scripts.yaml`, `scenes.yaml`, **`cave/heating.yaml`** (the description of the home, as edited), **`cave/.applied/heating.yaml`** (the last version that passed validation), in a home with costs **`cave/costs.yaml`** (the cost configuration, as edited) and **`cave/.applied/costs.yaml`** (the last version that passed validation; section 15.9), in a home with a garage door **`cave/garage.yaml`** (the door's configuration, as edited) and **`cave/.applied/garage.yaml`** (the last version that passed validation; section 13.5), in a home with cooling **`cave/cooling.yaml`** (the cooled rooms, as edited) and **`cave/.applied/cooling.yaml`** (the last version that passed validation; section 14.5), in a home with lamps **`cave/lamps.yaml`** (the lamps, as edited) and **`cave/.applied/lamps.yaml`** (the last version that passed validation; section 18.4), in a home with laundry **`cave/laundry.yaml`** (the washing machine and the dryer, as edited) and **`cave/.applied/laundry.yaml`** (the last version that passed validation; section 17.4), in a home with parcels **`cave/parcels.yaml`** (the mailbox and how long a parcel is kept, as edited) and **`cave/.applied/parcels.yaml`** (the last version that passed validation; section 19.4), in a home with a floor plan **`cave/plan.yaml`** (the floor plan's geometry and the places of its rooms, lamps and machines, as edited) and **`cave/.applied/plan.yaml`** (the last version that passed validation; section 6), **`www/`**, the owner's own files, which Home Assistant serves at `/local/` and in which `www/cave` is where the release's cards are mounted read-only, **`dashboards/heating.yaml`**, for the wall dashboard and its neon look, **`dashboards/wall.yaml`** and **`dashboards/neon.yaml`**, for the month in numbers **`dashboards/month.yaml`**, for the floor plan's **`dashboards/floor_plan.yaml`**, and for the page of the optional parts **`dashboards/extras.yaml`** (all generated from the applied copies), in a home with lamps **`cave/.automations/`** (the automations of the lamps and of their remote, generated from them; section 18.4), and `.cave/token`, and in a home with bin days **`cave/bins.yaml`** (the bins, as edited), **`cave/bins.ics`** (the city's calendar, which holds the home's address; mode 0600), **`cave/.applied/bins.yaml`** and **`cave/.applied/bins-dates.json`** (section 21.3), and in a home with weather warnings **`cave/dwd.yaml`** and **`cave/.applied/dwd.yaml`** (section 22.5), and in a home with the battery forecast **`cave/batteries.yaml`** and **`cave/.applied/batteries.yaml`** (section 6.1).
-  In a home with a TV **`cave/tv.yaml`** (the TV, as edited) and **`cave/.applied/tv.yaml`** (the last version that passed validation; section 23.3).
+  Home Assistant's `/config`: `.storage`, the database, `secrets.yaml`, `automations.yaml`, `scripts.yaml`, `scenes.yaml`, **`cave/heating.yaml`** (the description of the home, as edited), **`cave/.applied/heating.yaml`** (the last version that passed validation), for each optional file of the home (the table of 4.5) **`cave/<file>`** (as edited) and **`cave/.applied/<file>`** (the last version that passed validation), **`www/`**, the owner's own files, which Home Assistant serves at `/local/` and in which `www/cave` is where the release's cards are mounted read-only, **`dashboards/heating.yaml`**, for the wall dashboard and its neon look, **`dashboards/wall.yaml`** and **`dashboards/neon.yaml`**, for the month in numbers **`dashboards/month.yaml`**, for the floor plan's **`dashboards/floor_plan.yaml`**, and for the page of the optional parts **`dashboards/extras.yaml`** (all generated from the applied copies), **`cave/.automations/`** (the automations generated from the applied copies, such as those of the lamps and of their remote; 4.5 and section 18.4), and `.cave/token`, and in a home with bin days **`cave/bins.ics`** (the city's calendar, which holds the home's address; mode 0600) and **`cave/.applied/bins-dates.json`** (section 21.3).
   Zigbee2MQTT's data: its configuration with the network key, the device database, the coordinator backup.
   Mosquitto's data.
   In a home with allocators by radio, `wmbusmeters/` (mode 0700): `wmbusmeters.conf` and `wmbusmeters.d/<radiator>`, one meter file per allocator in service with its serial number, driver and key (mode 0600), written by `apply` from the applied cost configuration and mounted read-only into the service `wmbusmeters` (section 15.9).
-  In a home with an indoor camera **`cave/cameras.yaml`** and its applied copy (section 20.4).
 
 - **Secrets.** `.env` in the checkout on the server, created by `./cave init`, mode 0600, never committed
 
@@ -243,8 +240,8 @@ The entity IDs Home Assistant derives from it follow Zigbee2MQTT's scheme: the d
 The tracked pieces are mounted into it read-only as directories; `configuration.yaml` is the only single-file mount.
 A changed checkout takes effect when the containers are recreated, which `cave up` does for every container and `cave update` for every container that runs something the release changes: its image, its Compose definition or a file of the checkout mounted into it (work package 47, section 9).
 
-Home Assistant does not create the files its configuration includes, so `cave init` creates `secrets.yaml`, empty `automations.yaml`, `scripts.yaml` and `scenes.yaml`, a starter `cave/heating.yaml` with no rooms together with its applied copy, and a placeholder for each of the four dashboards.
-It creates no `cave/costs.yaml`, no `cave/garage.yaml`, no `cave/cooling.yaml`, no `cave/lamps.yaml`, no `cave/laundry.yaml` and no `cave/parcels.yaml`: costs, the garage door, cooling, lamps, laundry and parcels are optional, and a home without them has none of their files; a home without lamps has no `cave/.automations` either.
+Home Assistant does not create the files its configuration includes, so `cave init` creates `secrets.yaml`, empty `automations.yaml`, `scripts.yaml` and `scenes.yaml`, a starter `cave/heating.yaml` with no rooms together with its applied copy, and a placeholder for each dashboard.
+It creates none of the optional files of 4.5: each part is optional, and a home without it has none of its files; a home without lamps, cameras and a TV has no `cave/.automations` either.
 
 Because code is read-only and state lives elsewhere, moving the server to another release is a `git checkout` plus recreating the containers that run something it changes, and a backup is a copy of `CAVE_DATA` and `.env`.
 
@@ -293,8 +290,7 @@ homeassistant/
   configuration.yaml
   packages/               notifications and helper entities
   heating.example.yaml    starter copied to the state directory by cave init
-custom_components/cave_heating/   the heating integration
-custom_components/cave_push/      sends a failed push to the phone app again (section 6)
+custom_components/        the integrations: cave_heating, one for each optional file that has one (4.5), cave_push (section 6), cave_update (4.6)
 sim/                      simulator package, demo home, Dockerfile
 tools/                    bootstrap and dashboard generator; run inside the Home Assistant container
 wmbusmeters/              the entry point of the wmbusmeters service and its receiver.sh (allocators by radio)
@@ -318,16 +314,16 @@ Each command is its own module, so work packages add commands without touching e
   Run as root, it makes the copy in its own `CAVE_DATA/.cave/ops/check`; run as the service user, in `CAVE_DATA/.cave/check`, which like the lock and `.cave/ops` is in no snapshot and no backup, and it leaves out the files that only root may read and names them.
 - **`version`.** Prints the release that is checked out and the image versions.
 - **`apply`.** Validates `cave/heating.yaml`, `cave/costs.yaml` against it where that file exists, `cave/garage.yaml` where that file exists, `cave/cooling.yaml` against `cave/heating.yaml` where that file exists, `cave/lamps.yaml` against `cave/heating.yaml`, and `cave/garage.yaml` in a home with a garage door, where that file exists, `cave/laundry.yaml` where that file exists, `cave/parcels.yaml` where that file exists, `cave/bins.yaml` where that file exists, `cave/dwd.yaml` where that file exists, `cave/batteries.yaml` where that file exists, `cave/tv.yaml` against `cave/heating.yaml` where that file exists, and `cave/plan.yaml` against `cave/heating.yaml` and, where those files exist, `cave/lamps.yaml` and `cave/laundry.yaml`, where that file exists; it refuses a `www/cave` of the owner's that holds anything.
-  If all are valid: stores them as the applied copies, takes the dates of `cave/bins.ics` where `cave/bins.yaml` exists (section 21) (and removes the costs', the garage door's, the cooling's, the lamps', the laundry's or the plan's applied copy when its edited file is gone), regenerates the dashboard and the lamps' automations (4.5) from them, and tells Home Assistant to reload `cave_heating`, `cave_costs` while costs are or were configured, `cave_garage` while a garage door is or was configured, whose reload restarts the door only when the applied copy differs from what runs, `cave_cooling` while cooling is or was configured, whose reload likewise changes nothing when the applied copy reads the same, `cave_laundry` while laundry is or was configured, whose reload likewise changes nothing when the applied copy reads the same, `cave_parcels` while parcels are or were configured, whose reload only reads the mailbox again when the applied copy reads the same, `cave_bins` while bins are or were configured, whose reload takes the dates anew, `cave_dwd` while weather warnings are or were configured, whose reload changes nothing when the applied copy reads the same, `cave_batteries` while the battery forecast is or was configured, likewise, and its automations while lamps are or were configured, or the generated automations differ from what it was last told to load.
-  If any is not: reports the errors and changes nothing.
   In a home with a camera it validates `cave/cameras.yaml` too, against `cave/heating.yaml` and, where they exist, `cave/garage.yaml`, `cave/lamps.yaml` and `cave/laundry.yaml` (section 20.4).
+  If all are valid: stores them as the applied copies, takes the dates of `cave/bins.ics` where `cave/bins.yaml` exists (section 21) (and removes the applied copy of an optional file whose edited file is gone), regenerates the dashboard and the lamps' automations (4.5) from them, and tells Home Assistant to reload `cave_heating`, `cave_costs` while costs are or were configured, `cave_garage` while a garage door is or was configured, whose reload restarts the door only when the applied copy differs from what runs, `cave_cooling` while cooling is or was configured, whose reload likewise changes nothing when the applied copy reads the same, `cave_laundry` while laundry is or was configured, whose reload likewise changes nothing when the applied copy reads the same, `cave_parcels` while parcels are or were configured, whose reload only reads the mailbox again when the applied copy reads the same, `cave_bins` while bins are or were configured, whose reload takes the dates anew, `cave_dwd` while weather warnings are or were configured, whose reload changes nothing when the applied copy reads the same, `cave_batteries` while the battery forecast is or was configured, likewise, and its automations while lamps are or were configured, or the generated automations differ from what it was last told to load.
+  If any is not: reports the errors and changes nothing.
 - **`bootstrap`.** First-run setup of Home Assistant (section 8).
 - **`demo`.** Starts the stack with simulated devices, with the demo's own applied copies, dashboard and lamps' automations, its invented floor plan, and the broker's logins of the demo's own `demo.env`, the simulator's among them, with which the simulator logs in.
 - **`device-check`.** Runs the device checks against a real, paired thermostat, holding it out of the controller's reach meanwhile, and reports pass or fail with timings (section 8).
 - **`update`, `status`.** Run as root, every run of `update` (the nightly one, a manual one, `--check`, `--recover`, one with `CAVE_AUTO_UPDATE=0`) first completes the broker's logins, before it looks at a release: holding the lock of 4.5, it generates the passwords of section 4.2 that `.env` lacks and makes the broker's password file accept every login, and changes nothing when both are right already.
   While another command holds the lock it leaves them to the next run and says so.
   A failure is a warning, never a reason not to update.
-  Installs the newest release with rollback, restarting only the services that run something the release changes (section 9); shows what is installed, whether it is healthy, and whether `heating.yaml`, and in a home with lamps `lamps.yaml` and in a home with laundry `laundry.yaml`, and in a home with parcels `parcels.yaml`, has changes that were not applied, and, on Debian or Raspberry Pi OS run by systemd, whether the installed units and host scripts are the checkout's (named when they differ; `status` installs nothing).
+  Installs the newest release with rollback, restarting only the services that run something the release changes (section 9); shows what is installed, whether it is healthy, and whether `heating.yaml`, and the lamps', the laundry's, the parcels', the cameras', the bins', the TV's, the plan's, the weather warnings' and the battery forecast's file where there is one, has changes that were not applied, and, on Debian or Raspberry Pi OS run by systemd, whether the installed units and host scripts are the checkout's (named when they differ; `status` installs nothing).
   Before the switch, `update` validates the applied copies with the new release, the lamps', the laundry's, the parcels' and the floor plan's among them.
   Once an install is recorded, `update` regenerates the dashboard and the lamps' automations from the applied copies with that release's generator, as `apply` does (both in the language of the message setting, 4.5), applying nothing; it has Home Assistant reload its automations only when the generated ones differ from what it was last told to load, and reloads nothing else.
   A dashboard or automations that are not the ones the checked-out release makes, or automations Home Assistant was not told to load (a regeneration or a reload cut off, failed or refused, a restore), are made again, and loaded, by `update --recover` and by a run that installs nothing.
@@ -348,13 +344,17 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
 
 - **Script token.** `CAVE_DATA/homeassistant/.cave/token`, seen in the container as `/config/.cave/token`: one line holding a Home Assistant long-lived access token named `cave-scripts`, mode 0600. Created by `cave bootstrap`; read by `apply`, `device-check`, `update`, `status` and the end-to-end tests.
 - **Healthy.** Every container of the active profiles is running and its Docker health check passes; Home Assistant's own check needs its frontend to answer and the line "Home Assistant initialized" in its log, so it is not healthy while it is still starting.
-  If the script token exists, additionally `GET http://127.0.0.1:8123/api/config` returns 200, reports `state` `RUNNING` and neither `recovery_mode` nor `safe_mode`, and `GET http://127.0.0.1:8123/api/config/config_entries/entry?domain=cave_heating` returns at least one config entry and every one of them with `state` `loaded`; the same for `cave_costs` while costs are configured (the applied copy `cave/.applied/costs.yaml` exists), for `cave_garage` while a garage door is configured (the applied copy `cave/.applied/garage.yaml` exists), for `cave_cooling` while cooling is configured (the applied copy `cave/.applied/cooling.yaml` exists), for `cave_laundry` while laundry is configured (the applied copy `cave/.applied/laundry.yaml` exists), for `cave_parcels` while parcels are configured (the applied copy `cave/.applied/parcels.yaml` exists), for `cave_bins` while bins are configured (the applied copy `cave/.applied/bins.yaml` exists), and for `cave_dwd` while weather warnings are configured (the applied copy `cave/.applied/dwd.yaml` exists).
-  None of these integrations whose entries are `loaded` has refused its applied copy: the active repair issues, which `POST http://127.0.0.1:8123/api/template` with the template `{{ issues() | list | tojson }}` returns as `[domain, issue_id]` pairs (the endpoint needs an administrator's token, as the script token is), include none of `cave_heating`'s `applied_file_invalid` (refused at start: no rooms) and `reload_invalid` (refused by a reload: the rooms of the copy before keep running until the next start), and `applied_file_invalid` of `cave_costs`, `cave_garage`, `cave_cooling`, `cave_laundry`, `cave_parcels`, `cave_bins`, `cave_dwd` and `cave_batteries` (nothing of the costs, the door, the cooling, the laundry, the parcels, the bins or the weather warnings); the integrations keep these issue IDs, and an issue ignored in the UI still counts.
+  If the script token exists, additionally `GET http://127.0.0.1:8123/api/config` returns 200, reports `state` `RUNNING` and neither `recovery_mode` nor `safe_mode`, and `GET http://127.0.0.1:8123/api/config/config_entries/entry?domain=cave_heating` returns at least one config entry and every one of them with `state` `loaded`; the same for each integration that the table of the optional files below says "Healthy" asks, while its file is configured (the applied copy `cave/.applied/<file>` exists).
+  `cave_push` and `cave_update`, which read no file of the home, are not asked about.
+  None of these integrations whose entries are `loaded` has refused its applied copy: the active repair issues, which `POST http://127.0.0.1:8123/api/template` with the template `{{ issues() | list | tojson }}` returns as `[domain, issue_id]` pairs (the endpoint needs an administrator's token, as the script token is), include none of `cave_heating`'s `applied_file_invalid` (refused at start: no rooms) and `reload_invalid` (refused by a reload: the rooms of the copy before keep running until the next start), and no `applied_file_invalid` of an optional integration that is asked (nothing of what its file configures); the integrations keep these issue IDs, and an issue ignored in the UI still counts.
   Nor does `cave_heating`, whose entry is `loaded`, miss its applied copy: the active repair issues include no `applied_file_missing` of `cave_heating` (the applied copy `cave/.applied/heating.yaml` is gone, which `init` and `demo` write before Home Assistant first starts and every backup of such a state holds, and the heating runs no room); it is no refusal and has its own message, which names the file and the remedy.
   Home Assistant raises it when it sets the entry up, so a copy that goes missing while it runs counts from its next start.
   The optional integrations raise nothing without their applied copy and are not asked about then.
+  An integration that refused its copy still loads its entry, without rooms or without what its file configures, and Home Assistant's REST API has no other way to the repair issues that say so than its template endpoint.
+  So "Healthy" asks that, and the update rolls back a release that refuses the copy.
   Any other state of an entry (`setup_error`, `setup_retry`, `setup_in_progress`, `not_loaded`, `migration_error`, ...) or no entry is not healthy; whoever waits for healthy (`up`, `restart`, `bootstrap`, `update`, the end of a restore) waits through an entry that is still setting up.
   Home Assistant's `components` list is not enough: it names an integration once its `async_setup` has run, also when the set-up of its entry then failed.
+  An update whose integration is listed but did not set up is therefore rolled back.
   Without the token, recovery mode cannot be told from normal operation.
 - **Notifications from scripts.** A call to `script.cave_notify` (section 6) over Home Assistant's REST API; if that script does not exist yet, `persistent_notification.create`.
   The script's fields are `title` and `message`, and, optional, `notification_id`, `copy`, `actions` (the buttons of section 6), `tag` (the phone app's tag, section 6) and `later` (the copy may wait for the daily summary, section 6); `script.cave_notify_clear`, with the optional fields `notification_id`, `tag` and `notify_service`, removes such a notification again (section 6); `cave` uses `title` and `message`, and `later: true` for two results only: a backup whose message is made of nothing but `backup.written` and, where they apply, `backup.pruned`, `backup.copied` and `backup.same_directory`, and an update that ended as installed with neither a note nor an unwritten record.
@@ -367,7 +367,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   The text holds the server's name, the command, what happened and the stack's state, in fixed words: no room, device or reading (section 10), never a command's own message.
   The URL, with any token in it, is never printed or logged, and goes to no proxy and after no redirect.
   A send takes at most 10 seconds and never changes a command's exit status; of a name with several addresses, the first of each family (IPv6, IPv4) is tried, in the order the system lists them, and then the others, each for at most 3 seconds until the connection stands, TLS included, and the last one for what is left of the 10, so that one dead path does not use up the time.
-  Sent by `cave watch` once when an incident (the stack not healthy or stopped, unless stopped on purpose; an interrupted update; a restore stopped half-way) has lasted 15 minutes, and once when the stack is healthy again; and at once, once, when no backup was made for two nights (the newest archive in `CAVE_BACKUP_DIR` was written more than 50 hours ago, or there is none, counted from no earlier than the watch's first run, or its first after a break of more than six hours), and once when an archive newer than that alert is written; and once when the disk of `CAVE_DATA` or of `CAVE_BACKUP_DIR` has had less free than twice the state's size and 1 GB for an hour without a break, and once when a quarter more than that is free (without the backup's record, 4.2, it judges nothing); and on Debian or Raspberry Pi OS run by systemd, at once, once, when a reboot that an installed update asked for (`/var/run/reboot-required`) has been pending for more than three days, and once when the machine has booted since; and at once, once, when `unattended-upgrades` is not installed or not switched on (`APT::Periodic::Update-Package-Lists` or `APT::Periodic::Unattended-Upgrade` unset or `0`, or `APT::Periodic::Enable` `0`), or has not finished a run for more than three days (`/var/lib/apt/periodic/upgrade-stamp`), and once when a run has finished since; both three days are counted from no earlier than the watch's first run that looked at them, or its first after a break of more than six hours; and, on the same hosts, at once, once, when an installed unit of `scripts/systemd/` or script of `scripts/host/` is not the checkout's (`provision-host.sh` installs them and an update does not), naming them and the command, and once when they are; it takes no lock, says nothing while another command holds it, and remembers what it sent in `CAVE_DATA/.cave/watch.json`.
+  Sent by `cave watch` once when an incident (the stack not healthy or stopped, unless stopped on purpose; an interrupted update; a restore stopped half-way) has lasted 15 minutes, and once when the stack is healthy again; and at once, once, when no backup was made for two nights (the newest archive in `CAVE_BACKUP_DIR` was written more than 50 hours ago, or there is none, counted from no earlier than the watch's first run, or its first after a break of more than six hours), and once when an archive newer than that alert is written; and once when the disk of `CAVE_DATA` or of `CAVE_BACKUP_DIR` has had less free than twice the state's size and 1 GB for an hour without a break, and once when a quarter more than that is free (without the backup's record, 4.2, it judges nothing); and on Debian or Raspberry Pi OS run by systemd, at once, once, when a reboot that an installed update asked for (`/var/run/reboot-required`) has been pending for more than three days, and once when the machine has booted since; and at once, once, when `unattended-upgrades` is not installed or not switched on (`APT::Periodic::Update-Package-Lists` or `APT::Periodic::Unattended-Upgrade` unset or `0`, or `APT::Periodic::Enable` `0`), or has not finished a run for more than three days (`/var/lib/apt/periodic/upgrade-stamp`), and once when a run has finished since; both three days are counted from no earlier than the watch's first run that looked at them, or its first after a break of more than six hours (a memory written before the watch had a key counts it as not yet set; for these two that starts the three days afresh); and, on the same hosts, at once, once, when an installed unit of `scripts/systemd/` or script of `scripts/host/` is not the checkout's (`provision-host.sh` installs them and an update does not), naming them and the command, and once when they are; it takes no lock, says nothing while another command holds it, and remembers what it sent in `CAVE_DATA/.cave/watch.json`.
   Sent at once by `update`, `backup` and `restore` for each outcome whose message is a warning; one about the stack (an update left it not healthy or not running, a restore stopped half-way or did not get it running and healthy) delivered while the stack is not healthy counts as that incident's alert.
   When its memory cannot be written, the watch trusts nothing it remembered: it alerts an incident, a backup that is overdue by the newest archive's age alone, the operating system's updates that are stuck by the files' times alone, and the host's files that are not the checkout's, at once and at every run, saying so, and sends no all-clear; never fewer incident alerts.
   Where `CAVE_OFFSITE_TO` is set, additionally: `cave offsite` sends at once when a test of the copy outside the home fails and when an archive has waited on three nights without a confirmed upload, and once each when that is over; `cave watch` sends once when `cave offsite` has not run for 74 hours or has not finished a test for 40 days, and once when it has again.
@@ -391,46 +391,35 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
 - **Home description.** Edited file: `CAVE_DATA/homeassistant/cave/heating.yaml`.
   Applied copy: `cave/.applied/heating.yaml` next to it, written only through one shared function that validates first, used by `init`, `apply` and `demo`.
   `cave_heating` reads only the applied copy.
-  The cost configuration, optional: edited file `cave/costs.yaml`, applied copy `cave/.applied/costs.yaml`, written by `apply` and `demo` only after it was validated against the `heating.yaml` applied with it, removed by `apply` when the edited file is gone.
-  `cave_costs` reads only its applied copy and the room ids and names of the applied `heating.yaml`.
-  The garage door's configuration, optional: edited file `cave/garage.yaml`, applied copy `cave/.applied/garage.yaml`, written by `apply` and `demo` only after it was validated, removed by `apply` when the edited file is gone.
-  `cave_garage` reads only its applied copy.
-  The cooling's configuration, optional: edited file `cave/cooling.yaml`, applied copy `cave/.applied/cooling.yaml`, written by `apply` and `demo` only after it was validated against the `heating.yaml` applied with it, removed by `apply` when the edited file is gone.
-  `cave_cooling` reads only its applied copy and the rooms and thermostats of the applied `heating.yaml`.
-  The lamps' configuration, optional: edited file `cave/lamps.yaml`, applied copy `cave/.applied/lamps.yaml`, written by `apply` and `demo` only after it was validated against the `heating.yaml` applied with it, and the `garage.yaml` where there is one, removed by `apply` when the edited file is gone.
-  No integration reads it: `cave_heating` never does, and the dashboard generator reads only its applied copy, the remote's mappings (`remote`) included, and, of the applied `heating.yaml`, the rooms with their `follows_away`, the watched rooms, `presence` and `holiday` (section 18.4).
-  The laundry's configuration, optional: edited file `cave/laundry.yaml`, applied copy `cave/.applied/laundry.yaml`, written by `apply` and `demo` only after it was validated, removed by `apply` when the edited file is gone.
-  `cave_laundry` reads only its applied copy (section 17.4).
-  The parcels' configuration, optional: edited file `cave/parcels.yaml`, applied copy `cave/.applied/parcels.yaml`, written by `apply` only after it was validated, removed by `apply` when the edited file is gone.
-  `cave_parcels` reads only its applied copy (section 19.4); the demo, which has no mailbox, has none.
-  The bins' configuration, optional: edited file `cave/bins.yaml`, applied copy `cave/.applied/bins.yaml`, written by `apply` and `demo` only after it was validated, removed by `apply` when the edited file is gone, and with it `cave/.applied/bins-dates.json`, the dates that `apply` and `demo` take from `cave/bins.ics`.
-  `cave_bins` reads only the two applied files (section 21.3).
-  The weather warnings' configuration, optional: edited file `cave/dwd.yaml`, applied copy `cave/.applied/dwd.yaml`, written by `apply` only after it was validated, removed by `apply` when the edited file is gone.
-  `cave_dwd` reads only its applied copy (section 22.5); the demo, which asks no weather service, has none.
-  The battery forecast's configuration, optional: edited file `cave/batteries.yaml`, applied copy `cave/.applied/batteries.yaml`, written by `apply` only after it was validated, removed by `apply` when the edited file is gone.
-  `cave_batteries` reads only its applied copy (section 6.1); the demo has none.
-  The floor plan's configuration, optional: edited file `cave/plan.yaml`, applied copy `cave/.applied/plan.yaml`, written by `apply` and `demo` only after it was validated against the `heating.yaml` and, where there is one, the `lamps.yaml` applied with it, removed by `apply` when the edited file is gone.
-  No integration reads it: the dashboard generator reads only its applied copy, for the plan view of section 6. The cameras' file, optional: `cave/cameras.yaml`, applied copy `cave/.applied/cameras.yaml` (20.4).
-  The TV's configuration, optional: edited file `cave/tv.yaml`, applied copy `cave/.applied/tv.yaml`, written by `apply` only after it was validated against the `heating.yaml` applied with it, removed by `apply` when the edited file is gone.
-  No integration reads it: the dashboard generator reads only its applied copy (section 23.3).
-- **Validator.** `python -m custom_components.cave_heating.validate <file>`, run in a one-off Home Assistant container with `/config` as the working directory, so it also works while Home Assistant is down.
-  Exit status 0 means valid; otherwise the messages name the room and field.
-  The cost configuration's: `python -m custom_components.cave_costs.validate <file> --heating <heating.yaml>` the same way, its messages naming the radiator, room or bill and the field; `cave update` runs it on the applied copies against a new release before it stops anything.
-  The garage door's: `python -m custom_components.cave_garage.validate <file>` the same way, its messages naming the field; `cave update` runs it on the applied copy against a new release before it stops anything.
-  The cooling's: `python -m custom_components.cave_cooling.validate <file> --heating <heating.yaml>` the same way, its messages naming the cooled room and the field; `cave update` runs it on the applied copies against a new release before it stops anything.
-  The lamps': `python3 /cave/tools/lamps.py <file> --heating <heating.yaml> [--garage <garage.yaml>] [--laundry <laundry.yaml> | --no-laundry]`, beside the dashboard generator, since no integration reads the file, the same way, with `--garage` in a home with a garage door, and with `--laundry` in a home with a laundry or else `--no-laundry` (both may be left out, as the `cave` of a release before work package 76 does), exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the lamp and the field; `cave update` runs it on the applied copies against a new release before it stops anything.
-  The laundry's: `python -m custom_components.cave_laundry.validate <file>` the same way, its messages naming the machine's place in the list and the field; `cave update` runs it on the applied copy against a new release before it stops anything.
-  The parcels': `python -m custom_components.cave_parcels.validate <file>` the same way, its messages naming the field and never quoting the value of `mailbox`; `cave update` runs it on the applied copy against a new release before it stops anything.
-  The bins': `python -m custom_components.cave_bins.validate <file>` the same way, its messages naming the field; `cave update` runs it on the applied copy against a new release before it stops anything.
+  Each optional file of the table below has an edited file `cave/<file>` and an applied copy `cave/.applied/<file>`.
+  `apply`, and `demo` where the demo has such a file, write the copy only after the file was validated against the files the table names, as they are applied with it; `apply` removes it when the edited file is gone.
+  An integration reads only the applied copy of its own file; the dashboard generator reads the applied copies too.
+  The demo has no mailbox and asks no weather service.
+  `cave_costs` reads, besides its applied copy, only the room ids and names of the applied `heating.yaml` and the ids and names of the cooled rooms of the applied `cooling.yaml`; `cave_cooling` reads only the rooms and thermostats of the applied `heating.yaml`.
+  No integration reads the lamps', the cameras', the floor plan's or the TV's file (`cave_heating` never reads the lamps'); the dashboard generator reads only their applied copies.
+  Of the lamps' it reads the remote's mappings (`remote`) too, and, of the applied `heating.yaml`, the rooms with their `follows_away`, the watched rooms, `presence` and `holiday` (section 18.4).
+  The floor plan's is for the plan view of section 6, the TV's for what section 23.3 says.
+  With the bins' applied copy go `cave/.applied/bins-dates.json`, the dates that `apply` and `demo` take from `cave/bins.ics`: `cave_bins` reads only these two applied files, and `apply` removes both (section 21.3).
+- **Validator.** Every home file has a validator, run in a one-off Home Assistant container with `/config` as the working directory, so it also works while Home Assistant is down.
+  Exit status 0 means valid; otherwise the messages name what is wrong.
+  `cave update` runs it on the applied copies against a new release before it stops anything.
+  The heating's: `python -m custom_components.cave_heating.validate <file>`, its messages naming the room and field.
+  The cost configuration's: `python -m custom_components.cave_costs.validate <file> --heating <heating.yaml> [--cooling <cooling.yaml> | --no-cooling]` the same way, its messages naming the radiator, room or bill and the field.
+  The garage door's: `python -m custom_components.cave_garage.validate <file>` the same way, its messages naming the field.
+  The cooling's: `python -m custom_components.cave_cooling.validate <file> --heating <heating.yaml>` the same way, its messages naming the cooled room and the field.
+  The lamps': `python3 /cave/tools/lamps.py <file> --heating <heating.yaml> [--garage <garage.yaml>] [--laundry <laundry.yaml> | --no-laundry]`, beside the dashboard generator, since no integration reads the file, the same way, with `--garage` in a home with a garage door, and with `--laundry` in a home with a laundry or else `--no-laundry` (both may be left out, as the `cave` of a release before work package 76 does), exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the lamp and the field.
+  The laundry's: `python -m custom_components.cave_laundry.validate <file>` the same way, its messages naming the machine's place in the list and the field.
+  The parcels': `python -m custom_components.cave_parcels.validate <file>` the same way, its messages naming the field and never quoting the value of `mailbox`.
+  The bins': `python -m custom_components.cave_bins.validate <file>` the same way, its messages naming the field.
   With `--calendar` it reads the calendar from standard input (section 21.3); only `apply` and `demo` call it so.
-  The weather warnings': `python -m custom_components.cave_dwd.validate <file>` the same way, its messages naming the field and never quoting a value; `cave update` runs it on the applied copy against a new release before it stops anything.
+  The weather warnings': `python -m custom_components.cave_dwd.validate <file>` the same way, its messages naming the field and never quoting a value.
   The battery forecast's: `python -m custom_components.cave_batteries.validate <file>`, likewise.
   The floor plan's: `python3 /cave/tools/plan.py <file> --heating <heating.yaml> [--lamps <lamps.yaml>] [--laundry <laundry.yaml>] [--edited]`, beside the dashboard generator, the same way as the lamps', with `--lamps` and `--laundry` where those files exist, exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the floor, room, lamp or machine and the field.
-  `--edited` is passed by `apply` and `demo` and refuses a file of version 1; without it, for an applied copy, such a file passes with a line that says so; `cave update` runs it on the applied copies against a new release before it stops anything.
+  `--edited` is passed by `apply` and `demo` and refuses a file of version 1; without it, for an applied copy, such a file passes with a line that says so.
   `cave restore` runs each of them on the applied copies it has put in place, with the release checked out, before it starts the stack, reports a copy that is rejected, and still starts the stack.
   The cameras': `python3 /cave/tools/cameras.py <file> --heating <heating.yaml> [--garage <file>] [--lamps <file>] [--laundry <file>]` (20.4).
-  The TV's: `python3 /cave/tools/tv.py <file> --heating <heating.yaml>`, beside the dashboard generator, the same way as the lamps', exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the field; `cave update` runs it on the applied copies against a new release before it stops anything (23.3).
-- **Paths in the Home Assistant container.** `/config` is the state directory; the integrations are at `/config/custom_components/cave_heating`, `/config/custom_components/cave_costs`, `/config/custom_components/cave_garage`, `/config/custom_components/cave_cooling`, `/config/custom_components/cave_bins`, `/config/custom_components/cave_dwd`, `/config/custom_components/cave_batteries`, `/config/custom_components/cave_push` and `/config/custom_components/cave_update`; `tools/` is at `/cave/tools`; the update's directories (4.2) at `/cave/update/status`, read-only, and `/cave/update/request`, read-write.
+  The TV's: `python3 /cave/tools/tv.py <file> --heating <heating.yaml>`, beside the dashboard generator, the same way as the lamps', exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the field (23.3).
+- **Paths in the Home Assistant container.** `/config` is the state directory; each integration of `custom_components/` is at `/config/custom_components/<name>`, read-only; `tools/` is at `/cave/tools`, read-only; `homeassistant/www/` is at `/config/www/cave`, read-only; the update's directories (4.2) are at `/cave/update/status`, read-only, and `/cave/update/request`, read-write.
 - **Lock.** One lock file, `CAVE_DATA/.cave/lock`, held by `apply`, `bootstrap`, `check`, `update`, `backup` and `restore`, so they never overlap, and by the release check (`update --check`) under the name "release check" for at most 90 seconds.
   Root and the service user both take it: it needs no write access, and root gives it (and `.cave`) to the owner of `CAVE_DATA`.
   `apply`, `bootstrap` and `backup` refuse while an update is interrupted or a restore stopped half-way; so do `up` and `restart`, which do not take the lock.
@@ -439,6 +428,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   The holder is named only while its process lives.
 - **Release file and update request.** Section 4.6 gives every key's meaning and the rules.
   `CAVE_DATA/.cave/update/status/release.json`: one JSON object, `format` 1, with `written`, `checked`, `installed`, `latest`, `failed`, `notes`, `notes_url`, `auto_update`, `button` (`state` and `concerned`), `run` and `restarts`; written by `cave update` while it holds the lock and by the release check, under a temporary name renamed into place.
+  A reader that does not know `restarts` ignores it, and `cave_update` reads a file without it as not knowing what installing restarts.
   `last-request.json` next to it: `format` 1, `id`, `kind`, `release`, `taken`, `waiting`, `outcome`, `message`, `newer`, `ended` and `written`; written by the request service only.
   `CAVE_DATA/.cave/update/request/request.json`: exactly `format` (1), `kind`, `release`, `id`, `requested_at` and `user`; written by `cave_update` under a temporary name and renamed, taken by `cave-update-request.service` (started by `cave-update-request.path`) with one rename.
 - **Heating dashboard.** YAML mode, URL path `cave-heating`, file `/config/dashboards/heating.yaml`, URL path `cave-wall`, file `/config/dashboards/wall.yaml` (work package 70), and URL path `cave-plan`, file `/config/dashboards/floor_plan.yaml` (issue #253, section 6; not a path `plan-…`, which a dashboard made in the UI may have, and not the file name `plan.yaml`, which is the owner's file), and URL path `cave-neon`, file `/config/dashboards/neon.yaml` (work package 85, section 6), with the view `neon` and, in a home with a floor plan of version 2, the view `plan` (work package 86; the two paths `/cave-neon/neon` and `/cave-neon/plan` are also the only ones outside `/cave-heating` that the system's cards go to), and URL path `cave-month`, file `/config/dashboards/month.yaml` (work package 84, sections 5.8 and 6); the heating dashboard's views' paths `rooms` (the start view), `costs`, `plan`, `more`, `maintenance`, `insights` and `room-<room id>` (section 6).
@@ -457,9 +447,10 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   A file that already holds what the generator would write is left alone, and no directory is made for nothing.
   Home Assistant loads them when it starts and when it is told to reload its automations, which `apply` does while lamps are or were configured and `update` after a regeneration whose files differ from what it was last told to load (4.4).
   The record `CAVE_DATA/.cave/dashboard.json` holds, as `automations`, the SHA-256 of the applied `lamps.yaml` and the generated files together that Home Assistant was last told to load, `null` for neither; a record without the key, written before work package 64, reads as `null`.
-  Work package 74 added the cameras' file `cameras.yaml` there, from the applied `cameras.yaml` (20.4).
+  The same run writes the cameras' automations there as the file `cameras.yaml`, from the applied `cameras.yaml` (20.4).
+  With `--tv` and `--automations` it writes the file `tv.yaml` there, with `cave_tv_off`, with `notify`, `cave_tv_message` and `cave_tv_parcels`, and with `welcome`, `cave_tv_welcome`, which the generator makes from `presence`, `holiday` and the guest switches of the applied `heating.yaml` and the lamps of B3 in the applied `lamps.yaml` (section 23.3).
 - **Message language.** `input_select.cave_message_language` of the notification package (work package 73, section 6), options `English` and `Deutsch`, without `initial`, so it starts as `English` and survives restarts.
-  The six integrations (`cave_heating`, `cave_costs`, `cave_cooling`, `cave_garage`, `cave_laundry`, `cave_bins`) and the package read it when a message is made; missing, unknown, unavailable or any other value means English.
+  Every integration that makes a message or a text of its own (all but `cave_parcels` and `cave_update`) and the package read it when a message is made; missing, unknown, unavailable or any other value means English.
   It decides every title, text and button the system sends or shows as a notification, the values written into them (decimal comma, "Std." and "Min.", days and dates) and the problem sensors' attribute `messages`; a message already sent and shown again keeps the title and text it was sent with (except the garage door's standing problem and its alert for a door left open, which are written anew in the language set then).
   It also decides the language of the generated dashboards (work package 79, section 6).
   The options name it: `English` is `en`, `Deutsch` is `de`.
@@ -468,34 +459,22 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   The `cave` command asks Home Assistant for it when it sends a notification (the results of an update, a backup and a restore, the copy outside the home, the warnings it sends) and takes English when it gets no answer; its terminal output, the journal and the update's record stay English.
 - **Home Assistant version.** The image tag in `compose.yaml` and the hassfest image tag in the pipeline equal the `homeassistant` version locked in `uv.lock`. A check enforces it.
 
-Work package 100 (section 6) added to "Notifications from scripts" the optional field `later` and the helper `input_text.cave_notify_summary_at`; a call without the field, and a home that has set no time, behave as before.
-Its second step has `cave` mark a plain success of `backup` and `update`.
-Work package 76 (sections 18.3 and 18.4) added to "Validator" the lamps' `--laundry` and `--no-laundry`, to "Generated automations" the automations of "Everything off" and "Good night", and to "Message language" the start view's words for them; a home without `cave/lamps.yaml` is as before.
-Work package 68 (section 6) added the floor plan's file, applied copy and validator to "Home description" and "Validator", and the views' paths to "Heating dashboard"; "Healthy" did not change: no integration reads the plan, and a home without `cave/plan.yaml` is as before.
-A fix of 20 December 2026 (a window notification removed from the phone, section 5.10, W8) added to "Notifications from scripts" the optional field `tag` and `script.cave_notify_clear`; a call without the field behaves as before.
-A fix of 22 December 2026 (issue #245, section 17.4) added to "Notifications from scripts" the optional field `notify_service` of `script.cave_notify_clear`; a call without it behaves as before.
-Work package 55 (section 17.4) added the laundry's file, applied copy and validator to "Home description" and "Validator", and `cave_laundry` to "Healthy" while laundry is configured; a home without `cave/laundry.yaml` is checked as before.
-Work package 72 (section 19.4) added the parcels' file, applied copy and validator to "Home description" and "Validator", and `cave_parcels` to "Healthy" while parcels are configured; a home without `cave/parcels.yaml` is checked as before.
-Work package 66 (section 18.4) added to "Generated automations" one automation per lamp with `dusk` (rule B9); a file without the key gives the same file as before.
-A change of 16 December 2026 (the server's own operating-system updates, set up by `scripts/provision-host.sh`) added to "Alerts without Home Assistant" the watch's alerts when they are stuck and their all-clears, and to `watch` in 4.4 that it sends them; a memory written before it lacks the watch's three new keys, which count as not yet set, so that the first run with it starts the three days afresh.
-Work package 64 (section 18.4) added the lamps' file and applied copy to "Home description", their validator to "Validator", and "Generated automations"; "Healthy" did not change: no integration reads the lamps.
-A fix of 15 December 2026 (issue #167, the architecture review's findings F3.5 to F3.7) added to "Alerts without Home Assistant" the watch's alert when no backup was made for two nights and its all-clear, to "Validator" that `cave restore` runs the validators on the applied copies it puts in place, and to `backup`, `restore` and `watch` in 4.4 what they now do; a memory written before it lacks the watch's new keys, which count as not yet set.
-A fix of 13 December 2026 (`up` and `restart` on an interrupted state) added `up` and `restart` to the commands that refuse in "Lock".
-A fix of 13 December 2026 (issue #165, the architecture review's finding F5.1) changed "Healthy": instead of `cave_heating` and the optional integrations among the `components` of `/api/config`, it asks for their config entries and needs each of them `loaded`, so that an update whose integration is listed but did not set up is rolled back.
-That fix left open whether an applied copy that the integration refused counts as not healthy as well; the owner decided that it does, and a fix of 14 December 2026 added to "Healthy" that none of these integrations has refused its applied copy (it then loads its entry without rooms, or without the costs, the door or the cooling): Home Assistant's REST API has no other way to the repair issues that say so than its template endpoint, so "Healthy" asks that, and the update rolls back a release that refuses the copy.
-That fix left open whether a missing applied heating copy (`cave_heating`'s `applied_file_missing`) counts as not healthy too; the owner decided on 14 December 2026 that it does, and a fix of the same day added it to "Healthy" with its own message.
-Work package 47 (section 4.6) added the key `restarts` to "Release file and update request"; a reader that does not know it ignores it, and `cave_update` reads a file without it as not knowing what installing restarts.
-Work package 41 (section 6) added the optional field `actions` to "Notifications from scripts" and named the fields there; a call without it behaves as before.
-A fix of 10 December 2026 (the dashboard after an update) added to "Heating dashboard" who writes the file, when it is left alone and the record of what made it, and to `update` in 4.4 the regeneration after an install.
-Work package 34 (section 4.6) added "Release file and update request" and changed "Lock", "Paths in the Home Assistant container" and "Notifications from scripts".
-"Healthy" did not change: `cave_update` is not part of it.
-Work package 25 (section 14.5) added the cooling's file, applied copy and validator to "Home description" and "Validator", `cave_cooling` to "Paths in the Home Assistant container", and `cave_cooling` to "Healthy" while cooling is configured.
-Work package 70 (section 6) changed the floor plan's file to version 2 and its validator's usage, added `dashboards/wall.yaml` and the mount of the release's cards at `www/cave`; "Healthy" did not change.
+**The optional files.** A home may have these beside `heating.yaml`; a file named under "Judged against" counts where the home has it.
 
-Work package 101 added the variable `CAVE_SILENCE_URL` (4.2), the option `--silence-test` of `watch` (4.4) and to "Alerts without Home Assistant" the alarm of a silent home with its file `CAVE_DATA/.cave/silence.json`; a home without the variable is as before.
-
-Work package 82 (section 23) added the optional TV file to the state of 4.2: edited `cave/tv.yaml`, applied `cave/.applied/tv.yaml`, validated by `python /cave/tools/tv.py <tv.yaml> --heating <heating.yaml>` in the Home Assistant container.
-With `--tv` and `--automations` the generator writes the file `tv.yaml` into the directory of generated automations, with `cave_tv_off`, with `notify`, `cave_tv_message` and `cave_tv_parcels`, and with `welcome`, `cave_tv_welcome`, which the generator makes from `presence`, `holiday` and the guest switches of the applied `heating.yaml` and the lamps of B3 in the applied `lamps.yaml` (section 23.3).
+| File | Read by | Judged against | "Healthy" asks | Demo has one | Section |
+|---|---|---|---|---|---|
+| `batteries.yaml` | `cave_batteries` | — | yes | no | 6.1 |
+| `bins.yaml` | `cave_bins` | — | yes | yes | 21.3 |
+| `cameras.yaml` | the dashboard generator | `heating.yaml`, `garage.yaml`, `lamps.yaml`, `laundry.yaml` | no | no | 20.4 |
+| `cooling.yaml` | `cave_cooling` | `heating.yaml` | yes | yes | 14.5 |
+| `costs.yaml` | `cave_costs` | `heating.yaml`, `cooling.yaml` | yes | yes | 15.9 |
+| `dwd.yaml` | `cave_dwd` | — | yes | no | 22.5 |
+| `garage.yaml` | `cave_garage` | — | yes | yes | 13.5 |
+| `lamps.yaml` | the dashboard generator | `heating.yaml`, `garage.yaml`, `laundry.yaml` | no | yes | 18.4 |
+| `laundry.yaml` | `cave_laundry` | — | yes | yes | 17.4 |
+| `parcels.yaml` | `cave_parcels` | — | yes | no | 19.4 |
+| `plan.yaml` | the dashboard generator | `heating.yaml`, `lamps.yaml`, `laundry.yaml` | no | yes | 6 |
+| `tv.yaml` | the dashboard generator | `heating.yaml` | no | no | 23.3 |
 
 ### 4.6 Updates from Home Assistant
 
@@ -767,13 +746,6 @@ Home Assistant down, or the integration not loaded: there is no button, and noth
 6. **Check for updates now.** From the entry, through Home Assistant's own "Check for updates" and a button of the integration, as a request of kind `check` through the same strictly checked path, at most once a minute, allowed to every user who may control the entity, never an install.
 
 Nothing of this subsection is open.
-
-Work package 44 changed the release check's schedule, the release notes' form, which installs count for the spacing, the rule against an older release at take time, and the renewal of an earlier release's timer, all in this subsection; no contract section changed: the keys and formats of section 4.5 are the same, and 4.4's `update --check` is the same check, run more often.
-
-**Contract changes**, made by work package 34: section 4.2 (the integration in the code row, the two directories with their owners and modes, the meaning of `CAVE_AUTO_UPDATE=0`), 4.4 (`update` and `status`), and 4.5 ("Release file and update request", "Lock", "Paths in the Home Assistant container", "Notifications from scripts").
-Section 4.1 does not change: no service and no port is added; the Home Assistant service only drops a capability.
-Sections 5.1 and 5.2 do not change.
-Sections 6, 9, 10 and 12 and R8 name it.
 
 ## 5. Heating logic: `cave_heating`
 
@@ -1259,8 +1231,8 @@ What was put to him, and what he chose:
 
 - **Targets by outdoor temperature: not planned.** The building's boiler already follows the outdoor temperature with its heating curve, and the room thermostats close their valves when the room has reached its target.
   A room target that moves with the weather would add little to either.
-- **An automatic summer mode: planned here.** The heating switches itself to `off` after a sustained warm spell and back to `auto` after a cold one, so that nobody has to remember either, and so that cooling (section 14.3, C1) is not held back in spring by a heating still in `auto`.
-- **The outdoor temperature from Met.no: planned here.** It is optional and an internet path, recorded in R1. Work package 28's estimate uses it as well (section 15.4).
+- **An automatic summer mode.** The heating switches itself to `off` after a sustained warm spell and back to `auto` after a cold one, so that nobody has to remember either, and so that cooling (section 14.3, C1) is not held back in spring by a heating still in `auto`.
+- **The outdoor temperature from Met.no.** It is optional and an internet path, recorded in R1. Work package 28's estimate uses it as well (section 15.4).
 - **An adaptive start** ("optimum start": heating up early enough to reach comfort when the schedule begins) would bring something too.
   It is not part of this subsection: it is the learning pre-heat of section 5.9 (work package 38).
 
@@ -1813,7 +1785,7 @@ As for the median: with 2 to 4 minutes, a burst of moisture lasting a minute wit
 
 **What the owner still decides.**
 
-1. Whether `guess` is turned on in his `heating.yaml` once the package is merged (it is off by default).
+1. Whether `guess` is turned on in his `heating.yaml` (it is off by default).
 2. Whether a guess should ever pause the heating. Planned: never (W19).
 3. Whether a later stage gives a guessed opening the reminders of W3, after the first stage has run in the home. Not part of this stage.
 
@@ -2762,7 +2734,7 @@ Nothing removes them.
 | Home Assistant's Midea integration is young (since 2026.8) and has open issues for the PortaSplit | The simulated PortaSplit, device tests at the pinned version, one command at a time (C10), the hardware acceptance checklist, and the next Home Assistant upgrade. If the real unit fails with it, Midea Smart AC is the fallback, with the work its installation needs (section 14.1). |
 | Not confirmed without the unit, for cooling: what it does when power returns; what it reports when its water tank is full or its compressor protection holds a start; the temperature step it accepts; how quickly a change at the remote reaches Home Assistant; how its own temperature reading compares with the room | The simulated unit makes each configurable; the checklist of work package 26 has the checks on the real unit (section 14.2). |
 | A cost figure is taken for more than it is: the estimate for exact, a rough or provisional price for the billed one, the PortaSplit's energy reading for a measurement | Every figure carries its kind, in a stated order (K2); the estimate only distributes what was read; units are shown before any euro exists; the cooling's reading, whose decoding format is not known to be right at either Home Assistant version, is labelled unverified until the checklist has compared it with a meter (section 15.5). |
-| Receiving the allocators by radio may be prohibited (§ 5 TDDDG) | Not built unless the owner decides it, knowing the open legal question (section 15.3). Reading the display, prompted by a phone notification, is the default. |
+| Receiving the allocators by radio may be prohibited (§ 5 TDDDG) | Built as an option (work package 30) that the owner chose, knowing the open legal question (section 15.3); off without `radio`. Reading the display, prompted by a phone notification, is the default. |
 | Met.no changes or ends the endpoint that Home Assistant's integration uses, or the weather is missing for days | No control path needs it (R1): the summer mode switches nothing off on missing data, and after three days without it the season becomes `unknown` and its own `off` returns to `auto` (section 5.7, S7), the costs fall back to their table, and a notification says so. A sensor at home can replace Met.no through `outdoor_temperature`. |
 | The automatic summer mode switches at the wrong time: a building that needs heat at a higher daily mean, or a warm spell in April that ends in frost | Two thresholds with a 2 K band, several days each, the start of heating faster than its end, at most one change a day, a notification with how to undo it, and every hand change of the mode held until the season changes (S2 to S6). The thresholds are configuration. |
 | The Install button in Home Assistant (section 4.6) starts an update at a bad moment, or a forged request starts one | Only the release the nightly run would install, at most once every five minutes, with the same checks, snapshot and rollback; a request older than 10 minutes is refused; administrators only. The nightly update does not depend on the button, and the button's parts failing leave it as it was. |
@@ -2776,7 +2748,7 @@ Nothing removes them.
 
 ## 13. Garage door
 
-Added on 30 November 2026 by the owner's decision. Work packages 21 to 23 build it; until they are merged, nothing of this section exists.
+Added on 30 November 2026 by the owner's decision. Work packages 21 to 23 built it.
 
 ### 13.1 Hardware and path
 
@@ -2918,7 +2890,7 @@ No impulse depends on it, but nothing prevents such a room id yet (`cave_heating
 ## 14. Cooling
 
 Added on 1 December 2026 by the owner's decision.
-Work packages 24 to 26 build it; until they are merged, nothing of this section exists.
+Work packages 24 to 26 built it.
 The owner has a Midea PortaSplit, a portable split air conditioner used mainly in summer, already on the home Wi-Fi through Midea's MSmartHome app.
 The owner chose three behaviours: cool by room temperature (on above a threshold, off below it), on a schedule like the heating's (for example the bedroom cooled before bedtime and quiet at night), and off while nobody is home, with presence as the heating uses it.
 Which room the unit stands in is not known yet: it is configuration.
@@ -3083,18 +3055,18 @@ Settled without a question: the numbers of 14.3 (a cooling target of 25 °C at f
 5. **Quiet at night.** Does "quiet" mean cooling with the silent fan and the outdoor unit's silent mode, or no cooling at all?
    Default: silent cooling, by a second schedule; no cooling at night is the main schedule switched off.
 6. **Cooling while the heating is on.** Cooling only while the heating has confirmed every radiator of the room off (C1), or also on a warm day in spring while the heating is still in `auto`?
-   Default: only when confirmed off; in spring you switch the heating's home mode to `off` first, or, once work package 32 is built, its automatic summer mode does after a warm spell (section 5.7).
+   Default: only when confirmed off; in spring you switch the heating's home mode to `off` first, or its automatic summer mode does after a warm spell (section 5.7).
 7. **Presence.** Cooling uses the heating's presence.
    Listing your phones under the heating's `presence` also turns on the heating's away setback in winter.
    Is that what you want, or should cooling have a list of its own?
    Default: shared, as you chose.
-8. **Pre-cooling before you come home** is not planned: the household is mostly home, and the app can switch the unit on from away. Wanted? Default: no.
+8. **Pre-cooling before you come home** is not planned: the app can switch the unit on from away. Wanted? Default: no.
 
 ## 15. Costs
 
 Added on 2 December 2026 by the owner's decision.
-Work packages 27 to 29 build it; work package 30, the allocators by radio, builds the option the owner chose on 5 December 2026 (15.11, question 4), and 31, the monthly information by e-mail, is defined for a choice the owner has not made (15.11).
-Until they are merged, nothing of this section exists.
+Work packages 27 to 29 built it; work package 30, the allocators by radio, built the option the owner chose on 5 December 2026 (15.11, question 4).
+**Planned (work package 31).** The monthly information by e-mail, read from the mailbox, is defined for a choice the owner has not made (15.11).
 The owner wants three things: an overview of what heating and cooling really cost, per day, month and season, on the dashboard and priced with the owner's own prices; a calculator that answers "what if" (one degree less comfort, a longer setback, cooling to 26 instead of 24 °C); and a breakdown per room.
 
 The flat is rented.
@@ -3179,7 +3151,7 @@ Ranked by convenience, as put to the owner on 2 December 2026:
 
 | Way | What it gives | Local? | Verdict |
 |---|---|---|---|
-| **(1) The monthly information** (§ 6a) | The provider's monthly figure (15.1), for the flat, not per radiator, a few days after each month. Asked for at the landlord. Typed in, or picked up from the mailbox if it arrives by e-mail with the figure in the text. | Typed in yes; the mailbox is on the internet | Typed in: part of work package 27, as a check of the radiators' sum (K6). From the mailbox: **the owner decides** (question 5), work package 31, defined but not scheduled. |
+| **(1) The monthly information** (§ 6a) | The provider's monthly figure (15.1), for the flat, not per radiator, a few days after each month. Asked for at the landlord. Typed in, or picked up from the mailbox if it arrives by e-mail with the figure in the text. | Typed in yes; the mailbox is on the internet | Typed in: part of work package 27, as a check of the radiators' sum (K6). From the mailbox: **Planned (work package 31).** **The owner decides** (question 5); defined but not scheduled. |
 | **(2) By hand, from a phone notification** | On the 1st of each month the phone gets one notification per allocator with a text field; the owner stands at the radiator, reads the current value and types it into the notification. The dashboard has the same form for any other moment (a setback week's edges, a reading missed). Every model, per radiator, exact at the moment of reading. | Yes; a notification to a phone outside the home travels through Apple's or Google's push service (section 7), and the answer goes from the app to Home Assistant directly, at home or through the VPN | **The default.** Work package 27. |
 | **(3) By radio** | A receiver on the server picks up the allocators' wireless M-Bus telegrams (868 MHz) and decodes them with wmbusmeters: for the owner's Q caloric 5.5 every 7.5 minutes the current value, last month's value and the reference-date value, per radiator. | Yes | **Chosen by the owner** on 5 December 2026 (question 4), beside (2), which stays the default. Work package 30. |
 | **(4) A camera** | A camera such as an ESP32-CAM with "AI-on-the-edge-device" (jomjol), which reads meters from photographs and reports over MQTT. | Yes | **Considered and not planned**, for the reasons below. |
@@ -3191,7 +3163,8 @@ Each notification carries the allocator and the month it asks for, so an old not
 It goes to the phone named in `input_text.cave_notify_service` (section 6), when that names a companion app's notify action (`notify.mobile_app_...`), the only kind that carries actions.
 When the helper is empty or names another notify action, the reminder is one persistent notification in Home Assistant that lists the allocators due and links to the form on the dashboard, and the guide says so; it is dismissed when their readings are in.
 
-**The monthly information from the mailbox.** Home Assistant's IMAP integration (in core at the pinned version) watches one folder of a mailbox with an IMAP search (by default `UnSeen UnDeleted` in `INBOX`, which catches all new mail) and, at each check, fires an event `imap_content` for the newest message that matches, with its sender, subject and the list of its parts.
+**Planned (work package 31).** **The monthly information from the mailbox.**
+Home Assistant's IMAP integration (in core at the pinned version) watches one folder of a mailbox with an IMAP search (by default `UnSeen UnDeleted` in `INBOX`, which catches all new mail) and, at each check, fires an event `imap_content` for the newest message that matches, with its sender, subject and the list of its parts.
 The message's text (up to 2,048 characters unless configured, at most 30,000) and headers are in the event only if they are chosen in the entry's settings, which by default chooses neither; a custom event template sees the text without putting it into the event.
 Its action `imap.fetch_part` returns an attachment, undecoded.
 Events are recorded in the database, and so in every backup, unless they are excluded.

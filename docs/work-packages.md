@@ -31,6 +31,7 @@ Each work package has one file in [work-packages/](work-packages/): `061-plannin
 - **The state** begins with `outline`, `planned`, `partly built`, `built` or `dropped`. The package's own pull request writes it, as it is true after the merge: never "in review".
 - **A new package** takes the next free number and a file of its own, and changes no other package's file and needs no entry on this page. Where a section written before the files says "this file", it means `docs/work-packages.md`, which is now the package's own file.
 - **Search the concept** for every entity, key, command and variable you change.
+- **The concept says what is built.** What is planned and not built begins with **Planned (work package N).**, and `tests/docs/packages.py` fails when the package named is built or dropped. The history of a change goes into its pull request, not into the concept. A new optional file of a home gets a row in the table of the optional files (concept section 4.5), which a test compares with `ops/cave_ops/integrations.py`.
 - **Whoever writes or reviews a plan** reads more than its `**Reads:**` line, because he judges whether that line is complete.
 
 ## Shared files
