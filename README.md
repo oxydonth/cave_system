@@ -72,7 +72,8 @@ way, from the carriers' e-mails; a home without a parcels configuration has none
 [weather warnings](docs/weather-warnings.md): the German weather service's warnings on the phone and the
 dashboard, with the open windows before a storm, and, if you like, the pollen forecast;
 [the TV](docs/tv.md): what is on, off with "Good night", and short messages on the screen while it
-is on.
+is on. And [the server is silent](docs/server-silent.md): a script on a lamp's plug sends a message when the
+server is off or hangs, which the server cannot tell itself.
 
 Optional, after step 3: [a backup outside the home](docs/offsite.md), the newest backup encrypted on
 storage elsewhere, tested once a month.
