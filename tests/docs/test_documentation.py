@@ -44,6 +44,7 @@ REPOSITORY_ROOTS = (
     "homeassistant",
     "zigbee2mqtt",
     "mosquitto",
+    "shelly",
     ".github",
 )
 REPOSITORY_FILES = {

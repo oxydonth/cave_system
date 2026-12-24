@@ -7,8 +7,8 @@
 * ``demo``: the demo after ``./cave demo`` (``test_scenarios.py``);
 * ``broker``: no stack; ``test_broker_acl.py`` starts the pinned broker on its own;
 * ``cards``: no stack; the cards alone in a browser (``test_cards_browser.py``,
-  ``test_month_card_browser.py`` and ``test_parcels_card_browser.py``), where a missing browser
-  then fails instead of skipping.
+  ``test_month_card_browser.py`` and ``test_parcels_card_browser.py``) and the plug's script
+  (``test_server_silent_script.py``), where a missing browser then fails instead of skipping.
 
 Without ``CAVE_E2E`` everything here is skipped, so ``make test`` passes over it on a machine
 without Docker. The tests talk to Home Assistant only as any other client would, through its REST

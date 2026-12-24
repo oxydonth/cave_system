@@ -17,7 +17,8 @@ name: End-to-end
 #   clean as a fresh one, so that the first-run setup below starts from nothing.
 # - The system's own cards in a real browser against a stub of Home Assistant
 #   (tests/e2e/test_cards_browser.py, test_month_card_browser.py and
-#   test_parcels_card_browser.py), while no container runs.
+#   test_parcels_card_browser.py), and the plug's script against a played plug
+#   (test_server_silent_script.py), while no container runs.
 # - First-run setup on the home's stack (concept section 8, end-to-end level): `./cave init`,
 #   `./cave up`, then tests/e2e/test_first_run.py runs `./cave bootstrap`, checks the result
 #   through Home Assistant's API with the stored script token, runs it again and proves that
@@ -194,6 +195,7 @@ jobs:
         run: |
           uv run --locked pytest tests/e2e/test_cards_browser.py \
             tests/e2e/test_month_card_browser.py tests/e2e/test_parcels_card_browser.py \
+            tests/e2e/test_server_silent_script.py \
             -v -p no:cacheprovider \
             -n 2 --dist worksteal --durations=10
 

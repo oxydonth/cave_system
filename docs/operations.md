@@ -143,6 +143,9 @@ as ntfy.sh, receives the server's name and those words, and anyone who knows the
 them. The URL, with any token in it, is never printed or logged, and goes only to that URL: no
 proxy from the environment is used, and a redirect is not followed (it counts as a failed send).
 
+**When the server itself is silent** (off, frozen, off the network), nothing here can tell you, since all of it runs
+on the server. A small script on a Shelly plug can: [server-silent.md](server-silent.md).
+
 **When.**
 
 * `cave watch`, every five minutes (`cave-watch.timer`, as the service user): once when an incident
