@@ -8,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from cave_ops import versioncheck
 from cave_ops.versioncheck import (
     CLIENT_LIBRARIES,
     PINNED_IMAGES,
@@ -97,6 +98,20 @@ def test_client_libraries_must_match_what_home_assistant_asks_for():
     assert len(problems) == 1
     assert "pyfritzhome" in problems[0]
     assert "cannot be read" in problems[0]
+
+
+def test_a_requirement_with_an_extra_is_found(monkeypatch, tmp_path):
+    """The fritz manifest asks for ``fritzconnection[qr]==...``."""
+    manifest_file = tmp_path / "manifest.json"
+    manifest_file.write_text('{"requirements": ["fritzconnection[qr]==1.15.1"]}', encoding="utf-8")
+
+    class Installed:
+        def locate_file(self, _path):
+            return manifest_file
+
+    monkeypatch.setattr(versioncheck.metadata, "distribution", lambda _name: Installed())
+
+    assert versioncheck.installed_manifest_requirement("fritz", "fritzconnection") == "1.15.1"
 
 
 def test_the_supervisor_client_is_held_to_the_hassio_manifest():

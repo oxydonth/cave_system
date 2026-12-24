@@ -54,6 +54,8 @@ class GuestConfig:
     entity: str
     remind_after: int = REMIND_AFTER
     recipients: tuple[str, ...] = ()
+    #: G13: a new device on the Wi-Fi asks whether a guest stays (``guest_devices.py``).
+    ask_new_devices: bool = False
 
 
 @dataclass(frozen=True, slots=True)

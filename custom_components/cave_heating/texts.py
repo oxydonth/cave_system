@@ -328,6 +328,10 @@ TEXTS: Final = {
         "Der Gastmodus ist seit {days} Tagen an. Schalte ihn aus, wenn er nicht mehr gebraucht "
         "wird.",
     ),
+    "guest_question": both(
+        "A new device is on the Wi-Fi. Is a guest staying?",
+        "Ein neues Gerät ist im WLAN. Bleibt ein Gast?",
+    ),
     # --- the summer mode (5.7, S9) ---
     "heating_title": both("Heating", "Heizung"),
     "mean": both("{value} °C", "{value} °C"),

@@ -102,6 +102,8 @@ ROWS: Final[tuple[Row, ...]] = (
     _heating("holiday", "holiday", _HEATING_GUIDE, block=True, runs="sensor.cave_holiday"),
     _heating("holiday_calendar", "holiday.calendar", _HEATING_GUIDE, needs=("holiday",)),
     _heating("guest_mode", "guest_mode", "docs/phone-and-remote.md"),
+    _heating("guest_new_device", "guest_mode.ask_new_devices", "docs/phone-and-remote.md",
+             needs=("guest_mode",)),
     _heating("mould", "mould", _HEATING_GUIDE, block=True,
              switch="switch.cave_mould_protection", off="warns_only", runs=None),
     _heating("window_reminder", "window_reminder", _HEATING_GUIDE, block=True,
@@ -248,7 +250,7 @@ NEEDS: Final[Mapping[str, tuple[str, Callable[[Files], bool]]]] = {
         name: (f"`{name}`", _block(name))
         for name in (
             "insights", "preheat", "holiday", "mould", "window_reminder", "summer_hints",
-            "leaving_note", "outdoor_temperature", "outdoor_humidity",
+            "leaving_note", "guest_mode", "outdoor_temperature", "outdoor_humidity",
         )
     },
     "presence": ("`presence`", lambda files: bool(files.get("heating", {}).get("presence"))),
@@ -453,6 +455,7 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
         **_no(_NAMING, "entity"),
         **_no(_THRESHOLD, "remind_after"),
         **_no(_PEOPLE, "recipients"),
+        "ask_new_devices": "guest_new_device",
     },
     "cave_heating._INSIGHTS_KEYS": {
         "summary": "insights_summary",

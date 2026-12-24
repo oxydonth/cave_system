@@ -1510,6 +1510,7 @@ stove, an iron or a tap, unless a plug in `also` tells.
 |---|---|---|
 | `cave_heating_leaving` | All phones gone for 10 minutes (from 22:00 to 06:00 the away delay), or at once with "Leaving now"; once a departure | `Window open: Room A. Maybe open: Room B. Still running: Dryer. On: TV.` |
 | `cave_heating_guest_mode` | Only with `guest_mode`: the residents gone for 10 minutes while it is on (from 22:00 to 06:00 the away delay). At most one a day, never lost, only later: if the day's message has been used and the residents are still gone while guest mode is on, it comes at 08:00 the next morning, once, and never between 22:00 and 08:00; a phone that is back or guest mode going off cancels it. After `remind_after` days, from 18:00 to 21:00, and again after as many days ([guests](phone-and-remote.md#6-guests)) | `Guest mode is on: the home keeps running.` |
+| `cave_heating_guest_question` | Only with `guest_mode.ask_new_devices`: ten minutes after a device joins the Wi-Fi that the router had not listed before, from 08:00 to 22:00, once a day at most; removed when guest mode goes on, or after a day ([guests](phone-and-remote.md#6-guests)) | `A new device is on the Wi-Fi. Is a guest staying?` |
 
 The text does not say that somebody left, but whoever knows this system can tell from the fact that
 the note came. So hide its text on a locked phone:

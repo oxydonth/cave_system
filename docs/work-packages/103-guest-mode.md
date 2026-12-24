@@ -1,6 +1,6 @@
 # WP103 — Guest mode
 
-**State:** partly built: step 1 is built (concept section 5.19), steps 2 and 3 are not. Planned on 24 December 2026, revised the same day after a review. Three steps, one pull request each; every step can be installed without the later ones.
+**State:** partly built: steps 1 and 3 are built (concept section 5.19), step 2 is not. Planned on 24 December 2026, revised the same day after a review. Three steps, one pull request each; every step can be installed without the later ones.
 
 **Depends on:** 42, 66, 82, 90, 102
 
@@ -178,7 +178,7 @@ By default every room keeps its schedule: a guest is cold in no room, and nobody
 **Rules**
 
 - **G13 It asks, it never decides.** A new device leads to one message with one button, "Open dashboard" (a link to the start view, where the tile is). Nothing listens for an answer, and no button switches anything, as section 6 says. Rejected: a button that switches guest mode on; it would switch the heating from afar and stop the camera with one tap on a phone, and from afar it needs the VPN just as the dashboard does.
-- **G14 What counts as new.** A `device_tracker` created in the registry whose device is known only by a network address: no identifiers of an integration, the test "Device unavailable" already uses for a router's clients. Not counted: what comes while Home Assistant starts or in the first hour after the router's integration was added, more than five within ten minutes (a new or reset router), and a device that was asked about before.
+- **G14 What counts as new.** A `device_tracker` created in the registry whose device is known only by a network address: no identifiers of an integration and no other enabled entities than a router's (trackers, switches, buttons), as "Device unavailable" tells a router's clients. Not counted: what comes while Home Assistant starts or in the first hour after the router's integration was added, more than five within ten minutes (a new or reset router), and a device that was asked about before.
 - **G15 One question at a time, one a day.** Devices that join within ten minutes, or while a question is open, are one question: a guest brings a phone, a watch and a laptop. It is asked from 08:00 to 22:00, otherwise the next morning, and not while guest mode is on. It is removed when guest mode goes on, or after 24 hours.
 - **G16 Never twice for the same device.** Kept for that: for each device asked about, a keyed hash of its address and the date, at most 200, for 12 months. No name and no address.
 - **G17 Nobody is watched.** No tracker is enabled, and nothing records when the device comes or goes.

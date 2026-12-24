@@ -50,6 +50,8 @@ from .dry_air import Conditions as DryConditions
 from .dry_air import DryAir, DryAirConfig, RoomSpec
 from .dry_air import Reading as DryReading
 from .features import Feature, OptionalFeature
+from .guest_devices import KEY as QUESTION_KEY
+from .guest_devices import NewDevices, new_client
 from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestConfig, GuestMode
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
@@ -865,6 +867,112 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
             return self.instance is guest and guest.standing == standing
 
         host.send_guest(outcome.message, guest.config.recipients, still)
+
+
+class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
+    """The question about a new device (concept section 5.19, G13 to G17), only with
+    ``guest_mode.ask_new_devices``: without it nothing listens to the registry and nothing is
+    stored."""
+
+    name = "the question about a new device"
+    key = "guest_devices"
+    host: HeatingRuntime
+
+    def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
+        super().__init__(host, stored)
+        self._unsub: CALLBACK_TYPE | None = None
+        #: The recipients of a question that stands from before a start at which it is off.
+        self._orphan: tuple[str, ...] | None = None
+
+    def block(self, config: HeatingConfig) -> GuestConfig | None:
+        guest = config.guest_mode
+        return guest if guest is not None and guest.ask_new_devices else None
+
+    def create(self, block: GuestConfig, config: HeatingConfig, now: datetime) -> NewDevices:
+        return NewDevices(dt_util.get_default_time_zone(), block.recipients)
+
+    def restore_into(self, instance: NewDevices, stored: Mapping[str, Any], now: datetime) -> None:
+        instance.restore(stored, now)
+
+    def reconfigure(
+        self, instance: NewDevices, block: GuestConfig, config: HeatingConfig, now: datetime
+    ) -> None:
+        instance.recipients = block.recipients
+
+    def configure(self, config: HeatingConfig, now: datetime) -> None:
+        stored = self.kept
+        if self.block(config) is None and self.instance is None and stored is not None:
+            gone = NewDevices(dt_util.get_default_time_zone())
+            gone.restore(stored, now)
+            self._orphan = gone.withdraw()
+        super().configure(config, now)
+        if self.host.started:
+            self.started(now)
+
+    def settled(self, config: HeatingConfig, now: datetime) -> None:
+        if self._unsub is None:
+            self._unsub = self.host.hass.bus.async_listen(
+                er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry
+            )
+
+    def drop(self, instance: NewDevices | None, now: datetime) -> None:
+        self.stopping(now)
+        if instance is not None and (sent_to := instance.withdraw()) is not None:
+            self.host.clear_hint(QUESTION_KEY, sent_to)
+
+    def stopping(self, now: datetime) -> None:
+        if self._unsub is not None:
+            self._unsub()
+            self._unsub = None
+
+    def started(self, now: datetime) -> None:
+        orphan, self._orphan = self._orphan, None
+        if orphan is not None:
+            self.host.clear_hint(QUESTION_KEY, orphan)
+
+    @callback
+    def _on_registry(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        # G14: only an entry that is created; a rename, a new entity_id or a tracker that is
+        # enabled is an update.
+        if event.data["action"] != "create":
+            return
+        entity_id = event.data["entity_id"]
+        self.host.hook(self, "a new entity", partial(self._hear, entity_id), _unheard)
+
+    def _hear(self, entity_id: str) -> None:
+        devices, host = self.instance, self.host
+        # What comes while Home Assistant starts does not count (G14).
+        if devices is None or not host.started:
+            return
+        now = dt_util.utcnow()
+        if (address := new_client(host.hass, entity_id, now)) is not None:
+            devices.seen(address, now)
+            host.evaluate()
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        devices = self.instance if self.host.started else None
+        return [] if devices is None else [devices.next_deadline(now)]
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        devices, host = self.instance, self.host
+        if devices is None or not host.started:
+            return
+        outcome = devices.step(now, host.guest_on)
+        if outcome.clear is not None:
+            host.clear_hint(QUESTION_KEY, outcome.clear)
+        if outcome.message is None:
+            return
+        until = devices.until
+
+        def still() -> bool:
+            """Removed before it went: then it does not go."""
+            return self.instance is devices and devices.until == until
+
+        host.send_guest(outcome.message, devices.sent_to, still)
+
+
+def _unheard() -> None:
+    """What a registry event that failed gives: nothing."""
 
 
 class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):

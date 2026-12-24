@@ -182,6 +182,7 @@ timing: {}                      # optional; see below
 | `dry_air.recipients` | none | As `airing_reminder.recipients`. |
 | `leaving_note` | none | The note of what is open or on (below). It needs `presence`. `leaving_note: {}` takes every default. |
 | `guest_mode` | none | Guest mode (below): while it is on, the home is not set back. `entity` is required. |
+| `guest_mode.ask_new_devices` | `false` | `true`: a new device on the Wi-Fi asks whether a guest is staying (below). |
 | `leaving_note.after` | `"00:10:00"`, or `away_delay` where shorter | How long all phones have been gone before the note; 10 seconds to `away_delay`. From 22:00 to 06:00 `away_delay` counts. |
 | `leaving_note.only_when_cold` | `false` | `true`: windows only while it is cold enough for the window reminder. |
 | `leaving_note.machines` | `true` | Name the machines of the laundry that are running. |
@@ -1028,6 +1029,7 @@ guest_mode:
   entity: input_boolean.guest_mode   # yours; it may also be a room's schedule
   # remind_after: 3                  # days from 1 to 14
   # recipients: [notify.mobile_app_phone]   # without it, the phone of input_text.cave_notify_service
+  # ask_new_devices: true            # a new device on the Wi-Fi asks
 ```
 
 - While it is on, `binary_sensor.cave_home_occupied` is `on`: rooms, lamps, cooling and the camera behave as with somebody home. It switches no device itself.
@@ -1037,6 +1039,8 @@ guest_mode:
 - Switched off in an empty home, the away delay begins at that moment.
 - A helper that is unavailable or gone keeps its last reading; a repair notice says so.
 - The block needs neither `presence` nor `holiday`. `entity` is an `input_boolean` that does not start with `cave_` and is not listed in `presence`.
+
+**A new device asks** (`ask_new_devices: true`, default `false`; rules G13 to G17): when a router integration creates the `device_tracker` of a client it has not listed before, one message (`cave_heating_guest_question`) asks whether a guest stays. It switches nothing, enables no tracker and keeps only a keyed hash of the address and a date; the diagnostics do not include it. What counts and what a household needs for it: [docs/phone-and-remote.md, "Guests"](../../docs/phone-and-remote.md#6-guests).
 
 **A helper that stands in `presence` today:** install the release first, which alone changes nothing. Then, in one edit, take the helper out of `presence` and add the block, and run `./cave apply`, also while the helper is on.
 

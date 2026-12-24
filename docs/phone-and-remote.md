@@ -173,6 +173,7 @@ If somebody stays with you, one switch keeps the home running after you have lef
      entity: input_boolean.guest_mode
      # remind_after: 3                  # days from 1 to 14
      # recipients: [notify.mobile_app_phone]   # without it, the phone of input_text.cave_notify_service
+     # ask_new_devices: true            # a new device on the Wi-Fi asks (below)
    ```
 
    The helper must not stand in `presence` as well. If it does today, install the release first, then take it out of `presence` and add the block in one edit.
@@ -191,9 +192,21 @@ While it is on:
 
 **Forgotten on**, the home is heated and cooled, the camera does not watch and a holiday's warm-up does not run, until somebody acts on a message. **Forgotten off**, everything is set back after the away delay; you can switch it on from afar over the VPN.
 
-**Fair to tell the guest:** while guest mode is on, the camera does not watch for movement, and heating and lamps follow their schedules.
+**A new device on the Wi-Fi asks** (`ask_new_devices: true`). If you tend to forget the switch: when a device joins that the router has not listed before, one message asks "A new device is on the Wi-Fi. Is a guest staying?", with a button that opens the dashboard, where the switch is. It switches nothing and listens for no answer.
 
-**Going back by hand** to a release without guest mode: take the block out first, such a release refuses it by name.
+It needs FRITZ!Box Tools with "Enable network device tracking" on (**Settings > Devices & services > FRITZ!Box Tools > Configure**; on unless it was switched off), or another router integration that adds a device and a tracker for each client. Do not enable the trackers: the question does not need them.
+
+- It asks ten minutes after the device joins, from 08:00 to 22:00, else the next morning; once a day at most, and once for several devices that come together. The message is removed when you switch guest mode on, or after a day.
+- It does not ask while guest mode is on, about a device it asked about in the last 12 months, about what joins while Home Assistant starts or in the first hour after adding the router's integration, or when more than five come at once (a new or reset router).
+- Not every guest is asked about: not one who does not use the Wi-Fi, nor one whose device the router still knows, nor one whose phone the box lists before it has given it an address, nor one who arrives while an earlier question stands (their device is taken as part of it, and not asked about for 12 months). A new plug or television of yours asks too. So does a device of your own that the box had forgotten.
+- Away from home the message arrives, but the dashboard opens only over the VPN.
+
+To see that it works, join a device that has never been on the Wi-Fi.
+
+**Fair to tell the guest:** while guest mode is on, the camera does not watch for movement, and heating and lamps follow their schedules.
+With `ask_new_devices` also say: "When your phone joins our Wi-Fi, our system asks us once whether a guest is staying. It does not record when you come and go. It keeps a coded form of your phone's address and the day it asked, for up to a year, so that it does not ask again." With or without it, the router and Home Assistant's registry hold the names and addresses of the devices that joined, and when they were first seen, and so do the backups.
+
+**Going back by hand** to a release without guest mode: take the block out first, such a release refuses it by name. To a release that has guest mode without the question about a new device, take out the key `ask_new_devices` first, for the same reason.
 
 ## Sources
 
