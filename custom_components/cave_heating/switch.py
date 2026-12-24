@@ -2,8 +2,9 @@
 (concept section 5.9, P10), ``switch.cave_window_reminder`` (concept section 5.10), the
 holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11) and
 ``switch.cave_mould_protection`` (concept section 5.12, M9), ``switch.cave_airing_reminder``
-(concept section 5.14), ``switch.cave_summer_hints`` (concept section 5.15) and
-``switch.cave_dry_air`` (concept section 5.17)."""
+(concept section 5.14), ``switch.cave_summer_hints`` (concept section 5.15),
+``switch.cave_dry_air`` (concept section 5.17) and ``switch.cave_leaving_note`` (concept section
+5.18)."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import AIRING_REMINDER, DRY_AIR, SUMMER_HINTS
+from .const import AIRING_REMINDER, DRY_AIR, LEAVING_NOTE, SUMMER_HINTS
 from .entity import HomeEntity
 from .runtime import HOLIDAY, MOULD_PROTECTION, PREHEAT, WINDOW_REMINDER
 
@@ -48,6 +49,9 @@ async def async_setup_entry(
         if DRY_AIR in keys:
             runtime.home_extras.add(DRY_AIR)
             entities.append(DryAirSwitch(runtime))
+        if LEAVING_NOTE in keys:
+            runtime.home_extras.add(LEAVING_NOTE)
+            entities.append(LeavingNoteSwitch(runtime))
         if HOLIDAY in keys:
             entities += [HolidaySwitch(runtime), HolidayWarmupSwitch(runtime)]
         if MOULD_PROTECTION in keys:
@@ -330,3 +334,40 @@ class MouldProtectionSwitch(HomeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """End every protection; each room returns to what rows 4b to 8 give it."""
         self.runtime.set_mould_protection(False)
+
+
+class LeavingNoteSwitch(HomeEntity, SwitchEntity):
+    """On: the note of what is still open or on is sent (concept section 5.18). Off: none is, and
+    the window reminder's message at leaving stays away too (J9).
+
+    The state is kept in the controller's state file, not restored by Home Assistant; it is on
+    the first time the switch appears. The attribute ``last``, which the recorder does not keep,
+    says what came of the last time.
+    """
+
+    _attr_translation_key = LEAVING_NOTE
+    _unrecorded_attributes = frozenset({"last"})
+
+    def __init__(self, runtime: HeatingRuntime) -> None:
+        """Set the entity ID ``switch.cave_leaving_note``."""
+        super().__init__(runtime, "switch", LEAVING_NOTE)
+
+    @property
+    def is_on(self) -> bool:
+        """Whether the note is sent."""
+        leaving = self.runtime.leaving
+        return leaving is not None and leaving.switch_on
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``last``: ``sent``, ``nothing``, ``came_back``, ``switched_off`` or ``failed``."""
+        leaving = self.runtime.leaving
+        return {"last": leaving.last if leaving is not None else None}
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Send the note."""
+        self.runtime.set_leaving_note(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Send none."""
+        self.runtime.set_leaving_note(False)

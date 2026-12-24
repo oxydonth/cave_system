@@ -100,6 +100,27 @@ def test_the_validator_refuses_what_heating_yaml_names(
     assert tv.main([str(file)]) == 2
 
 
+def test_the_tv_itself_may_be_named_in_the_note_at_leaving_and_nowhere_else(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    heating = yaml.safe_load(HEATING.read_text(encoding="utf-8"))
+    source = tmp_path / "heating.yaml"
+    file = tmp_path / "tv.yaml"
+    file.write_text(yaml.safe_dump(FULL), encoding="utf-8")
+
+    def checked(also: str, **elsewhere: str) -> int:
+        note = {"also": [{"entity": also, "name": "TV"}]}
+        source.write_text(
+            yaml.safe_dump(heating | {"leaving_note": note} | elsewhere), encoding="utf-8"
+        )
+        return tv.main([str(file), "--heating", str(source)])
+
+    assert checked(FULL["tv"]) == 0
+    assert checked(FULL["tv"], outdoor_temperature=FULL["tv"]) == 1
+    assert checked(FULL["cast"]) == 1
+    assert "heating.yaml" in capsys.readouterr().err
+
+
 def files(directory: Path, data: dict[str, Any] | None) -> set[str]:
     """Generate the dashboard and the automations for a ``tv.yaml`` into ``directory``."""
     arguments = [str(HEATING), str(directory / "heating_dashboard.yaml")]

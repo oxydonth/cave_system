@@ -4575,7 +4575,7 @@ So **one degree less will nearly always end in "cannot tell"**, with daily readi
 
 ### WP90 — A note when everybody has left
 
-**State:** step 1 built (23 December 2026); step 2 planned, waits for the owner's go-ahead. Two pull requests; step 1 was a small correction of a message that exists.
+**State:** step 1 built (23 December 2026), step 2 built (24 December 2026). Two pull requests; step 1 was a small correction of a message that exists.
 
 **Is it worth it?** Step 1: yes, in every home with window contacts; it is built. Step 2: yes, but it is only as good as what the home measures. In a home without window contacts and without measuring plugs it can name little more than a guess, and a window opened shortly before leaving is not yet guessed then. If neither contacts nor plugs are planned, step 2 can wait for them.
 
@@ -4714,7 +4714,7 @@ So **one degree less will nearly always end in "cannot tell"**, with daily readi
 5. May the note say that the TV is on? *Recommended: yes, only its name, by an entry in `also`.*
 6. The lock screen: is the neutral text with the phones' own setting enough? *Recommended: yes. Set both phones so that the text shows only when unlocked.*
 7. Answered: step 1 is built.
-8. Should the holiday's message (H7) become as careful with step 2, with "The warm-up has begun" and a way to the dashboard, and without the end of the holiday? *Recommended: yes.*
+8. Answered on 24 December 2026: yes. The holiday's message (H7) says "The warm-up has begun." under the title "Heating", with the way to the dashboard and without the end of the holiday; when someone is home already it says "The rooms follow their schedule again."
 
 ### WP91 — A shared shopping list and the day's appointments
 

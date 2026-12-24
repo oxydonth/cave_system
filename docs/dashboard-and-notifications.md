@@ -265,6 +265,11 @@ is counted. The tile's dialog (hold the tile) shows the attribute `last`, which 
 reminder judged last: the day, the result, the rooms named and the dew points. That is where to
 look when a morning was quiet. Without the key there is no tile.
 
+**The note's switch.** With `leaving_note` in `heating.yaml` (concept section 5.18) the home's
+section has a tile of `switch.cave_leaving_note` after the other reminders'; a tap switches it. Off,
+no note is sent (and the window reminder's message at leaving stays replaced). Without the key there
+is no tile.
+
 **The summer hints.** With `summer_hints` in `heating.yaml` (concept section 5.15) the home's section
 has a tile of `switch.cave_summer_hints` after the airing reminder's. It governs the messages only;
 the tile's dialog shows the attribute `last`, which says what each hint found. A room marked
@@ -1319,7 +1324,7 @@ message of its own. A room without a thermostat is covered through `other_rooms`
 | `cave_heating_window_<room id>` | A window contact of the room has been open for `delay`, then every `repeat_every` | `Bad: a window has been open for 20 minutes, since 07:12, and it is 3 °C outside. Close it once the room is aired.`; the last ends `This is the last reminder until it has been closed.` |
 | `cave_heating_window_<room id>` | The same for a window found open when Home Assistant started, whose real start is not known | `Bad: a window has been open since at least 07:12, when Home Assistant started, and it is 3 °C outside. Close it once the room is aired.` |
 | `cave_heating_window_<room id>` | Only with `detection: true`, in a room without contacts: once, `delay` after the thermostat's window detection began, unless the room's sensor shows it warming again | `Bad: the thermostat noticed an open window at 07:12, 20 minutes ago, and it is 3 °C outside. It cannot tell whether the window has been closed since: if it is still open, close it.` |
-| `cave_heating_windows_away` | The home becomes away while a contact shows a window open (`on_leaving`) | `A window is still open: Badezimmer since 07:12, Bad since 09:40.` |
+| `cave_heating_windows_away` | The home becomes away while a contact shows a window open (`on_leaving`); not sent while `heating.yaml` has `leaving_note` (below) | `A window is still open: Badezimmer since 07:12, Bad since 09:40.` |
 
 Each repeat replaces the room's notification in the bell and goes to the phone again, where on
 the Home Assistant app it replaces the last one too. After a restart the last reminder of a window
@@ -1385,18 +1390,12 @@ twice; while the switch is unavailable, or without `window_reminder`, every room
 left open** as before.
 
 **Holiday mode** (only with `holiday:` in `heating.yaml`) sends one notification per holiday
-through the same script, titled "Holiday", with the id `cave_heating_holiday`, when the warm-up
+through the same script, titled "Heating", with the id `cave_heating_holiday`, when the warm-up
 for the return begins (concept section 5.11; `custom_components/cave_heating/README.md`, "Holiday
-mode"): "The holiday lasts until Fri 11 Jan, 15:00. The warm-up for the return has begun: every
-room that is switched on heats to 26 °C until someone is home, at the latest until Fri 11 Jan,
-17:00. Then the rooms follow their schedule again." A room with `follows_away: false` in
-`heating.yaml`, which the holiday does not reach, is named after the time: ", except
-Gästezimmer, which keeps its schedule". It names the end in the home's time zone; for
-an all-day event in the calendar its last day without a time ("The holiday lasts until the end of
-Fri 11 Jan."). When someone is home as it begins it says "Someone is home as the warm-up for
-the return begins, so the holiday ends now and every room follows its schedule again." It is not
-sent again for the same holiday, also not after a restart. On the phone app it carries the button **Open
-dashboard** ("Buttons on the phone", above).
+mode"): "The warm-up has begun." When someone is home as it begins it says "The rooms follow their
+schedule again." A locked phone shows it to anybody, so it names no holiday and no time; the
+holiday's card shows them. It is not sent again for the same holiday, also not after a restart. On
+the phone app it carries the button **Open dashboard** ("Buttons on the phone", above).
 
 **The mould guard** (only with `mould:` in `heating.yaml`) comes from `cave_heating` through the
 same script, titled "Mould risk", when a room's air is so damp for its temperature that the
@@ -1431,6 +1430,31 @@ A boost, a temperature set by hand, an open window's pause, a room switched off 
 `rooms`; while it is unavailable, or without `mould`, every room gets **High humidity** as before.
 A room without a thermostat (`watched_rooms`) with a humidity sensor is in the guard and in the
 switch's `rooms` as a heated room is, but the protection never applies to it: nothing can heat it.
+
+**The note of what is open or on** (only with `leaving_note:` in `heating.yaml`; concept section
+5.18; `custom_components/cave_heating/README.md`, "The note of what is open or on"). When the home
+has been left, one message says what is still open or on. If there is nothing, there is no message.
+**No message does not mean that everything is closed.** (German: "Keine Nachricht heißt nicht, dass
+alles zu ist. Sieh im Zweifel auf dem Dashboard nach.") It knows only what the home measures: not a
+stove, an iron or a tap, unless a plug in `also` tells.
+
+| Notification id | When | Text |
+|---|---|---|
+| `cave_heating_leaving` | All phones gone for 10 minutes (from 22:00 to 06:00 the away delay), or at once with "Leaving now"; once a departure | `Window open: Room A. Maybe open: Room B. Still running: Dryer. On: TV.` |
+
+The text does not say that somebody left, but whoever knows this system can tell from the fact that
+the note came. So hide its text on a locked phone:
+
+- **Android:** the app's notifications follow the phone's setting for sensitive content, since their
+  visibility is `private` unless set otherwise. In the phone's settings for notifications, set the
+  lock screen to hide sensitive content
+  ([Companion app, basic notifications](https://companion.home-assistant.io/docs/notifications/notifications-basic/)).
+- **iPhone:** Settings, Notifications, Show Previews, "When Unlocked"
+  ([Apple's guide](https://support.apple.com/guide/iphone/change-notification-settings-iph7c3d96bab/ios)).
+
+It goes to `recipients`, or without them to the phone of the helper; the message is removed, from the
+interface and each phone, when somebody returns, the mode is taken back from `away`, nothing it named
+holds any more, or after 12 hours.
 
 **The airing reminder** (only with `airing_reminder:` and `outdoor_humidity:` in `heating.yaml`;
 the outdoor temperature and humidity must be measured at the same place, best by one device: a

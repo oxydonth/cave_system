@@ -211,7 +211,7 @@ async def test_the_holiday_and_its_warm_up_leave_the_guest_room_on_its_schedule(
 ) -> None:
     """The owner's decision: a room with ``follows_away: false`` is kept out of the holiday
     (row 4b) and its warm-up (row 4c) as out of away, so guests can have their 24 °C while the
-    owners are on holiday; the warm-up's message names it (H7)."""
+    owners are on holiday; the warm-up's message says nothing of it, nor of a holiday (H7)."""
     told = await holiday_home(hass, home, follows_away=False)
     await home.advance(freezer, 3 * SEC)
     assert shown(home, LIVING) == (8.0, "away", "holiday")
@@ -227,11 +227,7 @@ async def test_the_holiday_and_its_warm_up_leave_the_guest_room_on_its_schedule(
     await home.advance(freezer, 3 * SEC)
     assert shown(home, GUEST) == (8.0, "eco", "eco")
     (message,) = told
-    assert "heats to 26 °C until " in message
-    assert message.endswith(
-        ", except Gästezimmer, which keeps its schedule. Then the rooms follow their schedule "
-        "again."
-    )
+    assert message == "The warm-up has begun."
 
 
 @pytest.mark.parametrize("follows_away", [None, True])
@@ -244,8 +240,7 @@ async def test_with_the_key_unset_or_true_the_holiday_holds_the_room_as_before(
     assert shown(home, GUEST) == (8.0, "away", "holiday")
     await home.advance(freezer, timedelta(hours=3))
     assert shown(home, GUEST) == (26.0, "boost", "warmup")
-    (message,) = told
-    assert "except" not in message
+    assert told == ["The warm-up has begun."]
 
 
 async def test_a_reload_that_sets_the_key_takes_the_room_out_of_away_at_once(

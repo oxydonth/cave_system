@@ -27,7 +27,7 @@ notify: notify.living_room_tv            # optional, from Android TV notificatio
 receiver: false                          # optional: true if the sound goes through another device
 ```
 
-Both `media_player` entities often have the same name. Open each entity and look at its integration: `tv` is the one of Android TV Remote, `cast` the one of Google Cast. Then run `./cave apply`. It names every field that is wrong. No entity of `heating.yaml` and no `cave_...` entity is accepted.
+Both `media_player` entities often have the same name. Open each entity and look at its integration: `tv` is the one of Android TV Remote, `cast` the one of Google Cast. Then run `./cave apply`. It names every field that is wrong. No entity of `heating.yaml` is accepted, except that `leaving_note.also` may name the `tv` entity, and no `cave_...` entity.
 
 Set `receiver: true` when the sound comes out of a receiver or soundbar that the TV cannot turn up or down. Then "louder" and "quieter" are gone from the dashboards, because they would do nothing.
 

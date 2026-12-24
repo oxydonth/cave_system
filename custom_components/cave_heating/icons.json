@@ -15,6 +15,9 @@
       "holiday_warmup": {
         "default": "mdi:radiator"
       },
+      "leaving_note": {
+        "default": "mdi:bell-ring-outline"
+      },
       "mould_protection": {
         "default": "mdi:shield-off-outline",
         "state": {

@@ -448,6 +448,14 @@
           }
         }
       },
+      "leaving_note": {
+        "name": "Note: open or on",
+        "state_attributes": {
+          "last": {
+            "name": "Last result"
+          }
+        }
+      },
       "airing_reminder": {
         "name": "Airing reminder",
         "state_attributes": {

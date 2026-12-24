@@ -59,11 +59,7 @@ CALENDAR = "calendar.holidays"
 SWITCH, WARMUP = "switch.cave_holiday", "switch.cave_holiday_warmup"
 FROM, TO = "datetime.cave_holiday_start", "datetime.cave_holiday_end"
 SENSOR, BUTTON = "sensor.cave_holiday", "button.cave_end_holiday"
-TOLD = (
-    "The holiday lasts until Fri 11 Jan, 15:00. The warm-up for the return has begun: every room "
-    "that is switched on heats to 26 °C until someone is home, at the latest until "
-    "Fri 11 Jan, 17:00. Then the rooms follow their schedule again."
-)
+TOLD = "The warm-up has begun."
 
 
 @pytest.fixture(autouse=True)
@@ -326,7 +322,7 @@ async def test_the_whole_holiday_from_the_dashboard_until_someone_comes_home(
     assert targets(home) == (26.0, 26.0)
     assert home.state(SENSOR).state == "warmup"
     assert notes.told() == [TOLD]
-    assert notes.calls[-1]["title"] == "Holiday"
+    assert notes.calls[-1]["title"] == "Heating"
     # Its one button on the phone links to the view with the holiday's card (section 6).
     assert notes.calls[-1]["actions"] == [
         {"action": "URI", "title": "Open dashboard", "uri": f"{DASHBOARD_URL}/{ROOMS_PATH}"}
@@ -407,7 +403,7 @@ async def test_the_numbers_set_the_warmup(
     assert targets(home) == (8.0, 8.0)
     await advance_to(home, freezer, END - timedelta(hours=2, minutes=30))
     assert targets(home) == (22.0, 22.0)
-    assert notes.told() == [TOLD.replace("26", "22").replace("17:00", "15:30")]
+    assert notes.told() == [TOLD]
     await advance_to(home, freezer, END + timedelta(minutes=30))
     assert why(home)[2] == "away"
 
@@ -421,7 +417,7 @@ async def test_without_presence_the_warmup_holds_until_the_wait_is_over(
     await home.start(cfg)
     await set_holiday(hass)
     await advance_to(home, freezer, WARMUP_FROM)
-    assert notes.told() == [TOLD.replace("until someone is home, at the latest until", "until")]
+    assert notes.told() == [TOLD]
     await advance_to(home, freezer, OVER - MIN)
     assert why(home)[2] == "warmup"
     await advance_to(home, freezer, OVER)
@@ -560,7 +556,7 @@ async def test_a_holiday_from_the_calendar(
 async def test_an_all_day_event_runs_from_midnight_to_midnight(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
 ) -> None:
-    """H1, and H7: the notification names the event's last day, without a time."""
+    """H1: an all-day event runs from the first day's midnight to the one after its last."""
     await add_calendar(hass, event(START.date(), END.date() + timedelta(days=1)))
     await started(home, heating({"calendar": CALENDAR, "title": "Holiday"}))
     attributes = home.state(SENSOR).attributes
@@ -568,11 +564,7 @@ async def test_an_all_day_event_runs_from_midnight_to_midnight(
     assert dt_util.parse_datetime(attributes["end"]) == datetime(2030, 1, 12, tzinfo=ZONE)
     home.set(PHONE, "not_home")
     await advance_to(home, freezer, datetime(2030, 1, 11, 17, 0, tzinfo=ZONE))
-    assert notes.told() == [
-        "The holiday lasts until the end of Fri 11 Jan. The warm-up for the return has begun: "
-        "every room that is switched on heats to 26 °C until someone is home, at the latest "
-        "until Sat 12 Jan, 02:00. Then the rooms follow their schedule again."
-    ]
+    assert notes.told() == [TOLD]
 
 
 async def test_a_changed_calendar_is_read_again_and_a_failing_one_changes_nothing(

@@ -913,13 +913,20 @@ def test_each_automation_calls_only_what_it_may(
 
 
 def test_no_other_generator_names_the_tvs_entities() -> None:
-    """The heating, the garage door, the cooling and the lamps decide nothing by the TV (F6)."""
+    """The heating, the garage door, the cooling and the lamps decide nothing by the TV (F6).
+
+    One exception: the note at leaving may name the TV as something that is on (J8, section 5.18).
+    That is the one line below, the kinds of entity its ``also`` takes; it stands there once."""
+    also = '_ALSO_DOMAINS: Final = ("switch", "binary_sensor", "input_boolean", "media_player")'
     root = Path(__file__).resolve().parents[2]
     used = [root / "tools" / "lamps.py", root / "tools" / "cameras.py"]
     for folder in ("cave_heating", "cave_garage", "cave_cooling"):
         used += sorted((root / "custom_components" / folder).glob("*.py"))
     for path in used:
         text = path.read_text(encoding="utf-8")
+        if path.name == "schema.py" and path.parent.name == "cave_heating":
+            assert text.count(also) == 1
+            text = text.replace(also, "")
         for name in ("media_player", "nfandroidtv", "cave_tv", "tv.yaml"):
             assert name not in text, (path.name, name)
 
