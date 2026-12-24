@@ -3,7 +3,7 @@
 A cycle is a list of steps, each the moment from the cycle's start (in seconds) from which the
 machine draws a power (in watts) until the next step; after the last step it draws the last
 step's power. The figures are typical of the machines, not a recording: the plan of work package
-55 gives them (docs/work-packages.md, "WP55"), and they hold no date and no time of day.
+55 gives them (docs/work-packages/055-laundry-done.md), and they hold no date and no time of day.
 
 * **The washing machine**: water and a first wash at 150 W, heating the water at about 2 kW,
   washing at 100 to 300 W with pauses near 2 W of up to four minutes, rinsing, spinning at 450 W,
