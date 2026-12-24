@@ -331,6 +331,11 @@ class Paths:
         """What ``cave watch`` and the alerts have already said (``alert.py``)."""
         return self.data / ".cave" / "watch.json"
 
+    @property
+    def silence_record(self) -> Path:
+        """What the silence alarm remembers (``silence.py``)."""
+        return self.data / ".cave" / "silence.json"
+
     def container_path(self, host_path: Path) -> str | None:
         """The path of a file inside the Home Assistant container, if it is under ``/config``."""
         try:

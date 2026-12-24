@@ -24,9 +24,10 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -80,6 +81,21 @@ def e2e_stack() -> str:
 @pytest.fixture(autouse=True)
 def network(socket_enabled: None) -> None:
     """Home Assistant's test plugin blocks sockets in every test; these talk to the real stack."""
+
+
+@pytest.fixture(autouse=True)
+def writers_ended() -> Iterator[None]:
+    """Let the threads that wrote Playwright's files end before the test library counts threads.
+
+    For a file such as ``page.screenshot(path=...)`` Playwright starts a thread of its own event
+    loop's default executor (``asyncio_0``), and closes that loop without waiting for the thread,
+    so a test could end before it is gone. One that still runs after five seconds is left for the
+    library to report."""
+    yield
+    until = time.monotonic() + 5  # for all of them together
+    for thread in threading.enumerate():
+        if thread.name.startswith("asyncio_"):
+            thread.join(max(0.0, until - time.monotonic()))
 
 
 @dataclass

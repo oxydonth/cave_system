@@ -39,7 +39,7 @@ def test_unset_nothing_leaves_the_server(ctx, alert_endpoint, journal, monkeypat
     def no_send(*args):
         raise AssertionError("a send was tried")
 
-    monkeypatch.setattr(alert, "_post", no_send)
+    monkeypatch.setattr(alert, "post", no_send)
 
     for value in (None, "", "   "):
         if value is not None:
@@ -177,6 +177,42 @@ def test_a_name_that_never_resolves_costs_no_more_than_the_timeout(ctx, monkeypa
     assert time.monotonic() - started < 2.0
     answered.set()
     _join_abandoned_sends()
+
+
+def test_a_first_address_that_never_answers_does_not_use_up_the_alert_s_time(
+    ctx, alert_endpoint, journal, monkeypatch
+):
+    """An IPv6 path that swallows the connection: the alert goes out over IPv4 all the same."""
+    port = alert_endpoint.server.server_address[1]
+    dead = "2001:db8::1"
+    real = socket.socket
+    given = []
+
+    class Swallowing(real):
+        def connect(self, address):
+            if address[0] == dead:
+                given.append(self.gettimeout())
+                threading.Event().wait(self.gettimeout())
+                raise TimeoutError("timed out")
+            super().connect(address)
+
+    monkeypatch.setattr(socket, "socket", Swallowing)
+    monkeypatch.setattr(alert, "CONNECT", 0.2)
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", (dead, port, 0, 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port)),
+        ],
+    )
+    ctx.env["CAVE_ALERT_URL"] = f"http://ntfy.example.test:{port}/cave-alerts"
+
+    assert alert.send(ctx, "title", "body") == alert.Sent(True)
+
+    assert given == [0.2]
+    assert len(alert_endpoint.received) == 1
+    assert journal == ["cave alert sent: title"]
 
 
 def test_a_proxy_in_the_environment_is_not_used(ctx, alert_endpoint, monkeypatch):

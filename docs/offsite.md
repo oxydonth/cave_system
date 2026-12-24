@@ -268,7 +268,7 @@ was corrected while the backup was made (the night's run says so when it uploads
 If it says that no key opens the file, you have not read in the key of that time; a file that is
 damaged says the same, so try the next older one.
 
-**7. Restore it**, and finish as [Onto a new server](operations.md#onto-a-new-server), steps 4 to 6:
+**7. Restore it**, and finish as [Onto a new server](operations.md#onto-a-new-server), steps 4 to 7:
 
 ```sh
 sudo ./cave restore /var/backups/cave/cave-backup-….tar.gz

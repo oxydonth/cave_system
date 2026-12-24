@@ -182,6 +182,15 @@ VARIABLES: tuple[Variable, ...] = (
         "Empty: nothing leaves the server. A token in it is never printed. See docs/operations.md.",
     ),
     Variable(
+        "CAVE_SILENCE_URL",
+        "",
+        "Optional: a topic on an ntfy server outside the home (v2.16.0 or newer), for the alarm\n"
+        "that comes when the server has not reported for 75 minutes: power or internet gone, or\n"
+        "the server off. For example https://ntfy.sh/<a long random name>. The server sends\n"
+        "there every 15 minutes. Empty: no alarm. A token in it is never printed. Test it with\n"
+        "`./cave watch --silence-test`. See docs/server-silent.md.",
+    ),
+    Variable(
         "CAVE_WEATHER_LOCATION",
         "",
         "Optional: where Met.no is asked for the outdoor temperature (the summer mode, the\n"

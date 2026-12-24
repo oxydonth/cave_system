@@ -1,14 +1,24 @@
 # The server is silent
 
 `cave watch` tells you when something on the server fails ([operations.md](operations.md#alerts-without-home-assistant)).
-It runs on the server, so it says nothing when the server itself is off, hangs or has lost the network. For that,
-a small script runs on a Shelly plug, which has power and Wi-Fi anyway: `shelly/server-silent.js`.
+It runs on the server, so it says nothing when the server itself is off, hangs or has lost the network. There are two
+ways to hear of that, each optional and each without the other:
 
-Every 3 minutes it asks the server whether Home Assistant answers. After 7 misses in a row, 18 to 21 minutes, it
-sends one message to [ntfy](https://ntfy.sh), and one more when the server answers again. It cannot switch the
-plug: it has no call for that, and tests refuse one. The lamp, its rules and its button work as before.
+| The way | It tells | When |
+|---|---|---|
+| A script on a Shelly plug in the home ([below](#install-it-in-about-five-minutes)) | The server is silent while the home has power and internet | After about 20 minutes |
+| A message kept waiting at a service outside the home ([the whole home is silent](#the-whole-home-is-silent)) | The power or the internet of the whole home is gone, or the server has stopped reporting | After about an hour |
 
-Optional. It needs nothing new on the server, and `cave` does not know of it.
+Everything up to [The whole home is silent](#the-whole-home-is-silent) is about the plug.
+
+## The plug
+
+A small script runs on a Shelly plug, which has power and Wi-Fi anyway: `shelly/server-silent.js`. Every 3 minutes
+it asks the server whether Home Assistant answers. After 7 misses in a row, 18 to 21 minutes, it sends one message
+to [ntfy](https://ntfy.sh), and one more when the server answers again. It cannot switch the plug: it has no call
+for that, and tests refuse one. The lamp, its rules and its button work as before.
+
+It needs nothing new on the server, and `cave` does not know of it.
 
 ## Install it, in about five minutes
 
@@ -59,12 +69,12 @@ plug did not check: tell the project. Then put your topic back.
 | The server is off, frozen, or off the network | Yes, after 18 to 21 minutes |
 | Docker or Home Assistant is down, or Home Assistant hangs so that its web page does not answer | Yes. `cave watch` tells it too, usually first |
 | The page answers, but an integration failed, an automation hangs, or Home Assistant is in recovery mode | No. That is what `cave watch` looks at |
-| `cave watch` itself does not run | No |
+| `cave watch` itself does not run | No. [The other way](#the-whole-home-is-silent), if it is switched on, does |
 | The nightly update, a restart, a reboot | No, as long as Home Assistant answers again within 18 minutes. An update that goes wrong and goes back can take longer: then two messages come |
 | `./cave down` or other work of more than 18 minutes | Yes, also when you did it on purpose |
-| The internet is down | Not while it lasts. The message waits on the plug and is sent afterwards, with the length at that time |
+| The internet is down | Not while it lasts ([the other way](#the-whole-home-is-silent) tells a phone on mobile data). The message waits on the plug and is sent afterwards, with the length at that time |
 | The Wi-Fi is down | Not while the plug sees that it has none; that time does not count towards the 18 minutes, only towards the length a message names. If the plug still thinks it is connected, one message comes afterwards: "did not answer for about 40 min and answers again" |
-| A power cut in the whole home | No: plug and router are off too. Afterwards the server has 18 minutes to start |
+| A power cut in the whole home | No: plug and router are off too. Afterwards the server has 18 minutes to start. That is what [the other way](#the-whole-home-is-silent) is for |
 | The plug is without power, or its script has stopped | No, and nothing tells you: see below |
 
 One message for each outage, also when the plug restarts in between; without its length then, since the plug no
@@ -131,6 +141,54 @@ A detour exists: a routine that sends a message at a set time, which the server 
 again after, through the [official interface](https://fritz.support/resources/AHA-HTTP-Interface.pdf)
 (`settriggeractive`). It would tell hours late, needs several routines so that none stays off, and changes the
 settings of the box that also runs the thermostats, several times a day. Nobody has tried it here.
+
+## The whole home is silent
+
+The plug is off in a power cut, and can say nothing while the internet is down. For that, the server keeps a message
+pending on an ntfy server **outside the home** that is delivered only when the server stops reporting. It needs no
+device and costs nothing; it does mean that the service hears from the home every 15 minutes, and so can tell when the
+home was offline (below, "What the service learns"). The messages and
+what `cave status` says are in [operations.md](operations.md#the-alarm-of-a-silent-home). The plug's script stays as it
+is: the two do not replace each other.
+
+**Switch it on** (about five minutes):
+
+1. In the ntfy app, subscribe to a **new** topic with a long random name, 20 characters or more. Not the plug's: a plug
+   is easier to get into than the server. It may be the topic of `CAVE_ALERT_URL` if that one is outside the home.
+2. On the server: `sudo -u cave editor /opt/cave/.env`, and set `CAVE_SILENCE_URL=https://ntfy.sh/<your topic>`. A
+   token goes into the address as in `CAVE_ALERT_URL`, `https://:<token>@<server>/<topic>`.
+3. Test it: `cd /opt/cave && sudo -u cave ./cave watch --silence-test`. Within five minutes **exactly one** message
+   arrives, "TEST passed". If "TEST, part 1" arrives, the receiver cannot be used.
+4. After ten minutes `sudo -u cave ./cave status` says `Silence alarm: armed`.
+5. Once, when it suits: take the server off the network for 80 minutes. The phone gets "has not reported", and after
+   you plug it in again, "reports again". Until then it is not proven against the real service.
+
+**Switch it off:** empty the variable. The alarm that is still pending comes once, within 75 minutes.
+
+Two things to know:
+
+* A phone that is only on the home's Wi-Fi gets nothing while the internet is down.
+* On Android, "reports again" makes no sound while the alarm is still showing: it takes its place.
+
+**What it gives, and what it does not.** A silence of up to about 50 minutes never gives a message (a restart, the
+nightly update, a router that reconnects); one of more than 75 minutes always does. If only the server is off, the
+plug's message comes after about 20 minutes and this one after about an hour: two messages for one cause, and that the
+plug spoke first tells that it is the server. `cave down` gives none: the server still runs and reports. When the
+message service itself is away for more than an hour, or refuses for as long, a **false alarm** comes; the message after
+it says that the server ran.
+
+**The receiver.** ntfy v2.16.0 or newer, outside the home; an older one is noticed and gets no reports. A server of your
+own needs `cache-file` (or its restart loses the pending alarm) and a `cache-duration` other than 0 (or nothing is ever
+delivered although its answers look right: only the test shows that). For iPhones it needs `upstream-base-url`, so
+ntfy.sh is involved again. `cave status` notes a receiver with a private address; an ntfy of yours at home that is
+reached over a public IPv6 address is not recognised as private, and falls silent with the home all the same.
+
+**What the service learns.** ntfy.sh gets the topic, the home's public IP address and the time every 15 minutes, so it
+can tell when the home was offline, and the server's name, in the title. It keeps its logs for up to 60 days
+([privacy policy](https://docs.ntfy.sh/privacy/)). Whoever knows the topic can read the pending alarm, and so see that
+the home is online, cancel it and send false ones: the long random name is the protection, or a token on a server with
+accounts. Nothing new comes in: the server only sends. Going back to a release without the alarm ends the reports, and
+the pending alarm comes once: empty the variable first.
 
 ## Sources
 

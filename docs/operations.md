@@ -144,7 +144,8 @@ them. The URL, with any token in it, is never printed or logged, and goes only t
 proxy from the environment is used, and a redirect is not followed (it counts as a failed send).
 
 **When the server itself is silent** (off, frozen, off the network), nothing here can tell you, since all of it runs
-on the server. A small script on a Shelly plug can: [server-silent.md](server-silent.md).
+on the server. A small script on a Shelly plug can: [server-silent.md](server-silent.md). **When the whole home is
+silent** (power or internet gone), only something outside it can: [the alarm of a silent home](#the-alarm-of-a-silent-home).
 
 **When.**
 
@@ -283,7 +284,9 @@ What `cave watch` prints (its journal is `journalctl -u cave-watch.service`), an
 
 | It says | Meaning | It leaves |
 |---|---|---|
-| `CAVE_ALERT_URL is not set: nothing is watched, and nothing leaves the server.` | The variable is empty. | Nothing: it asked nothing and wrote nothing. |
+| `CAVE_ALERT_URL is not set: nothing is watched, and nothing leaves the server.` | The variable is empty (and `CAVE_SILENCE_URL` too). | Nothing: it asked nothing and wrote nothing. |
+| `CAVE_ALERT_URL is not set: only the silence alarm reports; nothing else is watched.` | Only `CAVE_SILENCE_URL` is set. | Only the silence alarm's record. |
+| `Silence alarm: reported.` / `Silence alarm: no report: …` | [The alarm of a silent home](#the-alarm-of-a-silent-home). | The pending alarm; `/var/lib/cave/.cave/silence.json`. |
 | `… is at work: nothing to say until it has finished.` | A command holds the lock. | The run is skipped; its count of an incident goes on, and an incident already alerted stays open. |
 | `The stack is healthy.` / `Alert sent: healthy again.` | No incident; the all-clear went out if an incident had been alerted. | Nothing open. |
 | `The stack is stopped on purpose: nothing to report.` | Stopped by `down`, `--no-start` or before the first `up`. | An incident alerted before stays open until the stack is healthy. |
@@ -297,6 +300,44 @@ What `cave watch` prints (its journal is `journalctl -u cave-watch.service`), an
 | `Host files: the installed units and scripts are the checkout's (N compared)` / `Host files: N of M installed differ from the checkout's: …` | On Debian or Raspberry Pi OS run by systemd only: what `cave status` shows in its line `Host files` ([The host's files](#the-hosts-files)). Differences are alerted once, at once. | Nothing, or the provisioning. |
 | `Alert sent: installed units or scripts differ from the checkout's.` / `…: alerted already.` | Some installed units or scripts are not the checkout's: the alert went out now / earlier. | That alert open, until they are the checkout's (`Alert sent: the host's files are the checkout's again.`). |
 | `Alert sent: a reboot is pending for 3 days.`, `… OS updates are not switched on.`, `… no OS updates for 3 days.` / `…: alerted already.` | The operating system's updates are stuck: the alert went out now / earlier. | That alert open, until the machine has booted (`Alert sent: the pending reboot was made.`) or a run has finished (`Alert sent: OS updates run again.`). |
+
+## The alarm of a silent home
+
+With `CAVE_SILENCE_URL` set in `/opt/cave/.env`, the server keeps a message pending on an ntfy server outside the home:
+every 15 minutes it publishes it again, due 75 minutes later. While it reports, nothing arrives. 60 to 75 minutes after
+the power or the internet goes, or the server is off, your phone gets it; when the server reports again, one message
+says how long it was silent. How to set it up and switch it off: [server-silent.md](server-silent.md#the-whole-home-is-silent).
+It does not need `CAVE_ALERT_URL`, and it goes on while a command holds the lock or after `cave down`.
+
+The messages (`<server>` is the server's name; all English):
+
+| Title | Text | Meaning, what to do |
+|---|---|---|
+| `<server>: has not reported` | No report has come in for this alarm for about 75 minutes. Most likely the power or the internet is down, or the server is off. It also comes once after the alarm was switched off, moved or set up anew. If the server reports here again, a message usually follows. | High priority. Look whether the home has power and internet. |
+| `<server>: reports again` | The server reports again after about 2 h 10 min. It was running, but could not reach the message service: the internet connection was down, the router had no power, or the service could not be used. | Over. The server ran. |
+| `<server>: reports again` | The server reports again after about 2 h 10 min. For most of that time it was off, not working, or could not keep its record. | Over. Look at `journalctl` if you did not switch it off. |
+| `<server>: silence alarm not armed` | This message should have been replaced before it arrived. Either this receiver cannot hold messages back, or the server fell silent within minutes of switching the alarm on. `cave status` says which. | `cave status`, line `Silence alarm`. |
+| `<server>: the silence alarm is off` (to `CAVE_ALERT_URL`) | The receiver of the silence alarm does not answer as ntfy does, so no new alarm is kept there. An alarm that is still pending may come once. The server tries again after an hour, then once a day; `cave status` says when the alarm is armed again. | Check `CAVE_SILENCE_URL`: an ntfy older than 2.16.0, or a page of a proxy or provider in the way. |
+| `<server>: silence alarm test` | TEST, part 1: this must not arrive. If it does, the alarm cannot be used with this receiver. | Only from `cave watch --silence-test`. |
+| `<server>: silence alarm test` | TEST passed, if this is the only test message within five minutes. | As above. |
+
+The line `Silence alarm` of `cave status` (only with the variable set; never the address; it does not change the exit
+status):
+
+| It says | Meaning |
+|---|---|
+| `armed; last report 5 min ago` | An alarm is pending. With `…, 5 tries failed since (the receiver answered 429)`: it is still pending, but goes out if this lasts. |
+| `armed, but its receiver has a private address: in this home it falls silent with it; …` | The receiver is on the home network: it cannot tell of a power cut. It is right if you reach it through a VPN. |
+| `NOT ARMED: no report has worked yet (…)` / `the first message went through; the next report arms it` | Just set up, or the receiver cannot be reached. Wait ten minutes, then look at the reason. |
+| `NOT ARMED: the address changed since the last report; the next run sets it up` | `CAVE_SILENCE_URL` was changed. |
+| `NOT ARMED: no report recorded for 2 h 10 min, so its alarm has gone out, …` | The reports fail, or the record cannot be written. |
+| `NOT ARMED: this receiver does not answer as ntfy does, so no new alarm is kept there; tried again after an hour, then once a day` | See the alert above. |
+| `NOT ARMED: its record cannot be read (…); nothing is sent until it can` | `/var/lib/cave/.cave/silence.json` belongs to the wrong user, or is not a file. Give it back to the service user (`sudo chown cave: /var/lib/cave/.cave/silence.json`) or remove it. |
+| `NOT ARMED: its record cannot be written, and nothing is sent without one` | A full disk, or `.cave` not the service user's. |
+
+A `cave watch` that no longer runs, or fails before it reports, also gives the alarm: nobody watches any more. A report
+that works prints `Silence alarm: reported.` and writes nothing to `journalctl -t cave`; being armed, not suitable,
+"reports again" and the first failure in a row are written there.
 
 ## Stopped on purpose
 
@@ -1576,17 +1617,27 @@ the state that was waiting is complete, so the owed start is given up for "stopp
      this server with Bluetooth first (`sudo /opt/cave/scripts/provision-host.sh --bluetooth`,
      [bluetooth-sensors.md](bluetooth-sensors.md), part 2), and check that the adapter is there
      (`bluetoothctl list`).
-4. `cd /opt/cave && sudo ./cave restore /var/backups/cave/cave-backup-….tar.gz`. With no `.env`
+4. **Only on a machine you use for a trial,** so that it does not arm
+   [the alarm of a silent home](#the-alarm-of-a-silent-home) of your home: stop the watch before the restore with
+   `sudo systemctl stop cave-watch.timer` (it reports whether or not the stack runs). Then restore as in step 5 with
+   `--no-start`, empty `CAVE_SILENCE_URL` in `/opt/cave/.env` (the restore puts the archive's `.env` in place), and only
+   then `sudo systemctl start cave-watch.timer` and `cd /opt/cave && sudo -u cave ./cave up`. A stopped timer does not
+   survive a restart of the machine, so empty the variable before you restart it.
+5. `cd /opt/cave && sudo ./cave restore /var/backups/cave/cave-backup-….tar.gz`. With no `.env`
    yet, it restores into the default state directory, `/var/lib/cave` (it says so), whatever
    directory the archive was taken from; give `--data DIR` for another. A restore is finished only
    once it has started the stack: wait for the command to end, and see
    [A restore that cannot finish](#a-restore-that-cannot-finish) if it does not.
-5. `sudo -u cave ./cave init`: it creates what this release needs and the archive lacks (a
+6. `sudo -u cave ./cave init`: it creates what this release needs and the archive lacks (a
    variable a newer release added to `.env`, the `tools/` directory) and changes nothing else.
    Without it, a release that needs a new variable would be refused at the Compose check every
    night.
-6. If the coordinator's address or the FRITZ!Box changed, edit `.env` and run
+7. If the coordinator's address or the FRITZ!Box changed, edit `.env` and run
    `sudo -u cave ./cave up`.
+
+A restored server arms [the alarm of a silent home](#the-alarm-of-a-silent-home) by itself with the restored
+`CAVE_SILENCE_URL`; the old one's last alarm comes once, unless the old one still runs. A trial machine that skips step
+4 arms itself too, and its alarm comes when you switch it off.
 
 ## The laundry during updates, backups and restores
 

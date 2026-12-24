@@ -779,6 +779,9 @@ table, then this page.
 | From the archive's .env, check: {settings}. | Prüfe diese Werte, sie kommen aus der .env des Archivs: {settings}. |
 | {variable} is now the archive's (set); check it in .env. | {variable} kommt jetzt aus dem Archiv (gesetzt). Prüfe den Wert in .env. |
 | {variable} is now the archive's (empty: no alerts); check it in .env. | {variable} kommt jetzt aus dem Archiv und ist leer: Es gibt keine Alarme. Prüfe den Wert in .env. |
+| {variable} is now the archive's (set); check it in .env. The old address gets one last alarm. | {variable} kommt jetzt aus dem Archiv (gesetzt). Prüfe den Wert in .env. Die alte Adresse bekommt noch einen letzten Alarm. |
+| {variable} is now the archive's (empty: no silence alarm); check it in .env. The old address gets one last alarm. | {variable} kommt jetzt aus dem Archiv und ist leer: Es gibt keinen Alarm, wenn der Server verstummt. Prüfe den Wert in .env. Die alte Adresse bekommt noch einen letzten Alarm. |
+| {variable} is now the archive's (set); check it in .env. | {variable} kommt jetzt aus dem Archiv (gesetzt). Prüfe den Wert in .env. |
 | The archive holds no {file}: the one an earlier attempt of this restore put in place stays; `--undo` puts the one from before back. | Das Archiv enthält keine {file}: Die von einem früheren Versuch eingesetzte bleibt; `--undo` holt die vorherige zurück. |
 | The archive holds no {file} (it was taken without one, or by an earlier release): the one here was left as it is. | Das Archiv enthält keine {file} (ohne sie oder mit einer älteren Version erstellt): Die vorhandene blieb unverändert. |
 | a symbolic link to {target} | symbolischer Link auf {target} |

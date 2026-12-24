@@ -14,7 +14,10 @@ from the environment, and no redirect is followed.
 
 A send takes at most ``TIMEOUT`` seconds in all, whatever the receiver or the name lookup does
 (it runs in a thread that is abandoned after that), never raises, and never changes a command's
-exit status.
+exit status. Of a name with several addresses the first of each family (IPv6, IPv4) is tried, in
+the order the system lists them, and then the others, each for at most ``CONNECT`` seconds until
+the connection stands and the last one for what is left of ``TIMEOUT``, so that a dead path of one
+family does not use up the whole time (``post``, which the silence alarm uses too).
 
 ``cave watch`` remembers in ``CAVE_DATA/.cave/watch.json`` (``Memory``) what it has alerted. A
 command's warning that was delivered while the stack was not healthy counts as that incident's
@@ -25,15 +28,18 @@ from __future__ import annotations
 
 import base64
 import http.client
+import ipaddress
 import json
 import os
 import socket
+import ssl
+import sys
 import threading
-import urllib.error
-import urllib.request
+import time
 from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING, Any
-from urllib.parse import unquote, urlsplit, urlunsplit
+from threading import Lock
+from typing import TYPE_CHECKING
+from urllib.parse import unquote, urlsplit
 
 from . import retention
 from .health import Health, check_health
@@ -47,6 +53,9 @@ if TYPE_CHECKING:
 VARIABLE = "CAVE_ALERT_URL"
 TIMEOUT = 10.0
 """Seconds one send may take in all."""
+CONNECT = 3.0
+"""Seconds an address gets until its connection stands, TLS included, while another one is
+still to be tried; the last one gets what is left of ``TIMEOUT``."""
 
 
 @dataclass(frozen=True)
@@ -79,53 +88,170 @@ def compose(command: str, headline: str, happened: str, stack: str) -> tuple[str
     return title, body
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """A redirect is an error: the alert, and the token in its URL, go to that URL only."""
+@dataclass(frozen=True)
+class Posted:
+    """What became of one POST (``post``)."""
 
-    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
-        return None
+    status: int | None = None
+    body: bytes = b""
+    error: str | None = None
+    """Why there is no answer, in words that cannot contain the URL."""
+    sent: bool = False
+    """The request was handed to a standing connection: it may have arrived."""
+    private: bool = False
+    """The address that was reached is a private one (``ipaddress``)."""
+    unstarted: str = ""
+    """Why no thread could be started to send it."""
 
 
-def _request(url: str, title: str, body: str) -> urllib.request.Request:
+class _Progress:
+    """What the thread that sends and the one that waits for it tell each other."""
+
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.sent = False
+        self.abandoned = False
+
+
+def _connect(host: str, port: int, tls: bool) -> socket.socket:
+    """A standing connection to an address of ``host``: the first one of each family (IPv6, IPv4)
+    in the system's order, then the others. Each gets ``CONNECT`` seconds, the last one what is
+    left of ``TIMEOUT``. ``socket.create_connection`` would give every address the whole time in
+    turn, so that one dead path used it up before the others were tried."""
+    end = time.monotonic() + TIMEOUT
+    found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    families = dict.fromkeys(
+        entry[0] for entry in found if entry[0] in (socket.AF_INET6, socket.AF_INET)
+    )
+    firsts = [next(entry for entry in found if entry[0] == family) for family in families]
+    chosen = firsts + [entry for entry in found if entry not in firsts]
+    context = ssl.create_default_context() if tls else None
+    if context is not None:
+        context.set_alpn_protocols(["http/1.1"])
+    last = OSError("the name has no address")
+    for index, (family, kind, protocol, _, address) in enumerate(chosen):
+        left = end - time.monotonic()
+        if left <= 0:  # nobody waits any longer
+            break
+        allowed = left if index == len(chosen) - 1 else min(CONNECT, left)
+        until = time.monotonic() + allowed
+        connection: socket.socket | None = None
+        try:
+            connection = socket.socket(family, kind, protocol)
+            connection.settimeout(allowed)
+            connection.connect(address)
+            if context is not None:
+                connection.settimeout(max(until - time.monotonic(), 0.001))
+                connection = context.wrap_socket(connection, server_hostname=host)
+            connection.settimeout(TIMEOUT)
+            return connection
+        except OSError as error:
+            if connection is not None:
+                connection.close()
+            last = error
+    raise last
+
+
+def _private(address: str) -> bool:
+    try:
+        return ipaddress.ip_address(address).is_private
+    except ValueError:
+        return False
+
+
+def _endpoint(url: str) -> tuple[str, str, int, str, dict[str, str]]:
+    """Scheme, host, port, path with query, and the basic authentication's header of ``url``.
+    ``ValueError`` when it is no http or https URL."""
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("not an http or https URL")
-    headers = {
-        # Header values are sent as Latin-1: keep the title plain ASCII.
-        "Title": title.encode("ascii", "replace").decode("ascii"),
-        "Content-Type": "text/plain; charset=utf-8",
-    }
-    netloc = parts.netloc
+    port = parts.port
+    if port is None:
+        port = 443 if parts.scheme == "https" else 80
+    # Not ``urlunsplit``, which turns a path that begins with ``//`` into one with ``////``.
+    target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    headers = {}
     if parts.username is not None or parts.password is not None:
         credentials = f"{unquote(parts.username or '')}:{unquote(parts.password or '')}"
         headers["Authorization"] = "Basic " + base64.b64encode(credentials.encode()).decode()
-        host = parts.hostname
-        netloc = f"[{host}]" if ":" in host else host
-        if parts.port is not None:
-            netloc += f":{parts.port}"
-    target = urlunsplit((parts.scheme, netloc, parts.path or "/", parts.query, ""))
-    # The scheme is http or https: the check above refuses any other.
-    return urllib.request.Request(  # noqa: S310
-        target, data=body.encode(), headers=headers, method="POST"
-    )
+    return parts.scheme, parts.hostname, port, target, headers
 
 
-def _why(error: BaseException) -> str:
+def _exchange(
+    url: str, headers: dict[str, str], body: bytes, progress: _Progress, read: int
+) -> Posted:
+    scheme, host, port, target, authorization = _endpoint(url)
+    tls = scheme == "https"
+    sock = _connect(host, port, tls)
+    try:
+        private = _private(sock.getpeername()[0])
+        factory = http.client.HTTPSConnection if tls else http.client.HTTPConnection
+        connection = factory(host, port, timeout=TIMEOUT)
+        connection.sock = sock
+        with progress.lock:
+            if progress.abandoned:  # nobody waits any more: it must not arrive unrecorded
+                return Posted(error=_late())
+            progress.sent = True
+        every = {
+            "User-Agent": f"Python-urllib/{sys.version_info[0]}.{sys.version_info[1]}",
+            "Connection": "close",
+            **authorization,
+            **headers,
+        }
+        connection.request("POST", target, body=body, headers=every)
+        response = connection.getresponse()
+        return Posted(response.status, response.read(read), sent=True, private=private)
+    finally:
+        sock.close()
+
+
+def _late() -> str:
+    return f"no answer within {TIMEOUT:g} s"
+
+
+def post(
+    url: str, headers: dict[str, str], body: bytes, *, variable: str, read: int = 65536
+) -> Posted:
+    """One POST to ``url``, the value of the variable ``variable``: through no proxy, after no
+    redirect (an answer that redirects is returned as it is), at most ``TIMEOUT`` seconds in all
+    whatever the receiver or the name lookup does. Never raises; no error quotes the URL."""
+    progress = _Progress()
+    outcome: list[Posted] = []
+
+    def work() -> None:
+        try:
+            outcome.append(_exchange(url, headers, body, progress, read))
+        except BaseException as error:  # the contract: whatever happens, never raise
+            outcome.append(Posted(error=_why(error, variable), sent=progress.sent))
+
+    try:
+        worker = threading.Thread(target=work, name="cave-alert", daemon=True)
+        worker.start()
+    except RuntimeError as no_thread:
+        return Posted(error=f"no thread could be started ({no_thread})", unstarted=str(no_thread))
+    worker.join(TIMEOUT)
+    with progress.lock:
+        progress.abandoned = True
+    if outcome:
+        return outcome[0]
+    return Posted(error=_late(), sent=progress.sent)
+
+
+def _why(error: BaseException, variable: str) -> str:
     """What went wrong, in words that cannot contain the URL."""
-    if isinstance(error, urllib.error.HTTPError):
-        return f"the receiver answered {error.code}"
-    if isinstance(error, urllib.error.URLError):
-        reason = error.reason
-        if isinstance(reason, TimeoutError):
-            return f"no answer within {TIMEOUT:g} s"
-        if isinstance(reason, OSError):
-            detail = f": {reason.strerror}" if reason.strerror else ""
-            return f"the receiver could not be reached ({type(reason).__name__}{detail})"
-        return "the receiver could not be reached"
     if isinstance(error, TimeoutError):
-        return f"no answer within {TIMEOUT:g} s"
+        return _late()
+    if isinstance(error, ssl.SSLCertVerificationError):
+        # Python's own words quote the host where the certificate is for another one (the codes
+        # of a host name and of an IP address that do not match).
+        reason = (
+            "the certificate is for another name"
+            if error.verify_code in (62, 64)
+            else error.verify_message
+        )
+        return f"the receiver could not be reached (SSLCertVerificationError: {reason})"
     if isinstance(error, ValueError | http.client.InvalidURL):
-        return f"{VARIABLE} is not a usable http or https URL"
+        return f"{variable} is not a usable http or https URL"
     if isinstance(error, OSError):
         detail = f": {error.strerror}" if error.strerror else ""
         return f"the receiver could not be reached ({type(error).__name__}{detail})"
@@ -134,36 +260,26 @@ def _why(error: BaseException) -> str:
     return f"unexpected {type(error).__name__}"
 
 
-def _post(url: str, title: str, body: str, outcome: list[str | None]) -> None:
-    try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-        with opener.open(_request(url, title, body), timeout=TIMEOUT) as response:
-            response.read(4096)
-        outcome.append(None)
-    except BaseException as error:  # the contract: whatever happens, never raise
-        outcome.append(_why(error))
-
-
 def send(ctx: Context, title: str, body: str) -> Sent:
     """Post an alert to ``CAVE_ALERT_URL``; nothing when it is unset. Never raises, and takes at
     most ``TIMEOUT`` seconds. The journal gets a line saying whether it went out."""
     url = ctx.env.get(VARIABLE, "").strip()
     if not url:
         return Sent(False)
-    outcome: list[str | None] = []
-    try:
-        worker = threading.Thread(
-            target=_post, args=(url, title, body, outcome), name="cave-alert", daemon=True
+    headers = {
+        # Header values are sent as Latin-1: keep the title plain ASCII.
+        "Title": title.encode("ascii", "replace").decode("ascii"),
+        "Content-Type": "text/plain; charset=utf-8",
+    }
+    posted = post(url, headers, body.encode(), variable=VARIABLE, read=4096)
+    if posted.unstarted:  # no thread to be had: the send fails, nothing raises
+        ctx.journal(
+            f"cave alert NOT sent (no thread could be started: {posted.unstarted}): {title}"
         )
-        worker.start()
-    except RuntimeError as no_thread:  # no thread to be had: the send fails, nothing raises
-        ctx.journal(f"cave alert NOT sent (no thread could be started: {no_thread}): {title}")
-        return Sent(False, f"no thread could be started ({no_thread})")
-    worker.join(TIMEOUT)
-    if worker.is_alive() or not outcome:
-        error: str | None = f"no answer within {TIMEOUT:g} s"
-    else:
-        error = outcome[0]
+        return Sent(False, posted.error)
+    error = posted.error
+    if error is None and not (posted.status is not None and 200 <= posted.status < 300):
+        error = f"the receiver answered {posted.status}"  # a redirect is one too
     if error is None:
         ctx.journal(f"cave alert sent: {title}")
         return Sent(True)
