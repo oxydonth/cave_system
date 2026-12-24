@@ -1010,7 +1010,37 @@ Only a notify action is ever called. Any other name (`script.cave_notify`, which
 for ever, or `homeassistant.restart`) is written to the log as a warning and ignored. A notify
 action that does not exist or fails does not stop anything either: the persistent notification is
 created first, the script finishes normally, and the failed attempt is written to the log as an
-error of the automation "Cave: send a notification copy".
+error of the automation "Cave: send a notification copy", or, for the phone app, by the app's
+integration.
+
+### A push that could not be delivered
+
+A message or a clear for the phone app (`notify.mobile_app_...`) that could not be handed to the
+app's push service (the internet or the service is down, it does not answer within 10 seconds, or
+it answers with an error) is sent again after 1 minute, then 5, 15 and 30 minutes after each
+further failure, about 51 minutes in all. After the fourth repeat it is given up, with one warning
+in the log. A waiting repeat holds up no other message. A repeat that is being posted at that
+moment can hold a new message of the same tag or id, and what waits behind it, for up to about 10
+seconds.
+
+- Only the newest message of a tag or of a `notification_id` is repeated: a newer one, or a clear,
+  takes the older one's place. A clear that fails is repeated like a message.
+- A message is not repeated once its notification in the bell is removed, by the system or by
+  `script.cave_notify_clear`, **and also when you dismiss it there yourself**.
+- A message without a tag gets one of its own, so that a repeat of a push that did arrive (the
+  answer came too late) replaces it on the phone instead of showing it twice. A phone may still
+  sound a second time.
+- A rate limit of the push service is not repeated.
+- **What waits is lost when Home Assistant restarts**, as at an update. The bell keeps what it
+  always keeps.
+- Not repeated: other notify actions than the phone app's; the cost reminders, which `cave_costs`
+  sends itself; a push that the service accepted and the phone never received; and a push to an app
+  connected to Home Assistant at home whose connection broke before it confirmed. In that last
+  case the app's integration still tries the push service once, but its failure may go unnoticed,
+  or be taken for that of another message sent just before, which is then sent a second time under
+  its own tag.
+- It rests on the app's integration logging an error for a failed push. Should a Home Assistant
+  release change that, the test of this repository fails before the release is used.
 
 ### Sending a copy to a second phone
 
@@ -1782,7 +1812,9 @@ each reported room has had no reading), and three automations: "Cave: notify abo
 attention", which also fires the event `cave_attention_check` once a minute that the sensors check
 on, "Cave: show reported notifications again after a restart" and "Cave: send a notification copy",
 which listens for the events `cave_notify_copy` and, for a clear on the phone, `cave_notify_clear`.
-The last one sends one copy after the other. Up to 100 copies and clears wait for it, ten messages
+The last one sends one copy after the other, those for the phone app through the action
+`cave_push.send` of the integration `cave_push` ([above](#a-push-that-could-not-be-delivered)),
+which is not meant to be called by hand. Up to 100 copies and clears wait for it, ten messages
 at once for ten phones. What comes beyond that while a phone is slow is dropped, with the warning
 "Maximum number of runs exceeded" in the log. The ten messages at once are an assumption. A long
 queue costs time: a push may take up to 10 seconds, so while phones do not answer, a full queue

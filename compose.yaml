@@ -62,6 +62,8 @@ services:
       # The battery forecast (concept section 6). Always mounted and enabled; without
       # cave/batteries.yaml it creates nothing.
       - ./custom_components/cave_batteries:/config/custom_components/cave_batteries:ro
+      # Repeats a push to the phone app that could not be delivered (concept section 6).
+      - ./custom_components/cave_push:/config/custom_components/cave_push:ro
       # The update in Home Assistant (concept section 4.6): the release file and the last request,
       # which the server writes, read-only; the request directory, the one place on the server
       # besides /config that this container can write. Directories, not files, because the

@@ -14,6 +14,7 @@ import pytest
 import yaml
 
 from cave_ops.mosquitto import password_line
+from cave_ops.state import MOUNT_DIRS
 
 
 class Loader(yaml.SafeLoader):
@@ -324,3 +325,12 @@ def test_the_access_control_list_has_a_block_for_every_login_and_no_rule_beyond_
     # The health check reads one topic; wmbusmeters has its one subtree.
     assert blocks["healthcheck"] == [("read", "$SYS/broker/version")]
     assert blocks["wmbusmeters"] == [("readwrite", "cave/radio/#")]
+
+
+def test_a_failed_push_is_repeated_only_if_cave_push_is_wired_up(compose, repo_root):
+    """Issue #263. Without any of these three the automation calls the phone app's action as
+    before and nothing is repeated, which no other test would notice."""
+    volumes = compose["services"]["homeassistant"]["volumes"]
+    assert "./custom_components/cave_push:/config/custom_components/cave_push:ro" in volumes
+    assert "custom_components/cave_push" in MOUNT_DIRS
+    assert "cave_push" in load(repo_root / "homeassistant/configuration.yaml")

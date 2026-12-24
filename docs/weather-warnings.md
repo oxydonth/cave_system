@@ -5,8 +5,9 @@ warning of the German weather service (DWD) for your municipality (concept secti
 `cave/dwd.yaml` has none of this.
 
 It does not replace a warning app. A warning arrives up to 15 minutes late, and the phone's silent mode still holds.
-If the phone's push service cannot be reached at that moment, the message is not repeated; the dashboard shows the
-warning.
+If the phone's push service cannot be reached at that moment, the message is sent again for about 51 minutes and then
+given up ([A push that could not be delivered](dashboard-and-notifications.md#a-push-that-could-not-be-delivered), for the
+Home Assistant app); the dashboard shows the warning.
 
 ## Set it up
 
