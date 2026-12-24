@@ -6,6 +6,10 @@ yet, ``persistent_notification.create``. Always also a line in the system journa
 ``script.cave_notify`` is called with the fields ``title`` and ``message``; the script of the
 notifications package must accept exactly these. Both are sent in the household's language
 (``language``, ``texts``); the journal's line is English.
+
+A plain success of the night may wait for the daily summary (concept section 6): ``later``
+goes to the script, which ignores a field it does not know (an earlier release's, after a
+rollback), and never to ``persistent_notification.create``, which refuses one.
 """
 
 from __future__ import annotations
@@ -15,13 +19,26 @@ from typing import TYPE_CHECKING
 
 from .errors import CaveError
 from .language import message_language
-from .texts import Text
+from .texts import UNKNOWN, Text
 
 if TYPE_CHECKING:
     from .context import Context
 
 SCRIPT_DOMAIN = "script"
 SCRIPT_SERVICE = "cave_notify"
+
+# Closed lists: a message with any other key is a warning, a remark or in doubt, and comes at once.
+BACKUP_WAITS = frozenset(
+    {"backup.written", "backup.pruned", "backup.copied", "backup.same_directory"}
+)
+INSTALLED_WAITS = frozenset(
+    {
+        "installed.head",
+        "installed.snapshot",
+        "installed.nothing_restarted",
+        "installed.some_restarted",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -45,7 +62,14 @@ def _written(text: Text, language: str) -> str:
         return str(text)
 
 
-def notify(ctx: Context, title: Text, message: Text) -> Notification:
+def can_wait(message: Text, waits: frozenset[str]) -> bool:
+    """Whether every key ``message`` is made of is one of ``waits``. A plain string, which mypy
+    refuses here, has no keys and comes at once: the report of a failure must never break."""
+    keys: frozenset[str] = getattr(message, "keys", UNKNOWN)
+    return keys <= waits
+
+
+def notify(ctx: Context, title: Text, message: Text, *, later: bool = False) -> Notification:
     """Tell the owner. Never raises: a Home Assistant that is down must not break the caller.
 
     The journal line is written first and always. Without a script token, or when Home
@@ -61,7 +85,8 @@ def notify(ctx: Context, title: Text, message: Text) -> Notification:
         language = message_language(ctx)
         data = {"title": _written(title, language), "message": _written(message, language)}
         if script:
-            client.call_service(SCRIPT_DOMAIN, SCRIPT_SERVICE, data)
+            sent = {**data, "later": True} if later else data
+            client.call_service(SCRIPT_DOMAIN, SCRIPT_SERVICE, sent)
             return Notification("script")
         client.call_service("persistent_notification", "create", data)
         return Notification("persistent_notification")

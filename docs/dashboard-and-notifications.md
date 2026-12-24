@@ -1065,8 +1065,11 @@ next morning. Empty the helper to switch it off; what waits is then sent one by 
 | The weekly summary, the pre-heat's messages, the radiator check of a room or of all rooms slower | "Nothing has warmed up" and "warm again"; heating season, summer mode; weather warnings, pollen |
 | The bin calendar running out, or with entries that fit no bin, while the first date named is two or more days away | Tomorrow's bins, the calendar ending today; laundry, garage door, cooling |
 | | The note of what is open or on when everybody has left; the holiday's warm-up |
-| | Costs; the results of `cave backup` and `cave update`; everything with `tv`; the alerts of `CAVE_ALERT_URL`, `cave watch` and the plug's script |
+| A plain success of the nightly `cave backup` and of an installed `cave update` | Every other result of `cave backup` and `cave update` (failed, not updated, rolled back, or with any warning or remark), restore, the copy outside the home |
+| | Costs; everything with `tv`; the alerts of `CAVE_ALERT_URL`, `cave watch` and the plug's script |
 
+- The backup runs every night, so its line is in the summary every morning. It waits also when you
+  started the backup or the update yourself; the terminal and Home Assistant show the result at once.
 - The bell shows every message at once, with its full text. Only the phone waits. Dismissing one
   there counts as having read it: it is not sent. Clearing it, or a newer one taking its place, has
   the same effect.

@@ -1661,16 +1661,26 @@ _add(
 )
 
 
+UNKNOWN = frozenset({""})
+"""The keys of a message, or a part of one, that was not made of this table alone."""
+
+
 class Text(str):
     """A message: the string is its English text, ``render`` writes it in any language.
+
+    ``keys`` are the keys it is made of, those of its values and parts included (``msg``,
+    ``join``); ``UNKNOWN`` stands for anything else, so that ``notify`` never takes a message for
+    one it does not know all of.
 
     Copying or storing it gives a plain string."""
 
     _write: Callable[[str], str]
+    keys: frozenset[str]
 
-    def __new__(cls, write: Callable[[str], str]) -> Text:
+    def __new__(cls, write: Callable[[str], str], keys: frozenset[str] = UNKNOWN) -> Text:
         self = super().__new__(cls, write(ENGLISH))
         self._write = write
+        self.keys = keys
         return self
 
     def render(self, language: str) -> str:
@@ -1745,13 +1755,23 @@ def english_only(text: str) -> Text:
 
 def msg(key: str, /, **values: object) -> Text:
     """The message ``key`` with ``values``."""
-    return Text(lambda language: render(key, language, values))
+    keys = frozenset({key}).union(*(v.keys for v in values.values() if isinstance(v, Text)))
+    return Text(lambda language: render(key, language, values), keys)
 
 
 def join(parts: Iterable[str], separator: str = "") -> Text:
     """``separator.join(parts)`` that keeps the translation of the parts that are ``Text``."""
     held = tuple(parts)
-    return Text(lambda language: separator.join(_written(part, language, "") for part in held))
+    keys: set[str] = set()
+    for part in held:
+        if isinstance(part, Text):
+            keys |= part.keys
+        elif any(character.isalnum() for character in _plain(part)):  # not only punctuation
+            keys |= UNKNOWN
+    return Text(
+        lambda language: separator.join(_written(part, language, "") for part in held),
+        frozenset(keys),
+    )
 
 
 def when(value: object) -> Text:
