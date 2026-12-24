@@ -168,6 +168,9 @@ def test_noon_and_midnight_on_the_12_hour_clock() -> None:
         ("Arriving 28 April to 2 May", date(2026, 4, 28), date(2026, 5, 2)),
         ("Arriving 28 April 2026 - 2 May 2026", date(2026, 4, 28), date(2026, 5, 2)),
         ("Arriving Tuesday, 28 April \u2014 Saturday, 2 May", date(2026, 4, 28), date(2026, 5, 2)),
+        ("Arriving 28 April \u2212 2 May", date(2026, 4, 28), date(2026, 5, 2)),
+        ("Arriving 28 April Max \u2013 Example Town", date(2026, 4, 28), None),
+        ("Arriving Thursday Max \u2013 Example Town", date(2026, 4, 16), None),
         ("Ankunft 28. April bis 2. Mai", date(2026, 4, 28), date(2026, 5, 2)),
         ("Ankunft Donnerstag", date(2026, 4, 16), None),
         ("Ankunft 28. April", date(2026, 4, 28), None),
@@ -197,6 +200,22 @@ def test_the_days_amazon_writes(written: str, day: date, latest: date | None) ->
         "Arriving 28 April - Saturday",
         "Arriving 28 April, 29 April",
         "Arriving 28 - 30 April",
+        "Ankunft Donnerstag, den 30. April",
+        "Ankunft Donnerstag den 30. April",
+        "Ankunft Donnerstag, 30.04.",
+        "Ankunft Donnerstag 30.04.2026",
+        "Ankunft Donnerstag nächster Woche",
+        "Arriving Thursday next week",
+        "Arriving Thursday 2027",
+        "Arriving Thursday, 30 Apr",
+        "Arriving Thursday Apr 30",
+        "Arriving Thursday 30th April",
+        "Arriving Thursday (30 April)",
+        "Arriving Thursday 30/04",
+        "Arriving Thursday/Friday",
+        "Arriving Thursday & Friday",
+        "Arriving Thursday through Saturday",
+        "Arriving 28 April & 2 May",
         "Arriving 28 April - 10 May",  # the last day is too far ahead
         "Arriving \u017faturday",  # a letter that only looks like an "s"
         "Arriving 28 Augu\u017ft",
@@ -242,8 +261,12 @@ def test_the_first_day_amazon_writes_counts() -> None:
     assert (report.day, report.day_latest) == (date(2026, 4, 28), None)
 
 
-def test_a_weekday_with_a_window() -> None:
-    report = read(m.AMAZON_OUT.changed("Arriving today", "Arriving Thursday"))
+@pytest.mark.parametrize(
+    "window", ["2 pm - 4 pm", "2pm - 4pm", "2:00 pm - 4:00 pm", "14:00 - 16:00"]
+)
+def test_a_weekday_with_a_window(window: str) -> None:
+    mail = m.AMAZON_OUT.changed("Arriving today 2 pm - 4 pm", f"Arriving Thursday {window}")
+    report = read(mail)
     assert report is not None
     assert (report.day, report.start, report.until) == (date(2026, 4, 16), time(14), time(16))
 

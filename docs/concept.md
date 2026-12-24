@@ -4152,7 +4152,7 @@ What Home Assistant's IMAP integration does, on which the design rests: it annou
   A day without a year is the one nearest to the message's date, and a day more than 60 days before it or 21 days after it is not taken.
   A date in figures is read day first, and a weekday beside it must agree. "1-2 Werktage" gives a first and a last day, counting Monday to Saturday, shown with "by"; public holidays are not known, so it can be a day early.
   Amazon also writes a weekday ("Arriving Thursday": the next one; the name of the message's own day is unknown), a day with the month's name ("Arriving 30 December") and two of them ("22 June - 23 June": the first and the last).
-  When more follows a day than its window, or one of two days cannot be taken, both stay unknown.
+  When something that may belong to the day stands directly behind such a weekday or date (another day, a comma, a bracket, a figure that is no time), or one of two days cannot be taken, the day stays unknown.
   What is not clearly a day or a window stays unknown.
 - **P6 One parcel, one entry.** A parcel is its carrier and its number.
   A later message (by its date) updates the entry; an older one changes nothing.

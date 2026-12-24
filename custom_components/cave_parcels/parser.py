@@ -151,11 +151,17 @@ _MONTHS: Final = {
 _MONTH: Final = f"(?:{'|'.join(_MONTHS)})"
 # "30 December", "Donnerstag, 30. Dezember", "30 December 2026".
 _WRITTEN: Final = rf"(?:({_WEEKDAY}),? )?(\d{{1,2}})\.? ({_MONTH})\b(?: (\d{{4}})\b)?"
+_DASHES: Final = r"\-\u2010-\u2015\u2212"
 # What stands between two days: any dash, or a word.
-_BETWEEN: Final = r"(?: ?[-\u2010-\u2015] ?| (?:to|until|or|and|bis|oder|und) )"
-# Behind a day this says that it is not the whole of it: another day, a month or a year.
+_BETWEEN: Final = rf"(?: ?[{_DASHES}] ?| (?:to|until|through|or|and|bis|oder|und) )"
+# Directly behind a day this says that it is not the whole of it: a dash, a comma, a bracket, a
+# slash; a word that joins or moves days; a weekday or a month; a figure, also behind one short
+# word ("den 30.", "Apr 30"), that is not a time of day.
 _GOES_ON: Final = re.compile(
-    rf"{_BETWEEN}|,? (?:{_WEEKDAY}|{_MONTH}|\d{{1,2}}\.? {_MONTH}|\d{{4}})\b", re.I
+    rf" ?[{_DASHES},(/&+]"
+    rf"| (?:to|until|through|or|and|bis|oder|und|next|n\u00e4chste\w*|{_WEEKDAY}|{_MONTH})\b"
+    r"| (?:[^\W\d]{1,9}\.? )?(?!\d{1,2}(?::\d{2})? ?(?:am|pm)\b|\d{1,2}:\d{2}\b)\d",
+    re.I,
 )
 
 
