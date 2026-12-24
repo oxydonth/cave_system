@@ -817,6 +817,10 @@ script:
               message: "{{ message | default('', true) }}"
               actions: "{{ actions if actions is defined and actions is list else [] }}"
               tag: "{{ tag | string if tag is defined and tag is not none else '' }}"
+              # For cave_push alone: a repeat ends with the persistent notification.
+              notification_id: >-
+                {{ notification_id | string
+                   if notification_id is defined and notification_id is not none else '' }}
               # The TV's automation (cave/tv.yaml) starts on this alone; nothing waits for it.
               tv: "{{ tv | default(false) | bool(false) }}"
               notify_service: &named_recipient >-
@@ -888,6 +892,8 @@ automation:
   # with the tag, which removes the notification from the phone and shows nothing (the app's
   # "Clearing", companion.home-assistant.io, "Introduction", read on 20 December 2026). Any other
   # notify action would show that message as text, so it gets no clear at all.
+  # The phone app's action reports no failed push to its caller, so its copies and clears go
+  # through cave_push.send (issue #263), which repeats one that failed: see that integration.
   # It is a separate automation, so a copy reaches the phone only while it is armed. At a start
   # Home Assistant 2026.10 arms it in the same pass as "Cave: notify about what needs attention",
   # before that one can push; but if its arming alone were delayed (a trigger platform imported
@@ -946,6 +952,10 @@ automation:
         {% set given_tag = trigger.event.data.get('tag') %}
         {{ given_tag if action_name.startswith('notify.mobile_app_') and given_tag is string
                         else '' }}
+      # A push to the phone app goes through custom_components/cave_push, which sends it again
+      # when it could not be delivered; without that integration the action is called as it is.
+      repeated: >-
+        {{ action_name.startswith('notify.mobile_app_') and is_state('cave_push.ready', 'on') }}
     actions:
       - if: >-
           {{ action_name == ''
@@ -964,21 +974,23 @@ automation:
                 else 'Nothing was removed from a phone.' }}
       - if: "{{ trigger.id == 'copy' and action_name != '' }}"
         then:
-          - action: "{{ action_name }}"
+          - action: "{{ 'cave_push.send' if repeated else action_name }}"
             data: >-
               {% set plain = {'title': trigger.event.data.title,
                               'message': trigger.event.data.message} %}
               {% set extra = dict(actions=buttons) if buttons else {} %}
               {% set extra = dict(extra, tag=tag) if tag else extra %}
-              {{ dict(plain, data=extra) if extra else plain }}
+              {% set sent = dict(plain, data=extra) if extra else plain %}
+              {% set notice = trigger.event.data.get('notification_id', '') | string %}
+              {{ dict(action=action_name, notification_id=notice, data=sent)
+                 if repeated else sent }}
       # A clear, to the phone app only; for any other notify action, or none, nothing at all.
       - if: "{{ trigger.id == 'clear' and tag != '' }}"
         then:
-          - action: "{{ action_name }}"
-            data:
-              message: clear_notification
-              data:
-                tag: "{{ tag }}"
+          - action: "{{ 'cave_push.send' if repeated else action_name }}"
+            data: >-
+              {% set sent = {'message': 'clear_notification', 'data': {'tag': tag}} %}
+              {{ dict(action=action_name, data=sent) if repeated else sent }}
 
   # After a restart the persistent notifications are gone, but the sensors have restored what
   # they had reported: show those again, in the UI only.

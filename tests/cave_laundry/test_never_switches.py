@@ -13,8 +13,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import voluptuous as vol
 import yaml
 
+from custom_components.cave_push import SEND_SCHEMA
 from tools.render_dashboard import render_file
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -93,6 +95,12 @@ for _tag in ("!include", "!include_dir_merge_list", "!secret", "!input", "!env_v
     _Loader.add_constructor(_tag, lambda loader, node: loader.construct_scalar(node))
 
 
+# The notification's copy, the one templated action, by its exact text: `action_name` is notify.*
+# only (see there), and `cave_push.send` calls nothing but the phone app's notify action, which
+# the two tests of cave_push below hold.
+NOTIFICATION_COPY = "{{ 'cave_push.send' if repeated else action_name }}"
+
+
 def _actions(data: Any) -> Iterator[str]:
     """Every action (or old-style service) a package's automations and scripts call."""
     if isinstance(data, dict):
@@ -110,7 +118,7 @@ def check_actions(actions: list[str]) -> list[str]:
     for action in actions:
         if action == "URI":  # a button of a phone notification that opens a page
             continue
-        if action == "{{ action_name }}":  # the notification's copy: notify.* only, see there
+        if action == NOTIFICATION_COPY:
             continue
         domain, _, service = action.partition(".")
         if domain in SWITCHING_DOMAINS or service in SWITCHING_SERVICES or "{{" in action:
@@ -131,6 +139,24 @@ def test_no_automation_or_script_of_the_packages_switches() -> None:
     assert check_actions(["switch.turn_off"]) == ["switch.turn_off"]
     assert check_actions(["homeassistant.toggle"]) == ["homeassistant.toggle"]
     assert check_actions(["{{ 'switch.turn_off' }}"]) == ["{{ 'switch.turn_off' }}"]
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["switch.turn_off", "homeassistant.toggle", "notify.send_message", "notify.mobile_app_a.b",
+     "script.cave_notify", "notify.mobile_app_a\nswitch.turn_off"],
+)  # fmt: skip
+def test_cave_push_can_call_no_action_that_switches(action: str) -> None:
+    assert SEND_SCHEMA({"action": "notify.mobile_app_a", "data": {"message": "x"}})
+    with pytest.raises(vol.Invalid):
+        SEND_SCHEMA({"action": action, "data": {"message": "x"}})
+
+
+def test_cave_push_calls_a_service_in_one_place_and_only_of_notify() -> None:
+    source = (ROOT / "custom_components" / "cave_push" / "__init__.py").read_text(encoding="utf-8")
+    domains = [domain for _, domain, _ in _service_calls(ast.parse(source))]
+    assert [ast.unparse(domain) for domain in domains if domain] == ["'notify'"]
+    assert len(domains) == 1
 
 
 def _card_actions(data: Any) -> Iterator[dict[str, Any]]:

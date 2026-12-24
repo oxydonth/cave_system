@@ -1,0 +1,14 @@
+{
+  "domain": "cave_push",
+  "name": "Cave Push",
+  "after_dependencies": ["mobile_app", "notify"],
+  "codeowners": ["@oxydonth"],
+  "config_flow": false,
+  "dependencies": [],
+  "documentation": "https://github.com/oxydonth/cave_system/blob/main/docs/dashboard-and-notifications.md",
+  "integration_type": "service",
+  "iot_class": "cloud_push",
+  "issue_tracker": "https://github.com/oxydonth/cave_system/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

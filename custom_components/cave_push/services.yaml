@@ -1,0 +1,28 @@
+send:
+  name: Send a push, repeated if it fails
+  description: >-
+    Internal, for the automation "Cave: send a notification copy". Calls the Home Assistant phone
+    app's notify action and sends the message again when it could not be delivered.
+  fields:
+    action:
+      name: Notify action
+      description: The phone app's notify action, notify.mobile_app_...
+      required: true
+      example: notify.mobile_app_pixel_8
+      selector:
+        text:
+    notification_id:
+      name: Notification id
+      description: >-
+        The persistent notification the message belongs to. When it is removed, the message is not
+        repeated. It is not sent to the phone.
+      required: false
+      example: cave_battery_hall
+      selector:
+        text:
+    data:
+      name: Data
+      description: What the notify action gets, with message, title and data.
+      required: true
+      selector:
+        object:
