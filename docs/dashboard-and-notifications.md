@@ -1180,7 +1180,9 @@ message says whether anybody is home ([cameras.md](cameras.md#4-what-it-does)).
 "Laundry", from its integration `cave_laundry` (concept section 17.3): a machine done ("Waschmaschine
 is done: 1 h 42 min, 0.9 kWh."), with the button **Emptied**, and with `remind_after` a reminder at
 most three times; a machine that may have stopped before its program ended, because its plug was
-switched off or could not be reached; and a plug that carries more than its limit. With `care` (work package 93) also a care that is due
+switched off or could not be reached; with `tell_short_run`, a dryer's run that ended before
+`min_run` (probably dry already, or check the dryer; no button, see
+[laundry.md](laundry.md#a-dryers-short-run)); and a plug that carries more than its limit. With `care` (work package 93) also a care that is due
 ("Trockner has run 30 times since this count began. Clean the heat exchanger."), with the button
 **Done**, only from 08:00 until before 21:00, with the id `cave_laundry_<id>_care_<entry>`. The
 ids are

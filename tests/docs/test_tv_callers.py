@@ -34,16 +34,16 @@ CALLERS = {
     "tools/cameras.py",
     "tools/tv.py",
 }
-# The files that set it, and how often: the laundry (done or stopped, once per message), the
-# bins of the next day, a window (W3, W4, W16), the heating's one place that passes it on, and a
-# weather warning of level 3 or 4 (U8).
+# The files that set it, and how often: the laundry (done or stopped, or a short run, once per
+# message), the bins of the next day, a window (W3, W4, W16), the heating's one place that passes
+# it on, and a weather warning of level 3 or 4 (U8).
 SETS = {
     "custom_components/cave_bins/runtime.py": 1,
     "custom_components/cave_dwd/runtime.py": 1,
     "custom_components/cave_heating/runtime.py": 2,
     "custom_components/cave_heating/window_guess.py": 1,
     "custom_components/cave_heating/window_reminder.py": 2,
-    "custom_components/cave_laundry/logic.py": 1,
+    "custom_components/cave_laundry/logic.py": 2,
     "custom_components/cave_laundry/runtime.py": 1,
 }
 NAMES = re.compile(r"cave_notify\b|NOTIFY_SCRIPT|script\.cave_notify(?!_)")

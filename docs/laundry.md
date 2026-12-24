@@ -210,6 +210,56 @@ this, remove the line: the older one refuses a file that has it.
 Change the keys under the machine and apply again. The notification comes `stop_after` after the
 program's end, seen up to a refresh late; the checklist compares it with the real end.
 
+### A dryer's short run
+
+A dryer whose door is not shut, whose water container is full or whose lint filter is clogged can
+stop soon after its start, and the laundry is still wet in the evening. But a dryer with a moisture
+sensor also ends after a few minutes when the laundry is dry already: the power cannot tell the two
+apart. So the message never says that it broke off.
+
+**First, look at the plug's history for the drum's turns** (crease protection) after a program:
+`start_power` must lie above their peak, above all with a slow plug. A turn above it that the plug
+holds for a whole reading counts as a new run of a couple of minutes: "done" is withdrawn, and a
+short run is told after every normal program. With a FRITZ! plug `start_after` must also be longer
+than `refresh` (`start_after: "00:03:00"`), or `./cave apply` refuses the key; a run shorter than
+that is then not seen at all. A longer `start_after` alone does not prevent the false messages: two
+readings in a row can each fall on a turn. Under the dryer:
+
+```yaml
+version: 1
+machines:
+  - id: dryer
+    name: Trockner
+    power: sensor.trockner_power
+    max_power: 3680
+    start_after: "00:03:00"
+    tell_short_run: true
+```
+
+A run that ended within `min_run` (10 minutes), with the dryer still switched on, is then told
+once:
+
+- begun at most an hour after a run that was done: "Trockner ended after 8 min: the laundry is
+  probably dry already."
+- otherwise: "Trockner ended after 8 min. Either the laundry is dry already, or it stopped: check
+  the door, the water container and the lint filter."
+
+The message comes `stop_after` after it stood still; start it again before that and nothing is
+said. Switched off at the plug, or below `off_power`, it was on purpose and nothing is said: set
+[`off_power`](#a-machine-that-is-switched-off) so that the machine's own button counts. Such a run
+is in no count and no list, and the card shows the dryer as idle. A second load put in within that
+hour that stops at once is called probably dry too.
+
+**What it cannot know.** A dryer that switches itself off (below `off_power`) before the message
+is due is not told. While the run is shorter than `min_run`, every turn of the drum begins the
+waiting anew: a dryer that turns afterwards can be told with too long a time ("ended after 10 min"
+for a 3 minute program), or as "done: 10 min", and the message comes later than `stop_after`. It
+reads only the power, and whether the drum turns afterwards says
+nothing: a complete program can end without a turn. A run of `min_run` or longer that broke off is
+therefore told as done. After a restart of Home Assistant or a missing reading late in a run,
+nothing is said. Before going back to a release without this, remove the line: the older one
+refuses a file that has it.
+
 ## 5. Every day
 
 - When a machine is done, the notification says so; press "Emptied" on the phone or on the card
@@ -220,6 +270,7 @@ program's end, seen up to a refresh late; the checklist compares it with the rea
   swipe it away, and its button then does nothing.
 - With `remind_after: "00:30:00"` under a machine, a done machine reminds you every 30 minutes,
   three times at most.
+- "ended after ...": only with `tell_short_run` ([above](#a-dryers-short-run)).
 - "may have stopped before its program ended": the plug was switched off, or could not be reached
   for longer than a refresh and at least two minutes. The system cannot tell a power cut from a lost link; look at the
   machine.
