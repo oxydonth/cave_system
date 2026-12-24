@@ -8,8 +8,8 @@
 
 ## Deviations from the concept and work packages
 
-<!-- None, or list each one. A change to a contract (concept sections 4.1, 4.2, 4.4, 4.5, 5.1 and 5.2)
-     updates docs/concept.md in this pull request. -->
+<!-- None, or list each one. A change to a contract (the sections listed under "Contract sections" at
+     the head of docs/concept.md) updates docs/concept.md in this pull request. -->
 
 ## Checklist
 

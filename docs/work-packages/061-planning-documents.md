@@ -1,6 +1,6 @@
 # WP61 — The planning documents' state and size
 
-**State:** partly built: step 1 (one file per work package) is built. Planned on 24 December 2026; the owner approved the package on 22 December 2026 (findings F11.1, F2.1, F2.2 and F7.1 of the [review](../reviews/architecture.md)). Four pull requests, one after the other, each useful without the next. A builder reads this head and the block of his step.
+**State:** partly built: steps 1 (one file per work package) and 2 (the contracts are checked) are built. Planned on 24 December 2026; the owner approved the package on 22 December 2026 (findings F11.1, F2.1, F2.2 and F7.1 of the [review](../reviews/architecture.md)). Four pull requests, one after the other, each useful without the next. A builder reads this head and the block of his step.
 
 **Depends on:** 52
 

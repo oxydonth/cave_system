@@ -1,20 +1,39 @@
-"""The table of contracts (tests/docs/contracts.py) on a made-up concept and made-up code.
+"""The contracts of the concept against the code (tests/docs/contracts.py).
 
-The script itself is not run here on the real concept: it is a way to look, not a check (work
-package 52). What is tested is that it reads both sides and that a name missing on either side
-gets its row: each test below takes one name away and looks for exactly that row.
+``--check`` runs here on the real concept and the real code, in a process of its own (work package
+61, D13). The other tests read a made-up concept and made-up code, and show that a name missing on
+either side gets its row: each takes one name away and looks for exactly that row. The table of
+the ``timing:`` keys in concept section 5.1 is compared with the code and with the sentences of
+section 5 (D10).
 """
 
 from __future__ import annotations
 
+import re
+import subprocess
+import sys
+from dataclasses import fields
+from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 
+from custom_components.cave_heating import schema
 from tests.docs import contracts
 
 CONCEPT = """\
 # A made-up concept
+
+**Contract sections.** The script reads this list.
+
+- 4.1 Runtime services
+- 4.2 Code and state are separate
+- 4.4 The `cave` command
+- 5.1 Configuration
+- 5.2 Entities
+- 13.5 Garage door: configuration and entities
 
 ## 4. Architecture
 
@@ -56,9 +75,15 @@ defaults:
   comfort_temperature: 21
 ```
 
-- A room may set `window_delay`, and a thermostat may be `slow: true`.
-- The `timing:` block holds `settle_time`.
-- A thermostat is a `climate` entity, and its mode is `heat` or `off`.
+- `sensor.cave_attention_battery` is read by the dashboard.
+- A thermostat is a `climate` entity, its mode is `heat` or `off`, and `frost_protection` is a
+  value of it.
+
+| Key | Meaning |
+|---|---|
+| `window_delay` | How long a window is open. |
+| `slow` | A slow thermostat, as `slow: true` says. |
+| `timing:`, `settle_time` | The timing block. |
 
 ### 5.2 Entities
 
@@ -133,14 +158,10 @@ SNOOZE = f"{PREFIX}SNOOZE"
 GUARD = "switch.cave_guard"
 OWN_ENTITIES = "sensor.cave_"
 """,
-    "custom_components/cave_heating/entity.py": """\
-def room(room: str) -> str:
-    return f"climate.cave_{room}"
-
-
-def reason(room: str) -> str:
-    return f"sensor.cave_{room}_reason"
-""",
+    # What the made-up run registers (see ``registered``).
+    "registered.txt": (
+        "climate.cave_attic\nsensor.cave_attic_reason\nswitch.cave_guard\ncover.cave_garage_door\n"
+    ),
     "custom_components/cave_heating/services.yaml": "reload:\n  name: Reload\n",
     "custom_components/cave_garage/schema.py": """\
 _KEYS = {"relay", "travel_time"}
@@ -151,6 +172,9 @@ _PHONE_KEYS = {"entity"}
 script:
   cave_notify:
     sequence: []
+template:
+  - sensor:
+      - name: Cave attention battery
 """,
 }
 
@@ -166,10 +190,25 @@ def tree(root: Path, concept: str = CONCEPT, code: dict[str, str | None] | None 
     return root
 
 
+IDS = {"room": {"attic"}}
+
+
+def registered(root: Path) -> tuple[list[contracts.Name], dict[str, set[str]]]:
+    """The made-up run."""
+    file = root / "registered.txt"
+    lines = file.read_text(encoding="utf-8").split() if file.is_file() else []
+    return [contracts.Name("entity", line, "run") for line in lines], IDS
+
+
+def rows_of(root: Path) -> list[contracts.Row]:
+    concept = contracts.concept_names((root / contracts.CONCEPT).read_text(encoding="utf-8"))
+    names, ids = registered(root)
+    return contracts.compare(concept, contracts.repository_names(root) + names, ids)
+
+
 def differing(root: Path) -> set[tuple[str, str, str]]:
     """The rows of the made-up repository that are on one side only."""
-    concept = contracts.concept_names((root / contracts.CONCEPT).read_text(encoding="utf-8"))
-    rows = contracts.compare(concept, contracts.repository_names(root))
+    rows = rows_of(root)
     return {(row.kind, row.name, row.status) for row in contracts.differences(rows)}
 
 
@@ -179,9 +218,7 @@ def without(text: str, part: str) -> str:
 
 
 def test_names_on_both_sides_make_no_difference(tmp_path: Path) -> None:
-    root = tree(tmp_path)
-    concept = contracts.concept_names((root / contracts.CONCEPT).read_text(encoding="utf-8"))
-    rows = contracts.compare(concept, contracts.repository_names(root))
+    rows = rows_of(tree(tmp_path))
 
     assert contracts.differences(rows) == []
     assert {(row.kind, row.name) for row in rows} == {
@@ -212,6 +249,7 @@ def test_names_on_both_sides_make_no_difference(tmp_path: Path) -> None:
         ("entity", "switch.cave_guard"),
         ("entity", "cover.cave_garage_door"),
         ("entity", "script.cave_notify"),
+        ("entity", "sensor.cave_attention_battery"),
         ("action", "cave_heating.reload"),
     }
 
@@ -245,30 +283,36 @@ GARAGE = "custom_components/cave_garage/"
         ),
         (GARAGE + "schema.py", '"relay", ', "", {("key of garage.yaml", "relay")}),
         (
+            HEATING + "schema.py",
+            '_DEFAULT_KEYS = {"comfort_temperature"}',
+            "_DEFAULT_KEYS = {*()}",
+            {("key of heating.yaml", "comfort_temperature")},
+        ),
+        (
             HEATING + "const.py",
             'SNOOZE = f"{PREFIX}SNOOZE"\n',
             "",
             {("name in capitals", "CAVE_HEATING_SNOOZE")},
         ),
         (
-            HEATING + "const.py",
-            'GUARD = "switch.cave_guard"\n',
+            "registered.txt",
+            "sensor.cave_attic_reason\n",
             "",
-            {("entity", "switch.cave_guard")},
-        ),
-        (
-            HEATING + "entity.py",
-            'f"sensor.cave_{room}_reason"',
-            "room",
             {("entity", "sensor.cave_<room>_reason")},
         ),
-        (GARAGE + "const.py", None, None, {("entity", "cover.cave_garage_door")}),
+        ("registered.txt", "switch.cave_guard\n", "", {("entity", "switch.cave_guard")}),
+        (
+            "registered.txt",
+            "cover.cave_garage_door\n",
+            "",
+            {("entity", "cover.cave_garage_door")},
+        ),
         (HEATING + "services.yaml", None, None, {("action", "cave_heating.reload")}),
         (
             "homeassistant/packages/cave_notifications.yaml",
             None,
             None,
-            {("entity", "script.cave_notify")},
+            {("entity", "script.cave_notify"), ("entity", "sensor.cave_attention_battery")},
         ),
     ],
 )
@@ -310,16 +354,23 @@ def test_a_service_missing_in_the_compose_files_has_its_row(tmp_path: Path) -> N
         ("| `device-check` | Looks at the devices. |\n", {("command", "device-check")}),
         ("`up`, ", {("command", "up")}),
         ("defaults:\n  comfort_temperature: 21\n", None),
-        ("`window_delay`", {("key of heating.yaml", "window_delay")}),
-        ("`slow: true`", {("key of heating.yaml", "slow")}),
-        ("`timing:`", {("key of heating.yaml", "timing")}),
-        ("`settle_time`", {("key of heating.yaml", "settle_time")}),
+        (
+            "| `window_delay` | How long a window is open. |\n",
+            {("key of heating.yaml", "window_delay")},
+        ),
+        (
+            "| `slow` | A slow thermostat, as `slow: true` says. |\n",
+            {("key of heating.yaml", "slow")},
+        ),
+        ("`timing:`, ", {("key of heating.yaml", "timing")}),
+        (", `settle_time`", {("key of heating.yaml", "settle_time")}),
+        ("`sensor.cave_attention_battery`", {("entity", "sensor.cave_attention_battery")}),
         ("| `relay` | The relay, a `switch`. |\n", {("key of garage.yaml", "relay")}),
         ("`entity`", {("key of garage.yaml", "entity")}),
         ("| `switch.cave_guard` | The guard. |\n", {("entity", "switch.cave_guard")}),
         (
             "| `sensor.cave_<room>_reason` | Why the room heats. |\n",
-            {("entity", "sensor.cave_<>_reason")},
+            {("entity", "sensor.cave_attic_reason")},
         ),
         ("`script.cave_notify`", {("entity", "script.cave_notify")}),
         ("`cave_heating.reload`", {("action", "cave_heating.reload")}),
@@ -352,39 +403,150 @@ def test_a_name_outside_the_contract_sections_is_not_read() -> None:
     assert "cave_notifications.yaml" not in names
 
 
-def test_a_word_that_may_be_a_value_is_matched_but_never_missed(tmp_path: Path) -> None:
-    # `heat`, `off` and `climate` in 5.1 are no keys, and the code has none of that name: no row.
+def test_a_word_in_a_sentence_is_matched_but_never_missed(tmp_path: Path) -> None:
+    # `heat`, `off`, `climate` and `frost_protection` in 5.1 are no keys, and the code has none of
+    # that name: no row, whether or not the word has an underscore.
     assert differing(tree(tmp_path)) == set()
 
-    # The same word is a key as soon as the code has one of that name.
-    schema = "custom_components/cave_heating/schema.py"
-    with_key = CODE[schema].replace('"version"', '"version", "off"')
-    root = tree(tmp_path, code={schema: with_key})
+    # The same word is matched as soon as the code has a key of that name.
+    schema_file = "custom_components/cave_heating/schema.py"
+    with_key = CODE[schema_file].replace('"version"', '"version", "off"')
+    root = tree(tmp_path, code={schema_file: with_key})
     concept = contracts.concept_names(CONCEPT)
     rows = contracts.compare(concept, contracts.repository_names(root))
     assert [row.status for row in rows if row.name == "off"] == ["both"]
 
-    # And a key without an underscore that the code lost is not noticed: the price of the rule.
-    without_slow = CODE[schema].replace(', "slow"', "")
-    assert differing(tree(tmp_path, code={schema: without_slow})) == set()
 
-    # A value with an underscore cannot be told from a key: it is reported, as documented.
-    value = CONCEPT.replace("is `heat` or `off`", "is `heat` or `frost_protection`")
-    assert differing(tree(tmp_path, concept=value)) == {
-        ("key of heating.yaml", "frost_protection", "concept only")
+def test_the_sections_come_from_the_concepts_list() -> None:
+    assert contracts.contract_sections(CONCEPT) == ("4.1", "4.2", "4.4", "5.1", "5.2", "13.5")
+
+    # A section taken off the list is not read; one that is listed and missing is refused.
+    shorter = without(CONCEPT, "- 13.5 Garage door: configuration and entities\n")
+    assert "relay" not in {name.name for name in contracts.concept_names(shorter)}
+    with pytest.raises(ValueError, match=r"9\.9"):
+        contracts.contract_sections(CONCEPT.replace("- 4.2 Code", "- 9.9 Code"))
+    with pytest.raises(ValueError, match="no list"):
+        contracts.contract_sections(without(CONCEPT, "**Contract sections."))
+
+
+def test_sets_of_keys_of_another_file_are_not_the_modules_own() -> None:
+    source = 'GARAGE_KEYS = ("relay",)\nTOP_KEYS = {"lamps"}\n'
+
+    found = contracts.module_names(source, "tools/lamps.py", file="lamps.yaml")
+
+    assert [name.name for name in found] == ["lamps"]
+
+
+def test_a_file_that_is_not_text_is_skipped(tmp_path: Path) -> None:
+    root = tree(tmp_path)
+    font = root / "homeassistant" / "www" / "a.woff2"
+    font.parent.mkdir(parents=True)
+    font.write_bytes(b"wOF2\xff\xfe")
+
+    assert differing(root) == set()
+
+
+def test_a_placeholder_is_filled_only_with_an_id_of_the_run() -> None:
+    ids = {"room": {"attic", "living_room"}, "period": {"last_month"}}
+    ids["electricity period"] = {"today"}
+    problem = "binary_sensor.cave_<room>_problem"
+
+    assert contracts.matches(problem, "binary_sensor.cave_living_room_problem", ids)
+    assert not contracts.matches(problem, "binary_sensor.cave_garage_problem", ids)
+    assert not contracts.matches(problem, "sensor.cave_attic_problem", ids)
+    assert not contracts.matches("sensor.cave_<thing>_x", "sensor.cave_attic_x", ids)
+    assert not contracts.matches("sensor.cave_<room>", "sensor.cave_<room>_x", ids)
+    assert not contracts.matches("switch.cave_guard", "switch.cave_guards", ids)
+    # A name without a placeholder stands for itself.
+    assert not contracts.matches("switch.cave_guard", "switch.cave_<room>", ids)
+    # The costs' periods are other ones for electricity.
+    assert contracts.matches(
+        "sensor.cave_home_cost_<period>", "sensor.cave_home_cost_last_month", ids
+    )
+    assert contracts.matches(
+        "sensor.cave_home_electricity_<period>", "sensor.cave_home_electricity_today", ids
+    )
+    assert not contracts.matches(
+        "sensor.cave_home_cost_<period>", "sensor.cave_home_cost_today", ids
+    )
+
+
+def test_a_use_is_not_the_code_having_an_entity(tmp_path: Path) -> None:
+    """A dashboard that names an entity, written out or as an f-string, does not make it."""
+    uses = 'DOOR = "sensor.cave_attention_battery"\n\n\ndef f(k):\n    return f"sensor.cave_{k}"\n'
+    package = "homeassistant/packages/cave_notifications.yaml"
+    without_sensor = CODE[package].replace("      - name: Cave attention battery\n", "      []\n")
+
+    root = tree(tmp_path, code={"tools/render_dashboard.py": uses, package: without_sensor})
+
+    assert differing(root) == {("entity", "sensor.cave_attention_battery", "concept only")}
+
+
+def test_a_used_entity_that_the_concept_does_not_name_is_reported(tmp_path: Path) -> None:
+    root = tree(tmp_path, code={"tools/render_dashboard.py": 'X = "sensor.cave_unnamed"\n'})
+
+    assert differing(root) == {("entity", "sensor.cave_unnamed", "code only")}
+
+
+def test_an_entity_of_one_part_does_not_stand_for_a_rooms(tmp_path: Path) -> None:
+    concept = CONCEPT.replace("`climate.cave_<room>`", "`climate.cave_never_built`")
+    assert ("entity", "climate.cave_never_built", "concept only") in differing(
+        tree(tmp_path / "invented", concept=concept)
+    )
+    new = CODE["registered.txt"] + "sensor.cave_dryer_reason\n"
+    assert differing(tree(tmp_path / "new", code={"registered.txt": new})) == {
+        ("entity", "sensor.cave_dryer_reason", "code only")
     }
 
 
-def test_a_placeholder_stands_for_an_id() -> None:
-    assert contracts.same("sensor.cave_<room>_reason", "sensor.cave_attic_reason")
-    assert contracts.same("sensor.cave_<room>_reason", "sensor.cave_<>_reason")
-    assert contracts.same(
-        "sensor.cave_costs_<room>_cost_<day period>", "sensor.cave_costs_a_cost_b"
-    )
-    assert not contracts.same("sensor.cave_<room>_reason", "sensor.cave_attic_reasons")
-    assert not contracts.same("sensor.cave_<room>_reason", "binary_sensor.cave_attic_reason")
-    assert not contracts.same("sensor.cave_<room>_reason", "sensor.cave__reason")
-    assert not contracts.same("switch.cave_guard", "switch.cave_guards")
+def test_an_automation_of_a_package_has_to_be_in_the_concept_or_an_exception() -> None:
+    package = 'automation:\n  - alias: "Cave: tidy"\n'
+
+    names = contracts.package_entities(package, "package.yaml")
+
+    rows = contracts.compare([], names)
+    assert contracts.faults(rows, {}) == ["code only: entity `automation.cave_tidy` (package.yaml)"]
+    assert contracts.faults(rows, {("entity", "automation.cave_tidy"): "internal"}) == []
+
+
+def test_the_weather_entity_of_bootstrap_counts_as_made() -> None:
+    source = 'WEATHER_ENTITY = "weather.cave_outdoor"\n'
+
+    made = contracts.module_names(source, "tools/bootstrap.py")
+
+    assert [name.defines for name in made if name.defines] == [True]
+    assert not any(name.defines for name in contracts.module_names(source, "tools/other.py"))
+
+
+def test_a_set_of_keys_that_cannot_be_read_stops_the_script() -> None:
+    source = 'NEW_KEYS = {"brand_new", "relay"} - {"relay"}\n'
+
+    with pytest.raises(SystemExit, match="NEW_KEYS"):
+        contracts.module_names(source, "schema.py", file="garage.yaml")
+
+
+def test_an_integration_or_a_file_the_script_does_not_know_stops_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert contracts.not_read() == []
+    for name in contracts.INTEGRATIONS:
+        (tmp_path / "custom_components" / name).mkdir(parents=True)
+        (tmp_path / "custom_components" / name / "__init__.py").touch()
+    # What git leaves behind of another branch's integration is none.
+    (tmp_path / "custom_components" / "cave_gone" / "__pycache__").mkdir(parents=True)
+    (tmp_path / "custom_components" / "cave_foo").mkdir()
+    (tmp_path / "custom_components" / "cave_foo" / "schema.py").touch()
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "new.py").write_text('TOP_KEYS = ("version",)\n', encoding="utf-8")
+
+    assert contracts.not_read(tmp_path) == [
+        "custom_components and INTEGRATIONS differ: cave_foo",
+        "tools/new.py reads a home file and is not in TOOL_FILES",
+    ]
+
+    monkeypatch.delitem(contracts.FILES, "19.4")
+    with pytest.raises(SystemExit, match=r"parcels\.yaml"):
+        contracts.main(["--check"])
 
 
 def test_what_the_code_does_not_name() -> None:
@@ -418,3 +580,190 @@ def test_the_printed_table(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -
         "| key of heating.yaml | `comfort_temperature` | 5.1 "
         "| custom_components/cave_heating/schema.py |"
     ) in everything
+
+
+def test_check_ends_with_one_at_a_difference_and_names_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tree(tmp_path)
+    assert contracts.main(["--check"], root=root, exceptions={}, run=registered) == 0
+    assert capsys.readouterr().out == ""
+
+    (root / "ops/cave_ops/commands/help.py").write_text('"""Help."""\n', encoding="utf-8")
+
+    assert contracts.main(["--check"], root=root, exceptions={}, run=registered) == 1
+    assert "code only: command `help`" in capsys.readouterr().out
+    excused = {("command", "help"): "lists the others"}
+    assert contracts.main(["--check"], root=root, exceptions=excused, run=registered) == 0
+
+
+def test_an_exception_that_is_no_longer_needed_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    excused = {("command", "help"): "lists the others"}
+
+    assert contracts.main(["--check"], root=tree(tmp_path), exceptions=excused, run=registered) == 1
+    assert "exception no longer needed: command `help`" in capsys.readouterr().out
+
+
+def test_the_concept_and_the_code_agree() -> None:
+    """D13: in a process of its own, because it starts Home Assistant."""
+    result = subprocess.run(
+        [sys.executable, str(contracts.ROOT / "tests/docs/contracts.py"), "--check"],
+        cwd=contracts.ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+# --- the table of the timing: block (D10)
+
+SENTENCE = re.compile(
+    r"`([a-z_]+)`\s+\((\d+(?:\.\d+)?)(?:\s+(seconds?|minutes?|hours?|K))?(?![\w.])"
+)
+
+
+def timing_table(concept: str) -> dict[str, Any]:
+    """The rows of the table after "**The `timing:` block.**" in section 5.1: each key with its
+    default as the file writes it."""
+    found: dict[str, Any] = {}
+    after = False
+    in_table = False
+    for line in contracts.sections(concept)["5.1"]:
+        after = after or line.startswith("**The `timing:` block.**")
+        if after and line.startswith("| Key | Default |"):
+            in_table = True
+        elif in_table and line.startswith("|"):
+            row = re.match(r"\| `([a-z_]+)` \| `([^`]+)` \|", line)
+            if row:
+                found[row[1]] = yaml.safe_load(row[2])
+        elif in_table:
+            break
+    return found
+
+
+def timing_sentences(concept: str, keys: set[str]) -> list[tuple[str, Any]]:
+    """Every "`key` (30 minutes)" of section 5 and its subsections, as (key, value)."""
+    found: list[tuple[str, Any]] = []
+    for number, lines in contracts.sections(concept).items():
+        if number != "5" and not number.startswith("5."):
+            continue
+        for match in SENTENCE.finditer("\n".join(lines)):
+            key, amount, unit = match.groups()
+            if key not in keys:
+                continue
+            value: Any = float(amount)
+            if unit and unit != "K":
+                value = timedelta(**{unit.removesuffix("s") + "s": float(amount)})
+            found.append((key, value))
+    return found
+
+
+def timing_faults(concept: str) -> list[str]:
+    defaults = schema.parse({"version": 1, "rooms": []}).timing
+    keys = {item.name for item in fields(schema.Timing)}
+    table = timing_table(concept)
+    faults = [f"no row for {key}" for key in sorted(keys - table.keys())]
+    faults += [f"a row for {key}, which is no key" for key in sorted(table.keys() - keys)]
+    for key, value in table.items():
+        if key not in keys:
+            continue
+        written = schema.parse({"version": 1, "rooms": [], "timing": {key: value}}).timing
+        if getattr(written, key) != getattr(defaults, key):
+            faults.append(f"the table's default of {key} is not the code's")
+    sentences = timing_sentences(concept, keys)
+    faults += [
+        f"a sentence disagrees on {key}: {value}"
+        for key, value in sentences
+        if value != getattr(defaults, key)
+    ]
+    faults += [f"no sentence for {key}" for key in sorted(keys - {key for key, _ in sentences})]
+    return faults
+
+
+def concept_text() -> str:
+    return (contracts.ROOT / contracts.CONCEPT).read_text(encoding="utf-8")
+
+
+def test_the_table_of_timing_keys_is_the_codes() -> None:
+    assert timing_faults(concept_text()) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "fault"),
+    [
+        ('| `debounce` | `"00:00:02"` | 5.5 |\n', "", "no row for debounce"),
+        (
+            '| `debounce` | `"00:00:02"` | 5.5 |\n',
+            '| `debounce` | `"00:00:02"` | 5.5 |\n| `debounced` | `"00:00:02"` | 5.5 |\n',
+            "a row for debounced, which is no key",
+        ),
+        (
+            '| `debounce` | `"00:00:02"` |',
+            '| `debounce` | `"00:00:03"` |',
+            "the table's default of debounce is not the code's",
+        ),
+        (
+            "`resend_attempts` | `3`",
+            "`resend_attempts` | `4`",
+            "the table's default of resend_attempts",
+        ),
+        ("`debounce` (2 seconds)", "`debounce` (3 seconds)", "a sentence disagrees on debounce"),
+        (
+            "`feed_threshold` (0.2 K)",
+            "`feed_threshold` (0.3 K)",
+            "a sentence disagrees on feed_threshold",
+        ),
+        (
+            "`confirm_timeout_slow` (20 minutes)",
+            "`confirm_timeout_slow`",
+            "no sentence for confirm_timeout_slow",
+        ),
+    ],
+)
+def test_a_wrong_table_or_sentence_is_named(old: str, new: str, fault: str) -> None:
+    text = concept_text()
+    assert old in text
+
+    assert any(found.startswith(fault) for found in timing_faults(text.replace(old, new, 1)))
+
+
+def test_the_run_stops_at_a_key_of_heating_yaml_it_has_no_block_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(contracts.EVERY_OPTIONAL_BLOCK, "leaving_note")
+
+    with pytest.raises(SystemExit, match="leaving_note"):
+        contracts.registered_entities()
+
+
+def test_helpers_of_every_domain_and_automations_made_by_an_alias_are_entities() -> None:
+    concept = (
+        "**Contract sections.**\n\n- 6.2 Names\n\n### 6.2 Names\n\n"
+        "`input_select.cave_language`, `input_button.cave_press` and "
+        "`automation.cave_music_at_home`.\n"
+    )
+    source = 'MUSIC_ALIAS = "Cave: music at home"\n'
+    package = "input_select:\n  cave_language: {}\ninput_button:\n  cave_press: {}\n"
+    code = contracts.module_names(source, "tv.py")
+    code += contracts.package_entities(package, "package.yaml")
+
+    rows = contracts.compare(contracts.concept_names(concept), code)
+
+    assert [(row.name, row.status) for row in rows] == [
+        ("automation.cave_music_at_home", "both"),
+        ("input_button.cave_press", "both"),
+        ("input_select.cave_language", "both"),
+    ]
+
+
+def test_another_table_of_keys_in_5_1_is_no_timing_table() -> None:
+    other = "| Key | Default |\n|---|---|\n| `below` | `35` |\n\n**The `timing:` block.**"
+
+    text = concept_text().replace("**The `timing:` block.**", other, 1)
+
+    assert timing_faults(text) == []
