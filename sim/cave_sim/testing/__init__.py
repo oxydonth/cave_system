@@ -270,8 +270,9 @@ class SimulatedHomeHandle:
         if result.get("type") != "create_entry":
             raise RuntimeError(f"midea config flow did not create an entry: {result}")
         await self.hass.async_block_till_done()
-        self.midea_entry = result["result"]
-        return self.midea_entry
+        entry: ConfigEntry = result["result"]
+        self.midea_entry = entry
+        return entry
 
     async def async_midea_flow(self, **changes: Any) -> dict[str, Any]:
         """Go through the Midea integration's manual step and return its result, whatever it is."""

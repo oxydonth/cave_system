@@ -3026,6 +3026,7 @@ class HeatingRuntime:
 
     def _serialize(self) -> dict[str, Any]:
         rooms = dict(self._stored_rooms)
+        entries: list[dict[str, Any]] = []
         for room_id, room in self.rooms.items():
             entry: dict[str, Any] = {
                 "mode": room.state.mode.value,
@@ -3045,6 +3046,7 @@ class HeatingRuntime:
                     )
                 )
             rooms[room_id] = entry
+            entries.append(entry)
         home: dict[str, Any] = {
             "mode": self.home_mode.value,
             "away_temperature": self.away_temperature,
@@ -3078,9 +3080,9 @@ class HeatingRuntime:
             )
             if part is not None:
                 data[feature.key] = part
-        for part in (data, data["home"], *(rooms[room_id] for room_id in self.rooms)):
-            for key in [key for key, value in part.items() if value is _ABSENT]:
-                del part[key]
+        for saved in (data, home, *entries):
+            for key in [key for key, value in saved.items() if value is _ABSENT]:
+                del saved[key]
         return data
 
     def _save_if_changed(self) -> None:
