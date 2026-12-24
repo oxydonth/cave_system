@@ -2,8 +2,13 @@
 Assistant cannot, when no backup was made for two nights, and when the server's own operating-system
 updates are stuck.
 
-``cave-watch.timer`` runs it every five minutes as the service user, who may ask Docker. It does
-nothing at all while ``CAVE_ALERT_URL`` is unset. Otherwise, each run:
+``cave-watch.timer`` runs it every five minutes as the service user, who may ask Docker.
+
+First, before anything else and also while a command holds the lock, the silence alarm reports
+(``silence.py``, work package 101), when ``CAVE_SILENCE_URL`` is set. ``--silence-test`` only
+tests that receiver. Whatever goes wrong there changes nothing else of the run.
+
+The rest does nothing while ``CAVE_ALERT_URL`` is unset. Otherwise, each run:
 
 1. Reads who holds the lock of concept section 4.5, without taking it (``held_by``): while a
    command is at work (an update switching, a restore, a backup), the stack may be stopped on
@@ -87,7 +92,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .. import alert, offsite, retention
+from .. import alert, offsite, retention, silence
 from ..context import Context
 from ..health import Health, check_health
 from ..lock import held_by
@@ -211,10 +216,38 @@ def _clock(seconds: float) -> str:
     return datetime.datetime.fromtimestamp(seconds, datetime.UTC).strftime("%H:%M UTC")
 
 
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--silence-test",
+        action="store_true",
+        help=f"only test the receiver of {silence.VARIABLE}: one message must arrive",
+    )
+
+
+def _report_silence(ctx: Context) -> None:
+    """The silence alarm's part, first in the run: before ``CAVE_ALERT_URL`` and the lock are
+    looked at. Whatever goes wrong changes neither the rest of the run nor its exit status."""
+    try:
+        silence.run(ctx)
+    except Exception as error:  # the type only: an exception's text could quote the address
+        ctx.warn(f"Silence alarm: unexpected {type(error).__name__}.")
+
+
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
+    if args.silence_test:
+        return silence.test(ctx)
+    _report_silence(ctx)
     if not alert.configured(ctx):
-        ctx.say(f"{alert.VARIABLE} is not set: nothing is watched, and nothing leaves the server.")
+        if silence.configured(ctx.env):
+            ctx.say(
+                f"{alert.VARIABLE} is not set: only the silence alarm reports; nothing else is "
+                "watched."
+            )
+        else:
+            ctx.say(
+                f"{alert.VARIABLE} is not set: nothing is watched, and nothing leaves the server."
+            )
         return 0
     now = ctx.wall()
     memory = alert.load_memory(ctx.paths, now)

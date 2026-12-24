@@ -269,7 +269,7 @@ def test_unset_a_warning_asks_nothing_and_says_nothing_about_alerts(
     stack state nor tries to send, nor says that an alert could not be sent."""
     asked = []
     monkeypatch.setattr(alert, "check_health", lambda ctx: asked.append(1))
-    monkeypatch.setattr(alert, "_post", lambda *args: asked.append(2))
+    monkeypatch.setattr(alert, "post", lambda *args, **kwargs: asked.append(2))
     ctx.env.pop("CAVE_ALERT_URL", None)
     if command == "update":
         server.release(NEW)

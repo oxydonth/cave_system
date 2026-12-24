@@ -42,7 +42,7 @@ from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from .. import alert, integrations, logins, nofollow, radio
+from .. import alert, integrations, logins, nofollow, radio, silence
 from ..context import Context
 from ..envfile import HEADER, NAMES, load_env, parse_env, quote_value, render
 from ..errors import CaveError, worded
@@ -583,6 +583,7 @@ def _restore(
         os.lchown(env_file, info.st_uid, info.st_gid)
     override = _restore_override(ctx, archive, series, marker, stamp)
     alert_url = ctx.env.get(alert.VARIABLE, "")
+    silence_url = ctx.env.get(silence.VARIABLE, "").strip()
     ctx.env.update(load_env(env_file))
     # This restore's own alerts still go where alerts went when it started (if anywhere); the
     # restored .env decides for every later command. The URL may carry a token: never print it.
@@ -635,6 +636,12 @@ def _restore(
     if url_changed:
         key = "restore.url_set" if values.get(alert.VARIABLE) else "restore.url_empty"
         parts.append(msg(key, variable=alert.VARIABLE))
+    restored_silence = ctx.env.get(silence.VARIABLE, "").strip()
+    if silence_url and restored_silence != silence_url:
+        key = "restore.silence_set" if restored_silence else "restore.silence_empty"
+        parts.append(msg(key, variable=silence.VARIABLE))
+    elif restored_silence and not silence_url:
+        parts.append(msg("restore.silence_new", variable=silence.VARIABLE))
     done = join([*parts, override, checked])
     set_aside = aside if current else None
     if rejected:

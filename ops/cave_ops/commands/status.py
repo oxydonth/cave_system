@@ -22,6 +22,10 @@ when unattended-upgrades last finished a run, and whether a reboot is pending, f
 (``_os_updates.py``). It does not change the exit status either: ``cave watch`` alerts when they
 are stuck.
 
+With ``CAVE_SILENCE_URL`` set, the line ``Silence alarm`` says whether the alarm of a silent home
+is armed, and when the last report was (``silence.py``); never the address, and without a change
+of the exit status.
+
 With ``CAVE_OFFSITE_TO`` set, the line ``Offsite`` shows the last confirmed upload of ``cave
 offsite``, its size and the last test.
 
@@ -36,7 +40,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .. import alert, integrations, nofollow, offsite, retention
+from .. import alert, integrations, nofollow, offsite, retention, silence
 from ..context import Context
 from ..errors import CaveError
 from ..health import check_health
@@ -175,11 +179,23 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     if offsite.configured(ctx.env):
         # It does not change the exit status: the command and `cave watch` alert.
         _line(ctx, "Offsite", offsite.describe(offsite.read_summary(ctx.paths)))
+    alarm = _silence(ctx)
+    if alarm is not None:
+        _line(ctx, "Silence alarm", alarm)
     _line(ctx, "OS updates", _os_updates(ctx))
     files = _host_files(ctx)
     if files is not None:
         _line(ctx, "Host files", files)
     return 0 if healthy else 1
+
+
+def _silence(ctx: Context) -> str | None:
+    """The line about the silence alarm, or ``None`` without it; whatever goes wrong is said
+    there and changes nothing else."""
+    try:
+        return silence.describe(ctx)
+    except Exception as error:  # the type only: an exception's text could quote the address
+        return f"could not be looked at: {type(error).__name__}"
 
 
 def _os_updates(ctx: Context) -> str:

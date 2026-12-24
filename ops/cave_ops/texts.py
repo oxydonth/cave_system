@@ -878,6 +878,25 @@ _add(
     "in .env.",
 )
 _add(
+    "restore.silence_set",
+    " {variable} is now the archive's (set); check it in .env. The old address gets one last "
+    "alarm.",
+    " {variable} kommt jetzt aus dem Archiv (gesetzt). Prüfe den Wert in .env. Die alte Adresse "
+    "bekommt noch einen letzten Alarm.",
+)
+_add(
+    "restore.silence_empty",
+    " {variable} is now the archive's (empty: no silence alarm); check it in .env. The old "
+    "address gets one last alarm.",
+    " {variable} kommt jetzt aus dem Archiv und ist leer: Es gibt keinen Alarm, wenn der Server "
+    "verstummt. Prüfe den Wert in .env. Die alte Adresse bekommt noch einen letzten Alarm.",
+)
+_add(
+    "restore.silence_new",
+    " {variable} is now the archive's (set); check it in .env.",
+    " {variable} kommt jetzt aus dem Archiv (gesetzt). Prüfe den Wert in .env.",
+)
+_add(
     "restore.override_stays",
     " The archive holds no {file}: the one an earlier attempt of this restore put in place "
     "stays; `--undo` puts the one from before back.",

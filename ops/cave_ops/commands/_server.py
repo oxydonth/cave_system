@@ -406,6 +406,7 @@ NOT_STATE = (
     OPS_DIR,
     "stopped.json",
     "watch.json",
+    "silence.json",
     "dashboard.json",
     "offsite.json",
     ".offsite.json.tmp",
@@ -415,7 +416,8 @@ NOT_STATE = (
 )
 """Entries of ``CAVE_DATA/.cave`` that are records of the commands, not state: the lock, the
 ``ops`` directory, the record of a stack stopped on purpose, what ``cave watch`` has said
-(``records.py``, ``alert.py``), what last made the heating dashboard (``_update_dashboard``),
+(``records.py``, ``alert.py``), what the silence alarm remembers (``silence.py``: the alarm that
+is pending stays the server's own), what last made the heating dashboard (``_update_dashboard``),
 what is at the storage outside the home and that command's lock (``offsite.py``: an old record
 brought back would say the wrong checksums), what ``cave backup`` knows of its archives
 (``retention.py``: an old record brought back would name the wrong ones),
