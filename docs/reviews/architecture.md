@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Work package | 52 ([work-packages.md](../work-packages.md#wp52--architecture-review)) |
+| Work package | 52 ([work-packages.md](../work-packages/052-architecture-review.md#wp52--architecture-review)) |
 | Commit read | `9184ff86881efede60aa4b4e95204ec76ff7b711`, the `main` of 13 December 2026 |
 | State | Complete. Every line number below is one of that commit |
 
@@ -27,7 +27,7 @@ above: a file and line, or a command and its output.
 areas is written once, in the area where its evidence is, and named in the others.
 
 **What follows each finding.** Every finding of the two higher severities ends in an issue of the repository, an
-outline under ["Later work packages"](../work-packages.md#later-work-packages), or a sentence that says why it is
+outline under ["Later work packages"](../planning-history.md#later-work-packages), or a sentence that says why it is
 left. The issues and outlines state what the review recommends. Nothing in them is decided: the owner decides.
 
 **Weaknesses that still work.** A finding that someone could use against a running server, the repository, the

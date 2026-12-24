@@ -1,0 +1,31 @@
+# WP36 — Bluetooth room sensors
+
+**State:** built (#81).
+
+**Depends on:** 35
+
+**Implementer:** Opus 5.5, high. **Reviewer:** Opus 5.5, high. **Why this level:** Root's provisioning again, and a grant to Home Assistant's container that counts as root on the server; the guide's hardware statements cannot be tested here
+
+**Goal.** A room's real temperature and humidity from a cheap Bluetooth thermometer, read by Home Assistant's own Bluetooth integration through the server's adapter or an ESP32, as an option that a server not asked for it does not see at all; and a guide from the purchase to the FRITZ! thermostat's offset (concept sections 3.1, 10 and 11).
+
+**Background.** The owner's server is the laptop of work package 35, on Debian 13 and Wi-Fi only. Its card, an Intel Dual Band Wireless-AC 3165, has Bluetooth (USB `8087:0a2a`, `hci0`); BlueZ was removed when it was set up. Home Assistant runs in Docker on the host's network and has no D-Bus and not the capability `NET_ADMIN`, which the owner decided on 2 December 2026; its Shelly integration logs a Bluetooth `PermissionError` that the garage guide accepted. The sensors are Xiaomi LYWSD03MMC with pvvx's custom firmware, which sends BTHome. `heating.yaml` already takes any sensor entity as a room's `temperature_sensor` and `humidity_sensor`, so `cave_heating` needs nothing. FRITZ! thermostats take no external temperature: the first use is to show the room's real temperature and to find the offset (Temperaturabweichung) to set in the FRITZ!Box. Home Assistant scans passively only with BlueZ's experimental interfaces, and asks a container for `/run/dbus` and `NET_ADMIN` and `NET_RAW`.
+
+**Deliverables**
+
+- **Bluetooth on the host, only when asked**: `scripts/provision-host.sh --bluetooth` installs Debian's `bluez`, a drop-in of `bluetooth.service` (`scripts/systemd/bluetooth.service.d/cave-passive-scanning.conf`) that starts `bluetoothd` with `--experimental`, and enables the service, restarting it when the drop-in changed. Without the option nothing of it is installed, also on a machine with an adapter; the pull request says why not by the adapter. Once the drop-in is there, every run keeps it as the release has it; none removes it. Idempotent, and in the dry run.
+- **`cave-bluetooth`**, from `scripts/host/`, installed on every server: the adapters with their USB ids, rfkill, BlueZ, the service, passive scanning, whether Home Assistant's container is given Bluetooth, the Wi-Fi's band. It changes nothing.
+- **The container's access**: `compose.bluetooth.yaml`, an overlay that gives `homeassistant` exactly what Home Assistant's documentation asks of a container, `/run/dbus` read-only and `NET_ADMIN` and `NET_RAW`, and nothing more. It is not part of `compose.yaml`: the owner links it as `compose.override.yaml`, which every `cave` command and the update already honour. A server without it starts as before.
+- **The guide**, `docs/bluetooth-sensors.md`: which sensor to buy and how to tell a bad unit; flashing with TelinkMiFlasher; Bluetooth on the server and for Home Assistant, with what the grant means; adding the sensors and naming them in `heating.yaml`; the FRITZ! thermostat's offset by the sensor; Wi-Fi and Bluetooth on one card, with a check before and after and ways back; an ESP32 as a Bluetooth proxy instead. Every statement about hardware, firmware or Home Assistant has its source, or says it is not confirmed.
+- **Documentation**: a section of `docs/hardware-acceptance.md`; `docs/operations.md` (a section on Bluetooth and the rehearsal's table), `docs/install.md` (step 4 and "A laptop"), `docs/hardware.md`, `README.md`; concept sections 3.1, 4.3, 10, 11, 12 and 16.
+
+**Acceptance**
+
+- **Provisioning**, in `tests/ops/`: without the option, an adapter is left alone and no call is made; with it, `bluez` installed, the drop-in, `daemon-reload`, the service enabled and restarted; a second run makes no call; a run without the option keeps the drop-in and puts a changed one back with a restart; a stopped service is restarted and a disabled one enabled; without an adapter the service is enabled and not restarted. The drop-in's lines exactly.
+- **`cave-bluetooth`**, in `tests/ops/` on a fake `/sys/class` with `dpkg-query`, `systemctl` and `iw` faked: adapters on USB and UART, none, rfkill soft and hard, BlueZ missing, passive scanning offered or not, the container given Bluetooth or not, the Wi-Fi's bands.
+- **Compose**: the overlay is exactly the D-Bus mount and the two capabilities; `compose.yaml` has none of them, no device and no privilege; `compose.override.yaml` is not in the repository and is ignored.
+- **The pipeline's dry run**: without `--bluetooth` no Bluetooth in the plan, with it BlueZ and the drop-in, and nothing changed.
+- **The server rehearsal**: in `provision`, no BlueZ without the option; with it, on a machine without an adapter, BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it and root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it; in `install`, Home Assistant's container from `compose.yaml` without D-Bus, `NET_ADMIN` or `MKNOD`, and with the overlay on the host's system bus with BlueZ on it and both capabilities.
+- What needs the adapter, the sensors and the FRITZ!Box is the checklist's: the pull request says which is which.
+- The pipeline is green, and so are the server rehearsal and the ARM64 run, which start because `scripts/` and `tests/e2e/` change.
+
+**Paths:** `scripts/host/cave-bluetooth.sh` (new), `scripts/systemd/bluetooth.service.d/` (new), `scripts/provision-host.sh`, `compose.bluetooth.yaml` (new), `docs/bluetooth-sensors.md` (new), `tests/ops/` (Bluetooth, the units and their installation), `tests/server/02-provision.sh` and `03-install.sh`. Shared: the provision-host dry run in `ci.yml`'s job `lint`, `homeassistant/configuration.yaml` and `tests/e2e/check-ha-log.sh` (comments only), `tests/docs/test_documentation.py` (the new path), `docs/hardware-acceptance.md`, `docs/operations.md`, `docs/install.md`, `docs/hardware.md`, `README.md`, `docs/concept.md` (sections 3.1, 4.3, 10, 11, 12 and 16; no contract section changes).

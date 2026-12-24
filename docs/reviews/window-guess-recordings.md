@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Work package | 56 ([work-packages.md](../work-packages.md#wp56--open-window-guessed-from-the-room-sensor)) |
+| Work package | 56 ([work-packages.md](../work-packages/056-window-guess.md#wp56--open-window-guessed-from-the-room-sensor)) |
 | Rules | Concept section 5.10, "A guess from the room sensor", W13 to W20 ([concept.md](../concept.md#510-window-open-reminder)) |
 | Data | 18 events of the owner's home, exported by the owner in his own session and handed over as readings by seconds from each event's start, without a date or a time of day. Of them, the room sensors' temperature and humidity are in the repository as test data since work package 56, by seconds from each event's start only; the outdoor and hallway readings are not |
 | State | The analysis behind the plan of 16 December 2026, revised after the plan's review on the same day. The build (work package 56) repeats it with its own module, `custom_components/cave_heating/window_guess.py`, on the recorded readings, which it adds as test data (`tests/cave_heating/fixtures/window_guess/events.json`, `tests/cave_heating/test_window_guess_recordings.py`): every row below and every fall outside the events comes out the same, each time within 18 s of the table's, so no time of the table is moved (section "The build's run" below) |
