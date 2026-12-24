@@ -339,6 +339,7 @@ async def test_a_renamed_seasonal_bin_gives_one_message(town: Town) -> None:
             ),
             "notification_id": "cave_bins_unknown",
             "tag": "cave_bins_unknown",
+            "later": True,
         }
     ]
     await town.to(at(day(30), 16))

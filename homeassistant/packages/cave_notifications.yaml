@@ -41,6 +41,11 @@
 # removed by its notification_id. cave_heating's window notifications use it (concept section
 # 5.10, W8).
 #
+# What can wait. With a time in input_text.cave_notify_summary_at, a copy that a caller marks
+# `later` waits for that time of day and comes with the others as one message; everything else,
+# and everything while the helper is empty, goes at once (concept section 6,
+# custom_components/cave_push).
+#
 # Five template sensors watch what needs attention, without knowing any device by name. Each
 # lists the things that need attention in its attribute `entries`, a mapping from a key to the
 # sentence a person reads. An automation sends a notification when a key appears and dismisses it
@@ -710,6 +715,11 @@ input_text:
     icon: mdi:water-percent
     pattern: '^([0-9]+([.][0-9]+)?)?$'
     max: 6
+  cave_notify_summary_at:
+    name: "Notify: what can wait comes at, HH:MM (empty: at once)"
+    icon: mdi:email-newsletter
+    pattern: '^((0[6-9]|1[0-9]|2[01]):[0-5][0-9])?$'
+    max: 5
   cave_notify_problem_minutes:
     name: "Notify: room problem for, minutes (empty: 10)"
     icon: mdi:alert-circle
@@ -771,6 +781,15 @@ script:
         required: false
         selector:
           boolean:
+      later:
+        description: >-
+          Optional, false by default. True: the copy on the phone may wait for the daily summary,
+          in a home whose helper input_text.cave_notify_summary_at holds a time (concept section
+          6). The notification in the UI appears at once. Never with `tv`.
+        example: true
+        required: false
+        selector:
+          boolean:
       tag:
         description: >-
           Optional. A tag for the Home Assistant phone app, sent only when the notify service is
@@ -823,6 +842,8 @@ script:
                    if notification_id is defined and notification_id is not none else '' }}
               # The TV's automation (cave/tv.yaml) starts on this alone; nothing waits for it.
               tv: "{{ tv | default(false) | bool(false) }}"
+              # For cave_push alone: the copy may wait for the daily summary.
+              later: "{{ later is defined and later is sameas true }}"
               notify_service: &named_recipient >-
                 {% if notify_service is not defined or notify_service is none %}{% elif
                 notify_service is string and notify_service | trim | length > 0
@@ -956,6 +977,13 @@ automation:
       # when it could not be delivered; without that integration the action is called as it is.
       repeated: >-
         {{ action_name.startswith('notify.mobile_app_') and is_state('cave_push.ready', 'on') }}
+      # cave_push also collects what can wait (concept section 6). It is told whether the sender
+      # named the recipient, and that the message can wait; a message for the TV never does. Not
+      # to a cave_push of an earlier release, which would refuse the fields.
+      collects: "{{ repeated and is_state_attr('cave_push.ready', 'later', true) }}"
+      can_wait: >-
+        {{ trigger.event.data.get('later') is sameas true
+           and trigger.event.data.get('tv') is not sameas true }}
     actions:
       - if: >-
           {{ action_name == ''
@@ -982,15 +1010,20 @@ automation:
               {% set extra = dict(extra, tag=tag) if tag else extra %}
               {% set sent = dict(plain, data=extra) if extra else plain %}
               {% set notice = trigger.event.data.get('notification_id', '') | string %}
-              {{ dict(action=action_name, notification_id=notice, data=sent)
-                 if repeated else sent }}
+              {% set call = dict(action=action_name, notification_id=notice, data=sent)
+                 if repeated else sent %}
+              {% if collects %}
+              {% set call = dict(call, named=override != '', later=can_wait) %}
+              {% endif %}
+              {{ call }}
       # A clear, to the phone app only; for any other notify action, or none, nothing at all.
       - if: "{{ trigger.id == 'clear' and tag != '' }}"
         then:
           - action: "{{ 'cave_push.send' if repeated else action_name }}"
             data: >-
               {% set sent = {'message': 'clear_notification', 'data': {'tag': tag}} %}
-              {{ dict(action=action_name, data=sent) if repeated else sent }}
+              {% set call = dict(action=action_name, data=sent) if repeated else sent %}
+              {{ dict(call, named=override != '') if collects else call }}
 
   # After a restart the persistent notifications are gone, but the sensors have restored what
   # they had reported: show those again, in the UI only.
@@ -1137,6 +1170,24 @@ automation:
                     notification_id: "cave_{{ trigger.id }}_{{ repeat.item }}"
                     copy: "{{ not (grouped or startup) }}"
                     actions: "{{ buttons.get(trigger.id, []) }}"
+                    # A low battery given as a percentage can wait for the daily summary, but
+                    # not that of a device that is charged: the phone app's, one of a vacuum or
+                    # lawn mower, or with a charging or plug sensor. A low flag never does.
+                    later: >-
+                      {% set entity = repeat.item %}
+                      {% set device = device_id(entity) if trigger.id == 'battery' else none %}
+                      {% set ns = namespace(charged=false) %}
+                      {% for other in (device_entities(device) if device else []) %}
+                      {% if other.split('.')[0] in ['vacuum', 'lawn_mower']
+                         or (other.startswith('binary_sensor.')
+                             and state_attr(other, 'device_class')
+                                 in ['battery_charging', 'plug']) %}
+                      {% set ns.charged = true %}
+                      {% endif %}
+                      {% endfor %}
+                      {{ trigger.id == 'battery' and entity.startswith('sensor.')
+                         and entity not in integration_entities('mobile_app')
+                         and not ns.charged }}
           - if: "{{ grouped }}"
             then:
               - event: cave_notify_copy

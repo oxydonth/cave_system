@@ -1,7 +1,7 @@
 {
   "domain": "cave_push",
   "name": "Cave Push",
-  "after_dependencies": ["mobile_app", "notify"],
+  "after_dependencies": ["input_select", "mobile_app", "notify"],
   "codeowners": ["@oxydonth"],
   "config_flow": false,
   "dependencies": [],

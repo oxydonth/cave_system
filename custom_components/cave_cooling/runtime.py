@@ -550,6 +550,7 @@ class CoolingRuntime:
                     f"care_{entry_id}",
                     say("care", name=name, count=count, task=entry.task),
                     ((action, say("care_done")),),
+                    later=True,
                 ),
             )
 
@@ -794,6 +795,8 @@ class CoolingRuntime:
                 {"action": action, "title": written(title, language)}
                 for action, title in notify.buttons
             ]
+        if notify.later:
+            script_data["later"] = True
         try:
             if self.hass.services.has_service("script", NOTIFY_SCRIPT):
                 await self.hass.services.async_call(

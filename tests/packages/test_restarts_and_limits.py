@@ -958,6 +958,7 @@ async def test_no_helper_of_the_package_has_an_initial_value() -> None:
         "cave_notify_humidity_clear_below",
         "cave_notify_problem_minutes",
         "cave_notify_service",
+        "cave_notify_summary_at",
         "cave_notify_unavailable_minutes",
         "cave_notify_window_open_minutes",
     ]

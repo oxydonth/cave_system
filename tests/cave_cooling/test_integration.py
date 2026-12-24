@@ -350,6 +350,8 @@ async def test_c8_an_unavailable_unit_is_sent_nothing_and_notified_after_the_gra
     cooling.unit.set_available(True)
     await hass.async_block_till_done()
     assert len(cooling.messages("unreachable")) == 2
+    assert cooling.notified
+    assert not [call for call in cooling.notified if "later" in call.data], "it comes at once"
 
 
 async def test_notifications_fall_back_to_a_persistent_notification(

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Final
+from unittest.mock import MagicMock, call
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -59,6 +60,7 @@ from custom_components.cave_heating.preheat import (
     overlaps,
     parse_heat_hours,
 )
+from custom_components.cave_heating.room_features import PreheatFeature
 from custom_components.cave_heating.runtime import PREHEAT_CHECKPOINT
 from tests.cave_heating.preheat_helpers import made
 
@@ -3055,3 +3057,21 @@ def test_the_coolings_c1_counts_a_room_in_pre_heat_as_heating() -> None:
     check = radiators_off(Heating(True, "auto", Reason.PREHEAT.value, (off,)))
     assert not check.holds
     assert check.why == "the heating is not switched off"
+
+
+def test_what_the_pre_heat_tells_can_wait_for_the_daily_summary() -> None:
+    """Work package 100: the rooms follow their schedules meanwhile."""
+    host, preheat = MagicMock(), MagicMock()
+    host.started = True
+    preheat.zone = UTC
+    preheat.take_notifications.return_value = ["ready", "no heat"]
+    feature = PreheatFeature.__new__(PreheatFeature)
+    feature.host, feature.instance, feature.day = host, preheat, None
+    feature.checkpoint, feature.mark = datetime(2030, 1, 7, tzinfo=UTC), preheat.mark()
+
+    feature.after_rooms(datetime(2030, 1, 7, tzinfo=UTC), away=False)
+
+    assert host.notify.call_args_list == [
+        call("ready", later=True),
+        call("no heat", later=True),
+    ]

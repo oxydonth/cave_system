@@ -950,6 +950,7 @@ message to that notify action as well.
 | `actions` | Optional. Buttons for the Home Assistant phone app, at most three, each with `action` and `title`, and with `action: URI` also `uri`; see "Buttons on the phone" below |
 | `tag` | Optional. A tag for the Home Assistant phone app: a later notification with the same tag replaces this one on the phone, and `script.cave_notify_clear` removes it there; see "Removing a notification from the phone" below |
 | `notify_service` | Optional. A notify action, with or without the `notify.` prefix, that gets the copy instead of the one in **Notify service**; see "Sending a copy to a second phone" below |
+| `later` | Optional, false by default. `true` lets the copy on the phone wait for the daily summary; see "One daily summary" below |
 
 From an automation or script in Home Assistant:
 
@@ -1046,6 +1047,42 @@ seconds.
   its own tag.
 - It rests on the app's integration logging an error for a failed push. Should a Home Assistant
   release change that, the test of this repository fails before the release is used.
+
+### One daily summary
+
+What can wait arrives as **one message** at a time of day you choose. What is urgent or tied to a
+moment comes at once, as before. It is off until you set a time: under **Settings, Devices &
+services, Helpers**, the helper **Notify: what can wait comes at, HH:MM (empty: at once)**
+(`input_text.cave_notify_summary_at`), from 06:00 to 21:59. **08:30** is a good choice: care, the
+radiator check and the weekly summary are judged at 08:00, so 08:00 itself would make them wait a
+day. A message with a later time of its own (the batteries' `time`, 10:00 unless changed) comes the
+next morning. Empty the helper to switch it off; what waits is then sent one by one.
+
+| Waits | Comes at once |
+|---|---|
+| **Low battery** given as a percentage | Low battery by a low flag, or of a device that is charged (the phone, a vacuum or lawn mower, one with a charging or plug sensor) |
+| Batteries soon; "Dry air"; care of a machine or the air conditioner | Device unavailable, heating problem, window open or left open, humidity, mould, airing |
+| The weekly summary, the pre-heat's messages, the radiator check of a room or of all rooms slower | "Nothing has warmed up" and "warm again"; heating season, summer mode; weather warnings, pollen |
+| The bin calendar running out, or with entries that fit no bin, while the first date named is two or more days away | Tomorrow's bins, the calendar ending today; laundry, garage door, cooling |
+| | The note of what is open or on when everybody has left; the holiday's warm-up |
+| | Costs; the results of `cave backup` and `cave update`; everything with `tv`; the alerts of `CAVE_ALERT_URL`, `cave watch` and the plug's script |
+
+- The bell shows every message at once, with its full text. Only the phone waits. Dismissing one
+  there counts as having read it: it is not sent. Clearing it, or a newer one taking its place, has
+  the same effect.
+- One waiting message is sent as it is, with its buttons. Two or more become one, **Daily summary,
+  <date>**, with a line per message and a button **Open dashboard**; "Done" of a care is then given
+  on the dashboard. A summary longer than a push allows says how many more follow the next day.
+- Nothing waiting: nothing is sent.
+- If the push service cannot be reached at the chosen time, it is tried again every hour until
+  21:59, then at the chosen time of the next day. A phone that was replaced gets what was meant for
+  the old one. A message that waited 7 days is dropped, with a line in the log.
+- If Home Assistant is off at the chosen time, it comes at the next day's.
+- The list is kept in `.storage/cave_push.later`, inside the state directory and so in the backups.
+  A damaged list is set aside beside it as `cave_push.later.damaged-<number>`; it holds the texts of
+  its messages, so only the newest one is kept.
+  When in doubt, `cave_push` sends at once: without the integration, on a disk that takes nothing,
+  and for a message too long for one push.
 
 ### Sending a copy to a second phone
 
@@ -1585,6 +1622,7 @@ defaults are the first block of `homeassistant/packages/cave_notifications.yaml`
 | `input_text.cave_notify_humidity_above` | 70 | Humidity above this percentage notifies |
 | `input_text.cave_notify_humidity_clear_below` | 65 | A humidity notification ends below this |
 | `input_text.cave_notify_problem_minutes` | 10 | Minutes of room problem before it notifies |
+| `input_text.cave_notify_summary_at` | empty: at once | The time, `HH:MM` from 06:00 to 21:59, at which what can wait comes; see "One daily summary" |
 
 **Many at once.** When more than three new entries of one kind appear in the same minute, which
 is what a Zigbee coordinator going offline looks like, the phone gets one summary

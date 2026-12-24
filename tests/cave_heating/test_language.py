@@ -34,6 +34,7 @@ from custom_components.cave_heating.language import (
     written,
 )
 from custom_components.cave_laundry import texts as laundry
+from custom_components.cave_push import texts as push
 
 COMPONENTS = Path(__file__).parents[2] / "custom_components"
 INTEGRATIONS = (
@@ -45,6 +46,7 @@ INTEGRATIONS = (
     "cave_bins",
     "cave_dwd",
     "cave_batteries",
+    "cave_push",
 )
 TABLES: dict[str, Table] = {
     "heating": heating.TEXTS,
@@ -55,6 +57,7 @@ TABLES: dict[str, Table] = {
     "bins": bins.TEXTS,
     "dwd": dwd.TEXTS,
     "batteries": batteries.TEXTS,
+    "push": push.TEXTS,
 }
 # Words that no German sentence of this system has and most English ones do.
 ENGLISH_WORDS = re.compile(

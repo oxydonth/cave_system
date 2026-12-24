@@ -1047,7 +1047,7 @@ class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
         ):
             self.take(now)
         if note is not None:
-            host.notify(note)
+            host.notify(note, later=True)
 
     def step_failed(self, now: datetime) -> None:
         """Their moments may now lie in the past; the timer must not fire again at once."""

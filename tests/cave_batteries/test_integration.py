@@ -138,6 +138,7 @@ async def test_one_message_three_weeks_ahead_and_only_once(home: Home) -> None:
 
     assert len(home.sent) == 1
     data = home.sent[0].data
+    assert data["later"] is True, "it can wait for the daily summary"
     assert data["title"] == "Batteries soon"
     assert data["message"] == (
         "To change soon: hall_motion_battery in about 3 weeks (2 x CR2032). To buy: 2 x CR2032."

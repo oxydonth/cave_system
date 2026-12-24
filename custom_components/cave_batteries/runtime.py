@@ -509,7 +509,7 @@ class BatteriesRuntime:
         try:
             if self.hass.services.has_service("script", NOTIFY_SCRIPT):
                 await self.hass.services.async_call(
-                    "script", NOTIFY_SCRIPT, {**data, "tag": tag}, blocking=True
+                    "script", NOTIFY_SCRIPT, {**data, "tag": tag, "later": True}, blocking=True
                 )
                 return
         except Exception as err:  # a notification never stops the rules

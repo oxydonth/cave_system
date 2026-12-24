@@ -406,6 +406,15 @@ table, then this page.
 | {count} x {type} | {count} x {type} |
 | {soon}{buy} | {soon}{buy} |
 
+## Daily summary
+
+| English | Deutsch |
+|---|---|
+| Daily summary, {date} | Tagesübersicht, {date} |
+| and 1 more to come | und 1 weitere folgt |
+| and {count} more to come | und {count} weitere folgen |
+| Open dashboard | Dashboard öffnen |
+
 ## Costs
 
 | English | Deutsch |

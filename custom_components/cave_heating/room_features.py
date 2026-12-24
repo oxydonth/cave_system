@@ -226,7 +226,7 @@ class PreheatFeature(Feature[Preheat]):
             self.day = today
             preheat.day_check(now)
         for note in preheat.take_notifications():
-            self.host.notify(note)
+            self.host.notify(note, later=True)
         checkpoint = self.checkpoint
         # A checkpoint after now is a clock stepped back: taken again now, so that the next one,
         # and with it the next reading of every room, is an hour from now, not an hour after a

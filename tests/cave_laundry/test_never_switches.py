@@ -17,6 +17,7 @@ import voluptuous as vol
 import yaml
 
 from custom_components.cave_push import SEND_SCHEMA
+from custom_components.cave_push.later import COPY_EVENT
 from tools.render_dashboard import render_file
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -153,10 +154,24 @@ def test_cave_push_can_call_no_action_that_switches(action: str) -> None:
 
 
 def test_cave_push_calls_a_service_in_one_place_and_only_of_notify() -> None:
-    source = (ROOT / "custom_components" / "cave_push" / "__init__.py").read_text(encoding="utf-8")
-    domains = [domain for _, domain, _ in _service_calls(ast.parse(source))]
+    """In all of its files. What else it sets in motion is the event of the notification's copy,
+    which the daily summary gives a message back with."""
+    files = sorted((ROOT / "custom_components" / "cave_push").glob("*.py"))
+    assert {path.name for path in files} >= {"__init__.py", "later.py", "texts.py"}
+    trees = [ast.parse(path.read_text(encoding="utf-8")) for path in files]
+    domains = [domain for tree in trees for _, domain, _ in _service_calls(tree)]
     assert [ast.unparse(domain) for domain in domains if domain] == ["'notify'"]
     assert len(domains) == 1
+    fired = [
+        ast.unparse(node.args[0])
+        for tree in trees
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in {"async_fire", "fire", "async_fire_internal"}
+    ]
+    assert fired == ["COPY_EVENT"]
+    assert COPY_EVENT == "cave_notify_copy"
 
 
 def _card_actions(data: Any) -> Iterator[dict[str, Any]]:

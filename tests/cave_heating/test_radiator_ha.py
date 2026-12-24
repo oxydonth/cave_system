@@ -17,8 +17,16 @@ from custom_components.cave_heating.builtin_features import BOOK_KEY
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.insights import Insights
-from custom_components.cave_heating.radiator_check import Line, RadiatorCheck, Reading
+from custom_components.cave_heating.radiator_check import (
+    BUILDING_KEY,
+    NOHEAT_KEY,
+    Line,
+    Message,
+    RadiatorCheck,
+    Reading,
+)
 from custom_components.cave_heating.runtime import HeatingRuntime
+from custom_components.cave_heating.texts import say
 from tests.cave_heating.fakes import FakeHome, config, room
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -157,6 +165,19 @@ async def test_the_entities_show_a_slow_room_and_it_is_told_with_its_page(
         {"action": "URI", "title": "Open the room", "uri": "/cave-heating/room-den"}
     ]
     assert note["tag"] == ID
+    assert note["later"] is True, "found over weeks: it can wait"
+
+
+async def test_no_heat_and_its_end_come_at_once_the_building_can_wait(
+    hass: HomeAssistant, home: FakeHome, calls: list[dict[str, Any]]
+) -> None:
+    await started(hass, home, heating({}))
+    runtime = home.runtime()
+    for key in (NOHEAT_KEY, BUILDING_KEY):
+        runtime.send_radiator(Message(key, say("radiator_title"), say("radiator_building")), ())
+    await home.settle()
+    later = {call["notification_id"]: call.get("later") for call in calls}
+    assert later == {f"cave_heating_{NOHEAT_KEY}": None, f"cave_heating_{BUILDING_KEY}": True}
 
 
 async def test_it_is_said_in_german(
