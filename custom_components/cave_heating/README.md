@@ -1367,7 +1367,7 @@ section 5.13):
 - The room shows and keeps its own target: `climate.cave_<room>`'s `temperature`, which the costs
   count, and its presets are unchanged. Its attributes `sensor_correction` (the K added now) and
   `sensor_correction_state` say what the correction does: `active` (it follows the sensor),
-  `holding` (kept, not moving: the radiators are off, a boost, away, a holiday, its warm-up or a
+  `holding` (kept, not moving: the radiators are off, a boost, a holiday's warm-up or a
   pre-heat, a command in flight or a thermostat held or one that cannot be reached, the target just
   changed, the room on its way to its target, the room too warm with the valves shut, or the room
   sensor quiet for two intervals or unavailable for less than 30 minutes), `no_sensor` (zero: no
@@ -1375,7 +1375,8 @@ section 5.13):
   correction itself, logged once; the room heats to its own target, and the correction goes on
   when the error is gone). The state and the reason for a hold are those of the last step, which
   comes every interval; the diagnostics show its whole state, with `failed` true while it fails,
-  except the reason for a hold, which names `away` and the holiday as well ([Diagnostics](#diagnostics)).
+  except the reason for a hold and what is remembered while the home is away or on holiday, which
+  would tell of both ([Diagnostics](#diagnostics)).
 - A target set at the thermostat's dial wins: it becomes the room's override, stays at the
   thermostat, and the correction is zero until the override ends; then it starts from zero. A
   temperature set in the app keeps the correction, since it is meant on the room sensor.
@@ -1386,8 +1387,9 @@ section 5.13):
   after it last reported, then it is zero; back within that time, it goes on. One that was already
   silent for longer drops it at once, so a room sensor that reports less often than every 30
   minutes gets only what is left of them, often no grace at all.
-- A kept correction is sent with the target also during a boost, away or a holiday, which keeps
-  the room nearer the lower target on the room sensor, at the cost of a little energy.
+- Away and on holiday it moves as on any evening: it shrinks once a thermostat would open its valve
+  in a room still warmer than the lower target. Its value from before is remembered, also across a
+  restart, and sent again at once with the return, the warm-up or an override.
 - The corrected target a thermostat reports back is what was sent: it is never taken for a turned
   dial.
 - Not with the FRITZ!Box's automatic offset from a FRITZ!Smart Control 440, nor with an offset set
@@ -1455,7 +1457,7 @@ settings, the summer mode, the pre-heat, the window reminder, the mould guard, t
 leaves out what says whether anybody is home, so that it can be attached to an issue: the presence
 entities' readings, since when nobody has been home and whether the home counts as occupied, the
 home's mode with who set it and its hold, each room's preset and reason, what holds its sensor
-correction, whether an override waits for someone to come home, whether the window reminder's
+correction and what that remembers from before a setback, whether an override waits for someone to come home, whether the window reminder's
 leaving message was sent, whether a holiday is set and its dates, the airing reminder's days (the day it judged last, the day that waits and what it found), of the "Dry air" hint its message, to whom and when it went, whether it stands and whether the spell was told, of each warm-up of the
 pre-heat whether someone came home, the comfort start it served and, for a discarded one, the
 cause it was discarded for, and of each room the time it has spent in settled comfort today.
@@ -1483,7 +1485,8 @@ and for holiday mode the dashboard's switch and dates, its numbers and warm-up s
 holidays last read from the calendar, those ended early and those whose warm-up was told, and for
 the airing reminder its switch, the date of its last judgement, the date of a day that waits and
 what it found last (a morning that passed while Home Assistant was down is not made up). For a room with the
-sensor correction it keeps the correction, the override a turned dial made it give way to, and when
+sensor correction it keeps the correction, what it was before the home went away or on holiday, the
+override a turned dial made it give way to, and when
 it last moved or was confirmed by a fresh reading (renewed at least every hour); it is applied again
 at the start, also before the room sensor has reported, and dropped when that time lies more than
 `sensor_stale` back or no fresh reading comes within it. For the

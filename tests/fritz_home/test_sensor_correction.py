@@ -20,6 +20,7 @@ import yaml
 
 from tests.devices.rig import HOUR, MIN
 from tests.fritz_home.rig import (
+    AWAY,
     COMFORT,
     HEATING_WITH_SENSORS,
     HOME_WITH_SENSORS,
@@ -119,6 +120,26 @@ async def test_with_the_correction_the_room_reaches_its_target(
     assert attributes["override_until"] is None
     assert attributes["sensor_correction"] == home.device_target(LIVING) - COMFORT
     assert attributes["sensor_correction"] > 1.0
+    assert home.problem_of(LIVING) == ("off", [])
+
+
+async def test_away_the_room_cools_to_the_away_temperature_and_warms_up_as_fast_as_before(
+    home: FritzHome, tmp_path: Path
+) -> None:
+    """Six hours at comfort teach the correction, which would open the valve about that much above
+    the away temperature. The room cools to the away temperature within 0.5 K and stays there, and
+    the return sends at once what was sent before."""
+    await start(home, tmp_path, sensor_correction=True)
+    await readings(home, 6)
+    learnt = home.device_target(LIVING)
+    assert learnt - COMFORT >= 1.5
+    await home.home_mode("away")
+    seen = await readings(home, 20)
+    assert min(seen) >= AWAY - 0.5, seen
+    assert max(seen[-24:]) <= AWAY + 0.5, seen
+    await home.home_mode("auto")
+    await home.settle()
+    assert home.device_target(LIVING) == learnt
     assert home.problem_of(LIVING) == ("off", [])
 
 
