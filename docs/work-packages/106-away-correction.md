@@ -16,7 +16,7 @@
 
 - Away and on holiday the correction follows the rules of any evening after the change to eco. Rejected: zero at once, which without the room sensor's word would leave a room below its lower target where the thermostat really reads too warm; and a smaller bound, a number to guess.
 - What was learnt before is remembered and taken up again at once. Rejected: learning it anew, at most 0.5 K a quarter of an hour, which would make every return slower.
-- A window, a boost, the mould protection and radiators switched off neither begin nor end a setback.
+- A boost while away heats for people, so it is sent with what was learnt. The mould protection counts as the row it raises. Radiators switched off neither begin nor end a setback.
 
 **Rules:** "Away and on holiday" in concept section 5.13.
 

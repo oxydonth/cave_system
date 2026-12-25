@@ -199,8 +199,7 @@ class Correction:
         now, if anything; ``closed`` whether the thermostats read at least ``CLOSED_ABOVE``
         above the target they have, so that their valves are shut and a lower target would
         change nothing; ``setback`` whether the room is set back because the home is away or on
-        holiday, None while something else decides (a window, a boost, the mould protection), which
-        neither begins nor ends a setback.
+        holiday, None while its radiators are off, which neither begins nor ends a setback.
         """
         if self.hand_until is not None:
             if override_until is not None and override_until == self.hand_until:

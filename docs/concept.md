@@ -2011,9 +2011,10 @@ Work package 13 corrects the target `cave_heating` sends instead, where a room a
 - **Away and on holiday** (work package 106, on the owner's word of 25 December 2026) the offset moves as on any evening.
   What was learnt at comfort beside a hot radiator does not fit a room that only cools: kept as it was, it opened the valves up to `sensor_correction_max` above the lower target, and the room stayed that much too warm for as long as nobody was home.
   Now it stays while the valves are shut, shrinks step by step once a thermostat would open in a room still too warm, and grows again in a room below its lower target.
-  The offset from before is remembered, in the state file too, and taken up again at once when a row that heats for people follows (comfort, eco, an override, the warm-up, a pre-heat), so that the way back is as quick as before.
-  A window, a boost, the mould protection, a room or the home switched off in between neither begins nor ends this.
-  Whatever drops the offset to zero, below, forgets the remembered one as well.
+  The offset from before is remembered, in the state file too, and taken up again at once when a row that heats for people follows (comfort, eco, an override, the warm-up, a pre-heat, also a boost while away), so that the way back is as quick as before.
+  The mould protection counts as the row it raises: with away or the holiday under it the setback goes on.
+  Radiators switched off in between (a window, the room, the home, the summer) neither begin nor end it.
+  Whatever drops the offset to zero, below, forgets the remembered one as well: after a room sensor's dropout while away, the return starts from zero.
 - **When it drops to zero.** When the room sensor's reading turns stale (section 5.4: silent for `sensor_stale`), at once; when the room sensor turns unavailable or unknown, 30 minutes after it last reported (at once if that is longer ago), and until then it is kept and `holding`, so that a short dropout of the sensor or its integration does not throw it away (a fresh reading within that time lets it go on); it starts again from zero with the next fresh reading.
   Dropped rather than wound down step by step: without the room sensor nothing says the offset still fits, and the thermostat falls back to regulating on its own as it did before.
   And at once on a change made at the thermostat (section 5.5): the hand change wins.

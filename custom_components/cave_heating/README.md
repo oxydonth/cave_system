@@ -1389,7 +1389,7 @@ section 5.13):
   minutes gets only what is left of them, often no grace at all.
 - Away and on holiday it moves as on any evening: it shrinks once a thermostat would open its valve
   in a room still warmer than the lower target. Its value from before is remembered, also across a
-  restart, and sent again at once with the return, the warm-up or an override.
+  restart, and sent again at once with the return, the warm-up, a boost or an override.
 - The corrected target a thermostat reports back is what was sent: it is never taken for a turned
   dial.
 - Not with the FRITZ!Box's automatic offset from a FRITZ!Smart Control 440, nor with an offset set

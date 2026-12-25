@@ -18,7 +18,7 @@ from .const import SENSOR_CORRECTION
 from .correction import CLOSED_ABOVE, Correction, Hold
 from .driver import Status
 from .features import Feature
-from .logic import UNAVAILABLE_STATES, Decision, HomeMode, Override, Reason, RoomMode
+from .logic import UNAVAILABLE_STATES, Decision, HomeMode, Override, Preset, Reason, RoomMode
 from .preheat import Basis, Observation, Preheat, RoomSetup, Situation
 from .values import moment
 
@@ -42,12 +42,8 @@ _CORRECTION_HOLDS: Final = {
     Reason.WARMUP: Hold.WARMUP,
     Reason.PREHEAT: Hold.PREHEAT,
 }
-# The rows that set a room back because nobody is home, and those that can come between and say
-# nothing about it (section 5.13); every other one heats for people.
+# The rows that set a room back because nobody is home (section 5.13).
 _SETBACK: Final = frozenset({Reason.AWAY, Reason.HOLIDAY})
-_BETWEEN: Final = frozenset(
-    {Reason.SUMMER, Reason.ROOM_OFF, Reason.WINDOW, Reason.BOOST, Reason.MOULD}
-)
 
 
 def _basis(room: RoomRuntime) -> Basis | None:
@@ -275,9 +271,14 @@ def correction_hold(room: RoomRuntime, decision: Decision, now: datetime) -> Hol
 
 
 def correction_setback(decision: Decision) -> bool | None:
-    """Whether the home's being away or on holiday sets the room back; None if another row of
-    the decision table leaves that open."""
-    return None if decision.reason in _BETWEEN else decision.reason in _SETBACK
+    """Whether the home's being away or on holiday sets the room back; None while its radiators
+    are off, which leaves that open. Every other row heats for people, a boost too."""
+    if not decision.heating:
+        return None
+    if decision.reason is Reason.MOULD:
+        # Its preset is the one of the row it raises.
+        return decision.preset is Preset.AWAY
+    return decision.reason in _SETBACK
 
 
 class CorrectionFeature(Feature[None]):

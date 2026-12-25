@@ -604,8 +604,8 @@ def test_a_setback_lets_it_shrink_and_its_end_takes_it_up_again_at_once() -> Non
     assert correction.before_setback is None
 
 
-@pytest.mark.parametrize("hold", [Hold.BOOST, Hold.RADIATORS_OFF, None])
-def test_what_comes_between_neither_ends_nor_begins_a_setback(hold: Hold | None) -> None:
+def test_radiators_off_neither_end_nor_begin_a_setback() -> None:
+    hold = Hold.RADIATORS_OFF
     correction = _learnt()
     _run(correction, [20.8], start=START + STEP * 5, setback=None, hold=hold)
     assert correction.before_setback is None
@@ -634,7 +634,7 @@ def test_the_state_file_keeps_what_was_before_a_setback() -> None:
     first = restored.update(
         now, temperature=None, target=21.0, override_until=None, hold=None, limits=FRITZ
     )
-    assert first == 1.5  # within the bound of now
+    assert first == restored.offset == 1.5  # within the bound of now
 
 
 @pytest.mark.parametrize("before", ["2", True, None, float("nan"), float("inf")])

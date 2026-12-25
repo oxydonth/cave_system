@@ -416,19 +416,85 @@ async def test_away_a_room_below_the_away_temperature_gets_more(
     assert diagnostics(home)["before_setback"] == 1.0
 
 
+@pytest.mark.parametrize("first", ["away", "mould"])
+async def test_the_mould_protection_while_away_keeps_what_was_learnt(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    first: str,
+) -> None:
+    """The protection raises the away temperature of 16 to 18, from the leaving on or later."""
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 4)
+    assert targets(trv)[-1] == 23.0
+    runtime = home.runtime()
+    if first == "away":
+        await set_mode(hass, "away")
+        await steps(home, freezer, 1)
+    monkeypatch.setattr(runtime, "_mould_floor", lambda room, now: 18.0)
+    await set_mode(hass, "away")
+    trv.report(current=19.0)
+    await steps(home, freezer, 6)
+    assert attributes(home)["reason"] == "mould"
+    assert diagnostics(home)["before_setback"] == 2.0
+    assert diagnostics(home)["offset"] < 2.0
+    await set_mode(hass, "auto")
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv)[-1] == 23.0
+
+
+async def test_a_boost_while_away_is_sent_with_what_was_learnt(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 4)
+    await set_mode(hass, "away")
+    trv.report(current=18.0)
+    await steps(home, freezer, 5)
+    assert diagnostics(home)["offset"] < 2.0
+    await hass.services.async_call(DOMAIN, "boost", {"entity_id": LIVING}, blocking=True)
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv)[-1] == 27.0
+    await steps(home, freezer, 3)  # the boost is over, the home still away
+    assert attributes(home)["reason"] == "away"
+    assert diagnostics(home)["before_setback"] == 2.0
+
+
+async def test_a_reload_while_away_bounds_what_is_remembered(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    await begin(home, freezer)
+    await steps(home, freezer, 4)
+    await set_mode(hass, "away")
+    await steps(home, freezer, 1)
+    await home.reload(config(living(sensor_correction=True, sensor_correction_max=1.0)))
+    await home.advance(freezer, 3 * SEC)
+    assert diagnostics(home)["before_setback"] == 1.0
+
+
 @pytest.mark.parametrize(
-    ("reason", "setback"),
+    ("reason", "preset", "setback"),
     [
-        (Reason.AWAY, True),
-        (Reason.HOLIDAY, True),
-        *[(r, None) for r in (Reason.SUMMER, Reason.ROOM_OFF, Reason.WINDOW)],
-        *[(r, None) for r in (Reason.BOOST, Reason.MOULD)],
-        *[(r, False) for r in (Reason.WARMUP, Reason.PREHEAT, Reason.OVERRIDE)],
-        *[(r, False) for r in (Reason.COMFORT, Reason.ECO)],
+        (Reason.AWAY, Preset.AWAY, True),
+        (Reason.HOLIDAY, Preset.AWAY, True),
+        (Reason.MOULD, Preset.AWAY, True),  # it raises away or the holiday
+        (Reason.MOULD, Preset.ECO, False),
+        (Reason.MOULD, Preset.BOOST, False),  # the warm-up
+        (Reason.WARMUP, Preset.BOOST, False),
+        (Reason.BOOST, Preset.BOOST, False),
+        (Reason.OVERRIDE, Preset.NONE, False),
+        (Reason.PREHEAT, Preset.COMFORT, False),
+        (Reason.COMFORT, Preset.COMFORT, False),
+        (Reason.ECO, Preset.ECO, False),
+        (Reason.SUMMER, Preset.AWAY, None),
+        (Reason.ROOM_OFF, Preset.AWAY, None),
+        (Reason.WINDOW, Preset.AWAY, None),
     ],
 )
-def test_which_rows_set_a_room_back(reason: Reason, setback: bool | None) -> None:
-    decision = Decision(heating=True, target=16.0, preset=Preset.NONE, reason=reason)
+def test_which_rows_set_a_room_back(reason: Reason, preset: Preset, setback: bool | None) -> None:
+    heating = setback is not None
+    decision = Decision(target=16.0, preset=preset, reason=reason, heating=heating)
     assert correction_setback(decision) is setback
 
 
