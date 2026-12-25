@@ -1,5 +1,6 @@
 """The list of parcels: one entry each, pairs, and leaving (concept section 19.3, P6 to P8)."""
 
+import re
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -12,6 +13,9 @@ from custom_components.cave_parcels.ledger import (
     Line,
     Record,
     apply,
+    detailed,
+    finish,
+    line_id,
     lines,
     make_room,
     pairs,
@@ -471,3 +475,146 @@ def test_a_record_keeps_what_decides_later() -> None:
         at(0, 10),
     )
     assert Record.from_dict(record.to_dict()) == record
+
+
+# --- P12: a parcel marked as done ---------------------------------------------------------------
+
+SECRET = b"a key for the tests alone"
+
+
+def tick(book: Book, carrier: str = "dhl", number: str = "1", today: int = 0) -> bool:
+    named = line_id(SECRET, book.records[(carrier, number)])
+    return finish(book.records, on(today), SECRET, named)
+
+
+@pytest.mark.parametrize("status", ["announced", "ready_for_pickup", "not_delivered"])
+def test_a_done_parcel_leaves_at_once_and_no_later_or_older_message_brings_it_back(
+    status: str,
+) -> None:
+    book = Book()
+    book.add(report(status=status, day=0), report("hermes", "2", day=1))
+    assert tick(book)
+
+    assert summary(book.shown()) == [("hermes", "announced")]
+    done = book.records[("dhl", "1")]
+    assert (done.status, done.left) == ("delivered", DAY)
+    book.add(
+        report(sent=at(3), status="ready_for_pickup"),
+        report(sent=at(-1), status="announced", day=2),
+        report(sent=at(4), status="out_for_delivery", day=4),
+    )
+    assert summary(book.shown(today=4)) == [("hermes", "announced")]
+
+
+def test_a_done_parcel_is_kept_for_thirty_days_and_then_forgotten() -> None:
+    book = Book()
+    book.add(report(day=1))
+    assert tick(book)
+    sweep(book.records, on(30), 3, ZONE)
+    assert ("dhl", "1") in book.records
+    sweep(book.records, on(31), 3, ZONE)
+    assert book.records == {}
+
+
+def test_a_done_parcel_whose_message_was_dated_ahead_stays_away_too() -> None:
+    book = Book()
+    book.add(report(day=1, ahead=True))
+    assert tick(book)
+    book.add(report(sent=at(1), status="ready_for_pickup"))
+    assert book.shown(today=1) == []
+
+
+@pytest.mark.parametrize("delivered_by", ["carrier", "amazon"])
+def test_a_done_pair_takes_both_records(delivered_by: str) -> None:
+    book = Book()
+    book.add(
+        report("amazon", "A", day=1),
+        report("dhl", "1", day=1, amazon=True),
+        report("dpd", "2", day=1),
+    )
+    assert summary(book.shown()) == [("dhl", "announced"), ("dpd", "announced")]
+    assert tick(book)
+
+    assert summary(book.shown()) == [("dpd", "announced")]
+    assert [r.status for r in book.records.values() if r.carrier != "dpd"] == ["delivered"] * 2
+    later = ("amazon", "A") if delivered_by == "amazon" else ("dhl", "1")
+    book.add(report(*later, sent=at(1), day=2))
+    assert summary(book.shown(today=1)) == [("dpd", "announced")]
+
+
+def test_amazons_half_that_is_shown_alone_takes_the_carriers_record_along() -> None:
+    book = Book()
+    book.add(report("dhl", "1", day=0, amazon=True), report("amazon", "A", day=0))
+    sweep(book.records, on(4), 3, ZONE)  # both forgotten as overdue
+    book.add(report("amazon", "A", "ready_for_pickup", sent=at(4)))  # Amazon alone says more
+    assert summary(book.shown(today=4)) == [("amazon", "ready_for_pickup")]
+    assert tick(book, "amazon", "A", today=4)
+    assert book.shown(today=4) == []
+    assert {r.status for r in book.records.values()} == {"delivered"}
+
+
+def test_a_tick_does_not_hide_another_order_by_pairing_anew() -> None:
+    book = Book()
+    book.add(
+        report("dhl", "1", amazon=True, day=0),
+        report("dhl", "1", "delivered", sent=at(0, 10), amazon=True),
+        report("amazon", "A3", sent=at(1), day=2),  # with the DPD one: DHL's was delivered before
+        report("dpd", "2", sent=at(1, 12), amazon=True, day=2),
+        report("amazon", "A1", sent=at(1, 10), day=2),
+    )
+    sweep(book.records, on(1), 3, ZONE)
+    assert pairs(book.records) == {("amazon", "A3"): ("dpd", "2")}
+    assert summary(book.shown(today=1)) == [("amazon", "announced"), ("dpd", "announced")]
+    assert tick(book, "dpd", "2", today=1)
+    assert summary(book.shown(today=1)) == [("amazon", "announced")]
+    assert pairs(book.records) == {}
+
+
+def test_a_late_message_about_a_ticked_parcel_does_not_hide_a_new_order() -> None:
+    book = Book()
+    book.add(report("dhl", "1", amazon=True, day=2))
+    assert tick(book)
+    book.add(report("amazon", "A", sent=at(1), day=2))
+    assert summary(book.shown(today=1)) == [("amazon", "announced")]
+    book.add(report("dhl", "1", "delivered", sent=at(1, 12), amazon=True))
+    assert summary(book.shown(today=1)) == [("amazon", "announced")]
+
+
+def test_that_a_person_took_it_off_is_stored_and_an_older_store_reads_as_not() -> None:
+    book = Book()
+    book.add(report(day=1))
+    stored = next(iter(book.records.values())).to_dict()
+    del stored["done"]  # as a release before P12 wrote it
+    assert Record.from_dict(stored).done is False
+    assert tick(book)
+    (record,) = book.records.values()
+    assert record.done is True
+    assert Record.from_dict(record.to_dict()) == record
+
+
+def test_an_id_that_names_no_line_changes_nothing() -> None:
+    book = Book()
+    book.add(report(day=1), report("dpd", "2", day=1))
+    assert tick(book, "dpd", "2")
+    before = dict(book.records)
+    for named in (
+        line_id(SECRET, book.records[("dpd", "2")]),  # done already
+        line_id(b"another start", book.records[("dhl", "1")]),
+        "0" * 16,
+    ):
+        assert not finish(book.records, DAY, SECRET, named)
+    assert book.records == before
+
+
+def test_the_id_is_short_keyed_and_holds_no_number() -> None:
+    book = Book()
+    book.add(report(number="00340434292135100186"), report("dpd", "00340434292135100186"))
+    one, other = book.records.values()
+    named = line_id(SECRET, one)
+    assert re.fullmatch(r"[0-9a-f]{16}", named)
+    assert named != line_id(SECRET, other)  # the carrier counts
+    assert named != line_id(b"another start", one)
+    assert [line["id"] for line in detailed(book.records, DAY, SECRET)] == [
+        line_id(SECRET, r) for r in (one, other)
+    ]
+    assert one.number not in str(detailed(book.records, DAY, SECRET))

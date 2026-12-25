@@ -6,7 +6,8 @@ its config entry itself and reads the applied copy of the configuration,
 file has nothing of the parcels: no entity, no card. An invalid file means no entity either, and
 a repair notice; it never keeps Home Assistant from starting. It only reads the mailbox (P1).
 With ``details_for`` it also keeps what is in a parcel and tells it, through
-``cave_parcels.details``, to the named people alone (P11). Removing the entry, like removing the
+``cave_parcels.details``, to the named people alone (P11), who also take a parcel off the list with
+``cave_parcels.done`` (P12). Removing the entry, like removing the
 file, drops the texts.
 """
 

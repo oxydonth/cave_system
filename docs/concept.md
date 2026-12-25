@@ -2624,7 +2624,7 @@ flowchart LR
   | `cave-wall-card.js` | `climate.set_temperature`, `climate.set_preset_mode` (the rooms' `climate.cave_*`), `button.press` (their resume buttons), `homeassistant.toggle` (the lamps), `select.select_option` (`select.cave_home_mode`), `input_button.press` (only `input_button.cave_everything_off` and `input_button.cave_good_night`, work package 76) |
   | `cave-plan-card.js` | `homeassistant.toggle`, `input_button.press` (only `input_button.cave_tv_on` and `input_button.cave_tv_off`) |
   | `cave-month-card.js` | `cave_heating.month`, `cave_costs.month`, `cave_laundry.month` |
-  | `cave-parcels-card.js` | `cave_parcels.details` (work package 92) |
+  | `cave-parcels-card.js` | `cave_parcels.details` (work package 92), `cave_parcels.done` (work package 105) |
   | `cave-tv-card.js` | `media_player.volume_down`, `media_player.media_play`, `media_player.media_pause`, `media_player.volume_up` (only the TV's `tv`), `input_button.press` (only `input_button.cave_tv_off` and `input_button.cave_tv_on`) |
   | `cave-neon-card.js`, `cave-neon-plan-card.js` | none |
 
@@ -2635,7 +2635,8 @@ flowchart LR
   The TV's part of the wall card (work package 82, section 23) is a file of its own, `cave-tv-card.js`, with a small limit of its own: the wall card puts its element among its buttons and hands it `hass` and its configuration, and no other element gets them.
   It has no websocket call and does not navigate.
   A missing or failing file leaves the wall card drawn without the TV.
-  The parcels' card (work package 92) calls only `cave_parcels.details` through one function, makes no websocket call, takes no press and does not navigate.
+  The parcels' card (work packages 92 and 105) calls only `cave_parcels.details` and `cave_parcels.done`, each through one function, takes a press on its own buttons alone, in one written form, makes no websocket call and does not navigate.
+  `done` follows two presses on one button within 5 seconds, where a double tap and a held key count as one, and the integration answers it only for a person of `details_for` (P12).
   A test reads the files for this.
 - **What is in the parcels** (section 19.3, P11) is told only to the people of `details_for`.
   Home Assistant does not tell an action which device calls: a wall tablet needs a user of its own that is not named, or the wall shows everything.
@@ -4151,6 +4152,8 @@ What Home Assistant's IMAP integration does, on which the design rests: it annou
 - **P5 Days belong to the message.** "Heute", "morgen", "today" and "tomorrow" count from the message's date in local time; a date without a zone is UTC.
   A day without a year is the one nearest to the message's date, and a day more than 60 days before it or 21 days after it is not taken.
   A date in figures is read day first, and a weekday beside it must agree. "1-2 Werktage" gives a first and a last day, counting Monday to Saturday, shown with "by"; public holidays are not known, so it can be a day early.
+  Amazon also writes a weekday ("Arriving Thursday": the next one; the name of the message's own day is unknown), a day with the month's name ("Arriving 30 December") and two of them ("22 June - 23 June": the first and the last).
+  When something that may belong to the day stands directly behind such a weekday or date (another day, a comma, a bracket, a figure that is no time), or one of two days cannot be taken, the day stays unknown.
   What is not clearly a day or a window stays unknown.
 - **P6 One parcel, one entry.** A parcel is its carrier and its number.
   A later message (by its date) updates the entry; an older one changes nothing.
@@ -4207,6 +4210,14 @@ What Home Assistant's IMAP integration does, on which the design rests: it annou
     Without `details_for` or the file, the next `apply` removes all texts, and so does removing the integration's entry.
     The store's file is private (mode 0600).
     Messages read before are not read again: a parcel gets its text with its next message.
+- **P12 "Got it": a parcel taken off the list** (decided by the owner on 25 December 2026; carriers do not always send a last message).
+  The action `cave_parcels.done` is allowed to the same logins as `cave_parcels.details` (P11); everybody else is refused with an error that says nothing about parcels, and a home without `details_for` has nobody who may.
+  A line is named by an id: a shortened HMAC-SHA256 over the carrier and number of its record, with a random key made at each start of the integration and kept in memory only, so that no number leaves the integration.
+  A parcel marked as done counts as delivered and leaves at once, both records of a pair (P7); they are kept as any that left (P8), so a late or repeated message does not bring it back, and its text goes (P11).
+  Neither record is half of a pair again (P7), so that a tick hides no other parcel.
+  It is stored before the action returns, and never falls into the middle of a step.
+  An unknown or outdated id changes nothing and is answered with an error.
+  Stated limits: an Amazon order in two parcels is one entry, so both go; a wrong pair takes the other parcel's Amazon record along; a record that did not exist yet shows as a new line; nothing on the dashboard brings a parcel back.
 
 ### 19.4 Configuration and entities
 
@@ -4229,16 +4240,20 @@ Its keys:
 | `sensor.cave_parcels` | The number of parcels not delivered yet. Attributes: `parcels`, a list in the order of arrival (what waits in a shop first, what was delivered today last), each with `carrier` (`dhl`, `hermes`, `dpd`, `ups`, `amazon`), `status` (`announced`, `out_for_delivery`, `ready_for_pickup`, `not_delivered`, `delivered`), `day` and `day_latest` (dates, or none), `from` and `until` (`HH:MM`, or none) and `overdue`; `listed`, the list's length, by which the cards are shown; `mailbox` (`ok` or `unreachable`) and `mailbox_since` (since when it is unreachable, or none). `parcels` is not recorded. |
 
 The action `cave_parcels.details`, open to every user, takes no field and only answers.
-To the login of a person of `details_for`: `{"allowed": true, "parcels": [...]}`, every parcel as in the list above with `item` and `sender` (text or none), `pieces` and `more` (whole numbers or none) and `maybe`; the list comes whole, so that no text is matched to a line that has moved.
+To the login of a person of `details_for`: `{"allowed": true, "parcels": [...]}`, every parcel as in the list above with `id` (P12), `item` and `sender` (text or none), `pieces` and `more` (whole numbers or none) and `maybe`; the list comes whole, so that no text is matched to a line that has moved.
 To everybody else `{"allowed": false}` and nothing more.
 The recorder keeps that the action was called and by whom, never the answer.
+
+The action `cave_parcels.done`, open to every user, takes one required field, `parcel`: the `id` of a line, 16 characters `0-9a-f`.
+It answers nothing and refuses with an error: everybody who is not a person of `details_for`, and an id that names no line now (P12).
+The recorder keeps the call with its user and the id, which names nothing without the key.
 
 The action `cave_parcels.reload`, for administrators, reads the applied copy again (`./cave apply` calls it). Event `imap_content` is left out of the recorder, because it holds sender and subject.
 
 **The dashboard:** on the wall card one chip, only while a parcel is expected or was delivered today, with the number and the next arrival ("2 Pakete · Hermes heute 14:00–16:00"), and a tap opens the parcels' page.
 The next arrival is today's, else one out for delivery without a day, else what waits in a shop, else a later day's; never a parcel that could not be delivered or is overdue.
 On the generated dashboard a card on the start view under the same condition, which a tap opens in the same way, and a card on "More" that leads to the page.
-With `details_for` the page holds under the list the card `cave-parcels-card.js`: it asks when the page is opened and when `sensor.cave_parcels` changes, keeps the answer nowhere else, drops it when the page is left, and lists the parcels that have a text; for everybody else, and after an error, it takes no room.
+With `details_for` the page holds under the list the card `cave-parcels-card.js`: it asks when the page is opened and when `sensor.cave_parcels` changes, keeps the answer nowhere else, drops it when the page is left, and lists every parcel of it (one without a text under its carrier's name), each one not delivered with the button of P12; for everybody else, and after an error, it takes no room.
 It is on no other dashboard.
 The parcels' page is a subview, there only with `parcels.yaml`: one block per parcel with carrier, expected day and time window and status, what comes next first (today's with a window, today's without, "by" a day whose first day has come, out for delivery without a day, what waits in a shop, later days, no day known, not delivered, overdue, delivered today; the card and the chip name the first one still to come), a sentence when there is none, another when the parcels are not known (sensor missing or unavailable), and the note that the mailbox has been unreachable for more than a day.
 Its back arrow leads back to where it was opened, so it has no `back_path`.

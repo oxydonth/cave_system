@@ -804,6 +804,33 @@ def test_a_weakened_month_card_is_refused(old: str, new: str, said: str) -> None
     [
         ('"cave_parcels", "details", {}', '"cave_parcels", "reload", {}', "`_ask`"),
         ('"cave_parcels", "details", {}', '"lock", "unlock", {}', "`_ask`"),
+        ('"cave_parcels", "done", {parcel}', '"lock", "unlock", {parcel}', "`_done`"),
+        ('"cave_parcels", "done", {parcel}', '"cave_parcels", "reload", {parcel}', "`_done`"),
+        ("  _check() {", "  _hook() { this._done = x => x; }\n  _check() {", "`_done` may not"),
+        ("  _check() {", "  _more() { this._done(1); }\n  _check() {", "`_done` must be there 2"),
+        ("this._listen(); }\n", "}\n    this._listen();\n", "once in the card's life"),
+        ("this._seen = state;", "this._seen = state; this._tap(1);", "`_tap` must be there 2"),
+        ("this._armed !== id", "false", "`_tap`"),
+        (" < 400) return;", " < 0) return;", "`_tap`"),
+        ('e.key === "Enter"', 'e.key === "x"', "`_listen`"),
+        ("_disarm() { this._armed = null;", "_disarm() { this._check();", "`_disarm`"),
+        ("  _check() {", "  get _wait() { return 1; }\n  _check() {", "accessor"),
+        ("  _check() {", "  set x(y) {}\n  _check() {", "accessor"),
+        ("  _check() {", "  '_done'(x) {}\n  _check() {", "quoted name"),
+        ("  _check() {", "  ['_do' + 'ne'](x) {}\n  _check() {", "computed name"),
+        ("  _check() {", "  _more(p) { this._armed = p.id; }\n  _check() {", "only a tap"),
+        ("this._armed = this._failed = null", "this._armed = this._failed = 1", "only a tap"),
+        ("  _check() {", "  _more(id) { this._armed ??= id; }\n  _check() {", "only a tap"),
+        ("  _check() {", "  _more(id) { [this._armed] = [id]; }\n  _check() {", "only a tap"),
+        ("  _check() {", "  _more() { this._at = 0; }\n  _check() {", "only a tap"),
+        ("  _check() {", "  _more() { this._sent = null; }\n  _check() {", "only a tap"),
+        ("  _check() {", "  _more(id) { const {'_tap': go} = this; go.call(this, id); }\n  _check() {", "`_tap` in a string"),  # noqa: E501
+        ("  _check() {", "  _more(id) { const {'_done': go} = this; go.call(this, id); }\n  _check() {", "`_done` in a string"),  # noqa: E501
+        ("  _check() {", "  '_tap' = x => x;\n  _check() {", "`_tap` in a string"),
+        ("  _check() {", "  _more(b) { this.__defineGetter__(b, 1); }\n  _check() {", "__define"),
+        ("  _check() {", "  _more(b) { b.dispatchEvent(new Event('c' + 'lick')); }\n  _check() {", "no event but"),  # noqa: E501
+        ('e.target.closest("button")?.dataset.id', "e.target.dataset.id", "`_listen`"),
+        ("this._disarm(), 5000", "this._tap(this._armed), 5000", "`_wait`"),
         ("  _check() {", "  _open() { this._h.callService('lock', 'unlock'); }\n  _check() {", "`callService`"),  # noqa: E501
         ("  _check() {", "  _hook() { this._ask = x => x; }\n  _check() {", "replaced"),
         ("  _check() {", "  _more() { this._h.callWS({type: 'x'}); }\n  _check() {", "websocket"),
@@ -812,7 +839,7 @@ def test_a_weakened_month_card_is_refused(old: str, new: str, said: str) -> None
         ("  _check() {", "  _more() { window.dispatchEvent(1); }\n  _check() {", "`window`"),
         ('new CustomEvent("card-visibility-changed",', 'new CustomEvent("hass-more-info",', "`CustomEvent`"),  # noqa: E501
         ("  _check() {", "  _more() { localStorage.setItem(1, this._h); }\n  _check() {", "localStorage"),  # noqa: E501
-        ("      } catch {", "        console.log(answer);\n      } catch {", "console"),
+        ("    } catch {", "      console.log(this._answer);\n    } catch {", "console"),
         ("  _check() {", "  _more() { console.warn(this._h); }\n  _check() {", "console"),
         ("  _check() {", "  _more() { setInterval(() => this._check(), 1); }\n  _check() {", "setInterval"),  # noqa: E501
         ("  _check() {", "  _more() { setTimeout(() => this._check(), 1); }\n  _check() {", "setTimeout"),  # noqa: E501
@@ -825,6 +852,27 @@ def test_a_weakened_parcels_card_is_refused(old: str, new: str, said: str) -> No
     text = source(PARCELS)
     assert old in text
     found = card_check.problems(PARCELS, text.replace(old, new))
+    assert any(said in problem for problem in found), found
+
+
+@pytest.mark.parametrize(
+    ("card", "form", "changed", "said"),
+    [
+        (PARCELS, card_check.ASK_DONE, ('"cave_parcels", "done", {parcel}', '"lock", "unlock", {}'), "`_done`"),  # noqa: E501
+        (PARCELS, card_check.ASK_DETAILS, ('"cave_parcels", "details"', '"lock", "unlock"'), "`_ask`"),  # noqa: E501
+        (PARCELS, card_check.TAPS, ("this._armed !== id", "false"), "`_tap`"),
+        (PARCELS, card_check.LISTEN_ONCE, ("{ this.attach", "this.attach"), "once in the card's life"),  # noqa: E501
+        (MONTH, card_check.ASK, ('"month"', '"reload"'), "`_ask`"),
+    ],
+)  # fmt: skip
+def test_a_form_copied_into_a_comment_does_not_count(
+    card: str, form: str, changed: tuple[str, str], said: str
+) -> None:
+    text = source(card)
+    assert text.count(form) == 1
+    assert changed[0] in form
+    weakened = text.replace(form, f"/*\n{form}*/\n{form.replace(*changed)}")
+    found = card_check.problems(card, weakened)
     assert any(said in problem for problem in found), found
 
 

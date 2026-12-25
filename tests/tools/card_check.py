@@ -46,15 +46,58 @@ ASK = """\
   }
 """
 ASKED = 'const PARTS = ["cave_heating", "cave_costs", "cave_laundry"];'
-#: The card of what is in the parcels (work package 92): it calls one action that changes nothing
-#: and answers only to a named person, through one method in the one form of :data:`ASK_DETAILS`,
-#: has no websocket call, takes no tap and does not navigate.
+#: The card of what is in the parcels (work packages 92 and 105): it calls two actions that answer
+#: only to a named person, one that changes nothing through one method in the one form of
+#: :data:`ASK_DETAILS` and one that takes a parcel off the list in the one form of
+#: :data:`ASK_DONE`. :data:`TAPS` is the whole of how it takes a tap: on its buttons only, two on
+#: one button, with its one timer; :data:`LISTEN_ONCE` is where it starts to. It has no websocket
+#: call and does not navigate.
 PARCELS_CARD = "cave-parcels-card.js"
 ASK_DETAILS = """\
   _ask() {
     return this._h.callService("cave_parcels", "details", {}, undefined, false, true);
   }
 """
+ASK_DONE = """\
+  _done(parcel) {
+    return this._h.callService("cave_parcels", "done", {parcel}, undefined, false);
+  }
+"""
+TAPS = """\
+  _listen() {
+    this.shadowRoot.addEventListener("keydown", e => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
+    this.shadowRoot.addEventListener("click", e => this._tap(e.target.closest("button")?.dataset.id));
+  }
+  _wait() {
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => this._disarm(), 5000);
+  }
+  _disarm() { this._armed = null; this._draw(); }
+  _tap(id) {
+    if (!id || this._sent.has(id)) return;
+    this._failed = null;
+    if (this._armed !== id) { this._armed = id; this._at = performance.now(); this._wait(); this._draw(); return; }
+    if (performance.now() - this._at < 400) return;
+    clearTimeout(this._timer);
+    this._sent.add(id);
+    this._disarm();
+    Promise.resolve().then(() => this._done(id)).catch(() => {
+      this._sent.delete(id);
+      this._failed = id;
+      this._draw();
+    });
+  }
+"""  # noqa: E501
+LISTEN_ONCE = """\
+    if (!this.shadowRoot) { this.attachShadow({mode: "open"}); this._listen(); }
+"""
+FORGET = "this._answer = this._armed = this._failed = null;"
+#: How often each of these names stands in the card: its definition and its one use, and for
+#: ``_disarm`` the timer and the second tap.
+PARCELS_NAMES = {"_done": 2, "_listen": 2, "_wait": 2, "_tap": 2, "_disarm": 3}
+#: How often what :data:`TAPS` remembers stands outside it: in :data:`FORGET` and ``_forget``, and
+#: where the button is drawn; the moment of the first tap nowhere.
+PARCELS_MEMORY = {"_armed": 2, "_sent": 2, "_at": 0}
 #: The wall card drawn in another look, and the plan card: each a subclass of it in one file.
 LOOK = "cave-neon-card.js"
 PLAN_LOOK = "cave-neon-plan-card.js"
@@ -353,7 +396,7 @@ SERVICES: dict[str, frozenset[str]] = {
     ),
     MONTH_CARD: frozenset({"cave_heating.month", "cave_costs.month", "cave_laundry.month"}),
     PLAN_LOOK: frozenset(),
-    PARCELS_CARD: frozenset({"cave_parcels.details"}),
+    PARCELS_CARD: frozenset({"cave_parcels.details", "cave_parcels.done"}),
     "cave-wall-card.js": frozenset(
         {
             "climate.set_temperature",
@@ -699,13 +742,19 @@ def _navigation_and_markup(name: str, text: str, source: Source) -> list[str]:
     return found
 
 
+def _written(text: str, source: Source, form: str) -> bool:
+    """Whether ``form`` stands in the card once, and as code: not in a comment or a string."""
+    at = text.find(form)
+    return text.count(form) == 1 and source.code[at : at + len(form)] == split(form).code
+
+
 def _month(name: str, text: str) -> list[str]:
     """The month card: every card's rules, and its one way to the three services."""
     source = split(text)
     found = _general(name, text, source)
     if len(re.findall(r"\bcallService\b", source.code)) != 1:
         found.append(f"{name}: `callService` occurs more than once, or not at all; only `_ask` may")
-    if text.count(ASK) != 1 or len(re.findall(r"(?m)^\s*_ask\(", source.code)) != 1:
+    if not _written(text, source, ASK) or len(re.findall(r"(?m)^\s*_ask\(", source.code)) != 1:
         found.append(f"{name}: `_ask` must be the one form that asks for the month")
     if re.search(r"(?<![\w$])_ask\s*=", source.code):
         found.append(f"{name}: `_ask` may not be replaced")
@@ -732,21 +781,57 @@ PARCELS_NEVER = (
 
 
 def _parcels(name: str, text: str) -> list[str]:
-    """The parcels' card: every card's rules, and its one way to its one action."""
+    """The parcels' card: every card's rules, its one way to each of its two actions, and its one
+    way to take a tap."""
     source = split(text)
     found = _general(name, text, source)
-    if len(re.findall(r"\bcallService\b", source.code)) != 1:
-        found.append(f"{name}: `callService` occurs more than once, or not at all; only `_ask` may")
-    if text.count(ASK_DETAILS) != 1 or len(re.findall(r"(?m)^\s*_ask\(", source.code)) != 1:
-        found.append(f"{name}: `_ask` must be the one form that asks for the details")
-    if re.search(r"(?<![\w$])_ask\s*=", source.code):
-        found.append(f"{name}: `_ask` may not be replaced")
-    if re.search(r"\b(callWS|addEventListener|click)\b", source.code):
-        found.append(f"{name}: no websocket call, no listener and no press")
+    if len(re.findall(r"\bcallService\b", source.code)) != 2:
+        found.append(f"{name}: `callService` must be there twice, in `_ask` and `_done` alone")
+    for method, form, what in (
+        ("_ask", ASK_DETAILS, "asks for the details"),
+        ("_done", ASK_DONE, "takes a parcel off the list"),
+        ("_listen", TAPS, "takes a tap"),
+        ("_wait", TAPS, "lets a tap expire"),
+        ("_disarm", TAPS, "forgets the first tap"),
+        ("_tap", TAPS, "asks for a second tap"),
+    ):
+        if (
+            not _written(text, source, form)
+            or len(re.findall(rf"(?m)^\s*{method}\(", source.code)) != 1
+        ):
+            found.append(f"{name}: `{method}` must be the one form that {what}")
+        if re.search(rf"(?<![\w$]){method}\s*=", source.code):
+            found.append(f"{name}: `{method}` may not be replaced")
+    for method, times in PARCELS_NAMES.items():
+        if len(re.findall(rf"\b{method}\b", source.code)) != times:
+            found.append(f"{name}: `{method}` must be there {times} times, no more and no less")
+    if not _written(text, source, LISTEN_ONCE):
+        found.append(f"{name}: `_listen` is called once in the card's life, in its written form")
+    # What could stand in for one of these methods, or take a tap, without its name in the code.
+    for number, string in source.strings:
+        for word in (*PARCELS_NAMES, *PARCELS_MEMORY):
+            if re.search(rf"(?<![\w$]){word}(?![\w$])", string):
+                found.append(f"{name}:{number}: `{word}` in a string is not allowed")
+    if re.search(r"__define\w+__|\bdispatchEvent\b(?!\(new CustomEvent\()", source.code):
+        found.append(f"{name}: no `__define…__` and no event but the card's own")
+    for pattern, what in NOT_IN_LOOK[:2]:
+        if re.search(pattern, source.code, re.MULTILINE):
+            found.append(f"{name}: {what} is not allowed")
+    if re.search(r"(?<![.\w$])(?:get|set)\s+(?!hass\(h\)|_lang\(\))(?=[\w$\"'\[#])", source.code):
+        found.append(f"{name}: no accessor but `hass` and `_lang`")
+    # Outside how it takes a tap: the same lines, without it.
+    rest = text.replace(TAPS, "\n" * TAPS.count("\n"), 1)
+    outside = split(rest).code
+    if not _written(text, source, FORGET) or any(
+        len(re.findall(rf"\b{word}\b", outside)) != times for word, times in PARCELS_MEMORY.items()
+    ):
+        found.append(f"{name}: only a tap makes the next one the second")
+    if re.search(r"\b(callWS|addEventListener|click)\b", outside):
+        found.append(f"{name}: no websocket call, no other listener and no press")
     # What it was told goes to the page's own text alone: not to the console, which the app and
     # the browser keep, not to a ``title``, and not anywhere by a timer of its own.
     for pattern, what in PARCELS_NEVER:
-        if re.search(pattern, text):
+        if re.search(pattern, rest):
             found.append(f"{name}: {what}")
     markup = len(re.findall(r"\binnerHTML\b", source.code))
     if markup > 2:

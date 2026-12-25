@@ -141,9 +141,10 @@ on the start view, only while a parcel is expected or was delivered today, a car
 of parcels and the next arrival (a tap opens the parcels' page); on "More" the card **Parcels**,
 which opens the same page and is there also while nothing is expected. All are built-in cards. With
 `details_for` the parcels' page has one card of the system's own under the list
-(`cave-parcels-card.js`): what is in each parcel or who sent it, only to the named people
-([parcels.md](parcels.md#6-what-is-in-a-parcel-for-named-people)). For everybody else it takes no
-room.
+(`cave-parcels-card.js`): what is in each parcel or who sent it, and a button "Got it" that takes it
+off the list, only to the named people
+([parcels.md](parcels.md#6-what-is-in-a-parcel-and-got-it-for-named-people)). For everybody else it
+takes no room.
 
 **The parcels' page** (`/cave-heating/parcels`) has one block per parcel: the carrier, then the
 expected day and time window ("today 14:00–16:00", "by Fri 25.12.", "no day known yet") and

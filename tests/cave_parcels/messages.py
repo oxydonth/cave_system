@@ -227,6 +227,9 @@ def _amazon_text(day: str, order: str = ORDER) -> str:
 AMAZON_DISPATCHED = Mail(
     SHIPPED, "Dispatched: ‘Example item...’", _amazon_text("Arriving tomorrow")
 )
+AMAZON_WEEKDAY = AMAZON_DISPATCHED.changed("Arriving tomorrow", "Arriving Thursday")
+AMAZON_DATE = AMAZON_DISPATCHED.changed("Arriving tomorrow", "Arriving 28 April")
+AMAZON_DATES = AMAZON_DISPATCHED.changed("Arriving tomorrow", "Arriving 28 April - 2 May")
 AMAZON_OUT = Mail(
     AMAZON,
     "Out for delivery: ‘Example item...’ and 1 more item",
