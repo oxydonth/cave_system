@@ -95,6 +95,9 @@ FORGET = "this._answer = this._armed = this._failed = null;"
 #: How often each of these names stands in the card: its definition and its one use, and for
 #: ``_disarm`` the timer and the second tap.
 PARCELS_NAMES = {"_done": 2, "_listen": 2, "_wait": 2, "_tap": 2, "_disarm": 3}
+#: How often what :data:`TAPS` remembers stands outside it: in :data:`FORGET` and ``_forget``, and
+#: where the button is drawn; the moment of the first tap nowhere.
+PARCELS_MEMORY = {"_armed": 2, "_sent": 2, "_at": 0}
 #: The wall card drawn in another look, and the plan card: each a subclass of it in one file.
 LOOK = "cave-neon-card.js"
 PLAN_LOOK = "cave-neon-plan-card.js"
@@ -739,13 +742,19 @@ def _navigation_and_markup(name: str, text: str, source: Source) -> list[str]:
     return found
 
 
+def _written(text: str, source: Source, form: str) -> bool:
+    """Whether ``form`` stands in the card once, and as code: not in a comment or a string."""
+    at = text.find(form)
+    return text.count(form) == 1 and source.code[at : at + len(form)] == split(form).code
+
+
 def _month(name: str, text: str) -> list[str]:
     """The month card: every card's rules, and its one way to the three services."""
     source = split(text)
     found = _general(name, text, source)
     if len(re.findall(r"\bcallService\b", source.code)) != 1:
         found.append(f"{name}: `callService` occurs more than once, or not at all; only `_ask` may")
-    if text.count(ASK) != 1 or len(re.findall(r"(?m)^\s*_ask\(", source.code)) != 1:
+    if not _written(text, source, ASK) or len(re.findall(r"(?m)^\s*_ask\(", source.code)) != 1:
         found.append(f"{name}: `_ask` must be the one form that asks for the month")
     if re.search(r"(?<![\w$])_ask\s*=", source.code):
         found.append(f"{name}: `_ask` may not be replaced")
@@ -786,16 +795,25 @@ def _parcels(name: str, text: str) -> list[str]:
         ("_disarm", TAPS, "forgets the first tap"),
         ("_tap", TAPS, "asks for a second tap"),
     ):
-        if text.count(form) != 1 or len(re.findall(rf"(?m)^\s*{method}\(", source.code)) != 1:
+        if (
+            not _written(text, source, form)
+            or len(re.findall(rf"(?m)^\s*{method}\(", source.code)) != 1
+        ):
             found.append(f"{name}: `{method}` must be the one form that {what}")
         if re.search(rf"(?<![\w$]){method}\s*=", source.code):
             found.append(f"{name}: `{method}` may not be replaced")
     for method, times in PARCELS_NAMES.items():
         if len(re.findall(rf"\b{method}\b", source.code)) != times:
             found.append(f"{name}: `{method}` must be there {times} times, no more and no less")
-    if text.count(LISTEN_ONCE) != 1:
+    if not _written(text, source, LISTEN_ONCE):
         found.append(f"{name}: `_listen` is called once in the card's life, in its written form")
-    # What could stand in for one of these methods without its name in the code.
+    # What could stand in for one of these methods, or take a tap, without its name in the code.
+    for number, string in source.strings:
+        for word in (*PARCELS_NAMES, *PARCELS_MEMORY):
+            if re.search(rf"(?<![\w$]){word}(?![\w$])", string):
+                found.append(f"{name}:{number}: `{word}` in a string is not allowed")
+    if re.search(r"__define\w+__|\bdispatchEvent\b(?!\(new CustomEvent\()", source.code):
+        found.append(f"{name}: no `__define…__` and no event but the card's own")
     for pattern, what in NOT_IN_LOOK[:2]:
         if re.search(pattern, source.code, re.MULTILINE):
             found.append(f"{name}: {what} is not allowed")
@@ -803,9 +821,12 @@ def _parcels(name: str, text: str) -> list[str]:
         found.append(f"{name}: no accessor but `hass` and `_lang`")
     # Outside how it takes a tap: the same lines, without it.
     rest = text.replace(TAPS, "\n" * TAPS.count("\n"), 1)
-    if text.count(FORGET) != 1 or len(re.findall(r"\b_armed\s*=(?!=)", split(rest).code)) != 1:
+    outside = split(rest).code
+    if not _written(text, source, FORGET) or any(
+        len(re.findall(rf"\b{word}\b", outside)) != times for word, times in PARCELS_MEMORY.items()
+    ):
         found.append(f"{name}: only a tap makes the next one the second")
-    if re.search(r"\b(callWS|addEventListener|click)\b", split(rest).code):
+    if re.search(r"\b(callWS|addEventListener|click)\b", outside):
         found.append(f"{name}: no websocket call, no other listener and no press")
     # What it was told goes to the page's own text alone: not to the console, which the app and
     # the browser keep, not to a ``title``, and not anywhere by a timer of its own.
