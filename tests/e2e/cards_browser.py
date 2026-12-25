@@ -8,6 +8,7 @@ is refused and recorded, so a card that fetches anything fails its test.
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -286,16 +287,20 @@ def open_card(
     fonts: bool = True,
     base_first: bool = True,
     tv_script: str | None = None,
+    now: datetime | None = None,
 ) -> Card:
     """The card ``name`` (``wall``, ``plan``, ``neon`` or ``neon-plan``) with ``config``; ``None``
     loads the file only. A neon card stands on its base card (the wall's or the plan's), which is
     loaded before it unless ``base_first`` is off. Its font is served from the release's files,
     or with ``fonts`` off is not there. The wall card's screens get the TV card's file too, or
-    ``tv_script`` in its place; ``""`` stands for a file that did not arrive."""
+    ``tv_script`` in its place; ``""`` stands for a file that did not arrive.
+    ``now`` stops the page's date and time there, its timers run on."""
     context = browser.new_context(
         viewport={"width": size[0], "height": size[1]}, has_touch=touch, is_mobile=touch
     )
     page = context.new_page()
+    if now is not None:
+        page.clock.set_fixed_time(now)
     errors: list[str] = []
     requests: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
