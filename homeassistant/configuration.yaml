@@ -218,7 +218,7 @@ lovelace:
       type: module
     - url: /local/cave/cave-tv-card.js?v=a73fafc7497c
       type: module
-    - url: /local/cave/cave-parcels-card.js?v=51e80ea1d54a
+    - url: /local/cave/cave-parcels-card.js?v=1f550ea31e43
       type: module
   dashboards:
     cave-heating:

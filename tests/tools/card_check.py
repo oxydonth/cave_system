@@ -46,15 +46,31 @@ ASK = """\
   }
 """
 ASKED = 'const PARTS = ["cave_heating", "cave_costs", "cave_laundry"];'
-#: The card of what is in the parcels (work package 92): it calls one action that changes nothing
-#: and answers only to a named person, through one method in the one form of :data:`ASK_DETAILS`,
-#: has no websocket call, takes no tap and does not navigate.
+#: The card of what is in the parcels (work packages 92 and 105): it calls two actions that answer
+#: only to a named person, one that changes nothing through one method in the one form of
+#: :data:`ASK_DETAILS` and one that takes a parcel off the list in the one form of
+#: :data:`ASK_DONE`. It takes a tap on its buttons only, by the one listener of :data:`TAPS`,
+#: which also holds its one timer. It has no websocket call and does not navigate.
 PARCELS_CARD = "cave-parcels-card.js"
 ASK_DETAILS = """\
   _ask() {
     return this._h.callService("cave_parcels", "details", {}, undefined, false, true);
   }
 """
+ASK_DONE = """\
+  _done(parcel) {
+    return this._h.callService("cave_parcels", "done", {parcel}, undefined, false);
+  }
+"""
+TAPS = """\
+  _listen() {
+    this.shadowRoot.addEventListener("click", e => this._tap(e.target.closest("button")?.dataset.id));
+  }
+  _wait() {
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => this._disarm(), 5000);
+  }
+"""  # noqa: E501
 #: The wall card drawn in another look, and the plan card: each a subclass of it in one file.
 LOOK = "cave-neon-card.js"
 PLAN_LOOK = "cave-neon-plan-card.js"
@@ -353,7 +369,7 @@ SERVICES: dict[str, frozenset[str]] = {
     ),
     MONTH_CARD: frozenset({"cave_heating.month", "cave_costs.month", "cave_laundry.month"}),
     PLAN_LOOK: frozenset(),
-    PARCELS_CARD: frozenset({"cave_parcels.details"}),
+    PARCELS_CARD: frozenset({"cave_parcels.details", "cave_parcels.done"}),
     "cave-wall-card.js": frozenset(
         {
             "climate.set_temperature",
@@ -732,21 +748,32 @@ PARCELS_NEVER = (
 
 
 def _parcels(name: str, text: str) -> list[str]:
-    """The parcels' card: every card's rules, and its one way to its one action."""
+    """The parcels' card: every card's rules, its one way to each of its two actions, and its one
+    way to take a tap."""
     source = split(text)
     found = _general(name, text, source)
-    if len(re.findall(r"\bcallService\b", source.code)) != 1:
-        found.append(f"{name}: `callService` occurs more than once, or not at all; only `_ask` may")
-    if text.count(ASK_DETAILS) != 1 or len(re.findall(r"(?m)^\s*_ask\(", source.code)) != 1:
-        found.append(f"{name}: `_ask` must be the one form that asks for the details")
-    if re.search(r"(?<![\w$])_ask\s*=", source.code):
-        found.append(f"{name}: `_ask` may not be replaced")
-    if re.search(r"\b(callWS|addEventListener|click)\b", source.code):
-        found.append(f"{name}: no websocket call, no listener and no press")
+    if len(re.findall(r"\bcallService\b", source.code)) != 2:
+        found.append(f"{name}: `callService` must be there twice, in `_ask` and `_done` alone")
+    for method, form, what in (
+        ("_ask", ASK_DETAILS, "asks for the details"),
+        ("_done", ASK_DONE, "takes a parcel off the list"),
+        ("_listen", TAPS, "takes a tap"),
+        ("_wait", TAPS, "lets a tap expire"),
+    ):
+        if text.count(form) != 1 or len(re.findall(rf"(?m)^\s*{method}\(", source.code)) != 1:
+            found.append(f"{name}: `{method}` must be the one form that {what}")
+        if re.search(rf"(?<![\w$]){method}\s*=", source.code):
+            found.append(f"{name}: `{method}` may not be replaced")
+    if len(re.findall(r"\b_done\b", source.code)) != 2:
+        found.append(f"{name}: `_done` is called in one place")
+    # Outside the one listener and timer: the same lines, without them.
+    rest = text.replace(TAPS, "\n" * TAPS.count("\n"), 1)
+    if re.search(r"\b(callWS|addEventListener|click)\b", split(rest).code):
+        found.append(f"{name}: no websocket call, no other listener and no press")
     # What it was told goes to the page's own text alone: not to the console, which the app and
     # the browser keep, not to a ``title``, and not anywhere by a timer of its own.
     for pattern, what in PARCELS_NEVER:
-        if re.search(pattern, text):
+        if re.search(pattern, rest):
             found.append(f"{name}: {what}")
     markup = len(re.findall(r"\binnerHTML\b", source.code))
     if markup > 2:

@@ -804,6 +804,12 @@ def test_a_weakened_month_card_is_refused(old: str, new: str, said: str) -> None
     [
         ('"cave_parcels", "details", {}', '"cave_parcels", "reload", {}', "`_ask`"),
         ('"cave_parcels", "details", {}', '"lock", "unlock", {}', "`_ask`"),
+        ('"cave_parcels", "done", {parcel}', '"lock", "unlock", {parcel}', "`_done`"),
+        ('"cave_parcels", "done", {parcel}', '"cave_parcels", "reload", {parcel}', "`_done`"),
+        ("  _check() {", "  _hook() { this._done = x => x; }\n  _check() {", "`_done` may not"),
+        ("  _check() {", "  _more() { this._done(1); }\n  _check() {", "one place"),
+        ('e.target.closest("button")?.dataset.id', "e.target.dataset.id", "`_listen`"),
+        ("this._disarm(), 5000", "this._tap(this._armed), 5000", "`_wait`"),
         ("  _check() {", "  _open() { this._h.callService('lock', 'unlock'); }\n  _check() {", "`callService`"),  # noqa: E501
         ("  _check() {", "  _hook() { this._ask = x => x; }\n  _check() {", "replaced"),
         ("  _check() {", "  _more() { this._h.callWS({type: 'x'}); }\n  _check() {", "websocket"),
@@ -812,7 +818,7 @@ def test_a_weakened_month_card_is_refused(old: str, new: str, said: str) -> None
         ("  _check() {", "  _more() { window.dispatchEvent(1); }\n  _check() {", "`window`"),
         ('new CustomEvent("card-visibility-changed",', 'new CustomEvent("hass-more-info",', "`CustomEvent`"),  # noqa: E501
         ("  _check() {", "  _more() { localStorage.setItem(1, this._h); }\n  _check() {", "localStorage"),  # noqa: E501
-        ("      } catch {", "        console.log(answer);\n      } catch {", "console"),
+        ("    } catch {", "      console.log(this._answer);\n    } catch {", "console"),
         ("  _check() {", "  _more() { console.warn(this._h); }\n  _check() {", "console"),
         ("  _check() {", "  _more() { setInterval(() => this._check(), 1); }\n  _check() {", "setInterval"),  # noqa: E501
         ("  _check() {", "  _more() { setTimeout(() => this._check(), 1); }\n  _check() {", "setTimeout"),  # noqa: E501
