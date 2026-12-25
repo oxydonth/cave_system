@@ -1422,10 +1422,10 @@ def test_the_presets_come_back_when_the_dial_grows(browser: Browser) -> None:
 def test_where_the_smallest_dial_does_not_fit_a_swipe_reaches_every_lamp_and_button(
     browser: Browser, size: tuple[int, int]
 ) -> None:
-    # On a day with a short name the date takes one line less, and at 501 pixels everything fits.
-    wednesday = datetime(2026, 4, 15, 9)
-    card = by_hand(browser, 12, size=size, touch=True, now=wednesday)
-    assert "Wednesday" in card.text(".clock")
+    # A short date takes one line less, and at 501 pixels everything fits: the longest there is.
+    longest = datetime(2026, 9, 23, 9)
+    card = by_hand(browser, 12, size=size, touch=True, now=longest)
+    assert card.text(".clock").endswith("Wednesday 23 September")
     assert card.js("sr('.w').scrollHeight > sr('.w').clientHeight")
     swipe(card, [(100, 450 - step * 25) for step in range(15)])  # over the rooms
     assert card.js("sr('.w').scrollTop") > 0
