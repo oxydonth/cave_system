@@ -46,9 +46,17 @@ from .preheat import Result
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry
 
-# Left out wherever they appear.
+# Left out wherever they appear. What the sensor correction remembers from before a setback says
+# that the home is away or on holiday now; it is also in the room's stored state.
 TO_REDACT = frozenset(
-    {"presence", "nobody_home_since", "occupied", "away_noted", "waiting_for_home"}
+    {
+        "presence",
+        "nobody_home_since",
+        "occupied",
+        "away_noted",
+        "waiting_for_home",
+        "before_setback",
+    }
 )
 # Left out of the home's stored state, of each room's decision and of its sensor correction.
 HOME_REDACT = frozenset({"mode", "set_by", "held", "held_season"})

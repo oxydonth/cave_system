@@ -96,7 +96,12 @@ def state() -> dict[str, Any]:
                         "waiting_for_home": False,
                     },
                 },
-                "sensor_correction": {"state": "active", "holding": None, "offset": 1.0},
+                "sensor_correction": {
+                    "state": "active",
+                    "holding": None,
+                    "offset": 1.0,
+                    "before_setback": 2.0,
+                },
                 "thermostats": {TRV: {"status": "ok", "want": {"heat": True, "target": 21.0}}},
                 "problems": [],
             }
@@ -118,6 +123,7 @@ LEFT_OUT: list[tuple[str | int, ...]] = [
     ("rooms", LIVING, "decision", "preset"),
     ("rooms", LIVING, "decision", "reason"),
     ("rooms", LIVING, "sensor_correction", "holding"),
+    ("rooms", LIVING, "sensor_correction", "before_setback"),
     ("rooms", LIVING, "state", "hand", "waiting_for_home"),
     ("preheat", "rooms", LIVING, "day_hist"),
     *[

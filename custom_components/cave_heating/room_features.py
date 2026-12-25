@@ -18,7 +18,7 @@ from .const import SENSOR_CORRECTION
 from .correction import CLOSED_ABOVE, Correction, Hold
 from .driver import Status
 from .features import Feature
-from .logic import UNAVAILABLE_STATES, Decision, HomeMode, Override, Reason, RoomMode
+from .logic import UNAVAILABLE_STATES, Decision, HomeMode, Override, Preset, Reason, RoomMode
 from .preheat import Basis, Observation, Preheat, RoomSetup, Situation
 from .values import moment
 
@@ -39,11 +39,11 @@ _PREHEAT_SPOILING: Final = frozenset(
 # What holds a room's correction while its decision row is one of these (section 5.13).
 _CORRECTION_HOLDS: Final = {
     Reason.BOOST: Hold.BOOST,
-    Reason.AWAY: Hold.AWAY,
-    Reason.HOLIDAY: Hold.HOLIDAY,
-    Reason.WARMUP: Hold.HOLIDAY,
+    Reason.WARMUP: Hold.WARMUP,
     Reason.PREHEAT: Hold.PREHEAT,
 }
+# The rows that set a room back because nobody is home (section 5.13).
+_SETBACK: Final = frozenset({Reason.AWAY, Reason.HOLIDAY})
 
 
 def _basis(room: RoomRuntime) -> Basis | None:
@@ -270,6 +270,17 @@ def correction_hold(room: RoomRuntime, decision: Decision, now: datetime) -> Hol
     return None
 
 
+def correction_setback(decision: Decision) -> bool | None:
+    """Whether the home's being away or on holiday sets the room back; None while its radiators
+    are off, which leaves that open. Every other row heats for people, a boost too."""
+    if not decision.heating:
+        return None
+    if decision.reason is Reason.MOULD:
+        # Its preset is the one of the row it raises.
+        return decision.preset is Preset.AWAY
+    return decision.reason in _SETBACK
+
+
 class CorrectionFeature(Feature[None]):
     """The room-sensor correction (concept section 5.13). It always exists and has no figures of
     its own: each room with ``sensor_correction: true`` carries its ``Correction``, stored in the
@@ -304,8 +315,7 @@ class CorrectionFeature(Feature[None]):
             and previous is not None
             and previous.config.temperature_sensor == config.temperature_sensor
         ):
-            kept.max_offset = config.sensor_correction_max
-            kept.offset = max(-kept.max_offset, min(kept.max_offset, kept.offset))
+            kept.bound(config.sensor_correction_max)
             kept.interval = timing.sensor_correction_interval
             return kept
 
@@ -342,6 +352,7 @@ class CorrectionFeature(Feature[None]):
                 target=decision.target,
                 override_until=hand.until if isinstance(hand, Override) else None,
                 hold=correction_hold(room, decision, now),
+                setback=correction_setback(decision),
                 limits=room.limits,
                 closed=_valves_closed(room),
                 reported=host.sensor_last_report(entity) if entity and sensor is not None else None,

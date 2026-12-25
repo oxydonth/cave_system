@@ -933,10 +933,14 @@ thermostat that reads up to 2 K above the room; how a real one answers is what t
 - [ ] **Slow hunting.** Over a day at comfort, whether the room swings slowly by about half a
   degree around its target, the correction moving up and down by one step: within 0.2 K the room
   counts as there, while the thermostat moves in 0.5 K steps.
+- [ ] **A day away.** After a day or more away or on holiday in cold weather: the room's lowest
+  temperature and where it settled (within about 0.5 K of the away or holiday temperature, if it had
+  time to cool that far), and that `sensor_correction` was the value from before within a minute of
+  the return or the warm-up.
 - Result: hours to within 0.3 K ______ ; above the target on the way ______ K ; targets received
   in the day ______ ; correction at rest ______ K ; display shows ______ ; dial: override and hand:
   yes / no ; sensor gone: room's target sent: yes / no ; morning overshoot ______ K ; slow
-  hunting: yes / no.
+  hunting: yes / no ; settled away at ______ K above the away temperature.
 - **Do with it.** A room that does not reach its target with `sensor_correction` at 3.0 needs a
   larger `sensor_correction_max` (up to 5). A room that swings around its target by more than half
   a degree for hours, or targets sent more often than the rule allows, is a defect to report with

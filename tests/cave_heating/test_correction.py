@@ -38,6 +38,8 @@ def _run(
     limits: Limits = FRITZ,
     start: datetime = START,
     override_until: datetime | None = None,
+    setback: bool | None = False,
+    closed: bool = False,
 ) -> list[float]:
     """One update per interval with each reading; what each returned."""
     added = []
@@ -50,6 +52,8 @@ def _run(
                 override_until=override_until,
                 hold=hold,
                 limits=limits,
+                setback=setback,
+                closed=closed,
             )
         )
     return added
@@ -197,7 +201,12 @@ def test_the_state_file_keeps_it_across_a_restart() -> None:
     correction = _correction()
     _run(correction, [19.0] * 5)
     stored = correction.to_dict()
-    assert stored == {"offset": 2.0, "hand_until": None, "checked": (START + STEP * 4).isoformat()}
+    assert stored == {
+        "offset": 2.0,
+        "hand_until": None,
+        "checked": (START + STEP * 4).isoformat(),
+        "before_setback": None,
+    }
     restored = _correction()
     later = START + STEP * 4 + timedelta(minutes=5)
     restored.restore(stored, later, timedelta(hours=3))
@@ -565,3 +574,94 @@ def test_every_state_has_a_name(language: str) -> None:
     attributes = translations["entity"]["climate"]["room"]["state_attributes"]
     names = attributes["sensor_correction_state"]["state"]
     assert set(names) == {state.value for state in CorrectionState}
+
+
+# --- Away and on holiday ----------------------------------------------------------------------
+
+
+def _learnt() -> Correction:
+    """A correction of 2 K, learnt at comfort."""
+    correction = _correction()
+    _run(correction, [19.0] * 5)
+    assert correction.offset == 2.0
+    return correction
+
+
+def test_a_setback_lets_it_shrink_and_its_end_takes_it_up_again_at_once() -> None:
+    correction = _learnt()
+    away = START + STEP * 5
+    # The valves are shut at first: nothing to gain. Then they would open in a room too warm.
+    added = _run(correction, [20.0] * 3, target=16.0, start=away, setback=True, closed=True)
+    assert added == [2.0] * 3
+    added = _run(correction, [19.9] * 5, target=16.0, start=away + STEP * 3, setback=True)
+    assert added == [1.5, 1.0, 0.5, 0.0, -0.5]
+    # A room below its lower target gets more again.
+    added = _run(correction, [15.0] * 2, target=16.0, start=away + STEP * 8, setback=True)
+    assert added == [0.0, 0.5]
+    # Home, between two steps: no waiting for the next one.
+    now = away + STEP * 9 + timedelta(minutes=1)
+    assert _run(correction, [15.0], start=now) == [2.0]
+    assert correction.before_setback is None
+
+
+def test_radiators_off_neither_end_nor_begin_a_setback() -> None:
+    hold = Hold.RADIATORS_OFF
+    correction = _learnt()
+    _run(correction, [20.8], start=START + STEP * 5, setback=None, hold=hold)
+    assert correction.before_setback is None
+    _run(correction, [19.0] * 4, target=16.0, start=START + STEP * 6, setback=True)
+    shrunk = correction.offset
+    assert shrunk < 2.0
+    _run(correction, [16.0], target=16.0, start=START + STEP * 10, setback=None, hold=hold)
+    assert (correction.offset, correction.before_setback) == (shrunk, 2.0)
+    assert _run(correction, [16.0], start=START + STEP * 11) == [2.0]
+
+
+def test_the_state_file_keeps_what_was_before_a_setback() -> None:
+    correction = _learnt()
+    _run(correction, [19.0] * 4, target=16.0, start=START + STEP * 5, setback=True)
+    stored = json.loads(json.dumps(correction.to_dict()))
+    assert stored["before_setback"] == 2.0
+    now = START + STEP * 9
+    # Still away after the restart: it goes on, and remembers the same.
+    restored = _correction()
+    restored.restore(stored, now, timedelta(hours=3))
+    _run(restored, [19.0], target=16.0, start=now, setback=True)
+    assert (restored.offset, restored.before_setback) == (correction.offset, 2.0)
+    # Back home meanwhile: taken up again, also before the room sensor has reported.
+    restored = _correction(max_offset=1.5)
+    restored.restore(stored, now, timedelta(hours=3))
+    first = restored.update(
+        now, temperature=None, target=21.0, override_until=None, hold=None, limits=FRITZ
+    )
+    assert first == restored.offset == 1.5  # within the bound of now
+
+
+@pytest.mark.parametrize("before", ["2", True, None, float("nan"), float("inf")])
+def test_a_file_without_a_usable_one_from_before_goes_on_with_what_it_has(before: Any) -> None:
+    """Also the file of a release that did not know it, left while away."""
+    stored = {"offset": 1.0, "hand_until": None, "checked": START.isoformat()}
+    for data in (stored, stored | {"before_setback": before}):
+        restored = _correction()
+        restored.restore(data, START, timedelta(hours=3))
+        assert (restored.offset, restored.before_setback) == (1.0, None)
+
+
+def test_a_dial_turned_or_a_stale_sensor_during_a_setback_forgets_both() -> None:
+    until = START + STEP * 8
+    turned, stale = _learnt(), _learnt()
+    for correction in (turned, stale):
+        _run(correction, [19.0] * 2, target=16.0, start=START + STEP * 5, setback=True)
+    turned.give_way(until)
+    stale.update(
+        START + STEP * 7,
+        temperature=None,
+        target=16.0,
+        override_until=None,
+        hold=None,
+        limits=FRITZ,
+        setback=True,
+    )
+    for correction in (turned, stale):
+        assert correction.before_setback is None
+        assert _run(correction, [20.9], start=START + STEP * 9) == [0.0]

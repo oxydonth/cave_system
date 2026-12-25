@@ -9,8 +9,13 @@ below the room's target (above it: down), at most ``MAX_STEP``, never beyond
 ``sensor_correction_max`` either way, and never further beyond what the thermostats accept. The
 room's own target, which the entities show and the costs count, stays what it is.
 
+While the home is away or on holiday it moves as on any evening: what was learnt at comfort beside
+a hot radiator does not fit a room that only cools, and would open the valves well above the lower
+target. It is remembered as it was before (``before_setback``) and taken up again, at once, with
+the warm-up or the return.
+
 It does not move (``holding``) while moving would only wind it up: while the radiators are off, a
-boost, away, a holiday or its warm-up, or a pre-heat is in effect, while a thermostat is held, has
+boost, a holiday's warm-up, or a pre-heat is in effect, while a thermostat is held, has
 a command in flight or cannot be reached, while the room's target has changed within the last
 interval, while the room is already moving towards its target faster than ``SETTLING_RATE``, and
 while the room is too warm with every thermostat reading at least ``CLOSED_ABOVE`` above the
@@ -33,6 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from enum import StrEnum
+from math import isfinite
 from typing import Any, Final
 
 from .limits import Limits
@@ -72,8 +78,7 @@ class Hold(StrEnum):
 
     RADIATORS_OFF = "radiators_off"  # summer, the room switched off, the window pause
     BOOST = "boost"
-    AWAY = "away"
-    HOLIDAY = "holiday"  # the holiday or its warm-up
+    WARMUP = "warmup"  # a holiday's warm-up for the return
     PREHEAT = "preheat"
     THERMOSTATS = "thermostats"  # held, a command in flight, or none can be reached
     TARGET_CHANGED = "target_changed"  # within the last interval
@@ -112,6 +117,12 @@ def _datetime(value: object) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
+def _number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not isfinite(value):
+        return None
+    return float(value)
+
+
 @dataclass(slots=True)
 class Correction:
     """One room's correction."""
@@ -137,6 +148,8 @@ class Correction:
     keep_for: timedelta | None = None
     # When the room sensor last reported, as of the last update with a fresh reading.
     last_report: datetime | None = None
+    # The correction as it was when the home went away or a holiday began, while either lasts.
+    before_setback: float | None = None
 
     def give_way(self, until: datetime) -> None:
         """A target set at the thermostat became an override that lasts until ``until``."""
@@ -154,6 +167,14 @@ class Correction:
         self.keep_until = None
         self.keep_for = None
         self.last_report = None
+        self.before_setback = None
+
+    def _follow_setback(self, setback: bool | None) -> None:
+        """Remember the correction when a setback begins, and take it up again when it ends."""
+        if setback and self.before_setback is None:
+            self.before_setback = self.offset
+        elif setback is False and self.before_setback is not None:
+            self.offset, self.before_setback = self.before_setback, None
 
     def update(
         self,
@@ -167,6 +188,7 @@ class Correction:
         closed: bool = False,
         reported: datetime | None = None,
         unavailable: bool = False,
+        setback: bool | None = False,
     ) -> float:
         """Take the room as it is now and return what to add to its target.
 
@@ -176,7 +198,8 @@ class Correction:
         override, if one is in effect; ``hold`` why the room does not let the correction move
         now, if anything; ``closed`` whether the thermostats read at least ``CLOSED_ABOVE``
         above the target they have, so that their valves are shut and a lower target would
-        change nothing.
+        change nothing; ``setback`` whether the room is set back because the home is away or on
+        holiday, None while its radiators are off, which neither begins nor ends a setback.
         """
         if self.hand_until is not None:
             if override_until is not None and override_until == self.hand_until:
@@ -184,6 +207,7 @@ class Correction:
                 return 0.0
             self.hand_until = None
             self._restart()
+        self._follow_setback(setback)
         if temperature is None:
             if (
                 unavailable
@@ -302,11 +326,20 @@ class Correction:
     def to_dict(self) -> dict[str, Any]:
         """The state file's form: the correction, the override it gives way to, and when it was
         last followed with a fresh reading."""
+        before = self.before_setback
         return {
             "offset": round(self.offset, 4),
             "hand_until": self.hand_until.isoformat() if self.hand_until else None,
             "checked": self.checked.isoformat() if self.checked else None,
+            "before_setback": None if before is None else round(before, 4),
         }
+
+    def bound(self, max_offset: float) -> None:
+        """Keep what is and what was remembered within ``max_offset``, the bound from now on."""
+        self.max_offset = max_offset
+        self.offset = max(-max_offset, min(max_offset, self.offset))
+        if self.before_setback is not None:
+            self.before_setback = max(-max_offset, min(max_offset, self.before_setback))
 
     def restore(self, data: object, now: datetime, stale: timedelta) -> None:
         """Take what ``to_dict`` wrote. A correction last followed more than ``stale`` ago is
@@ -316,17 +349,13 @@ class Correction:
         self.hand_until = _datetime(data.get("hand_until"))
         if self.hand_until is not None:
             self.state = CorrectionState.HAND
-        offset = data.get("offset")
+        offset = _number(data.get("offset"))
         checked = _datetime(data.get("checked"))
-        if (
-            isinstance(offset, bool)
-            or not isinstance(offset, int | float)
-            or checked is None
-            or now - checked > stale
-            or checked > now
-        ):
+        if offset is None or checked is None or now - checked > stale or checked > now:
             return
-        self.offset = max(-self.max_offset, min(self.max_offset, float(offset)))
+        self.offset = offset
+        self.before_setback = _number(data.get("before_setback"))
+        self.bound(self.max_offset)
         self.checked = checked
         self.keep_until = checked + stale
         self.keep_for = stale
@@ -355,4 +384,5 @@ class Correction:
             "checked": self.checked.isoformat() if self.checked else None,
             "keep_until": self.keep_until.isoformat() if self.keep_until else None,
             "last_report": self.last_report.isoformat() if self.last_report else None,
+            "before_setback": self.before_setback,
         }
