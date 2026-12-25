@@ -1,2 +1,8 @@
 reload:
 details:
+done:
+  fields:
+    parcel:
+      required: true
+      selector:
+        text:

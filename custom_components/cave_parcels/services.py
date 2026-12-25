@@ -6,6 +6,9 @@ can change it. Everybody else, a call without a user and a home without the key 
 ``{"allowed": false}``: an answer, not an error, which Home Assistant would log at every visit
 of the page.
 
+``cave_parcels.done`` takes one parcel off the list, for the same people (P12). Everybody else
+is refused with an error that says nothing about parcels.
+
 ``cave_parcels.reload`` reads the applied copy again (``./cave apply`` calls it on every run); an
 invalid file fails the call and the running configuration stays. A copy that reads the same as
 the running configuration only reads the mailbox again; any other reloads the entry, which keeps
@@ -27,13 +30,14 @@ from homeassistant.core import (
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.service import async_register_admin_service
 
-from .const import DOMAIN, SERVICE_DETAILS, SERVICE_RELOAD
+from .const import DOMAIN, SERVICE_DETAILS, SERVICE_DONE, SERVICE_RELOAD
+from .ledger import ID_LENGTH
 from .runtime import CaveParcelsConfigEntry, applied_file_path, read_applied_file
 
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    """Register ``reload`` and ``details``.
+    """Register ``reload``, ``details`` and ``done``.
 
     ``reload`` changes the applied configuration and requires an administrator: it is registered
     as an admin service, so a call made by a user who is not an administrator is refused, while a
@@ -75,4 +79,22 @@ def async_setup_services(hass: HomeAssistant) -> None:
         details,
         schema=vol.Schema({}),
         supports_response=SupportsResponse.ONLY,
+    )
+
+    async def done(call: ServiceCall) -> None:
+        entries: list[CaveParcelsConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
+        runtime = entries[0].runtime_data if entries else None
+        # Who calls is looked at first: nobody else learns whether an id names anything.
+        if runtime is None or not runtime.user_is_named(call.context.user_id):
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_allowed")
+        if not await runtime.async_done(call.data["parcel"]):
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_id")
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_DONE,
+        done,
+        schema=vol.Schema(
+            {vol.Required("parcel"): vol.All(str, vol.Match(rf"\A[0-9a-f]{{{ID_LENGTH}}}\Z"))}
+        ),
     )
