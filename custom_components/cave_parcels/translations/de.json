@@ -17,6 +17,12 @@
     },
     "reload_failed": {
       "message": "Die übernommene parcels.yaml ist ungültig, die laufende Konfiguration bleibt: {errors}"
+    },
+    "not_allowed": {
+      "message": "Dazu hast du keine Berechtigung."
+    },
+    "unknown_id": {
+      "message": "Dieses Paket steht nicht mehr in der Liste."
     }
   },
   "issues": {
@@ -53,6 +59,16 @@
     "details": {
       "name": "Details",
       "description": "Antwortet mit dem Inhalt der Pakete, nur den Personen, die in parcels.yaml unter details_for stehen."
+    },
+    "done": {
+      "name": "Erledigt",
+      "description": "Nimmt ein Paket aus der Liste, nur für die Personen, die in parcels.yaml unter details_for stehen.",
+      "fields": {
+        "parcel": {
+          "name": "Paket",
+          "description": "Die Kennung des Pakets, wie die Aktion Details sie nennt."
+        }
+      }
     }
   }
 }

@@ -17,6 +17,7 @@ STORAGE_VERSION: Final = 1
 SENSOR_ENTITY: Final = "sensor.cave_parcels"
 SERVICE_RELOAD: Final = "reload"
 SERVICE_DETAILS: Final = "details"
+SERVICE_DONE: Final = "done"
 
 # Home Assistant's IMAP integration: its event, and the only two actions called here (P1).
 IMAP_DOMAIN: Final = "imap"

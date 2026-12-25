@@ -12,6 +12,8 @@ which records' contents a line shows, so that every other one can be dropped.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta, tzinfo
@@ -39,6 +41,8 @@ KEPT: Final = timedelta(days=30)
 # records give way in the order of ``_gives_way``.
 MAX_LISTED: Final = 100
 MAX_KEPT: Final = 200
+# The characters of a line's id, a shortened HMAC-SHA256 in hexadecimal (P12).
+ID_LENGTH: Final = 16
 # An Amazon record and a carrier's one are a pair only when first reported this close (P7).
 PAIR_WITHIN: Final = timedelta(days=3)
 
@@ -64,6 +68,7 @@ class Record:
     cleared: datetime | None = None  # the last message that made the days before it wrong
     ahead: bool = False  # the last message was dated ahead: any that arrives later counts
     listed: bool = False  # it was in the list at some time
+    done: bool = False  # taken off the list by a person (P12): it pairs with nothing any more
     contents: Contents | None = field(default=None, repr=False)  # P11; never in a log
 
     @property
@@ -91,6 +96,7 @@ class Record:
             "cleared": None if self.cleared is None else self.cleared.isoformat(),
             "ahead": self.ahead,
             "listed": self.listed,
+            "done": self.done,
         }
         if self.contents is not None:
             found["contents"] = self.contents.to_dict()
@@ -132,6 +138,7 @@ class Record:
             cleared=None if data["cleared"] is None else moment(data["cleared"]),
             ahead=bool(data["ahead"]),
             listed=bool(data["listed"]),
+            done=bool(data.get("done", False)),  # a list stored before P12 has none
             contents=from_stored(data.get("contents")),
         )
 
@@ -297,14 +304,16 @@ def _may_pair(amazon: Record, carrier: Record) -> bool:
 
 
 def pairs(records: Mapping[Key, Record]) -> dict[Key, Key]:
-    """Amazon's records and the carriers' one each, the earliest with the earliest (P7)."""
+    """Amazon's records and the carriers' one each, the earliest with the earliest (P7). What a
+    person took off the list is no half of any: it would hide a parcel still on its way."""
 
     def age(record: Record) -> tuple[datetime, str, str]:
         return (record.first, record.carrier, record.number)
 
-    free = sorted((r for r in records.values() if r.carrier != AMAZON and r.amazon), key=age)
+    open_ = [record for record in records.values() if not record.done]
+    free = sorted((r for r in open_ if r.carrier != AMAZON and r.amazon), key=age)
     found: dict[Key, Key] = {}
-    for amazon in sorted((r for r in records.values() if r.carrier == AMAZON), key=age):
+    for amazon in sorted((r for r in open_ if r.carrier == AMAZON), key=age):
         for carrier in free:
             if _may_pair(amazon, carrier):
                 found[amazon.key] = carrier.key
@@ -410,8 +419,39 @@ def _doubtful(records: Mapping[Key, Record], amazon: Record, carrier: Record) ->
     )
 
 
-def detailed(records: Mapping[Key, Record], today: date) -> list[dict[str, Any]]:
-    """The list with the contents of each parcel (P11), for the action's answer alone."""
+def line_id(secret: bytes, record: Record) -> str:
+    """What names a line to the card: only who holds ``secret`` can tie it to a number (P12)."""
+    named = "\0".join(record.key).encode()
+    return hmac.new(secret, named, hashlib.sha256).hexdigest()[:ID_LENGTH]
+
+
+def finish(records: dict[Key, Record], today: date, secret: bytes, named: str) -> bool:
+    """Take the line ``named`` off the list: its record, and the other half of its pair, count
+    as delivered and have left (P12, P8). ``False``, and nothing changed, without such a line."""
+    for _, record, _ in _entries(records, today):
+        if not hmac.compare_digest(line_id(secret, record), named):
+            continue
+        keys = {record.key}
+        for pair in pairs(records).items():
+            if record.key in pair:
+                keys.update(pair)
+        for key in keys:
+            # Not ``ahead``: a later message of a record that is would bring it back.
+            records[key] = replace(
+                records[key],
+                status=DELIVERED,
+                left=today,
+                ahead=False,
+                listed=True,
+                done=True,
+            )
+        return True
+    return False
+
+
+def detailed(records: Mapping[Key, Record], today: date, secret: bytes) -> list[dict[str, Any]]:
+    """The list with the contents of each parcel and its id (P11, P12), for the action's
+    answer alone."""
     found: list[dict[str, Any]] = []
     for line, record, half in _entries(records, today):
         item_of, sender_of = _sources(record, half)
@@ -427,6 +467,7 @@ def detailed(records: Mapping[Key, Record], today: date) -> list[dict[str, Any]]
         found.append(
             line.to_dict()
             | {
+                "id": line_id(secret, record),
                 "item": None if item is None else item.item,
                 "pieces": None if item is None else item.pieces,
                 "more": None if item is None else item.more,

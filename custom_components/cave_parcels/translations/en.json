@@ -17,6 +17,12 @@
     },
     "reload_failed": {
       "message": "The applied parcels.yaml is not valid, so the running configuration stays: {errors}"
+    },
+    "not_allowed": {
+      "message": "You are not allowed to do this."
+    },
+    "unknown_id": {
+      "message": "That parcel is not in the list any more."
     }
   },
   "issues": {
@@ -53,6 +59,16 @@
     "details": {
       "name": "Details",
       "description": "Answers what is in each parcel, to the people named as details_for in parcels.yaml only."
+    },
+    "done": {
+      "name": "Done",
+      "description": "Takes a parcel off the list, for the people named as details_for in parcels.yaml only.",
+      "fields": {
+        "parcel": {
+          "name": "Parcel",
+          "description": "The id of the parcel, as the details action gives it."
+        }
+      }
     }
   }
 }

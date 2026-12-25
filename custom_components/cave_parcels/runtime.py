@@ -8,12 +8,16 @@ any integration (P1). The rules are in ``parser.py``, ``reader.py`` and ``ledger
 With ``details_for`` the records also hold what is in a parcel (P11). It goes to nobody but the
 store and ``details``, which ``services.py`` answers to the named people; it is dropped as soon
 as no line of the list shows it.
+
+A named person takes a line off the list (P12). That is one synchronous change of the records,
+so it cannot fall into the middle of a step, which takes the records only after its last wait.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, tzinfo
@@ -53,6 +57,7 @@ from .ledger import (
     Record,
     apply,
     detailed,
+    finish,
     lines,
     make_room,
     sweep,
@@ -180,6 +185,8 @@ class ParcelsRuntime:
         """Take what was stored; a part that cannot be read starts empty, reported."""
         self.hass = hass
         self.config = config
+        # The key of the lines' ids (P12): new at each start, and never stored or logged.
+        self._secret = secrets.token_bytes(32)
         self._store = _store(hass)
         data = stored if isinstance(stored, dict) else {}
 
@@ -233,7 +240,18 @@ class ParcelsRuntime:
 
     def details(self) -> list[dict[str, Any]]:
         """The list with what is in each parcel, for a named person alone (P11)."""
-        return detailed(*self._current())
+        return detailed(*self._current(), self._secret)
+
+    async def async_done(self, parcel: str) -> bool:
+        """Take the line ``parcel`` off the list and store that (P12); ``False`` without it."""
+        current, today = self._current()
+        if not finish(current, today, self._secret, parcel):
+            return False
+        self.records = current
+        self._drop_texts()
+        self._changed()
+        await self._store.async_save(self._data())
+        return True
 
     def user_is_named(self, user_id: str | None) -> bool:
         """Whether ``user_id`` is the login of a person of ``details_for``, as the ``person``

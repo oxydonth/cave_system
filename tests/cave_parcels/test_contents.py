@@ -498,7 +498,7 @@ def _dhl(number: str = m.DHL_NUMBER, *, hours: int = 1) -> m.Mail:
 def told(records: dict[Key, Record], today: date = TODAY) -> list[tuple[object, ...]]:
     return [
         (line["carrier"], line["item"], line["sender"], line["maybe"])
-        for line in detailed(records, today)
+        for line in detailed(records, today, b"")
     ]
 
 
