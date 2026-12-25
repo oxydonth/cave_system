@@ -20,7 +20,6 @@ from tests.e2e.test_cards_browser import MARKUP, browser, quiet
 
 __all__ = ["browser"]
 
-TODAY = date.today()
 SERVICE = """
 window.held = [];
 (() => { const base = window.hass; window.hass = () => ({...base(),
@@ -37,7 +36,7 @@ def line(carrier: str = "dhl", **more: Any) -> dict[str, Any]:
     return {
         "carrier": carrier,
         "status": "announced",
-        "day": TODAY.isoformat(),
+        "day": date.today().isoformat(),
         "day_latest": None,
         "from": None,
         "until": None,
@@ -74,7 +73,7 @@ def rows(card: cards.Card) -> list[str]:
 
 
 def test_the_named_person_sees_each_parcel(browser: Browser) -> None:
-    tomorrow = (TODAY + timedelta(days=1)).isoformat()
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
     card = opened(
         browser,
         allowed(
