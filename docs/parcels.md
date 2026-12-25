@@ -9,7 +9,7 @@ in each person's own mailbox, and Home Assistant's IMAP integration watches that
 are optional: without `cave/parcels.yaml` nothing of them exists.
 
 With `details_for` the page "Parcels" also says what is in a parcel or who sent it, to the named
-people only (section 6 below). **Before you add that key, give the wall tablet a user of its own.**
+people only, who can also tick a parcel off there (section 6 below). **Before you add that key, give the wall tablet a user of its own.**
 
 ## 1. The mailbox
 
@@ -109,10 +109,11 @@ The list changes at midnight. After the server's clock was put back, the timer a
 until the clock has caught up (issue #255). The hourly reading of the mailbox then shows the list
 anew, at most an hour late.
 
-## 6. What is in a parcel, for named people
+## 6. What is in a parcel, and "Got it", for named people
 
-Optional. The page "Parcels" then has a card under the list: Amazon's item ("Blue Lamp… and 1
-more") or, for the other carriers, who sent it. The list, the chip and the start view's card stay as
+Optional. The page "Parcels" then has a card "Details" under the list: every parcel with Amazon's
+item ("Blue Lamp… and 1 more") or, for the other carriers, who sent it, and otherwise the carrier's
+name; each one not delivered yet has a button "Got it". The list, the chip and the start view's card stay as
 they are: the wall, the TV and notifications never show a text.
 
 1. **Give the wall tablet a user of its own first**, no administrator. The tablet's chip leads to
@@ -152,6 +153,23 @@ Before a second person is named or forwards messages, agree on that.
 - A release before this one does not know `details_for` and refuses the file: take the key out
   before you go back to it by hand.
 - A repair notice says that a named person does not exist or has no login.
+
+**"Got it": take a parcel off the list.** Carriers do not always send a last message, for example
+after you collect a parcel from a shop. Tap the parcel's "Got it", then tap "Really? Tap again"
+within 5 seconds. The parcel counts as delivered and leaves the list on every display, for
+everybody. A late or repeated message does not bring it back. Only the people of `details_for` can
+do this; without the key nobody can.
+
+- **There is no undo.**
+- An Amazon order sent in two parcels is one entry: ticking it off hides the second one too.
+- With "maybe:" the pair of Amazon and carrier may be wrong: ticking it off also removes the
+  Amazon entry of the other parcel. The other carrier's entry stays.
+- A carrier's first message about a parcel you ticked off when only Amazon had announced it (or the
+  other way round) shows as a new entry.
+- "That did not work" after the second tap: the list has changed or the server does not answer.
+  Try again.
+- The action is `cave_parcels.done`. A script or voice command that a named person starts can call
+  it as that person; an automation cannot.
 
 ## What it does not do
 
