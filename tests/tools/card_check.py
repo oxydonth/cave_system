@@ -49,8 +49,9 @@ ASKED = 'const PARTS = ["cave_heating", "cave_costs", "cave_laundry"];'
 #: The card of what is in the parcels (work packages 92 and 105): it calls two actions that answer
 #: only to a named person, one that changes nothing through one method in the one form of
 #: :data:`ASK_DETAILS` and one that takes a parcel off the list in the one form of
-#: :data:`ASK_DONE`. It takes a tap on its buttons only, by the one listener of :data:`TAPS`,
-#: which also holds its one timer. It has no websocket call and does not navigate.
+#: :data:`ASK_DONE`. :data:`TAPS` is the whole of how it takes a tap: on its buttons only, two on
+#: one button, with its one timer; :data:`LISTEN_ONCE` is where it starts to. It has no websocket
+#: call and does not navigate.
 PARCELS_CARD = "cave-parcels-card.js"
 ASK_DETAILS = """\
   _ask() {
@@ -64,13 +65,36 @@ ASK_DONE = """\
 """
 TAPS = """\
   _listen() {
+    this.shadowRoot.addEventListener("keydown", e => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
     this.shadowRoot.addEventListener("click", e => this._tap(e.target.closest("button")?.dataset.id));
   }
   _wait() {
     clearTimeout(this._timer);
     this._timer = setTimeout(() => this._disarm(), 5000);
   }
+  _disarm() { this._armed = null; this._draw(); }
+  _tap(id) {
+    if (!id || this._sent.has(id)) return;
+    this._failed = null;
+    if (this._armed !== id) { this._armed = id; this._at = performance.now(); this._wait(); this._draw(); return; }
+    if (performance.now() - this._at < 400) return;
+    clearTimeout(this._timer);
+    this._sent.add(id);
+    this._disarm();
+    Promise.resolve().then(() => this._done(id)).catch(() => {
+      this._sent.delete(id);
+      this._failed = id;
+      this._draw();
+    });
+  }
 """  # noqa: E501
+LISTEN_ONCE = """\
+    if (!this.shadowRoot) { this.attachShadow({mode: "open"}); this._listen(); }
+"""
+FORGET = "this._answer = this._armed = this._failed = null;"
+#: How often each of these names stands in the card: its definition and its one use, and for
+#: ``_disarm`` the timer and the second tap.
+PARCELS_NAMES = {"_done": 2, "_listen": 2, "_wait": 2, "_tap": 2, "_disarm": 3}
 #: The wall card drawn in another look, and the plan card: each a subclass of it in one file.
 LOOK = "cave-neon-card.js"
 PLAN_LOOK = "cave-neon-plan-card.js"
@@ -759,15 +783,28 @@ def _parcels(name: str, text: str) -> list[str]:
         ("_done", ASK_DONE, "takes a parcel off the list"),
         ("_listen", TAPS, "takes a tap"),
         ("_wait", TAPS, "lets a tap expire"),
+        ("_disarm", TAPS, "forgets the first tap"),
+        ("_tap", TAPS, "asks for a second tap"),
     ):
         if text.count(form) != 1 or len(re.findall(rf"(?m)^\s*{method}\(", source.code)) != 1:
             found.append(f"{name}: `{method}` must be the one form that {what}")
         if re.search(rf"(?<![\w$]){method}\s*=", source.code):
             found.append(f"{name}: `{method}` may not be replaced")
-    if len(re.findall(r"\b_done\b", source.code)) != 2:
-        found.append(f"{name}: `_done` is called in one place")
-    # Outside the one listener and timer: the same lines, without them.
+    for method, times in PARCELS_NAMES.items():
+        if len(re.findall(rf"\b{method}\b", source.code)) != times:
+            found.append(f"{name}: `{method}` must be there {times} times, no more and no less")
+    if text.count(LISTEN_ONCE) != 1:
+        found.append(f"{name}: `_listen` is called once in the card's life, in its written form")
+    # What could stand in for one of these methods without its name in the code.
+    for pattern, what in NOT_IN_LOOK[:2]:
+        if re.search(pattern, source.code, re.MULTILINE):
+            found.append(f"{name}: {what} is not allowed")
+    if re.search(r"(?<![.\w$])(?:get|set)\s+(?!hass\(h\)|_lang\(\))(?=[\w$\"'\[#])", source.code):
+        found.append(f"{name}: no accessor but `hass` and `_lang`")
+    # Outside how it takes a tap: the same lines, without it.
     rest = text.replace(TAPS, "\n" * TAPS.count("\n"), 1)
+    if text.count(FORGET) != 1 or len(re.findall(r"\b_armed\s*=(?!=)", split(rest).code)) != 1:
+        found.append(f"{name}: only a tap makes the next one the second")
     if re.search(r"\b(callWS|addEventListener|click)\b", split(rest).code):
         found.append(f"{name}: no websocket call, no other listener and no press")
     # What it was told goes to the page's own text alone: not to the console, which the app and

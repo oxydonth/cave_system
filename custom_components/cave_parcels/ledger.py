@@ -68,6 +68,7 @@ class Record:
     cleared: datetime | None = None  # the last message that made the days before it wrong
     ahead: bool = False  # the last message was dated ahead: any that arrives later counts
     listed: bool = False  # it was in the list at some time
+    done: bool = False  # taken off the list by a person (P12): it pairs with nothing any more
     contents: Contents | None = field(default=None, repr=False)  # P11; never in a log
 
     @property
@@ -95,6 +96,7 @@ class Record:
             "cleared": None if self.cleared is None else self.cleared.isoformat(),
             "ahead": self.ahead,
             "listed": self.listed,
+            "done": self.done,
         }
         if self.contents is not None:
             found["contents"] = self.contents.to_dict()
@@ -136,6 +138,7 @@ class Record:
             cleared=None if data["cleared"] is None else moment(data["cleared"]),
             ahead=bool(data["ahead"]),
             listed=bool(data["listed"]),
+            done=bool(data.get("done", False)),  # a list stored before P12 has none
             contents=from_stored(data.get("contents")),
         )
 
@@ -301,14 +304,16 @@ def _may_pair(amazon: Record, carrier: Record) -> bool:
 
 
 def pairs(records: Mapping[Key, Record]) -> dict[Key, Key]:
-    """Amazon's records and the carriers' one each, the earliest with the earliest (P7)."""
+    """Amazon's records and the carriers' one each, the earliest with the earliest (P7). What a
+    person took off the list is no half of any: it would hide a parcel still on its way."""
 
     def age(record: Record) -> tuple[datetime, str, str]:
         return (record.first, record.carrier, record.number)
 
-    free = sorted((r for r in records.values() if r.carrier != AMAZON and r.amazon), key=age)
+    open_ = [record for record in records.values() if not record.done]
+    free = sorted((r for r in open_ if r.carrier != AMAZON and r.amazon), key=age)
     found: dict[Key, Key] = {}
-    for amazon in sorted((r for r in records.values() if r.carrier == AMAZON), key=age):
+    for amazon in sorted((r for r in open_ if r.carrier == AMAZON), key=age):
         for carrier in free:
             if _may_pair(amazon, carrier):
                 found[amazon.key] = carrier.key
@@ -438,6 +443,7 @@ def finish(records: dict[Key, Record], today: date, secret: bytes, named: str) -
                 left=today,
                 ahead=False,
                 listed=True,
+                done=True,
             )
         return True
     return False

@@ -2635,8 +2635,8 @@ flowchart LR
   The TV's part of the wall card (work package 82, section 23) is a file of its own, `cave-tv-card.js`, with a small limit of its own: the wall card puts its element among its buttons and hands it `hass` and its configuration, and no other element gets them.
   It has no websocket call and does not navigate.
   A missing or failing file leaves the wall card drawn without the TV.
-  The parcels' card (work packages 92 and 105) calls only `cave_parcels.details` and `cave_parcels.done`, each through one function, takes a press on its own buttons alone, through one listener, makes no websocket call and does not navigate.
-  `done` follows two presses on one button within 5 seconds, and the integration answers it only for a person of `details_for` (P12).
+  The parcels' card (work packages 92 and 105) calls only `cave_parcels.details` and `cave_parcels.done`, each through one function, takes a press on its own buttons alone, in one written form, makes no websocket call and does not navigate.
+  `done` follows two presses on one button within 5 seconds, where a double tap and a held key count as one, and the integration answers it only for a person of `details_for` (P12).
   A test reads the files for this.
 - **What is in the parcels** (section 19.3, P11) is told only to the people of `details_for`.
   Home Assistant does not tell an action which device calls: a wall tablet needs a user of its own that is not named, or the wall shows everything.
@@ -4214,6 +4214,7 @@ What Home Assistant's IMAP integration does, on which the design rests: it annou
   The action `cave_parcels.done` is allowed to the same logins as `cave_parcels.details` (P11); everybody else is refused with an error that says nothing about parcels, and a home without `details_for` has nobody who may.
   A line is named by an id: a shortened HMAC-SHA256 over the carrier and number of its record, with a random key made at each start of the integration and kept in memory only, so that no number leaves the integration.
   A parcel marked as done counts as delivered and leaves at once, both records of a pair (P7); they are kept as any that left (P8), so a late or repeated message does not bring it back, and its text goes (P11).
+  Neither record is half of a pair again (P7), so that a tick hides no other parcel.
   It is stored before the action returns, and never falls into the middle of a step.
   An unknown or outdated id changes nothing and is answered with an error.
   Stated limits: an Amazon order in two parcels is one entry, so both go; a wrong pair takes the other parcel's Amazon record along; a record that did not exist yet shows as a new line; nothing on the dashboard brings a parcel back.

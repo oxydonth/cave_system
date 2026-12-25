@@ -109,6 +109,50 @@ def test_it_speaks_german(browser: Browser) -> None:
     assert card.text("h2") == "Details"
 
 
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_two_parcels_of_one_carrier_are_told_apart(browser: Browser, language: str) -> None:
+    today = date.today()
+    past = today - timedelta(days=2)
+    out = {"status": "out_for_delivery"}
+    lines = [
+        line(id="1" * 16, **out, **{"from": "10:00", "until": "12:00"}),
+        line(id="2" * 16, **out, **{"from": "14:00", "until": "16:00"}),
+        line(id="3" * 16, until="18:00"),
+        line(id="4" * 16),
+        line(id="5" * 16, **out, day=None),
+        line(id="6" * 16, day=past.isoformat(), overdue=True),
+        line(id="7" * 16, day_latest=today.isoformat(), until="<b>", **{"from": "x"}),
+    ]
+    card = opened(browser, allowed(*lines), language=language)
+    day = f"{past:%d.%m}."
+    weekday = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")[past.weekday()]
+    said = {
+        "en": [
+            "today 10:00–12:00 · out for delivery",
+            "today 14:00–16:00 · out for delivery",
+            "today by 18:00",
+            "today",
+            "out for delivery",
+            f"overdue, expected {past:%a} {day}",
+            "by today",
+        ],
+        "de": [
+            "heute 10:00–12:00 Uhr · in Zustellung",
+            "heute 14:00–16:00 Uhr · in Zustellung",
+            "heute bis 18:00 Uhr",
+            "heute",
+            "in Zustellung",
+            f"überfällig, erwartet {weekday} {day}",
+            "bis heute",
+        ],
+    }[language]
+    got = {"en": "Got it", "de": "Hab ich"}[language]
+    assert card.texts(".how") == said
+    # A button is named by the same words, for a screen reader.
+    assert labels(card) == [f"{got}: DHL, {when}" for when in said]
+    quiet(card)
+
+
 def test_for_everybody_else_and_after_an_error_it_takes_no_room_and_says_nothing(
     browser: Browser,
 ) -> None:
@@ -204,6 +248,8 @@ def test_a_strangers_text_is_plain_text_and_nothing_else(browser: Browser) -> No
 # --- "Got it" (P12) ----------------------------------------------------------------------------
 
 IDS = ("a" * 16, "b" * 16)
+#: Longer than what counts as a double tap.
+APART = 450
 
 
 def two() -> dict[str, Any]:
@@ -249,6 +295,7 @@ def test_two_taps_take_a_parcel_off_with_one_call(
     assert labels(card)[1].startswith(f"{sure}: Beispiel GmbH")
     assert card.js("card.shadowRoot.activeElement.dataset.id") == IDS[1]  # focus kept
     assert done(card) == []
+    card.wait(APART)
     press(card, 1)
     card.wait(50)
     assert done(card) == [("cave_parcels", "done", {"parcel": IDS[1]}, False, None)]
@@ -291,7 +338,7 @@ def test_the_keyboard_works_and_the_focus_stays_when_the_list_is_asked_again(
     card.page.locator("button").nth(1).focus()
     card.page.keyboard.press("Enter")
     card.js("S('sensor.cave_parcels', '2'); push()")
-    card.wait(100)
+    card.wait(APART)
     assert card.js("card.shadowRoot.activeElement.dataset.id") == IDS[1]
     card.page.keyboard.press("Space")
     card.wait(50)
@@ -309,6 +356,7 @@ def test_a_refusal_says_so_and_gives_the_button_back(
     got = buttons(card)[0]
     card.js("reply = {error: true}")
     press(card)
+    card.wait(APART)
     press(card)
     card.wait(100)
     assert card.texts("[role=alert]") == [sentence]
@@ -317,10 +365,47 @@ def test_a_refusal_says_so_and_gives_the_button_back(
     card.calls()
     press(card)  # the sentence goes and the two taps start over
     assert card.texts("[role=alert]") == []
+    card.wait(APART)
     press(card)
     card.wait(50)
     assert len(done(card)) == 1
     assert card.errors == []
+
+
+def test_a_double_tap_and_a_held_key_are_one_tap(browser: Browser) -> None:
+    card = opened(browser, two())
+    card.calls()
+    card.js("all('button')[0].click(); all('button')[0].click()")
+    card.wait(50)
+    assert buttons(card)[0] == "Really? Tap again"
+    assert done(card) == []
+
+    card.page.locator("button").nth(1).focus()
+    card.page.keyboard.down("Enter")
+    card.wait(APART)  # a keyboard repeats after a while, later than a double tap
+    card.page.keyboard.down("Enter")
+    card.page.keyboard.down("Enter")
+    card.page.keyboard.up("Enter")
+    card.wait(50)
+    assert buttons(card) == ["Got it", "Really? Tap again"]
+    assert done(card) == []
+    card.page.keyboard.press("Enter")
+    card.wait(50)
+    assert [call[2] for call in done(card)] == [{"parcel": IDS[1]}]
+
+
+def test_a_card_that_is_configured_again_still_needs_two_taps(browser: Browser) -> None:
+    card = opened(browser, two())
+    card.js("card.setConfig({type: 'custom:x', language: 'en'}); push()")
+    card.wait(100)
+    card.calls()
+    press(card)
+    card.wait(APART)
+    assert buttons(card)[0] == "Really? Tap again"
+    assert done(card) == []
+    press(card)
+    card.wait(50)
+    assert len(done(card)) == 1
 
 
 def test_leaving_the_page_forgets_the_first_tap(browser: Browser) -> None:

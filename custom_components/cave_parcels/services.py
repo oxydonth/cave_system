@@ -84,7 +84,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def done(call: ServiceCall) -> None:
         entries: list[CaveParcelsConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
         runtime = entries[0].runtime_data if entries else None
-        # Who calls is looked at first: nobody else learns whether an id names anything.
+        # Who calls is looked at first: nobody else learns whether an id names anything. (A
+        # malformed one never gets here: the schema refuses it for everybody.)
         if runtime is None or not runtime.user_is_named(call.context.user_id):
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_allowed")
         if not await runtime.async_done(call.data["parcel"]):

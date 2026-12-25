@@ -2,20 +2,21 @@
    it", under the list on the page "Parcels" (concept section 19.3, P11 and P12). No dependencies
    and no connection of its own. It calls two actions, which answer only to a named person:
    cave_parcels.details, and cave_parcels.done after two taps on a parcel's button. What it may
-   call, its one listener and its one timer are fixed forms (tests/tools/test_cards.py). For
+   call and how it takes a tap are fixed forms (tests/tools/test_cards.py). For
    everybody else, and after an error in asking, it takes no room and says nothing. The answer is
    kept nowhere but on the page and is dropped when the page is left. The texts were written by
    whoever wrote a message: they are only ever written through esc. */
 const TEXT = {
   en: {title: "Details", got: "Got it", sure: "Really? Tap again", failed: "That did not work. Try again.", maybe: "maybe:", and: "and", one_more: "more", more: "more", today: "today", tomorrow: "tomorrow", by: "by",
-    ready_for_pickup: "ready for pickup", not_delivered: "could not be delivered", delivered: "delivered", overdue: "overdue",
+    ready_for_pickup: "ready for pickup", not_delivered: "could not be delivered", delivered: "delivered", overdue: "overdue", out_for_delivery: "out for delivery", expected: "expected", clock: "",
     dhl: "DHL", hermes: "Hermes", dpd: "DPD", ups: "UPS", amazon: "Amazon"},
   de: {title: "Details", got: "Hab ich", sure: "Wirklich? Noch mal tippen", failed: "Das hat nicht geklappt. Bitte noch einmal.", maybe: "vielleicht:", and: "und", one_more: "weiterer", more: "weitere", today: "heute", tomorrow: "morgen", by: "bis",
-    ready_for_pickup: "abholbereit", not_delivered: "nicht zugestellt", delivered: "zugestellt", overdue: "überfällig",
+    ready_for_pickup: "abholbereit", not_delivered: "nicht zugestellt", delivered: "zugestellt", overdue: "überfällig", out_for_delivery: "in Zustellung", expected: "erwartet", clock: " Uhr",
     dhl: "DHL", hermes: "Hermes", dpd: "DPD", ups: "UPS", amazon: "Amazon"},
 };
 const ENTITY = "sensor.cave_parcels";
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const CLOCK = /^\d{2}:\d{2}$/;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const CSS = `
@@ -57,8 +58,10 @@ class CaveParcelsCard extends HTMLElement {
   _done(parcel) {
     return this._h.callService("cave_parcels", "done", {parcel}, undefined, false);
   }
-  // The one listener, for the buttons, and the one timer, by which a first tap expires.
+  // How a tap is taken, fixed as a whole: the buttons' listener, the one timer, by which a first
+  // tap expires, and the second tap. Neither a held key nor a double tap counts as the second.
   _listen() {
+    this.shadowRoot.addEventListener("keydown", e => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
     this.shadowRoot.addEventListener("click", e => this._tap(e.target.closest("button")?.dataset.id));
   }
   _wait() {
@@ -69,7 +72,8 @@ class CaveParcelsCard extends HTMLElement {
   _tap(id) {
     if (!id || this._sent.has(id)) return;
     this._failed = null;
-    if (this._armed !== id) { this._armed = id; this._wait(); this._draw(); return; }
+    if (this._armed !== id) { this._armed = id; this._at = performance.now(); this._wait(); this._draw(); return; }
+    if (performance.now() - this._at < 400) return;
     clearTimeout(this._timer);
     this._sent.add(id);
     this._disarm();
@@ -113,10 +117,14 @@ class CaveParcelsCard extends HTMLElement {
   }
   _when(p) {
     if (p.status === "ready_for_pickup" || p.status === "not_delivered" || p.status === "delivered") return this._t(p.status);
-    if (p.overdue) return this._t("overdue");
-    const day = p.day_latest || p.day;
-    if (!DAY.test(day)) return "";
-    return p.day_latest ? `${this._t("by")} ${this._day(day)}` : this._day(day);
+    // As the list above says it: two parcels of one carrier are told apart by it.
+    const day = p.day_latest || p.day, dated = DAY.test(day);
+    if (p.overdue) return this._t("overdue") + (dated ? `, ${this._t("expected")} ${this._day(day)}` : "");
+    const out = p.status === "out_for_delivery" ? this._t(p.status) : "";
+    if (!dated) return out;
+    let hours = "";
+    if (CLOCK.test(p.until)) hours = (CLOCK.test(p.from) ? ` ${p.from}–${p.until}` : ` ${this._t("by")} ${p.until}`) + this._t("clock");
+    return [(p.day_latest ? `${this._t("by")} ` : "") + this._day(day) + hours, out].filter(Boolean).join(" · ");
   }
   _line(p) {
     let what = p.sender;

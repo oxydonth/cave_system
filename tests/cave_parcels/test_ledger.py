@@ -553,6 +553,45 @@ def test_amazons_half_that_is_shown_alone_takes_the_carriers_record_along() -> N
     assert {r.status for r in book.records.values()} == {"delivered"}
 
 
+def test_a_tick_does_not_hide_another_order_by_pairing_anew() -> None:
+    book = Book()
+    book.add(
+        report("dhl", "1", amazon=True, day=0),
+        report("dhl", "1", "delivered", sent=at(0, 10), amazon=True),
+        report("amazon", "A3", sent=at(1), day=2),  # with the DPD one: DHL's was delivered before
+        report("dpd", "2", sent=at(1, 12), amazon=True, day=2),
+        report("amazon", "A1", sent=at(1, 10), day=2),
+    )
+    sweep(book.records, on(1), 3, ZONE)
+    assert pairs(book.records) == {("amazon", "A3"): ("dpd", "2")}
+    assert summary(book.shown(today=1)) == [("amazon", "announced"), ("dpd", "announced")]
+    assert tick(book, "dpd", "2", today=1)
+    assert summary(book.shown(today=1)) == [("amazon", "announced")]
+    assert pairs(book.records) == {}
+
+
+def test_a_late_message_about_a_ticked_parcel_does_not_hide_a_new_order() -> None:
+    book = Book()
+    book.add(report("dhl", "1", amazon=True, day=2))
+    assert tick(book)
+    book.add(report("amazon", "A", sent=at(1), day=2))
+    assert summary(book.shown(today=1)) == [("amazon", "announced")]
+    book.add(report("dhl", "1", "delivered", sent=at(1, 12), amazon=True))
+    assert summary(book.shown(today=1)) == [("amazon", "announced")]
+
+
+def test_that_a_person_took_it_off_is_stored_and_an_older_store_reads_as_not() -> None:
+    book = Book()
+    book.add(report(day=1))
+    stored = next(iter(book.records.values())).to_dict()
+    del stored["done"]  # as a release before P12 wrote it
+    assert Record.from_dict(stored).done is False
+    assert tick(book)
+    (record,) = book.records.values()
+    assert record.done is True
+    assert Record.from_dict(record.to_dict()) == record
+
+
 def test_an_id_that_names_no_line_changes_nothing() -> None:
     book = Book()
     book.add(report(day=1), report("dpd", "2", day=1))
