@@ -154,11 +154,11 @@ _WRITTEN: Final = rf"(?:({_WEEKDAY}),? )?(\d{{1,2}})\.? ({_MONTH})\b(?: (\d{{4}}
 _DASHES: Final = r"\-\u2010-\u2015\u2212"
 # What stands between two days: any dash, or a word.
 _BETWEEN: Final = rf"(?: ?[{_DASHES}] ?| (?:to|until|through|or|and|bis|oder|und) )"
-# Directly behind a day this says that it is not the whole of it: a dash, a comma, a bracket, a
-# slash; a word that joins or moves days; a weekday or a month; a figure, also behind one short
-# word ("den 30.", "Apr 30"), that is not a time of day.
+# Directly behind a day this says that it is not the whole of it: a dash, a comma, a colon, a
+# bracket, a slash, a full stop before a figure; a word that joins or moves days; a weekday or a
+# month; a figure, also behind one short word ("den 30.", "Apr 30"), that is not a time of day.
 _GOES_ON: Final = re.compile(
-    rf" ?[{_DASHES},(/&+]"
+    rf" ?[{_DASHES},:(/&+]|\.(?= ?\d)"
     rf"| (?:to|until|through|or|and|bis|oder|und|next|n\u00e4chste\w*|{_WEEKDAY}|{_MONTH})\b"
     r"| (?:[^\W\d]{1,9}\.? )?(?!\d{1,2}(?::\d{2})? ?(?:am|pm)\b|\d{1,2}:\d{2}\b)\d",
     re.I,
