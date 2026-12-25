@@ -364,11 +364,11 @@ accepted:
       curl and libcurl 8.23.0-r0 (fixed in 8.24.0-r0, which so far only Alpine edge has, not the
       3.24 of this image). Seven concern a TLS library that Alpine's curl is not built with:
       Windows' Schannel (-115529, -124332, -124335), Apple's SecTrust (-111484, -111953), GnuTLS
-      (-111483) and wolfSSL (-115528); it has OpenSSL. The others need libcurl's multi interface with an OpenSSL provider
-      (-111878, -111952), a TLS session shared between two schemes (-111950), curl -O -J (-111951),
-      a handle used again after a failed redirect or for mail (-111954, -125700), or an upload by
-      SCP (-124334) and HTTP/3 through an HTTPS proxy (-125701), neither of which Alpine's curl is
-      built with.
+      (-111483) and wolfSSL (-115528); it has OpenSSL. The others need libcurl's multi interface
+      with an OpenSSL provider (-111878, -111952), a TLS session shared between two schemes
+      (-111950), curl -O -J (-111951), a handle used again after a failed redirect or for mail
+      (-111954, -125700), or an upload by SCP (-124334) and HTTP/3 through an HTTPS proxy
+      (-125701), neither of which Alpine's curl is built with.
       The one use in this system is the health check of compose.yaml: curl asks 127.0.0.1 for
       one file, over plain HTTP, following no redirect, with no name, password or proxy, and throws
       the answer away. Searched in the image on 26 December 2026: only git and pianobar are linked
@@ -570,11 +570,11 @@ accepted:
       curl and libcurl 8.23.0-r0 (fixed in 8.24.0-r0, which so far only Alpine edge has, not the
       3.24 of this image). Seven concern a TLS library that Alpine's curl is not built with:
       Windows' Schannel (-115529, -124332, -124335), Apple's SecTrust (-111484, -111953), GnuTLS
-      (-111483) and wolfSSL (-115528); it has OpenSSL. The others need libcurl's multi interface with an OpenSSL provider
-      (-111878, -111952), a TLS session shared between two schemes (-111950), curl -O -J (-111951),
-      a handle used again after a failed redirect or for mail (-111954, -125700), or an upload by
-      SCP (-124334) and HTTP/3 through an HTTPS proxy (-125701), neither of which Alpine's curl is
-      built with.
+      (-111483) and wolfSSL (-115528); it has OpenSSL. The others need libcurl's multi interface
+      with an OpenSSL provider (-111878, -111952), a TLS session shared between two schemes
+      (-111950), curl -O -J (-111951), a handle used again after a failed redirect or for mail
+      (-111954, -125700), or an upload by SCP (-124334) and HTTP/3 through an HTTPS proxy
+      (-125701), neither of which Alpine's curl is built with.
       On a server nothing in the image runs curl or is linked with it (looked at on 26 December
       2026): not wmbusmeters with a receiver of docs/costs.md, not mosquitto_pub, and not the entry
       point of this repository; and there the image runs only with the profile radio. Only the
