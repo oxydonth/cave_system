@@ -442,6 +442,7 @@ table, then this page.
 | {name}: a reference date lies between this reading and the one before. Enter the reference-date value, the one the display shows after "M". | {name}: Zwischen dieser und der letzten Ablesung liegt ein Stichtag. Gib den Stichtagswert ein (den das Display nach „M“ zeigt). |
 | {name}: the reading after the reference date ({days}) needs the reference-date value, the one the display shows after "M". Enter it with the form on the costs view: [Enter it]\({path}). | {name}: Für die Ablesung nach dem Stichtag ({days}) fehlt der Stichtagswert (den das Display nach „M“ zeigt). Gib ihn im Formular der Kostenansicht ein: [Eingeben]\({path}). |
 | Note the current value of each allocator (the value without a letter, shown for two seconds) and enter it on the costs view: [Enter the readings]\({path}). {lines} | Lies den aktuellen Wert jedes Heizkostenverteilers ab (den Wert ohne Buchstaben, zwei Sekunden sichtbar) und gib ihn in der Kostenansicht ein: [Werte eingeben]\({path}). {lines} |
+| The allocators' readings are due. Enter them on the costs view. | Die Heizkostenverteiler sind abzulesen. Gib die Werte in der Kostenansicht ein. |
 | - {name} | - {name} |
 | - {name} (last read on {day}) | - {name} (zuletzt am {day}) |
 | "{reply}" is not a number | „{reply}“ ist keine Zahl |
