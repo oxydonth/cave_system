@@ -1,0 +1,350 @@
+"""The rehearsal on two machines: every part runs in one job of server-rehearsal.yml, the setup on
+both, and the job ``server rehearsal`` (verdict.py) is red when one did not."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+from tests.server import verdict
+
+SERVER = Path(__file__).resolve().parent
+ROOT = SERVER.parents[1]
+WORKFLOW = ROOT / ".github" / "workflows" / "server-rehearsal.yml"
+JOBS = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+ORDER = verdict.parts_named("PARTS_IN_ORDER")
+SETUP = verdict.parts_named("SETUP_PARTS")
+PULL_REQUEST = "the pull request changes no path the part tests"
+
+
+def scripts() -> dict[str, str]:
+    """Each part's script by the name the script gives itself (``part NAME``), in their order."""
+    found = {}
+    for path in sorted(SERVER.glob("[0-9][0-9]-*.sh")):
+        [name] = re.findall(r"^part ([a-z-]+)$", path.read_text(encoding="utf-8"), re.M)
+        found[name] = f"tests/server/{path.name}"
+    return found
+
+
+def scripts_of(job: str) -> list[str]:
+    """The part scripts that the steps of a job run, in order."""
+    return [
+        run
+        for step in JOBS[job]["steps"]
+        if re.fullmatch(r"tests/server/\d\d-.*\.sh", run := step.get("run", "").strip())
+    ]
+
+
+def test_lib_lists_every_part_script_in_order():
+    assert list(scripts()) == ORDER
+    assert ORDER[: len(SETUP)] == SETUP
+
+
+def test_every_part_runs_on_one_machine_and_the_setup_on_both():
+    of = scripts()
+    setup = [of[name] for name in SETUP]
+
+    assert scripts_of("watch") == [*setup, of["watch"]]
+    assert scripts_of("main") == [of[name] for name in ORDER if name != "watch"]
+    assert {job for job in JOBS if scripts_of(job)} == set(verdict.MACHINES)
+
+
+@pytest.mark.parametrize("job", verdict.MACHINES)
+def test_a_failed_part_does_not_keep_the_later_steps_from_running(job):
+    """The step after a failed one runs: it records its part as not run, for the summary."""
+    first, *later = [
+        step for step in JOBS[job]["steps"] if step.get("name", "").startswith("Part ")
+    ]
+
+    assert "if" not in first
+    assert {step["if"] for step in later} == {"${{ !cancelled() }}"}
+    assert [step["name"].split(":")[0] for step in [first, *later]] == [
+        f"Part {name}" for name, script in scripts().items() if script in scripts_of(job)
+    ]
+
+
+def test_both_machines_are_set_up_and_collected_the_same_way():
+    def around_the_parts(job: str) -> list[dict]:
+        own = set(scripts_of(job)) - {scripts()[name] for name in SETUP}
+        steps = copy.deepcopy([step for step in JOBS[job]["steps"] if step.get("run") not in own])
+        steps[-1]["with"].pop("name")
+        return steps
+
+    assert around_the_parts("main") == around_the_parts("watch")
+    assert JOBS["main"]["permissions"] == JOBS["watch"]["permissions"]
+    artifacts = [JOBS[job]["steps"][-1]["with"]["name"] for job in verdict.MACHINES]
+    assert len(set(artifacts)) == len(artifacts)
+
+
+def test_one_job_named_server_rehearsal_stands_for_all_of_them():
+    [last] = [job for job in JOBS.values() if job["name"] == "server rehearsal"]
+
+    assert last["if"] == "always()"
+    assert {JOBS[name]["name"] for name in last["needs"]} == {
+        job["name"] for job in JOBS.values() if job is not last
+    }
+    assert last["steps"][-1]["run"] == "python3 tests/server/verdict.py"
+    assert last["env"]["NEEDS"] == "${{ toJSON(needs) }}"
+    assert set(last["needs"]) == {verdict.SCOPE, *verdict.MACHINES}
+
+
+# ---------------------------------------------------------------------------------- the verdict
+def passed(*parts: str, outcome: str = "PASS") -> str:
+    return " ".join(f"{part}={outcome}" for part in parts)
+
+
+def good() -> dict:
+    """``needs`` of a run in which everything ran and passed."""
+    return {
+        "scope": {"result": "success", "outputs": {"skip": ""}},
+        "main": {
+            "result": "success",
+            "outputs": {"parts": passed(*(part for part in ORDER if part != "watch"))},
+        },
+        "watch": {"result": "success", "outputs": {"parts": passed(*SETUP, "watch")}},
+    }
+
+
+def skipped_watch() -> dict:
+    needs = good()
+    needs["scope"]["outputs"]["skip"] = PULL_REQUEST
+    needs["watch"] = {"result": "skipped", "outputs": {}}
+    return needs
+
+
+def judge(needs: dict, wanted: str = "all", event: str = "push") -> verdict.Verdict:
+    return verdict.judge(needs, wanted, event, ORDER, SETUP)
+
+
+def test_a_run_in_which_every_part_passed_is_good():
+    result = judge(good())
+
+    assert result.problems == []
+    assert [part for part, _ in result.rows] == ORDER
+
+
+def test_a_watch_a_pull_request_skips_is_good_and_said_with_its_reason():
+    result = judge(skipped_watch(), event="pull_request")
+    summary = verdict.render(result)
+
+    assert result.problems == []
+    assert summary.startswith("## Server rehearsal: passed (skipped: watch)\n")
+    assert "| watch | skipped |" in summary
+    assert f"- watch: {PULL_REQUEST}" in summary
+
+
+@pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])
+def test_any_other_event_may_not_skip_the_watch(event):
+    assert judge(skipped_watch(), event=event).problems
+
+
+def test_a_watch_skipped_without_a_reason_is_bad():
+    needs = skipped_watch()
+    needs["scope"]["outputs"]["skip"] = ""
+
+    problems = judge(needs, event="pull_request").problems
+    assert "the job watch: skipped" in problems
+    assert "the part watch ran in no job" in problems
+
+
+@pytest.mark.parametrize("job", ["scope", *verdict.MACHINES])
+@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped", "missing"])
+def test_a_job_that_did_not_succeed_is_bad(job, result):
+    needs = good()
+    if result == "missing":
+        del needs[job]
+    else:
+        needs[job]["result"] = result
+
+    assert f"the job {job}: {result}" in judge(needs).problems
+
+
+@pytest.mark.parametrize("part", ORDER)
+def test_a_part_that_ran_in_no_job_is_bad_when_every_job_is_green(part):
+    needs = good()
+    for machine in verdict.MACHINES:
+        ran = needs[machine]["outputs"]["parts"].split()
+        needs[machine]["outputs"]["parts"] = " ".join(
+            entry for entry in ran if entry != f"{part}=PASS"
+        )
+
+    assert f"the part {part} ran in no job" in judge(needs).problems
+
+
+@pytest.mark.parametrize("machine", verdict.MACHINES)
+@pytest.mark.parametrize("part", SETUP)
+def test_the_setup_has_to_run_on_every_machine(machine, part):
+    needs = good()
+    parts = needs[machine]["outputs"]["parts"]
+    needs[machine]["outputs"]["parts"] = parts.replace(f"{part}=PASS", "")
+
+    assert judge(needs).problems == [f"the setup part {part} did not run on the machine {machine}"]
+
+
+def test_a_part_on_both_machines_is_bad():
+    needs = good()
+    needs["watch"]["outputs"]["parts"] += " offsite=PASS"
+
+    assert judge(needs).problems == ["the part offsite ran on more than one machine: main, watch"]
+
+
+@pytest.mark.parametrize("outcome", ["FAIL", "NOT-RUN", "LEFT-OUT"])
+def test_a_part_that_did_not_pass_is_bad(outcome):
+    needs = good()
+    parts = needs["main"]["outputs"]["parts"]
+    needs["main"]["outputs"]["parts"] = parts.replace("reboot=PASS", f"reboot={outcome}")
+
+    assert judge(needs).problems == [f"the part reboot on the machine main: {outcome}"]
+
+
+def test_the_input_may_leave_out_the_parts_after_the_one_it_names():
+    needs = good()
+    needs["scope"]["outputs"]["skip"] = "the workflow's input leaves it out"
+    needs["watch"] = {"result": "skipped", "outputs": {}}
+    needs["main"]["outputs"]["parts"] = " ".join(
+        [
+            passed(*ORDER[: ORDER.index("restore") + 1]),
+            passed("reboot", "power-cut", "update-button", outcome="LEFT-OUT"),
+        ]
+    )
+
+    result = judge(needs, wanted="restore", event="workflow_dispatch")
+    assert result.problems == []
+    assert dict(result.rows)["watch"] == "left out by the input"
+    # The same results when every part was asked for are not good.
+    assert judge(needs, event="workflow_dispatch").problems
+
+
+@pytest.mark.parametrize("wanted", ["all", "runner", "restore", "watch", "from-release", "a typo"])
+def test_lib_and_the_verdict_agree_on_what_the_input_leaves_out(tmp_path, wanted):
+    done = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f". '{SERVER / 'lib.sh'}'\n"
+            'for p in ${PARTS_IN_ORDER}; do if selected "$p"; then echo "$p"; fi; done',
+        ],
+        env={**os.environ, "REHEARSAL_DIR": str(tmp_path), "REHEARSAL_PARTS": wanted},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert done.stdout.split() == [part for part in ORDER if verdict.selected(part, wanted, ORDER)]
+
+
+@pytest.mark.parametrize("bad", [False, True])
+def test_the_command_writes_the_summary_and_its_exit_status_is_the_verdict(tmp_path, bad):
+    needs = good()
+    if bad:
+        needs["watch"]["outputs"]["parts"] = passed(*SETUP)
+    summary = tmp_path / "summary.md"
+    done = subprocess.run(
+        [sys.executable, "-I", str(SERVER / "verdict.py")],
+        env={
+            **os.environ,
+            "NEEDS": json.dumps(needs),
+            "EVENT": "push",
+            "REHEARSAL_PARTS": "all",
+            "GITHUB_STEP_SUMMARY": str(summary),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.returncode == (1 if bad else 0), done.stderr
+    assert done.stdout == summary.read_text()
+    assert ("- the part watch ran in no job" in done.stdout) is bad
+
+
+# ------------------------------------------------------------------- whether the watch's job starts
+def scope_step(cwd: Path, event: str, wanted: str) -> str:
+    """The output ``skip`` of the step of the job ``scope``, run in ``cwd``."""
+    [step] = [step for step in JOBS["scope"]["steps"] if step.get("id") == "watch"]
+    output = cwd / "output"
+    output.write_text("")
+    subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=cwd,
+        env={
+            **os.environ,
+            "EVENT": event,
+            "REHEARSAL_PARTS": wanted,
+            "GITHUB_OUTPUT": str(output),
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    [line] = output.read_text().splitlines()
+    return line.removeprefix("skip=")
+
+
+@pytest.fixture
+def merge(tmp_path: Path):
+    """A checkout as GitHub makes it of a pull request that changes the files given."""
+    here = tmp_path / "checkout"
+
+    def git(*args: str) -> None:
+        identity = ("-c", "user.name=t", "-c", "user.email=t@invalid")
+        signing = ("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
+        subprocess.run(
+            ["git", *identity, *signing, *args], cwd=here, check=True, capture_output=True
+        )
+
+    def make(*changed: str) -> Path:
+        shutil.copytree(SERVER, here / "tests" / "server", ignore=shutil.ignore_patterns("*.pyc"))
+        shutil.copytree(ROOT / "ops", here / "ops", ignore=shutil.ignore_patterns("*.pyc"))
+        git("init", "--quiet", "--initial-branch=main")
+        git("add", "--all")
+        git("commit", "--quiet", "-m", "base")
+        git("switch", "--quiet", "-c", "topic")
+        for name in changed:
+            (here / name).parent.mkdir(parents=True, exist_ok=True)
+            with (here / name).open("a") as file:
+                file.write("\n")
+        git("add", "--all")
+        git("commit", "--quiet", "-m", "topic")
+        git("switch", "--quiet", "main")
+        git("merge", "--quiet", "--no-ff", "-m", "merge", "topic")
+        return here
+
+    return make
+
+
+def test_the_watchs_job_starts_only_without_a_reason_to_skip_it():
+    assert JOBS["watch"]["needs"] == "scope"
+    assert JOBS["watch"]["if"] == "needs.scope.outputs.skip == ''"
+    assert JOBS["scope"]["outputs"] == {"skip": "${{ steps.watch.outputs.skip }}"}
+    assert "needs" not in JOBS["main"]
+
+
+def test_a_pull_request_that_changes_nothing_the_watch_tests_starts_no_machine_for_it(merge):
+    checkout = merge("compose.yaml", "ops/cave_ops/commands/backup.py")
+
+    assert scope_step(checkout, "pull_request", "all").startswith(PULL_REQUEST)
+    # Any other event runs it, whatever the last commit changed.
+    assert scope_step(checkout, "push", "all") == ""
+
+
+def test_a_pull_request_that_changes_the_watch_starts_its_machine(merge):
+    checkout = merge("compose.yaml", "ops/cave_ops/commands/watch.py")
+
+    assert scope_step(checkout, "pull_request", "all") == ""
+
+
+@pytest.mark.parametrize(
+    ("wanted", "starts"), [("restore", False), ("down-up", False), ("watch", True), ("all", True)]
+)
+def test_the_input_decides_whether_a_run_on_demand_starts_the_watchs_machine(merge, wanted, starts):
+    assert (scope_step(merge("compose.yaml"), "workflow_dispatch", wanted) == "") is starts
