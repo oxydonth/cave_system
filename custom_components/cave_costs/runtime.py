@@ -5,7 +5,9 @@ Everything it computes comes from the pure modules (``report.py`` and below); th
 keeps the ledger in Home Assistant's storage (rule K10), writes the statistics, and talks to the
 phone and to persistent notifications (rule K11, concept section 15.3). It calls no service of
 the heating, of a thermostat or of any other device (rule K1): its only service calls are the
-notify action named in ``input_text.cave_notify_service`` and ``persistent_notification``.
+notify action named in ``input_text.cave_notify_service``, ``persistent_notification``, and, in
+a home with the daily summary (work package 100), ``script.cave_notify`` and
+``script.cave_notify_clear``.
 
 With a ``radio`` block in the configuration (work package 30) it subscribes to the decoded
 telegrams wmbusmeters publishes (concept section 15.9) and records one reading of the source
@@ -21,9 +23,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, tzinfo
+from datetime import date, datetime, time, timedelta, tzinfo
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -90,6 +93,11 @@ type CostsConfigEntry = ConfigEntry[CostsRuntime]
 # A contract: while it is open, `cave` counts the stack as not healthy (concept section 4.5).
 ISSUE_FILE_INVALID = "applied_file_invalid"
 NOTIFY_HELPER = "input_text.cave_notify_service"
+SUMMARY_HELPER = "input_text.cave_notify_summary_at"
+# The times at which the daily summary comes, 06:00 to 21:59, as ``cave_push`` reads the helper.
+_SUMMARY_TIME = re.compile(r"(0[6-9]|1\d|2[01]):[0-5]\d")
+NOTIFY_SCRIPT = "cave_notify"
+CLEAR_SCRIPT = "cave_notify_clear"
 MOBILE_APP_ACTION = "mobile_app_notification_action"
 REMINDER_ID = "cave_costs_readings_due"
 REFERENCE_ID = "cave_costs_reference_{radiator}"
@@ -180,6 +188,8 @@ class Memory:
     shown: list[str] = field(default_factory=list)
     """The radiators the persistent reminder lists."""
     shown_month: str | None = None
+    together: str | None = None
+    """The month whose one request for all readings, under ``REMINDER_ID``, is out."""
     references: list[str] = field(default_factory=list)
     """The radiators with a persistent request for a reference-date value."""
     weeks: list[str | None] = field(default_factory=lambda: [None, None])
@@ -196,6 +206,7 @@ def _memory(memory: Mapping[str, Any]) -> Memory:
         },
         shown=list(memory.get("shown", [])),
         shown_month=memory.get("shown_month"),
+        together=memory.get("together"),
         references=list(memory.get("references", [])),
         weeks=list(memory.get("weeks", [None, None])),
     )
@@ -286,6 +297,8 @@ class CostsRuntime:
         self._unsubscribe: list[Callable[[], None]] = []
         self._unsubscribe_started: Callable[[], None] | None = None
         self._day: date | None = None
+        # The notification of the one request lists the radiators since this start.
+        self._listed = False
         self._tick_lock = asyncio.Lock()
         self.weights_store: Store[dict[str, Any]] | None = None
         self.counters = Counters()
@@ -420,8 +433,11 @@ class CostsRuntime:
                         for key, reason in memory.refused.items()
                         if isinstance(reason, Said)
                     },
-                    "shown": memory.shown,
+                    # The one request's list is not stored: an earlier release would read it as
+                    # its own reminder and dismiss the request that still waits.
+                    "shown": [] if memory.together else memory.shown,
                     "shown_month": memory.shown_month,
+                    **({"together": memory.together} if memory.together else {}),
                     "references": memory.references,
                     "weeks": memory.weeks,
                 },
@@ -1079,8 +1095,13 @@ class CostsRuntime:
         month = f"{local.year:04d}-{local.month:02d}"
         target = self.notify_target()
         changed = False
+        if self.memory.together not in (None, month) and due:
+            await self._async_remove_together()  # a new month asks anew
+            changed = True
         if target is not None:
-            if self.memory.shown:
+            summary = self._summary_set()
+            new: list[str] = []
+            if self.memory.shown and self.memory.together is None:
                 persistent_notification.async_dismiss(self.hass, REMINDER_ID)
                 self.memory.shown = []
                 changed = True
@@ -1090,14 +1111,21 @@ class CostsRuntime:
                     continue
                 if again is None and self.memory.sent.get(radiator) == month:
                     continue
+                if again is None and summary:
+                    new.append(radiator)
+                    continue
                 self.memory.sent[radiator] = month
                 self.memory.postponed.pop(radiator, None)
                 changed = True
                 await self._send_request(target, radiator, month)
+            if new:
+                changed |= await self._async_ask_together(new, month)
             for radiator in [r for r in self.memory.postponed if r not in due]:
                 del self.memory.postponed[radiator]  # answered meanwhile
                 changed = True
-        elif due != self.memory.shown or (due and self.memory.shown_month != month):
+        elif self.memory.together is None and (
+            due != self.memory.shown or (due and self.memory.shown_month != month)
+        ):
             self.memory.shown_month = month
             if due:
                 persistent_notification.async_create(
@@ -1110,9 +1138,96 @@ class CostsRuntime:
                 persistent_notification.async_dismiss(self.hass, REMINDER_ID)
             self.memory.shown = list(due)
             changed = True
+        changed |= await self._async_keep_together()
         changed |= self._persistent_references(target)
         if changed:
             await self._save()
+
+    # --- one request for all readings (work package 100, step 3) --------------------------------
+
+    def _summary_set(self) -> bool:
+        """Whether the month's requests go as one message that can wait: the daily summary has
+        its time, and the script that carries the message is there. During a start the script
+        may not be there yet, so it counts as missing only once Home Assistant runs."""
+        state = self.hass.states.get(SUMMARY_HELPER)
+        return (
+            state is not None
+            and _SUMMARY_TIME.fullmatch(state.state) is not None
+            and (
+                self.hass.state is not CoreState.running
+                or self.hass.services.has_service("script", NOTIFY_SCRIPT)
+            )
+        )
+
+    async def _async_ask_together(self, radiators: list[str], month: str) -> bool:
+        """Ask for ``radiators`` with the month's one message; whether that changed anything.
+        While it is out, it stands for them too."""
+        if self.memory.together is None:
+            if self.hass.state is not CoreState.running:
+                return False  # the script's copy may not be heard yet: the start's check sends it
+            button = {"action": "URI", "title": self._say(say("enter_value")), "uri": VIEW_PATH}
+            try:
+                await self.hass.services.async_call(
+                    "script",
+                    NOTIFY_SCRIPT,
+                    {
+                        "title": self._say(say("title_due")),
+                        "message": self._say(say("due_together")),
+                        "notification_id": REMINDER_ID,
+                        "tag": REMINDER_ID,
+                        "actions": [button],
+                        "later": True,
+                    },
+                    blocking=True,
+                )
+            except Exception:  # asked again at the next check
+                _LOGGER.warning("Sending the request for the readings failed", exc_info=True)
+                return False
+            self.memory.together = month
+            self._listed = False
+        for radiator in radiators:
+            self.memory.sent[radiator] = month
+        return True
+
+    async def _async_keep_together(self) -> bool:
+        """While the one request is out: its notification lists the radiators not yet read, and
+        it is removed once all are."""
+        sent_in = self.memory.together
+        if sent_in is None or self.config is None or self.hass.state is not CoreState.running:
+            return False
+        unread: list[str] = []
+        if (day := self.config.reminder.day) is not None:
+            year, number = map(int, sent_in.split("-"))
+            end = datetime.combine(date(year, number, day), time.max, tzinfo=self.tz)
+            unread = report.due_radiators(self.config, self.ledger, end, self.tz)
+        if not unread:
+            await self._async_remove_together()
+            return True
+        if self._listed and unread == self.memory.shown:
+            return False
+        persistent_notification.async_create(
+            self.hass,
+            self._say(self._reminder_text(unread, dt_util.utcnow())),
+            self._say(say("title_due")),
+            REMINDER_ID,
+        )
+        self._listed = True
+        self.memory.shown, self.memory.shown_month = unread, sent_in
+        return True
+
+    async def _async_remove_together(self) -> None:
+        """Take the one request back: the notification, with it the copy that still waits for
+        the daily summary, and the one on the phone."""
+        persistent_notification.async_dismiss(self.hass, REMINDER_ID)
+        if self.hass.services.has_service("script", CLEAR_SCRIPT):
+            try:
+                await self.hass.services.async_call(
+                    "script", CLEAR_SCRIPT, {"tag": REMINDER_ID}, blocking=True
+                )
+            except Exception:  # the notification is gone; nothing else may stop for this
+                _LOGGER.warning("Removing the request for the readings failed", exc_info=True)
+        self.memory.together = None
+        self.memory.shown, self.memory.shown_month = [], None
 
     def _persistent_references(self, target: str | None) -> bool:
         """Without a phone: one persistent request per radiator whose reference-date value is

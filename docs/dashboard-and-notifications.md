@@ -1069,8 +1069,8 @@ seconds.
 - A rate limit of the push service is not repeated.
 - **What waits is lost when Home Assistant restarts**, as at an update. The bell keeps what it
   always keeps.
-- Not repeated: other notify actions than the phone app's; the cost reminders, which `cave_costs`
-  sends itself; a push that the service accepted and the phone never received; and a push to an app
+- Not repeated: other notify actions than the phone app's; the cost requests for one
+  allocator and their answers, which `cave_costs` sends itself; a push that the service accepted and the phone never received; and a push to an app
   connected to Home Assistant at home whose connection broke before it confirmed. In that last
   case the app's integration still tries the push service once, but its failure may go unnoticed,
   or be taken for that of another message sent just before, which is then sent a second time under
@@ -1091,12 +1091,12 @@ next morning. Empty the helper to switch it off; what waits is then sent one by 
 | Waits | Comes at once |
 |---|---|
 | **Low battery** given as a percentage | Low battery by a low flag, or of a device that is charged (the phone, a vacuum or lawn mower, one with a charging or plug sensor) |
-| Batteries soon; "Dry air"; care of a machine or the air conditioner | Device unavailable, heating problem, window open or left open, humidity, mould, airing |
+| Batteries soon; "Dry air"; care of a machine or the air conditioner; the allocators' readings being due | Device unavailable, heating problem, window open or left open, humidity, mould, airing |
 | The weekly summary, the pre-heat's messages, the radiator check of a room or of all rooms slower | "Nothing has warmed up" and "warm again"; heating season, summer mode; weather warnings, pollen |
 | The bin calendar running out, or with entries that fit no bin, while the first date named is two or more days away | Tomorrow's bins, the calendar ending today; laundry, garage door, cooling |
 | | The note of what is open or on when everybody has left; the holiday's warm-up |
 | A plain success of the nightly `cave backup` and of an installed `cave update` | Every other result of `cave backup` and `cave update` (failed, not updated, rolled back, or with any warning or remark), restore, the copy outside the home |
-| | Costs; everything with `tv`; the alerts of `CAVE_ALERT_URL`, `cave watch` and the plug's script |
+| | The costs' other messages; everything with `tv`; the alerts of `CAVE_ALERT_URL`, `cave watch` and the plug's script |
 
 - The backup runs every night, so its line is in the summary every morning. It waits also when you
   started the backup or the update yourself; the terminal and Home Assistant show the result at once.
@@ -1165,6 +1165,7 @@ Nothing has to be set up: the buttons come with the app's notify action.
 | Mould risk (the mould guard, below), when the risk has stayed high | **Open dashboard** | Opens the room's page of the heating dashboard (`/cave-heating/room-<room id>`), with its risk and the protection's switch. It changes nothing |
 | Window open (the window reminder, below), each reminder from a window contact | **Remind me in 15 min**, **Stop reminding**; the last reminder of an opening only the first | See the window reminder below |
 | Heating costs: reading (`cave_costs`, [the costs guide](costs.md)) | **Enter the value**, **Later** | Records the reading, or asks again after three hours |
+| Heating costs: readings due (the one request, with a time for the daily summary) | **Enter the value** | Opens the costs view, whose form takes the readings |
 | Airing (the airing reminder, below) | **Open dashboard** | Opens the page of the first room it names, with its risk. It changes nothing |
 | Camera: a movement (below), for a camera with a `live` entity | **Open live picture** | Opens the heating dashboard's "More" (`/cave-heating/more`), where the camera's card opens the live view. It changes nothing |
 | Holiday (holiday mode, below) | **Open dashboard** | Opens the start view of the heating dashboard (`/cave-heating/rooms`), whose entry to "More" leads to the holiday card, which moves the end of a late return. It changes nothing |
@@ -1882,13 +1883,16 @@ with the message that names its path unit, and nothing is installed later.
 
 With a cost configuration, `cave_costs` asks for the allocators' readings on the 1st of each
 month at 09:00 (`reminder` in `costs.yaml` changes both), and on no other occasion (rule K11).
-It does not go through `script.cave_notify`, because that script carries a title and a message,
-and the reminder needs actions:
+The requests with a text field do not go through `script.cave_notify`, because that script
+carries no field for typing:
 
 - When `input_text.cave_notify_service` names a companion app's notify action
   (`notify.mobile_app_<phone>`), the phone gets one notification per radiator, with a text field
   for the value and **Later**. Answers, refusals and the request for a reference-date value are
   described in [costs.md](costs.md#7-entering-readings).
+- With a time for the daily summary as well ("One daily summary"), the month's requests are one
+  message instead, which waits for that time: it names no allocator, and its button **Enter the
+  value** opens the costs view. It is removed once every reading is in.
 - Otherwise one persistent notification, *Heating costs: readings due*, lists the radiators due
   and links to the costs view, and is dismissed when the readings are in.
 

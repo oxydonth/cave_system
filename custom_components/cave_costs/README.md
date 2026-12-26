@@ -9,7 +9,8 @@ done, is [docs/costs.md](../../docs/costs.md); this page is the reference.
 the applied `heating.yaml`; of the cooling, the room ids and names of the applied `cooling.yaml`
 and the state of each cooled room's `climate.cave_cooling_<room>`. It writes nothing to the
 heating, the cooling, a thermostat or any device (rule K1): the only services it calls are the
-notify action of `input_text.cave_notify_service` and `persistent_notification`. With readings
+notify action of `input_text.cave_notify_service`, `persistent_notification`, and
+`script.cave_notify` and `script.cave_notify_clear` for the one request of the daily summary. With readings
 by radio (work package 30) it also subscribes to the topics of
 [Readings by radio](#readings-by-radio-work-package-30) through Home Assistant's MQTT
 integration.
@@ -647,6 +648,13 @@ began is due.
   notification that says why; a held one as a notification that says so. A reading after the
   reference date gets a notification asking for the reference-date value
   (`CAVE_COSTS_REFERENCE:<radiator>|<reading id>`).
+- **With a companion app and a time in `input_text.cave_notify_summary_at`** (the daily
+  summary, work package 100): one message for all radiators through `script.cave_notify` with
+  `later: true`, id and tag `cave_costs_readings_due`, with "Enter the value" as a link to the
+  costs view; the persistent notification of that id lists the radiators not yet read. Both are
+  removed, and the waiting copy with them, once all are read since the reminder day, or when a
+  new month asks. No month asks twice; "Later" and typed values of older requests work as
+  above.
 - **Otherwise** (the helper empty, another notify action, or `readings.by: dashboard`): one
   persistent notification, `cave_costs_readings_due`, that lists the radiators due and links to
   the costs view; it shrinks as readings come in and is dismissed when they are all in. A
@@ -658,8 +666,9 @@ after a restore of an older backup, the readings entered since are lost).
 
 The problem sensor is reported by the notifications package like a room's
 (`homeassistant/packages/cave_notifications.yaml`, "Heating problem"), after it has been on for
-the package's problem delay. That keeps one tested path for every problem sensor; the reminders
-need actions, which `script.cave_notify` does not carry, so the integration sends them itself.
+the package's problem delay. That keeps one tested path for every problem sensor; the requests
+for a single allocator need a field for typing, which `script.cave_notify` does not carry, so the
+integration sends them itself.
 
 ## After the server's clock was put back
 
