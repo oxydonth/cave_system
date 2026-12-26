@@ -12,7 +12,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -624,6 +625,27 @@ async def test_a_restart_keeps_it_and_its_end_and_the_arrival(
     assert (flat.rooms(), flat.state(MODE), flat.state(HOLIDAY)) == (SCHEDULE, "auto", "off")
     await flat.restart()
     assert "on_our_way" not in hass_storage[STORAGE_KEY]["data"]
+
+
+async def test_a_tracker_that_is_loading_at_a_start_is_no_arrival(flat: Flat) -> None:
+    """A phone that was home at the press may read "not home" until its router has answered. That
+    is no departure while Home Assistant starts, so its "home" after it ends no holiday."""
+    await flat.start()
+    await set_back(flat, "holiday")
+    await flat.phones("home", PHONE_2)
+    await flat.press()
+    entry = flat.hass.config_entries.async_entries(DOMAIN)[0]
+    assert await flat.hass.config_entries.async_unload(entry.entry_id)
+    flat.hass.set_state(CoreState.starting)
+    flat.home.set(PHONE_2, "not_home")
+    assert await flat.hass.config_entries.async_setup(entry.entry_id)
+    await flat.home.settle()
+    assert flat.rooms() == WARM
+    await flat.phones("home", PHONE_2)
+    flat.hass.set_state(CoreState.running)
+    flat.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await flat.home.settle()
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (WARM, True, "holiday")
 
 
 async def test_a_stop_past_its_end_is_its_end(flat: Flat) -> None:
