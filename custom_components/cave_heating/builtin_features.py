@@ -33,6 +33,7 @@ from homeassistant.util import dt as dt_util
 from .airing import SENT, Airing, AiringConfig, Candidate, Inputs, outdoor_dew_point
 from .book import ALARM, CONTACT_OPEN, MOULD_HIGH, OPENINGS, Book
 from .book import MEASURES as BOOK_MEASURES
+from .clock_watch import stepped
 from .const import (
     AIRING_REMINDER,
     DOMAIN,
@@ -56,7 +57,7 @@ from .guest_devices import NewDevices, new_client
 from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestConfig, GuestMode
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
-from .holiday import Holiday, HolidayConfig, calendar_spans
+from .holiday import Holiday, HolidayConfig, Span, calendar_spans
 from .home_features import _outdoor_celsius
 from .insights import (
     HEAT_CALL,
@@ -1156,6 +1157,11 @@ class OnOurWayFeature(Feature[OnOurWay]):
     def store(self) -> Any:
         return self.kept if self.instance is None else self.instance.to_dict()
 
+    def holidays(self, now: datetime) -> list[Span]:
+        """The holidays in effect."""
+        holiday = self.host.holiday
+        return [] if holiday is None else [found.span for found in holiday.in_effect(now)]
+
     def last(self) -> dict[str, Presence]:
         """Z5: what each entity of ``presence`` said last, before an outage perhaps."""
         last = self.host.presence.last
@@ -1171,9 +1177,11 @@ class OnOurWayFeature(Feature[OnOurWay]):
             way.cancel()
             return
         heard = {entity: host.presence.heard(entity) for entity in host.config.presence}
-        finished = way.step(now, heard, host.config.away_delay)
+        if stepped(host.hass):  # before the clock's next check, which clears it as well
+            way.run.gone.clear()
+        finished = way.step(now, heard, host.config.away_delay, self.holidays(now))
         if finished is not None and finished.end is End.ARRIVED:
-            host.arrived(now, finished.holiday)
+            host.arrived(now, finished.holidays)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         way = self.instance

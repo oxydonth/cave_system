@@ -14,12 +14,13 @@ takes the home for occupied. What an arrival ends, the feature does (Z5).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Final
 
+from .holiday import Span
 from .logic import Presence, restored_end
 
 # Z6: the longest it heats an empty home, the same for everybody: as long as a change made by hand
@@ -39,9 +40,7 @@ class Finished:
     """What a run that ended leaves to do."""
 
     end: End
-    # An arrival ends the holidays in effect that had begun by this moment, the press. None: none
-    # was in effect then.
-    holiday: datetime | None
+    holidays: frozenset[datetime]  # the ends of those in effect at the press: an arrival ends them
 
 
 @dataclass(slots=True)
@@ -49,8 +48,10 @@ class Run:
     """One press, until it ends."""
 
     until: datetime
-    # Whether a holiday was in effect at the press: only that one ends with the arrival (Z5).
-    holiday: bool
+    # The ends of the holidays in effect at the press: only those end with the arrival (Z5). A
+    # holiday is known by its end, as in ``holiday.py``: its start moves when the first of several
+    # events drops out of the calendar's answer.
+    holidays: frozenset[datetime]
     # The entities of ``presence`` whose "home" is an arrival (Z5): those that were not home at the
     # press, and those that have been read as gone for the away delay since.
     away: set[str]
@@ -62,13 +63,22 @@ class Run:
         """Count how long an entity that may not arrive yet has been read as gone."""
         gone = self.gone.pop(entity, timedelta(0))
         if isinstance(gone, datetime):
-            gone = now - gone
+            gone = max(now - gone, timedelta(0))  # a clock set back: counted anew
         if gone >= delay and (gone or said is Presence.NOT_HOME):
             self.away.add(entity)
         elif said is Presence.NOT_HOME:
             self.gone[entity] = now - gone
         elif said is Presence.UNKNOWN and gone:
             self.gone[entity] = gone
+
+
+def _moment(value: object) -> datetime | None:
+    """A holiday's end from the state file; None for one that cannot be read."""
+    try:
+        moment = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return moment if moment is not None and moment.tzinfo is not None else None
 
 
 class OnOurWay:
@@ -78,13 +88,13 @@ class OnOurWay:
         """Nothing was pressed."""
         self.run: Run | None = None
 
-    def press(self, now: datetime, last: Mapping[str, Presence], *, holiday: bool) -> None:
+    def press(self, now: datetime, last: Mapping[str, Presence], holidays: Iterable[Span]) -> None:
         """Z1: warm the rooms from now on; ``last`` is the last reading of each entity of
-        ``presence``, before an outage perhaps. A press while one runs changes nothing, so that a
-        tap sent twice neither ends nor lengthens it."""
+        ``presence``, before an outage perhaps, and ``holidays`` are those in effect. A press while
+        one runs changes nothing, so that a tap sent twice neither ends nor lengthens it."""
         if not self.running(now):
             away = {entity for entity, said in last.items() if said is Presence.NOT_HOME}
-            self.run = Run(now + LIMIT, holiday, away)
+            self.run = Run(now + LIMIT, frozenset(span.end for span in holidays), away)
 
     def cancel(self) -> None:
         """Z7: taken back, without an arrival."""
@@ -96,25 +106,32 @@ class OnOurWay:
         return self.run is not None and now < self.run.until
 
     def step(
-        self, now: datetime, heard: Mapping[str, Presence], delay: timedelta
+        self,
+        now: datetime,
+        heard: Mapping[str, Presence],
+        delay: timedelta,
+        holidays: Iterable[Span],
     ) -> Finished | None:
-        """One evaluation; ``heard`` is what each entity of ``presence`` says itself now, and
-        ``delay`` the home's away delay. What to do when the run ended with it, None otherwise."""
+        """One evaluation; ``heard`` is what each entity of ``presence`` says itself now, ``delay``
+        the home's away delay, and ``holidays`` are those in effect. What to do when the run ended
+        with it, None otherwise."""
         run = self.run
         if run is None:
             return None
         # Z8: a clock that was ahead and is set back leaves no more than ``LIMIT``.
         run.until = min(run.until, now + LIMIT)
-        pressed = run.until - LIMIT if run.holiday else None
+        if run.holidays:  # one that had begun by the press is followed when its end is moved
+            pressed = run.until - LIMIT
+            run.holidays |= {span.end for span in holidays if span.start <= pressed}
         for entity, said in heard.items():
             if entity not in run.away:
                 run.read(now, entity, said, delay)
         if any(heard.get(entity) is Presence.HOME for entity in run.away):
             self.run = None
-            return Finished(End.ARRIVED, pressed)
+            return Finished(End.ARRIVED, run.holidays)
         if now >= run.until:
             self.run = None
-            return Finished(End.TIME_UP, pressed)
+            return Finished(End.TIME_UP, run.holidays)
         return None
 
     def next_moments(self, delay: timedelta) -> list[datetime]:
@@ -132,7 +149,11 @@ class OnOurWay:
         run = self.run
         if run is None:
             return None
-        return {"until": run.until.isoformat(), "holiday": run.holiday, "away": sorted(run.away)}
+        return {
+            "until": run.until.isoformat(),
+            "holidays": sorted(end.isoformat() for end in run.holidays),
+            "away": sorted(run.away),
+        }
 
     def restore(self, data: Mapping[str, Any], now: datetime) -> None:
         """A run kept across a restart. One that ended meanwhile, at most ``LIMIT`` ago, warms
@@ -145,11 +166,13 @@ class OnOurWay:
             return
         if until.tzinfo is None or until <= now - LIMIT:
             return
-        away = data.get("away")
+        away, holidays = data.get("away"), data.get("holidays")
         # The warning goes into the log, so it says nothing of an empty home.
         until = restored_end(until, now, LIMIT, "the end of a warm-up")
         self.run = Run(
             until,
-            data.get("holiday") is True,
+            frozenset(filter(None, map(_moment, holidays)))
+            if isinstance(holidays, list)
+            else frozenset(),
             set(map(str, away)) if isinstance(away, list) else set(),
         )

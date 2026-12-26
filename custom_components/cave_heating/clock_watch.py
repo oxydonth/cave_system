@@ -67,6 +67,15 @@ def async_read_clocks(hass: HomeAssistant) -> tuple[float, float] | None:
 
 
 @callback
+def stepped(hass: HomeAssistant) -> bool:
+    """Whether the wall clock was changed since the last check."""
+    if (before := hass.data.get(READING)) is None:
+        return False
+    wall, steady = dt_util.utcnow().timestamp() - before[0], monotonic(hass) - before[1]
+    return abs(wall - steady) > STEP.total_seconds()
+
+
+@callback
 def async_watch_clock(hass: HomeAssistant, runtime: HeatingRuntime) -> CALLBACK_TYPE:
     """Check every ``INTERVAL`` from now on; returns the function that stops it."""
     failed = False
@@ -75,17 +84,16 @@ def async_watch_clock(hass: HomeAssistant, runtime: HeatingRuntime) -> CALLBACK_
     def check(_now: datetime) -> None:
         nonlocal failed
         try:
-            before = async_read_clocks(hass)
-            if before is None:
-                return
-            wall, steady = hass.data[READING]
-            if abs((wall - before[0]) - (steady - before[1])) > STEP.total_seconds():
+            changed = stepped(hass)
+            async_read_clocks(hass)
+            if changed:
                 try:
                     _tell(hass, runtime)
                 finally:
                     # The timer that ends a warm-up on request (concept section 5.21, Z8) waits for
                     # the old time now, days ahead perhaps: bound it at once, also in a quiet home.
                     if (way := runtime.on_our_way) is not None and way.run is not None:
+                        way.run.gone.clear()  # measured by the clock that was changed
                         runtime.evaluate()
         except Exception:  # never disturbs the heating; logged once
             if not failed:
