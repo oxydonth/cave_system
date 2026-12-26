@@ -98,12 +98,23 @@ async def press(hass: HomeAssistant, user: str | None = None) -> None:
     )
 
 
-async def waiting_request(server: FakeServer) -> dict[str, Any]:
-    """The request Install wrote, as soon as it is there."""
-    for _ in range(400):
+# How often the helpers below look, every 5 ms: 20 seconds at least. Install flushes the request to
+# the disk (fsync), which took longer than 2 seconds on a busy runner on 26 December 2026.
+LOOKS = 4000
+
+
+async def waiting_request(
+    server: FakeServer, pressed: asyncio.Task[None] | None = None
+) -> dict[str, Any]:
+    """The request Install wrote, as soon as it is there. With ``pressed``, the task of the press,
+    its own error is raised when it ends without a request."""
+    for _ in range(LOOKS):
         found = server.waiting()
         if found is not None:
             return found
+        if pressed is not None and pressed.done():
+            pressed.result()
+            break
         await asyncio.sleep(0.005)
     pytest.fail("no request was written")
 
@@ -111,7 +122,7 @@ async def waiting_request(server: FakeServer) -> dict[str, Any]:
 async def shown_in_progress(hass: HomeAssistant) -> dict[str, Any]:
     """The entity's attributes once it shows the request just written: Install writes the file
     in the executor and the state when it is back in the event loop, a moment later."""
-    for _ in range(400):
+    for _ in range(LOOKS):
         found = attributes(hass)
         if found["in_progress"] is True:
             return found
@@ -124,7 +135,7 @@ async def install_answered(
 ) -> dict[str, Any]:
     """Press Install; the server takes the request and answers ``outcome``."""
     task = hass.async_create_task(install(hass, user))
-    await waiting_request(server)
+    await waiting_request(server, task)
     request = server.take()
     server.answer(request, outcome, **fields)
     await task
