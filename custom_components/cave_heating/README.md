@@ -112,7 +112,7 @@ timing: {}                      # optional; see below
 | `windows` | none | Window contacts (`binary_sensor` or `input_boolean`), one entity or a list. |
 | `window_detection` | none | Needs `insights`, `preheat` or `window_reminder`. Entities (`binary_sensor` or `input_boolean`), one or a list, that are `on` while a window is open and that the insights count as windows open, the pre-heat as a window open in a warm-up, and the window reminder reads with `detection: true` in a room without `windows`, but that pause nothing: a FRITZ! thermostat's "Open window detected" sensor, which must not go under `windows` (`docs/pairing.md`). An entity is under `windows` or here, not both. |
 | `schedule` | none | A `schedule` (or `input_boolean`, `binary_sensor`); on means comfort, off means eco. Without one the room is at comfort. |
-| `follows_away` | `true` | `false` keeps the room on its own schedule while the home is away (by presence or by the home mode `away`) and during a holiday and its warm-up: it is never at the away, holiday or warm-up temperature, is pre-heated as with someone home, and an override set in it while away ends at its next schedule change, and switching the home mode to `away` by hand ends no boost or override in it. For a guest room at eco all the time and at comfort while a guest switch (its `schedule`, an `input_boolean`) is on, also while the owners are away or on holiday. The holiday's warm-up message names such a room. Only `true` or `false`. Summer, the room switched off, the window pause, a boost or an override, the mould guard and the sensor correction still apply; switching the home mode to `off` by hand still ends its boost or override. |
+| `follows_away` | `true` | `false` keeps the room on its own schedule while the home is away (by presence or by the home mode `away`) and during a holiday and its warm-up: it is never at the away or holiday temperature nor in the warm-up, is pre-heated as with someone home, and an override set in it while away ends at its next schedule change, and switching the home mode to `away` by hand ends no boost or override in it. For a guest room at eco all the time and at comfort while a guest switch (its `schedule`, an `input_boolean`) is on, also while the owners are away or on holiday. The holiday's warm-up message names such a room. Only `true` or `false`. Summer, the room switched off, the window pause, a boost or an override, the mould guard and the sensor correction still apply; switching the home mode to `off` by hand still ends its boost or override. |
 | `outdoor_temperature` | none | A `weather` entity (its attribute `temperature`) or a `sensor` in °C or °F: the outdoor temperature. At home `weather.cave_outdoor`, which `cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`. It never changes a room's target. |
 | `summer` | none | The automatic summer mode (below); needs `outdoor_temperature`. Its keys: |
 | `summer.summer_from` | 16.0 | Summer begins after `summer_days` valid days in a row whose mean is at or above this, in °C (-30 to 40). |
@@ -280,14 +280,13 @@ home). Each room is a device in the area named like the room.
 | `switch.cave_preheat` | Only while `preheat` is configured. On: a room that has learnt is warmed before its comfort period. Off: the rooms go on learning and their pre-heat sensors show when it would have started, and nothing starts early. Kept across restarts; off the first time it appears. Named "Pre-heat" ("Vorheizen"). |
 | `sensor.cave_<room>_preheat` | Only while `preheat` is configured, for a room that takes part. `learning`, `doubtful`, `waiting`, `planned`, `preheating` or `off`, with the attributes listed below under "The learning pre-heat". Named "Pre-heat" ("Vorheizen"). |
 | `switch.cave_window_reminder` | Only while `window_reminder` is configured. Off: no reminder, no leaving message and no guess's notification. On when it first appears; kept across restarts. Attribute `rooms`: the ids of the rooms of `heating.yaml` the reminder covers (not those of `other_rooms`), which the notification package's "Window left open" leaves out while the switch is on or off. Named "Window reminder" ("Fenster-Erinnerung"). |
-| `switch.cave_holiday` | Only while `holiday` is configured, as the eight below. On: the holiday set by the two dates below acts. Off the first time it appears; it turns itself off when its holiday is over. Switching it on is refused without both dates, with the end not after the start, or with an end already past. Named "Holiday" ("Urlaub"). |
+| `switch.cave_holiday` | Only while `holiday` is configured, as the seven below. On: the holiday set by the two dates below acts. Off the first time it appears; it turns itself off when its holiday is over. Switching it on is refused without both dates, with the end not after the start, or with an end already past. Named "Holiday" ("Urlaub"). |
 | `datetime.cave_holiday_start`, `datetime.cave_holiday_end` | The dashboard's holiday, in local time; unknown until set. While `switch.cave_holiday` is on, a date that puts the end before the start is refused. Named "Holiday start" and "Holiday end" ("Urlaubsbeginn", "Urlaubsende"). |
 | `number.cave_holiday_temperature` | Every room's target during a holiday, within what every room's thermostats accept; 8 °C at first. Named "Holiday temperature" ("Urlaubstemperatur"). |
 | `switch.cave_holiday_warmup` | On: a holiday ends with the warm-up for the return. On the first time it appears. Named "Warm-up before the return" ("Aufheizen vor der Rückkehr"). |
-| `number.cave_holiday_warmup_lead` | How long before a holiday's end the warm-up begins, 0 to 48 hours in half hours; 7 at first. Named "Warm-up lead" ("Aufheizvorlauf"). |
-| `number.cave_holiday_warmup_temperature` | Every room's target during the warm-up, within what every room's thermostats accept; 26 °C at first (24 °C, say, in a home with a thermostat that goes no higher). Named "Warm-up temperature" ("Aufheiztemperatur"). |
+| `number.cave_holiday_warmup_lead` | How long before a holiday's end the warm-up begins at the latest, 0 to 48 hours in half hours; 7 at first. Named "Warm-up lead" ("Aufheizvorlauf"). |
 | `button.cave_end_holiday` | Ends every holiday in effect now, from the dashboard or the calendar; refused while none is. Named "End holiday" ("Urlaub beenden"). |
-| `sensor.cave_holiday` | `off`, `planned`, `holiday` or `warmup`: the holiday in effect, or else the next one planned. Attributes `source` (`dashboard` or `calendar`), `start`, `end`, `warmup_from` and `warmup_until` (ISO times, or null without the warm-up). Named "Holiday" ("Urlaub"). |
+| `sensor.cave_holiday` | `off`, `planned`, `holiday` or `warmup`: the holiday in effect, or else the next one planned. Attributes `source` (`dashboard` or `calendar`), `start`, `end`, `warmup_from` and `warmup_until` (ISO times, or null without the warm-up); `warmup_from` is when the warm-up began, and until then its latest beginning. Named "Holiday" ("Urlaub"). |
 | `sensor.cave_<room>_mould_risk` | Only while `mould` is configured, for a room that takes part, one of `watched_rooms` too. `low`, `elevated` or `high` (shown "Low", "Elevated", "High"; German "Gering", "Erhöht", "Hoch"), with the attributes listed below under "The mould guard"; unavailable while the room's temperature or humidity has no fresh reading. Named "Mould risk" ("Schimmelrisiko"). |
 | `switch.cave_mould_protection` | Only while `mould` is configured. On: a room whose risk has been high for `high_for` is not set back below `number.cave_mould_protection_temperature` until its risk is low (reason `mould`), also during a holiday. Off: the guard only shows and notifies. Off the first time it appears; kept across restarts. Attribute `rooms`: the ids of the rooms the guard covers, which the notification package's "High humidity" leaves out while the switch is on or off. Named "Mould protection" ("Schimmelschutz"). |
 | `switch.cave_leaving_note` | Only while `leaving_note` is configured. On: the note is sent when the home is left. Off: nothing is sent. On the first time it appears, kept across restarts. Attribute `last`, not recorded: `sent`, `nothing`, `came_back`, `switched_off` or `failed`. Named "Note: open or on" ("Hinweis: offen oder an"). |
@@ -956,7 +955,7 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
   calendar, with `holiday.calendar`: every event whose title contains `holiday.title`, case
   ignored; events that overlap or touch are one holiday, and an all-day event runs from midnight
   to midnight. An all-day event ends at the midnight after its last day, so its warm-up begins
-  the lead before that midnight, in the evening of its last day: for the day of the return use a
+  at the latest the lead before that midnight, in the evening of its last day: for the day of the return use a
   timed event that ends when you arrive, or set the end on the dashboard. The calendar is read at the start, after a
   reload, whenever its entity writes its state and every 15 minutes, 60 days ahead; a read that
   fails changes nothing. When both are in effect, the dashboard's wins.
@@ -968,10 +967,21 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
   `mould` and its switch on, the mould protection keeps a room at risk at its temperature (16 °C)
   rather than the holiday's ("The mould guard" below).
 - **The warm-up for the return** (H3). With `switch.cave_holiday_warmup` on, from the end less
-  `number.cave_holiday_warmup_lead` every room is at `number.cave_holiday_warmup_temperature`,
-  preset `boost`, reason `warmup`, also while nobody is home, until `wait_after_end` after the end.
-  The warm-up temperature is kept within what every room's thermostats accept: in a home of
-  FRITZ!Smart Thermo 302 at most 28 °C.
+  `number.cave_holiday_warmup_lead` at the latest, each room is at its own comfort temperature,
+  whatever its schedule says at that hour, preset `comfort`, reason `warmup`, also while nobody is
+  home, until `wait_after_end` after the end.
+- **Earlier when a room needs it** (H3). With `preheat` in the file, also while
+  `switch.cave_preheat` is off, the warm-up begins as soon as a room needs longer than is left
+  until the end by what it has learnt: the dead time, its rate times the kelvin missing to comfort,
+  the margin, and the no-heat times in between. That is at most 12 hours before the end; a longer
+  lead set by hand stays as set. The home begins together, at the earliest any room needs. A room
+  asks for nothing earlier while it has not learnt enough or its model is doubtful, while its
+  temperature is unknown or comes from another thermometer than it learnt on, while it or the home
+  is `off`, or with `follows_away: false`.
+- **Once begun, it stays begun** (H3, H10) for that end: when the rooms get warmer, a sensor drops
+  out, Home Assistant restarts, or the clock steps back to within 14 hours of the end (or a longer
+  lead and 2 hours). An end that is moved is reckoned anew: a holiday lengthened during its warm-up
+  may go back to the holiday temperature until its new time.
 - **The end** (H5). Someone home during the warm-up (`binary_sensor.cave_home_occupied` on) ends
   every holiday in effect at once, also a longer one from the calendar under the dashboard's, and
   the rooms follow their schedule again; someone home before the warm-up ends nothing. One reading
@@ -1002,7 +1012,7 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
 `script.cave_notify`, or as a persistent notification while that script does not exist, with the
 title "Heating" and the id `cave_heating_holiday`, never twice for one holiday, also across a
 restart. A locked phone shows it to anybody, so it names no holiday and no time; the holiday's
-card on the dashboard shows until when it lasts and how warm it gets. On the Home Assistant phone
+card on the dashboard shows until when it lasts. On the Home Assistant phone
 app it carries the button **Open dashboard**, a link to the heating dashboard's start view
 (`/cave-heating/rooms`); the holiday's card, one tap further on "More", moves the end of a late
 return or sets a holiday again; it changes nothing itself:
@@ -1017,8 +1027,8 @@ the start, the end, then the switch. Or an event in the calendar named in the fi
 nothing on the dashboard. Do not use the FRITZ!Box's own holiday setting as well: the thermostats
 would follow two masters.
 
-**Diagnostics.** The download redacts whether a holiday is set, its dates and those read from the
-calendar, as it redacts presence: they say when the home is empty ([Diagnostics](#diagnostics)).
+**Diagnostics.** The download redacts whether a holiday is set, its dates, those read from the
+calendar and when a warm-up began, as it redacts presence: they say when the home is empty ([Diagnostics](#diagnostics)).
 
 ## Guest mode
 
@@ -1085,7 +1095,8 @@ Concept section 5.12 has the rules M1 to M13, the physics and its sources; in sh
   until it is `low`, and meanwhile eco, away, the schedule and a holiday do not set it below
   `number.cave_mould_protection_temperature`; its reason is `mould`, its preset theirs. A shower's
   spike raises nothing. A boost, a hand change, the window pause, a room switched off and the home
-  mode `off` win; the holiday's warm-up is warmer.
+  mode `off` win; the holiday's warm-up is at comfort, so it is raised only where comfort is set
+  below the protection temperature.
 - **Restarts** (M8, M12): each room's level, the time of its last reading, since when it has
   been `high`, whether it was notified and whether it needs protection are kept in the state
   file; a notification shown is shown again in the UI, without a push. A kept time of the last
@@ -1458,7 +1469,7 @@ leaves out what says whether anybody is home, so that it can be attached to an i
 entities' readings, since when nobody has been home and whether the home counts as occupied, the
 home's mode with who set it and its hold, each room's preset and reason, what holds its sensor
 correction and what that remembers from before a setback, whether an override waits for someone to come home, whether the window reminder's
-leaving message was sent, whether a holiday is set and its dates, the airing reminder's days (the day it judged last, the day that waits and what it found), of the "Dry air" hint its message, to whom and when it went, whether it stands and whether the spell was told, of each warm-up of the
+leaving message was sent, whether a holiday is set, its dates and when its warm-up began, the airing reminder's days (the day it judged last, the day that waits and what it found), of the "Dry air" hint its message, to whom and when it went, whether it stands and whether the spell was told, of each warm-up of the
 pre-heat whether someone came home, the comfort start it served and, for a discarded one, the
 cause it was discarded for, and of each room the time it has spent in settled comfort today.
 Each shows `**REDACTED**` whatever it holds, also when it holds nothing, so that these parts read
@@ -1482,7 +1493,8 @@ reminders sent and the next one's time, whether "Remind me in 15 min" or "Stop r
 pressed, each contact's last available state and whether the leaving message was sent, stored at
 the end of each day, every hour, on every change of the reminder and when Home Assistant stops,
 and for holiday mode the dashboard's switch and dates, its numbers and warm-up switch, the
-holidays last read from the calendar, those ended early and those whose warm-up was told, and for
+holidays last read from the calendar, those ended early, those whose warm-up was told and when a
+warm-up that has begun began, and for
 the airing reminder its switch, the date of its last judgement, the date of a day that waits and
 what it found last (a morning that passed while Home Assistant was down is not made up). For a room with the
 sensor correction it keeps the correction, what it was before the home went away or on holiday, the

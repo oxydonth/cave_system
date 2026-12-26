@@ -968,6 +968,26 @@ rule.
   often with nothing open, such as one beside a stairwell, is left out with `window_reminder:
   false` in its entry, or gets a contact.
 
+### 8.10 The warm-up for the return from a holiday
+
+With `holiday:` in `heating.yaml` (concept section 5.11, H3), after the first holiday in cold
+weather. The tests prove the beginning on simulated rooms; whether it comes early enough in real
+ones, after days at the holiday temperature, is what this point finds out.
+
+- [ ] **Each room's own temperature.** In the warm-up each room shows the reason `warmup` and its
+  own comfort temperature, and no thermostat's **History** shows more than that, but for the
+  sensor correction (point 8.8).
+- [ ] **The beginning.** When it began (`warmup_from` of `sensor.cave_holiday`, or the
+  notification "The warm-up has begun."), against the lead: earlier only with `preheat` and a room
+  whose pre-heat sensor is not `learning` or `doubtful`, never more than 12 hours before the end
+  unless the lead is longer.
+- [ ] **In time.** Each room's temperature at the holiday's end, and when it reached comfort.
+- Result: began ______ h before the end ; coldest room at the beginning ______ °C ; last room at
+  comfort ______ h before / after the end ; above comfort sent: yes / no.
+- **Do with it.** Rooms that were still cold at the end, without a learnt model or with the
+  beginning at 12 hours, need a longer `number.cave_holiday_warmup_lead`. Write down only hours
+  before the end, no dates.
+
 ## 9. Cooling
 
 For a home with the PortaSplit, from part 6 of [the cooling guide](cooling.md#6-do-the-checklist)
