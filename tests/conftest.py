@@ -14,6 +14,39 @@ from typing import Any
 
 import pytest
 
+from tests.pipeline import shard
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """``--part=K/N``: the K-th of N parts of the tests, for the pipeline (tests/pipeline)."""
+    parser.addoption(
+        shard.OPTION,
+        metavar="K/N",
+        default="",
+        help="run only the K-th of N parts of the tests, balanced by time; by default all of them",
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if spec := config.getoption(shard.OPTION):
+        try:
+            shard.parse(spec)
+        except ValueError as error:
+            raise pytest.UsageError(str(error)) from error
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """With ``--part=K/N``, only the tests of the files in the K-th of N parts (``shard.py``)."""
+    spec = config.getoption(shard.OPTION)
+    if not spec:
+        return
+    files = [item.nodeid.split("::", 1)[0] for item in items]
+    kept, others = shard.select(items, files, spec)
+    if others:
+        config.hook.pytest_deselected(items=others)
+        items[:] = kept
+
 
 @pytest.fixture
 def hass_config_dir(tmp_path: Path) -> str:

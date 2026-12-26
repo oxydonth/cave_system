@@ -21,6 +21,11 @@ COV_ARGS := $(addprefix --cov=,$(TYPED_DIRS)) --cov=cave_ops
 # tests does not keep one worker busy at the end. Coverage is combined from every worker.
 PYTEST_WORKERS ?= logical
 XDIST_ARGS := -n $(PYTEST_WORKERS) --dist worksteal
+# For the pipeline, which runs the suite in parts side by side (ci.yml): TEST_PART=K/N runs the
+# K-th of N parts (tests/pipeline/shard.py), and COV_REPORT= prints no coverage, which is then
+# reported once for all parts. By default the whole suite runs and the report follows it.
+TEST_PART ?=
+COV_REPORT ?= term-missing
 YAML_FILES = $(shell find . $(PRUNE) -type f \( -name '*.yml' -o -name '*.yaml' \) -print)
 # A literal # cannot be written inside a function call in a way that make 3.81 (macOS) and 4.3
 # (Linux) agree on, so it comes from a variable.
@@ -61,7 +66,7 @@ typecheck: ## mypy --strict on custom_components, sim and tools; ops and cave ag
 	MYPYPATH=ops $(RUN) mypy --python-version 3.11 cave
 
 test: ## pytest with coverage, in parallel (PYTEST_WORKERS processes, default one per CPU)
-	$(RUN) pytest $(XDIST_ARGS) $(COV_ARGS) --cov-report=term-missing
+	$(RUN) pytest $(XDIST_ARGS) $(if $(TEST_PART),--part=$(TEST_PART)) $(COV_ARGS) --cov-report=$(COV_REPORT)
 
 # The tests of the `cave` command must also pass on the oldest Python it supports. They run in an
 # isolated environment with only pytest, pytest-xdist to run them in parallel like `make test`, and
