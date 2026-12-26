@@ -11,14 +11,14 @@ anyway. Two things spare it that way:
   own rules: it stands still while the room rises fast, and climbs in a room that rises slowly
   even so, which will need more than the last time. It is what is stored.
 * **The memory.** The correction that last held the room at comfort is remembered (``held``), and
-  a warm-up after a lower target begins with it.
+  a warm-up after a lower target begins with it, and so does what follows a drop to zero (the room
+  sensor gone, a change made at the thermostat).
 
 Both only in the rows that warm a room for people. The full target waits until something is
 remembered: without it the room would fall back by a kelvin once it ends, so a room's first day is
-as without the key. It needs a room sensor that has
-reported within ``TRUST`` and has not fallen by ``FALL`` meanwhile, as beside an open window that
-no contact reports. After it ended because the room is warm, or because the sensor falls, it
-pauses for ``PAUSE``.
+as without the key. It needs a room sensor that has reported within ``TRUST`` and has not fallen by
+``FALL`` meanwhile, as beside an open window that no contact reports. After it ended because the
+room is warm, or because the sensor falls, it pauses for ``PAUSE``.
 
 Nothing here imports Home Assistant.
 """
@@ -59,14 +59,18 @@ class FullWarmup:
     readings: list[tuple[datetime, float]] = field(default_factory=list)
     # The correction that last held the room at comfort; None until one did.
     held: float | None = None
-    lowered: bool = False  # a row with a lower target came since the last warming one
+    # The next row that warms the room takes ``held`` up: a row with a lower target came since the
+    # last warming one, or the correction was dropped.
+    lowered: bool = False
     settled: int = 0  # steps in a row at which the correction held the room
     falls: bool = False  # by FALL within TRUST, as of the last reading
     stored_report: datetime | None = None  # ``reported`` as the state file has it
 
     def stop(self) -> None:
-        """The correction was dropped: the full target with it. The memory stays."""
+        """The correction was dropped: the full target with it. The memory stays, and the next
+        row that warms the room takes it up again, the present one included."""
         self.runs = False
+        self.lowered = True
         self.readings.clear()
         self.trusted_until = None
         self.settled = 0
@@ -117,11 +121,12 @@ class FullWarmup:
             seen = reported if reported is not None else now
             if seen != self.reported or self.trusted_until is None:
                 self.reported = seen
-                self.trusted_until = min(seen, now) + TRUST
+                self.trusted_until = seen + TRUST
             while self.readings and self.readings[-1][1] <= temperature:
                 self.readings.pop()
             self.readings.append((now, temperature))
         if self.trusted_until is not None:
+            # Never longer from now than a report counts: the clock may have been set back.
             self.trusted_until = min(self.trusted_until, now + TRUST)
         # A reading from after now is one from before the clock was set back.
         self.readings = [(at, reading) for at, reading in self.readings if now - TRUST <= at <= now]

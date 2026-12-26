@@ -922,7 +922,8 @@ thermostat that reads up to 2 K above the room; how a real one answers is what t
   the box's app shows the same.
 - [ ] **A turned dial.** Turn the dial by a degree: the room's reason becomes `override` with the
   dial's value, `sensor_correction_state` `hand`, and the thermostat keeps what you set; after
-  **Resume schedule** the correction starts again from 0.
+  **Resume schedule** the correction starts again from 0 (with `full_warmup: true` from the value that
+  last held the room).
 - [ ] **The sensor gone.** Take the sensor's battery out: once it is unavailable,
   `sensor_correction_state` is `holding` for up to 30 minutes after its last reading, then the
   thermostat is sent the room's own target, and `sensor_correction_state` is `no_sensor`.

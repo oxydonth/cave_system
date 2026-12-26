@@ -194,8 +194,13 @@ def test_a_change_at_the_thermostat_ends_it_until_its_override_ends() -> None:
     assert correction.shown is CorrectionState.HAND
     ended = copy.deepcopy(correction)
     assert update(correction, until, override_until=None) == FULL
-    # It is over, not only hidden: half a kelvin below the target none goes on.
-    assert update(ended, until, 20.5, override_until=None) == 0.0
+    # It is over, not only hidden: half a kelvin below the target none goes on. The correction
+    # that held the room comes back instead of starting again from zero.
+    assert update(ended, until, 20.5, override_until=None) == 2.0
+    without = made(FULL, False)
+    without.offset = 2.0
+    without.give_way(until)
+    assert update(without, until, 20.5, override_until=None) == 0.0
 
 
 def test_it_stands_still_while_home_assistant_starts() -> None:
@@ -309,6 +314,54 @@ def test_it_is_only_taken_up_if_it_is_higher() -> None:
     assert correction.offset == kept
 
 
+@pytest.mark.parametrize("began", [False, True])
+def test_a_room_sensor_that_comes_back_brings_it_back(began: bool) -> None:
+    """Gone for more than half an hour, across the start of comfort or within it: the correction
+    dropped to zero, and what held the room is taken up again with the first new reading."""
+    correction = settled()
+    now = START + 3 * STEP
+    update(correction, now, 21.0, warms=began)
+    for minute in range(1, 100):
+        added = update(correction, now + minute * MIN, None, reported=now, unavailable=True)
+    assert added == 0.0
+    assert update(correction, now + 100 * MIN, 20.5) == 2.0
+    # The full target itself, for a room that has cooled, ends in it too.
+    correction = settled()
+    for minutes in (0, 100):
+        update(correction, now + minutes * MIN, None, unavailable=True, warms=began)
+    assert update(correction, now + STALE, 19.5) == FULL
+    assert update(correction, now + STALE + MIN, 20.8) == 2.0
+
+
+def test_nothing_is_learnt_while_the_full_target_warms_the_room() -> None:
+    """The correction moves freely near the target then, but it is not what holds the room."""
+    correction = begun()
+    for step in range(1, 5):
+        assert update(correction, START + STEP * step, 20.6) == FULL
+    assert correction.offset > 0.0
+    assert held(correction) == 2.0
+
+
+def test_a_smaller_maximum_bounds_it_after_a_long_stop_too() -> None:
+    stored = json.loads(json.dumps(settled().to_dict()))
+    later = START + 2 * STEP + STALE + MIN
+    again = made(1.0, True)
+    again.restore(stored, later, STALE)
+    assert update(again, later, 20.5) == 1.0
+    assert again.offset == 1.0
+
+
+def test_a_long_stop_of_the_server_brings_it_back() -> None:
+    """The correction in the state file is too old by then, what held the room is not."""
+    correction = settled()
+    stored = json.loads(json.dumps(correction.to_dict()))
+    later = START + 2 * STEP + STALE + MIN
+    again = made(FULL, True)
+    again.restore(stored, later, STALE)
+    assert again.offset == 0.0
+    assert update(again, later, 20.5) == 2.0
+
+
 def test_an_override_does_not_take_it_up_and_does_not_lose_it() -> None:
     correction = settled()
     now = lowered(correction)
@@ -367,6 +420,15 @@ def test_a_restart_goes_on_until_the_last_report_is_half_an_hour_old() -> None:
         moment = now + minutes * MIN
         sent = update(restored, moment, None, reported=None, unavailable=True)
         assert sent == added, minutes
+
+
+def test_one_that_has_just_begun_outlives_a_restart_too() -> None:
+    """Before the correction's first step."""
+    stored = json.loads(json.dumps(begun().to_dict()))
+    again = made(FULL, True)
+    now = START + 5 * MIN
+    again.restore(stored, now, STALE)
+    assert update(again, now, None, unavailable=True) == FULL
 
 
 def test_after_a_restart_a_fall_counts_from_the_first_new_reading() -> None:
@@ -594,6 +656,34 @@ def test_a_silent_sensor_ends_it_within_half_an_hour() -> None:
     assert model.run(MORNING + 20)[-1].full
     day = model.run(60, silent=True)
     assert [minute.full for minute in day] == [True] * 29 + [False] * 31
+
+
+def test_a_sensor_gone_as_comfort_begins_leaves_no_fall_back() -> None:
+    """From 5:00 to 6:40: the full target runs when it is back, and ends in the correction that
+    held the room, not in one of zero."""
+    model = Model(**ROOMS["7 K, strong"])
+    model.run(3 * DAY + MORNING - 60)
+    for _ in range(100):
+        target, warms = model.row()
+        added = model.correction.update(
+            model.now,
+            temperature=None,
+            target=target,
+            override_until=None,
+            hold=None,
+            limits=FRITZ,
+            unavailable=True,
+            warms=warms,
+        )
+        if target + added != model.sent:
+            model.sent = target + added
+            model.queue.append((model.minute + 4, model.sent))
+        model.physics()
+        model.minute += 1
+    day = model.run(860)
+    warm = minutes_to(day, 0.2)
+    assert warm is not None
+    assert min(minute.room for minute in day[warm:]) >= 22.0 - 0.5
 
 
 def test_a_window_without_a_contact_ends_it() -> None:

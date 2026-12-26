@@ -1878,7 +1878,7 @@ Each exists while `holiday` is configured; unique IDs `home_<key>`, named in Eng
 The numbers and the warm-up switch are kept across restarts.
 The diagnostics download redacts whether a holiday is set, its dates, those read from the calendar and when a warm-up began, since they tell when the home is empty, as it redacts presence.
 For the same reason it redacts the targets that follow from the home mode, away or a holiday: each room's decided target, the target wanted from each thermostat with those queued for it and last confirmed, and the target the sensor correction saw last (section 5.13), whether the home is occupied or not.
-Of the full target of a warm-up (section 5.13) it redacts whether a lower target came before, the sensor's report it counts from and its pause, which tell since when the room is warmed for people.
+Of the full target of a warm-up (section 5.13) it redacts whether a lower target came before, the sensor's report it counts from and its pause, which tell since when the room is warmed for people, and for every room with a correction what is added to the target now.
 The rooms' comfort and eco temperatures, an override's or a boost's temperature and the away and holiday temperatures as settings stay.
 
 **Why these defaults.** The owner confirms or changes them:
@@ -2036,7 +2036,7 @@ Work package 13 corrects the target `cave_heating` sends instead, where a room a
 - **When it drops to zero.** When the room sensor's reading turns stale (section 5.4: silent for `sensor_stale`), at once; when the room sensor turns unavailable or unknown, 30 minutes after it last reported (at once if that is longer ago), and until then it is kept and `holding`, so that a short dropout of the sensor or its integration does not throw it away (a fresh reading within that time lets it go on); it starts again from zero with the next fresh reading.
   Dropped rather than wound down step by step: without the room sensor nothing says the offset still fits, and the thermostat falls back to regulating on its own as it did before.
   And at once on a change made at the thermostat (section 5.5): the hand change wins.
-  The target set at the thermostat becomes the room's override and stays at the thermostat; the correction is zero until that override ends, and then starts again from zero.
+  The target set at the thermostat becomes the room's override and stays at the thermostat; the correction is zero until that override ends, and then starts again from zero (with `full_warmup: true` from what it remembers, below).
   A temperature set in the app is an override too, but it is meant on the room sensor, so the correction goes on.
 - **Warm up at full power** (work package 108), for a room with `full_warmup: true`.
   In steps of a quarter of an hour the correction needs hours to get where it ends anyway, and in every night's eco it goes down again. Two things spare the room that way:
@@ -2048,23 +2048,28 @@ Work package 13 corrects the target `cave_heating` sends instead, where a room a
   - **The memory.** The correction that held the room in one of these rows is remembered: after two steps in a row with the room within 0.5 K of its target and the correction free to move, or at its limit while the room is too cold and does not fall.
     The first of these rows after eco, away, holiday or mould begins with it, if it is higher than the present correction.
     After away and a holiday the value from before the setback comes back as well, as without the key and in the same rows.
-    The memory outlives the drops to zero below.
+    The memory outlives every drop to zero: once a room sensor that was gone reports again, a change made at the thermostat has ended, or the server was stopped for longer than `sensor_stale`, the next of these rows takes it up too, the one in effect included, where a room without the key starts again from zero.
+    While the change made at the thermostat holds, the correction is zero as without the key.
     It is forgotten when the room's sensor or thermostats change.
     An offset changed in the FRITZ!Box does the same to it and cannot be seen: it is then wrong until a day at comfort has corrected it.
   - **The first day is as without the key:** the full target waits until something is remembered, because without that the room would fall back by about a kelvin when it ends.
   - **The sensor has to be heard.** The full target needs a report of the room sensor within the last 30 minutes, and ends when that time is over.
     It also ends, and none begins, when the reading has fallen by 0.5 K within 30 minutes, as beside an open window without a contact; what the room lost while the radiators were off does not count.
     After an end because the room is warm or because it falls, none begins for 1 hour.
+    The end by a silent sensor has no such pause: with reports every 35 to 50 minutes the full target goes on and off with them, within the command budget.
+    A pause there made the warm-up after a short outage up to 20 minutes longer.
   - **The correction meanwhile** goes on by its own rules: it stands still while the room rises fast, and climbs in a room that rises slowly even so.
     Its own value is what is stored and remembered, never the full target.
     After the end it rests for one interval.
+  - **Warmer after a change of weather.** On the first mild day after cold ones, and on the day after hours without hot water, the remembered correction is too high, and the room becomes warmer than without the key: in a simulation 0.5 to 0.8 K above its target instead of 0.3 to 0.45 K, with a very strong radiator about 1 K, and 1.2 K after an evening without hot water.
+    The correction takes it back by itself within hours.
   - **There is no time limit.** A room that never arrives is kept at its `sensor_correction_max`, as the correction would keep it.
   - **If the server stops meanwhile,** the last target stays at the thermostat, at most `sensor_correction_max` above the room's.
     In mild weather the room can come close to that; a room with a smaller maximum is bounded more tightly.
     The correction alone leaves less, because it seldom stands at its maximum.
 - **Told apart from a hand change.** The target wanted from a thermostat includes the offset, so a corrected target it reports back is the wanted one, or a queued or last confirmed one, and is never taken for a turned dial (section 5.5).
   A change of the offset is a change of what is wanted, sent and confirmed as any other, and counted against the command budget: at most four a thermostat an hour, none once the room is at its target.
-- **Visible.** The room's `climate.cave_<room>` shows `sensor_correction` and `sensor_correction_state` (section 5.2); the diagnostics its state and offset, without what tells that the home is away or on holiday: what holds it, what it remembers from before a setback and the target it saw last (section 5.11).
+- **Visible.** The room's `climate.cave_<room>` shows `sensor_correction` and `sensor_correction_state` (section 5.2); the diagnostics its state and offset, without what tells that the home is away or on holiday: what holds it, what it adds now, what it remembers from before a setback and the target it saw last (section 5.11).
   An error in the correction itself is logged once and adds nothing, so the room heats to its own target; while it lasts the state is `failed` and the diagnostics say `failed: true`, and the correction goes on when the error is gone.
 - **Restarts.** The offset is kept in the state file and applied again at the start, also before the room sensor has reported again.
   It is dropped when its last step with a fresh reading lies more than `sensor_stale` back, or when no fresh reading comes within that time after the start.
@@ -2072,6 +2077,7 @@ Work package 13 corrects the target `cave_heating` sends instead, where a room a
   For a room with `full_warmup: true` the state file also keeps the memory, whether a lower target came before, the pause, and for a running full target the sensor's last report: it goes on after a restart, nothing is sent, and it ends 30 minutes after that report unless a new one comes.
   While Home Assistant starts, both stand still.
   An older release ignores these keys.
+  It also ignores the mark on the warm-ups (section 5.9, P7), so after going back to one its pre-heat counts the faster warm-ups and begins too late, and its radiator check may call the room slow, until enough slower ones are learnt.
 - **Beside the rest.** The pre-heat (section 5.9) and the mould guard (section 5.12) read the room sensor as before; a pre-heat's warm-up holds the correction, and its learnt leads include what the correction adds.
   A room whose thermostat the FRITZ!Box already corrects from a 440 should not also ask for this, which would be two brains on one valve (section 5.6).
   A home that sets no `sensor_correction` sends exactly what it sent before.

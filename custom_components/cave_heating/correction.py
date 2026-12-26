@@ -30,7 +30,8 @@ zero.
 
 A room with ``full_warmup: true`` also has what ``full_warmup.py`` adds: far below its target it is
 sent the target plus the whole ``sensor_correction_max`` at once, while the correction goes on by
-the rules above, and a warm-up begins with the correction that last held the room.
+the rules above, and a warm-up begins with the correction that last held the room. So does a room
+whose correction had dropped to zero, once the reason for that is over.
 
 Nothing here imports Home Assistant; ``runtime.py`` calls :meth:`Correction.update` at every
 evaluation of the room and adds what it returns to the target it wants from the thermostats.
@@ -428,6 +429,8 @@ class Correction:
         offset = _number(data.get("offset"))
         checked = _datetime(data.get("checked"))
         if offset is None or checked is None or now - checked > stale or checked > now:
+            if self.full is not None:
+                self.full.lowered = True  # dropped here: as in ``FullWarmup.stop``
             return
         self.offset = offset
         self.before_setback = _number(data.get("before_setback"))

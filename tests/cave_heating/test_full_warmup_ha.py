@@ -8,7 +8,8 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.logic import Decision, Preset, Reason
@@ -161,6 +162,30 @@ async def test_a_restart_in_it_sends_nothing(
     assert targets(trv)[-1] < 24.0
 
 
+async def test_a_start_with_the_wrong_row_does_not_end_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """While Home Assistant starts, the schedule may still say eco: nothing is sent then, and
+    the full target stands still. At 20.5 °C one goes on, but none would begin."""
+    home.set(SCHEDULE, "on")
+    trv = await full(home, freezer, schedule=SCHEDULE)
+    await steps(home, freezer, 1, reading=20.5)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass.set_state(CoreState.not_running)
+    home.set(SCHEDULE, "off")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await home.advance(freezer, MIN)
+    assert attributes(home)["reason"] == "eco"
+    home.set(SCHEDULE, "on")
+    await home.advance(freezer, MIN)
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await home.advance(freezer, MIN)
+    assert attributes(home)["sensor_correction_state"] == "full"
+    assert targets(trv) == [24.0]
+
+
 async def test_a_reload_that_turns_it_off_goes_on_with_the_correction(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -209,6 +234,25 @@ async def test_the_pre_heat_notes_the_warm_ups_it_ran_in(
     assert running is not None
     assert running.full is on
     assert (targets(trv)[-1] == 24.0) is on
+
+
+async def test_a_warm_up_in_which_it_begins_later_is_noted_too(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    home.set(SCHEDULE, "off")
+    await home.thermostat(TRV, target=17.0, current=17.0, min_temp=8.0, max_temp=28.0)
+    home.set(SENSOR, "18.0", unit_of_measurement="°C")
+    fields = {"sensor_correction": True, "full_warmup": True, "schedule": SCHEDULE}
+    await home.start(config(living(**fields), preheat={}))
+    home.set(SCHEDULE, "on")
+    await steps(home, freezer, 1, reading=18.0)
+    running = home.runtime().preheat.rooms["living_room"].running
+    assert running is not None
+    assert not running.full
+    remember(home)
+    await steps(home, freezer, 1, reading=18.0)
+    assert home.runtime().preheat.rooms["living_room"].running is running
+    assert running.full
 
 
 WARMS = {Reason.COMFORT, Reason.WARMUP, Reason.PREHEAT, Reason.BOOST}

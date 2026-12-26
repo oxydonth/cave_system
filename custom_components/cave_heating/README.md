@@ -1394,7 +1394,8 @@ section 5.13):
   except the reason for a hold, what is remembered while the home is away or on holiday and the
   target it saw last, which would tell of it ([Diagnostics](#diagnostics)).
 - A target set at the thermostat's dial wins: it becomes the room's override, stays at the
-  thermostat, and the correction is zero until the override ends; then it starts from zero. A
+  thermostat, and the correction is zero until the override ends; then it starts from zero
+  (with `full_warmup: true` from what it remembers, below). A
   temperature set in the app keeps the correction, since it is meant on the room sensor.
 - A room sensor that has not reported for two intervals may have a frozen reading: the
   correction holds until it reports again. Once its reading is stale (silent for `sensor_stale`)
@@ -1426,7 +1427,9 @@ The correction needs hours to climb, each morning anew. `full_warmup: true` besi
   0.2 K below. `sensor_correction_state` then shows `full`, and `sensor_correction` the K added.
 - **It remembers** the correction that last held the room, and begins with it after eco, away, a
   holiday or the mould protection. The first day with the key is therefore as without it: the
-  controller learns that value first. It forgets it when the room's sensor or thermostats change.
+  controller learns that value first. It also begins with it when a room sensor that was gone
+  reports again, or a target set at the dial has ended, instead of from zero. It forgets it when
+  the room's sensor or thermostats change.
 - **It stops** when the room sensor has not reported for 30 minutes, when its reading falls by
   0.5 K within 30 minutes (a window without a contact), with a window pause, a lower target, a
   target set at the dial or in the app, or the room switched off. After it ended because the room
@@ -1435,6 +1438,10 @@ The correction needs hours to climb, each morning anew. `full_warmup: true` besi
   `sensor_correction_max` above the room's, until the server is back or someone turns the dial. In
   a simulation the room then became up to 3.3 K too warm with a maximum of 5 and 1.8 K with 3
   (without the key 1.3 and 0.7 K); on a day that turns mild 4.3 and 2.6 K (3.3 and 2.3 K).
+- **The room can be warmer than without the key** on the first mild day after cold ones, and on the
+  day after hours without hot water, because it begins with a correction that is then too high. In a
+  simulation it became 0.5 to 0.8 K too warm instead of 0.3 to 0.45 K, about 1 K with a very strong
+  radiator, and 1.2 K after an evening without hot water. It corrects itself within hours.
 
 A room that stays short of its target with a maximum of 5 can be given 6: 22 °C and 6 K are the
 28 °C a FRITZ! thermostat accepts. A room that arrives gains nothing from a higher maximum.
@@ -1442,6 +1449,8 @@ A room that stays short of its target with a maximum of 5 can be given 6: 22 °C
 The pre-heat learns the faster warm-ups by itself; for the first two weeks it begins too early
 rather than too late. The weak radiator check compares a warm-up with the full target only with
 others like it, so after a change of the key it says nothing of the room until it has 8 of them.
+After going back to a release without the key, the pre-heat still counts the faster warm-ups and
+begins too late, and the radiator check may call the room slow, until they have learnt slower ones.
 
 ## Adding a feature
 
@@ -1503,9 +1512,10 @@ mould guard, the airing reminder and the version. It leaves out what says whethe
 so that it can be attached to an issue: the presence entities' readings, since when nobody has been
 home and whether the home counts as occupied, the home's mode with who set it and its hold, each
 room's preset and reason, its target and the targets of its thermostats (wanted, queued and last
-confirmed), what holds its sensor correction, what that remembers from before a setback, since when
-it may send the full target of a warm-up or pauses, and the target it saw last, whether an override waits for someone to come home, whether the window
-reminder's leaving message was sent, whether a holiday is set, its dates and when its warm-up began,
+confirmed), what holds its sensor correction, what it adds now and remembers from before a setback,
+since when it may send the full target of a warm-up or pauses, and the target it saw last, whether
+an override waits for someone to come home, whether the window reminder's leaving message was sent,
+whether a holiday is set, its dates and when its warm-up began,
 the airing reminder's days (the day it judged last, the day that waits and what it found), of the
 "Dry air" hint its message, to whom and when it went, whether it stands and whether the spell was
 told, of each warm-up of the pre-heat whether someone came home, the comfort start it served and,
