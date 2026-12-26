@@ -178,6 +178,11 @@ views:
         **Rooms that keep their schedule on leaving** · Not set up
         Leaving the home does not lower them.
         `cave/heating.yaml`, `rooms: follows_away: false` · Guide: `docs/dashboard-and-notifications.md`
+
+        **Rooms a guest does not use** · Not set up
+        With guest mode on, they are still lowered when you leave.
+        Needs first: `guest_mode`
+        `cave/heating.yaml`, `rooms: guest_mode: false` · Guide: `docs/phone-and-remote.md`
   - type: grid
     cards:
     - type: markdown

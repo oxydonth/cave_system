@@ -237,6 +237,14 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Rooms that keep their schedule on leaving",
         "Räume, die beim Gehen beim Zeitplan bleiben",
     ),
+    "extras_guest_rooms_name": _(
+        "Rooms a guest does not use",
+        "Räume, die ein Gast nicht nutzt",
+    ),
+    "extras_guest_rooms_what": _(
+        "With guest mode on, they are still lowered when you leave.",
+        "Im Gastmodus werden sie beim Gehen trotzdem abgesenkt.",
+    ),
     "extras_follows_away_what": _(
         "Leaving the home does not lower them.",
         "Beim Gehen werden sie nicht abgesenkt.",

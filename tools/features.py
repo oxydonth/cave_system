@@ -151,6 +151,8 @@ ROWS: Final[tuple[Row, ...]] = (
              path=("*rooms", "*", "damp_in_summer"), wanted=True),
     _heating("follows_away", "rooms: follows_away: false", _HEATING_GUIDE,
              path=("rooms", "*", "follows_away"), wanted=False),
+    _heating("guest_rooms", "rooms: guest_mode: false", "docs/phone-and-remote.md",
+             needs=("guest_mode",), path=("rooms", "*", "guest_mode"), wanted=False),
     # --- the other files --------------------------------------------------------------------
     _file("costs", "docs/costs.md", runs="sensor.cave_costs_home_units_last_month"),
     _in_file("costs_cooling", "costs", "cooling", "docs/costs.md"),
@@ -443,6 +445,7 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
             key: key
             for key in ("window_detection", "sensor_correction", "follows_away", "damp_in_summer")
         },
+        "guest_mode": "guest_rooms",
     },
     "cave_heating._ROOM_DEFAULT_KEYS": "defaults of the rooms' thresholds",
     "cave_heating._TRV_KEYS": _no(_NAMING, "entity external_temperature settings slow"),
