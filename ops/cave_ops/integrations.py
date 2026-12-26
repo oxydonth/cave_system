@@ -274,6 +274,8 @@ TV = Integration(
     validate=_validator("tv", with_heating=True),
     validation_result=_result("tv"),
     store_applied=_store("tv"),
+    # ``film_lamp`` names a lamp of the file.
+    needs=("lamps",),
     stay="the TV stays",
     generator_flag="--tv",
     also_untouched=", the TV's automations",

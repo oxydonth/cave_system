@@ -48,6 +48,7 @@ automation cave_history:
             - input_text.cave_tv_parcels
             - automation.cave_tv_shows_today_s_parcels
             - automation.cave_tv_music_when_coming_home
+            - automation.cave_tv_film_lamp
             - input_button.cave_tv_on
             - automation.cave_tv_on
           entity_globs:

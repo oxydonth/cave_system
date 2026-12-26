@@ -1722,6 +1722,8 @@ Only in a home with `cave/tv.yaml` ([tv.md](tv.md)).
   `receiver` or `welcome`, by name, and changes nothing. Take them out and run
   `sudo -u cave ./cave apply` before you install that release by hand. An update that fails and goes
   back needs none of this: the release before it already read the same file.
+- **Going back to a release from before the lamp that follows a film:** it refuses a `tv.yaml`
+  with `film_lamp` in the same way.
 - **A home without a TV:** nothing of it is validated, written or generated.
 
 ## The garage door during updates, backups and restores

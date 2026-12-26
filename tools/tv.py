@@ -1,10 +1,11 @@
 """The TV's file ``cave/tv.yaml`` (concept section 23.3): its validator, and the automations of
-rules F1, F2, F8 to F12, F14 to F16 that the dashboard generator makes from its applied copy.
+rules F1, F2, F8 to F16 that the dashboard generator makes from its applied copy.
 
 Usage as the validator, inside the Home Assistant container (where PyYAML is installed), as
 ``./cave apply``, the update's check of a new release and ``cave restore`` run it::
 
-    python /cave/tools/tv.py /config/cave/tv.yaml --heating /config/cave/heating.yaml
+    python /cave/tools/tv.py /config/cave/tv.yaml --heating /config/cave/heating.yaml \\
+        [--lamps /config/cave/lamps.yaml]
 
 The file, version 1::
 
@@ -24,6 +25,9 @@ The file, version 1::
       until: "21:00"
       volume: 25                          # percent; required without, refused with receiver
       minutes: 120                        # optional, 15 to 360; not with playlist
+    film_lamp:                            # optional: a lamp that follows a film (F13)
+      lamp: reading_lamp                  # the id of a lamp of lamps.yaml
+      apps: ["Netflix"]                   # the apps in which a film plays, as cast names them
 
 Exit status 0 means the file is valid; one line on standard output says so. Exit status 1 means it
 is not valid or cannot be read: standard error gets one line saying so, followed by every problem
@@ -33,7 +37,9 @@ called wrongly.
 Nothing here is Home Assistant's: the automations call ``media_player.turn_off``,
 ``nfandroidtv.send_message`` and ``input_text.set_value`` on the parcels' helper, and with
 ``welcome`` the one automation of F8 to F11 calls ``media_player.turn_on``, ``volume_set`` and
-``play_media`` and presses the off button (the plan's acceptance holds them to that). With ``room``,
+``play_media`` and presses the off button (the plan's acceptance holds them to that). With
+``film_lamp`` the automation of F13 calls ``turn_off`` and ``turn_on`` of its lamp's domain on that
+lamp and nothing else. With ``room``,
 or a place in ``plan.yaml``, the automation of F16 calls ``media_player.turn_on`` on a person's
 press.
 
@@ -64,8 +70,10 @@ else:
 
 CURRENT_VERSION: Final = 1
 TOP_KEYS: Final = frozenset(
-    {"version", "name", "tv", "room", "cast", "notify", "receiver", "welcome"}
+    {"version", "name", "tv", "room", "cast", "notify", "receiver", "welcome", "film_lamp"}
 )
+FILM_KEYS: Final = frozenset({"lamp", "apps"})
+MOST_APPS: Final = 20
 WELCOME_KEYS: Final = frozenset(
     {"video", "playlist", "starts", "from", "until", "volume", "minutes"}
 )
@@ -110,6 +118,9 @@ WELCOME_ID: Final = "cave_tv_welcome"
 MESSAGE_ID: Final = "cave_tv_message"
 PARCELS_ID: Final = "cave_tv_parcels"
 OFF_ALIAS: Final = "Cave: TV off"
+FILM_ID: Final = "cave_tv_film_lamp"
+FILM_ALIAS: Final = "Cave: TV film lamp"
+"""Fixed: the recorder leaves the automation out by the entity ID it gets from it (F5)."""
 ON_ID: Final = "cave_tv_on"
 ON_ALIAS: Final = "Cave: TV on"
 """The entity IDs of the three automations follow from their aliases; each asks after the other."""
@@ -158,6 +169,14 @@ PLAYLIST_WATCH_SECONDS: Final = 24 * 60 * 60
 QUIET_END: Final = 7
 QUIET_START: Final = 22
 MOST_PARCELS: Final = 10
+FILM_PLAY_SECONDS: Final = 60
+"""How long a film that starts to buffer is waited for until ``cast`` says ``playing`` (F13)."""
+FILM_STOPPED_SECONDS: Final = 3
+"""``paused``, ``idle`` or ``off`` this long ends the film's darkness, ``unavailable`` this long
+ends the run (F13)."""
+FILM_MOST_SECONDS: Final = 5 * 60 * 60
+MUSIC_SECONDS: Final = 120
+"""The music of F8 to F11 is no film for this long after its run was triggered (F13)."""
 CARRIERS: Final = {
     "dhl": "DHL",
     "hermes": "Hermes",
@@ -218,6 +237,15 @@ class Welcome:
 
 
 @dataclass(frozen=True)
+class FilmLamp:
+    """The lamp that follows a film (F13): the id of a lamp of ``lamps.yaml`` and the apps, as
+    ``cast`` names them, in which a film plays."""
+
+    lamp: str
+    apps: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Household:
     """What the TV's file reads of ``heating.yaml``: nothing else of it."""
 
@@ -272,6 +300,7 @@ class Tv:
     notify: str | None = None
     receiver: bool = False
     welcome: Welcome | None = None
+    film_lamp: FilmLamp | None = None
     version: int = CURRENT_VERSION
     room: str | None = None
     placed: bool = False
@@ -417,6 +446,52 @@ def _welcome(
     )
 
 
+def _film_lamp(
+    data: Mapping[Any, Any], lamps: Collection[str] | None, errors: list[str]
+) -> FilmLamp | None:
+    """The mapping ``film_lamp``; ``lamps`` are the ids of ``lamps.yaml``, ``None`` without it."""
+    raw = data.get("film_lamp")
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        errors.append('field "film_lamp": must be a mapping of lamp and apps')
+        return None
+    before = len(errors)
+    if data.get("cast") is None:
+        errors.append('field "film_lamp": needs "cast", the TV\'s media_player of Google Cast')
+    for key in raw:
+        if key not in FILM_KEYS:
+            errors.append(
+                f"{_key_name('film_lamp.', key)}; the known fields are: "
+                f"{', '.join(sorted(FILM_KEYS))}"
+            )
+    lamp = raw.get("lamp")
+    if lamps is None:
+        errors.append('field "film_lamp": needs a cave/lamps.yaml with the lamp')
+    elif not isinstance(lamp, str) or lamp not in lamps:
+        known = ", ".join(f'"{item}"' for item in lamps) or "none"
+        errors.append(
+            f'field "film_lamp.lamp": must be the id of a lamp of lamps.yaml, but is '
+            f"{_describe(lamp)}; its lamps are: {known}"
+        )
+    apps = raw.get("apps")
+    if not isinstance(apps, list) or not 1 <= len(apps) <= MOST_APPS:
+        errors.append(
+            f'field "film_lamp.apps": must be a list of 1 to {MOST_APPS} app names, as "cast" '
+            "shows them"
+        )
+    else:
+        for number, app in enumerate(apps, start=1):
+            where = f'field "film_lamp.apps", entry {number}'
+            if not isinstance(app, str) or not app.strip() or not app.isprintable():
+                errors.append(f"{where}: must be the name of an app, one line of text")
+            elif app in apps[: number - 1]:
+                errors.append(f"{where}: is already in the list")
+    if len(errors) > before:
+        return None
+    return FilmLamp(lamp=str(lamp), apps=tuple(cast(list[str], apps)))
+
+
 def _room(data: Mapping[Any, Any], household: Household, errors: list[str]) -> str | None:
     """``room``, as a lamp names its own: a room of ``rooms``, which has a page."""
     room = data.get("room")
@@ -444,11 +519,13 @@ def parse(
     used: Mapping[str, str] | None = None,
     household: Household | None = None,
     noted: Collection[str] = (),
+    lamps: Collection[str] | None = None,
 ) -> Tv:
     """Validate a parsed ``tv.yaml`` against the texts of ``heating.yaml``
     (``cameras.used_entities``) and, for ``welcome``, its ``presence``. ``noted`` is what
     ``heating.yaml`` names only in ``leaving_note.also``, where the TV itself (``tv``) may stand.
-    Raises ``TvError`` with every problem found."""
+    ``lamps`` are the ids of the lamps of ``lamps.yaml``, for ``film_lamp``. Raises ``TvError``
+    with every problem found."""
     if data is None:
         raise TvError(['the file is empty; it needs at least "version: 1", "name" and "tv"'])
     if not isinstance(data, Mapping):
@@ -497,6 +574,7 @@ def parse(
         errors.append('field "receiver": must be true or false')
         receiver = False
     welcome = _welcome(data, receiver, household, errors)
+    film_lamp = _film_lamp(data, lamps, errors)
     room = _room(data, household or Household(), errors)
     if errors:
         raise TvError(errors)
@@ -507,6 +585,7 @@ def parse(
         notify=data.get("notify"),
         receiver=receiver,
         welcome=welcome,
+        film_lamp=film_lamp,
         version=version,
         room=room,
     )
@@ -520,14 +599,27 @@ def _without_also(heating: object) -> object:
     return {**heating, "leaving_note": {key: note[key] for key in note if key != "also"}}
 
 
-def load(path: Path, heating_file: Path) -> Tv:
-    """Read and validate a ``tv.yaml`` against the ``heating.yaml`` it is applied with."""
+def _lamp_ids(path: Path) -> tuple[str, ...]:
+    """The ids of the lamps of ``lamps.yaml``, which its own validator judges."""
+    data = read_file(path)
+    listed = data.get("lamps") if isinstance(data, Mapping) else None
+    return tuple(
+        lamp["id"]
+        for lamp in (listed if isinstance(listed, list) else [])
+        if isinstance(lamp, Mapping) and isinstance(lamp.get("id"), str)
+    )
+
+
+def load(path: Path, heating_file: Path, lamps_file: Path | None = None) -> Tv:
+    """Read and validate a ``tv.yaml`` against the ``heating.yaml`` it is applied with and, for
+    ``film_lamp``, the ``lamps.yaml`` (``None``: the home has none)."""
     heating = read_file(heating_file)
     used = camera_file.used_entities({"heating.yaml": heating})
     elsewhere = camera_file.used_entities({"heating.yaml": _without_also(heating)})
     data = read_file(path)
+    lamps = None if lamps_file is None else _lamp_ids(lamps_file)
     try:
-        return parse(data, used, household_of(heating), used.keys() - elsewhere.keys())
+        return parse(data, used, household_of(heating), used.keys() - elsewhere.keys(), lamps)
     except TvError as err:
         raise TvError([f"{path}: {error}" for error in err.errors]) from None
 
@@ -1251,16 +1343,155 @@ def welcome_automation(
     }
 
 
+def _cast_in(cast_entity: str, *states: str) -> str:
+    listed = ", ".join(f"'{state}'" for state in states)
+    return f"states('{cast_entity}') in [{listed}]"
+
+
+def film_automation(
+    tv: Tv, film: FilmLamp, lamp: lamp_file.Lamp, heating: lamp_file.Heating
+) -> dict[str, Any]:
+    """F13: a lamp goes off when a film starts, and on again at a pause or the end.
+
+    A film starts when ``cast`` leaves a stopped state for ``playing``, also over ``buffering``;
+    ``buffering`` between two ``playing`` is no new start, so a lamp that was switched by hand
+    stays. The run waits for ``playing``, switches the lamp off, confirms that the plug reports
+    it, and waits for the first of the table's events. Only ``stopped`` and ``tv_off`` (and a
+    film that had stopped before the wait began) may switch the lamp on again, and only after
+    the lamp is still ``off``, neither off button was pressed, the ``off_at`` of ``dusk`` has not
+    passed and somebody is home (B9). The lamp's one actions are ``turn_off`` and ``turn_on``;
+    nothing of the TV is switched. No trace is kept: it would hold what is watched (F5)."""
+    cast_entity = str(tv.cast)
+    entity = lamp.entity
+    stopped_states = ("paused", "idle", "off")
+    lost_states = ("unavailable", "unknown")
+    tv_on = f"is_state('{tv.tv}', 'on')"
+    tv_off = f"is_state('{tv.tv}', 'off')"
+    stopped = f"({tv_off} or {_cast_in(cast_entity, *stopped_states)})"
+    lost = (
+        f"({_cast_in(cast_entity, *lost_states)} or "
+        f"states('{tv.tv}') in ['unavailable', 'unknown'])"
+    )
+    playing = f"is_state('{cast_entity}', 'playing')"
+    apps = ", ".join(_literal(app) for app in film.apps)
+    buttons = (lamp_file.EVERYTHING_OFF_BUTTON, lamp_file.GOOD_NIGHT_BUTTON)
+    pressed = " or ".join(f"as_timestamp(states('{b}'), 0) >= began" for b in buttons)
+    lamp_on = f"is_state('{entity}', 'on')"
+    off_call = {"action": f"{lamp.domain}.turn_off", "target": {"entity_id": entity}}
+    film_conditions = [
+        _template("A film plays", f"{playing} and {tv_on}"),
+        _template("In one of the apps", f"state_attr('{cast_entity}', 'app_name') in [{apps}]"),
+        _template("The lamp is on", lamp_on),
+        _template("Not switched off meanwhile", f"not ({pressed})"),
+    ]
+    if tv.welcome is not None:
+        last = f"state_attr('{WELCOME_AUTOMATION}', 'last_triggered')"
+        film_conditions.append(
+            _template(
+                "Not the music of coming home",
+                f"as_timestamp(now()) - as_timestamp({last}, 0) > {MUSIC_SECONDS}",
+            )
+        )
+    ends: list[dict[str, Any]] = [
+        {
+            "trigger": "state",
+            "id": "stopped",
+            "entity_id": cast_entity,
+            "to": list(stopped_states),
+            "for": {"seconds": FILM_STOPPED_SECONDS},
+        },
+        {"trigger": "state", "id": "tv_off", "entity_id": tv.tv, "to": "off"},
+        {
+            "trigger": "state",
+            "id": "lost",
+            "entity_id": cast_entity,
+            "to": list(lost_states),
+            "for": {"seconds": FILM_STOPPED_SECONDS},
+        },
+        {
+            "trigger": "state",
+            "id": "lost",
+            "entity_id": tv.tv,
+            "to": list(lost_states),
+            "for": {"seconds": FILM_STOPPED_SECONDS},
+        },
+        {"trigger": "state", "id": "lamp", "entity_id": entity, "from": "off", "to": None},
+        {"trigger": "button.pressed", "id": "button", "target": {"entity_id": list(buttons)}},
+        *lamp_file.becomes_away_triggers(heating),
+    ]
+    back = [
+        _template("The lamp was left off", f"is_state('{entity}', 'off')"),
+        _template("Neither off button was pressed", f"not ({pressed})"),
+    ]
+    if lamp.dusk is not None:
+        ends.append({"trigger": "time", "id": "off_at", "at": f"{lamp.dusk.off_at}:00"})
+        back.append(
+            _template(
+                "The off time has not passed",
+                f"(as_timestamp(today_at('{lamp.dusk.off_at}')) - "
+                f"(86400 if as_timestamp(today_at('{lamp.dusk.off_at}')) > as_timestamp(now()) "
+                "else 0)) < began",
+            )
+        )
+    return {
+        "id": FILM_ID,
+        "alias": FILM_ALIAS,
+        "trace": {"stored_traces": 0},
+        "description": f"F13: a lamp follows a film on the TV. {MADE}",
+        "mode": "single",
+        "max_exceeded": "silent",
+        "triggers": [
+            {
+                "trigger": "state",
+                "entity_id": cast_entity,
+                "from": list(stopped_states),
+                "to": ["playing", "buffering"],
+            }
+        ],
+        "conditions": [_template("The TV and the lamp are on", f"{tv_on} and {lamp_on}")],
+        "actions": [
+            {"variables": {"began": "{{ as_timestamp(now()) }}"}},
+            _wait(playing, FILM_PLAY_SECONDS, go_on=False),
+            *film_conditions,
+            {**off_call, "continue_on_error": True},
+            _wait(f"is_state('{entity}', 'off')", lamp_file.REPORT_SECONDS, go_on=False),
+            {
+                "alias": "Stopped already",
+                "if": [_template("Stopped or lost", f"{stopped} or {lost}")],
+                "then": [
+                    _wait(f"not ({stopped} or {lost})", FILM_STOPPED_SECONDS, go_on=True),
+                ],
+            },
+            {"variables": {"ended": f"{{{{ {stopped} }}}}"}},
+            _template("Neither cast nor TV is lost", f"{tv_off} or not {lost}"),
+            {
+                "alias": "Until the film stops, or the lamp is somebody else's",
+                "wait_for_trigger": ends,
+                "timeout": {"seconds": f"{{{{ 0 if ended else {FILM_MOST_SECONDS} }}}}"},
+                "continue_on_timeout": True,
+            },
+            _template(
+                "The film stopped",
+                "ended or (wait.trigger is not none and wait.trigger.id in ['stopped', 'tv_off'])",
+            ),
+            *back,
+            *lamp_file.someone_home_conditions(heating),
+            {"action": f"{lamp.domain}.turn_on", "target": {"entity_id": entity}},
+        ],
+    }
+
+
 def automations(
     tv: Tv,
     household: Household | None = None,
     lamps: Sequence[str] = (),
     looked: Sequence[str] = (),
+    lit: lamp_file.Lamps | None = None,
 ) -> list[dict[str, Any]]:
     """The off's automation, for a TV in a room or on the plan "Switch on"'s, with ``notify``
     the messages' and the parcels', and with ``welcome`` the music's, which needs the ``household``,
-    the ``lamps`` that B3 switches off and of the lamps those with ``lived_in`` (``looked``); with
-    stable ids."""
+    the ``lamps`` that B3 switches off and of the lamps those with ``lived_in`` (``looked``), and
+    with ``film_lamp`` its lamp's, of ``lit``, the applied ``lamps.yaml``; with stable ids."""
     found = [off_automation(tv)]
     if tv.switchable:
         found.append(on_automation(tv))
@@ -1270,6 +1501,11 @@ def automations(
         if household is None:
             raise TvError(['field "welcome": needs the heating.yaml it is applied with'])
         found.append(welcome_automation(tv, tv.welcome, household, lamps, looked))
+    if tv.film_lamp is not None:
+        known = {lamp.id: lamp for lamp in lit.lamps} if lit is not None else {}
+        if lit is None or tv.film_lamp.lamp not in known:
+            raise TvError(['field "film_lamp": needs the lamps.yaml with its lamp'])
+        found.append(film_automation(tv, tv.film_lamp, known[tv.film_lamp.lamp], lit.heating))
     return found
 
 
@@ -1292,13 +1528,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--heating", type=Path, required=True, help="the heating.yaml it is applied with"
     )
+    parser.add_argument("--lamps", type=Path, help="the lamps.yaml it is applied with, if any")
     try:
         args = parser.parse_args(argv)
     except SystemExit as stop:
         return EXIT_USAGE if stop.code else EXIT_VALID
     path: Path = args.file
     try:
-        tv = load(path, args.heating)
+        tv = load(path, args.heating, args.lamps)
     except TvError as err:
         count = len(err.errors)
         sys.stderr.write(f"{path} is not valid ({count} problem{'s' if count != 1 else ''}):\n")
@@ -1307,8 +1544,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_INVALID
     messages = "with" if tv.notify else "without"
     music = ", music when coming home" if tv.welcome else ""
+    film = ", a lamp follows a film" if tv.film_lamp else ""
     sys.stdout.write(
-        f"{path} is valid: version {tv.version}, {messages} messages on the TV{music}.\n"
+        f"{path} is valid: version {tv.version}, {messages} messages on the TV{music}{film}.\n"
     )
     return EXIT_VALID
 

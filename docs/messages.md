@@ -1096,6 +1096,8 @@ table, then this page.
 | Plays music on the TV when somebody comes home. | Spielt Musik am Fernseher, wenn jemand heimkommt. |
 | A playlist instead of one video | Playlist statt eines Videos |
 | Starts a different song of a playlist each time. | Beginnt jedes Mal mit einem anderen Lied einer Playlist. |
+| A lamp follows the film | Lampe folgt dem Film |
+| A lamp goes off when a film starts and on again at a pause. | Eine Lampe geht beim Start eines Films aus und bei einer Pause wieder an. |
 | TV in its room | Fernseher im Zimmer |
 | On or off and a switch for both, on the room's page or on the floor plan. | An oder aus und beides schaltbar, auf der Seite des Zimmers oder im Grundriss. |
 | Sound through a receiver | Ton über einen Receiver |

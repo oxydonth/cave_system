@@ -244,6 +244,7 @@ LEFT_OUT = (
     "input_text.cave_tv_parcels",
     "automation.cave_tv_shows_today_s_parcels",
     "automation.cave_tv_music_when_coming_home",
+    "automation.cave_tv_film_lamp",
     "input_button.cave_tv_on",
     "automation.cave_tv_on",
     "device_tracker.max_phone",
@@ -332,6 +333,7 @@ def test_the_package_removes_the_rows_of_exactly_what_the_recorder_leaves_out() 
         "input_text.cave_tv_parcels",
         "automation.cave_tv_shows_today_s_parcels",
         "automation.cave_tv_music_when_coming_home",
+        "automation.cave_tv_film_lamp",
         "input_button.cave_tv_on",
         "automation.cave_tv_on",
     ]

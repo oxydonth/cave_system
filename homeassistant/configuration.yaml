@@ -115,6 +115,8 @@ recorder:
       - automation.cave_tv_shows_today_s_parcels
       # It runs only when somebody comes home, and its link names the video (rule F12).
       - automation.cave_tv_music_when_coming_home
+      # It runs with a film in one of the apps: a history of what is watched when (rule F5).
+      - automation.cave_tv_film_lamp
       # "Switch on" (rule F16): the button's state and the runs say when the TV went on (F5).
       - input_button.cave_tv_on
       - automation.cave_tv_on
