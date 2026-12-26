@@ -611,16 +611,25 @@ def test_a_machine_shows_its_state_and_a_tap_only_opens_it(
 
 
 def _parcel(carrier: str, status: str = "announced", days: int | None = 0, **more: Any) -> Any:
-    """One line of sensor.cave_parcels, ``days`` from today."""
-    day = None if days is None else (date.today() + timedelta(days=days)).isoformat()
-    base = {"carrier": carrier, "status": status, "day": day, "day_latest": None}
+    """One line of sensor.cave_parcels, ``days`` from today: `_show` makes the date of it.
+
+    Most lines are made when this file is loaded, and a run may pass midnight after that.
+    """
+    base = {"carrier": carrier, "status": status, "day": days, "day_latest": None}
     return base | {"from": None, "until": None, "overdue": False} | more
+
+
+def _dated(line: Any) -> Any:
+    """The line with its days, counted from today, as dates."""
+    today = date.today()
+    days = {key: line[key] for key in ("day", "day_latest") if isinstance(line[key], int)}
+    return line | {key: (today + timedelta(days=n)).isoformat() for key, n in days.items()}
 
 
 def _show(card: cards.Card, waiting: int, lines: list[Any]) -> None:
     card.js(
         "([n, l]) => { S('sensor.cave_parcels', n, {parcels: l, listed: l.length}); push(); }",
-        [str(waiting), lines],
+        [str(waiting), [_dated(line) for line in lines]],
     )
     card.wait(100)
 
@@ -676,7 +685,7 @@ FIVE = [
         (  # a window of today before "by" a day whose first day has come
             2,
             [
-                _parcel("dpd", days=-1, day_latest=date.today().isoformat()),
+                _parcel("dpd", days=-1, day_latest=0),
                 _parcel("ups", days=0, until="12:00"),
             ],
             "2 parcels · UPS today by 12:00",
