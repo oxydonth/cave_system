@@ -101,6 +101,10 @@ ROWS: Final[tuple[Row, ...]] = (
              off="learns_only", runs=None),
     _heating("holiday", "holiday", _HEATING_GUIDE, block=True, runs="sensor.cave_holiday"),
     _heating("holiday_calendar", "holiday.calendar", _HEATING_GUIDE, needs=("holiday",)),
+    _heating("days_off", "days_off", _HEATING_GUIDE, block=True,
+             runs="switch.cave_day_off_tomorrow"),
+    _heating("public_holidays", "days_off.public_holidays", _HEATING_GUIDE,
+             needs=("days_off",)),
     _heating("guest_mode", "guest_mode", "docs/phone-and-remote.md"),
     _heating("guest_new_device", "guest_mode.ask_new_devices", "docs/phone-and-remote.md",
              needs=("guest_mode",)),
@@ -253,7 +257,7 @@ NEEDS: Final[Mapping[str, tuple[str, Callable[[Files], bool]]]] = {
         name: (f"`{name}`", _block(name))
         for name in (
             "insights", "preheat", "holiday", "mould", "window_reminder", "summer_hints",
-            "leaving_note", "guest_mode", "outdoor_temperature", "outdoor_humidity",
+            "leaving_note", "guest_mode", "days_off", "outdoor_temperature", "outdoor_humidity",
         )
     },
     "presence": ("`presence`", lambda files: bool(files.get("heating", {}).get("presence"))),
@@ -430,10 +434,11 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
                 "presence", "outdoor_temperature", "outdoor_humidity", "summer", "insights",
                 "preheat", "window_reminder", "holiday", "mould", "watched_rooms",
                 "airing_reminder", "leaving_note", "radiator_check", "summer_hints", "dry_air",
-                "guest_mode",
+                "guest_mode", "days_off",
             )
         },
     },
+    "cave_heating._DAYS_OFF_KEYS": _is("public_holidays", "public_holidays"),
     "cave_heating._ROOM_KEYS": {
         **_no(_NAMING, "id name trvs temperature_sensor humidity_sensor windows schedule"),
         **_no(

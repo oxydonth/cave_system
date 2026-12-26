@@ -73,6 +73,7 @@ def _everything(golden: dict[str, Home]) -> Home:
         window_reminder={},
         airing_reminder={},
         holiday={},
+        days_off={"public_holidays": "calendar.public_holidays"},
         outdoor_humidity="sensor.outdoor_humidity",
         watched_rooms=[
             {

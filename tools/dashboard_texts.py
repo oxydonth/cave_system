@@ -82,6 +82,16 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Keeps every room low until shortly before you return.",
         "Hält alle Räume niedrig, bis kurz vor der Rückkehr.",
     ),
+    "extras_days_off_name": _("Day off", "Freier Tag"),
+    "extras_days_off_what": _(
+        "On a day you choose, rooms with a schedule helper follow their Sunday.",
+        "An einem gewählten Tag folgen Räume mit einem Zeitplan-Helfer ihrem Sonntag.",
+    ),
+    "extras_public_holidays_name": _("Public holidays", "Feiertage"),
+    "extras_public_holidays_what": _(
+        "Does the same on the public holidays of a calendar.",
+        "Macht dasselbe an den Feiertagen eines Kalenders.",
+    ),
     "extras_guest_mode_name": _("Guest mode", "Gastmodus"),
     "extras_guest_mode_what": _(
         "While a guest stays, the home keeps running when you leave.",
@@ -806,6 +816,23 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "week_preheat_text": _(
         "With pre-heat on, a room may start to warm up earlier.",
         "Mit Vorheizen kann ein Raum früher anfangen aufzuheizen.",
+    ),
+    # --- public holidays and days off, above the week ---
+    "day_off_today_public": _(
+        "**Today** is a public holiday: the rooms follow their Sunday.",
+        "**Heute** ist Feiertag: Die Räume folgen ihrem Sonntag.",
+    ),
+    "day_off_today_chosen": _(
+        "**Today** is a day off: the rooms follow their Sunday.",
+        "**Heute** ist ein freier Tag: Die Räume folgen ihrem Sonntag.",
+    ),
+    "day_off_tomorrow_public": _(
+        "**Tomorrow** is a public holiday: the rooms follow their Sunday.",
+        "**Morgen** ist Feiertag: Die Räume folgen ihrem Sonntag.",
+    ),
+    "day_off_tomorrow_chosen": _(
+        "**Tomorrow** is a day off: the rooms follow their Sunday.",
+        "**Morgen** ist ein freier Tag: Die Räume folgen ihrem Sonntag.",
     ),
     # --- the mould guard ---
     "mould_risk": _(
