@@ -86,6 +86,25 @@ def test_the_results_of_every_part_reach_the_job_that_checks_them():
     assert "continue-on-error" not in json.dumps([check, kept, read])
 
 
+def test_no_failure_of_a_check_is_tolerated():
+    """A tolerated failure leaves a job green, and `ci-ok` with it. Only the login to ghcr.io may
+    fail: what is pulled then is pulled without it."""
+    for name, job in JOBS.items():
+        assert "continue-on-error" not in job, name
+        tolerated = [step for step in job.get("steps", []) if "continue-on-error" in step]
+        assert all("docker/login-action" in step["uses"] for step in tolerated), name
+    for job in (PARTS, TOGETHER):
+        runs = "\n".join(step.get("run", "") for step in job["steps"])
+        assert "||" not in runs
+        assert "set +e" not in runs
+
+
+def test_missing_results_fail_and_a_part_run_again_replaces_its_own():
+    [kept] = [step for step in PARTS["steps"] if "upload-artifact" in step.get("uses", "")]
+    assert kept["with"]["if-no-files-found"] == "error"
+    assert kept["with"]["overwrite"] is True
+
+
 def test_the_job_that_checks_the_parts_also_runs_when_one_failed():
     assert set(TOGETHER["needs"]) == {"lint", "test-part"}
     assert TOGETHER["if"] == PARTS["if"]
