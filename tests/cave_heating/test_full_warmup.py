@@ -438,6 +438,7 @@ ROOMS: dict[str, dict[str, float]] = {
     "4 K, strong": {"bias": 4.0},
     "7 K, strong": {"bias": 7.0},
     "2 K, slow valve": {"bias": 2.0, "heat": 1.5, "band": 6.0},
+    "7 K, slow valve": {"bias": 7.0, "heat": 1.5, "band": 3.0},
 }
 NEVER = 10_000
 

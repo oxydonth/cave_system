@@ -1028,6 +1028,8 @@ table, then this page.
 | Counts a thermostat's window detection for a room. | Zählt die Fensterkennung eines Thermostats für einen Raum. |
 | Room sensor correction | Fühler-Korrektur |
 | Heats by the room sensor, not by the thermostat's own. | Heizt nach dem Raumsensor statt nach dem Fühler am Thermostat. |
+| Warm up at full power | Mit voller Kraft aufheizen |
+| Opens the radiators of a cold room at once instead of step by step. | Öffnet die Heizkörper eines kalten Raums sofort statt in Schritten. |
 | Rooms where airing brings damp | Räume, in die Lüften Feuchte bringt |
 | Warns against airing them when the summer air would dampen them. | Warnt vor dem Lüften, wenn die Sommerluft sie feuchter machen würde. |
 | Rooms that keep their schedule on leaving | Räume, die beim Gehen beim Zeitplan bleiben |

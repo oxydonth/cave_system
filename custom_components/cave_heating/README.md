@@ -73,6 +73,7 @@ rooms:
       - entity: climate.arbeitszimmer_heizung   # a FRITZ!Smart Thermo 302
     temperature_sensor: sensor.arbeitszimmer_temperature   # a Bluetooth thermometer
     sensor_correction: true     # optional; see "The room-sensor correction" below
+    full_warmup: true           # optional; warmed up at full power, see there
   - id: guest_room
     name: Gästezimmer
     trvs:
@@ -191,7 +192,8 @@ timing: {}                      # optional; see below
 | `leaving_note.recipients` | none | As `airing_reminder.recipients`. |
 | `damp_in_summer` (a room of `rooms` or `watched_rooms`) | false | A room where airing in summer can bring damp in, such as a basement. Needs `temperature_sensor`, `humidity_sensor`, `outdoor_humidity` and `summer_hints`. |
 | `rooms[].sensor_correction` | `false` | `true`: the target sent to the room's thermostats is corrected from its `temperature_sensor`, so that the room reaches its target where the sensor is (below). Needs `temperature_sensor`; refused where a thermostat of the room has an `external_temperature`. |
-| `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 5. It is sent in whole steps of the room's thermostats, so a maximum below their step, such as 0.5 for thermostats that take whole degrees, sends nothing; the correction reaches the maximum and holds there (`holding`). |
+| `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 6. It is sent in whole steps of the room's thermostats, so a maximum below their step, such as 0.5 for thermostats that take whole degrees, sends nothing; the correction reaches the maximum and holds there (`holding`). |
+| `rooms[].full_warmup` | `false` | `true`, only with `sensor_correction: true`: a room clearly below its target is sent the target plus its whole `sensor_correction_max` at once, instead of in steps ("Warm up at full power" below). |
 | `watched_rooms` | none | Rooms without a thermostat, watched and never heated (below, "Rooms without a thermostat"), each with `id` (as a room's, distinct from every room's and each other's; an entry of `window_reminder.other_rooms` with the same id holds the same room's window contacts), `name`, `temperature_sensor` (required; not a heated room's `sensor.cave_<room>_temperature`) and `humidity_sensor` (optional; not the `temperature_sensor` and not another watched room's), both `sensor` entities, and `mould` (optional, only with the `mould` block: `false` leaves the room out of the guard, `true` needs its `humidity_sensor`). Without it nothing of it exists. |
 | `rooms[].mould` | `true` with both sensors | Only with the block. `false` leaves the room out; `true` needs `temperature_sensor` and `humidity_sensor`. |
 
@@ -1411,8 +1413,35 @@ section 5.13):
 - Not with the FRITZ!Box's automatic offset from a FRITZ!Smart Control 440, nor with an offset set
   by hand in the box: both correct the same difference.
 
-To switch it off, remove `sensor_correction` from the room and run `./cave apply`; the room's own
-target is sent at once.
+To switch it off, remove `sensor_correction` from the room (and `full_warmup` with it) and run
+`./cave apply`; the room's own target is sent at once.
+
+### Warm up at full power
+
+The correction needs hours to climb, each morning anew. `full_warmup: true` beside
+`sensor_correction: true` spares the room that:
+
+- **At once instead of in steps.** At comfort, in a pre-heat, a warm-up or a boost, a room at least
+  1.0 K below its target is sent the target plus the whole `sensor_correction_max`, until it is
+  0.2 K below. `sensor_correction_state` then shows `full`, and `sensor_correction` the K added.
+- **It remembers** the correction that last held the room, and begins with it after eco, away, a
+  holiday or the mould protection. The first day with the key is therefore as without it: the
+  controller learns that value first. It forgets it when the room's sensor or thermostats change.
+- **It stops** when the room sensor has not reported for 30 minutes, when its reading falls by
+  0.5 K within 30 minutes (a window without a contact), with a window pause, a lower target, a
+  target set at the dial or in the app, or the room switched off. After it ended because the room
+  is warm or falls, it waits an hour.
+- **If the server stops meanwhile,** the thermostat keeps the last target, at most
+  `sensor_correction_max` above the room's, until the server is back or someone turns the dial. In
+  a simulation the room then became up to 3.3 K too warm with a maximum of 5 and 1.8 K with 3
+  (without the key 1.3 and 0.7 K); on a day that turns mild 4.3 and 2.6 K (3.3 and 2.3 K).
+
+A room that stays short of its target with a maximum of 5 can be given 6: 22 °C and 6 K are the
+28 °C a FRITZ! thermostat accepts. A room that arrives gains nothing from a higher maximum.
+
+The pre-heat learns the faster warm-ups by itself; for the first two weeks it begins too early
+rather than too late. The weak radiator check compares a warm-up with the full target only with
+others like it, so after a change of the key it says nothing of the room until it has 8 of them.
 
 ## Adding a feature
 
@@ -1474,8 +1503,8 @@ mould guard, the airing reminder and the version. It leaves out what says whethe
 so that it can be attached to an issue: the presence entities' readings, since when nobody has been
 home and whether the home counts as occupied, the home's mode with who set it and its hold, each
 room's preset and reason, its target and the targets of its thermostats (wanted, queued and last
-confirmed), what holds its sensor correction, what that remembers from before a setback and the
-target it saw last, whether an override waits for someone to come home, whether the window
+confirmed), what holds its sensor correction, what that remembers from before a setback, since when
+it may send the full target of a warm-up or pauses, and the target it saw last, whether an override waits for someone to come home, whether the window
 reminder's leaving message was sent, whether a holiday is set, its dates and when its warm-up began,
 the airing reminder's days (the day it judged last, the day that waits and what it found), of the
 "Dry air" hint its message, to whom and when it went, whether it stands and whether the spell was
@@ -1511,7 +1540,8 @@ sensor correction it keeps the correction, what it was before the home went away
 override a turned dial made it give way to, and when
 it last moved or was confirmed by a fresh reading (renewed at least every hour); it is applied again
 at the start, also before the room sensor has reported, and dropped when that time lies more than
-`sensor_stale` back or no fresh reading comes within it. For the
+`sensor_stale` back or no fresh reading comes within it. With `full_warmup: true` it also keeps the
+remembered correction, the pause and, for a running full target, the sensor's last report. For the
 mould guard it keeps its switch and temperature, and per room the level, the time of its last
 reading (to the quarter hour), since when it is high, whether its notification was sent and its
 text, and whether it needs protection; the readings themselves are read again, and nothing of it

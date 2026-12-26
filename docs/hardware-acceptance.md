@@ -916,7 +916,7 @@ thermostat that reads up to 2 K above the room; how a real one answers is what t
   the room is within 0.3 K of its target, and how far above it went on the way.
 - [ ] **It stays calm.** In the thermostat's **History**, the targets the thermostat received in
   that day: how many, never more than 3 K above the room's target, never more than 0.5 K a quarter
-  of an hour. In the evening, after the change to eco, `sensor_correction_state` shows `holding`
+  of an hour (without `full_warmup`). In the evening, after the change to eco, `sensor_correction_state` shows `holding`
   until the room has cooled.
 - [ ] **The display.** What the thermostat's own display shows (the corrected target) and whether
   the box's app shows the same.
@@ -937,12 +937,20 @@ thermostat that reads up to 2 K above the room; how a real one answers is what t
   temperature and where it settled (within about 0.5 K of the away or holiday temperature, if it had
   time to cool that far), and that `sensor_correction` was the value from before within a minute of
   the return or the warm-up.
+- [ ] **Warm up at full power,** for a room that also has `full_warmup: true`. On the second
+  morning or later, after a night of eco: `sensor_correction_state` shows `full` and the
+  thermostat's **History** one target, the room's plus `sensor_correction_max`, until the room is
+  0.2 K below its target. Compare the time to 0.2 K below, the highest temperature after it and the
+  targets received with a morning without the key, at about the same outdoor temperature. Note
+  whether the thermostat's own reading stays below the target it has: once it reads that target,
+  it closes the valve, and only a larger `sensor_correction_max` opens it further.
 - Result: hours to within 0.3 K ______ ; above the target on the way ______ K ; targets received
   in the day ______ ; correction at rest ______ K ; display shows ______ ; dial: override and hand:
   yes / no ; sensor gone: room's target sent: yes / no ; morning overshoot ______ K ; slow
-  hunting: yes / no ; settled away at ______ K above the away temperature.
+  hunting: yes / no ; settled away at ______ K above the away temperature ; with the full target: minutes to
+  0.2 K below ______ (without ______ ), above the target ______ K, targets received ______ .
 - **Do with it.** A room that does not reach its target with `sensor_correction` at 3.0 needs a
-  larger `sensor_correction_max` (up to 5). A room that swings around its target by more than half
+  larger `sensor_correction_max` (up to 6). A room that swings around its target by more than half
   a degree for hours, or targets sent more often than the rule allows, is a defect to report with
   the diagnostics download of `cave_heating`.
 
