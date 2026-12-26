@@ -432,6 +432,11 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "A lamp goes off when a film starts and on again at a pause.",
         "Eine Lampe geht beim Start eines Films aus und bei einer Pause wieder an.",
     ),
+    "extras_tv_off_leaving_name": _("TV off on leaving", "Fernseher aus beim Gehen"),
+    "extras_tv_off_leaving_what": _(
+        "Switches the TV off on leaving.",
+        "Schaltet den Fernseher beim Gehen aus.",
+    ),
     "extras_tv_room_name": _("TV in its room", "Fernseher im Zimmer"),
     "extras_tv_room_what": _(
         "On or off and a switch for both, on the room's page or on the floor plan.",

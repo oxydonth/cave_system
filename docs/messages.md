@@ -1106,6 +1106,8 @@ table, then this page.
 | Starts a different song of a playlist each time. | Beginnt jedes Mal mit einem anderen Lied einer Playlist. |
 | A lamp follows the film | Lampe folgt dem Film |
 | A lamp goes off when a film starts and on again at a pause. | Eine Lampe geht beim Start eines Films aus und bei einer Pause wieder an. |
+| TV off on leaving | Fernseher aus beim Gehen |
+| Switches the TV off on leaving. | Schaltet den Fernseher beim Gehen aus. |
 | TV in its room | Fernseher im Zimmer |
 | On or off and a switch for both, on the room's page or on the floor plan. | An oder aus und beides schaltbar, auf der Seite des Zimmers oder im Grundriss. |
 | Sound through a receiver | Ton über einen Receiver |
