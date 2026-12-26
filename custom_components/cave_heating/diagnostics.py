@@ -17,6 +17,7 @@ who is at home, and when the home is or was empty:
   and the away and holiday temperatures as settings stay;
 * the holiday's moments (concept section 5.11): whether one is set, its dates, those read from
   the calendar, and when a warm-up for a return began;
+* whether somebody on the way home has the rooms warmed, and until when (concept section 5.20);
 * the airing reminder's days (concept section 5.14): the day it judged last, the day that waits
   and what it found, which says whether anybody was home on a morning, and the moment of its
   message; and the summer hints' dates, moments and ``last`` (concept section 5.15, E14);
@@ -63,6 +64,7 @@ TO_REDACT = frozenset(
         "waiting_for_home",
         "before_setback",
         "last_target",
+        "on_our_way",
     }
 )
 # Left out of the home's stored state, of each room's decision and of its sensor correction.

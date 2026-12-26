@@ -1,6 +1,6 @@
 # WP109 — On our way
 
-**State:** planned, approved by the owner on 26 December 2026. One pull request.
+**State:** built on 26 December 2026. One pull request. Not yet seen on real thermostats, and not yet pressed over a real VPN.
 
 **Depends on:** 42, 68, 103, 107
 
@@ -29,6 +29,10 @@ Until now that took several taps, and each had a catch: "Back home" does nothing
 - **One tap without a question on the dashboard.** "Leaving now" asks because what it does lasts until it is taken back; this ends by itself and is taken back at the same place.
 - **The state file keeps it** under a key of its own, only while it runs. A release before this one ignores the key and sets the rooms back; one that is read here without the key has nothing running.
 
+- **A step of the server's clock evaluates the rooms at once while it runs** (`clock_watch.py`). Home Assistant's timers wait for a moment of the wall clock, so after a clock that was days ahead the timer of the end would come days later, in a home where nothing else happens. Rejected: to evaluate at every step in every home, which would change a home that never presses it.
+
+**Open until it is seen on the real FRITZ!Box:** whether a phone connected through its VPN counts as home there. If it does, the button is hidden by presence while the VPN is on; `docs/hardware-acceptance.md`, point 4.1, asks for it.
+
 **Acceptance**
 
 - Away by presence, with the home mode `away` and in a holiday whose end is days off, a press brings every room that follows away to its own comfort temperature at once, and none is sent more (the sensor correction aside).
@@ -40,4 +44,4 @@ Until now that took several taps, and each had a catch: "Back home" does nothing
 - While it runs, the occupancy sensor, the home mode and the holiday's sensor do not change, and no message comes.
 - The diagnostics do not say whether it runs. A home without `presence` has no such entity, and a home that never presses it has the same state file and commands as before.
 
-**Paths:** `custom_components/cave_heating/` (`on_our_way.py`, `builtin_features.py`, `runtime.py`, `switch.py`, `diagnostics.py`, `const.py`, `icons.json`, `translations/`, `README.md`), `tools/render_dashboard.py`, `tools/dashboard_texts.py` and the rendered dashboards, their tests; shared: `docs/concept.md`, `docs/phone-and-remote.md`, `docs/dashboard-and-notifications.md`, `docs/messages.md`, `docs/hardware-acceptance.md`, this file.
+**Paths:** `custom_components/cave_heating/` (`on_our_way.py`, `builtin_features.py`, `runtime.py`, `clock_watch.py`, `switch.py`, `diagnostics.py`, `const.py`, `icons.json`, `translations/`, `README.md`), `tools/render_dashboard.py`, `tools/dashboard_texts.py` and the rendered dashboards, their tests; shared: `docs/concept.md`, `docs/phone-and-remote.md`, `docs/dashboard-and-notifications.md`, `docs/messages.md`, `docs/hardware-acceptance.md`, this file.

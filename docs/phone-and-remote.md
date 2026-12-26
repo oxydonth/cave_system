@@ -151,6 +151,26 @@ Many cable and fibre lines in Germany use DS-Lite: your FRITZ!Box has no public 
 
 The MyFRITZ! address from 4.1 is what the phone connects to. To find out whether your line is DS-Lite, look at the connection type on the FRITZ!Box overview page.
 
+### 4.4 Warm the rooms on the way home
+
+You are coming home, perhaps earlier than planned, and the home is set back: nobody is there, the home mode is `away`, or you are on holiday. One tap warms it before you arrive:
+
+1. Switch the VPN on (4.2). Without it the app does not reach your home.
+2. Open the Home Assistant app. On the start view, under "Who is home", tap **On our way**. It does not ask.
+3. A sentence takes the button's place and says until when the rooms warm up. If the button is still there after a few seconds, the tap did not reach your home: check the VPN and tap again. A second tap does no harm.
+
+Then:
+
+- **Every room goes to its own comfort temperature at once,** also in a holiday that ends days later. A room with `follows_away: false` keeps its schedule, and a room whose window is open stays off. A flat that has cooled for days needs hours: tap when you set off, not when you are nearly there.
+- **When the first phone listed under `presence` is back on the Wi-Fi, it ends,** and the rooms follow their schedule. The holiday is over then, and `away` is `auto` again. If you come back only for an hour, set the holiday again before you leave.
+- **If nobody arrives, it ends after six hours,** and everything is as before: away, or the holiday with its own end and warm-up. On a longer journey tap later, or tap again.
+- **Changed your mind?** Tap the sentence. "Leaving now" takes it back as well.
+- **Nothing else notices.** Lamps, camera and TV behave as in an empty home until you are there. No message comes, also not when it ends without you.
+
+The button is missing while somebody counts as home, while guest mode is on (nothing is set back then) and while the heating is off for the summer. A home without `presence` does not have it: "Back home", or "End holiday" on the holiday's card, does the same from afar, without an end.
+
+**Check once** whether your FRITZ!Box shows a phone on its VPN as at home: away, on mobile data with the VPN on, look at the phone's chip under "Who is home". If it is coloured, switching the VPN on counts as coming home: the rooms then follow their schedule, and the button is not there. AVM does not say which it is ([the check](hardware-acceptance.md#41-on-our-way-from-outside)).
+
 ## 5. What depends on the internet
 
 | Works with the internet unplugged | Needs the internet |

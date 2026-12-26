@@ -19,7 +19,8 @@ loses no step.
 What stays unseen: two steps that cancel out between two checks, and a change made of parts that
 are each no more than ``STEP``. The timers of the time between are wrong all the same.
 
-Nothing is stored and nothing is switched. The repair notice is not persistent, so the restart it
+Nothing is stored and nothing is switched; only a warm-up that somebody on the way home asked for
+is reckoned anew at once (``on_our_way.py``). The repair notice is not persistent, so the restart it
 asks for removes it. A failure here reaches no other part of the heating.
 """
 
@@ -79,6 +80,10 @@ def async_watch_clock(hass: HomeAssistant, runtime: HeatingRuntime) -> CALLBACK_
                 return
             wall, steady = hass.data[READING]
             if abs((wall - before[0]) - (steady - before[1])) > STEP.total_seconds():
+                # The timer that ends a warm-up on request (concept section 5.20, Z8) waits for the
+                # old time now, days ahead perhaps: bound it at once, also in a quiet home.
+                if (way := runtime.on_our_way) is not None and way.run is not None:
+                    runtime.evaluate()
                 _tell(hass, runtime)
         except Exception:  # never disturbs the heating; logged once
             if not failed:

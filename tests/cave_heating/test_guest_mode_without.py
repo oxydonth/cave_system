@@ -89,6 +89,7 @@ ENTITIES: list[str] = [
     "sensor.cave_living_room_temperature",
     "switch.cave_holiday",
     "switch.cave_holiday_warmup",
+    "switch.cave_on_our_way",  # work package 109: with presence, whether pressed or not
 ]
 STORED: dict[str, Any] = {
     "holiday": {

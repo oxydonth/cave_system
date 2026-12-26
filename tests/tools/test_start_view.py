@@ -29,13 +29,14 @@ from tools.render_dashboard import (
 
 GOLDEN = Path(__file__).parent / "golden"
 BEFORE: dict[str, list[str]] = yaml.safe_load((GOLDEN / "before_wp68.yaml").read_text())
-# "Everything off", "Good night" and their lines (work package 76) are three more.
-LIMITS = {"demo_home": 12, "every_feature": 19}
+# "Everything off", "Good night" and their lines (work package 76) are three more, "On our way" and
+# its sentence (work package 109) two, never shown together or while somebody lives in the home.
+LIMITS = {"demo_home": 12, "every_feature": 21}
 # What the start view holds today, counted as above: a change to it is a change to look at.
-COUNTS = {"demo_home": 10, "all_optional": 10, "every_feature": 19}
+COUNTS = {"demo_home": 10, "all_optional": 12, "every_feature": 21}
 #: Cards more than before in all views together: every_feature has the home mode's tile and
-#: "Everything off", "Good night" and their lines.
-MORE_THAN_BEFORE = {"every_feature": 4}
+#: "Everything off", "Good night" and their lines, and On our way's two.
+MORE_THAN_BEFORE = {"every_feature": 6}
 
 #: Cards of before that are gone on purpose, with the reason.
 REMOVED = {
@@ -186,6 +187,8 @@ def test_the_start_view_comes_in_its_order() -> None:
         ("tile", "Home mode"),
         ("tile", "Leaving now"),
         ("tile", "Back home"),
+        ("tile", "On our way"),
+        ("markdown", None),
         ("heading", "Rooms"),
         ("tile", "Kitchen"),
         ("tile", "Kitchen"),
@@ -203,7 +206,7 @@ def test_the_start_view_comes_in_its_order() -> None:
         ("markdown", None),
     ]
     assert cards[0]["show_empty"] is False
-    assert "**Remote**" in cards[15]["content"]
+    assert "**Remote**" in cards[17]["content"]
     assert cards[-1]["content"].startswith("**More**")
     assert cards[-1]["tap_action"] == {
         "action": "navigate",

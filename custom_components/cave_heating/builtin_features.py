@@ -41,6 +41,7 @@ from .const import (
     ISSUE_BOOK_WAITS,
     LEAVING_NOTE,
     MOULD,
+    ON_OUR_WAY,
     RADIATOR_CHECK,
     SUMMER_HINTS,
     WINDOW_REMINDER,
@@ -83,6 +84,7 @@ from .leaving import (
 )
 from .logic import UNAVAILABLE_STATES, Contact, HomeMode, Presence, contact_of
 from .mould import Level, MouldConfig, MouldGuard, dew_point
+from .on_our_way import End, OnOurWay
 from .open_windows import CONTACT, DETECTION, GUESS, WindowSource, decided
 from .open_windows import sources as window_sources
 from .pollen_line import AIRING as AIRING_LINE
@@ -971,6 +973,11 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
         host.send_guest(outcome.message, devices.sent_to, still)
 
 
+def offers_on_our_way(config: HeatingConfig) -> bool:
+    """Z2: whether the home has ``switch.cave_on_our_way``."""
+    return bool(config.presence) and any(room.follows_away for room in config.rooms)
+
+
 def _unheard() -> None:
     """What a registry event that failed gives: nothing."""
 
@@ -1122,6 +1129,56 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
             return
         current.read(calendar_spans(events, current.config.title, current.zone), dt_util.utcnow())
         host.evaluate()
+
+
+class OnOurWayFeature(Feature[OnOurWay]):
+    """On our way (concept section 5.20), kept across a reload. It exists while somebody can be
+    seen arriving and a room follows away. It stands after the presence in the controller's list,
+    so that an arrival has ended the home's away and the holiday before the rooms are decided."""
+
+    name = "the warm-up on request"
+    key = ON_OUR_WAY
+    host: HeatingRuntime
+
+    def configure(self, config: HeatingConfig, now: datetime) -> None:
+        stored, self.kept = self.kept, None
+        if not offers_on_our_way(config):
+            self.instance = None
+        elif self.instance is None:
+            self.instance = (
+                OnOurWay()
+                if stored is None
+                else self.host.restored_part(
+                    self.name, OnOurWay, lambda created: created.restore(stored, now)
+                )
+            )
+
+    def store(self) -> Any:
+        return self.kept if self.instance is None else self.instance.to_dict()
+
+    def seen(self, now: datetime) -> bool:
+        """Z5: whether an entity of ``presence`` itself says home. One that only counts as home
+        because nothing is heard of it is no arrival."""
+        presence = self.host.presence
+        return any(
+            presence.effective(entity, now) is Presence.HOME for entity in self.host.config.presence
+        )
+
+    def read_home(self, now: datetime) -> None:
+        """The run up to now. Nothing ends before Home Assistant has finished starting, when the
+        trackers may still be loading; the rooms go by the time alone meanwhile."""
+        way, host = self.instance, self.host
+        if way is None or way.run is None or not host.started:
+            return
+        if host.guest_on or host.home_mode is HomeMode.OFF:  # Z7
+            way.cancel()
+            return
+        finished = way.step(now, self.seen(now))
+        if finished is not None and finished.end is End.ARRIVED:
+            host.arrived(now, holiday=finished.holiday)
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        return [] if self.instance is None else [self.instance.next_deadline()]
 
 
 class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):

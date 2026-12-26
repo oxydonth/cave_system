@@ -291,6 +291,7 @@ home). Each room is a device in the area named like the room.
 | `sensor.cave_<room>_mould_risk` | Only while `mould` is configured, for a room that takes part, one of `watched_rooms` too. `low`, `elevated` or `high` (shown "Low", "Elevated", "High"; German "Gering", "Erhöht", "Hoch"), with the attributes listed below under "The mould guard"; unavailable while the room's temperature or humidity has no fresh reading. Named "Mould risk" ("Schimmelrisiko"). |
 | `switch.cave_mould_protection` | Only while `mould` is configured. On: a room whose risk has been high for `high_for` is not set back below `number.cave_mould_protection_temperature` until its risk is low (reason `mould`), also during a holiday. Off: the guard only shows and notifies. Off the first time it appears; kept across restarts. Attribute `rooms`: the ids of the rooms the guard covers, which the notification package's "High humidity" leaves out while the switch is on or off. Named "Mould protection" ("Schimmelschutz"). |
 | `switch.cave_leaving_note` | Only while `leaving_note` is configured. On: the note is sent when the home is left. Off: nothing is sent. On the first time it appears, kept across restarts. Attribute `last`, not recorded: `sent`, `nothing`, `came_back`, `switched_off` or `failed`. Named "Note: open or on" ("Hinweis: offen oder an"). |
+| `switch.cave_on_our_way` | Only with `presence` and at least one room that follows away. On: somebody is coming home, and every such room is at its own comfort temperature until they are there, for six hours at most ("On our way" below). Off takes it back. Attribute `until`: when it ends if nobody comes. Named "On our way" ("Wir sind unterwegs"). |
 | `switch.cave_airing_reminder` | Only while `airing_reminder` is configured. On: the reminder judges each morning and notifies. Off: nothing is sent and no day is counted. On the first time it appears (it only governs messages); kept across restarts. Attributes `rooms`, the ids of the rooms that take part (those the mould guard covers), and `last`, what it judged last: `date`, `result` (`sent`, `no_room`, `holiday`, `nobody_home`, `no_outdoor_reading`, `no_room_reading`, `failed`, or one of the last four behind `waiting_` while the day waits for someone to come home or for a reading), `rooms`, `outdoor_dew_point` and `inside_dew_point`. Named "Airing reminder" ("Lüftungs-Erinnerung"). |
 | `switch.cave_summer_hints` | Only while `summer_hints` is configured. On: the summer hints and the messages about a damp room are sent. It governs messages only; on the first time it appears, kept across restarts. Attribute `last`: what each hint found. Named "Summer hints" ("Sommerhinweise"). |
 | `binary_sensor.cave_<room>_airing_damp` | Only for a room with `damp_in_summer: true`. On while airing would bring damp in; unavailable while a reading is missing. Named "Airing brings damp in" ("Lüften bringt Feuchte"). |
@@ -1032,6 +1033,29 @@ would follow two masters.
 **Diagnostics.** The download redacts whether a holiday is set, its dates, those read from the
 calendar and when a warm-up began, as it redacts presence: they say when the home is empty ([Diagnostics](#diagnostics)).
 
+## On our way
+
+`switch.cave_on_our_way` (concept section 5.20, rules Z1 to Z9) warms the rooms for whoever is coming
+home, pressed on the dashboard from wherever they are. It needs no key: it is there in every home
+with `presence` and at least one room without `follows_away: false`.
+
+- **On**, every room that follows away is at its own comfort temperature at once, preset `comfort`,
+  reason `warmup`, as in the warm-up of a holiday's return, also in a holiday whose end is days off.
+  A window, a room or the home that is off, a boost, an override and the mould protection rule as
+  there. The home mode, `binary_sensor.cave_home_occupied` and `sensor.cave_holiday` do not change,
+  so lamps, camera, TV, notes and reminders go on as in an empty home.
+- **It ends at the arrival**, when an entity of `presence` says home after none did since the press:
+  the home mode `away` becomes `auto`, a holiday that was in effect at the press ends, and the rooms
+  follow their schedule. A tracker that was only lost, or a phone that was home all along, is no
+  arrival; a holiday that began after the press goes on.
+- **After six hours** without anybody everything is as before: away, or the holiday with its dates
+  and its warm-up. With somebody home by then it ends as an arrival.
+- **Taken back** by switching it off, by the home mode `away` or `off`, and by guest mode going on.
+- **Refused** while the home mode is `off`, while guest mode is on, and while the home is not set
+  back.
+- It sends no message. It is kept across a restart, and no change of the server's clock makes it
+  last longer than six hours from then.
+
 ## Guest mode
 
 With `guest_mode:` in `heating.yaml` (concept section 5.19), one helper of yours says that a guest stays:
@@ -1477,6 +1501,7 @@ room's preset and reason, its target and the targets of its thermostats (wanted,
 confirmed), what holds its sensor correction, what that remembers from before a setback and the
 target it saw last, whether an override waits for someone to come home, whether the window
 reminder's leaving message was sent, whether a holiday is set, its dates and when its warm-up began,
+whether somebody is on the way home and until when,
 the airing reminder's days (the day it judged last, the day that waits and what it found), of the
 "Dry air" hint its message, to whom and when it went, whether it stands and whether the spell was
 told, of each warm-up of the pre-heat whether someone came home, the comfort start it served and,
@@ -1504,7 +1529,9 @@ pressed, each contact's last available state and whether the leaving message was
 the end of each day, every hour, on every change of the reminder and when Home Assistant stops,
 and for holiday mode the dashboard's switch and dates, its numbers and warm-up switch, the
 holidays last read from the calendar, those ended early, those whose warm-up was told and when a
-warm-up that has begun began, and for
+warm-up that has begun began, and while
+somebody is on the way home until when, whether a holiday was in effect at the press and whether the
+home was empty since, and for
 the airing reminder its switch, the date of its last judgement, the date of a day that waits and
 what it found last (a morning that passed while Home Assistant was down is not made up). For a room with the
 sensor correction it keeps the correction, what it was before the home went away or on holiday, the

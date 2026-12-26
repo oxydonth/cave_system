@@ -101,7 +101,7 @@ def test_the_start_view_comes_in_the_order_made_for_a_phone() -> None:
     )
     sections = rooms_view(dashboard)["sections"]
     assert [[card["type"] for card in section["cards"]] for section in sections] == [
-        ["markdown", "heading", "tile", "tile", "tile"],
+        ["markdown", "heading", "tile", "tile", "tile", "tile", "markdown"],
         ["heading", "tile", "tile", "tile"],
         ["tile", "tile", "tile", "markdown"],
     ]

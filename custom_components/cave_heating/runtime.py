@@ -64,9 +64,11 @@ from .builtin_features import (
     LeavingFeature,
     MouldFeature,
     NewDeviceFeature,
+    OnOurWayFeature,
     RadiatorFeature,
     ReminderFeature,
     SummerHintsFeature,
+    offers_on_our_way,
 )
 from .const import (
     AIRING_DAMP,
@@ -78,6 +80,7 @@ from .const import (
     INSIGHTS,
     LEAVING_NOTE,
     MOULD,
+    ON_OUR_WAY,
     RADIATOR_CHECK,
     ROOM_DEVICE_PREFIX,
     SLOW_PLATFORMS,
@@ -162,6 +165,7 @@ from .logic import (
     sensor_fresh,
 )
 from .mould import MouldGuard, assess
+from .on_our_way import OnOurWay
 from .open_windows import report
 from .open_windows import sources as window_sources
 from .preheat import Preheat
@@ -252,6 +256,7 @@ HOME_EXTRA_DOMAINS: Final = {
     SUMMER_HINTS: "switch",
     DRY_AIR: "switch",
     LEAVING_NOTE: "switch",
+    ON_OUR_WAY: "switch",
     MOULD_PROTECTION: "switch",
     MOULD_PROTECTION_TEMPERATURE: "number",
     WATCHED_ROOMS: "sensor",
@@ -281,6 +286,11 @@ def _logged(key: str) -> str:
     written."""
     hidden = (LEAVING_KEY, HOLIDAY_KEY, GUEST_KEY, QUESTION_KEY)
     return "of this integration" if key in hidden else f"{DOMAIN}_{key}"
+
+
+def _refused(key: str) -> ServiceValidationError:
+    """A refusal on the dashboard, in the words of ``key``."""
+    return ServiceValidationError(translation_domain=DOMAIN, translation_key=key)
 
 
 def _none() -> None:
@@ -515,6 +525,7 @@ class HeatingRuntime:
         self._reminder = ReminderFeature(self, stored.get(WINDOW_REMINDER))
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
+        self._on_our_way = OnOurWayFeature(self, stored.get(ON_OUR_WAY))
         self._guest_mode = GuestFeature(self, stored.get(GUEST_KEY))
         self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
         self._mould = MouldFeature(self, stored.get(MOULD))
@@ -533,6 +544,9 @@ class HeatingRuntime:
             # Before the presence: it counts the residents from what stood before (G3).
             self._guest_mode,
             self._presence,
+            # After the presence, which says who is home; before the holiday, which an arrival may
+            # end.
+            self._on_our_way,
             # Its place in this list does not matter (WP88): the pre-heat asks it when it judges.
             self._radiator,
             # Before the insights: its step follows the rooms' decisions at once.
@@ -679,6 +693,11 @@ class HeatingRuntime:
     def holiday(self) -> Holiday | None:
         """Holiday mode while the applied file asks for it (concept section 5.11)."""
         return self._holiday.instance
+
+    @property
+    def on_our_way(self) -> OnOurWay | None:
+        """The press of somebody coming home, while the home offers it (section 5.20)."""
+        return self._on_our_way.instance
 
     @property
     def guest(self) -> GuestMode | None:
@@ -1230,6 +1249,8 @@ class HeatingRuntime:
             wanted.add(DRY_AIR)
         if self.config.leaving_note is not None:
             wanted.add(LEAVING_NOTE)
+        if offers_on_our_way(self.config):
+            wanted.add(ON_OUR_WAY)
         if self.config.holiday is not None:
             wanted.add(HOLIDAY)
         if self.config.mould is not None:
@@ -2210,8 +2231,12 @@ class HeatingRuntime:
     # --- Concept section 5.11: holiday mode -----------------------------------------------------
 
     def _holiday_target(self, now: datetime) -> HolidayTarget | None:
-        """Rows 4b and 4c: the holiday's temperature, or its warm-up, while one is in effect.
-        A failing holiday leaves the rooms as without one."""
+        """Rows 4b and 4c: the holiday's temperature, or its warm-up, while one is in effect; the
+        warm-up also while somebody is on the way (section 5.20, Z3), whether there is a holiday
+        or not. A failing holiday leaves the rooms as without one."""
+        way = self.on_our_way
+        if way is not None and way.running(now):
+            return HolidayTarget(None)
         if self.holiday is None:
             return None
         try:
@@ -2326,6 +2351,38 @@ class HeatingRuntime:
                 raise Refused("holiday_none_in_effect")
 
         self._holiday_change(change)
+
+    # --- Concept section 5.20: on our way -------------------------------------------------------
+
+    @callback
+    def set_on_our_way(self, on: bool) -> None:
+        """``switch.cave_on_our_way``: on warms the rooms for whoever is coming home, off takes
+        it back (Z1, Z7). Refused where it would do nothing (Z2)."""
+        way = self.on_our_way
+        if way is None:
+            return
+        now = dt_util.utcnow()
+        if not on:
+            way.cancel()
+        elif not way.running(now):
+            if self.home_mode is HomeMode.OFF:
+                raise _refused("on_our_way_heating_off")
+            if self.guest_on:
+                raise _refused("refused_guest_mode")
+            holiday = self.holiday is not None and self.holiday.current(now) is not None
+            if not holiday and self.home_mode is not HomeMode.AWAY and self.presence_home(now):
+                raise _refused("on_our_way_not_set_back")
+            way.press(now, holiday=holiday, seen=self._on_our_way.seen(now))
+        self._evaluate()
+
+    def arrived(self, now: datetime, *, holiday: bool) -> None:
+        """Somebody who was on the way is home (Z5): the home mode ``away`` ends as by "Back
+        home", and with ``holiday`` every holiday in effect as by its end button (H5)."""
+        if self.home_mode is HomeMode.AWAY:
+            self.summer.on_hand(HomeMode.AUTO)
+            self.change_home_mode(HomeMode.AUTO)
+        if holiday and self.holiday is not None:
+            self.holiday.end_now(now)
 
     # --- Concept section 5.8: the heating insights ---------------------------------------------
 
@@ -3408,9 +3465,9 @@ class HeatingRuntime:
         summer mode until the season changes (S6).
         """
         if mode is HomeMode.AWAY and self.guest_on:  # G5
-            raise ServiceValidationError(
-                translation_domain=DOMAIN, translation_key="refused_guest_mode"
-            )
+            raise _refused("refused_guest_mode")
+        if mode is not HomeMode.AUTO and (way := self.on_our_way) is not None:
+            way.cancel()  # Z7: nobody is on the way any more
         self.summer.on_hand(mode)
         self.change_home_mode(mode)
         self._evaluate()
@@ -3480,6 +3537,7 @@ class HeatingRuntime:
             "preheat": None if self.preheat is None else self.preheat.to_dict(),
             "window_reminder": stored.get(WINDOW_REMINDER),
             "holiday": stored.get(HOLIDAY),
+            "on_our_way": stored.get(ON_OUR_WAY),
             "mould": stored.get(MOULD),
             "airing_reminder": stored.get(AIRING_REMINDER),
             "summer_hints": stored.get(SUMMER_HINTS),
