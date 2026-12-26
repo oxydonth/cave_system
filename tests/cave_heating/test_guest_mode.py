@@ -90,6 +90,8 @@ def test_a_room_follows_guest_mode_unless_it_says_otherwise() -> None:
         rooms = [{**ROOM, "guest_mode": value}]
         found = parsed({"entity": GUEST}, presence=PHONES, rooms=rooms)
         assert found.rooms[0].guest_mode is value
+    both = {**ROOM, "guest_mode": True, "follows_away": False}
+    assert parsed({"entity": GUEST}, presence=PHONES, rooms=[both]).rooms[0].guest_mode is True
 
 
 @pytest.mark.parametrize(

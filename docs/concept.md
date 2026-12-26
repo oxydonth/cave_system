@@ -896,10 +896,10 @@ watched_rooms:                 # optional: rooms without a thermostat, see below
   `leaving_note: {}` takes every default; its keys are `after` (`"00:10:00"`, or `away_delay` where that is shorter; from 10 seconds to `away_delay`), `only_when_cold` (`false`), `machines` (`true`), `also` (none, at most 10; each with `entity`, a `switch`, `binary_sensor`, `input_boolean` or `media_player` that is not one of the system's own `cave_...`, each once, and `name`, 1 to 40 characters) and `recipients` (as the airing reminder's).
   Without it nothing of section 5.18 exists.
 - `guest_mode` is optional: guest mode of section 5.19.
-- A room's `guest_mode` is optional, `true` by default: `false` marks a room a guest does not use, which is set back once the residents have been gone for the away delay although guest mode keeps the home as it is (rule G12 of section 5.19).
-  It is refused without the block `guest_mode`, without `presence`, and together with `follows_away: false`, which already says that the room never follows the residents.
   Its keys are `entity` (required: an `input_boolean` that is not one of the system's own `cave_...`; it may be a room's `schedule` and may not stand in `presence` as well), `remind_after` (3, a whole number of days from 1 to 14), `recipients` (as the airing reminder's) and `ask_new_devices` (`false`; `true`: a new device on the Wi-Fi asks whether a guest stays, G13 to G17).
   Without it nothing of section 5.19 exists, also where a guest switch is a room's schedule.
+- A room's `guest_mode` is optional, `true` by default: `false` marks a room a guest does not use, which is set back once the residents have been gone for the away delay although guest mode keeps the home as it is (rule G12 of section 5.19).
+  It is refused without the block `guest_mode`, without `presence`, and together with `follows_away: false`, which already says that the room never follows the residents.
 - `watched_rooms` is optional (work package 51): rooms without a thermostat, which are watched and never heated, such as a bathroom or a hallway with only a temperature and humidity sensor.
   Each has `id` (an ASCII slug, as a room's, distinct from every room's and each other's; it may be the id of an entry of the window reminder's `other_rooms`, which then holds the same room's window contacts), `name` (shown, and the Home Assistant area of its device, as a room's), `temperature_sensor` (required, a `sensor`, not a heated room's `sensor.cave_<room>_temperature`), `humidity_sensor` (optional, a `sensor`, not its `temperature_sensor` and not another watched room's, as the notification package keys "High humidity" by it), `mould` (optional and only with the `mould` block, as a room's: `false` leaves it out of the guard, `true` needs its `humidity_sensor`; unset, one with a `humidity_sensor` takes part) and `window_reminder` (optional, whenever the `window_reminder` block exists: `false` leaves it out of the guess from the room sensor, section 5.10, W13), and no other key.
   Such a room has no room thermostat, schedule, window pause, target or problem sensor, and nothing sends anything to a device for it; the home mode, away, holiday mode, the summer mode, the pre-heat, the insights, the window-open reminder but for its guess from the room sensor (section 5.10, W13: with `guess: true`, a watched room with a `humidity_sensor` and no entry of `other_rooms` of its id gets the guess's notification), what the thermostats accept (section 5.2) and the costs (section 15) do not know it.
@@ -1109,12 +1109,12 @@ Switching the home mode to `away` (not in a room with `follows_away: false`, bel
 Becoming away through presence does **not** cancel a boost or override, because phones drop off the Wi-Fi when they sleep. The cost is bounded by the rules above.
 
 **A room that does not follow away** (`follows_away: false`, section 5.1) is never away and never on holiday: rows 4b, 4c and 5 never apply to it, so while the home is away, during a holiday and during its warm-up it is at comfort or eco by its schedule, with the reasons `comfort` and `eco` as at any time.
-
-**A room the guest does not use** (`guest_mode: false`, rule G12 of section 5.19) is also away once the residents, the entities of `presence` alone, have been gone for the away delay: row 5 applies to it, and with it everything this section says of a home that is away, so an override set in it then waits, and the pre-heat does not run.
-Rows 1 to 4a come first as ever.
 It is pre-heated as with someone home (section 5.9, P3), and an override set in it while the home is away ends at its next schedule change, as one set while someone is home.
 Switching the home mode to `away` by hand does not reach it either: it ends no boost or override set in it and discards no dial change still being collected there, so that a guest's own temperature is kept; `off` by hand ends them, as above.
 The away temperature is still within what such a room's thermostats accept (section 5.2), since the preset `away` chosen by hand sets it there.
+
+**A room the guest does not use** (`guest_mode: false`, rule G12 of section 5.19) is also away once the residents, the entities of `presence` alone, have been gone for the away delay: row 5 applies to it, and with it everything this section says of a home that is away, so an override set in it then waits, and the pre-heat does not run.
+Rows 1 to 4a come first as ever.
 
 **Hand actions while the radiators are off.** While home mode is `off` or the room is switched `off`, setting a temperature or preset is refused with a message saying why.
 During a window pause it is accepted and takes effect when the pause ends.
