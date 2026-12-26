@@ -112,8 +112,8 @@ from .guest_devices import KEY as QUESTION_KEY
 from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestMode
 from .hiding import Hider
+from .holiday import EARLIEST, Holiday, Phase, Refused
 from .holiday import KEY as HOLIDAY_KEY
-from .holiday import Holiday, Phase, Refused
 from .home_features import OutdoorFeature, PresenceFeature, SummerFeature
 from .insights import (
     HEAT_CALL,
@@ -225,10 +225,12 @@ HOLIDAY_ENTITIES: Final = (
     ("number", "holiday_temperature"),
     ("switch", "holiday_warmup"),
     ("number", "holiday_warmup_lead"),
-    ("number", "holiday_warmup_temperature"),
     ("button", "end_holiday"),
     ("sensor", "holiday"),
 )
+# Entities of the home that an earlier release had and this one does not: removed from the
+# registry at the start. Work package 107: the warm-up takes each room to its own comfort.
+RETIRED_ENTITIES: Final = (("number", "holiday_warmup_temperature"),)
 # Concept section 5.12: the mould guard's state in the state file, its room sensor
 # ``sensor.cave_<room>_mould_risk``, and the home's ``switch.cave_mould_protection`` and
 # ``number.cave_mould_protection_temperature``, while ``mould`` is configured.
@@ -1251,7 +1253,7 @@ class HeatingRuntime:
         Removing a device removes its entities too. The home's entities of concept sections 5.7
         and 5.9, the insights' and the pre-heat's sensors, the home's switch of section 5.10 and
         the mould guard's entities of section 5.12 are removed when the file no longer asks for
-        them.
+        them, and those of an earlier release (``RETIRED_ENTITIES``) always.
         """
         entities = er.async_get(self.hass)
         for key, domain in HOME_EXTRA_DOMAINS.items():
@@ -1261,6 +1263,10 @@ class HeatingRuntime:
             if entity_id is not None:
                 entities.async_remove(entity_id)
             self.home_extras.discard(key)
+        for domain, key in RETIRED_ENTITIES:
+            entity_id = entities.async_get_entity_id(domain, DOMAIN, f"{HOME_DEVICE_ID}_{key}")
+            if entity_id is not None:
+                entities.async_remove(entity_id)
         if HOLIDAY not in self.wanted_home_extras():
             for domain, key in HOLIDAY_ENTITIES:
                 unique_id = f"{HOME_DEVICE_ID}_{key}"
@@ -1985,11 +1991,6 @@ class HeatingRuntime:
                 holiday.temperature = self._fit(
                     "The holiday temperature", holiday.temperature, self.home_limits
                 )
-                holiday.warmup_temperature = self._fit(
-                    "The holiday's warm-up temperature",
-                    holiday.warmup_temperature,
-                    self.home_limits,
-                )
         if (guard := self.mould) is not None and self._mould_limits_complete:
             guard.protection_temperature = self._fit(
                 "The mould protection temperature", guard.protection_temperature, self.mould_limits
@@ -2194,7 +2195,7 @@ class HeatingRuntime:
     # --- Concept section 5.11: holiday mode -----------------------------------------------------
 
     def _holiday_target(self, now: datetime) -> HolidayTarget | None:
-        """Rows 4b and 4c: the holiday's temperature, or its warm-up's, while one is in effect.
+        """Rows 4b and 4c: the holiday's temperature, or its warm-up, while one is in effect.
         A failing holiday leaves the rooms as without one."""
         if self.holiday is None:
             return None
@@ -2203,6 +2204,25 @@ class HeatingRuntime:
         except Exception:  # the rooms go on as without a holiday
             _LOGGER.exception("The holiday's target failed")
             return None
+
+    def warmup_needed(self, end: datetime, now: datetime) -> datetime | None:
+        """H3: when the first room needs the warm-up for a return at ``end`` to begin, by what the
+        pre-heat has learnt; None while no room asks. A room with ``follows_away: false`` has no
+        warm-up and asks for none, and a room whose reckoning fails asks for nothing."""
+        feature = self._preheat
+        # The hook's name goes into the log and the diagnostics, so it names no holiday.
+        asked = [
+            self.room_hook(
+                feature,
+                room,
+                "the reckoned warm-up time",
+                partial(feature.begins_for, room, now, end, EARLIEST),
+                _none,
+            )
+            for room in self.rooms.values()
+            if room.config.follows_away
+        ]
+        return min((moment for moment in asked if moment is not None), default=None)
 
     def _calendar_role(self, _state: State | None, now: datetime) -> None:
         """The holiday calendar changed (an event began or ended, or the next one changed): it
@@ -2272,14 +2292,11 @@ class HeatingRuntime:
 
     @callback
     def set_holiday_number(self, key: str, value: float) -> None:
-        """One of the holiday's numbers: ``temperature``, ``warmup_temperature``, or
-        ``warmup_lead`` in hours."""
+        """One of the holiday's numbers: ``temperature``, or ``warmup_lead`` in hours."""
 
         def change(holiday: Holiday) -> None:
             if key == "warmup_lead":
                 holiday.warmup_lead = timedelta(hours=value)
-            elif key == "warmup_temperature":
-                holiday.warmup_temperature = self.accepted(self.home_limits, value)
             else:
                 holiday.temperature = self.accepted(self.home_limits, value)
 

@@ -290,12 +290,13 @@ the tile's dialog shows `rooms`, the rooms that take part, `dry`, those that are
 - the holiday in words, in local time: "**Planned** from 12:00 on 9 January to 15:00 on 11
   January.", "**On holiday** until 15:00 on 11 January." or "**Warming up for the return** until
   someone is home, at the latest until 17:00 on 11 January." (without `presence` in the file "until
-  17:00 on 11 January"), then when the warm-up begins (or "No warm-up: the holiday temperature
-  holds until the end."), and whether the holiday is "Set on this dashboard." or "From the
-  calendar."; "No holiday is set or planned." without one;
+  17:00 on 11 January"), then when the warm-up begins, with
+  `preheat` in the file "at the latest", since cold rooms begin it earlier (or "No warm-up: the
+  holiday temperature holds until the end."), and whether the holiday is "Set on this dashboard."
+  or "From the calendar."; "No holiday is set or planned." without one;
 - a list, each row named by the entity's own name: the switch "Holiday", "Holiday start",
-  "Holiday end", "Holiday temperature", the switch "Warm-up before the return", "Warm-up lead",
-  "Warm-up temperature" and the button "End holiday".
+  "Holiday end", "Holiday temperature", the switch "Warm-up before the return", "Warm-up lead"
+  and the button "End holiday".
 
 To set a holiday, set its start and end, then switch "Holiday" on. Switching it on is refused,
 with a message saying why, without both dates, with the end not after the start, or with an end

@@ -12,11 +12,13 @@ The room has no schedule, so its target is the comfort temperature all day. Ever
 
 from __future__ import annotations
 
+from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
 
 import yaml
+from homeassistant.util import dt as dt_util
 
 from tests.devices.rig import HOUR, MIN
 from tests.fritz_home.rig import (
@@ -141,6 +143,44 @@ async def test_away_the_room_cools_to_the_away_temperature_and_warms_up_as_fast_
     await home.settle()
     assert home.device_target(LIVING) == learnt
     assert home.problem_of(LIVING) == ("off", [])
+
+
+async def test_a_long_warmup_overshoots_no_more_than_a_return_does(
+    home: FritzHome, tmp_path: Path
+) -> None:
+    """The same room, as cold after 12 hours set back, warms up for 12 hours: first after being
+    away, then in a holiday's warm-up. The correction moves in both; the warm-up neither warms the
+    room further above its comfort temperature nor sends its thermostat more."""
+    config = {**living_heating(sensor_correction=True), "holiday": {}}
+    await home.start_home(home=no_box_offset(tmp_path), config=config)
+    await home.settle()
+    services = home.hass.services
+    number = {"entity_id": "number.cave_holiday_temperature", "value": AWAY}
+    await services.async_call("number", "set_value", number, blocking=True)
+    number = {"entity_id": "number.cave_holiday_warmup_lead", "value": 12}
+    await services.async_call("number", "set_value", number, blocking=True)
+    await readings(home, 6)
+
+    await home.home_mode("away")
+    await readings(home, 12)
+    home.mark_sent()
+    await home.home_mode("auto")
+    ordinary, ordinary_sent = await readings(home, 12), targets(home)
+
+    end = dt_util.now() + timedelta(hours=12 + 12)
+    for key, moment in (("start", dt_util.now()), ("end", end)):
+        data = {"entity_id": f"datetime.cave_holiday_{key}", "datetime": moment}
+        await services.async_call("datetime", "set_value", data, blocking=True)
+    switch = {"entity_id": "switch.cave_holiday"}
+    await home.set_presence("not_home")
+    await services.async_call("switch", "turn_on", switch, blocking=True)
+    await readings(home, 11.5)
+    home.mark_sent()
+    warmup, warmup_sent = await readings(home, 12.5), targets(home)
+
+    assert home.at(LIVING) == (COMFORT, "comfort", "warmup")
+    assert max(warmup) <= max(ordinary) + 0.1
+    assert max(warmup_sent) <= max(ordinary_sent)
 
 
 async def test_a_turned_dial_wins_and_the_room_sensor_gone_drops_it(

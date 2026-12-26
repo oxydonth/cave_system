@@ -586,17 +586,17 @@ def mould_row(
 
 @dataclass(frozen=True, slots=True)
 class HolidayTarget:
-    """Rows 4b and 4c (concept section 5.11): the holiday's temperature, or its warm-up's."""
+    """Rows 4b and 4c (concept section 5.11): the holiday's temperature, or None in its warm-up,
+    which takes each room to its own comfort temperature."""
 
-    temperature: float
-    warmup: bool
+    temperature: float | None
 
 
-def holiday_row(holiday: HolidayTarget) -> tuple[float, Preset, Reason]:
+def holiday_row(holiday: HolidayTarget, room: RoomState) -> tuple[float, Preset, Reason]:
     """Row 4b, the holiday: its temperature, shown as the preset ``away``; row 4c, the warm-up
-    before the return: its temperature, shown as the preset ``boost``."""
-    if holiday.warmup:
-        return holiday.temperature, Preset.BOOST, Reason.WARMUP
+    before the return: the room's comfort temperature, whatever its schedule says."""
+    if holiday.temperature is None:
+        return room.comfort, Preset.COMFORT, Reason.WARMUP
     return holiday.temperature, Preset.AWAY, Reason.HOLIDAY
 
 
@@ -652,7 +652,7 @@ def decide(
         target = chosen if chosen is not None else float(hand.target or room.comfort)
         reason = Reason.OVERRIDE
     elif holiday is not None:
-        target, preset, reason = holiday_row(holiday)
+        target, preset, reason = holiday_row(holiday, room)
     elif away:
         target, preset, reason = away_temperature, Preset.AWAY, Reason.AWAY
     elif preheat:

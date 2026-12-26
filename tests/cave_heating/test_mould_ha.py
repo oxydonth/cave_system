@@ -457,7 +457,8 @@ async def test_a_holiday_is_raised_to_the_protection_and_its_warmup_is_not(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
     """Row 4a before rows 4b and 4c (section 5.11): the holiday's 8 °C is raised once the room
-    needs protection, with the holiday's preset; its warm-up's 26 °C stays, and a boost wins."""
+    needs protection, with the holiday's preset; its warm-up's comfort temperature stays, and a
+    boost wins."""
 
     def why() -> tuple[Any, Any, Any]:
         attributes = home.state(CLIMATE).attributes
@@ -480,8 +481,8 @@ async def test_a_holiday_is_raised_to_the_protection_and_its_warmup_is_not(
     assert why() == (16.0, "away", "mould")
     assert targets(trv)[-1] == 16.0
     await keep(home, freezer, 3 * HOUR)  # the warm-up begins 7 hours before the end, at 11:00
-    assert why() == (26.0, "boost", "warmup"), "warmer than the protection"
-    assert targets(trv)[-1] == 26.0
+    assert why() == (21.0, "comfort", "warmup"), "warmer than the protection"
+    assert targets(trv)[-1] == 21.0
     await call("climate", "set_preset_mode", CLIMATE, preset_mode="boost")
     assert why()[1:] == ("boost", "boost")
 

@@ -39,7 +39,6 @@ _PREHEAT_SPOILING: Final = frozenset(
 # What holds a room's correction while its decision row is one of these (section 5.13).
 _CORRECTION_HOLDS: Final = {
     Reason.BOOST: Hold.BOOST,
-    Reason.WARMUP: Hold.WARMUP,
     Reason.PREHEAT: Hold.PREHEAT,
 }
 # The rows that set a room back because nobody is home (section 5.13).
@@ -180,6 +179,23 @@ class PreheatFeature(Feature[Preheat]):
                 room_off=room.state.mode is RoomMode.OFF,
                 override=isinstance(room.state.hand, Override),
             ),
+        )
+
+    def begins_for(
+        self, room: RoomRuntime, now: datetime, until: datetime, most: timedelta
+    ) -> datetime | None:
+        """When the room must begin to warm up to be at comfort at ``until``, by what it has
+        learnt, at most ``most`` before it; None while it asks for nothing: also a room switched
+        off, and every room while the home mode is ``off``, which the warm-up does not heat."""
+        preheat = self.instance
+        if (
+            preheat is None
+            or self.host.home_mode is HomeMode.OFF
+            or room.state.mode is RoomMode.OFF
+        ):
+            return None
+        return preheat.begins_for(
+            room.config.id, now, until, room.temperature, _basis(room), room.state.comfort, most
         )
 
     def room_decided(self, room: RoomRuntime, now: datetime, decision: Decision) -> None:
