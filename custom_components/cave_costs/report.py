@@ -340,6 +340,7 @@ def _radiators(
             "time": _local(latest.time if latest else None, tz),
             "age_days": (now - latest.time).days if latest else None,
             "source": latest.source if latest else None,
+            "encrypted": latest.encrypted if latest else None,
             "reading_id": latest.id if latest else None,
             "units_this_period": _units(raw),
             "rated_units_this_period": _units(rated),

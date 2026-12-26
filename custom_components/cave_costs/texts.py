@@ -295,6 +295,7 @@ TEXTS: Final = {
     "source_phone": both("phone", "Handy"),
     "source_dashboard": both("dashboard", "Dashboard"),
     "source_radio": both("radio", "Funk"),
+    "source_service": both("service", "Dienst"),
     "month_day": both("{month}-{day}", "{day}.{month}."),
     "month_higher": both(
         "{name}: the reading {value} of {day} ({source}) is higher than {month_value}, the "

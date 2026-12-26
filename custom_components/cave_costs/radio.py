@@ -282,6 +282,12 @@ class Decision:
     corrected with it (the first telegram after a reference date may still show the old one)."""
     held: bool = False
     """It counts the period before a reference date that has ended: no reading, no finer value."""
+    encrypted: bool = False
+    """Whether the allocator in service encrypts, so its telegram was encrypted (work package 63):
+    the meter file has a key when and only when the allocator does, and wmbusmeters publishes a
+    value only for a telegram whose encryption matches that key (a plain telegram of a keyed meter
+    is the problem ``not_encrypted``, an encrypted one of an unkeyed meter ``key_missing``), so a
+    telegram that becomes a reading was encrypted exactly when the allocator has a key."""
 
 
 @dataclass
@@ -348,6 +354,7 @@ class RadioReceiver:
             reading.source == SOURCE and _local_day(reading.time, tz) == today
             for reading in _radio_entries(ledger, radiator.id)
         )
+        device = radiator.device_on(today)
         decision = Decision(
             radiator,
             telegram,
@@ -357,6 +364,7 @@ class RadioReceiver:
                 if recorded_today
                 else reference_value_for(self.config, ledger, radiator, telegram, now, tz)
             ),
+            encrypted=device is not None and device.key is not None,
         )
         if telegram.reference_value is not None and telegram.reference_date is not None:
             end = boundary(self.config.reference_date, telegram.reference_date.year, tz)

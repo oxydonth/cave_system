@@ -1,6 +1,6 @@
 # WP63 — Where a reading by radio came from
 
-**State:** planned.
+**State:** built. Planned on 14 December 2026. One pull request.
 
 **Depends on:** 30
 
@@ -28,3 +28,32 @@
 - The pipeline is green with the device matrix and the end-to-end job, and so is the ARM64 run where it starts.
 
 **Paths:** `custom_components/cave_costs/` with `tests/cave_costs/`, the simulator's telegrams in `sim/` where a test needs both kinds. Shared: `docs/concept.md` (section 15.9), `docs/costs.md`, this file (the package's row and section).
+
+**Findings — how a decoded telegram tells whether it was encrypted.**
+
+The investigation ran the pinned image (`wmbusmeters/wmbusmeters:release-3.1.1`, by digest) on a
+plain and an encrypted telegram of the `qcaloric` driver built from the simulator's own telegram
+code (`sim/cave_sim/wmbus/telegram.py`: the TPL configuration word `0x2000` plain, `0x2520` OMS
+security mode 5), fed as `rtl_wmbus` lines through `stdin:rtlwmbus`, with `--network none` and
+`--rm`, for example:
+
+    docker run --rm -i --network none --entrypoint /wmbusmeters/wmbusmeters \
+      wmbusmeters/wmbusmeters:release-3.1.1 --format=json stdin:rtlwmbus \
+      hall qcaloric 90000004 <KEY|NOKEY>
+
+Sources read: the `--format=json` output, the `--verbose` log, `--analyze`, `--listfields=qcaloric`
+and the meter file with and without a key.
+
+Result: **the decoded JSON does not tell it.** The JSON of the `qcaloric` driver is byte-for-byte
+the same for a plain and an encrypted telegram (only the TPL configuration word differs, and that
+is shown by `--verbose` as `CFG=2520 (… AES_CBC_IV …)` versus `CFG=2000 (synchronous)` and by
+`--analyze` as `tpl-cfg`, neither of which the production path logs; `--listfields=qcaloric` has no
+field for it). It is **the meter file's key** that tells it, reliably, because wmbusmeters publishes
+a value only for a telegram whose encryption matches the key: a plain telegram of a keyed meter is
+the warning `should have been encrypted, but was not` (problem `not_encrypted`) and is not handled,
+an encrypted telegram of an unkeyed meter is `no key to decrypt payload` (`key_missing`), a wrong
+key is `decrypted content failed check` (`key_wrong`) — none of these publishes a reading. So a
+telegram that becomes a reading was encrypted exactly when the allocator has a `key`; the field is
+derived from the configured key, not guessed. `tests/sim/test_wmbus_decoding.py` shows both halves
+through the real image: the plain and encrypted telegrams decode to identical JSON, and fed through
+the integration the plain allocator's reading is plain and the encrypted one's is encrypted.

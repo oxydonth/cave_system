@@ -587,6 +587,7 @@ class CostsRuntime:
                 now=now,
                 tz=self.tz,
                 reference_value=decision.reference_value,
+                encrypted=decision.encrypted,
             )
             self.radio.refused(serial, outcome.reason if outcome.status == "refused" else None)
             changed = changed or outcome.status != "refused"
@@ -877,6 +878,7 @@ class CostsRuntime:
         reading_id: int | None = None,
         value: object = None,
         reference_value: object = None,
+        source: str = "dashboard",
     ) -> Outcome:
         config = self._require_config()
         outcome = self.ledger.correct(
@@ -887,6 +889,7 @@ class CostsRuntime:
             reading_id=reading_id,
             value=None if value is None else as_fraction(value),
             reference_value=None if reference_value is None else as_fraction(reference_value),
+            source=source,
         )
         await self._after(radiator, outcome)
         return outcome
@@ -1251,7 +1254,7 @@ class CostsRuntime:
         else:
             reading_id = int(argument) if argument.isdigit() else None
             outcome = await self.async_correct(
-                radiator, reading_id=reading_id, reference_value=value
+                radiator, reading_id=reading_id, reference_value=value, source="phone"
             )
         await self._answer(target, radiator, prefix, argument, outcome)
 

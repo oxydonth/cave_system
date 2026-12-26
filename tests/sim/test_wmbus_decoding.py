@@ -35,6 +35,8 @@ import pytest
 from cave_ops import radio as ops_radio
 from cave_sim.wmbus.allocator import AllocatorSpec, SimulatedAllocator
 from custom_components.cave_costs import radio
+from custom_components.cave_costs.ledger import Ledger
+from custom_components.cave_costs.schema import parse
 from tests.sim.wmbus_rig import PASSWORD, Run, requires_docker, run_wmbusmeters
 
 pytestmark = requires_docker
@@ -126,6 +128,65 @@ def test_every_telegram_is_decoded_into_exactly_the_values_encoded(season, seria
         for a, b in itertools.pairwise(decoded)
     )
     assert json.loads(messages[-1])["id"] == serial
+
+
+def test_a_reading_by_radio_shows_whether_its_telegram_was_encrypted(season):
+    """Work package 63: the decoded JSON is the same for a plain and an encrypted telegram (the
+    test above), so the encryption is told by the meter file's key, which wmbusmeters enforces by
+    publishing a value only for a telegram whose encryption matches it. Fed through the integration
+    with ``10000001`` configured without a key and ``10000002`` with one, the reading of the plain
+    allocator is plain and that of the encrypted one encrypted."""
+    run, _shown = season
+    config = parse(
+        {
+            "version": 1,
+            "reference_date": "12-31",
+            "radio": {"driver": "qcaloric"},
+            "radiators": [
+                {
+                    "id": "plain",
+                    "name": "Plain",
+                    "room": "a",
+                    "allocator": {"serial": "10000001", "from": "2025-10-01"},
+                },
+                {
+                    "id": "encrypted",
+                    "name": "Encrypted",
+                    "room": "b",
+                    "allocator": {"serial": "10000002", "from": "2025-10-01", "key": KEY},
+                },
+            ],
+        },
+        {"a": "A", "b": "B"},
+    )
+    receiver = radio.RadioReceiver(config)
+    ledger = Ledger()
+    at = datetime(2025, 10, 1, 12, tzinfo=BERLIN)
+    readings = {}
+    for radiator, serial in (("plain", "10000001"), ("encrypted", "10000002")):
+        message = run.messages(f"cave/radio/telegram/{serial}")[0]
+        decision = receiver.on_telegram(serial, message, ledger, at, BERLIN)
+        assert decision is not None, run.log
+        assert decision.record, run.log
+        outcome = ledger.record(
+            config,
+            radiator,
+            at,
+            decision.telegram.current,
+            radio.SOURCE,
+            now=at,
+            tz=BERLIN,
+            reference_value=decision.reference_value,
+            encrypted=decision.encrypted,
+        )
+        assert outcome.status == "recorded", outcome.reason
+        readings[radiator] = ledger.latest(radiator)
+
+    assert readings["encrypted"].encrypted is True
+    assert readings["plain"].encrypted is False
+    # The keys never reach the stored readings.
+    for reading in ledger.readings:
+        assert KEY not in json.dumps(reading.to_json())
 
 
 @pytest.mark.parametrize(

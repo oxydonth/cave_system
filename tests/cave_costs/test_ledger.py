@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from custom_components.cave_costs.ledger import Ledger
+from custom_components.cave_costs.ledger import Ledger, Reading
 from tests.cave_costs.synthetic import NOW, TZ, at, config_data, load, record
 
 CONFIG = load(config_data())
@@ -135,6 +135,42 @@ def test_a_correction_supersedes_and_keeps_the_old_entry() -> None:
     assert old.superseded_by == outcome.reading.id
     assert old.value == 3000
     assert len(ledger.readings) == 4
+
+
+def test_a_reading_stored_before_the_encryption_field_reads_as_not_known() -> None:
+    """Work package 63: the stored state of a release before this one has no ``encrypted`` field,
+    and such a reading reads unchanged, with the encryption not known (``None``)."""
+    old = {
+        "id": 1,
+        "radiator": "living_window",
+        "time": "2026-01-20T12:00:00+01:00",
+        "value": "150",
+        "source": "radio",
+        "recorded_at": "2026-01-20T12:00:00+01:00",
+    }
+
+    reading = Reading.from_json(old)
+
+    assert reading.encrypted is None
+    assert "encrypted" not in reading.to_json()
+
+
+def test_the_encryption_of_a_radio_reading_survives_storage() -> None:
+    """A radio reading keeps whether its telegram was encrypted through the storage; ``False`` is
+    kept as ``False``, not dropped as a missing field would be (work package 63)."""
+    now = at(2026, 1, 20, 12)
+    for encrypted in (True, False):
+        reading = Reading(
+            id=1,
+            radiator="living_window",
+            time=now,
+            value=Fraction(150),
+            source="radio",
+            recorded_at=now,
+            encrypted=encrypted,
+        )
+        assert reading.to_json()["encrypted"] is encrypted
+        assert Reading.from_json(reading.to_json()).encrypted is encrypted
 
 
 def test_a_future_time_and_a_time_before_the_allocator_are_refused() -> None:

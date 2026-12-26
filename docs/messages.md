@@ -495,6 +495,7 @@ table, then this page.
 | phone | Handy |
 | dashboard | Dashboard |
 | radio | Funk |
+| service | Dienst |
 | {month}-{day} | {day}.{month}. |
 | {name}: the reading {value} of {day} ({source}) is higher than {month_value}, the value the allocator sends for the end of {month}; check the reading and correct it | {name}: Der Wert {value} vom {day} ({source}) ist größer als {month_value}, den der Verteiler als Monatsendwert zum {month} sendet. Prüfe und korrigiere die Ablesung |
 | {name}: the allocator {serial} sends {sent} as its reference date, but costs.yaml says {day}; its reference-date values are not used until they agree | {name}: Verteiler {serial} sendet als Stichtag {sent}, in costs.yaml steht {day}. Seine Stichtagswerte werden erst genutzt, wenn beides übereinstimmt |

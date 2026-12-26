@@ -686,6 +686,75 @@ async def test_the_first_telegram_of_a_day_becomes_the_days_radio_reading(
     assert problems(hass) == []
 
 
+async def test_a_radio_reading_shows_whether_its_telegram_was_encrypted(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """Work package 63: the living room's allocator has a key in costs.yaml, so wmbusmeters
+    decodes only its encrypted telegrams (a plain one would be the problem ``not_encrypted``); the
+    bedroom's has none, so only its plain telegrams decode. The reading carries which it was."""
+    await start_radio(hass)
+
+    await receive(hass, LIVING, payload(LIVING, 150))
+    await receive(hass, BEDROOM, payload(BEDROOM, 90))
+
+    living = hass.states.get("sensor.cave_costs_living_window_reading")
+    bedroom = hass.states.get("sensor.cave_costs_bedroom_wall_reading")
+    assert living is not None
+    assert bedroom is not None
+    assert living.attributes["encrypted"] is True
+    assert bedroom.attributes["encrypted"] is False
+    stored_by_radiator = {r["radiator"]: r for r in stored(hass_storage)}
+    assert stored_by_radiator["living_window"]["encrypted"] is True
+    assert stored_by_radiator["bedroom_wall"]["encrypted"] is False
+    assert problems(hass) == []
+
+
+async def test_a_reading_entered_by_hand_shows_the_encryption_as_not_known(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """A reading typed at the dashboard or the phone has no telegram, so whether it was encrypted
+    is not known (work package 63); the stored entry carries no such field."""
+    await start_radio(hass)
+
+    await call(hass, "record_reading", radiator="bedroom_wall", value=90)
+
+    state = hass.states.get("sensor.cave_costs_bedroom_wall_reading")
+    assert state is not None
+    assert state.attributes["source"] == "dashboard"
+    # Home Assistant drops an attribute whose value is None, so "not known" is the absent field.
+    assert state.attributes.get("encrypted") is None
+
+
+async def test_a_radio_reading_corrected_shows_the_correction_source_and_makes_no_second_reading(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """A reading by radio corrected through the ``correct_reading`` service shows that it was the
+    service, not radio (work package 63, finding F1.5), supersedes the radio reading rather than
+    adding a second reading of the day. The corrected value was entered by hand, so whether a
+    telegram was encrypted is no longer known."""
+    await start_radio(hass)
+    await receive(hass, LIVING, payload(LIVING, 150))
+
+    await call(hass, "correct_reading", radiator="living_window", value=155)
+
+    active = [r for r in stored(hass_storage) if r.get("superseded_by") is None]
+    assert len(active) == 1
+    assert (active[0]["source"], active[0]["value"]) == ("service", "155")
+    assert "encrypted" not in active[0]
+    state = hass.states.get("sensor.cave_costs_living_window_reading")
+    assert state is not None
+    assert float(state.state) == 155
+    assert state.attributes["source"] == "service"
+    assert state.attributes.get("encrypted") is None
+    assert problems(hass) == []
+
+
 async def test_a_foreign_device_leaves_no_trace_in_the_costs_or_the_log(
     hass: HomeAssistant,
     mqtt_mock: MqttMockHAClient,
@@ -791,6 +860,9 @@ async def test_a_late_reference_date_value_completes_the_reading_that_lacked_it(
 
     active = [r for r in stored(hass_storage) if r.get("superseded_by") is None]
     assert [(r["value"], r.get("reference_value")) for r in active] == [("600", None), ("0", "613")]
+    # The completion keeps the source radio and the encryption of the reading it completes
+    # (work package 63): the living room's allocator has a key, so its telegrams are encrypted.
+    assert all(r["source"] == "radio" and r["encrypted"] is True for r in active)
 
 
 async def test_last_months_value_checks_the_readings_before_it(
