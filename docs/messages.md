@@ -1030,6 +1030,8 @@ table, then this page.
 | Warns against airing them when the summer air would dampen them. | Warnt vor dem Lüften, wenn die Sommerluft sie feuchter machen würde. |
 | Rooms that keep their schedule on leaving | Räume, die beim Gehen beim Zeitplan bleiben |
 | Leaving the home does not lower them. | Beim Gehen werden sie nicht abgesenkt. |
+| Rooms a guest does not use | Räume, die ein Gast nicht nutzt |
+| With guest mode on, they are still lowered when you leave. | Im Gastmodus werden sie beim Gehen trotzdem abgesenkt. |
 | Costs | Kosten |
 | Estimates the heating bill from the allocators' readings. | Schätzt die Heizkostenabrechnung aus den Ablesungen der Verteiler. |
 | Cooling costs | Kühlkosten |
