@@ -95,7 +95,7 @@ The playlist must be public or unlisted. Leave out `video` and `minutes`. Each t
 - **The first seconds.** A TV that was switched off while YouTube played wakes in YouTube, and YouTube goes on with the last video by itself. So for a few seconds you hear what was watched last, at the receiver's or the TV's level, until the music starts. With `volume` the level is set as soon as the TV answers, not only before the music.
 - **What Google sees.** The TV opens YouTube with the account on it. So Google learns when the music starts, which is when somebody comes home. The server itself asks nothing of the internet for this.
 - **A playlist has no end by time.** Its title changes with every song, so the system cannot tell its music from what somebody chose. It plays until somebody switches it off, everybody leaves, or the TV stops by itself. When everybody leaves, it is switched off only if YouTube stayed in front since the music started. After a day the system stops watching for that.
-- **Choose a video that is long enough,** longer than `minutes`. When it ends, YouTube goes on with another one, and that one is somebody's choice to the system: it is not switched off by time or when the home is empty.
+- **Choose a video that is long enough,** longer than `minutes`. When it ends, YouTube goes on with another one, and that one is somebody's choice to the system: it is not switched off by time, and when the home is empty only with [`off_when_leaving`](#6-off-when-everybody-leaves).
 
 **The TV's settings.** Switch on "Networked standby", "Quick Start" and "Screenless Service", then switch the TV off completely once (unplug it). Test it: leave it off for a night, then switch it on from Home Assistant.
 
@@ -103,7 +103,7 @@ The playlist must be public or unlisted. Leave out `video` and `minutes`. Each t
 
 If you switch "Music when coming home" off, or run an `apply` that changes it, within the first seconds of a start, the start breaks off and the TV stays on. Nothing switches it off then.
 
-**It ends** with "Switch off", a pause, "Good night", "Everything off" or the TV's own remote control, and on its own when the home becomes away or, with one video, after `minutes`. With one video it switches off only while the music it started is still what plays; for a playlist see above.
+**It ends** with "Switch off", a pause, "Good night", "Everything off" or the TV's own remote control, and on its own when the home becomes away or, with one video, after `minutes`. With one video it switches off only while the music it started is still what plays; for a playlist see above. With [`off_when_leaving`](#6-off-when-everybody-leaves) the TV goes off when everybody leaves, whatever plays.
 
 **How it knows its music.** By the title that `cast` shows. It takes the first title after the link that differs from the one before, or the one that stands 15 seconds after the link, and the same title has to stand after a minute. If another one stands then, the system switches nothing off, and the music does not end by itself. It errs towards leaving the TV on: when the music shows later than 15 seconds, or an advert stands at one of these moments, the music does not end by itself. One case it cannot tell: you choose something else within 15 seconds after the link. It may take that for the music and switch it off later. With a playlist no title is compared: the system knows only that YouTube stayed in front. A video you pick inside YouTube looks like the next song, and is switched off when everybody leaves. Another app in front it can tell. A restart of Home Assistant, or an `apply` that changes it, leaves the music running.
 
@@ -168,9 +168,11 @@ Run `./cave apply`. Taking the line out, or `false`, and applying again switches
 - the home mode changes to `away`, by "Leaving now" for instance;
 - a holiday begins.
 
-**What it does.** It presses "Switch off", once, and nothing else, so the rules of [section 3](#3-what-you-see) hold: only a TV that is `on` is switched off. A TV that is off or cannot be reached is left alone, also when it comes back later. A phone that drops out, a restart of Home Assistant and an `apply` switch nothing off. While [guest mode](phone-and-remote.md#6-guests) is on the home does not become away, so the TV stays.
+**What it does.** It presses "Switch off", once at each of these moments, and nothing else, so the rules of [section 3](#3-what-you-see) hold: only a TV that is `on` is switched off. A TV that is off or cannot be reached is left alone, also when it comes back later. A phone that drops out, a restart of Home Assistant and an `apply` switch nothing off. While [guest mode](phone-and-remote.md#6-guests) is on the home does not become away, so the TV stays.
 
-**What it cannot know.** Somebody without a listed phone is not seen: the TV goes off while they watch. Switch guest mode on, or list their phone. "Leaving now" and the start of a holiday switch it off even while somebody is still there. Switch it on again with "Switch on" or its remote control.
+**Each moment counts on its own.** After "Leaving now", the phones going for the away delay is another one, and so is a holiday that begins while you are away. It switches off a TV that somebody has switched on again by then.
+
+**What it cannot know.** Somebody without a listed phone is not seen: the TV goes off while they watch. Switch guest mode on, or list their phone. "Leaving now" and the start of a holiday switch it off even while somebody is still there. To go on watching, use "Switch on", or wait half a minute before you take the TV's remote control: in the first 20 seconds the system takes a TV that is on again for one that missed the key, and switches it off a second time.
 
 The note at leaving can still name the TV if it is in `leaving_note.also`, when it comes before the away delay has run. It is removed once nothing it names holds any more.
 

@@ -4811,6 +4811,7 @@ The app takes messages from everybody on the home network, without a password an
   Where `cast` showed no title before the link, only the one at 15 seconds counts.
   The same title has to stand a minute after the link; if another does, somebody may have chosen it, and the run ends without any key.
   In every doubt the TV stays on.
+  F17, where it is set up, switches it off on leaving all the same, whatever plays.
   Anything else is somebody's choice and is left alone; so is a TV whose title could not be read or cannot be now, and one that was switched off meanwhile (`off`, or `unavailable` for a minute).
   **With a playlist** the title changes with every song, so the music cannot be told from something a person chose, and no time ends it (`minutes` is refused): it plays until somebody switches it off, everybody leaves, or the TV stops by itself.
   No title is compared, so a video that somebody chose inside YouTube cannot be told from the next song.
@@ -4877,11 +4878,13 @@ The app takes messages from everybody on the home network, without a password an
   - **What is left:** an off button pressed in the 2 to 4 seconds between the key and the TV's `on` finds no TV that is `on`, and the TV stays on.
     The room's page and the start view use Home Assistant's own tiles: a second tap there just after the TV reports `on` is an off, and so is one on the plan or the wall when "on" had to wait for an off run and its 5 seconds are over.
 - **F17 Off when everybody leaves,** only with `off_when_leaving: true` in `tv.yaml`, off without it.
-  Once each time the home becomes away, by the changes of B3 (section 18.3) and no other, the automation presses `input_button.cave_tv_off`.
+  At each of the changes of B3 (section 18.3), and at no other, the automation presses `input_button.cave_tv_off` once.
+  Each counts on its own: the away delay that ends after "Leaving now", or a holiday that begins while the home is away, switches off a TV that is on again by then.
   F1 does the rest: it alone sends a key, only to a TV that is `on`, so a TV that is `off`, `unavailable` or missing is left alone and nothing is made up for later, and a second press while it runs, as by the music of F11 at the same moment, does nothing.
   Nothing happens for a change from or to `unavailable` or `unknown`, nor at a start of Home Assistant or a reload, and, unlike B3 with a lamp, a TV that comes back `on` while the home is away is left alone.
   While guest mode is on the home counts as occupied, `away` is refused and a holiday waits (section 5.19), so nothing of this happens.
   **What it cannot know:** somebody without a phone is not seen, and "Leaving now" or a holiday that begins says away also while somebody still watches; the TV is then switched off, as the lamps are.
+  Whoever switches it on again with its remote control within F1's 20 seconds loses it a second time, because F1 takes it for a lost key; "Switch on" (F16) waits for that by itself.
   It keeps its trace and is recorded as the lamps' automations are: it runs at every departure, with the TV on or off, and says nothing of what was watched.
 
 ### 23.3 Configuration and entities
