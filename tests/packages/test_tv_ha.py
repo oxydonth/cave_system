@@ -54,12 +54,19 @@ BUTTONS = ("input_button.cave_tv_off", "input_button.cave_everything_off",
 TODAY = "2026-12-23"
 MORNING = "2026-12-23 09:00:30+00:00"
 FILE = {"version": 1, "name": "Living room TV", "tv": TV, "notify": NOTIFY}
+HOUSEHOLD = tv.Household(presence=("person.a",), holiday=True)
+LEAVING = {**FILE, "off_when_leaving": True}
+LEAVE = "automation.cave_tv_off_when_the_home_becomes_away"
+OCCUPIED = "binary_sensor.cave_home_occupied"
+MODE = "select.cave_home_mode"
+HOLIDAY = "sensor.cave_holiday"
+AT_HOME = {OCCUPIED: "on", MODE: "auto", HOLIDAY: "off"}
 # Read as a file: the integration's own requirement is not installed here.
 SERVICES_YAML = Path(homeassistant.__file__).parent / "components" / "nfandroidtv" / "services.yaml"
 
 
 def automations(source: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    found = tv.automations(tv.parse(source or FILE))
+    found = tv.automations(tv.parse(source or FILE), HOUSEHOLD)
     loaded: list[dict[str, Any]] = yaml.safe_load(tv.render_automations(found))
     return loaded
 
@@ -403,6 +410,128 @@ async def test_without_notify_there_is_only_the_off(house: Home) -> None:
     assert [item["id"] for item in automations(source)] == ["cave_tv_off"]
     assert house.shown == []
     assert len(house.phone) == 1
+
+
+# ---- F17: off when everybody leaves -------------------------------------------------------------
+
+
+async def at_home(house: Home, source: dict[str, Any] | None = None) -> None:
+    for entity, state in AT_HOME.items():
+        house.hass.states.async_set(entity, state)
+    await set_up(house.hass, source or LEAVING)
+
+
+async def becomes(house: Home, entity: str, state: str) -> None:
+    house.hass.states.async_set(entity, state)
+    await settle()
+
+
+EDGES = [
+    (OCCUPIED, "on", "off"),
+    (MODE, "auto", "away"),
+    (MODE, "off", "away"),
+    (HOLIDAY, "off", "holiday"),
+    (HOLIDAY, "planned", "holiday"),
+    (HOLIDAY, "warmup", "holiday"),
+]
+
+
+@pytest.mark.parametrize(("entity", "before", "after"), EDGES)
+async def test_leaving_switches_the_tv_off_with_one_key(
+    house: Home, entity: str, before: str, after: str
+) -> None:
+    await at_home(house)
+    await becomes(house, entity, before)
+
+    await becomes(house, entity, after)
+    await house.passes(30)
+
+    assert house.hass.states.get(LEAVE) is not None
+    assert len(house.power) == 1
+    assert not house.screen_on
+
+
+@pytest.mark.parametrize(
+    ("entity", "through"),
+    [
+        (entity, through)
+        for entity in AT_HOME
+        for through in ("unavailable", "unknown", None)
+    ],
+)
+async def test_a_blip_is_no_leaving(house: Home, entity: str, through: str | None) -> None:
+    await at_home(house)
+    away = {OCCUPIED: "off", MODE: "away", HOLIDAY: "holiday"}[entity]
+
+    for state in (through, away, through, AT_HOME[entity]):
+        if state is None:
+            house.hass.states.async_remove(entity)
+        else:
+            house.hass.states.async_set(entity, state)
+        await settle()
+    await house.passes(30)
+
+    assert house.power == []
+
+
+@pytest.mark.parametrize("state", ["off", "unavailable", "unknown", None])
+async def test_leaving_leaves_a_tv_that_is_not_on_alone_also_later(
+    house: Home, state: str | None
+) -> None:
+    await at_home(house)
+    if state is None:
+        house.hass.states.async_remove(TV)
+    else:
+        house.set_tv(state)
+
+    await becomes(house, OCCUPIED, "off")
+    await house.passes(30)
+    await house.tv("on")  # back while away: left alone
+    await house.passes(minutes=5)
+
+    assert house.power == []
+
+
+async def test_leaving_at_two_edges_at_once_is_one_key(house: Home) -> None:
+    await at_home(house)
+
+    house.hass.states.async_set(MODE, "away")
+    await settle()
+    await becomes(house, OCCUPIED, "off")
+    await becomes(house, HOLIDAY, "holiday")
+    await house.passes(30)
+
+    assert len(house.power) == 1
+
+
+async def test_a_start_in_an_empty_home_and_a_reload_switch_nothing_off(house: Home) -> None:
+    house.hass.set_state(CoreState.starting)
+    await set_up(house.hass, LEAVING)  # the home's entities are not there yet
+    for entity, state in ((OCCUPIED, "off"), (MODE, "away"), (HOLIDAY, "holiday")):
+        await becomes(house, entity, state)
+    house.hass.set_state(CoreState.running)
+    house.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await settle()
+    with patch(
+        "homeassistant.config.load_yaml_config_file",
+        return_value={"automation": automations(LEAVING)},
+    ):
+        await house.hass.services.async_call("automation", "reload", blocking=True)
+    await house.passes(30)
+
+    assert house.hass.states.get(LEAVE) is not None
+    assert house.power == []
+
+
+async def test_without_the_key_leaving_switches_nothing_off(house: Home) -> None:
+    await at_home(house, FILE)
+
+    await becomes(house, MODE, "away")
+    await becomes(house, OCCUPIED, "off")
+    await house.passes(30)
+
+    assert house.hass.states.get(LEAVE) is None
+    assert house.power == []
 
 
 # ---- F14: messages ------------------------------------------------------------------------------

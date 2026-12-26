@@ -632,6 +632,30 @@ async def test_the_home_becoming_away_ends_the_music(house: Home, edge: str) -> 
     assert house.services().count("turn_off") == 1
 
 
+@pytest.mark.parametrize("edge", ["home empty", "leaving now", "holiday"])
+@pytest.mark.parametrize("after", [30, 30 * 60])
+async def test_the_music_and_off_on_leaving_together_send_one_off(
+    house: Home, edge: str, after: int
+) -> None:
+    source = {**FILE, "off_when_leaving": True}
+    await set_up(house, source)
+    await house.arrive()
+    await house.passes(after, step=10)
+
+    if edge == "home empty":
+        await house.leave()
+    elif edge == "leaving now":
+        await house.put(MODE, "away")
+    else:
+        await house.put(HOLIDAY, "holiday")
+    await house.passes(150)
+
+    assert house.state() == "off"
+    assert not house.screen_on
+    assert len(house.power) == 2  # one on, one off
+    assert house.services().count("turn_on") == 1
+
+
 async def test_leaving_within_the_first_minute_ends_the_music(house: Home) -> None:
     await set_up(house)
 

@@ -1755,6 +1755,8 @@ Only in a home with `cave/tv.yaml` ([tv.md](tv.md)).
   back needs none of this: the release before it already read the same file.
 - **Going back to a release from before the lamp that follows a film:** it refuses a `tv.yaml`
   with `film_lamp` in the same way.
+- **Going back to a release from before the TV goes off on leaving:** it refuses a `tv.yaml`
+  with `off_when_leaving` in the same way.
 - **A home without a TV:** nothing of it is validated, written or generated.
 
 ## The garage door during updates, backups and restores
