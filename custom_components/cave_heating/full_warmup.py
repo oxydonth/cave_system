@@ -181,8 +181,7 @@ class FullWarmup:
             return
         self.held = number(data.get("held"))
         self.lowered = data.get("lowered") is True
-        paused = moment(data.get("paused_until"))
-        self.paused_until = None if paused is None else min(paused, now + PAUSE)
+        self.paused_until = moment(data.get("paused_until"))  # ``follow`` bounds it
         report = moment(data.get("full_report"))
         if report is not None and report <= now:
             # It goes on until the sensor's last report no longer counts, unless a new one comes.

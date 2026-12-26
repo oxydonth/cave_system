@@ -67,6 +67,17 @@ async def test_a_cold_room_is_sent_one_command_and_shows_its_own_target(
     assert attributes(home)["sensor_correction_state"] == "holding"
 
 
+async def test_a_room_with_the_correction_alone_has_nothing_of_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 4)
+    assert targets(trv) == [21.5, 22.0, 22.5, 23.0]
+    assert home.runtime().rooms["living_room"].correction.full is None
+    stored = home.runtime()._serialize()["rooms"]["living_room"]["sensor_correction"]
+    assert set(stored) == {"offset", "hand_until", "checked", "before_setback"}
+
+
 async def test_a_room_sensor_that_falls_silent_ends_it_by_itself(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:

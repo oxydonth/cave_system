@@ -192,7 +192,10 @@ def test_a_change_at_the_thermostat_ends_it_until_its_override_ends() -> None:
     now = START + MIN
     assert update(correction, now, warms=None, override_until=until) == 0.0
     assert correction.shown is CorrectionState.HAND
+    ended = copy.deepcopy(correction)
     assert update(correction, until, override_until=None) == FULL
+    # It is over, not only hidden: half a kelvin below the target none goes on.
+    assert update(ended, until, 20.5, override_until=None) == 0.0
 
 
 def test_it_stands_still_while_home_assistant_starts() -> None:
