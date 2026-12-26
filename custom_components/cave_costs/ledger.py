@@ -105,10 +105,6 @@ class Reading:
     source: str
     recorded_at: datetime
     check_value: str | None = None
-    encrypted: bool | None = None
-    """Whether its telegram was encrypted, for a reading by radio (work package 63): ``True`` or
-    ``False`` for one this release recorded, ``None`` ("not known") for a reading stored before it
-    and for one entered by hand, which has no telegram."""
     reference_value: Fraction | None = None
     """The reference-date value of the reference date just before this reading (rule K3)."""
     supersedes: int | None = None
@@ -135,7 +131,6 @@ class Reading:
         }
         optional = {
             "check_value": self.check_value,
-            "encrypted": self.encrypted,
             "reference_value": (
                 number_text(self.reference_value) if self.reference_value is not None else None
             ),
@@ -160,7 +155,6 @@ class Reading:
             source=str(data["source"]),
             recorded_at=datetime.fromisoformat(data["recorded_at"]),
             check_value=data.get("check_value"),
-            encrypted=data.get("encrypted"),
             reference_value=Fraction(reference) if reference is not None else None,
             supersedes=data.get("supersedes"),
             superseded_by=data.get("superseded_by"),
@@ -325,7 +319,6 @@ class Ledger:
         reference_value: Fraction | None = None,
         check_value: str | None = None,
         asked_for: str | None = None,
-        encrypted: bool | None = None,
     ) -> Outcome:
         """Enter a reading. Refused ones are not kept; held ones are, waiting for confirmation."""
         radiator = config.radiator(radiator_id)
@@ -344,7 +337,6 @@ class Ledger:
             source=source,
             recorded_at=now,
             check_value=check_value,
-            encrypted=encrypted,
             reference_value=reference_value,
             held=status == "held",
             asked_for=asked_for,
@@ -369,10 +361,7 @@ class Ledger:
 
         The correction records the source it was made by (``source``); without one it keeps the
         superseded reading's, which is how a later radio telegram that completes a reading keeps
-        the source ``radio`` (work package 63, finding F1.5). The field of whether the telegram
-        was encrypted goes with the source: the radio completion keeps the superseded reading's,
-        a correction made by hand becomes a reading without a telegram, so its encryption is not
-        known (``encrypted`` is set only for a reading whose source stays ``radio``)."""
+        the source ``radio`` (work package 63, finding F1.5)."""
         radiator = config.radiator(radiator_id)
         if radiator is None:
             return Outcome("refused", say("no_radiator", radiator=radiator_id))
@@ -405,7 +394,6 @@ class Ledger:
             source=target.source if source is None else source,
             recorded_at=now,
             check_value=target.check_value,
-            encrypted=target.encrypted if source is None else None,
             reference_value=new_reference,
             supersedes=target.id,
             held=status == "held",

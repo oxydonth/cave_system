@@ -587,7 +587,6 @@ class CostsRuntime:
                 now=now,
                 tz=self.tz,
                 reference_value=decision.reference_value,
-                encrypted=decision.encrypted,
             )
             self.radio.refused(serial, outcome.reason if outcome.status == "refused" else None)
             changed = changed or outcome.status != "refused"

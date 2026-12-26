@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import date, timedelta
 from fractions import Fraction
 from pathlib import Path
@@ -42,6 +43,7 @@ from tests.cave_costs.synthetic import (
     config_data,
     load,
 )
+from tests.cave_costs.test_notifications import answer
 
 KEY = "00112233445566778899AABBCCDDEEFF"
 OTHER_KEY = "FFEEDDCCBBAA99887766554433221100"
@@ -686,73 +688,103 @@ async def test_the_first_telegram_of_a_day_becomes_the_days_radio_reading(
     assert problems(hass) == []
 
 
-async def test_a_radio_reading_shows_whether_its_telegram_was_encrypted(
+async def correct_by_service(hass: HomeAssistant, reading_id: int) -> None:
+    await call(hass, "correct_reading", radiator="living_window", reference_value=140)
+
+
+async def correct_by_button(hass: HomeAssistant, reading_id: int) -> None:
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": "select.cave_costs_reading_radiator", "option": "Wohnzimmer Fenster"},
+        blocking=True,
+    )
+    for field, value in (("reading_value", 4), ("reading_reference_value", 140)):
+        await hass.services.async_call(
+            "number",
+            "set_value",
+            {"entity_id": f"number.cave_costs_{field}", "value": value},
+            blocking=True,
+        )
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.cave_costs_correct_reading"}, blocking=True
+    )
+
+
+async def correct_by_phone(hass: HomeAssistant, reading_id: int) -> None:
+    await answer(hass, f"CAVE_COSTS_REFERENCE:living_window|{reading_id}", "140")
+
+
+@pytest.mark.parametrize(
+    ("correct", "source"),
+    [
+        (correct_by_service, "service"),
+        (correct_by_button, "dashboard"),
+        (correct_by_phone, "phone"),
+    ],
+)
+async def test_a_corrected_radio_reading_shows_what_corrected_it_and_is_no_second_reading(
     hass: HomeAssistant,
     mqtt_mock: MqttMockHAClient,
     freezer: FrozenDateTimeFactory,
     hass_storage: dict[str, Any],
+    correct: Callable[[HomeAssistant, int], Awaitable[None]],
+    source: str,
 ) -> None:
-    """Work package 63: the living room's allocator has a key in costs.yaml, so wmbusmeters
-    decodes only its encrypted telegrams (a plain one would be the problem ``not_encrypted``); the
-    bedroom's has none, so only its plain telegrams decode. The reading carries which it was."""
+    """Work package 63, finding F1.5: the correction's source is what made it, not ``radio``. It
+    supersedes the reading, and the day's next telegram makes no second one."""
+    freezer.move_to(at(2025, 12, 20, 12))
     await start_radio(hass)
+    await receive(hass, LIVING, payload(LIVING, 130))
+    freezer.move_to(at(2026, 1, 1, 12))
+    await receive(
+        hass, LIVING, payload(LIVING, 4, set_date="2025-12-31", consumption_at_set_date_hca=None)
+    )
+    lacking = stored(hass_storage)[-1]
+    assert (lacking["source"], lacking.get("reference_value")) == ("radio", None)
 
-    await receive(hass, LIVING, payload(LIVING, 150))
-    await receive(hass, BEDROOM, payload(BEDROOM, 90))
-
-    living = hass.states.get("sensor.cave_costs_living_window_reading")
-    bedroom = hass.states.get("sensor.cave_costs_bedroom_wall_reading")
-    assert living is not None
-    assert bedroom is not None
-    assert living.attributes["encrypted"] is True
-    assert bedroom.attributes["encrypted"] is False
-    stored_by_radiator = {r["radiator"]: r for r in stored(hass_storage)}
-    assert stored_by_radiator["living_window"]["encrypted"] is True
-    assert stored_by_radiator["bedroom_wall"]["encrypted"] is False
-    assert problems(hass) == []
-
-
-async def test_a_reading_entered_by_hand_shows_the_encryption_as_not_known(
-    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
-) -> None:
-    """A reading typed at the dashboard or the phone has no telegram, so whether it was encrypted
-    is not known (work package 63); the stored entry carries no such field."""
-    await start_radio(hass)
-
-    await call(hass, "record_reading", radiator="bedroom_wall", value=90)
-
-    state = hass.states.get("sensor.cave_costs_bedroom_wall_reading")
-    assert state is not None
-    assert state.attributes["source"] == "dashboard"
-    # Home Assistant drops an attribute whose value is None, so "not known" is the absent field.
-    assert state.attributes.get("encrypted") is None
-
-
-async def test_a_radio_reading_corrected_shows_the_correction_source_and_makes_no_second_reading(
-    hass: HomeAssistant,
-    mqtt_mock: MqttMockHAClient,
-    freezer: FrozenDateTimeFactory,
-    hass_storage: dict[str, Any],
-) -> None:
-    """A reading by radio corrected through the ``correct_reading`` service shows that it was the
-    service, not radio (work package 63, finding F1.5), supersedes the radio reading rather than
-    adding a second reading of the day. The corrected value was entered by hand, so whether a
-    telegram was encrypted is no longer known."""
-    await start_radio(hass)
-    await receive(hass, LIVING, payload(LIVING, 150))
-
-    await call(hass, "correct_reading", radiator="living_window", value=155)
+    await correct(hass, lacking["id"])
+    freezer.tick(450)
+    await receive(hass, LIVING, payload(LIVING, 4))
 
     active = [r for r in stored(hass_storage) if r.get("superseded_by") is None]
-    assert len(active) == 1
-    assert (active[0]["source"], active[0]["value"]) == ("service", "155")
-    assert "encrypted" not in active[0]
+    assert [(r["source"], r["value"], r.get("reference_value")) for r in active] == [
+        ("radio", "130", None),
+        (source, "4", "140"),
+    ]
     state = hass.states.get("sensor.cave_costs_living_window_reading")
     assert state is not None
-    assert float(state.state) == 155
-    assert state.attributes["source"] == "service"
-    assert state.attributes.get("encrypted") is None
-    assert problems(hass) == []
+    assert state.attributes["source"] == source
+
+
+async def test_a_telegram_that_completes_a_radio_reading_keeps_its_source(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """The day's reading lacks the reference-date value; the next telegram has it. The new entry
+    supersedes the first and is by radio as well (work package 63)."""
+    freezer.move_to(at(2025, 12, 20, 12))
+    await start_radio(hass)
+    await receive(hass, LIVING, payload(LIVING, 600))
+    freezer.move_to(at(2026, 1, 1, 0, 3))
+    await receive(
+        hass, LIVING, payload(LIVING, 0, set_date="2025-12-31", consumption_at_set_date_hca=None)
+    )
+    freezer.tick(450)
+
+    await receive(
+        hass, LIVING, payload(LIVING, 0, set_date="2025-12-31", consumption_at_set_date_hca=613)
+    )
+
+    readings = stored(hass_storage)
+    assert [(r["source"], r["value"], r.get("reference_value")) for r in readings] == [
+        ("radio", "600", None),
+        ("radio", "0", None),
+        ("radio", "0", "613"),
+    ]
+    assert readings[1]["superseded_by"] == readings[2]["id"]
 
 
 async def test_a_foreign_device_leaves_no_trace_in_the_costs_or_the_log(
@@ -860,9 +892,6 @@ async def test_a_late_reference_date_value_completes_the_reading_that_lacked_it(
 
     active = [r for r in stored(hass_storage) if r.get("superseded_by") is None]
     assert [(r["value"], r.get("reference_value")) for r in active] == [("600", None), ("0", "613")]
-    # The completion keeps the source radio and the encryption of the reading it completes
-    # (work package 63): the living room's allocator has a key, so its telegrams are encrypted.
-    assert all(r["source"] == "radio" and r["encrypted"] is True for r in active)
 
 
 async def test_last_months_value_checks_the_readings_before_it(

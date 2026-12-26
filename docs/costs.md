@@ -475,14 +475,9 @@ never show one. They are kept in `cave/costs.yaml`, which you make readable by t
 only (`sudo -u cave chmod 600 /var/lib/cave/homeassistant/cave/costs.yaml`), and `apply` keeps
 its applied copy and `CAVE_DATA/wmbusmeters` so; every backup contains them.
 
-Once an allocator reads cleanly, each of its radio readings records whether its telegram was
-encrypted, in the reading's attribute `encrypted`: it is true for a keyed allocator and false for
-a plain one, because wmbusmeters hands a value to the costs only when the telegram's encryption
-matches the key, so a reading can only be the one the key says. A reading you typed in, and one
-from before this was added, show the field as not known. A correction keeps the source it was
-made by — the dashboard, the phone or the `correct_reading` service — rather than `radio`; only a
-later telegram that fills in a missing reference-date value keeps a radio reading's source
-`radio`.
+A correction keeps the source it was made by (the dashboard, the phone or the `correct_reading`
+service) rather than `radio`; only a later telegram that fills in a missing reference-date value
+keeps a radio reading's source `radio`.
 
 ## 11. What the cooling costs
 
