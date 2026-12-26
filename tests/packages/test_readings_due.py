@@ -14,10 +14,11 @@ from typing import Any
 
 import pytest
 from homeassistant.components import persistent_notification
+from homeassistant.core import CoreState
 
 from custom_components.cave_costs.runtime import _SUMMARY_TIME
 from custom_components.cave_push.later import chosen_time
-from tests.cave_costs.rig import call, start_costs
+from tests.cave_costs.rig import call, start_costs, write_applied
 from tests.cave_costs.synthetic import BASE, config_data
 from tests.packages.helpers import idle
 from tests.packages.test_daily_summary import (  # noqa: F401  (fixtures)
@@ -330,6 +331,112 @@ async def test_a_dismissed_request_counts_as_read(home: Home) -> None:
     await home.chosen("10:30")
     assert asked(home) == []
     assert ID not in home.notices()
+
+
+def stored(hass_storage: dict[str, Any]) -> dict[str, Any]:
+    return hass_storage["cave_costs.readings"]["data"]["memory"]
+
+
+BEFORE = {
+    "sent",
+    "postponed",
+    "refused",
+    "refused_said",
+    "shown",
+    "shown_month",
+    "references",
+    "weeks",
+}
+
+
+async def test_the_waiting_requests_list_is_not_stored_where_an_earlier_release_reads_it(
+    hass_storage: dict[str, Any], home: Home
+) -> None:
+    """An earlier release dismisses the id when its old list, ``shown``, has anything in it."""
+    await begin(home)
+    await home.at("09:05")
+    await read(home, "living_window")
+    assert stored(hass_storage)["together"] == "2026-01"
+    assert stored(hass_storage)["shown"] == []
+    await home.restart()
+    await reload(home)
+    await home.minutes(6)
+    assert listed(home) == ["Schlafzimmer", "Bad"]
+    assert home.waiting() == [TEXT]
+    await read(home, "bedroom_wall", "bathroom_towel")
+    assert set(stored(hass_storage)) == BEFORE
+
+
+async def test_without_the_summarys_time_the_stored_reminders_are_as_before(
+    hass_storage: dict[str, Any], home: Home
+) -> None:
+    await begin(home, summary="")
+    await home.at("09:05")
+    await read(home, "living_window")
+    assert set(stored(hass_storage)) == BEFORE
+
+
+async def test_a_radiator_new_to_the_month_joins_the_request_that_is_out(home: Home) -> None:
+    await begin(home)
+    await home.at("09:05")
+    await home.chosen("10:30")
+    await home.hass.async_add_executor_job(write_applied, home.hass, "costs.yaml", costs(4))
+    await reload(home)
+    await home.minutes(12)
+    assert len(listed(home)) == 4
+    assert home.waiting() == []
+    await home.chosen("10:30", 2)
+    assert asked(home) == [ASKED]
+
+
+async def test_nothing_is_handed_over_before_home_assistant_runs(home: Home) -> None:
+    await begin(home)
+    home.hass.set_state(CoreState.starting)
+    await home.at("09:05")
+    assert home.relay.posts == []
+    assert home.waiting() == []
+    assert ID not in home.notices()
+    await home.started()
+    await home.at("09:15")
+    assert home.waiting() == [TEXT]
+
+
+async def test_a_script_not_yet_there_during_a_start_is_waited_for(home: Home) -> None:
+    await begin(home)
+    script = home.hass.services.async_services()["script"]["cave_notify"]
+    home.hass.services.async_remove("script", "cave_notify")
+    home.hass.set_state(CoreState.starting)
+    await home.at("09:05")
+    assert home.relay.posts == []
+    home.hass.services.async_register("script", "cave_notify", script.job.target)
+    await home.started()
+    await home.at("09:15")
+    assert home.waiting() == [TEXT]
+    assert home.relay.posts == []
+
+
+async def test_without_the_script_the_allocators_are_asked_for_one_by_one(home: Home) -> None:
+    await begin(home)
+    home.hass.services.async_remove("script", "cave_notify")
+    await home.at("09:05")
+    assert [p["data"]["tag"] for p in asked(home)] == [f"cave_costs_{room}" for room in ROOMS]
+
+
+async def test_the_request_stays_at_the_month_turn_without_a_phone(home: Home) -> None:
+    await begin(home)
+    await home.at("09:05")
+    await home.helper("", "cave_notify_service")
+    removed: list[str] = []
+
+    def hear(change: persistent_notification.UpdateType, found: dict[str, Any]) -> None:
+        if change is persistent_notification.UpdateType.REMOVED:
+            removed.extend(found)
+
+    stop = persistent_notification.async_register_callback(home.hass, hear)
+    await home.at("08:00", 32)
+    stop()
+    assert ID not in removed
+    assert len(listed(home)) == 3
 
 
 def test_the_costs_read_the_summarys_time_as_cave_push_does() -> None:

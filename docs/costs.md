@@ -181,8 +181,9 @@ allocators' readings are due." It has no field to type in. Its button **Enter th
 the costs view, whose form takes every radiator; as part of a summary, open the view from the
 dashboard. The bell lists the radiators still to read under *Heating costs: readings due*. Once
 all are in, the message is removed, also the one still waiting. Dismissing it in the bell counts
-as read: it does not come again that month. Setting or emptying the time within a month asks
-nothing twice.
+as read for the phone: it does not come there again that month. The bell lists it again after the
+next reading or a restart, while radiators are still to read. Setting or emptying the time within
+a month asks nothing twice.
 
 **Without the app** (the helper empty, or naming another notify action): one notification in
 Home Assistant lists the radiators due and links to the costs view; it shrinks as readings come

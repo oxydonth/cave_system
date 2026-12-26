@@ -433,9 +433,11 @@ class CostsRuntime:
                         for key, reason in memory.refused.items()
                         if isinstance(reason, Said)
                     },
-                    "shown": memory.shown,
+                    # The one request's list is not stored: an earlier release would read it as
+                    # its own reminder and dismiss the request that still waits.
+                    "shown": [] if memory.together else memory.shown,
                     "shown_month": memory.shown_month,
-                    "together": memory.together,
+                    **({"together": memory.together} if memory.together else {}),
                     "references": memory.references,
                     "weeks": memory.weeks,
                 },
@@ -1143,12 +1145,16 @@ class CostsRuntime:
 
     def _summary_set(self) -> bool:
         """Whether the month's requests go as one message that can wait: the daily summary has
-        its time, and the script that carries the message is there."""
+        its time, and the script that carries the message is there. During a start the script
+        may not be there yet, so it counts as missing only once Home Assistant runs."""
         state = self.hass.states.get(SUMMARY_HELPER)
         return (
             state is not None
             and _SUMMARY_TIME.fullmatch(state.state) is not None
-            and self.hass.services.has_service("script", NOTIFY_SCRIPT)
+            and (
+                self.hass.state is not CoreState.running
+                or self.hass.services.has_service("script", NOTIFY_SCRIPT)
+            )
         )
 
     async def _async_ask_together(self, radiators: list[str], month: str) -> bool:
