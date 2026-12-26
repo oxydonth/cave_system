@@ -1013,8 +1013,21 @@ sudo -u cave ./cave restart homeassistant
 ```
 
 If the list holds `127.0.0.1`, the server has blocked itself: the script token was deleted or
-revoked in Home Assistant, and the stack shows as not healthy. Take the address off the list as
-above, then run `sudo -u cave ./cave bootstrap`, which makes a new token.
+revoked in Home Assistant, and the stack shows as not healthy. Take the address off the list, and
+remove the old token before the restart, or the restart's own health check gets the server blocked
+again:
+
+```sh
+sudo nano /var/lib/cave/homeassistant/ip_bans.yaml
+sudo rm /var/lib/cave/homeassistant/.cave/token
+cd /opt/cave
+sudo -u cave ./cave restart homeassistant
+sudo -u cave ./cave bootstrap
+```
+
+The last command makes a new token. It logs in with the owner's password from `.env` and cannot
+answer a second factor: if the owner has one, switch it off in the owner's profile for this run and
+set it up again afterwards.
 
 ### The running stack is not healthy
 
