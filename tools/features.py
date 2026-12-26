@@ -199,6 +199,7 @@ ROWS: Final[tuple[Row, ...]] = (
     _in_file("tv_playlist", "tv", "welcome.playlist", "docs/tv.md", needs=("welcome",)),
     _in_file("tv_receiver", "tv", "receiver", "docs/tv.md"),
     _in_file("tv_film_lamp", "tv", "film_lamp", "docs/tv.md", needs=("lamp",)),
+    _in_file("tv_off_leaving", "tv", "off_when_leaving", "docs/tv.md"),
     _file("plan", _HEATING_GUIDE),
     # --- about persons: never a state ---------------------------------------------------------
     _person("recipients", "recipients", _HEATING_GUIDE),
@@ -674,6 +675,7 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
         "receiver": "tv_receiver",
         "welcome": "tv_welcome",
         "film_lamp": "tv_film_lamp",
+        "off_when_leaving": "tv_off_leaving",
     },
     "tv.FILM_KEYS": {**_no(_INSIDE, "lamp apps")},
     "tv.FilmLamp": "read from FILM_KEYS",

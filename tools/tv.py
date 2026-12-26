@@ -1,5 +1,5 @@
 """The TV's file ``cave/tv.yaml`` (concept section 23.3): its validator, and the automations of
-rules F1, F2, F8 to F16 that the dashboard generator makes from its applied copy.
+rules F1, F2, F8 to F17 that the dashboard generator makes from its applied copy.
 
 Usage as the validator, inside the Home Assistant container (where PyYAML is installed), as
 ``./cave apply``, the update's check of a new release and ``cave restore`` run it::
@@ -16,6 +16,7 @@ The file, version 1::
     cast: media_player.living_room_cast   # optional: Home Assistant's cast
     notify: notify.living_room_tv         # optional: Home Assistant's nfandroidtv
     receiver: false                       # optional: the sound goes through another device
+    off_when_leaving: false               # optional: off when everybody leaves (F17)
     welcome:                              # optional: music when somebody comes home
       video: "example-id_"                # the 11 characters that name a YouTube video
       # instead of video, a public or unlisted playlist and the songs it may start with:
@@ -41,7 +42,8 @@ Nothing here is Home Assistant's: the automations call ``media_player.turn_off``
 ``film_lamp`` the automation of F13 calls ``turn_off`` and ``turn_on`` of its lamp's domain on that
 lamp and nothing else. With ``room``,
 or a place in ``plan.yaml``, the automation of F16 calls ``media_player.turn_on`` on a person's
-press.
+press. With ``off_when_leaving`` the automation of F17 presses the off button when the home
+becomes away, and does nothing else.
 
 The ids of the video, the playlist and its songs are in the file and in the automation made from
 it, and in no message of this module (F12).
@@ -70,7 +72,18 @@ else:
 
 CURRENT_VERSION: Final = 1
 TOP_KEYS: Final = frozenset(
-    {"version", "name", "tv", "room", "cast", "notify", "receiver", "welcome", "film_lamp"}
+    {
+        "version",
+        "name",
+        "tv",
+        "room",
+        "cast",
+        "notify",
+        "receiver",
+        "welcome",
+        "film_lamp",
+        "off_when_leaving",
+    }
 )
 FILM_KEYS: Final = frozenset({"lamp", "apps"})
 MOST_APPS: Final = 20
@@ -121,6 +134,8 @@ OFF_ALIAS: Final = "Cave: TV off"
 FILM_ID: Final = "cave_tv_film_lamp"
 FILM_ALIAS: Final = "Cave: TV film lamp"
 """Fixed: the recorder leaves the automation out by the entity ID it gets from it (F5)."""
+LEAVING_ID: Final = "cave_tv_leaving"
+LEAVING_ALIAS: Final = "Cave: TV off when the home becomes away"
 ON_ID: Final = "cave_tv_on"
 ON_ALIAS: Final = "Cave: TV on"
 """The entity IDs of the three automations follow from their aliases; each asks after the other."""
@@ -301,6 +316,7 @@ class Tv:
     receiver: bool = False
     welcome: Welcome | None = None
     film_lamp: FilmLamp | None = None
+    off_when_leaving: bool = False
     version: int = CURRENT_VERSION
     room: str | None = None
     placed: bool = False
@@ -573,6 +589,9 @@ def parse(
     if not isinstance(receiver, bool):
         errors.append('field "receiver": must be true or false')
         receiver = False
+    leaving = data.get("off_when_leaving", False)
+    if not isinstance(leaving, bool):
+        errors.append('field "off_when_leaving": must be true or false')
     welcome = _welcome(data, receiver, household, errors)
     film_lamp = _film_lamp(data, lamps, errors)
     room = _room(data, household or Household(), errors)
@@ -586,6 +605,7 @@ def parse(
         receiver=receiver,
         welcome=welcome,
         film_lamp=film_lamp,
+        off_when_leaving=bool(leaving),
         version=version,
         room=room,
     )
@@ -670,6 +690,26 @@ def off_automation(tv: Tv) -> dict[str, Any]:
         "max_exceeded": "silent",
         "triggers": [{"trigger": "button.pressed", "target": {"entity_id": list(BUTTONS)}}],
         "actions": [_is_on(tv.tv), off, anew, _is_on(tv.tv), off, rest],
+    }
+
+
+def leaving_automation(household: Household) -> dict[str, Any]:
+    """F17: when the home becomes away, a press of the off button, so that F1 stays the one way
+    to switch off: it alone sends the key, only to a TV that is ``on``, and guards the second.
+    The moments are those of the lamps (B3), made by their own function: a change from
+    ``unavailable`` or ``unknown`` and a first state at a start are none of them."""
+    heating = lamp_file.Heating(
+        rooms={}, presence=bool(household.presence), holiday=household.holiday
+    )
+    return {
+        "id": LEAVING_ID,
+        "alias": LEAVING_ALIAS,
+        "description": f"F17: the TV goes off when the home becomes away. {MADE}",
+        # A second change to away while the first is still pressing adds nothing.
+        "mode": "single",
+        "max_exceeded": "silent",
+        "triggers": lamp_file.becomes_away_triggers(heating),
+        "actions": [{"action": "input_button.press", "target": {"entity_id": OFF_BUTTON}}],
     }
 
 
@@ -1491,7 +1531,8 @@ def automations(
     """The off's automation, for a TV in a room or on the plan "Switch on"'s, with ``notify``
     the messages' and the parcels', and with ``welcome`` the music's, which needs the ``household``,
     the ``lamps`` that B3 switches off and of the lamps those with ``lived_in`` (``looked``), and
-    with ``film_lamp`` its lamp's, of ``lit``, the applied ``lamps.yaml``; with stable ids."""
+    with ``film_lamp`` its lamp's, of ``lit``, the applied ``lamps.yaml``, and with
+    ``off_when_leaving``, which needs the ``household``, the one of F17; with stable ids."""
     found = [off_automation(tv)]
     if tv.switchable:
         found.append(on_automation(tv))
@@ -1506,6 +1547,10 @@ def automations(
         if lit is None or tv.film_lamp.lamp not in known:
             raise TvError(['field "film_lamp": needs the lamps.yaml with its lamp'])
         found.append(film_automation(tv, tv.film_lamp, known[tv.film_lamp.lamp], lit.heating))
+    if tv.off_when_leaving:
+        if household is None:
+            raise TvError(['field "off_when_leaving": needs the heating.yaml it is applied with'])
+        found.append(leaving_automation(household))
     return found
 
 
@@ -1545,8 +1590,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     messages = "with" if tv.notify else "without"
     music = ", music when coming home" if tv.welcome else ""
     film = ", a lamp follows a film" if tv.film_lamp else ""
+    leaving = ", off when everybody leaves" if tv.off_when_leaving else ""
     sys.stdout.write(
-        f"{path} is valid: version {tv.version}, {messages} messages on the TV{music}{film}.\n"
+        f"{path} is valid: version {tv.version}, {messages} messages on the TV"
+        f"{music}{film}{leaving}.\n"
     )
     return EXIT_VALID
 

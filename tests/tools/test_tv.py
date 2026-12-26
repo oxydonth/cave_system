@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tools import tv
+from tools import lamps, tv
 from tools.render_dashboard import (
     NEON,
     check_dashboard,
@@ -859,3 +859,67 @@ def test_the_generator_writes_the_film_lamps_automation_and_changes_nothing_else
     assert with_it["tv"].startswith(without["tv"])
     assert after[-1]["id"] == "cave_tv_film_lamp"
     assert after[-1]["alias"] == "Cave: TV film lamp"
+
+
+# ---- F17: off when everybody leaves -------------------------------------------------------------
+
+
+def _leaving(household: tv.Household) -> dict[str, Any]:
+    parsed = tv.parse({**FILE, "off_when_leaving": True}, household=household)
+    (found,) = [a for a in tv.automations(parsed, household) if a["id"] == "cave_tv_leaving"]
+    return found
+
+
+@pytest.mark.parametrize("presence", [(), ("person.a",)])
+@pytest.mark.parametrize("holiday", [False, True])
+def test_off_when_leaving_presses_the_off_button_at_the_lamps_moments(
+    presence: tuple[str, ...], holiday: bool
+) -> None:
+    found = _leaving(tv.Household(presence=presence, holiday=holiday))
+
+    heating = lamps.Heating(rooms={}, presence=bool(presence), holiday=holiday)
+    assert found["triggers"] == lamps.becomes_away_triggers(heating)
+    assert found["actions"] == [
+        {"action": "input_button.press", "target": {"entity_id": "input_button.cave_tv_off"}}
+    ]
+    assert "conditions" not in found
+    assert found["mode"] == "single"
+
+
+@pytest.mark.parametrize("value", [None, False])
+def test_without_off_when_leaving_the_automations_are_the_same(value: bool | None) -> None:
+    household = tv.Household(presence=("person.a",), holiday=True)
+    data = FULL if value is None else {**FULL, "off_when_leaving": value}
+
+    found = tv.automations(tv.parse(data), household)
+
+    assert tv.render_automations(found) == tv.render_automations(
+        tv.automations(tv.parse(FULL), household)
+    )
+    assert "cave_tv_leaving" not in [item["id"] for item in found]
+
+
+@pytest.mark.parametrize("value", ["yes please", 1, {}])
+def test_off_when_leaving_is_true_or_false(value: object) -> None:
+    with pytest.raises(tv.TvError) as err:
+        tv.parse({**FILE, "off_when_leaving": value})
+
+    assert err.value.errors == ['Field "off_when_leaving": must be true or false.']
+
+
+def test_off_when_leaving_needs_the_heating_to_make_it() -> None:
+    with pytest.raises(tv.TvError):
+        tv.automations(tv.parse({**FILE, "off_when_leaving": True}))
+
+
+def test_the_validator_and_the_generator_take_off_when_leaving(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = tmp_path / "tv.yaml"
+    file.write_text(yaml.safe_dump({**FILE, "off_when_leaving": True}), encoding="utf-8")
+
+    assert tv.main([str(file), "--heating", str(HEATING)]) == 0
+    assert "off when everybody leaves" in capsys.readouterr().out
+    assert files(tmp_path, {**FILE, "off_when_leaving": True}) == {"tv.yaml"}
+    written = yaml.safe_load((tmp_path / "automations" / "tv.yaml").read_text(encoding="utf-8"))
+    assert [item["id"] for item in written] == ["cave_tv_off", "cave_tv_leaving"]
