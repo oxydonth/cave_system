@@ -1388,9 +1388,9 @@ section 5.13):
   fresh reading), `hand` (zero: a target set at the thermostat) or `failed` (zero: an error in the
   correction itself, logged once; the room heats to its own target, and the correction goes on
   when the error is gone). The state and the reason for a hold are those of the last step, which
-  comes every interval; the diagnostics show its whole state, with `failed` true while it fails,
-  except the reason for a hold and what is remembered while the home is away or on holiday, which
-  would tell of both ([Diagnostics](#diagnostics)).
+  comes every interval; the diagnostics show its state, with `failed` true while it fails,
+  except the reason for a hold, what is remembered while the home is away or on holiday and the
+  target it saw last, which would tell of it ([Diagnostics](#diagnostics)).
 - A target set at the thermostat's dial wins: it becomes the room's override, stays at the
   thermostat, and the correction is zero until the override ends; then it starts from zero. A
   temperature set in the app keeps the correction, since it is meant on the room sensor.
@@ -1467,23 +1467,28 @@ guard, and the report of a stale outdoor sensor.
 ## Diagnostics
 
 The integration's diagnostics download (**Settings**, **Devices & services**, **Cave Heating**, the
-entry's menu, **Download diagnostics**) holds the controller's state: per room the decision's target, the thermostats and
-what is sent to them, the feeds, the limits, the problems and the correction, and for the home the
-settings, the summer mode, the pre-heat, the window reminder, the mould guard, the airing reminder and the version. It
-leaves out what says whether anybody is home, so that it can be attached to an issue: the presence
-entities' readings, since when nobody has been home and whether the home counts as occupied, the
-home's mode with who set it and its hold, each room's preset and reason, what holds its sensor
-correction and what that remembers from before a setback, whether an override waits for someone to come home, whether the window reminder's
-leaving message was sent, whether a holiday is set, its dates and when its warm-up began, the airing reminder's days (the day it judged last, the day that waits and what it found), of the "Dry air" hint its message, to whom and when it went, whether it stands and whether the spell was told, of each warm-up of the
-pre-heat whether someone came home, the comfort start it served and, for a discarded one, the
-cause it was discarded for, and of each room the time it has spent in settled comfort today.
-Each shows `**REDACTED**` whatever it holds, also when it holds nothing, so that these parts read
-the same in every home mode; a warm-up's flags leave out the causes that only presence and the
-home mode set. The download keeps each room's target and the thermostats' last targets, which
-are needed to find a device fault, and the pre-heat's daily shortfalls, which it learns from and
-which grow by one on each day with settled comfort. The targets can show which temperature the
-home was set to, such as the away temperature, and the shortfalls on how many days the rooms were
-in comfort, so read the file before you share it.
+entry's menu, **Download diagnostics**) holds the controller's state: per room whether it heats, the
+thermostats and the state of what is sent to them, the feeds, the limits, the problems and the
+correction, and for the home the settings, the summer mode, the pre-heat, the window reminder, the
+mould guard, the airing reminder and the version. It leaves out what says whether anybody is home,
+so that it can be attached to an issue: the presence entities' readings, since when nobody has been
+home and whether the home counts as occupied, the home's mode with who set it and its hold, each
+room's preset and reason, its target and the targets of its thermostats (wanted, queued and last
+confirmed), what holds its sensor correction, what that remembers from before a setback and the
+target it saw last, whether an override waits for someone to come home, whether the window
+reminder's leaving message was sent, whether a holiday is set, its dates and when its warm-up began,
+the airing reminder's days (the day it judged last, the day that waits and what it found), of the
+"Dry air" hint its message, to whom and when it went, whether it stands and whether the spell was
+told, of each warm-up of the pre-heat whether someone came home, the comfort start it served and,
+for a discarded one, the cause it was discarded for, and of each room the time it has spent in
+settled comfort today. Each shows `**REDACTED**` whatever it holds, also when it holds nothing, so
+that these parts read the same in every home mode; a warm-up's flags leave out the causes that only
+presence and the home mode set. The download keeps the rooms' comfort and eco temperatures, an
+override's or a boost's temperature, the away and holiday temperatures as settings, and the
+pre-heat's daily shortfalls, which it learns from and which grow by one on each day with settled
+comfort. The shortfalls can show on how many days the rooms were in comfort, and the room
+temperatures, the correction's offset and the commands counted can hint that a room was set back, so
+read the file before you share it.
 
 ## Restarts
 
