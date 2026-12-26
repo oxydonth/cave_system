@@ -241,6 +241,14 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Leaving the home does not lower them.",
         "Beim Gehen werden sie nicht abgesenkt.",
     ),
+    "extras_guest_rooms_name": _(
+        "Rooms a guest does not use",
+        "Räume, die ein Gast nicht nutzt",
+    ),
+    "extras_guest_rooms_what": _(
+        "With guest mode on, they are still lowered when you leave.",
+        "Im Gastmodus werden sie beim Gehen trotzdem abgesenkt.",
+    ),
     "extras_costs_name": _("Costs", "Kosten"),
     "extras_costs_what": _(
         "Estimates the heating bill from the allocators' readings.",

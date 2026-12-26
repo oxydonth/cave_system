@@ -1,4 +1,4 @@
-"""Guest mode: rules G1 to G11 of work package 103 (concept section 5.19).
+"""Guest mode: rules G1 to G12 of work package 103 (concept section 5.19).
 
 Pure logic without Home Assistant, as ``leaving.py``: every function takes the time as an
 argument, so the tests drive simulated time. :class:`GuestMode` keeps three things:
@@ -10,8 +10,9 @@ argument, so the tests drive simulated time. :class:`GuestMode` keeps three thin
 
 Whether guest mode counts as presence (G2) is decided in one place, ``PresenceFeature`` in
 ``home_features.py``. No rule of the heating reads anything else from here but that reading, the
-holiday's waiting (G6) and, for H5 and H7, :meth:`GuestMode.residents_home`. It switches nothing
-(G1). Nothing it says names a person or a device, or says that nobody is at home.
+holiday's waiting (G6), for H5 and H7 :meth:`GuestMode.residents_home`, and for a room with
+``guest_mode: false`` since when ``residents`` are gone (G12). It switches nothing (G1). Nothing it
+says names a person or a device, or says that nobody is at home.
 """
 
 from __future__ import annotations

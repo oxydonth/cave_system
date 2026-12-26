@@ -385,6 +385,20 @@ def test_a_rooms_option_names_its_rooms(tmp_path: Path) -> None:
     assert "Box room" not in part
 
 
+def test_a_room_a_guest_does_not_use_is_named(tmp_path: Path) -> None:
+    rooms = [
+        {"id": "a", "name": "Attic", "trvs": [], "guest_mode": False},
+        {"id": "b", "name": "Box room", "trvs": [], "guest_mode": True},
+    ]
+    guest = {"entity": "input_boolean.guest"}
+    text = page({"heating": {"version": 1, "guest_mode": guest, "rooms": rooms}}, tmp_path)
+
+    part = paragraph(text, "Rooms a guest does not use")
+    assert "· Set up\n" in part
+    assert "In: Attic." in part
+    assert "Box room" not in part
+
+
 def test_the_options_of_a_file_that_is_not_there_are_not_listed(tmp_path: Path) -> None:
     text = content(page({"heating": _heating()}, tmp_path))
 

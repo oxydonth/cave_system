@@ -1,0 +1,51 @@
+# Who may call the services of the integrations (work package 54, concept section 10).
+#
+# Per integration, the services it registers:
+#
+#   administrator  registered as an administrator's service; Home Assistant refuses other users
+#   any user       open to every logged-in user
+#   named people   open to every logged-in user, and the service itself answers only the people
+#                  its configuration names
+#
+# tests/security/test_service_access.py compares this with the code. Who adds a service, or
+# changes who may call it, changes its line here in the same pull request.
+services:
+  cave_batteries:
+    reload: administrator
+  cave_bins:
+    reload: administrator
+  cave_cooling:
+    reload: administrator
+    resume: any user
+  cave_costs:
+    calculate: any user  # changes nothing (rule K1)
+    confirm_reading: administrator
+    correct_reading: administrator
+    month: any user  # changes nothing
+    record_monthly_information: administrator
+    record_reading: administrator
+    reload: administrator
+  cave_dwd:
+    reload: administrator
+    test: administrator
+  cave_garage:
+    clear_problem: administrator
+    reload: administrator
+  # That the heating is open to every logged-in user is the owner's decision.
+  cave_heating:
+    boost: any user
+    hold: any user
+    month: any user  # changes nothing
+    release: any user
+    reload: administrator
+    resume_schedule: any user
+  cave_laundry:
+    month: any user  # changes nothing
+    reload: administrator
+  cave_parcels:
+    details: named people  # details_for, concept section 19.3, P11
+    done: named people  # details_for, concept section 19.3, P12
+    reload: administrator
+  cave_push:
+    send: any user
+  cave_update: {}

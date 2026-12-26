@@ -1410,6 +1410,66 @@ fine.
 (the guide, step 4). A point that went other than the guide or the concept says is an issue in
 the repository, without a time of day.
 
+## Security
+
+What only your own server, devices, accounts and network can show
+([threat model](security.md)). Every point only reads or asks. Go through it once after the
+installation, and again when you change the network or add a device to it.
+
+**Keep the answers outside the repository**: not in this file, an issue, a commit or a pull request.
+What is not as it should be, you put right; if the system's code or a guide is the cause, report it
+privately ([SECURITY.md](../SECURITY.md)).
+
+**Which ports answer.** `nmap` shows it from a computer: `nmap -Pn -p- <server>`. Scan only your own
+devices.
+
+- [ ] **From the home network**: 8123 (Home Assistant) and SSH answer, and 8080 (Zigbee2MQTT) in a
+  home with Zigbee. 1883 (the broker) does not. You know what every other open port is.
+- [ ] **From the guest network**: nothing of the server answers.
+- [ ] **From the internet**, from a computer on a phone's mobile data with Wi-Fi and the **VPN off**:
+  nothing of the server answers. Scan the server's own IPv6 address with
+  `nmap -6 -Pn -p 22,1883,8080,8123 <address>`, and the FRITZ!Box's public IPv4 address with the
+  same ports, without `-6`. On a DS-Lite line
+  ([phone-and-remote.md](phone-and-remote.md#43-if-your-provider-gives-no-public-ipv4-ds-lite))
+  only the IPv6 scan says something.
+
+**The server.**
+
+- [ ] **SSH takes only a key**, if you log in with one:
+  `ssh -o PubkeyAuthentication=no <your user>@<server>` ends with "Permission denied" and asks for
+  no password. If it does ask: `PasswordAuthentication no` in the SSH server's settings ends that;
+  try the key in a second window before you close the first.
+- [ ] **Zigbee2MQTT's page** (`http://<server>:8080`), in a home with Zigbee, asks for the token in
+  a private browser window, and joining is switched off when you are not pairing.
+- [ ] **What the server announces**: an app that lists the network's services (Bonjour, mDNS) shows
+  no name you would not tell a guest.
+
+**The devices.**
+
+- [ ] **The FRITZ!Box user** of the system has the two permissions of
+  [install.md](install.md#the-fritzbox-user) and no others, and no access from the internet.
+- [ ] **The FRITZ!Box's own pages** are not open to the internet, unless you use that. Leave the
+  MyFRITZ! address itself: the VPN needs it
+  ([phone-and-remote.md](phone-and-remote.md#41-preparation)).
+- [ ] **Each Shelly** asks for a password on its web page, and its cloud connection is off.
+- [ ] **The air conditioner**: its connection to its maker is as you decided (concept section 14.6).
+
+**The accounts.**
+
+- [ ] **Home Assistant** (**Settings**, **People**): you know every user, only those who need it are
+  administrators, and every administrator has a strong password and a second factor.
+- [ ] **GitHub**: the account has two-factor authentication. You know which tokens exist, what each
+  may do and where it is kept; delete what is not needed.
+- [ ] **The repository's settings**: the rulesets `main` and `release tags` are active, and the
+  Actions settings require full commit hashes and allow only the actions that `CLAUDE.md` names.
+
+**The copies.**
+
+- [ ] **The backups**: you know every place where one lies, and who can read it and write there.
+- [ ] **The server's disk**: you know who can get at it, and what happens to it when you replace it.
+- [ ] **A locked phone** shows of a notification only what a stranger may read; the phone's own
+  settings can hide the content.
+
 ## The dashboard on your own screens
 
 The browser check of the pipeline looks at the dashboard at one desktop and one phone width,
@@ -1461,6 +1521,7 @@ every other point of this checklist.
 ## When you are done
 
 What turned out as the controller expects is now known behaviour. What did not is a defect: open
-an issue in the repository for each, with the numbers you wrote down. Where this guide told you to
+an issue in the repository for each, with the numbers you wrote down. The section
+[Security](#security) is the exception: nothing of it goes into an issue. Where this guide told you to
 change another guide (the neutral timetable in [pairing.md](pairing.md)), do it in a pull request,
 so that the next owner does not have to find out again.
