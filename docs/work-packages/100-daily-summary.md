@@ -1,6 +1,6 @@
 # WP100 — One daily summary
 
-**State:** partly built: steps 1 and 2; step 3 is an option for later. Planned on 24 December 2026, revised the same day after a review.
+**State:** built. Planned on 24 December 2026, revised the same day after a review. Step 3 was first marked for later; the owner has since asked for it.
 
 **Depends on:** 73, 93, 94, 97; `cave_push` (issue #263)
 
@@ -73,7 +73,8 @@
 | Bins: tomorrow's; the calendar ends today | at once | This evening |
 | Bins: the calendar runs out, entries that fit no bin | **waits (1)** if the first date it names is at least two days away, else at once | An entry for tomorrow would be read on the day itself |
 | Weather warnings, pollen, all tests by hand | at once | Safety; a morning's advice; a test wants its answer |
-| Costs: readings due | at once; waits with step 3 | Any day will do |
+| Costs: readings due, one message for all (where step 3 sends it) | **waits (3)** | Any day will do |
+| Costs: a request for one allocator, asked again after "Later" or a refused value | at once | Somebody has just answered |
 | Costs: refused, held, the reference-date value | at once | The answer to somebody who has just typed |
 | `cave backup` and `cave update`: a plain success (step 2 says exactly which) | **waits (2)** | Good news in the night |
 | Everything else of `cave`: failed, any warning or remark, not updated, rolled back, restore, the copy outside | at once | A fault, or somebody is waiting for it |
@@ -194,9 +195,11 @@ It means a line every morning, since the backup runs every night (question 2).
 
 **Paths:** `ops/cave_ops/notify.py`, `commands/backup.py` and `commands/update.py`, `tests/ops/`, concept section 4.5, `ops/README.md`, `docs/operations.md`. **Size:** about 40 lines and the tests.
 
-## Step 3 (an option for later, not to be built now): the readings
+## Step 3: the readings
 
-Today each allocator sends a message of its own, with a field for its value. In a home whose helper holds a time **and** where `notify_target()` names a phone, the monthly reminder would be one message instead, through the script with `later: true`, under the id `cave_costs_readings_due` and with the button "Enter the value" to the costs view, whose form takes them all. Everywhere else, with `readings.by: dashboard` or another notify action, nothing changes. It names no allocator, so it stays true while some are entered; the notification in the interface lists them under the same id. Once every reading is in, that notification is removed, and with it the message that still waits. What follows a value typed on the phone stays as it is. The field for typing in the notification is what is lost.
+Today each allocator sends a message of its own, with a field for its value. In a home whose helper holds a time **and** where `notify_target()` names a phone, the monthly reminder would be one message instead, through the script with `later: true`, under the id `cave_costs_readings_due` and with the button "Enter the value" to the costs view, whose form takes them all. Everywhere else, with `readings.by: dashboard` or another notify action, nothing changes. It names no allocator, so it stays true while some are entered; the notification in the interface lists them under the same id. Once every reading is in, that notification is removed, and with it the message that still waits, and the one on the phone by its tag. What follows a value typed on the phone stays as it is, and so does "Later" of an older message: it asks again for its one allocator, at once. The field for typing in the notification is what is lost.
+
+**As built.** While the one message is out, nothing else removes its notification: emptying the helper gives a waiting message back instead of losing it. It counts as answered once every allocator has a reading since the reminder day of its month, also one entered early in the next month. A new month's request retires an older one that is still open. A message that the script could not take is tried at the next check.
 
 | English | German |
 |---|---|
@@ -204,7 +207,7 @@ Today each allocator sends a message of its own, with a field for its value. In 
 
 **Acceptance:** one, five and no radiator due; all entered before the summary; the helper set and emptied within the month: no second request; "Later" of an old message still works; `readings.by: dashboard`, another notify action, and a home without the helper's time: as today.
 
-**Paths:** `custom_components/cave_costs/runtime.py`, `texts.py`, its tests, concept sections 15.3 and 15.6 (K11), `docs/costs.md`, `docs/messages.md`, `docs/dashboard-and-notifications.md`. **Size:** about 60 lines and the tests.
+**Paths:** `custom_components/cave_costs/runtime.py`, `texts.py`, its tests (`tests/packages/test_readings_due.py`), `tests/docs/test_later_callers.py` and `test_tv_callers.py`, concept sections 15.3 and 15.6 (K11), `docs/costs.md`, `docs/messages.md`, `docs/dashboard-and-notifications.md`. **Size:** about 60 lines and the tests.
 
 **Risks**
 

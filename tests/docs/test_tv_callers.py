@@ -18,6 +18,7 @@ CALLERS = {
     "custom_components/cave_cooling/const.py",
     "custom_components/cave_cooling/logic.py",
     "custom_components/cave_cooling/runtime.py",
+    "custom_components/cave_costs/runtime.py",
     "custom_components/cave_dwd/const.py",
     "custom_components/cave_dwd/runtime.py",
     "custom_components/cave_garage/const.py",
