@@ -1868,6 +1868,8 @@ Until 26 December 2026 the warm-up took every room to one temperature, 26 °C, a
 Each exists while `holiday` is configured; unique IDs `home_<key>`, named in English and German.
 The numbers and the warm-up switch are kept across restarts.
 The diagnostics download redacts whether a holiday is set, its dates, those read from the calendar and when a warm-up began, since they tell when the home is empty, as it redacts presence.
+For the same reason it redacts the targets that follow from the home mode, away or a holiday: each room's decided target, the target wanted from each thermostat with those queued for it and last confirmed, and the target the sensor correction saw last (section 5.13), whether the home is occupied or not.
+The rooms' comfort and eco temperatures, an override's or a boost's temperature and the away and holiday temperatures as settings stay.
 
 **Why these defaults.** The owner confirms or changes them:
 
@@ -2027,7 +2029,7 @@ Work package 13 corrects the target `cave_heating` sends instead, where a room a
   A temperature set in the app is an override too, but it is meant on the room sensor, so the correction goes on.
 - **Told apart from a hand change.** The target wanted from a thermostat includes the offset, so a corrected target it reports back is the wanted one, or a queued or last confirmed one, and is never taken for a turned dial (section 5.5).
   A change of the offset is a change of what is wanted, sent and confirmed as any other, and counted against the command budget: at most four a thermostat an hour, none once the room is at its target.
-- **Visible.** The room's `climate.cave_<room>` shows `sensor_correction` and `sensor_correction_state` (section 5.2); the diagnostics the whole state with what holds it.
+- **Visible.** The room's `climate.cave_<room>` shows `sensor_correction` and `sensor_correction_state` (section 5.2); the diagnostics its state and offset, without what tells that the home is away or on holiday: what holds it, what it remembers from before a setback and the target it saw last (section 5.11).
   An error in the correction itself is logged once and adds nothing, so the room heats to its own target; while it lasts the state is `failed` and the diagnostics say `failed: true`, and the correction goes on when the error is gone.
 - **Restarts.** The offset is kept in the state file and applied again at the start, also before the room sensor has reported again.
   It is dropped when its last step with a fresh reading lies more than `sensor_stale` back, or when no fresh reading comes within that time after the start.

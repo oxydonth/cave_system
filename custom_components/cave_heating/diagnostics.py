@@ -10,6 +10,11 @@ who is at home, and when the home is or was empty:
   summer mode (concept section 5.7, S6), and each room's preset and reason, which name
   ``away``, ``holiday`` and the holiday's ``warmup``; and what holds a room's sensor correction,
   which follows from them;
+* the targets that follow from them, since an away or a holiday temperature as a room's target
+  says which of the two it is: each room's decided target, the target wanted from each
+  thermostat, the ones queued for it and last confirmed, and the target the sensor correction
+  saw last. The rooms' comfort and eco temperatures, an override's or a boost's temperature
+  and the away and holiday temperatures as settings stay;
 * the holiday's moments (concept section 5.11): whether one is set, its dates, those read from
   the calendar, and when a warm-up for a return began;
 * the airing reminder's days (concept section 5.14): the day it judged last, the day that waits
@@ -47,7 +52,8 @@ if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry
 
 # Left out wherever they appear. What the sensor correction remembers from before a setback says
-# that the home is away or on holiday now; it is also in the room's stored state.
+# that the home is away or on holiday now (it is also in the room's stored state), and the target
+# it saw last is the away or the holiday temperature then.
 TO_REDACT = frozenset(
     {
         "presence",
@@ -56,11 +62,15 @@ TO_REDACT = frozenset(
         "away_noted",
         "waiting_for_home",
         "before_setback",
+        "last_target",
     }
 )
 # Left out of the home's stored state, of each room's decision and of its sensor correction.
 HOME_REDACT = frozenset({"mode", "set_by", "held", "held_season"})
-DECISION_REDACT = frozenset({"preset", "reason"})
+DECISION_REDACT = frozenset({"target", "preset", "reason"})
+# Left out of each thermostat, and of what is wanted from it: the targets sent to it.
+THERMOSTAT_REDACT = frozenset({"queue", "last_confirmed"})
+WANT_REDACT = frozenset({"target"})
 CORRECTION_REDACT = frozenset({"holding"})
 HOLIDAY_REDACT = frozenset({"armed", "start", "end", "spans", "done", "told", "begun"})
 # The airing reminder's days: a day that waited says nobody was home (concept section 5.14, A8).
@@ -161,6 +171,14 @@ def _preheat(data: Any) -> Any:
     return {**data, "rooms": rooms}
 
 
+def _thermostat(data: Any) -> Any:
+    """A thermostat without the targets sent to it (``THERMOSTAT_REDACT``, ``WANT_REDACT``)."""
+    shown = _only(data, THERMOSTAT_REDACT)
+    if isinstance(shown, dict) and "want" in shown:
+        shown["want"] = _only(shown["want"], WANT_REDACT)
+    return shown
+
+
 def redacted(data: Mapping[str, Any]) -> dict[str, Any]:
     """The controller's state (``HeatingRuntime.diagnostics``) as the download shows it."""
     result: dict[str, Any] = _redact(data, TO_REDACT)
@@ -190,6 +208,11 @@ def redacted(data: Mapping[str, Any]) -> dict[str, Any]:
             ):
                 if key in room:
                     room[key] = _only(room[key], keys)
+            if isinstance(room.get("thermostats"), Mapping):
+                room["thermostats"] = {
+                    entity_id: _thermostat(thermostat)
+                    for entity_id, thermostat in room["thermostats"].items()
+                }
     return result
 
 

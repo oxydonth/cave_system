@@ -856,14 +856,11 @@ async def test_the_diagnostics_redact_the_holidays_moments(
     assert home.runtime().diagnostics()["holiday"]["armed"] is True
 
 
-# What a download may show differently from one home mode to the next: the targets the rooms and
-# the thermostats have (kept for finding device faults, the README's "Diagnostics"), the
-# commands counted in the last hour, the pre-heat's daily shortfalls (one more once a day with
-# comfort has ended), and of the sensor correction its state, its offset and its moments; and
-# every moment and day in the file.
-ACCEPTED = frozenset(
-    {"target", "last_confirmed", "last_target", "queue", "commands_last_hour", "shortfalls"}
-)
+# What a download may show differently from one home mode to the next: the commands counted in the
+# last hour, the pre-heat's daily shortfalls (one more once a day with comfort has ended), and of
+# the sensor correction its state, its offset and its moments; and every moment and day in the
+# file.
+ACCEPTED = frozenset({"commands_last_hour", "shortfalls"})
 CORRECTION_ACCEPTED = frozenset(
     {"state", "offset", "applied", "checked", "due", "last_report", "keep_until", "hand_until"}
 )
@@ -878,6 +875,15 @@ def is_moment(value: Any) -> bool:
     except ValueError:
         return False
     return True
+
+
+def places(data: Any, value: float, path: str = "") -> list[str]:
+    """Where in a download the temperature ``value`` stands."""
+    if isinstance(data, dict):
+        return [p for key, item in data.items() for p in places(item, value, f"{path}.{key}")]
+    if isinstance(data, list):
+        return [p for item in data for p in places(item, value, path)]
+    return [path] if isinstance(data, float) and data == value else []
 
 
 def comparable(data: Any, accepted: frozenset[str] = ACCEPTED) -> Any:
@@ -900,7 +906,7 @@ async def test_the_diagnostics_leave_out_the_homes_mode_and_the_rooms_reasons(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
     """Someone home, nobody home, the holiday, its warm-up and the home mode away set by hand
-    give the same download, but for the targets, the correction's state and offset, the
+    give the same download, but for the correction's state and offset, the
     commands counted and the moments (``ACCEPTED``): a new value that differs fails this. The
     living room has a schedule and the pre-heat learns from it: each download holds a warm-up
     the schedule began and one that coming home began, and the two read the same."""
@@ -978,6 +984,11 @@ async def test_the_diagnostics_leave_out_the_homes_mode_and_the_rooms_reasons(
     assert shown["holiday"] == shown["home"]
     assert shown["warmup"] == shown["home"]
     assert shown["away_by_hand"] == shown["home"]
+    # The away and the holiday temperature stand as settings, and nowhere as a room's or a
+    # thermostat's target.
+    for name, data in downloads.items():
+        assert places(data, 16.0) == [".home.away_temperature"], name
+        assert places(data, 8.0) == [".holiday.temperature"], name
     for data in downloads.values():
         schedule_warmup, came_home = data["preheat"]["rooms"]["living_room"]["warmups"]
         assert comparable(came_home) == comparable(schedule_warmup)
