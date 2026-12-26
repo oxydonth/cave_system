@@ -445,6 +445,28 @@
           }
         }
       },
+      "day_off_today": {
+        "name": "Day off today",
+        "state_attributes": {
+          "public_holiday": {
+            "name": "Public holiday"
+          },
+          "follows_sunday": {
+            "name": "Rooms follow their Sunday"
+          }
+        }
+      },
+      "day_off_tomorrow": {
+        "name": "Day off tomorrow",
+        "state_attributes": {
+          "public_holiday": {
+            "name": "Public holiday"
+          },
+          "follows_sunday": {
+            "name": "Rooms follow their Sunday"
+          }
+        }
+      },
       "leaving_note": {
         "name": "Note: open or on",
         "state_attributes": {
@@ -602,6 +624,14 @@
     "missing_calendar": {
       "title": "Holiday calendar {entity} does not exist",
       "description": "heating.yaml names {entity} as the holiday calendar, but Home Assistant has no such entity. Holidays already read from it stay in effect, and the holiday set on the dashboard works as before; new or changed events are not seen. Add the calendar, or correct cave/heating.yaml and run ./cave apply."
+    },
+    "missing_public_holidays": {
+      "title": "Calendar of the public holidays {entity} does not exist",
+      "description": "heating.yaml names {entity} as the calendar of the public holidays, but Home Assistant has no such entity. The public holidays already read from it still count, and the switches for a day off work as before; later public holidays are ordinary weekdays. Add the calendar, or correct cave/heating.yaml and run ./cave apply."
+    },
+    "calendar_of_workdays": {
+      "title": "{entity} lists the working days",
+      "description": "heating.yaml names {entity} as the calendar of the public holidays, but it belongs to the Workday integration, whose calendar lists the days that are worked. It is not read, so every public holiday is an ordinary weekday. Add the Holiday integration, name its calendar under days_off in cave/heating.yaml and run ./cave apply."
     },
     "stored_state_unreadable": {
       "title": "A part of the stored state could not be read",

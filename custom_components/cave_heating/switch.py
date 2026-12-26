@@ -3,8 +3,9 @@
 holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11) and
 ``switch.cave_mould_protection`` (concept section 5.12, M9), ``switch.cave_airing_reminder``
 (concept section 5.14), ``switch.cave_summer_hints`` (concept section 5.15),
-``switch.cave_dry_air`` (concept section 5.17) and ``switch.cave_leaving_note`` (concept section
-5.18)."""
+``switch.cave_dry_air`` (concept section 5.17), ``switch.cave_leaving_note`` (concept section
+5.18), and ``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow`` (concept section
+5.20)."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import AIRING_REMINDER, DRY_AIR, LEAVING_NOTE, SUMMER_HINTS
+from .days_off import AHEAD
 from .entity import HomeEntity
 from .runtime import HOLIDAY, MOULD_PROTECTION, PREHEAT, WINDOW_REMINDER
 
@@ -57,6 +59,10 @@ async def async_setup_entry(
         if MOULD_PROTECTION in keys:
             runtime.home_extras.add(MOULD_PROTECTION)
             entities.append(MouldProtectionSwitch(runtime))
+        for key in AHEAD:
+            if key in keys:
+                runtime.home_extras.add(key)
+                entities.append(DayOffSwitch(runtime, key))
         async_add_entities(entities)
 
     add_home(runtime.wanted_home_extras())
@@ -371,3 +377,40 @@ class LeavingNoteSwitch(HomeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Send none."""
         self.runtime.set_leaving_note(False)
+
+
+class DayOffSwitch(HomeEntity, SwitchEntity):
+    """On: today, or tomorrow, was chosen as a day off, and the rooms follow their Sunday on it
+    (concept section 5.20, DO5). The controller keeps the date, so at midnight "tomorrow" is off
+    and "today" on, and a day later "today" is off.
+
+    The attribute ``public_holiday`` says whether the calendar names the day, None while it was
+    not read; ``follows_sunday`` whether the rooms follow their Sunday on it, for either reason.
+    The recorder keeps neither.
+    """
+
+    _unrecorded_attributes = frozenset({"public_holiday", "follows_sunday"})
+
+    def __init__(self, runtime: HeatingRuntime, key: str) -> None:
+        """Set the entity ID ``switch.cave_<key>``."""
+        super().__init__(runtime, "switch", key)
+        self._attr_translation_key = key
+        self._key = key
+
+    @property
+    def is_on(self) -> bool:
+        """Whether the day was chosen by hand."""
+        return self.runtime.day_off_shown(self._key)[0]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``public_holiday`` and ``follows_sunday``."""
+        return self.runtime.day_off_shown(self._key)[1]
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """The rooms follow their Sunday on the day."""
+        self.runtime.set_day_off(self._key, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """The day is an ordinary one again, unless it is a public holiday."""
+        self.runtime.set_day_off(self._key, False)

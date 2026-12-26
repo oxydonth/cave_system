@@ -57,6 +57,16 @@ views:
         Braucht zuerst: `holiday`
         `cave/heating.yaml`, `holiday.calendar` · Anleitung: `docs/dashboard-and-notifications.md`
 
+        **Freier Tag** · Nicht eingerichtet
+        An einem gewählten Tag folgen Räume mit einem Zeitplan-Helfer ihrem Sonntag.
+        Zum Einrichten: `days_off: {}` in `cave/heating.yaml`.
+        `cave/heating.yaml`, `days_off` · Anleitung: `docs/dashboard-and-notifications.md`
+
+        **Feiertage** · Nicht eingerichtet
+        Macht dasselbe an den Feiertagen eines Kalenders.
+        Braucht zuerst: `days_off`
+        `cave/heating.yaml`, `days_off.public_holidays` · Anleitung: `docs/dashboard-and-notifications.md`
+
         **Gastmodus** · Nicht eingerichtet
         Solange ein Gast da ist, läuft zu Hause alles weiter, wenn ihr geht.
         `cave/heating.yaml`, `guest_mode` · Anleitung: `docs/phone-and-remote.md`

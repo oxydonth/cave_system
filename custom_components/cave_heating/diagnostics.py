@@ -26,7 +26,12 @@ who is at home, and when the home is or was empty:
   comfort start it served, which it has none of then, and why a discarded one was discarded
   (concept section 5.9, P5); and of each room the time it has spent in settled comfort today
   (P4), which counts only while someone is home, or in a room with ``follows_away: false``
-  (concept section 5.3) while it follows its schedule.
+  (concept section 5.3) while it follows its schedule;
+* in a home with ``days_off`` (concept section 5.20, DO8), of each room of the pre-heat when its
+  comfort period began, which comfort start a running pre-heat serves and which one an override
+  holds: beside the household's usual hours they tell a day off, on which somebody is at home by
+  day. The dates themselves, chosen or read, and the calendar's name, which may tell the region,
+  never reach this module; ``days_off`` holds only which schedules' weeks were read.
 
 The insights' figures and the book of days (work package 84, Y7) are not part of the download at
 all: the openings of windows tell when somebody was home.
@@ -46,6 +51,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.core import HomeAssistant
 
+from .days_off import KEY as DAYS_OFF
 from .preheat import Result
 
 if TYPE_CHECKING:
@@ -109,6 +115,9 @@ WARMUP_RESULTS_SHOWN = frozenset({Result.SAMPLE, Result.OUTLIER, Result.NOT_REAC
 # Left out of each room of the pre-heat: today's seconds of settled comfort per shortfall (P4),
 # which count only while the room's reason is ``comfort``.
 PREHEAT_ROOM_REDACT = frozenset({"day_hist"})
+# Left out of each room of the pre-heat, and of the one that runs, where days off are configured.
+DAYS_OFF_ROOM_REDACT = frozenset({"comfort_since", "held_for"})
+DAYS_OFF_RUN_REDACT = frozenset({"comfort_start"})
 # Where a room's pre-heat keeps its warm-ups: lists of them, and the one that runs.
 _WARMUP_LISTS = ("warmups", "samples")
 _WARMUP_RUNNING = "running"
@@ -153,7 +162,7 @@ def _warmup(data: Any) -> Any:
     return shown
 
 
-def _preheat(data: Any) -> Any:
+def _preheat(data: Any, days_off: bool) -> Any:
     if not isinstance(data, Mapping) or not isinstance(data.get("rooms"), Mapping):
         return data
     rooms: dict[str, Any] = {}
@@ -162,6 +171,10 @@ def _preheat(data: Any) -> Any:
             rooms[room_id] = room
             continue
         shown = _only(room, PREHEAT_ROOM_REDACT)
+        if days_off:
+            shown = _only(shown, DAYS_OFF_ROOM_REDACT)
+            if "run" in shown:
+                shown["run"] = _only(shown["run"], DAYS_OFF_RUN_REDACT)
         for key in _WARMUP_LISTS:
             if isinstance(shown.get(key), list):
                 shown[key] = [_warmup(warmup) for warmup in shown[key]]
@@ -196,7 +209,7 @@ def redacted(data: Mapping[str, Any]) -> dict[str, Any]:
         # Only the switch: everything else of it says when the home was left (J12).
         result["leaving_note"] = {"switch": result["leaving_note"].get("switch")}
     if "preheat" in result:
-        result["preheat"] = _preheat(result["preheat"])
+        result["preheat"] = _preheat(result["preheat"], DAYS_OFF in result)
     rooms = result.get("rooms")
     if isinstance(rooms, Mapping):
         for room in rooms.values():

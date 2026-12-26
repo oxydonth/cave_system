@@ -622,6 +622,7 @@ EVERY_OPTIONAL_BLOCK = {
     "mould": {},
     "leaving_note": {},
     "guest_mode": {"entity": "input_boolean.guest_mode"},
+    "days_off": {},
     "summer_hints": {},
     "watched_rooms": [
         {
@@ -652,6 +653,7 @@ RUN_PROOF = {
     "holiday": "switch.cave_holiday",
     "mould": "switch.cave_mould_protection",
     "leaving_note": "switch.cave_leaving_note",
+    "days_off": "switch.cave_day_off_tomorrow",
     "summer_hints": "switch.cave_summer_hints",
     "watched_rooms": "sensor.cave_watched_rooms",
     "bins.yaml": "sensor.cave_bins",
