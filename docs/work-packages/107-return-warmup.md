@@ -1,6 +1,6 @@
 # WP107 — Back from a holiday into the usual temperatures
 
-**State:** in work since 26 December 2026.
+**State:** built on 26 December 2026. One pull request. Not yet seen on real thermostats.
 
 **Depends on:** 13, 38, 42, 106
 
