@@ -112,7 +112,7 @@ timing: {}                      # optional; see below
 | `windows` | none | Window contacts (`binary_sensor` or `input_boolean`), one entity or a list. |
 | `window_detection` | none | Needs `insights`, `preheat` or `window_reminder`. Entities (`binary_sensor` or `input_boolean`), one or a list, that are `on` while a window is open and that the insights count as windows open, the pre-heat as a window open in a warm-up, and the window reminder reads with `detection: true` in a room without `windows`, but that pause nothing: a FRITZ! thermostat's "Open window detected" sensor, which must not go under `windows` (`docs/pairing.md`). An entity is under `windows` or here, not both. |
 | `schedule` | none | A `schedule` (or `input_boolean`, `binary_sensor`); on means comfort, off means eco. Without one the room is at comfort. |
-| `follows_away` | `true` | `false` keeps the room on its own schedule while the home is away (by presence or by the home mode `away`) and during a holiday and its warm-up: it is never at the away or holiday temperature nor in the warm-up, is pre-heated as with someone home, and an override set in it while away ends at its next schedule change, and switching the home mode to `away` by hand ends no boost or override in it. For a guest room at eco all the time and at comfort while a guest switch (its `schedule`, an `input_boolean`) is on, also while the owners are away or on holiday. The holiday's warm-up message names such a room. Only `true` or `false`. Summer, the room switched off, the window pause, a boost or an override, the mould guard and the sensor correction still apply; switching the home mode to `off` by hand still ends its boost or override. |
+| `follows_away` | `true` | `false` keeps the room on its own schedule while the home is away (by presence or by the home mode `away`) and during a holiday and its warm-up: it is never at the away or holiday temperature nor in the warm-up, is pre-heated as with someone home, and an override set in it while away ends at its next schedule change, and switching the home mode to `away` by hand ends no boost or override in it. For a guest room at eco all the time and at comfort while a guest switch (its `schedule`, an `input_boolean`) is on, also while the owners are away or on holiday. Only `true` or `false`. Summer, the room switched off, the window pause, a boost or an override, the mould guard and the sensor correction still apply; switching the home mode to `off` by hand still ends its boost or override. |
 | `outdoor_temperature` | none | A `weather` entity (its attribute `temperature`) or a `sensor` in °C or °F: the outdoor temperature. At home `weather.cave_outdoor`, which `cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`. It never changes a room's target. |
 | `summer` | none | The automatic summer mode (below); needs `outdoor_temperature`. Its keys: |
 | `summer.summer_from` | 16.0 | Summer begins after `summer_days` valid days in a row whose mean is at or above this, in °C (-30 to 40). |
@@ -977,11 +977,12 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
   lead set by hand stays as set. The home begins together, at the earliest any room needs. A room
   asks for nothing earlier while it has not learnt enough or its model is doubtful, while its
   temperature is unknown or comes from another thermometer than it learnt on, while it or the home
-  is `off`, or with `follows_away: false`.
+  is `off`, or with `follows_away: false`. A room with a window open asks too.
 - **Once begun, it stays begun** (H3, H10) for that end: when the rooms get warmer, a sensor drops
   out, Home Assistant restarts, or the clock steps back to within 14 hours of the end (or a longer
   lead and 2 hours). An end that is moved is reckoned anew: a holiday lengthened during its warm-up
-  may go back to the holiday temperature until its new time.
+  may go back to the holiday temperature until its new time. So is a holiday that is taken away and
+  set again, by its switch or in the calendar.
 - **The end** (H5). Someone home during the warm-up (`binary_sensor.cave_home_occupied` on) ends
   every holiday in effect at once, also a longer one from the calendar under the dashboard's, and
   the rooms follow their schedule again; someone home before the warm-up ends nothing. One reading
@@ -1378,7 +1379,7 @@ section 5.13):
 - The room shows and keeps its own target: `climate.cave_<room>`'s `temperature`, which the costs
   count, and its presets are unchanged. Its attributes `sensor_correction` (the K added now) and
   `sensor_correction_state` say what the correction does: `active` (it follows the sensor),
-  `holding` (kept, not moving: the radiators are off, a boost, a holiday's warm-up or a
+  `holding` (kept, not moving: the radiators are off, a boost or a
   pre-heat, a command in flight or a thermostat held or one that cannot be reached, the target just
   changed, the room on its way to its target, the room too warm with the valves shut, or the room
   sensor quiet for two intervals or unavailable for less than 30 minutes), `no_sensor` (zero: no
@@ -1400,7 +1401,9 @@ section 5.13):
   minutes gets only what is left of them, often no grace at all.
 - Away and on holiday it moves as on any evening: it shrinks once a thermostat would open its valve
   in a room still warmer than the lower target. Its value from before is remembered, also across a
-  restart, and sent again at once with the return, the warm-up, a boost or an override.
+  restart, and sent again at once with the return, the warm-up, a boost or an override. In
+  the warm-up, which is at the comfort temperature, it then moves as in any comfort period, so a
+  room whose correction was forgotten meanwhile learns it before the return.
 - The corrected target a thermostat reports back is what was sent: it is never taken for a turned
   dial.
 - Not with the FRITZ!Box's automatic offset from a FRITZ!Smart Control 440, nor with an offset set
