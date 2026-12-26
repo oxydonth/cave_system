@@ -1,6 +1,6 @@
 # WP54 — Penetration test
 
-**State:** planned.
+**State:** partly built: stage 1 with its public documents and the table of the services ([threat model](../security.md), [report](../reviews/pentest.md)). The rest is not built.
 
 **Depends on:** 52, 53
 
