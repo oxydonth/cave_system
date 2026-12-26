@@ -202,7 +202,7 @@ Switch it on before you leave, on the start view under "Who is home". A guest ne
 
 While it is on:
 
-- the home is not set back: rooms follow their schedules, dusk lamps go on, the cooling goes on, the lamps do not go off when you leave, and the note at leaving does not come;
+- the home is not set back: rooms follow their schedules, dusk lamps go on, the cooling goes on, the lamps and the TV do not go off when you leave, and the note at leaving does not come;
 - "Leaving now" is hidden, and the home mode `away` is refused. `off` stays possible;
 - a holiday waits, shown as planned. It begins when you switch guest mode off; if you return during it, the card says so beforehand. A warm-up runs only with every listed phone gone;
 - **the camera does not watch**, so that a guest is not watched for movement; the live picture stays available;

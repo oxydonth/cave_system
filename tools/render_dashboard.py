@@ -6599,7 +6599,7 @@ def automation_files(
     the applied ``lamps.yaml``, if there is one: B3's automations, the remote's, the dusk rule's
     and the buttons' in ``lamps.yaml`` while the file has a lamp; the cameras' rules C1 to C5 in
     ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera; the TV's (rules F1, F8 to
-    F11, F13, F14 and F15) in ``tv.yaml`` with an applied ``tv.yaml``."""
+    F11 and F13 to F17) in ``tv.yaml`` with an applied ``tv.yaml``."""
     files: dict[str, str] = {}
     looked: tuple[str, ...] = ()
     switched: tuple[str, ...] = ()

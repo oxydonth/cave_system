@@ -448,7 +448,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   Home Assistant loads them when it starts and when it is told to reload its automations, which `apply` does while lamps are or were configured and `update` after a regeneration whose files differ from what it was last told to load (4.4).
   The record `CAVE_DATA/.cave/dashboard.json` holds, as `automations`, the SHA-256 of the applied `lamps.yaml` and the generated files together that Home Assistant was last told to load, `null` for neither; a record without the key, written before work package 64, reads as `null`.
   The same run writes the cameras' automations there as the file `cameras.yaml`, from the applied `cameras.yaml` (20.4).
-  With `--tv` and `--automations` it writes the file `tv.yaml` there, with `cave_tv_off`, for a TV in a room or on the plan `cave_tv_on`, with `notify`, `cave_tv_message` and `cave_tv_parcels`, and with `welcome`, `cave_tv_welcome`, which the generator makes from `presence`, `holiday` and the guest switches of the applied `heating.yaml` and the lamps of B3 in the applied `lamps.yaml`, and with `film_lamp`, `cave_tv_film_lamp`, made from that lamp of the applied `lamps.yaml` (section 23.3).
+  With `--tv` and `--automations` it writes the file `tv.yaml` there, with `cave_tv_off`, for a TV in a room or on the plan `cave_tv_on`, with `notify`, `cave_tv_message` and `cave_tv_parcels`, and with `welcome`, `cave_tv_welcome`, which the generator makes from `presence`, `holiday` and the guest switches of the applied `heating.yaml` and the lamps of B3 in the applied `lamps.yaml`, with `film_lamp`, `cave_tv_film_lamp`, made from that lamp of the applied `lamps.yaml`, and with `off_when_leaving`, `cave_tv_leaving`, made from `presence` and `holiday` of the applied `heating.yaml` (section 23.3).
 - **Message language.** `input_select.cave_message_language` of the notification package (work package 73, section 6), options `English` and `Deutsch`, without `initial`, so it starts as `English` and survives restarts.
   Every integration that makes a message or a text of its own (all but `cave_parcels` and `cave_update`) and the package read it when a message is made; missing, unknown, unavailable or any other value means English.
   It decides every title, text and button the system sends or shows as a notification, the values written into them (decimal comma, "Std." and "Min.", days and dates) and the problem sensors' attribute `messages`; a message already sent and shown again keeps the title and text it was sent with (except the garage door's standing problem and its alert for a door left open, which are written anew in the language set then).
@@ -2265,7 +2265,7 @@ It only tells.
 |---|---|
 | J6 | **Windows.** One source decides for each room, as in `sensor.cave_open_windows`. A contact that says open: "Window open". A contact that fell silent while it was open (the opening of W2), a guess or a thermostat's detection: "Maybe open". A guess or a detection is named only while W5 lets reminders through (with the defaults of the window reminder where it is not configured), and of rooms that share their air (W16a) only the one whose notice was sent. A contact counts in every weather unless `only_when_cold` is `true`. A room with `window_reminder: false` is left out. |
 | J7 | **Machines.** With `machines`, one whose `sensor.cave_laundry_<id>` is `running`, by its name; the entities are found through the registry. Not one that is done or stopped. |
-| J8 | **What else is on:** the entries of `also` whose state is `on`, by their names. For the TV only the name is said, never what is playing; `tools/tv.py` lets the TV's `tv` entity be named here and nowhere else in `heating.yaml` (section 23.3). If an entry of `also` is `on` at "Leaving now", the whole note waits 30 seconds, since "Everything off" and the end of the music switch the TV off by themselves; everything is read then. If the home mode is taken back within them, there is no note. |
+| J8 | **What else is on:** the entries of `also` whose state is `on`, by their names. For the TV only the name is said, never what is playing; `tools/tv.py` lets the TV's `tv` entity be named here and nowhere else in `heating.yaml` (section 23.3). If an entry of `also` is `on` at "Leaving now", the whole note waits 30 seconds, since "Everything off", the end of the music and F17 (section 23) switch the TV off by themselves; everything is read then. If the home mode is taken back within them, there is no note. |
 | J9 | **No matter twice.** While the block exists, W6 sends nothing; for a room the note named, the next reminder of W3 is due at the earliest `repeat_every` after the note, and a detection's one notice that was not yet sent is dropped; without `recipients`, a room whose reminder or notice reached the phone in the last 15 minutes is left out. A room whose reminders were stopped (W12) is named. |
 | J10 | **What it never says.** Not that all windows are closed, not that all is well, not that something was not reachable. No message means "nothing known". |
 
@@ -4773,7 +4773,7 @@ Added on 22 December 2026 by the owner's decision, built by work package 82, ste
 Section 22 is work package 83's.
 
 The dashboard and the wall say whether the TV is on and what is playing, with play, pause, louder, quieter and off.
-"Good night" and "Everything off" switch it off.
+"Good night" and "Everything off" switch it off, and, where the household set it up, so does leaving (F17, added on 26 December 2026).
 While it is on, it shows for a moment what a message said.
 A lamp can follow a film (F13, step 3, added on 26 December 2026; off unless the household sets it up, and not yet seen on a real TV).
 Two things switch the TV on, each only where the household set it up: the music when somebody comes home, while it is switched on (F8 to F12, added on 23 December 2026 with step 2), and a person's press of "Switch on" in the TV's room or on the floor plan (F16, added on 24 December 2026 with work package 104).
@@ -4795,7 +4795,7 @@ The app takes messages from everybody on the home network, without a password an
   (The integration's library closes a silent connection after 16 seconds, so an `on` that lasts longer is a live one.)
   A press during the run does nothing.
   A restart of Home Assistant, or an apply that changes the TV's automations, during the wait ends the run without the second key.
-- **F2 Only a press acts on off;** the music of F8 to F11 and the "Switch on" of F16 are the only other things that switch the TV.
+- **F2 Only a press acts on off** (F11 and F17 press the button too); the music of F8 to F11 and the "Switch on" of F16 are the only other things that switch the TV.
   A TV that is `off`, `unavailable` or missing is left alone, and nothing is made up for later.
   A start, a reload and a restored state press nothing.
   The lamps keep their own automations.
@@ -4867,6 +4867,7 @@ The app takes messages from everybody on the home network, without a password an
   Where `cast` showed no title before the link, only the one at 15 seconds counts.
   The same title has to stand a minute after the link; if another does, somebody may have chosen it, and the run ends without any key.
   In every doubt the TV stays on.
+  F17, where it is set up, switches it off on leaving all the same, whatever plays.
   Anything else is somebody's choice and is left alone; so is a TV whose title could not be read or cannot be now, and one that was switched off meanwhile (`off`, or `unavailable` for a minute).
   **With a playlist** the title changes with every song, so the music cannot be told from something a person chose, and no time ends it (`minutes` is refused): it plays until somebody switches it off, everybody leaves, or the TV stops by itself.
   No title is compared, so a video that somebody chose inside YouTube cannot be told from the next song.
@@ -4932,6 +4933,15 @@ The app takes messages from everybody on the home network, without a password an
     Neither does the automation take a press within 20 seconds of its last run, also after it was reloaded.
   - **What is left:** an off button pressed in the 2 to 4 seconds between the key and the TV's `on` finds no TV that is `on`, and the TV stays on.
     The room's page and the start view use Home Assistant's own tiles: a second tap there just after the TV reports `on` is an off, and so is one on the plan or the wall when "on" had to wait for an off run and its 5 seconds are over.
+- **F17 Off when everybody leaves,** only with `off_when_leaving: true` in `tv.yaml`, off without it.
+  At each of the changes of B3 (section 18.3), and at no other, the automation presses `input_button.cave_tv_off` once.
+  Each counts on its own: the away delay that ends after "Leaving now", or a holiday that begins while the home is away, switches off a TV that is on again by then.
+  F1 does the rest: it alone sends a key, only to a TV that is `on`, so a TV that is `off`, `unavailable` or missing is left alone and nothing is made up for later, and a second press while it runs, as by the music of F11 at the same moment, does nothing.
+  Nothing happens for a change from or to `unavailable` or `unknown`, nor at a start of Home Assistant or a reload, and, unlike B3 with a lamp, a TV that comes back `on` while the home is away is left alone.
+  While guest mode is on the home counts as occupied, `away` is refused and a holiday waits (section 5.19), so nothing of this happens.
+  **What it cannot know:** somebody without a phone is not seen, and "Leaving now" or a holiday that begins says away also while somebody still watches; the TV is then switched off, as the lamps are.
+  Whoever switches it on again with its remote control within F1's 20 seconds loses it a second time, because F1 takes it for a lost key; "Switch on" (F16) waits for that by itself.
+  It keeps its trace and is recorded as the lamps' automations are: it runs at every departure, with the TV on or off, and says nothing of what was watched.
 
 ### 23.3 Configuration and entities
 
@@ -4952,6 +4962,7 @@ Its keys; any other is refused:
 | `notify` | Optional: the `notify` entity of `nfandroidtv`. Without it there are no messages on the TV. |
 | `receiver` | Optional, `true` or `false` (default): the sound goes through a device that the TV cannot turn up or down. With `true` "louder" and "quieter" are gone from the tile, the wall and the neon card. |
 | `welcome` | Optional mapping (F8 to F12). Needs `cast`, and `presence` in `heating.yaml`. Its keys: `video` or `playlist` with `starts`, `from`, `until`, `volume`, `minutes`. |
+| `off_when_leaving` | Optional, `true` or `false` (default): the TV goes off when everybody leaves (F17). Needs nothing more: the home mode is in every home, `presence` and `holiday` add their moments. |
 | `film_lamp` | Optional mapping (F13), no other key. Needs `cast`, and `lamps.yaml`: `lamp`, the `id` of one of its lamps, and `apps`, 1 to 20 names of apps as `cast` shows them (`app_name`), each once. |
 
 The keys of `welcome`; any other is refused:
@@ -4973,7 +4984,7 @@ The one exception: the TV's `tv` entity may be named in `leaving_note.also` of `
 | Entity | What |
 |---|---|
 | `input_button.cave_tv_on` | "Switch on": pressed only by a person, on the dashboards and the floor plan (F16). In every home; only a TV in a room or on the plan has a key for it. |
-| `input_button.cave_tv_off` | "Switch off": pressed by the dashboard and the wall card (`homeassistant/packages/cave_tv.yaml`), and by F10 and F11. |
+| `input_button.cave_tv_off` | "Switch off": pressed by the dashboard and the wall card (`homeassistant/packages/cave_tv.yaml`), and by F10, F11 and F17. |
 | `input_boolean.cave_tv_welcome` | "Music when coming home": off the first time, then as left (no `initial`). In every home; its tile is on "More" only with `welcome`. |
 | `input_text.cave_tv_parcels` | The parcels shown today, "`2026-12-23\|dhl\|hermes 14:00-16:00`" (F15). In every home; empty without `notify`. |
 
@@ -4988,6 +4999,7 @@ The event with `tv: true` shows the message on the TV.
 | `cave_tv_off` (`automation.cave_tv_off`) | `media_player.turn_off` on `tv` | F1, F2 |
 | `cave_tv_on`, "Cave: TV on" (`automation.cave_tv_on`), `single` | `media_player.turn_on` on `tv`; only with `room` or a place on the plan | F16 |
 | `cave_tv_film_lamp`, "Cave: TV film lamp" (`automation.cave_tv_film_lamp`), `single`, `stored_traces: 0` | `turn_off` and `turn_on` of the lamp's domain on that lamp; only with `film_lamp` | F13 |
+| `cave_tv_leaving`, "Cave: TV off when the home becomes away" (`automation.cave_tv_off_when_the_home_becomes_away`), `single` | `input_button.press` on `input_button.cave_tv_off`, nothing else; only with `off_when_leaving` | F17 |
 | `cave_tv_message` | `nfandroidtv.send_message` on `notify`; only with `notify` | F14 |
 | `cave_tv_parcels` | the same and `input_text.set_value` on `input_text.cave_tv_parcels`; only with `notify` | F15 |
 | `cave_tv_welcome`, "Cave: TV music when coming home" (`automation.cave_tv_music_when_coming_home`), `single`, `stored_traces: 0` | `media_player.turn_on` and `media_player.play_media` on `tv`, `input_button.press` on `input_button.cave_tv_off`, and only with `volume` `media_player.volume_set` on `cast`; only with `welcome` | F8 to F12 |
