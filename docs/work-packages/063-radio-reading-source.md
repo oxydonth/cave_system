@@ -1,6 +1,6 @@
 # WP63 — Where a reading by radio came from
 
-**State:** partly built. Planned on 14 December 2026. The correction's source is built. Whether a telegram was encrypted is not: wmbusmeters does not tell it (Findings), and the owner decides.
+**State:** built; planned on 14 December 2026; built and merged on 26 December 2026 (#327): the correction's source. Whether a telegram was encrypted is left out by the owner's decision of the same day, because wmbusmeters does not tell it (Findings); the first acceptance criterion falls away with it.
 
 **Depends on:** 30
 
@@ -40,7 +40,4 @@
   `src/wmbus.cc` never makes that check. So a reading of an allocator with a key can come from
   either kind, and section 15.3 names allocators that send both.
 
-What is left for the owner to decide: to leave the field out, or to show "plain" for an allocator
-without a key and "not known" for one with a key. For the second, the meter file would have to
-carry the state into the JSON (a line `field_<name>=<value>` does that), because `apply` gives
-wmbusmeters a new key before the costs read theirs.
+The owner decided on 26 December 2026 to leave the field out.
