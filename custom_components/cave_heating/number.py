@@ -1,5 +1,5 @@
 """Schedule temperatures per room and the home's away temperature (concept section 5.2), the
-holiday's temperatures and the warm-up's lead (concept section 5.11) while ``holiday`` is
+holiday's temperature and the warm-up's lead (concept section 5.11) while ``holiday`` is
 configured, and the mould protection's temperature (section 5.12, M9) while ``mould`` is
 configured."""
 
@@ -42,13 +42,7 @@ async def async_setup_entry(
 
     def add_home(keys: set[str]) -> None:
         if HOLIDAY in keys:
-            async_add_entities(
-                [
-                    HolidayTemperature(runtime, "holiday_temperature"),
-                    HolidayTemperature(runtime, "holiday_warmup_temperature"),
-                    HolidayWarmupLead(runtime),
-                ]
-            )
+            async_add_entities([HolidayTemperature(runtime), HolidayWarmupLead(runtime)])
         if MOULD_PROTECTION_TEMPERATURE in keys:
             runtime.home_extras.add(MOULD_PROTECTION_TEMPERATURE)
             async_add_entities([MouldProtectionTemperature(runtime)])
@@ -143,14 +137,13 @@ class AwayTemperature(HomeEntity, _Temperature):
 
 
 class HolidayTemperature(HomeEntity, _Temperature):
-    """``number.cave_holiday_temperature`` (8 °C at first) and
-    ``number.cave_holiday_warmup_temperature`` (26 °C at first), concept section 5.11."""
+    """``number.cave_holiday_temperature`` (8 °C at first), concept section 5.11."""
 
-    def __init__(self, runtime: HeatingRuntime, key: str) -> None:
-        """Set the entity ID ``number.cave_<key>``."""
-        super().__init__(runtime, "number", key)
-        self._attr_translation_key = key
-        self._warmup = key == "holiday_warmup_temperature"
+    _attr_translation_key = "holiday_temperature"
+
+    def __init__(self, runtime: HeatingRuntime) -> None:
+        """Set the entity ID."""
+        super().__init__(runtime, "number", "holiday_temperature")
 
     @property
     def _limits(self) -> Limits:
@@ -164,21 +157,18 @@ class HolidayTemperature(HomeEntity, _Temperature):
 
     @property
     def native_value(self) -> float | None:
-        """The temperature every room that is switched on heats to."""
+        """The temperature every room that is switched on heats to during a holiday."""
         holiday = self.runtime.holiday
-        if holiday is None:
-            return None
-        return holiday.warmup_temperature if self._warmup else holiday.temperature
+        return None if holiday is None else holiday.temperature
 
     async def async_set_native_value(self, value: float) -> None:
         """Set on the dashboard; kept across restarts."""
-        key = "warmup_temperature" if self._warmup else "temperature"
-        self.runtime.set_holiday_number(key, value)
+        self.runtime.set_holiday_number("temperature", value)
 
 
 class HolidayWarmupLead(HomeEntity, NumberEntity):
-    """``number.cave_holiday_warmup_lead``: how long before the holiday's end the warm-up begins,
-    0 to 48 hours in half hours, 7 at first (concept section 5.11)."""
+    """``number.cave_holiday_warmup_lead``: how long before the holiday's end the warm-up begins
+    at the latest, 0 to 48 hours in half hours, 7 at first (concept section 5.11)."""
 
     _attr_translation_key = "holiday_warmup_lead"
     _attr_device_class = NumberDeviceClass.DURATION

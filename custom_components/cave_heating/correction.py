@@ -12,11 +12,12 @@ room's own target, which the entities show and the costs count, stays what it is
 While the home is away or on holiday it moves as on any evening: what was learnt at comfort beside
 a hot radiator does not fit a room that only cools, and would open the valves well above the lower
 target. It is remembered as it was before (``before_setback``) and taken up again, at once, with
-the warm-up or the return.
+the warm-up or the return. In a holiday's warm-up, which is at the comfort temperature and may last
+for hours, it moves as in any comfort period.
 
 It does not move (``holding``) while moving would only wind it up: while the radiators are off, a
-boost, a holiday's warm-up, or a pre-heat is in effect, while a thermostat is held, has
-a command in flight or cannot be reached, while the room's target has changed within the last
+boost or a pre-heat is in effect, while a thermostat is held, has a command in flight or cannot be
+reached, while the room's target has changed within the last
 interval, while the room is already moving towards its target faster than ``SETTLING_RATE``, and
 while the room is too warm with every thermostat reading at least ``CLOSED_ABOVE`` above the
 target it has, its valve shut, as after a change to a lower target, and while the room sensor has
@@ -78,7 +79,6 @@ class Hold(StrEnum):
 
     RADIATORS_OFF = "radiators_off"  # summer, the room switched off, the window pause
     BOOST = "boost"
-    WARMUP = "warmup"  # a holiday's warm-up for the return
     PREHEAT = "preheat"
     THERMOSTATS = "thermostats"  # held, a command in flight, or none can be reached
     TARGET_CHANGED = "target_changed"  # within the last interval

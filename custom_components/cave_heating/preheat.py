@@ -1141,6 +1141,16 @@ class Preheat:
             return Because.HAND
         return None
 
+    def _lead(
+        self, room: RoomPreheat, rate: float, temperature: float, comfort: float
+    ) -> float | None:
+        """P2's lead in minutes, before any bound: the dead time, the rate times the kelvin to
+        the room's reach threshold, and the margin. None for a room that is warm."""
+        need = self.threshold(room, comfort) - temperature
+        if need <= EPSILON:
+            return None
+        return self._dead() + rate * need + self.config.margin.total_seconds() / 60
+
     def _start(
         self,
         room: RoomPreheat,
@@ -1157,13 +1167,10 @@ class Preheat:
         model = self.model(room, now, situation.comfort)
         if model.rate is None:
             return None, None, None, False, False, ()
-        threshold = self.threshold(room, situation.comfort)
-        need = threshold - situation.temperature
-        if need <= EPSILON:
+        minutes = self._lead(room, model.rate, situation.temperature, situation.comfort)
+        if minutes is None:
             return None, None, Because.WARM, False, False, ()
-        raw = timedelta(
-            minutes=self._dead() + model.rate * need + self.config.margin.total_seconds() / 60
-        )
+        raw = timedelta(minutes=minutes)
         lead = min(raw, self.config.max_lead)
         on_time = raw <= self.config.max_lead
         start = comfort_start - lead
@@ -1189,6 +1196,43 @@ class Preheat:
             probe,
             probed,
         )
+
+    def begins_for(
+        self,
+        room_id: str,
+        now: datetime,
+        until: datetime,
+        temperature: float | None,
+        basis: Basis | None,
+        comfort: float,
+        most: timedelta,
+    ) -> datetime | None:
+        """When the room must begin to warm up from ``temperature`` to be at its comfort
+        temperature at ``until`` (H3 of concept section 5.11), at most ``most`` before it: the
+        lead of P2, with the time in which the radiators give no heat (its no-heat times and the
+        time outside ``heat_hours``) on top. None when the room asks for nothing: it learnt
+        nothing usable (P7, P8), its temperature is not known on its basis, or it is warm. The
+        model counts whether or not the pre-heat may act. Reckoned back in steps of 5 minutes, as
+        the no-heat times are kept."""
+        room = self.rooms.get(room_id)
+        if room is None or temperature is None or basis is not room.setup.basis:
+            return None
+        rate = self.model(room, now, comfort).rate
+        if rate is None or room.doubt is not None:
+            return None
+        lead = self._lead(room, rate, temperature, comfort)
+        if lead is None:
+            return None
+        times = self.times_for(room, until.astimezone(self.zone).date())
+        hours = self.config.heat_hours
+        moment, earliest = until, until - most
+        while lead > EPSILON and moment > earliest:
+            moment -= timedelta(minutes=ROUNDING)
+            minute = minute_of_day(moment, self.zone)
+            no_heat = any(inside(minute, interval.start, interval.end) for interval in times)
+            if not no_heat and (hours is None or hours[0] <= minute < hours[1]):
+                lead -= ROUNDING
+        return moment
 
     # --- Recording (P4, P5) ---------------------------------------------------------------------
 

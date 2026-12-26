@@ -20,7 +20,7 @@ from custom_components.cave_heating.holiday import (
     DEFAULT_TEMPERATURE,
     DEFAULT_WAIT,
     DEFAULT_WARMUP_LEAD,
-    DEFAULT_WARMUP_TEMPERATURE,
+    EARLIEST,
     FORGET_AFTER,
     Holiday,
     HolidayConfig,
@@ -51,8 +51,8 @@ WARMUP_FROM = END - DEFAULT_WARMUP_LEAD  # 08:00 on 20 January
 OVER = END + timedelta(hours=2)
 MIN = timedelta(minutes=1)
 COMFORT, ECO, AWAY, BOOST_T = 21.0, 17.5, 16.0, 25.0
-HOLIDAY = HolidayTarget(DEFAULT_TEMPERATURE, warmup=False)
-WARMUP = HolidayTarget(DEFAULT_WARMUP_TEMPERATURE, warmup=True)
+HOLIDAY = HolidayTarget(DEFAULT_TEMPERATURE)
+WARMUP = HolidayTarget(None)
 
 
 def _armed(wait_after_end: timedelta = DEFAULT_WAIT) -> Holiday:
@@ -131,10 +131,17 @@ def test_row_4a_the_holiday_wins_over_presence_the_schedule_and_the_preheat(
 def test_row_4b_the_warmup_heats_also_while_nobody_is_home(
     away: bool, schedule: bool, home_mode: HomeMode
 ) -> None:
-    """H3: the warm-up's temperature, shown as the preset boost, whatever presence says, also
-    with the home mode away set by hand."""
+    """H3: the room's comfort temperature and the preset comfort, whatever presence and the
+    schedule say, also with the home mode away set by hand."""
     found = _decide(WARMUP, away=away, schedule=schedule, home_mode=home_mode)
-    assert found == (26.0, Preset.BOOST, Reason.WARMUP, True)
+    assert found == (COMFORT, Preset.COMFORT, Reason.WARMUP, True)
+
+
+def test_row_4c_is_each_rooms_own_comfort_temperature() -> None:
+    """H3: no number of the holiday's: a room of 19 °C is taken to 19 °C."""
+    cool = RoomState(comfort=19.0, eco=ECO)
+    assert _decide(WARMUP, room=cool)[0] == 19.0
+    assert _decide(WARMUP)[0] == COMFORT
 
 
 @pytest.mark.parametrize("target", [HOLIDAY, WARMUP])
@@ -144,9 +151,10 @@ def test_rows_1_to_3_keep_their_meaning_during_a_holiday(target: HolidayTarget) 
     summer = _decide(target, home_mode=HomeMode.OFF)
     room_off = _decide(target, room=_room(mode=RoomMode.OFF))
     window = _decide(target, window=True)
-    assert summer == (target.temperature, summer[1], Reason.SUMMER, False)
-    assert room_off == (target.temperature, room_off[1], Reason.ROOM_OFF, False)
-    assert window == (target.temperature, window[1], Reason.WINDOW, False)
+    returns_to = 8.0 if target == HOLIDAY else COMFORT
+    assert summer == (returns_to, summer[1], Reason.SUMMER, False)
+    assert room_off == (returns_to, room_off[1], Reason.ROOM_OFF, False)
+    assert window == (returns_to, window[1], Reason.WINDOW, False)
 
 
 @pytest.mark.parametrize("target", [HOLIDAY, WARMUP])
@@ -209,7 +217,7 @@ def test_first_matching_row_wins_in_every_combination_with_a_holiday(
     elif holiday == "holiday":
         expected = (8.0, Reason.HOLIDAY)
     elif holiday == "warmup":
-        expected = (26.0, Reason.WARMUP)
+        expected = (COMFORT, Reason.WARMUP)
     elif home_mode is HomeMode.AWAY or away:
         expected = (AWAY, Reason.AWAY)
     elif preheat:
@@ -232,7 +240,7 @@ def test_first_matching_row_wins_in_every_combination_with_a_holiday(
 # --- The phases (H2, H3) ----------------------------------------------------------------------
 
 
-def test_the_phases_of_a_holiday_follow_from_the_time_alone() -> None:
+def test_the_phases_of_a_holiday_follow_from_the_time() -> None:
     """Planned before the start, the holiday from it, the warm-up from the end less the lead
     (7 h at first) to the end plus wait_after_end (2 h at first), then over."""
     holiday = _armed()
@@ -270,12 +278,12 @@ def test_a_lead_longer_than_the_holiday_warms_up_from_its_start() -> None:
     assert holiday.phase_of(short, START) is Phase.WARMUP
 
 
-def test_the_numbers_set_on_the_dashboard_are_the_targets() -> None:
+def test_the_numbers_set_on_the_dashboard_are_used() -> None:
     holiday = _armed()
-    holiday.temperature, holiday.warmup_temperature = 10.0, 23.5
+    holiday.temperature = 10.0
     holiday.warmup_lead = timedelta(hours=2)
-    assert holiday.target(END - timedelta(hours=2) - MIN) == HolidayTarget(10.0, warmup=False)
-    assert holiday.target(END - timedelta(hours=2)) == HolidayTarget(23.5, warmup=True)
+    assert holiday.target(END - timedelta(hours=2) - MIN) == HolidayTarget(10.0)
+    assert holiday.target(END - timedelta(hours=2)) == WARMUP
 
 
 def test_wait_after_end_sets_when_the_warmup_gives_up() -> None:
@@ -287,7 +295,8 @@ def test_wait_after_end_sets_when_the_warmup_gives_up() -> None:
 def test_the_next_deadline_is_each_phase_change() -> None:
     holiday = _armed()
     assert holiday.next_deadline(START - timedelta(days=1)) == START
-    assert holiday.next_deadline(START) == WARMUP_FROM
+    assert holiday.next_deadline(START) == END - EARLIEST  # from then on the rooms are asked
+    assert holiday.next_deadline(END - EARLIEST) == WARMUP_FROM
     assert holiday.next_deadline(WARMUP_FROM) == OVER
     assert holiday.next_deadline(OVER) is None
 
@@ -708,10 +717,11 @@ def test_everything_set_survives_a_restart() -> None:
     holiday.set_start(START)
     holiday.set_end(END)
     holiday.arm(True, START - timedelta(days=1))
-    holiday.temperature, holiday.warmup_temperature, holiday.warmup = 9.5, 24.0, False
+    holiday.temperature, holiday.warmup = 9.5, False
     holiday.warmup_lead = timedelta(hours=3, minutes=30)
     holiday.done = {Span(START, END)}
     holiday.told = {Span(START, END)}
+    holiday.begun = {Span(WARMUP_FROM, END)}
     again = Holiday(holiday.config, ZONE)
     again.restore(holiday.to_dict())
     assert again.to_dict() == holiday.to_dict()
@@ -723,8 +733,8 @@ def test_everything_set_survives_a_restart() -> None:
     [
         None,
         "nonsense",
-        {"temperature": "9", "warmup_temperature": True, "warmup_lead": 10**9, "warmup": "yes"},
-        {"temperature": float("nan"), "warmup_temperature": float("inf")},
+        {"temperature": "9", "warmup_lead": 10**9, "warmup": "yes", "begun": "yes"},
+        {"temperature": float("nan"), "begun": [["yesterday", "2030-01-20T15:00:00+01:00"], 5]},
         {"armed": True, "start": "2030-01-10T09:00:00+01:00", "end": None},
         {"armed": True, "start": "2030-01-10T09:00:00", "end": "2030-01-20T15:00:00"},
         {"armed": True, "start": "1999-01-10T09:00:00+01:00", "end": "2030-01-20T15:00:00+01:00"},
@@ -734,7 +744,8 @@ def test_everything_set_survives_a_restart() -> None:
 def test_a_state_file_that_cannot_be_real_leaves_the_defaults(data: object) -> None:
     holiday = Holiday(HolidayConfig(), ZONE)
     holiday.restore(data)
-    assert (holiday.temperature, holiday.warmup_temperature) == (8.0, 26.0)
+    assert holiday.temperature == 8.0
+    assert holiday.begun == set()
     assert (holiday.warmup, holiday.warmup_lead) == (True, timedelta(hours=7))
     assert not holiday.armed
     assert holiday.spans == ()
@@ -744,8 +755,21 @@ def test_stored_temperatures_are_kept_as_they_were() -> None:
     """Work package 48: what the thermostats accept limits them once they have reported, not the
     restore; 4 and 32 °C are offered in a home of 4 to 35 °C thermostats."""
     holiday = Holiday(HolidayConfig(), ZONE)
-    holiday.restore({"temperature": 4.0, "warmup_temperature": 32})
-    assert (holiday.temperature, holiday.warmup_temperature) == (4.0, 32.0)
+    holiday.restore({"temperature": 4.0})
+    assert holiday.temperature == 4.0
+    holiday.restore({"temperature": 32})
+    assert holiday.temperature == 32.0
+
+
+def test_a_state_file_of_the_release_before_is_read() -> None:
+    """It holds a warm-up temperature, which is no more, and not that a warm-up has begun."""
+    holiday = _armed()
+    before = {**holiday.to_dict(), "warmup_temperature": 26.0, "temperature": 12.0}
+    del before["begun"]
+    again = Holiday(HolidayConfig(), ZONE)
+    again.restore(before)
+    assert again.to_dict() == {**holiday.to_dict(), "temperature": 12.0}
+    assert again.target(WARMUP_FROM) == WARMUP
 
 
 def test_what_was_read_of_another_calendar_is_not_restored() -> None:

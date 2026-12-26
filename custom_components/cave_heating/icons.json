@@ -37,9 +37,6 @@
       "holiday_temperature": {
         "default": "mdi:thermometer-low"
       },
-      "holiday_warmup_temperature": {
-        "default": "mdi:thermometer-high"
-      },
       "holiday_warmup_lead": {
         "default": "mdi:timer-sand"
       },

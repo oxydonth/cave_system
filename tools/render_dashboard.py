@@ -1104,11 +1104,11 @@ HOLIDAY_ROWS = (
     "number.cave_holiday_temperature",
     "switch.cave_holiday_warmup",
     "number.cave_holiday_warmup_lead",
-    "number.cave_holiday_warmup_temperature",
     "button.cave_end_holiday",
 )
 # The holiday in words: in effect or planned, from where, until when, and when the warm-up for
-# the return begins (rules H2 to H6). Rendered in Home Assistant; tests/tools/templates renders it
+# the return begins, or with ``preheat`` begins at the latest, because rooms that have cooled far
+# begin earlier (rules H2 to H6). Rendered in Home Assistant; tests/tools/templates renders it
 # against a real one. How a warm-up ends depends on whether the home has presence (H5): when
 # someone comes home, which only presence can tell, or at the end plus ``wait_after_end``. Each
 # line is a paragraph of its own, as in SEASON_TEMPLATE.
@@ -1158,8 +1158,9 @@ HOLIDAY_WAITS = """\
 """
 
 
-def holiday_template(presence: bool, guest: str | None = None) -> str:
-    """The holiday's card, for a home with or without presence, and with ``guest``'s helper."""
+def holiday_template(presence: bool, guest: str | None = None, *, preheat: bool = False) -> str:
+    """The holiday's card, for a home with or without presence and ``preheat``, and with
+    ``guest``'s helper."""
     warming = "holiday_warming_presence" if presence else "holiday_warming"
     waits = "" if guest is None else _fill(HOLIDAY_WAITS, GUEST=json.dumps(guest))
     return _fill(
@@ -1173,13 +1174,16 @@ def holiday_template(presence: bool, guest: str | None = None) -> str:
         PLANNED=_expr("holiday_planned", start="at('start')", end="at('end')"),
         ON_HOLIDAY=_expr("holiday_on", end="at('end')"),
         WARMING=_expr(warming, until="at('warmup_until')"),
-        WARMUP_FROM=_expr("holiday_warmup_from", begins="at('warmup_from')"),
+        WARMUP_FROM=_expr(
+            "holiday_warmup_latest" if preheat else "holiday_warmup_from",
+            begins="at('warmup_from')",
+        ),
     )
 
 
 def _holiday_cards(home: Home) -> list[Card]:
     """Holiday mode's card (concept section 5.11), only while ``holiday`` is configured: its
-    phase, the holiday in words, and the switch, dates, temperatures and button that set it."""
+    phase, the holiday in words, and the switch, dates, numbers and button that set it."""
     if not home.holiday:
         return []
     return [
@@ -1187,7 +1191,7 @@ def _holiday_cards(home: Home) -> list[Card]:
         {"type": "tile", "entity": HOLIDAY_SENSOR, "name": dict(OWN_NAME)},
         {
             "type": "markdown",
-            "content": holiday_template(bool(home.presence), home.guest_mode),
+            "content": holiday_template(bool(home.presence), home.guest_mode, preheat=home.preheat),
             "entity_id": [HOLIDAY_SENSOR, *([home.guest_mode] if home.guest_mode else [])],
         },
         {
