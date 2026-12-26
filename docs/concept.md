@@ -2044,7 +2044,7 @@ Work package 13 corrects the target `cave_heating` sends instead, where a room a
   The mould protection counts as the row it raises: with away or the holiday under it the setback goes on.
   A room that is away because its residents are (G12 of section 5.19) is set back in the same way.
   Radiators switched off in between (a window, the room, the home, the summer) neither begin nor end it.
-  Whatever drops the offset to zero, below, forgets the remembered one as well: after a room sensor's dropout while away, the return starts from zero, after a holiday already with its warm-up.
+  Whatever drops the offset to zero, below, forgets the remembered one as well: after a room sensor's dropout while away, the return starts from zero, after a holiday already with its warm-up; in a room with `full_warmup` it starts from the correction remembered (below).
 - **When it drops to zero.** When the room sensor's reading turns stale (section 5.4: silent for `sensor_stale`), at once; when the room sensor turns unavailable or unknown, 30 minutes after it last reported (at once if that is longer ago), and until then it is kept and `holding`, so that a short dropout of the sensor or its integration does not throw it away (a fresh reading within that time lets it go on); it starts again from zero with the next fresh reading.
   Dropped rather than wound down step by step: without the room sensor nothing says the offset still fits, and the thermostat falls back to regulating on its own as it did before.
   And at once on a change made at the thermostat (section 5.5): the hand change wins.
@@ -2074,7 +2074,8 @@ Work package 13 corrects the target `cave_heating` sends instead, where a room a
     Its own value is what is stored and remembered, never the full target.
     After the end it rests for one interval.
   - **Warmer after a change of weather.** On the first mild day after cold ones, and on the day after hours without hot water, the remembered correction is too high, and the room becomes warmer than without the key: in a simulation 0.5 to 0.8 K above its target instead of 0.3 to 0.45 K, with a very strong radiator about 1 K, and 1.2 K after an evening without hot water.
-    The correction takes it back by itself within hours.
+    The correction takes it back by itself within hours, while the room sensor reports.
+    With a sensor that drops out for more than 30 minutes again and again, each return begins with the remembered value anew, and the room can stay too warm all day, by at most `sensor_correction_max`.
   - **There is no time limit.** A room that never arrives is kept at its `sensor_correction_max`, as the correction would keep it.
   - **If the server stops meanwhile,** the last target stays at the thermostat, at most `sensor_correction_max` above the room's.
     In mild weather the room can come close to that; a room with a smaller maximum is bounded more tightly.

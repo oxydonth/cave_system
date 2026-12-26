@@ -1499,7 +1499,10 @@ The correction needs hours to climb, each morning anew. `full_warmup: true` besi
 - **The room can be warmer than without the key** on the first mild day after cold ones, and on the
   day after hours without hot water, because it begins with a correction that is then too high. In a
   simulation it became 0.5 to 0.8 K too warm instead of 0.3 to 0.45 K, about 1 K with a very strong
-  radiator, and 1.2 K after an evening without hot water. It corrects itself within hours.
+  radiator, and 1.2 K after an evening without hot water. It corrects itself within hours
+  while the room sensor reports. With a sensor that drops out for more than 30 minutes again and
+  again, the room can stay too warm all day, by at most `sensor_correction_max`: mend the sensor
+  first.
 
 A room that stays short of its target with a maximum of 5 can be given 6: 22 °C and 6 K are the
 28 °C a FRITZ! thermostat accepts. A room that arrives gains nothing from a higher maximum.
