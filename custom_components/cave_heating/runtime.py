@@ -492,7 +492,8 @@ class HeatingRuntime:
         self._unsub_language: CALLBACK_TYPE | None = None
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._timer_at: datetime | None = None
-        self._issues: set[str] = set()
+        # The notices shown, each with the text and the names it was created with.
+        self._issues: dict[str, tuple[str, dict[str, str]]] = {}
         self._evaluating = False
         self._again = False
         self._started = False
@@ -1458,7 +1459,7 @@ class HeatingRuntime:
             self._unsub_timer = None
         for issue_id in self._issues:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
-        self._issues = set()
+        self._issues = {}
         await self._store.async_save(self._serialize())
 
     # --- Listening -----------------------------------------------------------------------------
@@ -3284,10 +3285,12 @@ class HeatingRuntime:
             # G4: the last reading stands; the notice says so when it is "on".
             key = "missing_guest_helper_on" if guest.on else "missing_guest_helper"
             wanted[f"{key}_{guest.config.entity}"] = (key, {"entity": guest.config.entity})
-        for issue_id in self._issues - wanted.keys():
+        for issue_id in self._issues.keys() - wanted.keys():
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
-        for issue_id in wanted.keys() - self._issues:
-            translation_key, placeholders = wanted[issue_id]
+        for issue_id, notice in wanted.items():
+            if self._issues.get(issue_id) == notice:
+                continue
+            translation_key, placeholders = notice
             ir.async_create_issue(
                 self.hass,
                 DOMAIN,
@@ -3297,7 +3300,7 @@ class HeatingRuntime:
                 translation_key=translation_key,
                 translation_placeholders=placeholders,
             )
-        self._issues = set(wanted)
+        self._issues = wanted
 
     @callback
     def async_add_listener(self, listener: CALLBACK_TYPE) -> CALLBACK_TYPE:

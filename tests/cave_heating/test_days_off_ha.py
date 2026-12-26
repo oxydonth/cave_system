@@ -636,6 +636,18 @@ async def test_a_repair_notice_names_the_calendar_to_the_household_only(
     assert CALENDAR not in str(issue.to_json())
 
 
+async def test_the_notice_names_the_calendar_of_the_file_applied_last(
+    hass: HomeAssistant, flat: Flat
+) -> None:
+    """Its ID stays the same, so a second wrong name has to reach a notice that is shown already."""
+    await flat.helper()
+    await flat.start({"public_holidays": CALENDAR})
+    await flat.home.reload(flat.file({"public_holidays": "calendar.another"}))
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "missing_public_holidays")
+    assert issue is not None
+    assert issue.translation_placeholders == {"entity": "calendar.another"}
+
+
 async def test_the_log_does_not_name_a_calendar_that_fails(
     hass: HomeAssistant, flat: Flat, caplog: pytest.LogCaptureFixture
 ) -> None:
