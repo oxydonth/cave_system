@@ -53,6 +53,10 @@ TEXTS: Final = {
         "Sekunden sichtbar) und gib ihn in der Kostenansicht ein: [Werte "
         "eingeben]({path}).\n\n{lines}",
     ),
+    "due_together": both(
+        "The allocators' readings are due. Enter them on the costs view.",
+        "Die Heizkostenverteiler sind abzulesen. Gib die Werte in der Kostenansicht ein.",
+    ),
     "due_line": both("- {name}", "- {name}"),
     "due_line_last": both("- {name} (last read on {day})", "- {name} (zuletzt am {day})"),
     "not_a_number": both('"{reply}" is not a number', "„{reply}“ ist keine Zahl"),
@@ -295,6 +299,7 @@ TEXTS: Final = {
     "source_phone": both("phone", "Handy"),
     "source_dashboard": both("dashboard", "Dashboard"),
     "source_radio": both("radio", "Funk"),
+    "source_service": both("service", "Dienst"),
     "month_day": both("{month}-{day}", "{day}.{month}."),
     "month_higher": both(
         "{name}: the reading {value} of {day} ({source}) is higher than {month_value}, the "

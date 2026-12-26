@@ -1,6 +1,6 @@
 # WP103 — Guest mode
 
-**State:** partly built: steps 1 and 3 are built (concept section 5.19), step 2 is not. Planned on 24 December 2026, revised the same day after a review. Three steps, one pull request each; every step can be installed without the later ones.
+**State:** built: steps 1, 2 and 3 (concept section 5.19). Planned on 24 December 2026, revised the same day after a review. Three steps, one pull request each; every step can be installed without the later ones.
 
 **Depends on:** 42, 66, 82, 90, 102
 

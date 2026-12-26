@@ -17,11 +17,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # The Python files that mark a message, and how often: batteries soon, the bins' dates, care
 # (the cooling's and the laundry's: the field and its one caller, and the runtime that passes it
-# on), the heating's pre-heat, weekly summary, dry air and radiator check.
+# on), the heating's pre-heat, weekly summary, dry air and radiator check, and the costs' one
+# request for the readings.
 SETS = {
     "custom_components/cave_batteries/runtime.py": 1,
     "custom_components/cave_bins/runtime.py": 1,
     "custom_components/cave_cooling/runtime.py": 2,
+    "custom_components/cave_costs/runtime.py": 1,
     "custom_components/cave_heating/builtin_features.py": 1,
     "custom_components/cave_heating/room_features.py": 1,
     "custom_components/cave_heating/runtime.py": 3,
@@ -76,6 +78,7 @@ TEXTS = {
     "cave_batteries": ("title", "soon", "message", "item_*", "buy", "piece"),
     "cave_bins": ("title", "running_out", "unknown", "unknown_more", "and"),
     "cave_cooling": ("care",),
+    "cave_costs": ("title_due", "due_together", "enter_value"),
     "cave_laundry": ("care",),
     "cave_heating": (
         "preheat_*",

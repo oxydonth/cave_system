@@ -2026,7 +2026,18 @@ class HeatingRuntime:
 
     def _room_away(self, room: RoomRuntime, now: datetime) -> bool:
         """Row 5's condition for the room: never for one with ``follows_away: false``."""
-        return is_away(self.home_mode, self.away.occupied(now), room.config.follows_away)
+        return is_away(
+            self.home_mode, self.away.occupied(now), room.config.follows_away
+        ) or self._residents_set_back(room, now)
+
+    def _residents_set_back(self, room: RoomRuntime, now: datetime) -> bool:
+        """G12 of concept section 5.19: a room with ``guest_mode: false`` follows the residents,
+        whatever guest mode keeps of the home: set back once they have been gone for the away
+        delay. After guest mode goes off it stays so, while the home waits out its own delay."""
+        guest = self.guest
+        return (
+            guest is not None and not room.config.guest_mode and not guest.residents.occupied(now)
+        )
 
     @callback
     def _evaluate(self) -> None:
@@ -2090,8 +2101,12 @@ class HeatingRuntime:
         for room in self.rooms.values():
             try:
                 # A room with follows_away: false is never away (row 5), so neither its decision,
-                # its pre-heat nor its hand actions see the home's away (section 5.3).
-                self._evaluate_room(room, now, away and room.config.follows_away)
+                # its pre-heat nor its hand actions see the home's away (section 5.3). One with
+                # guest_mode: false is away with its residents too (G12).
+                room_away = (away and room.config.follows_away) or self._residents_set_back(
+                    room, now
+                )
+                self._evaluate_room(room, now, room_away)
             except Exception as err:  # one room must not stop the others
                 _LOGGER.exception("Evaluating room %s failed", room.config.id)
                 room.error = str(err) or type(err).__name__

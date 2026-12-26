@@ -174,6 +174,17 @@ than the one before within a billing period) comes back as a new notification th
 value that would mean far more units a day than usual is kept but held until you confirm it on
 the dashboard. After the reference date the phone also asks for the reference-date value.
 
+**With the daily summary.** If you have also set a time in **Notify: what can wait comes at**
+([the guide](dashboard-and-notifications.md#one-daily-summary)), the phone gets one message for
+all radiators at that time, or as a line of the summary, instead of one per radiator: "The
+allocators' readings are due." It has no field to type in. Its button **Enter the value** opens
+the costs view, whose form takes every radiator; as part of a summary, open the view from the
+dashboard. The bell lists the radiators still to read under *Heating costs: readings due*. Once
+all are in, the message is removed, also the one still waiting. Dismissing it in the bell counts
+as read for the phone: it does not come there again that month. The bell lists it again after the
+next reading or a restart, while radiators are still to read. Setting or emptying the time within
+a month asks nothing twice.
+
 **Without the app** (the helper empty, or naming another notify action): one notification in
 Home Assistant lists the radiators due and links to the costs view; it shrinks as readings come
 in and disappears when they are all in.
@@ -474,6 +485,10 @@ The keys are secrets like the passwords in `.env`: `apply` never prints one and 
 never show one. They are kept in `cave/costs.yaml`, which you make readable by the service user
 only (`sudo -u cave chmod 600 /var/lib/cave/homeassistant/cave/costs.yaml`), and `apply` keeps
 its applied copy and `CAVE_DATA/wmbusmeters` so; every backup contains them.
+
+A correction keeps the source it was made by (the dashboard, the phone or the `correct_reading`
+service) rather than `radio`; only a later telegram that fills in a missing reference-date value
+keeps a radio reading's source `radio`.
 
 ## 11. What the cooling costs
 

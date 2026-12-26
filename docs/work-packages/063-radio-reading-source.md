@@ -1,6 +1,6 @@
 # WP63 — Where a reading by radio came from
 
-**State:** planned.
+**State:** partly built. Planned on 14 December 2026. The correction's source is built. Whether a telegram was encrypted is not: wmbusmeters does not tell it (Findings), and the owner decides.
 
 **Depends on:** 30
 
@@ -28,3 +28,19 @@
 - The pipeline is green with the device matrix and the end-to-end job, and so is the ARM64 run where it starts.
 
 **Paths:** `custom_components/cave_costs/` with `tests/cave_costs/`, the simulator's telegrams in `sim/` where a test needs both kinds. Shared: `docs/concept.md` (section 15.9), `docs/costs.md`, this file (the package's row and section).
+
+**Findings: a decoded telegram does not tell whether it was encrypted.** Tried with the pinned image
+(`wmbusmeters/wmbusmeters:release-3.1.1`, by digest) and read in its source at that tag.
+
+- The JSON of the `qcaloric` driver has no field for it. Only `--verbose` and `--analyze` show the
+  telegram's configuration word, and the running service logs neither.
+- The meter file's key does not tell it either. Without a key a reading comes only from a telegram
+  whose value is plain. With a key wmbusmeters refuses a plain telegram that has a transport
+  header (CI 0x7A), but it publishes one without that header (CI 0x78): `parse_TPL_78` in
+  `src/wmbus.cc` never makes that check. So a reading of an allocator with a key can come from
+  either kind, and section 15.3 names allocators that send both.
+
+What is left for the owner to decide: to leave the field out, or to show "plain" for an allocator
+without a key and "not known" for one with a key. For the second, the meter file would have to
+carry the state into the JSON (a line `field_<name>=<value>` does that), because `apply` gives
+wmbusmeters a new key before the costs read theirs.

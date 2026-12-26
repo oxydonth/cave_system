@@ -442,6 +442,7 @@ table, then this page.
 | {name}: a reference date lies between this reading and the one before. Enter the reference-date value, the one the display shows after "M". | {name}: Zwischen dieser und der letzten Ablesung liegt ein Stichtag. Gib den Stichtagswert ein (den das Display nach „M“ zeigt). |
 | {name}: the reading after the reference date ({days}) needs the reference-date value, the one the display shows after "M". Enter it with the form on the costs view: [Enter it]\({path}). | {name}: Für die Ablesung nach dem Stichtag ({days}) fehlt der Stichtagswert (den das Display nach „M“ zeigt). Gib ihn im Formular der Kostenansicht ein: [Eingeben]\({path}). |
 | Note the current value of each allocator (the value without a letter, shown for two seconds) and enter it on the costs view: [Enter the readings]\({path}). {lines} | Lies den aktuellen Wert jedes Heizkostenverteilers ab (den Wert ohne Buchstaben, zwei Sekunden sichtbar) und gib ihn in der Kostenansicht ein: [Werte eingeben]\({path}). {lines} |
+| The allocators' readings are due. Enter them on the costs view. | Die Heizkostenverteiler sind abzulesen. Gib die Werte in der Kostenansicht ein. |
 | - {name} | - {name} |
 | - {name} (last read on {day}) | - {name} (zuletzt am {day}) |
 | "{reply}" is not a number | „{reply}“ ist keine Zahl |
@@ -495,6 +496,7 @@ table, then this page.
 | phone | Handy |
 | dashboard | Dashboard |
 | radio | Funk |
+| service | Dienst |
 | {month}-{day} | {day}.{month}. |
 | {name}: the reading {value} of {day} ({source}) is higher than {month_value}, the value the allocator sends for the end of {month}; check the reading and correct it | {name}: Der Wert {value} vom {day} ({source}) ist größer als {month_value}, den der Verteiler als Monatsendwert zum {month} sendet. Prüfe und korrigiere die Ablesung |
 | {name}: the allocator {serial} sends {sent} as its reference date, but costs.yaml says {day}; its reference-date values are not used until they agree | {name}: Verteiler {serial} sendet als Stichtag {sent}, in costs.yaml steht {day}. Seine Stichtagswerte werden erst genutzt, wenn beides übereinstimmt |
@@ -1030,6 +1032,8 @@ table, then this page.
 | Warns against airing them when the summer air would dampen them. | Warnt vor dem Lüften, wenn die Sommerluft sie feuchter machen würde. |
 | Rooms that keep their schedule on leaving | Räume, die beim Gehen beim Zeitplan bleiben |
 | Leaving the home does not lower them. | Beim Gehen werden sie nicht abgesenkt. |
+| Rooms a guest does not use | Räume, die ein Gast nicht nutzt |
+| With guest mode on, they are still lowered when you leave. | Im Gastmodus werden sie beim Gehen trotzdem abgesenkt. |
 | Costs | Kosten |
 | Estimates the heating bill from the allocators' readings. | Schätzt die Heizkostenabrechnung aus den Ablesungen der Verteiler. |
 | Cooling costs | Kühlkosten |
