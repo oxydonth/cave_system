@@ -539,6 +539,12 @@ set up, the problem sensor says so and everything else works.
   then is a problem, naming the reading, its source and both values.
 - A reading by radio is no different from one typed in: the phone, the dashboard and the
   services keep working, and a value typed in and one received for the same moment agree.
+- **A correction keeps the source it was made by** (work package 63): a radio reading corrected
+  on the dashboard shows `dashboard`, on the phone `phone`, and through the `correct_reading`
+  service `service`; only a later telegram that completes a radio reading with its reference-date
+  value keeps the source `radio`. The correction supersedes the reading it replaces rather than
+  adding a second one of the day.
+  A reading recorded by the `record_reading` service shows `dashboard`, as before.
 
 **Problems** (`binary_sensor.cave_costs_problem`, rule K11), each naming the radiator:
 
@@ -574,7 +580,7 @@ Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` ar
 
 | Entity | State | Attributes |
 |---|---|---|
-| `sensor.cave_costs_<radiator>_reading` | The newest reading that counts | `time`, `age_days`, `source` (phone, dashboard), `serial` of the allocator in service, `reading_id`, `units_this_period`, `rated_units_this_period`, `held` (a value waiting for confirmation), `reference_value_needed` (the reference dates whose value is missing), `check_value` |
+| `sensor.cave_costs_<radiator>_reading` | The newest reading that counts | `time`, `age_days`, `source` (phone, dashboard, radio, or service for a correction made by the `correct_reading` service), `serial` of the allocator in service, `reading_id`, `units_this_period`, `rated_units_this_period`, `held` (a value waiting for confirmation), `reference_value_needed` (the reference dates whose value is missing), `check_value` |
 | `sensor.cave_costs_home_units_<period>`, `sensor.cave_costs_<room>_units_<period>` | Units: rated where every radiator's are known, else raw | `period`, `basis` (rated or raw), `kind` (read), `radiators`, `share_percent` (rooms), `note` (raw units), `missing`; for `last_month` also `previous_month` and `change_percent` |
 | `sensor.cave_costs_home_cost_<period>`, `sensor.cave_costs_<room>_cost_<period>` | Euros, or unknown when not priced | `kind` (billed, read, provisional, rough or not priced: the weakest of its parts), `parts` (each with its source, kind and euros), `base_share` (per room or for the flat only), `base_share_euros` (home), `note` (the rough scale's sentence), `not_priced`, `missing`, `billed` and `read` for a billed period, `rough_scale` (why there is none) |
 | `sensor.cave_costs_bill_check` | `no_bill`, `not_compared` (no billed period has readings yet), `matches`, `differs` or `incomplete` | `bills` (per bill and allocator: billed, read, difference, whether it counts), `differences` |
@@ -604,7 +610,7 @@ With `electricity` (rules K12 to K16):
 | Service | Fields | Does |
 |---|---|---|
 | `cave_costs.record_reading` | `radiator`, `value`, optional `time` (default now), `reference_value`, `check_value` | Records a reading (rule K3). Refused: the call fails with the reason. Returns `status` (recorded or held), `reason`, `reading_id`, `needs_reference_value`. |
-| `cave_costs.correct_reading` | `radiator`, optional `value`, `reference_value`, `reading_id` (default the newest) | Supersedes a reading by a new entry at its time, checked against its neighbours. |
+| `cave_costs.correct_reading` | `radiator`, optional `value`, `reference_value`, `reading_id` (default the newest) | Supersedes a reading by a new entry at its time, checked against its neighbours. The new entry's source is `service` (work package 63), not the superseded reading's. |
 | `cave_costs.confirm_reading` | `radiator` | The held reading counts from now on. |
 | `cave_costs.record_monthly_information` | `month` (`YYYY-MM`), `units` and/or `kwh` | The provider's monthly figure; a second one for the month supersedes the first. |
 | `cave_costs.reload` | | Reads the applied copy again and builds the entities anew; an invalid copy fails the call and the running configuration stays. |

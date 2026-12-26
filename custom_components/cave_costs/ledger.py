@@ -23,7 +23,10 @@ from .language import Date, Num, Stamp
 from .schema import CostsConfig, Radiator
 from .texts import say
 
-SOURCES: Final = ("phone", "dashboard", "radio")
+SOURCE_SERVICE: Final = "service"
+"""The source of a correction made through the ``correct_reading`` service (work package 63): a
+script, an automation or ``cave``, not a person at the phone or the dashboard."""
+SOURCES: Final = ("phone", "dashboard", "radio", SOURCE_SERVICE)
 type Status = Literal["recorded", "held", "refused"]
 
 
@@ -351,9 +354,14 @@ class Ledger:
         reading_id: int | None = None,
         value: Fraction | None = None,
         reference_value: Fraction | None = None,
+        source: str | None = None,
     ) -> Outcome:
         """Supersede a reading (the radiator's newest, held or not, unless ``reading_id`` names
-        one) by a new entry at the same time, checked against the readings around it."""
+        one) by a new entry at the same time, checked against the readings around it.
+
+        The correction records the source it was made by (``source``); without one it keeps the
+        superseded reading's, which is how a later radio telegram that completes a reading keeps
+        the source ``radio`` (work package 63, finding F1.5)."""
         radiator = config.radiator(radiator_id)
         if radiator is None:
             return Outcome("refused", say("no_radiator", radiator=radiator_id))
@@ -383,7 +391,7 @@ class Ledger:
             radiator=radiator.id,
             time=target.time,
             value=new_value,
-            source=target.source,
+            source=target.source if source is None else source,
             recorded_at=now,
             check_value=target.check_value,
             reference_value=new_reference,

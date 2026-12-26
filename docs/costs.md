@@ -486,6 +486,10 @@ never show one. They are kept in `cave/costs.yaml`, which you make readable by t
 only (`sudo -u cave chmod 600 /var/lib/cave/homeassistant/cave/costs.yaml`), and `apply` keeps
 its applied copy and `CAVE_DATA/wmbusmeters` so; every backup contains them.
 
+A correction keeps the source it was made by (the dashboard, the phone or the `correct_reading`
+service) rather than `radio`; only a later telegram that fills in a missing reference-date value
+keeps a radio reading's source `radio`.
+
 ## 11. What the cooling costs
 
 With the PortaSplit set up ([cooling.md](cooling.md)), the costs view can show its electricity

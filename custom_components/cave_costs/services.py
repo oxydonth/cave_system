@@ -30,7 +30,7 @@ from .const import (
     SERVICE_RECORD_READING,
     SERVICE_RELOAD,
 )
-from .ledger import Outcome
+from .ledger import SOURCE_SERVICE, Outcome
 from .month_days import MONTH_PATTERN
 from .runtime import CostsRuntime, read_applied
 
@@ -147,6 +147,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             reading_id=call.data.get(ATTR_READING_ID),
             value=call.data.get(ATTR_VALUE),
             reference_value=call.data.get(ATTR_REFERENCE_VALUE),
+            source=SOURCE_SERVICE,
         )
         return answer(outcome)
 
