@@ -8,11 +8,17 @@ section 5.2). Both are rendered here as the markdown card renders them (``strict
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.template import Template
 
-from tools.render_dashboard import ATTENTION_AUTOMATION, render_file
+from tools.render_dashboard import (
+    ATTENTION_AUTOMATION,
+    build_dashboard,
+    parse_home,
+    render_file,
+)
 
 GOLDEN = Path(__file__).parents[1] / "golden"
 WORKDAYS = ["06:00-08:00", "17:00-22:00"]
@@ -219,3 +225,58 @@ async def test_each_rooms_list_ends_before_the_next_rooms_name(hass: HomeAssista
         "\n\nComfort in these times, eco outside them.\n\nChange them in the room's schedule "
         "helper: [Settings → Devices & services → Helpers](/config/helpers)."
     )
+
+
+TODAY, TOMORROW = "switch.cave_day_off_today", "switch.cave_day_off_tomorrow"
+
+
+@pytest.mark.parametrize(
+    ("today", "tomorrow", "said"),
+    [
+        ((False, False), (False, False), []),
+        ((None, False), (None, False), []),
+        # A public holiday at the weekend, on which nothing changes.
+        ((True, False), (True, False), []),
+        ((True, True), (False, False), ["**Today** is a public holiday: "]),
+        ((False, True), (None, True), ["**Today** is a day off: ", "**Tomorrow** is a day off: "]),
+        ((False, False), (True, True), ["**Tomorrow** is a public holiday: "]),
+    ],
+)
+async def test_the_week_plan_says_first_which_day_follows_the_sunday(
+    hass: HomeAssistant,
+    today: tuple[bool | None, bool],
+    tomorrow: tuple[bool | None, bool],
+    said: list[str],
+) -> None:
+    """Concept section 5.20; each day off is a paragraph of its own above the first room."""
+    data = yaml.safe_load((GOLDEN / "costs" / "heating.yaml").read_text(encoding="utf-8"))
+    more = next(
+        view
+        for view in build_dashboard(parse_home({**data, "days_off": {}}))["views"]
+        if view["path"] == "more"
+    )
+    (card,) = (
+        card
+        for section in more["sections"]
+        for card in section["cards"]
+        if card["type"] == "markdown" and "'week'" in card["content"]
+    )
+    for entity, (public, follows) in ((TODAY, today), (TOMORROW, tomorrow)):
+        hass.states.async_set(entity, "off", {"public_holiday": public, "follows_sunday": follows})
+    text = str(Template(card["content"], hass).async_render(parse_result=False, strict=True))
+    paragraphs = text.strip().split("\n\n")
+    expected = [f"{start}the rooms follow their Sunday." for start in said]
+    assert paragraphs[: len(expected)] == expected
+    assert paragraphs[len(expected)].startswith("**Wohnzimmer**")
+
+
+async def test_the_week_plan_without_the_switches_says_nothing_of_a_day_off(
+    hass: HomeAssistant,
+) -> None:
+    """The two switches are missing or unavailable: Home Assistant starts."""
+    data = yaml.safe_load((GOLDEN / "costs" / "heating.yaml").read_text(encoding="utf-8"))
+    views = build_dashboard(parse_home({**data, "days_off": {}}))["views"]
+    more = next(view for view in views if view["path"] == "more")
+    cards = [card for section in more["sections"] for card in section["cards"]]
+    (card,) = (card for card in cards if "'week'" in str(card.get("content")))
+    assert _render(hass, card)[0] == "**Wohnzimmer**"
