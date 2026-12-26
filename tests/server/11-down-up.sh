@@ -47,10 +47,9 @@ check "a lock holder whose process started before its name was written is named"
 check "the service user can apply once the holder has ended" exits 0 cave apply
 
 # Every alert of the rehearsal so far, in order: those of update, restore and backup, from the parts
-# update-broken, restore, power-cut and update-button. Checked here, not in the part watch, which a pull request
-# skips when it changes nothing the watch tests (tests/server/scope.py): a reworded or an added
-# alert of those commands fails this part, which always runs. The part watch adds its own two and
-# checks that nothing came in between (the count remembered below).
+# update-broken, restore, power-cut and update-button: a reworded or an added alert of those
+# commands fails this check. The part watch, on a machine of its own, checks its own two; the next
+# part here, offsite, that nothing came in between (the count remembered below).
 check "every alert of the rehearsal so far, in order" \
   equals "$(printf '%s\n' \
     "cave-server: update rolled back (token: true)" \
@@ -65,3 +64,9 @@ check "every alert of the rehearsal so far, in order" \
     "cave-server: update rolled back (token: true)")" \
   alert_titles_after 0
 remember alerts-after-down-up "$(alert_count)"
+# After the installs, the rollbacks and the restores: images named by their tag beside those pinned
+# by digest, and the whole journal of the parts so far. The part watch looks at both on its own
+# machine, which has only what the installation left.
+check "docker image ls --digests prints one line per repository and tag, digest last (6.8)" \
+  image_listing_as_documented
+check "the alert URL's token is in no journal" equals 0 token_in_the_journal

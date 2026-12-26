@@ -142,6 +142,9 @@ branch = true
 [tool.coverage.report]
 show_missing = true
 skip_empty = true
+# Modules that a test writes into its own temporary directory: no code of the repository, and gone
+# on the machine that puts the parts of the pipeline together.
+omit = ["*/pytest-of-*/*"]
 
 # Everything targets Python 3.14, except ops/ (the `cave` command-line tool) and tests/ops, which
 # must run on the server's own Python, 3.11 or newer: their ruff.toml files extend this one and

@@ -1,8 +1,9 @@
 """Which changed files the rehearsal's part "watch" tests (docs/operations.md, its rehearsal).
 
-The part waits in real time for the watch's 15-minute alert and its all-clear, about 26 minutes of
-the rehearsal. On a pull request, server-rehearsal.yml runs it only when the pull request changes
-a file it tests; a push to main, the weekly run and a run on demand always run it.
+The part waits in real time for the watch's 15-minute alert and its all-clear, about 26 minutes, on
+a machine of its own. On a pull request, server-rehearsal.yml starts that machine only when the
+pull request changes a file the part tests; a push to main, the weekly run and a run on demand
+always start it.
 
     python3 tests/server/scope.py < changed-files
 
@@ -14,9 +15,10 @@ tests: nothing, when the part may be skipped. What it tests is
   ``cave_ops.commands.up`` import, directly or through others, found by reading their imports, so
   that a new import is covered without a change here;
 - the watch's systemd units and the provisioning that installs them as the service user's;
-- the part itself and what it stands on: the rehearsal's helpers, the machine, the alert receiver
-  and the install part that starts the receiver and sets ``CAVE_ALERT_URL``, the known findings,
-  this file and the workflow.
+- the part itself and what it stands on: the rehearsal's helpers, the machine, the setup parts that
+  run before it on its machine (the part ``install`` starts the alert receiver and sets
+  ``CAVE_ALERT_URL``), the alert receiver, the known findings, and what decides and judges the run:
+  this file, the summary, the verdict and the workflow.
 
 The other commands are not here: the command line imports them all, but the pipeline's tests and
 the rehearsal's other parts run each of them. Standard library only: the runner's own Python runs
@@ -38,12 +40,17 @@ FILES = (
     "scripts/provision-host.sh",
     "scripts/systemd/cave-watch.service",
     "scripts/systemd/cave-watch.timer",
+    "tests/server/00-runner.sh",
+    "tests/server/01-machine.sh",
+    "tests/server/02-provision.sh",
     "tests/server/03-install.sh",
     "tests/server/12-watch.sh",
     "tests/server/alert_receiver.py",
     "tests/server/known-findings.tsv",
     "tests/server/lib.sh",
     "tests/server/scope.py",
+    "tests/server/summary.sh",
+    "tests/server/verdict.py",
     "tests/server/vm.sh",
     ".github/workflows/server-rehearsal.yml",
 )

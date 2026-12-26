@@ -35,9 +35,9 @@ PART=""
 PART_STARTED=0
 PART_FAILED=0
 
-# part NAME: begin a part. Ends the script at once when an earlier part's step failed (the state
-# it left would make this part's results noise), when the workflow's input leaves it out, or when
-# the workflow skips it (REHEARSAL_SKIP, below).
+# part NAME: begin a part. Ends the script at once when a step of an earlier part on this machine
+# failed (the state it left would make this part's results noise), or when the workflow's input
+# leaves it out.
 part() {
   PART=$1
   PART_STARTED=${SECONDS}
@@ -57,12 +57,6 @@ part() {
       "the input parts: ${REHEARSAL_PARTS}" >> "${RESULTS}"
     exit 0
   fi
-  if skipped "${PART}"; then
-    echo "Part ${PART} is skipped: ${REHEARSAL_SKIP_REASON:-the workflow skips it}."
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${PART}" part "(skipped)" "SKIPPED" 0 \
-      "${REHEARSAL_SKIP_REASON:-the workflow skips it}" >> "${RESULTS}"
-    exit 0
-  fi
   echo "=== Part ${PART}"
   trap part_end EXIT
   local malformed
@@ -75,6 +69,13 @@ part() {
   fi
 }
 
+# The parts, in the order of their scripts. The workflow runs them on two machines side by side:
+# the part "watch" on one of its own, every other part on the other. The setup parts make the
+# machine and install the system on it, so they run on both. verdict.py reads both lists.
+PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot power-cut update-button down-up watch offsite from-release"
+# shellcheck disable=SC2034 # read by verdict.py
+SETUP_PARTS="runner machine provision install"
+
 # selected NAME: whether REHEARSAL_PARTS ("all", or the last part to run) includes the part.
 selected() {
   local wanted=${REHEARSAL_PARTS:-all} name
@@ -85,6 +86,7 @@ selected() {
   done
   return 1
 }
+
 # retried COMMAND...: the command, and when it fails, again: at most three times in all, 15 and
 # then 30 seconds apart. For pulls, against a registry's passing errors, as
 # .github/actions/retry.sh does in the pipeline (which cannot run `vm`, a function).
@@ -100,18 +102,6 @@ retried() {
   done
   return "${status}"
 }
-
-# skipped NAME: whether REHEARSAL_SKIP, the parts the workflow skips in this run (on a pull
-# request, "watch" when it changes no path the part tests: tests/server/scope.py), names the part.
-# REHEARSAL_SKIP_REASON says why, for the summary.
-skipped() {
-  local name
-  for name in ${REHEARSAL_SKIP:-}; do
-    [ "${name}" = "$1" ] && return 0
-  done
-  return 1
-}
-PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot power-cut update-button down-up watch offsite from-release"
 
 part_end() {
   local status=$?
@@ -263,8 +253,8 @@ exits() {
 }
 
 # ------------------------------------------------------------------------------ the machine
-# The longest a rehearsal can take, in seconds: the job's timeout-minutes in server-rehearsal.yml
-# (test_lib.py holds the two together).
+# The longest a machine of the rehearsal can run, in seconds: the timeout-minutes of its job in
+# server-rehearsal.yml, the same for both (test_lib.py holds them together).
 # shellcheck disable=SC2034 # used by the parts
 REHEARSAL_LONGEST=$((90 * 60))
 
@@ -339,6 +329,30 @@ run_the_watch() {
     fi
     sleep 5
   done
+}
+
+# The image Home Assistant's container was made from, as Compose names it: name:tag@digest.
+home_assistant_image() {
+  vm "sudo docker inspect --format '{{.Config.Image}}' cave-homeassistant-1"
+}
+
+# image_listing_as_documented: `docker image ls --digests` prints one line per repository and tag,
+# the digest in the last column (hardware-acceptance 6.8).
+image_listing_as_documented() {
+  local listing image pinned digest='sha256:[0-9a-f]{64}' tag
+  listing=$(vm "sudo docker image ls --digests --format '{{.Repository}}\t{{.Tag}}\t{{.Digest}}'") ||
+    return 1
+  printf '%s\n' "${listing}"
+  image=$(home_assistant_image) || return 1
+  # Every image here was pulled, so every line has a digest; Home Assistant's has its own line.
+  # compose.yaml pins it as name:tag@digest (work package 53): Docker lists such an image with
+  # its tag or, as on the rehearsal's machine, with the tag <none>, and with the pinned digest.
+  pinned=${image%@*}
+  tag=${pinned##*:}
+  [ "${pinned}" = "${image}" ] || { digest=${image#*@}; tag="(${tag}|<none>)"; }
+  awk -F '\t' 'NF != 3 || $3 !~ /^sha256:[0-9a-f]{64}$/ { bad = 1; print "not as documented: " $0 } END { exit bad }' \
+    <<< "${listing}" &&
+    grep -qE "^${pinned%:*}"$'\t'"${tag}"$'\t'"${digest}\$" <<< "${listing}"
 }
 
 # state_dir: the state directory in use, /var/lib/cave until the restore part moves it.

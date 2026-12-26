@@ -15,6 +15,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+import yaml
+
+from tests.server import verdict
 
 LIB = Path(__file__).resolve().parent / "lib.sh"
 
@@ -102,52 +105,64 @@ def test_comments_and_blank_lines_are_no_findings(tmp_path):
 SUMMARY = Path(__file__).resolve().parent / "summary.sh"
 
 
-def run_parts(tmp_path: Path, skip: str, *parts: str) -> tuple[list[int], str, int]:
-    """Run parts that each pass one check, with REHEARSAL_SKIP set, then the summary. Return each
-    part's exit status, the summary and the summary's exit status."""
+def run_parts(tmp_path: Path, wanted: str, *parts: str) -> tuple[list[int], str, int, str]:
+    """Run parts that each pass one check (one named with a "!" fails a step), with the input
+    ``parts`` set to ``wanted``, then the summary. Return each part's exit status, the summary, its
+    exit status and what it wrote to its step's output."""
     known = tmp_path / "known-findings.tsv"
     known.write_text("")
     env = {
         **os.environ,
         "REHEARSAL_DIR": str(tmp_path / "run"),
-        "REHEARSAL_PARTS": "all",
-        "REHEARSAL_SKIP": skip,
-        "REHEARSAL_SKIP_REASON": "no path it tests changed",
+        "REHEARSAL_PARTS": wanted,
+        "REHEARSAL_MACHINE": "the watch",
         "KNOWN_FINDINGS": str(known),
     }
     statuses = [
         subprocess.run(
-            ["bash", "-c", f". '{LIB}'\npart {name}\ncheck 'it works' true"], env=env, check=False
+            [
+                "bash",
+                "-c",
+                f". '{LIB}'\npart {name.strip('!')}\n"
+                + ("step 'it breaks' false" if "!" in name else "check 'it works' true"),
+            ],
+            env=env,
+            check=False,
         ).returncode
         for name in parts
     ]
-    summary = tmp_path / "summary.md"
+    summary, output = tmp_path / "summary.md", tmp_path / "output"
     done = subprocess.run(
-        ["bash", str(SUMMARY)], env={**env, "GITHUB_STEP_SUMMARY": str(summary)}, check=False
+        ["bash", str(SUMMARY)],
+        env={**env, "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(output)},
+        check=False,
     )
-    return statuses, summary.read_text(), done.returncode
+    return statuses, summary.read_text(), done.returncode, output.read_text()
 
 
-def test_a_skipped_part_runs_nothing_and_is_named_in_the_summary(tmp_path):
-    statuses, summary, status = run_parts(tmp_path, "watch", "down-up", "watch")
+def test_the_summary_names_the_machine_and_hands_on_each_parts_outcome(tmp_path):
+    statuses, summary, status, output = run_parts(tmp_path, "all", "install", "watch")
 
     assert statuses == [0, 0]
-    results = (tmp_path / "run" / "results.tsv").read_text().splitlines()
-    watch = [line.split("\t") for line in results if line.startswith("watch\t")]
-    assert watch == [["watch", "part", "(skipped)", "SKIPPED", "0", "no path it tests changed"]]
     assert status == 0
-    assert re.search(r"^## Server rehearsal: passed in 0m\d\ds \(skipped: watch\)$", summary, re.M)
-    assert "| watch | skipped |" in summary
-    assert "| down-up | PASS |" in summary
-    assert "### Skipped\n- watch: no path it tests changed" in summary
-
-
-def test_without_a_skip_every_part_runs(tmp_path):
-    _, summary, status = run_parts(tmp_path, "", "down-up", "watch")
-
-    assert status == 0
+    assert re.search(r"^## Server rehearsal, the watch: passed in 0m\d\ds$", summary, re.M)
     assert "| watch | PASS | 1 |" in summary
-    assert "skipped" not in summary.lower()
+    assert output == "parts=install=PASS watch=PASS\n"
+
+
+def test_a_part_the_input_leaves_out_runs_nothing_and_is_handed_on_as_left_out(tmp_path):
+    statuses, summary, status, output = run_parts(tmp_path, "install", "install", "backup")
+
+    assert (statuses, status) == ([0, 0], 0)
+    assert "| backup | left out | 0 |" in summary
+    assert output == "parts=install=PASS backup=LEFT-OUT\n"
+
+
+def test_a_failed_step_and_the_parts_after_it_are_handed_on(tmp_path):
+    statuses, _, status, output = run_parts(tmp_path, "all", "machine!", "provision")
+
+    assert (statuses, status) == ([1, 0], 1)
+    assert output == "parts=machine=FAIL provision=NOT-RUN\n"
 
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "server-rehearsal.yml"
@@ -165,15 +180,13 @@ def lib(tmp_path: Path, command: str) -> str:
     return done.stdout.strip()
 
 
-def test_the_longest_rehearsal_is_the_jobs_timeout(tmp_path):
-    found = re.findall(r"^ +timeout-minutes: (\d+)$", WORKFLOW.read_text(), re.M)
-    assert len(found) == 1, (
-        f"{WORKFLOW.name} has {len(found)} lines timeout-minutes ({', '.join(found) or 'none'}), "
-        "not one: REHEARSAL_LONGEST in lib.sh is the rehearsal job's timeout, so this test has to "
-        "pick that job's line"
-    )
+def test_the_longest_rehearsal_is_the_timeout_of_every_machines_job(tmp_path):
+    longest = int(lib(tmp_path, 'echo "${REHEARSAL_LONGEST}"'))
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
 
-    assert lib(tmp_path, 'echo "${REHEARSAL_LONGEST}"') == str(int(found[0]) * 60)
+    assert {name: jobs[name]["timeout-minutes"] * 60 for name in verdict.MACHINES} == dict.fromkeys(
+        verdict.MACHINES, longest
+    )
 
 
 SYSTEMD = Path(__file__).resolve().parents[2] / "scripts" / "systemd"

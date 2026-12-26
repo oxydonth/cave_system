@@ -655,7 +655,7 @@ the result.
 Every push to `main` runs the pipeline (`.github/workflows/ci.yml`), and in the same run
 [the server rehearsal](#the-server-rehearsal) and [the ARM64 run](#the-arm64-run). Its last job,
 `release`, creates the tag and the GitHub Release only when all three passed on that commit:
-`ci-ok`, the rehearsal (about 43 minutes, the longest of them) and the ARM64 run. A commit on
+`ci-ok`, the rehearsal (about 35 minutes, the longest of them) and the ARM64 run. A commit on
 which one of them failed or was cancelled is not released, and your server keeps what it has.
 The next commit whose run passes is released, and with it everything merged before it. To release
 the commit of a red run after all (when, say, the rehearsal failed for a reason outside the code,
@@ -664,7 +664,7 @@ its `release` job runs and releases the commit, unless a newer release already c
 failure outside the code that stays (the pinned Debian image no longer offered, a change of the
 runners) is not cured by running again: it is fixed in a pull request, and until then GitHub shows
 the red runs on `main` and your server keeps the release it has. A release is therefore made
-about three quarters of an hour after its merge, and your server installs it at the next nightly
+about 40 minutes after its merge, and your server installs it at the next nightly
 update, or sooner with [the Install button](#the-install-button-in-home-assistant). The owner
 decided this on 7 December 2026; it holds from the merge of pull request #114 on. The releases
 made before that merge followed `ci-ok` alone, while the rehearsal and the ARM64 run only
@@ -755,7 +755,7 @@ A release that must not reach the server, found before the nightly run:
 
 - **The usual way:** revert the change in a pull request and merge it. Its release is newer, so the server installs
   that one and never the bad one, provided the release is published before the nightly run (03:30): it appears only
-  after the whole pipeline on `main`, the server rehearsal included, about three quarters of an hour after the merge
+  after the whole pipeline on `main`, the server rehearsal included, about 40 minutes after the merge
   ([When a release is made](#when-a-release-is-made)). If that is not sure, also turn automatic updates off (below).
 - **When there is no time for that:** delete the bad release and its tag. The ruleset `release tags` keeps a `v*`
   tag from being deleted or moved, so on GitHub open **Settings**, **Rules**, **Rulesets**, `release tags`, set
@@ -801,7 +801,7 @@ so. Close the dialog and open it again to read the offer's own.
 right and runs one release check. Like the lock and `.cave/ops`, the two directories are in no
 snapshot and no backup.
 
-**The release check, every 15 minutes.** A release is made about 45 minutes after its pull request
+**The release check, every 15 minutes.** A release is made about 40 minutes after its pull request
 is merged, at any hour ([When a release is made](#when-a-release-is-made)); the check offers it in
 Home Assistant within the next 15 minutes, so that the entry offers the newest release whenever
 someone looks. It is timed away from everything else: the watch runs at the full five minutes, the
@@ -2145,6 +2145,16 @@ build whose SHA-512 is kept in `tests/server/debian-13-genericcloud-amd64.sha512
 before every use), with QEMU and KVM, and does everything inside it over SSH, as root and as the
 service user, under systemd, with a real Docker.
 
+**Two machines side by side**, each on a runner of its own: the part `watch`, which mostly waits in
+real time, on one, every other part on the other. The first four parts, `runner`, `machine`,
+`provision` and `install`, set the machine up and run on both. The other parts share one machine
+because each stands on what the ones before it left: `restore` restores the state an update made,
+`reboot` and `power-cut` follow on the restored directory, `down-up` lists every alert so far, and
+`offsite` and `from-release` start from that home. The job `server rehearsal` judges both machines
+together (`tests/server/verdict.py`) and is the one check to look at. It is red when a job failed,
+was cancelled or was skipped without a reason that holds, and when a part ran in no job or a
+setup part not on both machines, even if every job is green.
+
 **What it proves**, each part a script and each assertion a line of the log with its name and how
 long it took:
 
@@ -2161,9 +2171,9 @@ long it took:
 | `reboot` | `sudo reboot`. | The stack is back by itself, the recovery ran after Docker and exited 0, the previous boot's journal is kept, the timers' next runs (02:30 and 03:30 plus their delays), Docker waited for a nameserver before it started, the battery guard ran and exited 0, no reboot pending any more and the watch's line on the operating system's updates saying so, the drop-in of unattended-upgrades still there, no alert. |
 | `power-cut` | The machine killed hard twice during the nightly update: while it stops the stack, and while it starts the new release, after a file was written into the state and flushed to the disk. | For each phase what [Interrupted updates](#interrupted-updates) says: the previous release again and not marked failed, or the full rollback (the file written during the switch gone, the new release's file removed, the release marked failed); a clean checkout; `Running now` in `status` during the update; one alert, none for the power cut itself. |
 | `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases (the first changes nothing a service runs, the last changes Home Assistant's configuration only): the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch; the release check's hourly timer of an earlier release put back. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the release notes headed by the offered and the installed release, each change after the release that brought it, the failed releases in between included; the release check's timer every 15 minutes, the earlier one counted as `ready` and renewed by the nightly unit to the release's own file, its next run within 16 minutes; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`, the dialog having said beforehand that it should not restart Home Assistant, `Nothing was restarted` and Home Assistant in the same container; what the release file says the other two restart; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
-| `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the run so far, in order (here rather than in `watch`, which a pull request may skip). |
-| `watch` | Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held, by a release check or another command), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no other alert since `down-up`. |
-| `offsite` | The backup outside the home with Debian 13's `age` and `rclone` as `provision-host.sh --offsite` installs them; the provider is a folder of the machine through rclone's local backend ([offsite.md](offsite.md); work package 75). | Nothing of it without `--offsite`; the user and the directories' owners and modes; a key made on a terminal and confirmed; the unit's run uploads, reads back and tests; the upload user can read neither the archive, `.env` nor the key; the journal lacks the key; a changed byte fails the test with one alert and the all-clear follows; a fresh checkout without `.env` fetches the archive byte for byte with the imported key, and it restores onto a new state directory. |
+| `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the parts before, in order; after all of them, `docker image ls --digests` with one line per repository and tag and the digest last, images named by tag and pinned by digest side by side, and the alert URL's token in no journal. |
+| `watch` | On a machine of its own, right after `install`: Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held, by a release check or another command), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no alert from the installation before. |
+| `offsite` | The backup outside the home with Debian 13's `age` and `rclone` as `provision-host.sh --offsite` installs them; the provider is a folder of the machine through rclone's local backend ([offsite.md](offsite.md); work package 75). | No alert since `down-up`; nothing of it without `--offsite`; the user and the directories' owners and modes; a key made on a terminal and confirmed; the unit's run uploads, reads back and tests; the upload user can read neither the archive, `.env` nor the key; the journal lacks the key; a changed byte fails the test with one alert and the all-clear follows; a fresh checkout without `.env` fetches the archive byte for byte with the imported key, and it restores onto a new state directory. |
 | `from-release` | Last: the newest release published on GitHub (not a draft or pre-release) that is an ancestor of the commit under test, served by the machine's stand-in for GitHub as a repository of its own; the home of the parts before stopped with its timers; that release cloned into `/opt/cave-published` with its state in `/var/lib/cave-published`, `init`, the pull, `up`, `bootstrap`; the commit under test published on top of it and installed by `sudo ./cave update` (work package 62). | The checkout is the published release, whose `init` made every client's broker login; `Installed …` with the stack healthy, `status` naming the new release and a healthy stack; the password file with every login and no other; after the update the broker has Home Assistant and the health check each under its own login (since the two containers last started, so also after an update that restarts neither); the access control list in force (Home Assistant's login reads a topic of its own, the health check's does not); a clean checkout without root's files. |
 
 **How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
@@ -2179,10 +2189,13 @@ gh run watch                                               # follow it
 ```
 
 `parts` names the last part to run, for working on the rehearsal itself. A run on demand, like
-the weekly one, releases nothing. The job summary lists each part with its outcome and duration,
-every failed assertion and every known finding; the artifact `server-rehearsal-logs` holds the
-machine's journals, `cave status` and the alerts. On `main` they are in the pipeline's run, under
-the job `server rehearsal (main) / server rehearsal`.
+the weekly one, releases nothing; with a last part before `watch`, the watch's machine is not
+started. The summary of the job `server rehearsal` lists each part with its outcome and what is
+wrong; each machine's job (`every part but the watch`, `the watch`) has a summary of its own with
+the durations, every failed assertion and every known finding. The artifacts `server-rehearsal-logs`
+and, for the watch's machine, `server-rehearsal-logs-watch` hold the machine's journals,
+`cave status` and the alerts. On `main` they are in the pipeline's run, whose jobs of the rehearsal
+begin with `server rehearsal (main) / `.
 
 **After a catch-up with main**: a pull request has to be up to date with `main` before it is merged,
 so every merge sends the other open pull requests through their checks again. The rehearsal of a
@@ -2223,25 +2236,27 @@ same code again: a release waits for that run to be green
 which the ruleset requires, and the ARM64 run still have to be green on the latest commit.
 
 **When the part `watch` runs**: on a push to `main`, in the weekly run and on demand, always. On a
-pull request only when it changes a path the part tests; otherwise the part is skipped, its step
-is named `(skipped: no path it tests changed)`, and the job summary lists it as `skipped` with the
-reason. The paths are those of `tests/server/scope.py`: the `cave` script, `ops/cave_ops/cli.py`
+pull request only when it changes a path the part tests; otherwise its machine is not started (the
+job `the watch` is skipped), and the summary of the job `server rehearsal` lists the part as
+`skipped` with the reason. The paths are those of `tests/server/scope.py`: the `cave` script, `ops/cave_ops/cli.py`
 and every module that `cave watch` and `cave up` import, directly or through others (read from
 their imports, so a new import counts at once), `scripts/systemd/cave-watch.service` and
 `cave-watch.timer`, `scripts/provision-host.sh`, which installs them, and of the rehearsal its
-helpers (`lib.sh`, `vm.sh`), the alert receiver, the part `install` (which starts the receiver),
-`12-watch.sh`, `known-findings.tsv`, `scope.py` itself and the workflow. A change elsewhere, to
+helpers (`lib.sh`, `vm.sh`), the four setup parts (`install` starts the alert receiver), the
+receiver, `12-watch.sh`, `known-findings.tsv`, `scope.py` itself, `summary.sh`, `verdict.py` and the
+workflow. A change elsewhere, to
 another command, `compose.yaml` or the Home Assistant configuration, is tested by the other parts
 and the pipeline, and the watch with it on the next push to `main`.
 
-**How long it takes**: about 53 minutes in all. The watch's real-time wait is about 26 of them
-(the alert 15 to 20 minutes after the stop, one more run to see that no second alert follows, the
-all-clear within five minutes), the part `update-button` about 6 (three updates, two of them
-rolled back, and Install's 60 seconds without the path unit), and everything else, every start
-of Home Assistant included, about 9 to 11, depending on how fast the runner installs QEMU and
-when a minute starts for the battery guard's timer after the reboot, and the part `from-release`
-about 10 (an install of the published release and an update from it); a pull request that skips
-the watch takes about 26. The job stops after 90 minutes.
+**How long it takes**: about 30 to 36 minutes in all, the time of the watch's machine; a pull
+request that skips the watch about 21 to 27, the time of the other. (From the parts' times in
+December 2026, when one machine ran them all in 49 to 56 minutes.) The setup takes 4 to 5 minutes
+on each machine, depending on how fast the runner installs QEMU. The part `watch` takes 25 to 30:
+the alert 15 to 20 minutes after the stop, one more run to see that no second alert follows, the
+all-clear within five minutes. On the other machine the part `update-button` takes about 7 (three
+updates, two of them rolled back, and Install's 60 seconds without the path unit), `restore` 3,
+`update` and `power-cut` 2 each, `update-broken` and `from-release` 1 to 2 each, and the rest about
+one or less. Each machine's job stops after 90 minutes.
 
 **The time of day**: the machine's nightly timers fire at 02:30 (the backup, plus up to 10
 minutes) and 03:30 (the update, plus up to 15) in its local time. A run at those hours met the
@@ -2253,7 +2268,7 @@ from the hour in UTC (`noon_zone` in `tests/server/lib.sh`; in these names the s
 `Etc/GMT-5` is five hours ahead of UTC). Every run is then a run at midday, whenever it starts: the
 timers stay installed, enabled and active as on a server, and their next runs are more than eight
 hours from the whole run. The part `provision` checks that the next runs of `cave-backup.timer` and
-`cave-update.timer` are further away than the job's 90 minutes, and stops the run with their times
+`cave-update.timer` are further away than the 90 minutes of a machine's job, and stops the run with their times
 when they are not, rather than letting it fail by chance later. What the rehearsal asserts holds
 in each of these zones. Most of it does not read the zone at all: the commands write their times in
 UTC (the lock's holder its own in local time, which `cave status` reads back the same way), the
