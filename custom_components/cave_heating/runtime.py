@@ -2178,7 +2178,7 @@ class HeatingRuntime:
         only for a room that has the correction."""
         if room.correction is None:
             return {}
-        state = CorrectionState.FAILED if room.correction_failed else room.correction.state
+        state = CorrectionState.FAILED if room.correction_failed else room.correction.shown
         return {
             SENSOR_CORRECTION: room.correction_applied,
             SENSOR_CORRECTION_STATE: state.value,

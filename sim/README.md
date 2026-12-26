@@ -97,6 +97,8 @@ rooms:
     heating_per_hour: 2.0         # optional room-model rates, see below
     loss_per_hour: 0.1
     window_loss_per_hour: 2.0
+    radiator_bias: 2.0            # optional: K a thermostat's own sensor reads above this room beside
+                                  # a fully open radiator, 0 to 15 (a radiator in a cove: more)
     devices:
       - model: TRV-ZBT            # TRV-ZBT, TRVZB, BTH-RA, SNZB-02P, SNZB-04P, "FRITZ!Smart Thermo 302",
                                   # "FRITZ!Smart Control 440" or "FRITZ!Smart Control 350"

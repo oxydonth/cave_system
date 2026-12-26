@@ -134,7 +134,7 @@ class Line:
     it started at, the mean outdoor temperature, the figure in minutes (Q1), whether it is an "at
     least", the room's rise in the first hour, the thermostats' own, the verdict (``s`` slow,
     ``n`` not; capital: the like ones scattered), how many times the median it took and the
-    number of the comparison."""
+    number of the comparison, and whether the full target was sent."""
 
     start: int
     basis: str
@@ -147,6 +147,7 @@ class Line:
     verdict: str = ""
     factor: float | None = None
     number: int = 0
+    full: bool = False  # the full target was sent in it (section 5.13)
 
     def pack(self) -> str:
         """As stored: tenths as whole numbers, an unknown value empty."""
@@ -154,21 +155,20 @@ class Line:
         def tenths(value: float | None) -> str:
             return "" if value is None else str(round(value * 10))
 
-        return ",".join(
-            (
-                str(self.start),
-                self.basis,
-                tenths(self.t0),
-                tenths(self.outdoor),
-                str(self.minutes),
-                "1" if self.censored else "0",
-                tenths(self.rise),
-                tenths(self.thermostat),
-                self.verdict,
-                tenths(self.factor),
-                str(self.number),
-            )
+        values = (
+            str(self.start),
+            self.basis,
+            tenths(self.t0),
+            tenths(self.outdoor),
+            str(self.minutes),
+            "1" if self.censored else "0",
+            tenths(self.rise),
+            tenths(self.thermostat),
+            self.verdict,
+            tenths(self.factor),
+            str(self.number),
         )
+        return ",".join((*values, "1") if self.full else values)
 
     @classmethod
     def unpack(cls, text: object) -> Line:
@@ -211,6 +211,7 @@ class Line:
             parts[8],
             tenths(parts[9]),
             number,
+            len(parts) > 11 and parts[11] == "1",
         )
 
     @property
@@ -664,6 +665,7 @@ class RadiatorCheck:
             if note is None or note.thermostat is None or warmup.basis.value != "room_sensor"
             else round(note.thermostat, 1),
             number=room.number,
+            full=warmup.full,
         )
 
     def _others_in_time(self, room_id: str, warmup: Warmup, preheat: Preheat) -> bool | None:
@@ -780,6 +782,7 @@ class RadiatorCheck:
             other
             for other in lines
             if other.basis == line.basis
+            and other.full == line.full
             and other.outdoor is not None
             and abs(other.outdoor - line.outdoor) <= LIKE_OUTDOOR + EPSILON
             and other.t0 >= line.t0 - LIKE_COLDER - EPSILON

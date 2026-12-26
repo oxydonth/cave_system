@@ -902,8 +902,9 @@ def comparable(data: Any, accepted: frozenset[str] = ACCEPTED) -> Any:
     return "<accepted>" if is_moment(data) else data
 
 
+@pytest.mark.parametrize("full_warmup", [False, True])
 async def test_the_diagnostics_leave_out_the_homes_mode_and_the_rooms_reasons(
-    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, full_warmup: bool
 ) -> None:
     """Someone home, nobody home, the holiday, its warm-up and the home mode away set by hand
     give the same download, but for the correction's state and offset, the
@@ -919,6 +920,7 @@ async def test_the_diagnostics_leave_out_the_homes_mode_and_the_rooms_reasons(
             LIVING,
             temperature_sensor=sensor,
             sensor_correction=True,
+            full_warmup=full_warmup,
             schedule=schedule,
         ),
         room("bedroom", BEDROOM),

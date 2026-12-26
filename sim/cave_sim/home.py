@@ -28,6 +28,8 @@
         heating_per_hour: 2.0         # optional room model rates, see cave_sim.room
         loss_per_hour: 0.1
         window_loss_per_hour: 2.0
+        radiator_bias: 2.0            # optional: K a thermostat's own sensor reads above this room
+                                      # beside a fully open radiator, 0 to 15
         devices:
           - model: TRV-ZBT            # a Zigbee model, "FRITZ!Smart Thermo 302", "FRITZ!Smart
                                       # Control 440" (room sensor) or "FRITZ!Smart Control 350"
@@ -115,7 +117,7 @@ from typing import Any, Final, Literal, cast
 import yaml
 
 from cave_sim.midea.unit import MODES, UnitSettings, settings_from_dict
-from cave_sim.room import RoomParameters
+from cave_sim.room import RADIATOR_BIAS, RoomParameters
 from cave_sim.shelly.device import ShellySettings
 from cave_sim.shelly.door import (
     CONTACT_FAULTS,
@@ -149,6 +151,7 @@ type WindowTarget = Literal["unchanged", "off"]
 type LockedCommand = Literal["refuse", "ignore"]
 WINDOW_TARGETS: Final = ("unchanged", "off")
 LOCKED_COMMANDS: Final = ("refuse", "ignore")
+RADIATOR_BIAS_MAX: Final = 15.0  # K
 
 
 class HomeError(ValueError):
@@ -220,6 +223,7 @@ class RoomSpec:
     humidity: float = 50.0
     parameters: RoomParameters = field(default_factory=RoomParameters)
     devices: tuple[DeviceSpec, ...] = ()
+    radiator_bias: float = RADIATOR_BIAS
 
 
 @dataclass(frozen=True)
@@ -477,6 +481,7 @@ def _parse_room(raw: Any, where: str) -> RoomSpec:
         "heating_per_hour",
         "loss_per_hour",
         "window_loss_per_hour",
+        "radiator_bias",
         "devices",
     }
     unknown = set(data) - allowed
@@ -498,6 +503,9 @@ def _parse_room(raw: Any, where: str) -> RoomSpec:
             f"{where}.window_loss_per_hour",
         ),
     )
+    radiator_bias = _number(data.get("radiator_bias", RADIATOR_BIAS), f"{where}.radiator_bias")
+    if not 0.0 <= radiator_bias <= RADIATOR_BIAS_MAX:
+        raise HomeError(f"{where}.radiator_bias: from 0 to {RADIATOR_BIAS_MAX:g} K")
     devices_raw = data.get("devices", [])
     if not isinstance(devices_raw, list):
         raise HomeError(f"{where}.devices: expected a list")
@@ -519,6 +527,7 @@ def _parse_room(raw: Any, where: str) -> RoomSpec:
         humidity=_number(data.get("humidity", 50.0), f"{where}.humidity"),
         parameters=parameters,
         devices=devices,
+        radiator_bias=radiator_bias,
     )
 
 

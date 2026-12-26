@@ -28,6 +28,10 @@ target is set at the thermostat by hand: the hand change wins (concept section 5
 correction stays at zero until the override it became has ended, and then starts again from
 zero.
 
+A room with ``full_warmup: true`` also has what ``full_warmup.py`` adds: far below its target it is
+sent the target plus the whole ``sensor_correction_max`` at once, while the correction goes on by
+the rules above, and a warm-up begins with the correction that last held the room.
+
 Nothing here imports Home Assistant; ``runtime.py`` calls :meth:`Correction.update` at every
 evaluation of the room and adds what it returns to the target it wants from the thermostats.
 """
@@ -42,6 +46,7 @@ from enum import StrEnum
 from math import isfinite
 from typing import Any, Final
 
+from .full_warmup import FullWarmup
 from .limits import Limits
 
 GAIN: Final = 0.5  # K of correction per K the room is off its target, per step
@@ -68,6 +73,9 @@ class CorrectionState(StrEnum):
     ACTIVE = "active"  # follows the room sensor
     HOLDING = "holding"  # kept as it is, not moved now
     NO_SENSOR = "no_sensor"  # zero: the room sensor has no fresh reading
+    # The whole sensor_correction_max is sent, whatever the correction does meanwhile: shown by
+    # ``shown`` alone, never the correction's own state (``full_warmup.py``).
+    FULL = "full"
     HAND = "hand"  # zero: a change at the thermostat wins until its override ends
     # Zero: the correction itself failed (an error, logged once). Set by ``runtime.py``, which
     # shows it while the failure lasts; never by the correction.
@@ -150,6 +158,10 @@ class Correction:
     last_report: datetime | None = None
     # The correction as it was when the home went away or a holiday began, while either lasts.
     before_setback: float | None = None
+    # The full target and the memory, only for a room with ``full_warmup: true``.
+    full: FullWarmup | None = None
+    # The room sensor and the thermostats ``full`` learnt with.
+    identity: tuple[str, ...] = ()
 
     def give_way(self, until: datetime) -> None:
         """A target set at the thermostat became an override that lasts until ``until``."""
@@ -168,6 +180,8 @@ class Correction:
         self.keep_for = None
         self.last_report = None
         self.before_setback = None
+        if self.full is not None:
+            self.full.stop()
 
     def _follow_setback(self, setback: bool | None) -> None:
         """Remember the correction when a setback begins, and take it up again when it ends."""
@@ -189,6 +203,8 @@ class Correction:
         reported: datetime | None = None,
         unavailable: bool = False,
         setback: bool | None = False,
+        warms: bool | None = None,
+        starting: bool = False,
     ) -> float:
         """Take the room as it is now and return what to add to its target.
 
@@ -199,7 +215,11 @@ class Correction:
         now, if anything; ``closed`` whether the thermostats read at least ``CLOSED_ABOVE``
         above the target they have, so that their valves are shut and a lower target would
         change nothing; ``setback`` whether the room is set back because the home is away or on
-        holiday, None while its radiators are off, which neither begins nor ends a setback.
+        holiday, None while its radiators are off, which neither begins nor ends a setback;
+        ``warms`` whether the room's row warms it for people (comfort, a warm-up, a pre-heat, a
+        boost), False with a lower target, None in an override and while the radiators are off;
+        ``starting`` that Home Assistant still starts, so that the row may not be the right one
+        yet and nothing is sent: what ``full_warmup.py`` does stands still.
         """
         if self.hand_until is not None:
             if override_until is not None and override_until == self.hand_until:
@@ -208,6 +228,17 @@ class Correction:
             self.hand_until = None
             self._restart()
         self._follow_setback(setback)
+        full = self.full
+        if full is not None and not starting:
+            ran = full.runs
+            full.follow(now, temperature=temperature, target=target, reported=reported, warms=warms)
+            if hold is Hold.RADIATORS_OFF:
+                full.radiators_off()
+            self.offset = full.begin_with(self.offset, warms)
+            if ran and not full.runs:
+                self.due = None  # the target sent has just dropped: an interval's rest first
+            elif full.runs and not ran:
+                self.checked = now  # kept for a restart, as after a step
         if temperature is None:
             if (
                 unavailable
@@ -246,11 +277,20 @@ class Correction:
             self._show(hold or Hold.STARTING)
         elif now >= self.due:
             self._step(now, temperature, target, hold, limits, closed=closed)
+            if full is not None:
+                self._learn(full, target - temperature, warms)
             self.due = now + self.interval
         elif self.due - now > self.interval:
             # The clock was set back: the next step one interval from now, not hours later.
             self.due = now + self.interval
         return self.applied(target, limits)
+
+    def _learn(self, full: FullWarmup, below: float, warms: bool | None) -> None:
+        """What a step says about the correction that holds the room (``full_warmup.py``)."""
+        full.note_report()
+        if warms:
+            limit = self.holding is Hold.LIMIT
+            full.learn(self.offset, below, free=self.holding is None, limit=limit)
 
     def _show(self, holding: Hold | None) -> None:
         self.holding = holding
@@ -311,28 +351,60 @@ class Correction:
         return Hold.LIMIT if stuck else None
 
     def applied(self, target: float, limits: Limits) -> float:
-        """What is added to ``target`` now: the correction in the thermostats' step, within what
-        they accept."""
+        """What is added to ``target`` now: the correction, or the most of it while the full
+        target is sent, in the thermostats' step, within what they accept."""
         if self.state in (CorrectionState.HAND, CorrectionState.NO_SENSOR):
             return 0.0
-        offset = _within(_snap(self.offset, limits.step), self.max_offset, limits.step)
+        wanted = self.max_offset if self.full_target else self.offset
+        offset = _within(_snap(wanted, limits.step), self.max_offset, limits.step)
         sent = limits.fit(target + offset)
         return round(sent - target, 3)
 
+    @property
+    def full_target(self) -> bool:
+        """Whether the whole ``max_offset`` is sent now."""
+        return (
+            self.full is not None
+            and self.full.runs
+            and self.state not in (CorrectionState.HAND, CorrectionState.NO_SENSOR)
+        )
+
+    @property
+    def shown(self) -> CorrectionState:
+        """The room's attribute ``sensor_correction_state``."""
+        return CorrectionState.FULL if self.full_target else self.state
+
     def next_deadline(self) -> datetime | None:
-        """When the correction moves next, or a kept one is dropped without a fresh reading."""
-        return self.keep_until or self.due
+        """When the correction moves next, or a kept one is dropped without a fresh reading, or
+        the full target ends without a new report of the room sensor."""
+        due = self.keep_until or self.due
+        ends = self.full.trusted_until if self.full is not None and self.full.runs else None
+        return min((moment for moment in (due, ends) if moment is not None), default=None)
 
     def to_dict(self) -> dict[str, Any]:
         """The state file's form: the correction, the override it gives way to, and when it was
         last followed with a fresh reading."""
         before = self.before_setback
-        return {
+        stored: dict[str, Any] = {
             "offset": round(self.offset, 4),
             "hand_until": self.hand_until.isoformat() if self.hand_until else None,
             "checked": self.checked.isoformat() if self.checked else None,
             "before_setback": None if before is None else round(before, 4),
         }
+        if self.full is not None:
+            stored["full_warmup"] = self.full.to_dict() | {"identity": list(self.identity)}
+        return stored
+
+    def set_full_warmup(self, on: bool, identity: tuple[str, ...]) -> None:
+        """The room's ``full_warmup``, and the room sensor and thermostats it has now: with other
+        ones, what was remembered is forgotten."""
+        if not on:
+            self.full = None
+        elif self.full is None:
+            self.full = FullWarmup()
+        elif identity != self.identity:
+            self.full.forget()
+        self.identity = identity
 
     def bound(self, max_offset: float) -> None:
         """Keep what is and what was remembered within ``max_offset``, the bound from now on."""
@@ -340,6 +412,8 @@ class Correction:
         self.offset = max(-max_offset, min(max_offset, self.offset))
         if self.before_setback is not None:
             self.before_setback = max(-max_offset, min(max_offset, self.before_setback))
+        if self.full is not None:
+            self.full.bound(max_offset)
 
     def restore(self, data: object, now: datetime, stale: timedelta) -> None:
         """Take what ``to_dict`` wrote. A correction last followed more than ``stale`` ago is
@@ -349,6 +423,8 @@ class Correction:
         self.hand_until = _datetime(data.get("hand_until"))
         if self.hand_until is not None:
             self.state = CorrectionState.HAND
+        if self.full is not None:
+            self._restore_full(self.full, data.get("full_warmup"), now)
         offset = _number(data.get("offset"))
         checked = _datetime(data.get("checked"))
         if offset is None or checked is None or now - checked > stale or checked > now:
@@ -361,6 +437,13 @@ class Correction:
         self.keep_for = stale
         if self.hand_until is None:
             self._show(Hold.STARTING)
+
+    def _restore_full(self, full: FullWarmup, data: object, now: datetime) -> None:
+        full.restore(data, now)
+        known = data.get("identity") if isinstance(data, Mapping) else None
+        if not isinstance(known, list) or tuple(known) != self.identity:
+            full.forget()
+        full.bound(self.max_offset)
 
     def follow_cut(self, stored: datetime | None, until: datetime) -> None:
         """The override the correction gives way to, stored to end at ``stored``, was cut to
@@ -385,4 +468,5 @@ class Correction:
             "keep_until": self.keep_until.isoformat() if self.keep_until else None,
             "last_report": self.last_report.isoformat() if self.last_report else None,
             "before_setback": self.before_setback,
+            "full_warmup": None if self.full is None else self.full.to_dict(),
         }

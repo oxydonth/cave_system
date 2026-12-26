@@ -13,8 +13,9 @@ who is at home, and when the home is or was empty:
 * the targets that follow from them, since an away or a holiday temperature as a room's target
   says which of the two it is: each room's decided target, the target wanted from each
   thermostat, the ones queued for it and last confirmed, and the target the sensor correction
-  saw last. The rooms' comfort and eco temperatures, an override's or a boost's temperature
-  and the away and holiday temperatures as settings stay;
+  saw last; and since when a room is sent the full target of a warm-up (concept section 5.13).
+  The rooms' comfort and eco temperatures, an override's or a boost's temperature and the away
+  and holiday temperatures as settings stay;
 * the holiday's moments (concept section 5.11): whether one is set, its dates, those read from
   the calendar, and when a warm-up for a return began;
 * the airing reminder's days (concept section 5.14): the day it judged last, the day that waits
@@ -53,7 +54,8 @@ if TYPE_CHECKING:
 
 # Left out wherever they appear. What the sensor correction remembers from before a setback says
 # that the home is away or on holiday now (it is also in the room's stored state), and the target
-# it saw last is the away or the holiday temperature then.
+# it saw last is the away or the holiday temperature then. What the full target keeps says since
+# when the room is warmed for people, or that it was set back.
 TO_REDACT = frozenset(
     {
         "presence",
@@ -62,6 +64,9 @@ TO_REDACT = frozenset(
         "away_noted",
         "waiting_for_home",
         "before_setback",
+        "lowered",
+        "full_report",
+        "paused_until",
         "last_target",
     }
 )

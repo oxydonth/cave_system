@@ -41,6 +41,10 @@ _CORRECTION_HOLDS: Final = {
     Reason.BOOST: Hold.BOOST,
     Reason.PREHEAT: Hold.PREHEAT,
 }
+# The rows that warm a room for people, and those with a lower target (section 5.13): an override
+# and the radiators off are neither.
+_WARMS: Final = frozenset({Reason.COMFORT, Reason.WARMUP, Reason.PREHEAT, Reason.BOOST})
+_LOWER: Final = frozenset({Reason.ECO, Reason.AWAY, Reason.HOLIDAY, Reason.MOULD})
 # The rows that set a room back because nobody is home (section 5.13).
 _SETBACK: Final = frozenset({Reason.AWAY, Reason.HOLIDAY})
 
@@ -50,6 +54,16 @@ def _basis(room: RoomRuntime) -> Basis | None:
     if room.temperature is None:
         return None
     return Basis.ROOM_SENSOR if room.sensor_fresh else Basis.THERMOSTATS
+
+
+def _identity(room: RoomConfig) -> tuple[str, ...]:
+    """The room's temperature sensor and thermostats: with others, what it learnt does not fit."""
+    return (room.temperature_sensor or "", *sorted(trv.entity for trv in room.trvs))
+
+
+def _full_target(room: RoomRuntime) -> bool:
+    """Whether the room's thermostats are sent the full target now (section 5.13)."""
+    return room.correction is not None and room.correction.full_target
 
 
 class PreheatFeature(Feature[Preheat]):
@@ -87,7 +101,8 @@ class PreheatFeature(Feature[Preheat]):
                 name=room.name,
                 basis=Basis.ROOM_SENSOR if room.temperature_sensor else Basis.THERMOSTATS,
                 acts=bool(room.temperature_sensor) or room.preheat is True,
-                identity=(room.temperature_sensor or "", *sorted(trv.entity for trv in room.trvs)),
+                identity=_identity(room),
+                full_warmup=room.full_warmup,
             )
             for room in config.rooms
             if room.takes_part
@@ -229,6 +244,7 @@ class PreheatFeature(Feature[Preheat]):
                 home_mode=host.home_mode.value,
                 outdoor=host.outdoor,
                 schedule_on=schedule is not None and schedule.state == "on",
+                full=_full_target(room),
             ),
         )
 
@@ -297,6 +313,14 @@ def correction_setback(decision: Decision) -> bool | None:
     return decision.reason in _SETBACK
 
 
+def correction_warms(decision: Decision) -> bool | None:
+    """Whether the row warms the room for people, False with a lower target; None in an override
+    and while the radiators are off (section 5.13, the full target)."""
+    if decision.heating and decision.reason in _WARMS:
+        return True
+    return False if decision.heating and decision.reason in _LOWER else None
+
+
 class CorrectionFeature(Feature[None]):
     """The room-sensor correction (concept section 5.13). It always exists and has no figures of
     its own: each room with ``sensor_correction: true`` carries its ``Correction``, stored in the
@@ -333,10 +357,13 @@ class CorrectionFeature(Feature[None]):
         ):
             kept.bound(config.sensor_correction_max)
             kept.interval = timing.sensor_correction_interval
+            kept.set_full_warmup(config.full_warmup, _identity(config))
             return kept
 
         def new() -> Correction:
-            return Correction(config.sensor_correction_max, timing.sensor_correction_interval)
+            made = Correction(config.sensor_correction_max, timing.sensor_correction_interval)
+            made.set_full_warmup(config.full_warmup, _identity(config))
+            return made
 
         stored = self.host.stored_room(config.id)
         if previous is None and stored is not None:
@@ -369,6 +396,8 @@ class CorrectionFeature(Feature[None]):
                 override_until=hand.until if isinstance(hand, Override) else None,
                 hold=correction_hold(room, decision, now),
                 setback=correction_setback(decision),
+                warms=correction_warms(decision),
+                starting=not host.started,
                 limits=room.limits,
                 closed=_valves_closed(room),
                 reported=host.sensor_last_report(entity) if entity and sensor is not None else None,
