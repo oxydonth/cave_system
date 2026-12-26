@@ -228,6 +228,33 @@ def test_never_before_the_holidays_start_nor_without_the_warmup() -> None:
     assert holiday.target(END - 8 * HOUR) == WARMUP
 
 
+def test_without_the_warmup_the_rooms_are_not_asked() -> None:
+    """Nothing begins that its switch, turned on later, would find begun, and nothing wakes the
+    controller before the holiday's end."""
+    holiday, asked = armed(9 * HOUR)
+    holiday.warmup = False
+    asked.ends.clear()
+    now = END - 8 * HOUR
+    holiday.step(now, home=False)
+    assert (holiday.next_deadline(now), asked.ends) == (END, [])
+    asked.lead = None
+    holiday.warmup = True
+    holiday.step(now + MIN, home=False)
+    assert holiday.target(now + MIN) == HOLIDAY
+
+
+def test_a_holiday_taken_away_and_set_again_is_reckoned_anew() -> None:
+    holiday, asked = armed(9 * HOUR)
+    now = END - 9 * HOUR
+    holiday.step(now, home=False)
+    holiday.arm(False, now + MIN)
+    holiday.step(now + MIN, home=False)
+    asked.lead = None
+    holiday.arm(True, now + 2 * MIN)
+    holiday.step(now + 2 * MIN, home=False)
+    assert holiday.target(now + 2 * MIN) == HOLIDAY
+
+
 def test_rooms_found_too_cold_after_the_step_are_asked_again_a_second_later() -> None:
     """The step reads the temperatures of the evaluation before it. A room that has cooled since
     asks for a moment already past, which a timer would never fire for."""
@@ -273,6 +300,18 @@ def test_a_clock_set_back_a_little_does_not_undo_it(
     asked.lead = None
     assert holiday.step(begins - back, home=False) == []
     assert holiday.target(begins - back) == WARMUP
+
+
+@pytest.mark.parametrize("lead", [20 * HOUR, 48 * HOUR])
+@pytest.mark.parametrize("back", [timedelta(seconds=2), CLOCK_SLACK])
+def test_a_clock_set_back_does_not_undo_one_begun_by_a_longer_lead(
+    lead: timedelta, back: timedelta
+) -> None:
+    holiday, _asked = armed(None)
+    holiday.warmup_lead = lead
+    holiday.step(END - lead, home=False)
+    assert holiday.step(END - lead - back, home=False) == []
+    assert holiday.target(END - lead - back) == WARMUP
 
 
 def test_a_clock_that_was_days_ahead_does_not_heat_for_days() -> None:
