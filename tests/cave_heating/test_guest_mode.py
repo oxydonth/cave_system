@@ -77,6 +77,47 @@ def test_the_example_in_the_readme_is_valid() -> None:
     assert parsed(yaml.safe_load(example)["guest_mode"]).guest_mode is not None
 
 
+# --- G12: a room's key --------------------------------------------------------------------------
+
+
+ROOM = {"id": "study", "name": "Study", "trvs": [{"entity": "climate.study"}]}
+PHONES = ["device_tracker.a"]
+
+
+def test_a_room_follows_guest_mode_unless_it_says_otherwise() -> None:
+    assert parse({"version": 1, "rooms": [ROOM]}).rooms[0].guest_mode is True
+    for value in (True, False):
+        rooms = [{**ROOM, "guest_mode": value}]
+        found = parsed({"entity": GUEST}, presence=PHONES, rooms=rooms)
+        assert found.rooms[0].guest_mode is value
+
+
+@pytest.mark.parametrize(
+    ("room", "fields", "said"),
+    [
+        ({"guest_mode": False}, {"presence": PHONES}, "add the block guest_mode"),
+        ({"guest_mode": False}, {"guest_mode": {"entity": GUEST}}, "false needs presence"),
+        (
+            {"guest_mode": False},
+            {"guest_mode": {"entity": GUEST}, "presence": []},
+            "false needs presence",
+        ),
+        (
+            {"guest_mode": False, "follows_away": False},
+            {"guest_mode": {"entity": GUEST}, "presence": PHONES},
+            "does not go with follows_away: false",
+        ),
+        ({"guest_mode": "no"}, {}, "must be true or false"),
+    ],
+)
+def test_what_a_rooms_key_refuses(room: dict[str, Any], fields: dict[str, Any], said: str) -> None:
+    with pytest.raises(ConfigError) as refused:
+        parse({"version": 1, "rooms": [{**ROOM, **room}], **fields})
+    (error,) = refused.value.errors
+    assert said in error
+    assert 'room "study"' in error.lower()
+
+
 # --- the reading and the residents --------------------------------------------------------------
 
 
