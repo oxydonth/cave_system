@@ -9,6 +9,12 @@
       }
     },
     "switch": {
+      "day_off_today": {
+        "default": "mdi:calendar-today"
+      },
+      "day_off_tomorrow": {
+        "default": "mdi:calendar-arrow-right"
+      },
       "holiday": {
         "default": "mdi:bag-suitcase"
       },

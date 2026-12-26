@@ -55,6 +55,16 @@ views:
         Needs first: `holiday`
         `cave/heating.yaml`, `holiday.calendar` · Guide: `docs/dashboard-and-notifications.md`
 
+        **Day off** · Not set up
+        On a day you choose, rooms with a schedule helper follow their Sunday.
+        To set it up: `days_off: {}` in `cave/heating.yaml`.
+        `cave/heating.yaml`, `days_off` · Guide: `docs/dashboard-and-notifications.md`
+
+        **Public holidays** · Not set up
+        Does the same on the public holidays of a calendar.
+        Needs first: `days_off`
+        `cave/heating.yaml`, `days_off.public_holidays` · Guide: `docs/dashboard-and-notifications.md`
+
         **Guest mode** · Not set up
         While a guest stays, the home keeps running when you leave.
         `cave/heating.yaml`, `guest_mode` · Guide: `docs/phone-and-remote.md`
