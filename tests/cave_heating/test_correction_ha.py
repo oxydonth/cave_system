@@ -480,8 +480,8 @@ async def test_a_reload_while_away_bounds_what_is_remembered(
         (Reason.HOLIDAY, Preset.AWAY, True),
         (Reason.MOULD, Preset.AWAY, True),  # it raises away or the holiday
         (Reason.MOULD, Preset.ECO, False),
-        (Reason.MOULD, Preset.BOOST, False),  # the warm-up
-        (Reason.WARMUP, Preset.BOOST, False),
+        (Reason.MOULD, Preset.COMFORT, False),  # the warm-up
+        (Reason.WARMUP, Preset.COMFORT, False),
         (Reason.BOOST, Preset.BOOST, False),
         (Reason.OVERRIDE, Preset.NONE, False),
         (Reason.PREHEAT, Preset.COMFORT, False),
@@ -503,19 +503,20 @@ def test_every_row_of_the_decision_table_is_judged() -> None:
 
 
 @pytest.mark.parametrize(
-    ("reason", "hold"),
-    [(Reason.WARMUP, "warmup"), (Reason.PREHEAT, "preheat")],
+    ("reason", "hold", "offset"),
+    [(Reason.WARMUP, None, 3.0), (Reason.PREHEAT, "preheat", 1.0)],
 )
-async def test_a_holidays_warmup_and_a_preheat_hold_it(
+async def test_a_preheat_holds_it_and_a_holidays_warmup_does_not(
     hass: HomeAssistant,
     home: FakeHome,
     freezer: FrozenDateTimeFactory,
     monkeypatch: pytest.MonkeyPatch,
     reason: Reason,
-    hold: str,
+    hold: str | None,
+    offset: float,
 ) -> None:
     """The room's decision row is the one these set; its target stays the same here, so that
-    only the row holds the correction."""
+    only the row could hold the correction."""
     await begin(home, freezer)
     await steps(home, freezer, 2)
     runtime = home.runtime()
@@ -526,7 +527,7 @@ async def test_a_holidays_warmup_and_a_preheat_hold_it(
 
     monkeypatch.setattr(runtime, "_decide", decided)
     await steps(home, freezer, 4)
-    assert runtime.rooms["living_room"].correction.offset == 1.0
+    assert runtime.rooms["living_room"].correction.offset == offset
     assert diagnostics(home)["holding"] == hold
 
 

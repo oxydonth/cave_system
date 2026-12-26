@@ -127,9 +127,6 @@
       "holiday_temperature": {
         "name": "Holiday temperature"
       },
-      "holiday_warmup_temperature": {
-        "name": "Warm-up temperature"
-      },
       "holiday_warmup_lead": {
         "name": "Warm-up lead"
       },

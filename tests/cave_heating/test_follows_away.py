@@ -169,10 +169,10 @@ def test_every_other_row_still_applies_to_a_room_that_does_not_follow_away() -> 
     assert _decide(**away, hand=boost) == (25.0, Preset.BOOST, Reason.BOOST, True)
     override = Override(T0 + timedelta(hours=1), target=20.0)
     assert _decide(**away, hand=override) == (20.0, Preset.NONE, Reason.OVERRIDE, True)
-    holiday = _decide(**away, holiday=HolidayTarget(9.0, warmup=False))
+    holiday = _decide(**away, holiday=HolidayTarget(9.0))
     assert holiday == (9.0, Preset.AWAY, Reason.HOLIDAY, True)
-    warmup = _decide(**away, holiday=HolidayTarget(26.0, warmup=True))
-    assert warmup == (26.0, Preset.BOOST, Reason.WARMUP, True)
+    warmup = _decide(**away, holiday=HolidayTarget(None))
+    assert warmup == (COMFORT, Preset.COMFORT, Reason.WARMUP, True)
 
 
 def test_row_5_s_condition_for_a_room() -> None:

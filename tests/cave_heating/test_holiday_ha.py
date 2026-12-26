@@ -265,11 +265,10 @@ async def test_the_block_alone_adds_the_entities_at_their_defaults_and_changes_n
     assert home.state(FROM).state == home.state(TO).state == "unknown"
     numbers = {
         key: float(home.state(f"number.cave_{key}").state)
-        for key in ("holiday_temperature", "holiday_warmup_temperature", "holiday_warmup_lead")
+        for key in ("holiday_temperature", "holiday_warmup_lead")
     }
     assert numbers == {
         "holiday_temperature": 8.0,
-        "holiday_warmup_temperature": 26.0,
         "holiday_warmup_lead": 7.0,
     }
     lead = home.state("number.cave_holiday_warmup_lead").attributes
@@ -318,8 +317,8 @@ async def test_the_whole_holiday_from_the_dashboard_until_someone_comes_home(
     assert targets(home) == (8.0, 8.0)
     assert notes.told() == []
     await advance_to(home, freezer, WARMUP_FROM)
-    assert why(home) == (26.0, "boost", "warmup")
-    assert targets(home) == (26.0, 26.0)
+    assert why(home) == (21.0, "comfort", "warmup")
+    assert targets(home) == (21.0, 21.0)
     assert home.state(SENSOR).state == "warmup"
     assert notes.told() == [TOLD]
     assert notes.calls[-1]["title"] == "Heating"
@@ -341,24 +340,33 @@ async def test_the_whole_holiday_from_the_dashboard_until_someone_comes_home(
     assert why(home)[2] == "away", "over for good: nobody home is away again"
 
 
-async def test_the_warmup_temperature_is_the_range_every_room_shares(
+async def test_the_warmup_takes_each_room_to_its_own_comfort_temperature(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
 ) -> None:
-    """Work package 48: with a bedroom thermostat that goes up to 24 °C only, the warm-up's
-    26 °C is not one every room accepts; it becomes 24, the number offers no more, and both
-    thermostats warm up to 24, as the bedroom's already did by clamping."""
-    home.set(PHONE, "home")
-    await home.thermostat(LIVING, target=21.0, current=20.0)
-    await home.thermostat(BEDROOM, target=21.0, current=20.0, max_temp=24.0)
-    await home.start(heating())
-    warmup = home.state("number.cave_holiday_warmup_temperature")
-    assert (float(warmup.state), warmup.attributes["max"]) == (24.0, 24.0)
+    """H3: the living room to 21 °C and the bedroom to 18 °C, though their schedules are off, and
+    neither thermostat is ever sent more."""
+    schedules = ("schedule.living_room", "schedule.bedroom")
+    for schedule in schedules:
+        home.set(schedule, "off")
+    cfg = config(
+        room("living_room", LIVING, schedule=schedules[0]),
+        room("bedroom", BEDROOM, schedule=schedules[1], comfort_temperature=18.0),
+        presence=PHONE,
+        holiday={},
+        timing=TIMING,
+    )
+    living, bedroom = await started(home, cfg)
     await set_holiday(hass)
     home.set(PHONE, "not_home")
+    living.commands.clear()
+    bedroom.commands.clear()
     await advance_to(home, freezer, WARMUP_FROM)
-    assert why(home) == (24.0, "boost", "warmup")
-    assert why(home, "bedroom") == (24.0, "boost", "warmup")
-    assert targets(home) == (24.0, 24.0)
+    assert why(home) == (21.0, "comfort", "warmup")
+    assert why(home, "bedroom") == (18.0, "comfort", "warmup")
+    await advance_to(home, freezer, OVER - MIN)
+    assert targets(home) == (21.0, 18.0)
+    assert max(data["temperature"] for _name, data in living.commands) == 21.0
+    assert max(data["temperature"] for _name, data in bedroom.commands) == 18.0
 
 
 async def test_nobody_coming_home_ends_the_warmup_the_wait_after_the_end(
@@ -368,7 +376,7 @@ async def test_nobody_coming_home_ends_the_warmup_the_wait_after_the_end(
     await set_holiday(hass)
     home.set(PHONE, "not_home")
     await advance_to(home, freezer, OVER - MIN)
-    assert targets(home) == (26.0, 26.0)
+    assert targets(home) == (21.0, 21.0)
     await advance_to(home, freezer, OVER)
     assert why(home) == (16.0, "away", "away")
     assert home.state(SWITCH).state == "off"
@@ -396,13 +404,12 @@ async def test_the_numbers_set_the_warmup(
 ) -> None:
     await started(home, heating({"wait_after_end": "00:30:00"}))
     await call(hass, "number", "set_value", "number.cave_holiday_warmup_lead", value=2.5)
-    await call(hass, "number", "set_value", "number.cave_holiday_warmup_temperature", value=22)
     await set_holiday(hass)
     home.set(PHONE, "not_home")
     await advance_to(home, freezer, END - timedelta(hours=2, minutes=30) - MIN)
     assert targets(home) == (8.0, 8.0)
     await advance_to(home, freezer, END - timedelta(hours=2, minutes=30))
-    assert targets(home) == (22.0, 22.0)
+    assert targets(home) == (21.0, 21.0)
     assert notes.told() == [TOLD]
     await advance_to(home, freezer, END + timedelta(minutes=30))
     assert why(home)[2] == "away"
@@ -543,7 +550,7 @@ async def test_a_holiday_from_the_calendar(
     await advance_to(home, freezer, START)
     assert why(home) == (8.0, "away", "holiday")
     await advance_to(home, freezer, WARMUP_FROM)
-    assert targets(home) == (26.0, 26.0)
+    assert targets(home) == (21.0, 21.0)
     assert notes.told() == [TOLD]
     home.set(PHONE, "home")
     await home.settle()
@@ -668,7 +675,7 @@ async def test_someone_home_in_the_dashboards_warmup_ends_a_longer_calendar_holi
     await set_holiday(hass)
     home.set(PHONE, "not_home")
     await advance_to(home, freezer, WARMUP_FROM + timedelta(minutes=30))
-    assert why(home) == (26.0, "boost", "warmup")
+    assert why(home) == (21.0, "comfort", "warmup")
     assert home.state(SENSOR).attributes["source"] == "dashboard"
     home.set(PHONE, "home")
     await home.settle()
@@ -843,7 +850,7 @@ async def test_the_diagnostics_redact_the_holidays_moments(
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     data = await async_get_config_entry_diagnostics(hass, entry)
     holiday = data["holiday"]
-    for key in ("armed", "start", "end", "spans", "done", "told"):
+    for key in ("armed", "start", "end", "spans", "done", "told", "begun"):
         assert holiday[key] == "**REDACTED**", key
     assert holiday["temperature"] == 8.0
     assert home.runtime().diagnostics()["holiday"]["armed"] is True
