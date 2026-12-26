@@ -10,8 +10,8 @@ who is at home, and when the home is or was empty:
   summer mode (concept section 5.7, S6), and each room's preset and reason, which name
   ``away``, ``holiday`` and the holiday's ``warmup``; and what holds a room's sensor correction,
   which names them as well;
-* the holiday's moments (concept section 5.11): whether one is set, its dates and those read
-  from the calendar;
+* the holiday's moments (concept section 5.11): whether one is set, its dates, those read from
+  the calendar, and when a warm-up for a return began;
 * the airing reminder's days (concept section 5.14): the day it judged last, the day that waits
   and what it found, which says whether anybody was home on a morning, and the moment of its
   message; and the summer hints' dates, moments and ``last`` (concept section 5.15, E14);
@@ -62,7 +62,7 @@ TO_REDACT = frozenset(
 HOME_REDACT = frozenset({"mode", "set_by", "held", "held_season"})
 DECISION_REDACT = frozenset({"preset", "reason"})
 CORRECTION_REDACT = frozenset({"holding"})
-HOLIDAY_REDACT = frozenset({"armed", "start", "end", "spans", "done", "told"})
+HOLIDAY_REDACT = frozenset({"armed", "start", "end", "spans", "done", "told", "begun"})
 # The airing reminder's days: a day that waited says nobody was home (concept section 5.14, A8).
 AIRING_REDACT = frozenset({"judged", "waiting", "last", "sent_at"})
 # The summer hints' days and moments, and what follows from them (concept section 5.15, E14): a

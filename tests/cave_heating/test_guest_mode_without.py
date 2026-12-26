@@ -77,7 +77,6 @@ ENTITIES: list[str] = [
     "number.cave_guest_room_eco_temperature",
     "number.cave_holiday_temperature",
     "number.cave_holiday_warmup_lead",
-    "number.cave_holiday_warmup_temperature",
     "number.cave_living_room_comfort_temperature",
     "number.cave_living_room_eco_temperature",
     "select.cave_home_mode",
@@ -94,6 +93,7 @@ ENTITIES: list[str] = [
 STORED: dict[str, Any] = {
     "holiday": {
         "armed": False,
+        "begun": [],
         "calendar": None,
         "done": [],
         "end": None,
@@ -104,7 +104,6 @@ STORED: dict[str, Any] = {
         "told": [],
         "warmup": True,
         "warmup_lead": 25200.0,
-        "warmup_temperature": 26.0,
     },
     "home": {
         "away_temperature": 16.0,

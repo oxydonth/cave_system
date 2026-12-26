@@ -993,7 +993,9 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
         return config.holiday
 
     def create(self, block: HolidayConfig, config: HeatingConfig, now: datetime) -> Holiday:
-        return Holiday(block, dt_util.get_default_time_zone())
+        holiday = Holiday(block, dt_util.get_default_time_zone())
+        holiday.needs = self.host.warmup_needed
+        return holiday
 
     def restore_into(self, instance: Holiday, stored: Mapping[str, Any], now: datetime) -> None:
         instance.restore(stored)

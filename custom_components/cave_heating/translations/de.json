@@ -127,9 +127,6 @@
       "holiday_temperature": {
         "name": "Urlaubstemperatur"
       },
-      "holiday_warmup_temperature": {
-        "name": "Aufheiztemperatur"
-      },
       "holiday_warmup_lead": {
         "name": "Aufheizvorlauf"
       },

@@ -182,6 +182,23 @@ class PreheatFeature(Feature[Preheat]):
             ),
         )
 
+    def begins_for(
+        self, room: RoomRuntime, now: datetime, until: datetime, most: timedelta
+    ) -> datetime | None:
+        """When the room must begin to warm up to be at comfort at ``until``, by what it has
+        learnt, at most ``most`` before it; None while it asks for nothing: also a room switched
+        off, and every room while the home mode is ``off``, which the warm-up does not heat."""
+        preheat = self.instance
+        if (
+            preheat is None
+            or self.host.home_mode is HomeMode.OFF
+            or room.state.mode is RoomMode.OFF
+        ):
+            return None
+        return preheat.begins_for(
+            room.config.id, now, until, room.temperature, _basis(room), room.state.comfort, most
+        )
+
     def room_decided(self, room: RoomRuntime, now: datetime, decision: Decision) -> None:
         """Feed what the room does after its decision to its warm-ups (P4, P5). Nothing is
         recorded before Home Assistant has finished starting."""

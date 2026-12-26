@@ -85,7 +85,6 @@ def test_the_block_adds_the_card_at_the_end_of_the_home_section_and_nothing_else
         "number.cave_holiday_temperature",
         "switch.cave_holiday_warmup",
         "number.cave_holiday_warmup_lead",
-        "number.cave_holiday_warmup_temperature",
         "button.cave_end_holiday",
     )
     assert other_sections(dashboard) == other_sections(before)

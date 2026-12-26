@@ -28,18 +28,22 @@ TIMES = {
 }
 
 
-def _template(presence: bool = True) -> str:
+def _template(presence: bool = True, preheat: bool = False) -> str:
     data = yaml.safe_load(GOLDEN.read_text(encoding="utf-8"))
     if not presence:
         data.pop("presence")
+    if preheat:
+        data["preheat"] = {}
     for card in home_cards(build_dashboard(parse_home({**data, "holiday": {}}))):
         if card["type"] == "markdown" and card.get("entity_id") == [HOLIDAY_SENSOR]:
             return str(card["content"])
     raise AssertionError("no holiday text in the home's section")
 
 
-def _render(hass: HomeAssistant, presence: bool = True) -> list[str]:
-    text = Template(_template(presence), hass).async_render(parse_result=False, strict=True)
+def _render(hass: HomeAssistant, presence: bool = True, preheat: bool = False) -> list[str]:
+    text = Template(_template(presence, preheat), hass).async_render(
+        parse_result=False, strict=True
+    )
     return [line for line in str(text).splitlines() if line.strip()]
 
 
@@ -77,6 +81,18 @@ async def test_planned_from_the_calendar_in_local_time(hass: HomeAssistant) -> N
         "The warm-up for the return begins at 08:00 on 11 January.",
         "From the calendar.",
     ]
+
+
+@pytest.mark.parametrize("state", ["planned", "holiday"])
+async def test_with_the_pre_heat_the_warmup_may_begin_earlier(
+    hass: HomeAssistant, state: str
+) -> None:
+    """H3: rooms that have cooled far begin it before the lead, so the time is the latest one."""
+    _holiday(hass, state)
+    assert _render(hass, preheat=True)[1] == (
+        "The warm-up for the return begins at 08:00 on 11 January at the latest."
+    )
+    assert _render(hass)[1] == "The warm-up for the return begins at 08:00 on 11 January."
 
 
 async def test_on_holiday_without_a_warmup(hass: HomeAssistant) -> None:

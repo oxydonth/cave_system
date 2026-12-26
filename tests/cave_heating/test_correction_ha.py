@@ -480,8 +480,8 @@ async def test_a_reload_while_away_bounds_what_is_remembered(
         (Reason.HOLIDAY, Preset.AWAY, True),
         (Reason.MOULD, Preset.AWAY, True),  # it raises away or the holiday
         (Reason.MOULD, Preset.ECO, False),
-        (Reason.MOULD, Preset.BOOST, False),  # the warm-up
-        (Reason.WARMUP, Preset.BOOST, False),
+        (Reason.MOULD, Preset.COMFORT, False),  # the warm-up
+        (Reason.WARMUP, Preset.COMFORT, False),
         (Reason.BOOST, Preset.BOOST, False),
         (Reason.OVERRIDE, Preset.NONE, False),
         (Reason.PREHEAT, Preset.COMFORT, False),

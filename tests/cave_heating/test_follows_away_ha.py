@@ -221,7 +221,7 @@ async def test_the_holiday_and_its_warm_up_leave_the_guest_room_on_its_schedule(
     assert shown(home, GUEST) == (24.0, "comfort", "comfort")
     assert home.state("sensor.cave_guest_room_reason").state == "comfort"
     await home.advance(freezer, timedelta(hours=3))
-    assert shown(home, LIVING) == (26.0, "boost", "warmup")
+    assert shown(home, LIVING) == (21.0, "comfort", "warmup")
     assert shown(home, GUEST) == (24.0, "comfort", "comfort")
     home.set(GUEST_MODE, "off")
     await home.advance(freezer, 3 * SEC)
@@ -239,7 +239,7 @@ async def test_with_the_key_unset_or_true_the_holiday_holds_the_room_as_before(
     await home.advance(freezer, 3 * SEC)
     assert shown(home, GUEST) == (8.0, "away", "holiday")
     await home.advance(freezer, timedelta(hours=3))
-    assert shown(home, GUEST) == (26.0, "boost", "warmup")
+    assert shown(home, GUEST) == (24.0, "comfort", "warmup")
     assert told == ["The warm-up has begun."]
 
 

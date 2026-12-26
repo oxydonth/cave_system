@@ -435,26 +435,24 @@ async def test_a_boost_temperature_beyond_the_range_is_shown_as_what_the_room_ge
 # --- The home's settings: away, holiday and mould protection -------------------------------------
 
 
-async def test_the_holiday_temperatures_follow_every_room(
+async def test_the_holiday_temperature_follows_every_room(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
-    """The holiday's 8 and 26 °C at first, in a home whose thermostats accept 10 to 24 °C:
-    they are 10 and 24, the numbers offer only that, and a value outside is refused."""
+    """The holiday's 8 °C at first, in a home whose thermostats accept 10 to 24 °C: it is 10, the
+    number offers only that, and a value outside is refused."""
     await home.thermostat("climate.a", min_temp=10.0, max_temp=24.0)
     await home.thermostat("climate.b", min_temp=5.0, max_temp=30.0)
     await home.start(config(room("room_a", "climate.a"), room("room_b", "climate.b"), holiday={}))
-    for key, value in (("holiday_temperature", "10.0"), ("holiday_warmup_temperature", "24.0")):
-        entity_id = f"number.cave_{key}"
-        assert home.state(entity_id).state == value
-        assert limits(home, entity_id) == (10.0, 24.0, 0.5)
-        with pytest.raises(ServiceValidationError):
-            await set_value(hass, entity_id, 25.0)
-    runtime = home.runtime()
-    for key, value in (("temperature", 9.0), ("warmup_temperature", 25.0)):
+    entity_id = "number.cave_holiday_temperature"
+    assert home.state(entity_id).state == "10.0"
+    assert limits(home, entity_id) == (10.0, 24.0, 0.5)
+    with pytest.raises(ServiceValidationError):
+        await set_value(hass, entity_id, 25.0)
+    for value in (9.0, 25.0):
         with pytest.raises(ServiceValidationError) as raised:
-            runtime.set_holiday_number(key, value)
-        assert raised.value.translation_key == "temperature_out_of_range", key
-        assert raised.value.translation_placeholders["max"] == "24", key
+            home.runtime().set_holiday_number("temperature", value)
+        assert raised.value.translation_key == "temperature_out_of_range", value
+        assert raised.value.translation_placeholders["max"] == "24", value
     await set_value(hass, "number.cave_holiday_temperature", 12.0)
     assert home.state("number.cave_holiday_temperature").state == "12.0"
 
@@ -653,7 +651,6 @@ async def test_values_beyond_5_to_30_survive_a_restart(
     )
     numbers = {
         "number.cave_holiday_temperature": 4.0,
-        "number.cave_holiday_warmup_temperature": 32.0,
         "number.cave_mould_protection_temperature": 31.0,
         "number.cave_attic_comfort_temperature": 33.0,
         AWAY: 4.5,
@@ -755,8 +752,8 @@ def damaged_file(setting: str, value: Any) -> dict[str, Any]:
         rooms["attic"]["hand"] = {"kind": "boost", "temperature": value, "until": UNTIL}
     elif setting == "away":
         data["home"] = {"mode": "auto", "away_temperature": value}
-    elif setting in ("holiday", "warmup"):
-        data["holiday"] = {"temperature" if setting == "holiday" else "warmup_temperature": value}
+    elif setting == "holiday":
+        data["holiday"] = {"temperature": value}
     else:
         data["mould"] = {"temperature": value}
     return data
@@ -768,7 +765,6 @@ RESTORES = [
     ("eco", "number.cave_attic_eco_temperature", 17.5, "room attic: eco"),
     ("away", AWAY, 16.0, "the away temperature"),
     ("holiday", "number.cave_holiday_temperature", 8.0, "the holiday temperature"),
-    ("warmup", "number.cave_holiday_warmup_temperature", 26.0, "the holiday's warm-up"),
     ("mould", "number.cave_mould_protection_temperature", 16.0, "the mould protection"),
     ("boost", "climate.cave_attic", 25.0, "room attic: the boost"),
 ]
