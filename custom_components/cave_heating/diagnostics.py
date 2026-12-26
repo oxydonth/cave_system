@@ -9,7 +9,7 @@ who is at home, and when the home is or was empty:
 * the home's mode (``auto``, ``away`` or ``off``) with who set it and whether it holds against the
   summer mode (concept section 5.7, S6), and each room's preset and reason, which name
   ``away``, ``holiday`` and the holiday's ``warmup``; and what holds a room's sensor correction,
-  which names them as well;
+  which follows from them;
 * the holiday's moments (concept section 5.11): whether one is set, its dates, those read from
   the calendar, and when a warm-up for a return began;
 * the airing reminder's days (concept section 5.14): the day it judged last, the day that waits

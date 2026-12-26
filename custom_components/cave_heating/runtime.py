@@ -2210,11 +2210,12 @@ class HeatingRuntime:
         pre-heat has learnt; None while no room asks. A room with ``follows_away: false`` has no
         warm-up and asks for none, and a room whose reckoning fails asks for nothing."""
         feature = self._preheat
+        # The hook's name goes into the log and the diagnostics, so it names no holiday.
         asked = [
             self.room_hook(
                 feature,
                 room,
-                "the holiday's warm-up",
+                "the reckoned warm-up time",
                 partial(feature.begins_for, room, now, end, EARLIEST),
                 _none,
             )

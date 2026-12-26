@@ -9,7 +9,9 @@ start from holds what they have learnt of that. Every date is synthetic, in 2030
 
 from __future__ import annotations
 
+import traceback
 from datetime import datetime, timedelta
+from itertools import pairwise
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -86,6 +88,8 @@ class Flat:
         self.air = dict.fromkeys(ROOMS, COLD)
         self.thermostats: dict[str, FakeThermostat] = {}
         self.lost: set[str] = set()  # rooms whose room sensor is unavailable
+        # How far below its target a room stays, its thermostat reading the radiator's warmth.
+        self.short: dict[str, float] = {}
         self.told: list[str] = []
 
     def stored(self, *, learnt: bool = True, **holiday: Any) -> dict[str, Any]:
@@ -157,8 +161,9 @@ class Flat:
             before = {room_id: self.target(room_id) for room_id in ROOMS}
             await self.home.advance(self.freezer, step)
             for room_id, target in before.items():
-                if target > self.air[room_id]:
-                    self.air[room_id] = min(target, self.air[room_id] + step / MIN / RATE)
+                reached = target - self.short.get(room_id, 0.0)
+                if reached > self.air[room_id]:
+                    self.air[room_id] = min(reached, self.air[room_id] + step / MIN / RATE)
             self.report()
             await self.home.settle()
 
@@ -305,6 +310,37 @@ async def test_a_room_the_warmup_does_not_heat_asks_for_nothing_earlier(
     assert flat.phase() == ("holiday" if why == "follows_away" else "warmup")
 
 
+@pytest.mark.parametrize("learnt", [2.0, None])
+async def test_the_warmup_corrects_a_room_held_below_its_comfort(
+    flat: Flat, hass_storage: dict[str, Any], learnt: float | None
+) -> None:
+    """The living room stays 2 K below what its thermostat is sent. What its sensor correction
+    was before the holiday is sent at once with the warm-up; forgotten meanwhile, it is learnt
+    in the warm-up, as in any comfort period: by at most 0.5 K a step, at most 3 K."""
+    flat.short["living_room"] = 2.0
+    hass_storage[STORAGE_KEY] = stored = flat.stored(learnt=False)
+    correction = {"offset": 0.0, "hand_until": None, "checked": dt_util.utcnow().isoformat()}
+    stored["data"]["rooms"] = {
+        "living_room": {"sensor_correction": correction | {"before_setback": learnt}}
+    }
+    await flat.start(heating(living_room={"sensor_correction": True}))
+    await flat.until(LEAD_FROM - MIN)
+    assert flat.phase() == "holiday"
+    # So that the room is near its comfort temperature, and only the correction is missing.
+    flat.air["living_room"] = 18.5
+    commands = flat.thermostats["living_room"].commands
+    commands.clear()
+    await flat.until(LEAD_FROM + MIN)
+    assert (flat.phase(), flat.target("living_room")) == ("warmup", 21.0 + (learnt or 0.0))
+    await flat.until(END)
+    assert flat.reasons() == {"warmup"}
+    assert flat.air["living_room"] == pytest.approx(21.0, abs=0.3)
+    assert flat.home.state("climate.cave_living_room").attributes["temperature"] == 21.0
+    sent = [data["temperature"] for _name, data in commands if "temperature" in data]
+    assert max(sent) <= 24.0
+    assert all(abs(after - before) <= 0.5 for before, after in pairwise(sent))
+
+
 async def test_a_reckoning_that_fails_leaves_the_lead(
     flat: Flat,
     hass_storage: dict[str, Any],
@@ -323,7 +359,20 @@ async def test_a_reckoning_that_fails_leaves_the_lead(
     assert flat.phase() == "holiday"
     await flat.until(LEAD_FROM)
     assert (flat.phase(), flat.reasons(), flat.told) == ("warmup", {"warmup"}, [TOLD])
-    assert "the holiday's warm-up of room living_room" in caplog.text
+    # The log and the diagnostics say what failed, and nothing of a holiday.
+    failing = flat.home.runtime().diagnostics()["failing"]
+    logged = [record for record in caplog.records if "the pre-heat" in record.getMessage()]
+    assert [name for name in failing if "living_room" in name] and logged
+    frames = [
+        f"{frame.name} {frame.line}"
+        for record in logged
+        for frame in traceback.extract_tb(record.exc_info[2] if record.exc_info else None)
+        if frame.filename != __file__
+    ]
+    assert frames
+    for text in (*failing, *(record.getMessage() for record in logged), *frames):
+        assert "holiday" not in text.lower()
+        assert "warm-up for the return" not in text.lower()
 
 
 @pytest.mark.parametrize("holiday", [True, False])

@@ -39,7 +39,6 @@ _PREHEAT_SPOILING: Final = frozenset(
 # What holds a room's correction while its decision row is one of these (section 5.13).
 _CORRECTION_HOLDS: Final = {
     Reason.BOOST: Hold.BOOST,
-    Reason.WARMUP: Hold.WARMUP,
     Reason.PREHEAT: Hold.PREHEAT,
 }
 # The rows that set a room back because nobody is home (section 5.13).
