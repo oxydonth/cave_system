@@ -14,7 +14,8 @@ from zoneinfo import ZoneInfo
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.calendar import CalendarEvent
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -308,13 +309,17 @@ async def test_the_pre_heat_starts_for_the_sundays_start(
     )
     await flat.to(9, "06:05")
     assert flat.why == "eco", "nothing at the weekday's start"
+    living = flat.home.runtime().preheat.rooms["living_room"]
+    assert living.comfort_since is None
     await flat.to(9, "08:30")
     assert (flat.why, flat.target) == ("preheat", COMFORT)
-    run = flat.home.runtime().preheat.rooms["living_room"].run
+    run = living.run
     assert run.comfort_start == at(9, "09:00")
+    await flat.to(9, "09:10")
+    assert living.comfort_since == at(9, "09:00")
     # The evening after, the pre-heat looks ahead to the weekday again.
     await flat.to(9, "22:00")
-    assert flat.home.runtime().preheat.rooms["living_room"].next_comfort == at(10, "06:00")
+    assert living.next_comfort == at(10, "06:00")
     await flat.to(10, "05:45")
     assert flat.why == "preheat"
 
@@ -399,6 +404,26 @@ async def test_a_clock_that_was_ahead_leaves_no_day_off_behind(
     freezer.move_to(at(8, "13:00"))
     await flat.press(TODAY, on=False)
     assert flat.home.runtime().days_off.chosen == set()
+
+
+async def test_a_day_off_outlasts_a_start_with_the_clock_behind(
+    hass: HomeAssistant, flat: Flat, freezer: FrozenDateTimeFactory
+) -> None:
+    """A server without a clock of its own starts in the past and gets the time a moment later."""
+    await flat.helper()
+    await flat.start({})
+    await flat.press(TOMORROW)
+    await stop(hass)
+    hass.set_state(CoreState.starting)
+    freezer.move_to(at(2, "12:00"))
+    await restart(hass)
+    flat.home.runtime().evaluate()
+    await flat.home.settle()
+    freezer.move_to(at(9, "07:00"))
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await flat.home.settle()
+    assert flat.switches() == ("on", "off")
 
 
 @pytest.mark.parametrize("state", ["unavailable", "unknown", None])

@@ -1,6 +1,6 @@
 # WP111 — Public holidays and days off
 
-**State:** planned on 26 December 2026. One pull request.
+**State:** built on 26 December 2026. One pull request. Not yet seen on real thermostats.
 
 **Depends on:** 38, 42, 57, 102, 107
 
@@ -75,4 +75,4 @@
 - An unavailable helper, an unread week, a missing, failing or empty calendar: never colder than the ordinary weekday.
 - A home without the block has the state file, entities, commands, dashboard and diagnostics it had. A state file of the release before is read; damaged parts are left out.
 
-**Paths:** `custom_components/cave_heating/` (`days_off.py`, `days_off_feature.py`, `runtime.py`, `room_features.py`, `schema.py`, `switch.py`, `diagnostics.py`, `icons.json`, `translations/`, `README.md`), `tools/render_dashboard.py`, `tools/dashboard_texts.py`, `tools/features.py`, their tests and golden files; shared: `docs/concept.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, `README.md`, this file.
+**Paths:** `custom_components/cave_heating/` (`days_off.py`, `days_off_feature.py`, `runtime.py`, `room_features.py`, `schema.py`, `switch.py`, `diagnostics.py`, `icons.json`, `translations/`, `README.md`), `tools/render_dashboard.py`, `tools/dashboard_texts.py`, `tools/features.py`, their tests and golden files; shared: `docs/concept.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, `docs/messages.md` (written by its test), this file.

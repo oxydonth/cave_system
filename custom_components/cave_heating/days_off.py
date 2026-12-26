@@ -4,7 +4,7 @@ A room's schedule helper knows weekdays only. :class:`DaysOff` says which dates 
 helper's Sunday instead, and what the helper would say then: its state and its next change
 (:meth:`DaysOff.schedule`). On every other day it answers None, and the helper itself stands.
 
-Pure logic without Home Assistant, as ``guest_mode.py``: every function takes the time as an
+Pure logic without Home Assistant: every function takes the time as an
 argument, so the tests drive simulated time. What a day does is worked out in UTC from the
 moments its periods begin and end, so the days on which the clocks change need no rule of their
 own.
@@ -95,9 +95,8 @@ def day_plan(week: tuple[Periods, ...], day: int, before: int) -> Periods:
 
     A period over midnight stands in the helper as two, and belongs to the evening it began in:
     the date begins with what runs on from the weekday ``before``, and leaves out what would run
-    on from the weekday before ``day``, each until ``TAIL_UNTIL`` at the latest."""
-    if day == (before + 1) % 7:
-        return week[day]
+    on from the weekday before ``day``, each until ``TAIL_UNTIL`` at the latest. Two weekdays in
+    their order give the week as it stands."""
     runs_on = _to_midnight(week[before])
     periods = [
         (0, min(end, TAIL_UNTIL)) for start, end in week[(before + 1) % 7] if runs_on and start == 0

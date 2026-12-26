@@ -1519,9 +1519,10 @@ presence and the home mode set. The download keeps the rooms' comfort and eco te
 override's or a boost's temperature, the away and holiday temperatures as settings, and the
 pre-heat's daily shortfalls, which it learns from and which grow by one on each day with settled
 comfort. With `days_off` it also leaves out, of each room of the pre-heat, when its comfort period
-began, which comfort start a running pre-heat serves and which one an override holds. The shortfalls can show on how many days the rooms were in comfort, and the room
-temperatures, the correction's offset and the commands counted can hint that a room was set back, and
-the moments at which warm-ups began that a day was a day off, so read the file before you share it.
+began, which comfort start a running pre-heat serves and which one an override holds. The shortfalls
+can show on how many days the rooms were in comfort, and the room temperatures, the correction's
+offset and the commands counted can hint that a room was set back, and the moments at which warm-ups
+began that a day was a day off, so read the file before you share it.
 
 ## Restarts
 
