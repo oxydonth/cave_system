@@ -133,6 +133,9 @@ class RoomConfig:
     # Concept section 5.1 and 5.3, row 5: false keeps the room on its schedule while the home is
     # away; the away temperature never applies to it.
     follows_away: bool = True
+    # Concept section 5.19, G12: false sets the room back once the residents have been gone for
+    # the away delay, also while guest mode keeps the rest of the home as it is.
+    guest_mode: bool = True
     # Concept section 5.15, E8: a room where airing in summer can bring damp in.
     damp_in_summer: bool = False
 
@@ -602,6 +605,7 @@ _ROOM_KEYS: Final = _ROOM_DEFAULT_KEYS | {
     "sensor_correction",
     "sensor_correction_max",
     "follows_away",
+    "guest_mode",
     "damp_in_summer",
 }
 _TRV_KEYS: Final = {"entity", "external_temperature", "settings", "slow"}
@@ -816,6 +820,20 @@ def _room(
                 )
             else:
                 optional["follows_away"] = data["follows_away"]
+        if "guest_mode" in data:
+            if not isinstance(data["guest_mode"], bool):
+                err.add(
+                    "guest_mode",
+                    f"must be true or false, but is {_describe(data['guest_mode'])}",
+                )
+            else:
+                optional["guest_mode"] = data["guest_mode"]
+                if not data["guest_mode"] and optional.get("follows_away") is False:
+                    err.add(
+                        "guest_mode",
+                        "false does not go with follows_away: false, which already says that the "
+                        "room never follows the residents: remove one of the two",
+                    )
         if "mould" in data:
             _room_mould(err, data, optional)
         if "damp_in_summer" in data:
@@ -2185,6 +2203,20 @@ def parse(data: object) -> HeatingConfig:
                         "window_reminder",
                         "is a setting of the window reminder, which is not configured: add "
                         '"window_reminder: {}" or remove the room\'s window_reminder',
+                    )
+            if not room.guest_mode and data.get("guest_mode") is None:
+                with err.room(label):
+                    err.add(
+                        "guest_mode",
+                        "false is a setting of guest mode, which is not configured: add the block "
+                        "guest_mode or remove the room's guest_mode",
+                    )
+            if not room.guest_mode and not presence:
+                with err.room(label):
+                    err.add(
+                        "guest_mode",
+                        "false needs presence: the room is set back when everybody listed there "
+                        "has left",
                     )
             if isinstance(raw, dict) and "mould" in raw and mould is None:
                 with err.room(label):

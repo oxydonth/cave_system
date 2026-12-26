@@ -180,6 +180,11 @@ views:
         **Räume, die beim Gehen beim Zeitplan bleiben** · Nicht eingerichtet
         Beim Gehen werden sie nicht abgesenkt.
         `cave/heating.yaml`, `rooms: follows_away: false` · Anleitung: `docs/dashboard-and-notifications.md`
+
+        **Räume, die ein Gast nicht nutzt** · Nicht eingerichtet
+        Im Gastmodus werden sie beim Gehen trotzdem abgesenkt.
+        Braucht zuerst: `guest_mode`
+        `cave/heating.yaml`, `rooms: guest_mode: false` · Anleitung: `docs/phone-and-remote.md`
   - type: grid
     cards:
     - type: markdown
