@@ -267,6 +267,18 @@ async def test_a_lamp_that_was_off_or_a_tv_that_is_off_does_nothing(
     assert house.calls == []
 
 
+async def test_a_lamp_switched_off_while_the_film_buffers_stays_off(house: Home) -> None:
+    await set_up(house)
+    await house.cast("idle")
+    await house.cast("buffering")
+    await house.put(LAMP, "off")
+
+    await house.cast("playing")
+    await house.pause()
+
+    assert house.calls == []
+
+
 @pytest.mark.parametrize("before", ["unavailable", "unknown"])
 async def test_a_cast_that_comes_back_playing_is_no_start(house: Home, before: str) -> None:
     await set_up(house)
@@ -346,6 +358,20 @@ async def test_a_stop_during_the_switching_off_counts(house: Home) -> None:
     await house.passes(10)
 
     assert house.services() == ["turn_off", "turn_on"]
+
+
+async def test_a_short_pause_before_the_plug_reports_does_nothing(house: Home) -> None:
+    house.reports = 2
+    await set_up(house)
+    await house.film()
+    await house.passes(1.5)
+    await house.pause(1)
+    assert house.lamp() == "off"  # the plug has reported during the pause
+
+    await house.cast("playing")
+    await house.passes(30)
+
+    assert house.services() == ["turn_off"]
 
 
 async def test_a_pause_of_one_second_and_buffering_do_nothing(house: Home) -> None:
@@ -590,6 +616,34 @@ async def test_a_tv_or_cast_that_is_gone_leaves_it_off(
     assert house.calls == []
 
 
+@pytest.mark.parametrize("entity", [CAST, TV])
+async def test_a_tv_or_cast_lost_before_the_plug_reports_leaves_it_off(
+    house: Home, entity: str
+) -> None:
+    house.reports = 2
+    await set_up(house)
+    await house.film()
+    await house.put(entity, "unavailable")
+    await house.passes(10)
+
+    await house.cast("paused")
+    await house.passes(5)
+
+    assert house.services() == ["turn_off"]
+
+
+async def test_a_tv_switched_off_before_the_plug_reports_brings_it_back(house: Home) -> None:
+    """``cast`` goes with the TV: that the TV is ``off`` counts, not that ``cast`` is lost."""
+    house.reports = 2
+    await set_up(house)
+    await house.film()
+    await house.cast("unavailable")
+    await house.put(TV, "off")
+    await house.passes(10)
+
+    assert house.services() == ["turn_off", "turn_on"]
+
+
 async def test_a_cast_gone_for_a_second_counts_for_nothing(house: Home) -> None:
     await set_up(house)
     await darkened(house)
@@ -647,7 +701,9 @@ async def test_no_trace_is_kept_and_no_error_logged(
     await house.cast("playing", "A title")
     await house.pause()
 
-    assert await async_list_traces(house.hass, "automation", tv.FILM_ID) == []
+    assert await async_list_traces(house.hass, "automation", f"automation.{tv.FILM_ID}") == []
+    (item,) = [a for a in automations(lamps()) if a["id"] == tv.FILM_ID]
+    assert item["trace"] == {"stored_traces": 0}
     assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
 
 

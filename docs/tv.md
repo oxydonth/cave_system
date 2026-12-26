@@ -131,10 +131,10 @@ Optional. A lamp goes off when a film starts on the TV, and on again when you pa
 cast: media_player.living_room_cast      # needed for it
 film_lamp:
   lamp: reading_lamp                     # the id of a lamp in cave/lamps.yaml
-  apps: ["Netflix", "YouTube"]           # the apps in which a film plays
+  apps: ["YouTube", "Prime Video"]       # the apps in which a film plays
 ```
 
-The names of the apps must be exactly what `cast` calls them. Play something, open Developer tools > States in Home Assistant, and read `app_name` of the `cast` entity. It needs `lamps.yaml`. Run `./cave apply`; taking `film_lamp` out and applying again switches it off.
+The names of the apps must be exactly what `cast` calls them. Play something, open Developer tools > States in Home Assistant, and read `app_name` of the `cast` entity. Netflix does not work well: Home Assistant shows it as `playing` whenever it is open, menus included, so the lamp probably goes off when you open it and stays off at a pause. It needs `lamps.yaml`. Run `./cave apply`; taking `film_lamp` out and applying again switches it off.
 
 **What it does.** When `cast` starts `playing` in one of the apps while the TV and the lamp are on, the lamp goes off. Then:
 
@@ -144,7 +144,7 @@ The names of the apps must be exactly what `cast` calls them. Play something, op
 | You switch the lamp (or something else does); "Good night" or "Everything off"; everybody leaves, "Leaving now" or a holiday; the lamp's `off_at` at dusk | Left as it is |
 | The TV or `cast` cannot be reached for 3 seconds; 5 hours | Stays off |
 
-A lamp that was off when the film began is never switched on. A restart of Home Assistant, or an `apply` that changes it, leaves the lamp off. A short pause, buffering and the next video of a list change nothing. The [music when coming home](#4-music-when-coming-home) is no film for two minutes after it starts; a playlist that stops between two songs for longer than 3 seconds after that can switch the lamp on, and off again, if YouTube is among the apps. A film that starts just as `cast` comes back from being unreachable is not noticed, and the lamp stays on.
+A lamp that was off when the film began is never switched on. A restart of Home Assistant, or an `apply` that changes it, leaves the lamp off. A short pause, buffering and the next video of a list change nothing. The [music when coming home](#4-music-when-coming-home) is no film for two minutes after it starts. After that, the next song of its playlist can look like the start of a film: if YouTube is among the apps, the lamp can go off then and stay off while the music plays. So leave YouTube out if you use a playlist there. If the dusk rule switches the lamp on during a film, it stays on for that film. A film that starts just as `cast` comes back from being unreachable is not noticed, and the lamp stays on.
 
 **Check it on your TV.** For each app you named, play one film with a pause: does the lamp go off when it starts, on at the pause, off when it goes on, and on at the end? If an app's lamp stays on, look at `app_name` and at the state of the `cast` entity while it plays and while it is paused: an app that never says `paused` cannot bring the lamp back at a pause.
 

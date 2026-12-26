@@ -27,7 +27,7 @@ The file, version 1::
       minutes: 120                        # optional, 15 to 360; not with playlist
     film_lamp:                            # optional: a lamp that follows a film (F13)
       lamp: reading_lamp                  # the id of a lamp of lamps.yaml
-      apps: ["Netflix"]                   # the apps in which a film plays, as cast names them
+      apps: ["YouTube"]                   # the apps in which a film plays, as cast names them
 
 Exit status 0 means the file is valid; one line on standard output says so. Exit status 1 means it
 is not valid or cannot be read: standard error gets one line saying so, followed by every problem
