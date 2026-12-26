@@ -631,7 +631,7 @@
     },
     "calendar_of_workdays": {
       "title": "{entity} enthält die Arbeitstage",
-      "description": "heating.yaml nennt {entity} als Kalender der Feiertage, aber er gehört zur Integration „Arbeitstag“, deren Kalender die Arbeitstage enthält. Er wird nicht gelesen, deshalb ist jeder Feiertag ein gewöhnlicher Wochentag. Füge die Integration „Feiertag“ hinzu, nenne ihren Kalender unter days_off in cave/heating.yaml und führe ./cave apply aus."
+      "description": "heating.yaml nennt {entity} als Kalender der Feiertage, aber er gehört zur Integration \"Arbeitstag\", deren Kalender die Arbeitstage enthält. Er wird nicht gelesen, deshalb ist jeder Feiertag ein gewöhnlicher Wochentag. Füge die Integration \"Feiertag\" hinzu, nenne ihren Kalender unter days_off in cave/heating.yaml und führe ./cave apply aus."
     },
     "stored_state_unreadable": {
       "title": "Ein Teil des gespeicherten Zustands war nicht lesbar",
