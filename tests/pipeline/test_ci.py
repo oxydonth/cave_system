@@ -97,6 +97,9 @@ def test_no_failure_of_a_check_is_tolerated():
         runs = "\n".join(step.get("run", "") for step in job["steps"])
         assert "||" not in runs
         assert "set +e" not in runs
+        # Without `shell: bash` a pipe has the result of its last command alone.
+        piped = [step for step in job["steps"] if "|" in step.get("run", "")]
+        assert all(step.get("shell") == "bash" for step in piped)
 
 
 def test_missing_results_fail_and_a_part_run_again_replaces_its_own():
