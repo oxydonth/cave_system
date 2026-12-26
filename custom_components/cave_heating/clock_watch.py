@@ -80,11 +80,13 @@ def async_watch_clock(hass: HomeAssistant, runtime: HeatingRuntime) -> CALLBACK_
                 return
             wall, steady = hass.data[READING]
             if abs((wall - before[0]) - (steady - before[1])) > STEP.total_seconds():
-                # The timer that ends a warm-up on request (concept section 5.21, Z8) waits for the
-                # old time now, days ahead perhaps: bound it at once, also in a quiet home.
-                if (way := runtime.on_our_way) is not None and way.run is not None:
-                    runtime.evaluate()
-                _tell(hass, runtime)
+                try:
+                    _tell(hass, runtime)
+                finally:
+                    # The timer that ends a warm-up on request (concept section 5.21, Z8) waits for
+                    # the old time now, days ahead perhaps: bound it at once, also in a quiet home.
+                    if (way := runtime.on_our_way) is not None and way.run is not None:
+                        runtime.evaluate()
         except Exception:  # never disturbs the heating; logged once
             if not failed:
                 failed = True

@@ -16,6 +16,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
@@ -23,6 +24,7 @@ from custom_components.cave_heating import clock_watch
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
+from tests.cave_heating.test_holiday_ha import CALENDAR, add_calendar, event
 
 MIN, HOUR = timedelta(minutes=1), timedelta(hours=1)
 ZONE = ZoneInfo("Europe/Berlin")
@@ -335,32 +337,121 @@ async def test_a_phone_at_home_at_the_press_is_no_arrival(flat: Flat, how: str) 
 
 
 @pytest.mark.parametrize("how", ["mode", "holiday"])
-async def test_whoever_is_home_after_six_hours_is_not_left_in_the_cold(
+async def test_a_phone_left_at_home_does_not_end_it_as_an_arrival_after_six_hours(
     flat: Flat, how: str
 ) -> None:
-    """Pressed at home, where "Back home" was meant."""
+    """Z6: nobody came, so an empty home with a telephone in it is not heated any longer."""
     await flat.start()
     await set_back(flat, how)
-    await flat.phones("home")
+    await flat.phones("home", PHONE_2)
     await flat.press()
     await flat.pass_time(6 * HOUR)
+    assert (flat.rooms(), flat.on()) == (WAYS[how], False)
+    assert flat.state(MODE) == ("away" if how == "mode" else "auto")
+    assert flat.state(HOLIDAY) == ("off" if how == "mode" else "holiday")
+
+
+@pytest.mark.parametrize("how", ["mode", "holiday"])
+async def test_somebody_who_comes_while_a_phone_is_at_home_is_the_arrival(
+    flat: Flat, how: str
+) -> None:
+    await flat.start()
+    await set_back(flat, how)
+    await flat.phones("home", PHONE_2)
+    await flat.press()
+    await flat.pass_time(HOUR)
+    await flat.phones("home", PHONE)
     assert (flat.rooms(), flat.on()) == (SCHEDULE, False)
     assert (flat.state(MODE), flat.state(HOLIDAY)) == ("auto", "off")
 
 
-async def test_a_tracker_that_is_lost_ends_no_holiday(flat: Flat) -> None:
-    """Lost for longer than its grace time a phone counts as home (section 5.4); it has not come
-    home by that."""
+OUTAGE = 31 * MIN  # longer than ``presence_unavailable_grace``
+
+
+@pytest.mark.parametrize("back", ["not_home", "home"])
+@pytest.mark.parametrize("lost", ["while it runs", "before the press", "at a restart"])
+@pytest.mark.parametrize("how", ["mode", "holiday"])
+async def test_a_tracker_that_is_lost_ends_no_holiday(
+    flat: Flat, how: str, lost: str, back: str
+) -> None:
+    """Lost for longer than its grace time a tracker counts as home (section 5.4), and nobody is
+    read as home. Neither is a departure: a phone that was home all along and is read again as
+    home has not come home, and nor has one that is still away."""
+    await flat.start()
+    await set_back(flat, how)
+    await flat.phones(back, PHONE_2)
+    if lost == "before the press":
+        await flat.phones("unavailable")
+        await flat.pass_time(OUTAGE)
+        await flat.press()
+    else:
+        await flat.press()
+        await flat.pass_time(HOUR)
+        await flat.phones("unavailable")
+        if lost == "at a restart":
+            await flat.restart()
+        await flat.pass_time(OUTAGE)
+    assert flat.state(OCCUPIED) == "on"
+    assert (flat.rooms(), flat.on()) == (WARM, True)
+
+    await flat.phones("not_home", PHONE)
+    await flat.phones(back, PHONE_2)
+    await flat.pass_time(HOUR)
+    assert (flat.rooms(), flat.on()) == (WARM, True)
+    assert flat.state(MODE) == ("away" if how == "mode" else "auto")
+    assert flat.state(HOLIDAY) == ("off" if how == "mode" else "holiday")
+    await flat.phones("home", PHONE)
+    assert (flat.rooms(), flat.state(MODE), flat.state(HOLIDAY)) == (SCHEDULE, "auto", "off")
+
+
+async def test_somebody_who_comes_during_an_outage_is_seen_after_it(flat: Flat) -> None:
+    """Read as away before it, and as home after it."""
     await flat.start()
     await set_back(flat, "holiday")
     await flat.press()
     await flat.phones("unavailable")
-    await flat.pass_time(2 * HOUR)
-    assert flat.state(OCCUPIED) == "on"
-    assert (flat.rooms(), flat.state(HOLIDAY)) == (WARM, "holiday")
-    await flat.phones("not_home")
-    await flat.pass_time(4 * HOUR)
-    assert (flat.rooms(), flat.state(HOLIDAY)) == (HOLIDAY_ROW, "holiday")
+    await flat.pass_time(HOUR)
+    await flat.phones("home", PHONE)
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (SCHEDULE, False, "off")
+
+
+async def test_a_tracker_never_read_arrives_only_after_it_was_away(flat: Flat) -> None:
+    """One the file has just named, and that has said nothing yet."""
+    new = "device_tracker.phone_c"
+    await flat.start()
+    await set_back(flat, "holiday")
+    await flat.home.reload(heating(presence=[PHONE, PHONE_2, new]))
+    await flat.press()
+    await flat.phones("home", new)
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (WARM, True, "holiday")
+    await flat.phones("not_home", new)
+    await flat.phones("home", new)
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (SCHEDULE, False, "off")
+
+
+@pytest.mark.parametrize("hours", [4, 1], ids=["later", "before the first is over"])
+async def test_the_arrival_ends_only_the_holiday_of_the_press(flat: Flat, hours: int) -> None:
+    """The first holiday is over two hours after its end; the calendar's begins while it runs."""
+    second = END + hours * HOUR
+    await add_calendar(flat.hass, event(second, second + timedelta(days=5)))
+    await flat.start(heating(holiday={"calendar": CALENDAR, "title": "holiday"}))
+    await set_back(flat, "holiday")
+    await flat.until(END - HOUR)
+    await flat.press()
+    await flat.until(END + 4 * HOUR + 30 * MIN)
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (WARM, True, "holiday")
+    await flat.phones("home")
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (HOLIDAY_ROW, False, "holiday")
+
+
+async def test_the_arrival_ends_the_holiday_whose_end_was_moved_meanwhile(flat: Flat) -> None:
+    await flat.start()
+    await set_back(flat, "holiday")
+    await flat.press()
+    await flat.set_holiday(end=END + timedelta(days=2))
+    await flat.pass_time(HOUR)
+    await flat.phones("home")
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (SCHEDULE, False, "off")
 
 
 async def test_a_holiday_that_begins_after_the_press_goes_on_after_the_arrival(flat: Flat) -> None:
@@ -617,7 +708,7 @@ async def test_a_restart_keeps_it_and_its_end_and_the_arrival(
     assert hass_storage[STORAGE_KEY]["data"]["on_our_way"] == {
         "until": until,
         "holiday": how == "holiday",
-        "empty": True,
+        "away": [PHONE, PHONE_2],
     }
     assert (flat.rooms(), flat.on()) == (WARM, True)
     assert flat.home.state(WAY).attributes["until"] == until
@@ -658,6 +749,64 @@ async def test_a_stop_past_its_end_is_its_end(flat: Flat) -> None:
     assert await flat.hass.config_entries.async_setup(entry.entry_id)
     await flat.home.settle()
     assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (HOLIDAY_ROW, False, "holiday")
+
+
+@pytest.mark.parametrize(("down", "ends"), [(HOUR, True), (7 * HOUR, True), (13 * HOUR, False)])
+async def test_an_arrival_while_home_assistant_is_down_is_seen_after_it(
+    flat: Flat, down: timedelta, ends: bool
+) -> None:
+    """Also when the six hours ended meanwhile, but not more than six hours ago."""
+    await flat.start()
+    await set_back(flat, "holiday")
+    await flat.press()
+    entry = flat.hass.config_entries.async_entries(DOMAIN)[0]
+    assert await flat.hass.config_entries.async_unload(entry.entry_id)
+    flat.freezer.tick(down)
+    flat.home.set(PHONE, "home")
+    assert await flat.hass.config_entries.async_setup(entry.entry_id)
+    await flat.home.settle()
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (
+        (SCHEDULE, False, "off") if ends else (HOLIDAY_ROW, False, "holiday")
+    )
+
+
+async def test_one_that_ended_while_home_assistant_was_down_heats_no_more(flat: Flat) -> None:
+    """Not even until Home Assistant has started and judges it, and then it is over."""
+    await flat.start()
+    await set_back(flat, "holiday")
+    await flat.press()
+    entry = flat.hass.config_entries.async_entries(DOMAIN)[0]
+    assert await flat.hass.config_entries.async_unload(entry.entry_id)
+    flat.hass.set_state(CoreState.starting)
+    flat.freezer.tick(7 * HOUR)
+    assert await flat.hass.config_entries.async_setup(entry.entry_id)
+    await flat.home.settle()
+    assert (flat.rooms()[0], flat.on()) == ({"holiday"}, False)
+    flat.hass.set_state(CoreState.running)
+    flat.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await flat.home.settle()
+    assert flat.rooms() == HOLIDAY_ROW
+    await flat.phones("home")
+    assert (flat.rooms(), flat.state(HOLIDAY)) == (HOLIDAY_ROW, "holiday")
+
+
+async def test_a_step_of_the_clock_is_told_although_the_rooms_fail(
+    flat: Flat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steady = 1000.0
+    monkeypatch.setattr(clock_watch, "monotonic", lambda _hass: steady)
+    await flat.start()
+    await set_back(flat, "mode")
+    await flat.press()
+
+    def fails() -> None:
+        raise RuntimeError("invented")
+
+    monkeypatch.setattr(flat.home.runtime(), "evaluate", fails)
+    flat.freezer.tick(-timedelta(days=3))
+    async_fire_time_changed(flat.hass, fire_all=True)
+    await flat.hass.async_block_till_done()
+    assert ir.async_get(flat.hass).async_get_issue(DOMAIN, clock_watch.ISSUE) is not None
 
 
 async def test_a_clock_that_was_days_ahead_does_not_heat_for_days(

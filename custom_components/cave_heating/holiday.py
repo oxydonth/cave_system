@@ -398,14 +398,19 @@ class Holiday:
         self.done |= {span for span in spans if not _known(span, known) and span.end <= now}
         self.spans = spans
 
-    def end_now(self, now: datetime) -> bool:
+    def end_now(self, now: datetime, begun_by: datetime | None = None) -> bool:
         """``button.cave_end_holiday``: end every holiday in effect now (H5). False when none
-        is. One that waits for guest mode ends as well (G6)."""
-        ended = False
-        while (current := self.due_now(now)) is not None:
+        is. One that waits for guest mode ends as well (G6). With ``begun_by`` only those that
+        had begun by then (Z5 of concept section 5.21)."""
+        ending = [
+            Effective(span, source, phase)
+            for span, source in self._candidates()
+            if (phase := self.phase_of(span, now)) in (Phase.HOLIDAY, Phase.WARMUP)
+            and (begun_by is None or span.start <= begun_by)
+        ]
+        for current in ending:
             self._end(current)
-            ended = True
-        return ended
+        return bool(ending)
 
     def _end(self, current: Effective) -> None:
         if current.source is Source.DASHBOARD:

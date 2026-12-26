@@ -1044,12 +1044,12 @@ with `presence` and at least one room without `follows_away: false`.
   A window, a room or the home that is off, a boost, an override and the mould protection rule as
   there. The home mode, `binary_sensor.cave_home_occupied` and `sensor.cave_holiday` do not change,
   so lamps, camera, TV, notes and reminders go on as in an empty home.
-- **It ends at the arrival**, when an entity of `presence` says home after none did since the press:
+- **It ends at the arrival**, when an entity of `presence` that was last read as "not home" says home:
   the home mode `away` becomes `auto`, a holiday that was in effect at the press ends, and the rooms
-  follow their schedule. A tracker that was only lost, or a phone that was home all along, is no
-  arrival; a holiday that began after the press goes on.
-- **After six hours** without anybody everything is as before: away, or the holiday with its dates
-  and its warm-up. With somebody home by then it ends as an arrival.
+  follow their schedule. Each entity counts by itself. A tracker that was only lost, however long, or
+  a phone that was home all along, is no arrival; a holiday that began after the press goes on.
+- **After six hours** without an arrival everything is as before: away, or the holiday with its dates
+  and its warm-up, also with a phone at home that did not arrive.
 - **Taken back** by switching it off, by the home mode `away` or `off`, and by guest mode going on.
 - **Refused** while the home mode is `off`, while guest mode is on, and while the home is not set
   back.
@@ -1530,8 +1530,8 @@ the end of each day, every hour, on every change of the reminder and when Home A
 and for holiday mode the dashboard's switch and dates, its numbers and warm-up switch, the
 holidays last read from the calendar, those ended early, those whose warm-up was told and when a
 warm-up that has begun began, and while
-somebody is on the way home until when, whether a holiday was in effect at the press and whether the
-home was empty since, and for
+somebody is on the way home until when, whether a holiday was in effect at the press and which
+presence entities were last read as "not home", and for
 the airing reminder its switch, the date of its last judgement, the date of a day that waits and
 what it found last (a morning that passed while Home Assistant was down is not made up). For a room with the
 sensor correction it keeps the correction, what it was before the home went away or on holiday, the

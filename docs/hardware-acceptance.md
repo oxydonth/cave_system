@@ -397,6 +397,8 @@ real FRITZ!Box says of a phone on its VPN, and how long real rooms take, they ca
 - [ ] **A phone on the VPN is not at home.** Away, on mobile data with the VPN on and nobody at home:
   the phone's chip under "Who is home" stays grey for ten minutes. If it is coloured, the home counts
   as occupied whenever the VPN is on: the rooms follow their schedule, and "On our way" is not there.
+  In a holiday or with `away` it is there, but the VPN switched off and on again would then end the
+  holiday as an arrival: do not use it, and write that down.
 - [ ] **The tap.** With the home away, tap **On our way**: the sentence with the time appears, and each
   room that follows away shows `warmup` and its own comfort temperature. The lamps, the camera and the
   TV do nothing, and no message comes.

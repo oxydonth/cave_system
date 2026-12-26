@@ -2372,17 +2372,18 @@ class HeatingRuntime:
             holiday = self.holiday is not None and self.holiday.current(now) is not None
             if not holiday and self.home_mode is not HomeMode.AWAY and self.presence_home(now):
                 raise _refused("on_our_way_not_set_back")
-            way.press(now, holiday=holiday, seen=self._on_our_way.seen(now))
+            way.press(now, self._on_our_way.readings(), holiday=holiday)
         self._evaluate()
 
-    def arrived(self, now: datetime, *, holiday: bool) -> None:
+    def arrived(self, now: datetime, holiday: datetime | None) -> None:
         """Somebody who was on the way is home (Z5): the home mode ``away`` ends as by "Back
-        home", and with ``holiday`` every holiday in effect as by its end button (H5)."""
+        home", and every holiday in effect that had begun by ``holiday``, the moment of the press,
+        as by its end button (H5)."""
         if self.home_mode is HomeMode.AWAY:
             self.summer.on_hand(HomeMode.AUTO)
             self.change_home_mode(HomeMode.AUTO)
-        if holiday and self.holiday is not None:
-            self.holiday.end_now(now)
+        if holiday is not None and self.holiday is not None:
+            self.holiday.end_now(now, begun_by=holiday)
 
     # --- Concept section 5.8: the heating insights ---------------------------------------------
 

@@ -162,14 +162,14 @@ You are coming home, perhaps earlier than planned, and the home is set back: nob
 Then:
 
 - **Every room goes to its own comfort temperature at once,** also in a holiday that ends days later. A room with `follows_away: false` keeps its schedule, and a room whose window is open stays off. A flat that has cooled for days needs hours: tap when you set off, not when you are nearly there.
-- **When the first phone listed under `presence` is back on the Wi-Fi, it ends,** and the rooms follow their schedule. The holiday is over then, and `away` is `auto` again. If you come back only for an hour, set the holiday again before you leave.
-- **If nobody arrives, it ends after six hours,** and everything is as before: away, or the holiday with its own end and warm-up. On a longer journey tap later, or tap again.
+- **When the first of the phones listed under `presence` that were away is back on the Wi-Fi, it ends,** and the rooms follow their schedule. The holiday is over then, and `away` is `auto` again. If you come back only for an hour, set the holiday again before you leave.
+- **If nobody arrives, it ends after six hours,** and everything is as before: away, or the holiday with its own end and warm-up. On a longer journey tap later, or tap again. That holds also when a phone was at home all the time: a telephone left there does not keep the home warm. If you are at home in a holiday or `away`, use **End holiday** or **Back home** instead.
 - **Changed your mind?** Tap the sentence. "Leaving now" takes it back as well.
 - **Nothing else notices.** Lamps, camera and TV behave as in an empty home until you are there. No message comes, also not when it ends without you.
 
-The button is missing while somebody counts as home, while guest mode is on (nothing is set back then) and while the heating is off for the summer. A home without `presence` does not have it: "Back home", or "End holiday" on the holiday's card, does the same from afar, without an end.
+The button is missing while somebody counts as home (unless the home mode is `away` or you are on holiday), while guest mode is on (nothing is set back then) and while the heating is off for the summer. A home without `presence` does not have it: "Back home", or "End holiday" on the holiday's card, does the same from afar, without an end.
 
-**Check once** whether your FRITZ!Box shows a phone on its VPN as at home: away, on mobile data with the VPN on, look at the phone's chip under "Who is home". If it is coloured, switching the VPN on counts as coming home: the rooms then follow their schedule, and the button is not there. AVM does not say which it is ([the check](hardware-acceptance.md#41-on-our-way-from-outside)).
+**Check once** whether your FRITZ!Box shows a phone on its VPN as at home: away, on mobile data with the VPN on, look at the phone's chip under "Who is home". If it is coloured, switching the VPN on counts as coming home, and this button is not for you: normally it is not there then, because the home counts as occupied. In a holiday or with `away` it is there all the same, but switching the VPN off and on again after the tap would count as your arrival, end the holiday for good and set `away` to `auto`. Use **End holiday** or **Back home** then. AVM does not say which it is ([the check](hardware-acceptance.md#41-on-our-way-from-outside)).
 
 ## 5. What depends on the internet
 

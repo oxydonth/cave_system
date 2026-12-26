@@ -1156,13 +1156,11 @@ class OnOurWayFeature(Feature[OnOurWay]):
     def store(self) -> Any:
         return self.kept if self.instance is None else self.instance.to_dict()
 
-    def seen(self, now: datetime) -> bool:
-        """Z5: whether an entity of ``presence`` itself says home. One that only counts as home
-        because nothing is heard of it is no arrival."""
-        presence = self.host.presence
-        return any(
-            presence.effective(entity, now) is Presence.HOME for entity in self.host.config.presence
-        )
+    def readings(self) -> dict[str, Presence]:
+        """Z5: what each entity of ``presence`` said last, for as long as nothing is heard of it:
+        an outage of any length is no reading."""
+        last = self.host.presence.last
+        return {entity: last[entity] for entity in self.host.config.presence if entity in last}
 
     def read_home(self, now: datetime) -> None:
         """The run up to now. Nothing ends before Home Assistant has finished starting, when the
@@ -1173,9 +1171,9 @@ class OnOurWayFeature(Feature[OnOurWay]):
         if host.guest_on or host.home_mode is HomeMode.OFF:  # Z7
             way.cancel()
             return
-        finished = way.step(now, self.seen(now))
+        finished = way.step(now, self.readings())
         if finished is not None and finished.end is End.ARRIVED:
-            host.arrived(now, holiday=finished.holiday)
+            host.arrived(now, finished.holiday)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         return [] if self.instance is None else [self.instance.next_deadline()]
