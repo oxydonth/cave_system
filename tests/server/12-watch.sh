@@ -5,12 +5,15 @@
 # five minutes as the service user; after fifteen minutes one alert arrives and no second one;
 # after `cave up` the all-clear. Nothing else touches the machine while the incident lasts, except
 # what only reads or cannot change the stack: the answers to hardware-acceptance 6.1 and 6.8.
+#
+# It runs on a machine of its own (server-rehearsal.yml), right after the setup parts, beside the
+# machine with every other part: the system freshly installed from the commit under test.
 
 . "$(dirname "$0")/lib.sh"
 part watch
 
 DATA=$(state_dir)
-HOME_ASSISTANT=$(vm "sudo docker inspect --format '{{.Config.Image}}' cave-homeassistant-1")
+HOME_ASSISTANT=$(home_assistant_image)
 
 machine_time() {
   vm 'date +%s'
@@ -82,26 +85,6 @@ gaps_are_five_minutes() {
   done
 }
 
-# hardware-acceptance 6.8: one line per repository and tag, the digest in the last column.
-image_listing() {
-  vm "sudo docker image ls --digests --format '{{.Repository}}\t{{.Tag}}\t{{.Digest}}'"
-}
-
-listing_as_documented() {
-  local listing
-  listing=$(image_listing) || return 1
-  printf '%s\n' "${listing}"
-  # Every image here was pulled, so every line has a digest; Home Assistant's has its own line.
-  # compose.yaml pins it as name:tag@digest (work package 53): Docker lists such an image with
-  # its tag or, as on the rehearsal's machine, with the tag <none>, and with the pinned digest.
-  local pinned=${HOME_ASSISTANT%@*} digest='sha256:[0-9a-f]{64}' tag
-  tag=${pinned##*:}
-  [ "${pinned}" = "${HOME_ASSISTANT}" ] || { digest=${HOME_ASSISTANT#*@}; tag="(${tag}|<none>)"; }
-  awk -F '\t' 'NF != 3 || $3 !~ /^sha256:[0-9a-f]{64}$/ { bad = 1; print "not as documented: " $0 } END { exit bad }' \
-    <<< "${listing}" &&
-    grep -qE "^${pinned%:*}"$'\t'"${tag}"$'\t'"${digest}\$" <<< "${listing}"
-}
-
 removal_refused() {
   vm "sudo docker image rm ${HOME_ASSISTANT}"
   local status=$?
@@ -116,6 +99,7 @@ runuser_home() {
 }
 
 alerts_before=$(alert_count)
+check "no alert came before this part: the installation sent none" equals 0 echo "${alerts_before}"
 check "the watch has no incident open" lacks '"alerted": [0-9]' watch_memory
 incident_started=$(machine_time)
 step "stop Home Assistant's container without cave (sudo docker stop cave-homeassistant-1)" \
@@ -123,7 +107,7 @@ step "stop Home Assistant's container without cave (sudo docker stop cave-homeas
 
 # While the incident lasts, only what reads or is refused.
 check "docker image ls --digests prints one line per repository and tag, digest last (6.8)" \
-  listing_as_documented
+  image_listing_as_documented
 # Docker words the refusal by how the image is named: for name:tag "container … is using its
 # referenced image", for a digest pin "image is being used by stopped container …".
 check "docker image rm refuses the image of a stopped container (6.8)" \
@@ -173,9 +157,4 @@ check "the alerts of this part: not healthy, then healthy again" \
     "cave-server: healthy again (token: true)")" \
   alert_titles_after "${alerts_before}"
 check "the URL's token is in no journal" equals 0 token_in_the_journal
-# Every alert of the parts before is checked, in order, at the end of the part down-up, which runs
-# whenever this part does and also when a pull request skips this one; here only that none came
-# in between.
-check "no alert came between the part down-up and this part" \
-  equals "$(recall alerts-after-down-up)" echo "${alerts_before}"
 echo "The all-clear came $(( $(alerts | tail -n 1 | jq -r '.time | floor') - up_at )) s after cave up."

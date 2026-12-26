@@ -6,7 +6,11 @@ name: CI
 #
 #   lint   static checks (zizmor among them), the version check, the document check, the
 #          provision-host dry run, and which kind of change this is (below)
-#   test   the test suite on Python 3.14 and 3.11, the device matrix, hassfest
+#   test 1/3, 2/3, 3/3
+#          the test suite on Python 3.14 in three parts side by side, for wall time; the last one
+#          also on Python 3.11 (tests/ops), and hassfest
+#   test   the parts put together: that every test of the suite ran, in exactly one of them; the
+#          device matrix; the coverage of the whole suite
 #   e2e    e2e.yml, everything with containers, in four jobs side by side: the stack check
 #          (.github/actions/stack), the simulator check (.github/actions/sim), the cards alone in
 #          a browser and first-run setup in one; the scenarios on the demo in three parts, one of
@@ -98,7 +102,7 @@ jobs:
           if [ "${code}" = true ]; then
             echo "Code changed: every job runs."
           else
-            echo "Only Markdown files changed: test and e2e are skipped."
+            echo "Only Markdown files changed: the tests and e2e are skipped."
           fi
           echo "code=${code}" >> "${GITHUB_OUTPUT}"
 
@@ -117,7 +121,7 @@ jobs:
       - run: make versions
         if: ${{ !cancelled() }}
       # tests/docs: links, `cave` commands and repository paths in every Markdown file. It also runs
-      # with the whole suite in `test`; here it is the check a change of documents gets.
+      # with the whole suite in the test jobs; here it is the check a change of documents gets.
       - name: Document check
         if: ${{ !cancelled() }}
         run: uv run --locked pytest tests/docs -p no:cacheprovider
@@ -164,18 +168,34 @@ jobs:
           test ! -e /var/lib/cave
           test ! -e /opt/cave
 
-  test:
-    name: test
+  test-part:
+    name: test ${{ matrix.part }}/${{ strategy.job-total }}
     needs: lint
     if: ${{ !cancelled() && needs.lint.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
-    # The job took 15 to 19 minutes on a standard runner on 22 December 2026 (the suite, the
-    # Python 3.11 tests, the device matrix and hassfest); the synthetic day of tests/packages
-    # comes on top. 15 cut a green run off in hassfest on 11 December 2026, and 25 two of them on
-    # 23 December 2026, when `make test` alone took 22 minutes on a slow runner. The same day the
-    # suite came to need about 30 % less of the processor (tests/conftest.py); how long it takes
-    # still differs by more than half from one runner to the next, so the limit stays.
-    timeout-minutes: 35
+    # In one job the suite took 13 to 25 minutes on 26 December 2026, the Python 3.11 tests 1.5 to
+    # 2; how long they take differs by almost a factor of two from one runner to the next. A part
+    # should take 6 to 11 minutes, so the limit leaves a slow runner twice its time.
+    timeout-minutes: 25
+    strategy:
+      # Each part runs to its end, so that one run shows every failing test.
+      fail-fast: false
+      matrix:
+        # The parts of the suite: `make test TEST_PART=<part>/<number of parts>` below, balanced by
+        # the measured time of each test file (tests/pipeline/shard.py). A fourth part is a fourth
+        # entry here. What the job runs besides the suite (`extras`) goes with the last part, which
+        # shard.py gives that much less of the suite (LAST_PART_HEAD_START).
+        # tests/pipeline/test_ci.py holds this list and shard.py together.
+        include:
+          - part: 1
+            extras: false
+          - part: 2
+            extras: false
+          - part: 3
+            extras: true
+    outputs:
+      # How many parts there are, for the job `test`; every part says the same.
+      parts: ${{ strategy.job-total }}
     # Runs the official hassfest image directly instead of through home-assistant/actions,
     # whose action.yml uses the untagged :latest image: a new Home Assistant release could
     # then turn this job red with no change here. The Home Assistant version appears in
@@ -216,43 +236,102 @@ jobs:
           cache-dependency-glob: uv.lock
           cache-python: true
       - run: make setup
-      # The wmbusmeters image of compose.yaml, which the radio tests run (tests/sim/wmbus_rig.py,
-      # work package 30): pulled here through retry.sh, so that no test pulls it itself.
+      # In every part, whichever of them the tests that need it fall into: the wmbusmeters image of
+      # compose.yaml, which the radio tests run (tests/sim/wmbus_rig.py, work package 30), pulled
+      # here through retry.sh, so that no test pulls it itself.
       - name: Pull the wmbusmeters image
         run: |
           image="$(uv run --locked python -c \
             'import yaml; print(yaml.safe_load(open("compose.yaml"))["services"]["wmbusmeters"]["image"])')"
           .github/actions/retry.sh docker pull --quiet "${image}"
-      # The tools of `cave offsite` (work package 75), from Ubuntu: its tests run them for real
-      # against rclone's local backend, and fail here when they are not there.
+      # The tools of `cave offsite` (work package 75), from Ubuntu, in every part as well: its tests
+      # run them for real against rclone's local backend, and fail here when they are not there.
       - name: Install age and rclone
         run: |
           .github/actions/retry.sh sudo apt-get update
           .github/actions/retry.sh sudo apt-get install -y --no-install-recommends age rclone
       # In parallel, one worker per CPU of the runner (PYTEST_WORKERS in the Makefile). The log
-      # ends with the slowest tests, for whoever looks for where the time goes.
-      - run: make test
+      # ends with the slowest tests, for whoever looks for where the time goes. Without the coverage
+      # of the part, which says nothing on its own: the job `test` reports the suite's.
+      - name: The suite, part ${{ matrix.part }} of ${{ strategy.job-total }}
         env:
-          PYTEST_ADDOPTS: --junitxml=test-results.xml --durations=30
+          TEST_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          PYTEST_ADDOPTS: --junitxml=test-parts/part-${{ matrix.part }}.xml --durations=30
+          COVERAGE_FILE: test-parts/coverage-${{ matrix.part }}
           CAVE_REQUIRE_OFFSITE_TOOLS: "1"
+        run: |
+          mkdir -p test-parts
+          make test COV_REPORT=
+      # For the job `test`: the JUnit XML (each test's name, outcome, time and, when it failed, the
+      # message that the log above has too) and the coverage (which lines of the repository ran).
+      # `overwrite`: a part run again in the same run ("Re-run failed jobs") replaces its results.
+      - name: Keep the part's results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-part-${{ matrix.part }}
+          path: test-parts
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       # The `cave` command must also run on the oldest Python it supports, without Home Assistant.
       - run: make test-py311
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.extras }}
         env:
           CAVE_REQUIRE_OFFSITE_TOOLS: "1"
+      - name: hassfest
+        if: ${{ !cancelled() && matrix.extras }}
+        run: |
+          .github/actions/retry.sh docker pull --quiet "${HASSFEST_IMAGE}"
+          docker run --rm -v "${GITHUB_WORKSPACE}:/github/workspace" "${HASSFEST_IMAGE}"
+
+  test:
+    name: test
+    needs: [lint, test-part]
+    # Also when a part failed: this says which tests did not run, and shows the device matrix.
+    if: ${{ !cancelled() && needs.lint.outputs.code == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-python: true
+      - run: make setup
+      - name: The results of every part
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-part-*
+          path: test-parts
+          merge-multiple: true
+      # Collects the suite once more and compares it with what the parts ran. It fails when a test
+      # ran in no part or in two, also when every part was green, and puts the parts' results into
+      # one file. The log ends with the slowest tests and the time of each long file (shard.py).
+      - name: Every test of the suite ran in exactly one part
+        # An explicit `bash` runs with pipefail, so the script's exit status survives the tee.
+        shell: bash
+        env:
+          PARTS: ${{ needs.test-part.outputs.parts }}
+        run: |
+          uv run --locked python -m tests.pipeline.results test-parts "${PARTS}" test-results.xml |
+            tee -a "${GITHUB_STEP_SUMMARY}"
       # The device-by-capability matrix of the device integration tests (WP7), in the job
       # summary of every run and in the log. It fails on a capability, or a declared variant,
       # without a test for a device it applies to.
       - name: Device matrix
         if: ${{ !cancelled() }}
-        # An explicit `bash` runs with pipefail, so the script's exit status survives the tee.
         shell: bash
         run: uv run --locked python -m tests.devices.matrix test-results.xml | tee -a "${GITHUB_STEP_SUMMARY}"
-      - name: hassfest
+      - name: Coverage of the whole suite
         if: ${{ !cancelled() }}
         run: |
-          .github/actions/retry.sh docker pull --quiet "${HASSFEST_IMAGE}"
-          docker run --rm -v "${GITHUB_WORKSPACE}:/github/workspace" "${HASSFEST_IMAGE}"
+          uv run --locked coverage combine test-parts/coverage-*
+          uv run --locked coverage report
 
   e2e:
     name: e2e
@@ -311,7 +390,7 @@ jobs:
     # skipped. A failed or cancelled job always fails it, and so does a skipped one in any other
     # case. The list of jobs is `needs`; it is the only place to edit.
     if: always()
-    needs: [lint, test, e2e]
+    needs: [lint, test-part, test, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
