@@ -453,11 +453,7 @@ async def test_leaving_switches_the_tv_off_with_one_key(
 
 @pytest.mark.parametrize(
     ("entity", "through"),
-    [
-        (entity, through)
-        for entity in AT_HOME
-        for through in ("unavailable", "unknown", None)
-    ],
+    [(entity, through) for entity in AT_HOME for through in ("unavailable", "unknown", None)],
 )
 async def test_a_blip_is_no_leaving(house: Home, entity: str, through: str | None) -> None:
     await at_home(house)
