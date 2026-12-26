@@ -28,7 +28,7 @@ It never changes the home mode or a room's state: all it gives is a target for r
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
@@ -398,15 +398,20 @@ class Holiday:
         self.done |= {span for span in spans if not _known(span, known) and span.end <= now}
         self.spans = spans
 
-    def end_now(self, now: datetime, begun_by: datetime | None = None) -> bool:
-        """``button.cave_end_holiday``: end every holiday in effect now (H5). False when none
-        is. One that waits for guest mode ends as well (G6). With ``begun_by`` only those that
-        had begun by then (Z5 of concept section 5.21)."""
-        ending = [
+    def in_effect(self, now: datetime) -> list[Effective]:
+        """Every holiday in effect at ``now``, whether it waits or not, the dashboard's first."""
+        return [
             Effective(span, source, phase)
             for span, source in self._candidates()
             if (phase := self.phase_of(span, now)) in (Phase.HOLIDAY, Phase.WARMUP)
-            and (begun_by is None or span.start <= begun_by)
+        ]
+
+    def end_now(self, now: datetime, ends: Collection[datetime] | None = None) -> bool:
+        """``button.cave_end_holiday``: end every holiday in effect now (H5). False when none
+        is. One that waits for guest mode ends as well (G6). With ``ends`` only those that end at
+        one of these moments, by which a holiday is known (Z5 of concept section 5.21)."""
+        ending = [
+            current for current in self.in_effect(now) if ends is None or current.span.end in ends
         ]
         for current in ending:
             self._end(current)

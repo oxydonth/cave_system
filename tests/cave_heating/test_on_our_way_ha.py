@@ -6,7 +6,8 @@ date is synthetic, in 2030, in Europe/Berlin.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -556,6 +557,54 @@ async def test_the_arrival_ends_only_the_holiday_of_the_press(flat: Flat, hours:
     assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (HOLIDAY_ROW, False, "holiday")
 
 
+def day(number: int) -> datetime:
+    """Midnight of a day in January, where one all-day event ends and the next begins."""
+    return datetime(2030, 1, number, tzinfo=ZONE)
+
+
+@pytest.mark.parametrize("change", ["none", "the end moves", "restarts"])
+@pytest.mark.parametrize(
+    "bounds", [(9, 13, 20), (9, 12, 13, 20), (9, 10, 11, 12, 13, 14, 15)], ids=len
+)
+async def test_the_arrival_ends_a_holiday_of_several_events_of_which_the_first_are_over(
+    flat: Flat, bounds: tuple[int, ...], change: str
+) -> None:
+    """The calendar is read from two hours ago on, so the holiday seems to begin at a later event
+    from then on, after the press. It is known by its end, also when that is moved meanwhile."""
+    events = [event(day(a), day(b)) for a, b in pairwise(bounds)]
+    calendar = await add_calendar(flat.hass, *events)
+    await flat.start(heating(holiday={"calendar": CALENDAR, "title": "holiday"}))
+    await flat.leave()
+    await flat.until(day(12) + 22 * HOUR)
+    assert flat.rooms() == HOLIDAY_ROW
+    await flat.press()
+    if change == "the end moves":
+        await flat.pass_time(HOUR)
+        calendar.change(*events, event(day(bounds[-1]), day(bounds[-1] + 2)))
+        await flat.home.settle()
+    for _ in range(3):
+        await flat.pass_time(90 * MIN)
+        if change == "restarts":
+            await flat.restart()
+    begins = dt_util.parse_datetime(flat.home.state(HOLIDAY).attributes["start"])
+    assert begins is not None
+    assert begins == day(13), "the test's own premise"
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (WARM, True, "holiday")
+
+    await flat.phones("home")
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (SCHEDULE, False, "off")
+
+
+async def test_the_arrival_ends_the_calendars_holiday_under_the_dashboards(flat: Flat) -> None:
+    """Both were in effect at the press (H5)."""
+    await add_calendar(flat.hass, event(day(9), day(25)))
+    await flat.start(heating(holiday={"calendar": CALENDAR, "title": "holiday"}))
+    await set_back(flat, "holiday")
+    await flat.press()
+    await flat.phones("home")
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (SCHEDULE, False, "off")
+
+
 async def test_the_arrival_ends_the_holiday_whose_end_was_moved_meanwhile(flat: Flat) -> None:
     await flat.start()
     await set_back(flat, "holiday")
@@ -819,7 +868,7 @@ async def test_a_restart_keeps_it_and_its_end_and_the_arrival(
     await flat.restart()
     assert hass_storage[STORAGE_KEY]["data"]["on_our_way"] == {
         "until": until,
-        "holiday": how == "holiday",
+        "holidays": [END.astimezone(UTC).isoformat()] if how == "holiday" else [],
         "away": [PHONE, PHONE_2],
     }
     assert (flat.rooms(), flat.on()) == (WARM, True)
@@ -900,6 +949,30 @@ async def test_one_that_ended_while_home_assistant_was_down_heats_no_more(flat: 
     assert flat.rooms() == HOLIDAY_ROW
     await flat.phones("home")
     assert (flat.rooms(), flat.state(HOLIDAY)) == (HOLIDAY_ROW, "holiday")
+
+
+@pytest.mark.parametrize("read", [True, False], ids=["read before the check", "at the check"])
+async def test_a_clock_that_is_moved_forward_lengthens_no_absence(
+    flat: Flat, monkeypatch: pytest.MonkeyPatch, read: bool
+) -> None:
+    """A phone at home drops off the Wi-Fi for a few minutes, and the clock is set right in them;
+    the check of the clock comes up to a minute later than the phone's next reading."""
+    steady = 1000.0
+    monkeypatch.setattr(clock_watch, "monotonic", lambda _hass: steady)
+    await flat.start()
+    await set_back(flat, "holiday")
+    await flat.phones("home", PHONE_2)
+    await flat.press()
+    await flat.phones("not_home", PHONE_2)
+    steady += 60
+    await flat.pass_time(MIN)
+    flat.freezer.tick(2 * HOUR)
+    if not read:
+        steady += 60
+        async_fire_time_changed(flat.hass, fire_all=True)
+        await flat.home.settle()
+    await flat.phones("home", PHONE_2)
+    assert (flat.on(), flat.state(HOLIDAY)) == (True, "holiday")
 
 
 async def test_a_step_of_the_clock_is_told_although_the_rooms_fail(

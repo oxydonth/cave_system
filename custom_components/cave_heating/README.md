@@ -1566,7 +1566,7 @@ the end of each day, every hour, on every change of the reminder and when Home A
 and for holiday mode the dashboard's switch and dates, its numbers and warm-up switch, the
 holidays last read from the calendar, those ended early, those whose warm-up was told and when a
 warm-up that has begun began, and while
-somebody is on the way home until when, whether a holiday was in effect at the press and which
+somebody is on the way home until when, the ends of the holidays in effect at the press and which
 presence entities arrive with their next "home", and for
 the airing reminder its switch, the date of its last judgement, the date of a day that waits and
 what it found last (a morning that passed while Home Assistant was down is not made up). For a room with the
