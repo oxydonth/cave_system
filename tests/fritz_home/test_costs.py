@@ -43,13 +43,14 @@ def local(year: int, month: int, day: int, hour: int = 10, minute: int = 0) -> d
 
 
 async def start(home: FritzHome, costs: dict[str, Any], *, at: datetime) -> None:
-    """The FRITZ! home with its heating at ``at``, then the costs as ``./cave apply`` sets them."""
+    """The FRITZ! home with its heating at ``at``, then the costs as ``./cave apply`` sets them,
+    until their start-up work, a background task that asks the recorder, is over."""
     home.freezer.move_to(at - timedelta(hours=1))
     await home.start_home(at=(at.hour, at.minute))
     await home.settle()
     await home.hass.async_add_executor_job(write_applied, home.hass, "costs.yaml", costs)
     assert await async_setup_component(home.hass, DOMAIN, {DOMAIN: None})
-    await home.hass.async_block_till_done()
+    await home.hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def year_of_readings(hass: HomeAssistant) -> None:
@@ -210,7 +211,9 @@ async def test_a_bill_entered_later_prices_its_period_again_and_no_other(home: F
         home.hass, "costs.yaml", with_factors(config_data(prices=prices, bills=[BILL_2025]))
     )
     await call(home.hass, "reload")
-    await home.hass.async_block_till_done()
+    # Their start-up work again: a test that ends before it leaves its question to the recorder's
+    # database in memory, which is gone by then ("no such table").
+    await home.hass.async_block_till_done(wait_background_tasks=True)
     assert cost(home.hass, "home", "previous_period") == ("354.96", "billed")
     # January 2026 stays at the metering company's price; only its base share, unknown before,
     # now comes from the bill of 2025, provisionally.
