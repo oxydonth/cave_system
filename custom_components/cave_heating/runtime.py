@@ -3263,13 +3263,15 @@ class HeatingRuntime:
             wanted[f"missing_calendar_{calendar}"] = ("missing_calendar", {"entity": calendar})
         public = self._days_off.calendar
         if self._started and public is not None:
+            # DO8: Home Assistant adds the IDs of the notices to a diagnostics download, and the
+            # calendar's name usually holds the region. So it stands in the placeholders only.
             if self.hass.states.get(public) is None:
-                wanted[f"missing_public_holidays_{public}"] = (
+                wanted["missing_public_holidays"] = (
                     "missing_public_holidays",
                     {"entity": public},
                 )
             elif self._days_off.lists_workdays():
-                wanted[f"calendar_of_workdays_{public}"] = (
+                wanted["calendar_of_workdays"] = (
                     "calendar_of_workdays",
                     {"entity": public},
                 )

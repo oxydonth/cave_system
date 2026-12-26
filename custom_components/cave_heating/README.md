@@ -404,10 +404,11 @@ from what is wanted for `budget_exhausted_hours`, `book_waits` while the clock i
 calendar (`holiday.calendar`) that Home Assistant does not have: holidays already read from it stay
 in effect, and the dashboard's holiday works as before. `missing_guest_helper_<entity>` says that
 Home Assistant does not have the helper of `guest_mode`; `missing_guest_helper_on_<entity>` that its
-last reading was `on`, so that guest mode is still on. `missing_public_holidays_<entity>` says that
+last reading was `on`, so that guest mode is still on. `missing_public_holidays` says that
 Home Assistant does not have the calendar of `days_off.public_holidays`: what was read from it still
-counts, later public holidays are ordinary weekdays. `calendar_of_workdays_<entity>` says that this
-calendar is the Workday integration's, which lists the days that are worked and is not read. `stored_state_unreadable` names every part
+counts, later public holidays are ordinary weekdays. `calendar_of_workdays` says that this
+calendar is the Workday integration's, which lists the days that are worked and is not read. Neither ID
+names the calendar, because Home Assistant adds the IDs to a diagnostics download. `stored_state_unreadable` names every part
 of what the integration keeps in `.storage` that it could not read at a start (the state file
 `cave_heating.state` as a whole, or one part of it such as a room, the insights or the pre-heat,
 the book of days or one of its days,

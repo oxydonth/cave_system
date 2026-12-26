@@ -61,7 +61,7 @@
 
 **State file.** A part `days_off` of its own: the dates, what was read from the calendar, and the weeks. A file of the release before has no such part and is read as it is. The release before drops the part, and refuses a `heating.yaml` with the key, as for every new key: it is taken out before going back.
 
-**Privacy.** A day off says that somebody is at home by day, and public holidays say in which region. The diagnostics hold neither the dates nor the calendar, only which rooms' weeks were read, and with the block configured they leave out of the pre-heat when a comfort period began, which start is being heated for and which one is held. The log names no date.
+**Privacy.** A day off says that somebody is at home by day, and public holidays say in which region. The diagnostics hold neither the dates nor the calendar, only which rooms' weeks were read, and with the block configured they leave out of the pre-heat when a comfort period began, which start is being heated for and which one is held. The log names neither a date nor the calendar.
 
 **Optional, off without the block** `days_off` in `heating.yaml`; `days_off: {}` gives the two switches alone.
 

@@ -617,6 +617,54 @@ async def test_the_diagnostics_and_the_log_name_no_date(
     assert CALENDAR not in str(shown)
 
 
+@pytest.mark.parametrize("notice", ["missing_public_holidays", "calendar_of_workdays"])
+async def test_a_repair_notice_names_the_calendar_to_the_household_only(
+    hass: HomeAssistant, flat: Flat, notice: str
+) -> None:
+    """Home Assistant adds every notice of the integration, as ``to_json`` gives it, to a
+    diagnostics download, and the calendar's name usually holds the region."""
+    if notice == "calendar_of_workdays":
+        er.async_get(hass).async_get_or_create(
+            "calendar", "workday", "one", suggested_object_id="holidays"
+        )
+        flat.home.set(CALENDAR, "on")
+    await flat.helper()
+    await flat.start({"public_holidays": CALENDAR})
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, notice)
+    assert issue is not None
+    assert issue.translation_placeholders == {"entity": CALENDAR}
+    assert CALENDAR not in str(issue.to_json())
+
+
+async def test_the_log_does_not_name_a_calendar_that_fails(
+    hass: HomeAssistant, flat: Flat, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="custom_components.cave_heating")
+    await flat.helper()
+    calendar = await add_calendar(hass, public())
+    calendar.fail = True
+    await flat.start({"public_holidays": CALENDAR})
+    said = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("custom_components.cave_heating")
+    ]
+    assert any("public holidays could not be read" in text for text in said)
+    assert not any(CALENDAR in text for text in said)
+
+
+async def test_a_late_answer_of_a_calendar_that_is_no_longer_named_counts_for_nothing(
+    hass: HomeAssistant, flat: Flat
+) -> None:
+    await flat.helper()
+    calendar = await add_calendar(hass, public())
+    await flat.start({})
+    asked = len(calendar.asked)
+    await flat.home.runtime()._days_off._read_calendar(CALENDAR, at(8, "13:00"))
+    assert len(calendar.asked) == asked + 1, "it was asked and answered"
+    assert flat.home.runtime().days_off.public is None
+
+
 async def test_an_error_in_the_days_off_leaves_the_room_on_its_helper(
     flat: Flat, monkeypatch: pytest.MonkeyPatch
 ) -> None:

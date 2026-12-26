@@ -250,7 +250,9 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
                     },
                 )
         except Exception as err:  # what was last read stands
-            _LOGGER.info("The calendar %s could not be read: %r", calendar, err)
+            _LOGGER.info(
+                "The calendar of the public holidays could not be read: %s", type(err).__name__
+            )
         finally:
             self._asking = False
         events = answer.get("events") if isinstance(answer, Mapping) else None
