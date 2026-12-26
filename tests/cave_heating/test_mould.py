@@ -758,13 +758,13 @@ def test_rows_1_to_3_still_turn_the_radiators_off_and_show_row_4a() -> None:
     assert decision(16.0, window_paused=True) == (16.0, Preset.ECO, Reason.WINDOW, False)
 
 
-HOLIDAY = HolidayTarget(temperature=8.0, warmup=False)
-WARMUP = HolidayTarget(temperature=26.0, warmup=True)
+HOLIDAY = HolidayTarget(temperature=8.0)
+WARMUP = HolidayTarget(temperature=None)
 
 
 def test_row_4a_raises_the_holiday_and_leaves_its_warmup_alone() -> None:
     """Row 4a before rows 4b and 4c (section 5.11): the holiday's 8 °C is raised, with its preset
-    ``away``; the warm-up's 26 °C is above the floor."""
+    ``away``; the warm-up's comfort temperature is above the floor."""
     assert decision(None, holiday=HOLIDAY) == (8.0, Preset.AWAY, Reason.HOLIDAY, True)
     assert decision(16.0, holiday=HOLIDAY) == (16.0, Preset.AWAY, Reason.MOULD, True)
     assert decision(16.0, holiday=HOLIDAY, away=True, schedule_is_on=True) == (
@@ -773,10 +773,12 @@ def test_row_4a_raises_the_holiday_and_leaves_its_warmup_alone() -> None:
         Reason.MOULD,
         True,
     ), "the holiday, not away or the schedule, is what is raised"
-    warm = HolidayTarget(temperature=18.0, warmup=False)
+    warm = HolidayTarget(temperature=18.0)
     assert decision(16.0, holiday=warm) == (18.0, Preset.AWAY, Reason.HOLIDAY, True)
-    assert decision(16.0, holiday=WARMUP) == (26.0, Preset.BOOST, Reason.WARMUP, True)
-    assert decision(None, holiday=WARMUP) == (26.0, Preset.BOOST, Reason.WARMUP, True)
+    assert decision(16.0, holiday=WARMUP) == (21.0, Preset.COMFORT, Reason.WARMUP, True)
+    assert decision(None, holiday=WARMUP) == (21.0, Preset.COMFORT, Reason.WARMUP, True)
+    cool = room_state(comfort=15.0)
+    assert decision(16.0, room=cool, holiday=WARMUP) == (16.0, Preset.COMFORT, Reason.MOULD, True)
 
 
 @pytest.mark.parametrize("holiday", [HOLIDAY, WARMUP])
@@ -800,7 +802,7 @@ def test_a_boost_and_an_override_win_over_the_holiday_and_row_4a(holiday: Holida
 
 @pytest.mark.parametrize(
     ("holiday", "shown"),
-    [(HOLIDAY, (16.0, Preset.AWAY)), (WARMUP, (26.0, Preset.BOOST))],
+    [(HOLIDAY, (16.0, Preset.AWAY)), (WARMUP, (21.0, Preset.COMFORT))],
 )
 def test_rows_1_to_3_still_turn_the_radiators_off_during_a_holiday_with_row_4a(
     holiday: HolidayTarget, shown: tuple[float, Preset]

@@ -754,6 +754,10 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "The warm-up for the return begins at {begins}.",
         "Beginn des Aufheizens für die Rückkehr: {begins}.",
     ),
+    "holiday_warmup_latest": _(
+        "The warm-up for the return begins at {begins} at the latest.",
+        "Spätester Beginn des Aufheizens für die Rückkehr: {begins}.",
+    ),
     "holiday_no_warmup": _(
         "No warm-up: the holiday temperature holds until the end.",
         "Kein Aufheizen: Die Urlaubstemperatur gilt bis zum Ende.",

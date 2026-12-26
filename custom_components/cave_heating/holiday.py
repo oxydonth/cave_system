@@ -14,6 +14,9 @@ tells through ``script.cave_notify``.
   holiday temperature from its start, the warm-up from its end less the lead until its end plus
   ``wait_after_end``, then over (H2, H3); someone home during the warm-up ends every holiday in
   effect (H5).
+* The warm-up begins before the lead when the rooms need longer by what the pre-heat has learnt
+  (:attr:`Holiday.needs`), at most ``EARLIEST`` before the end; once begun it stays begun for that
+  end (H3).
 * Every moment is kept in UTC, so that the lead and the wait are real hours also across a change
   of the clocks to or from summer time (H10).
 * A holiday is known by its end, the return: one from the calendar that was ended early, or whose
@@ -25,7 +28,7 @@ It never changes the home mode or a room's state: all it gives is a target for r
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
@@ -38,9 +41,13 @@ from .texts import say
 # The defaults of the entities (concept section 5.11). 8 °C is the lowest target a FRITZ!Smart
 # Thermo 302 takes in heat mode; lower targets are clamped to it anyway (section 5.5).
 DEFAULT_TEMPERATURE: Final = 8.0
-DEFAULT_WARMUP_TEMPERATURE: Final = 26.0
 DEFAULT_WARMUP_LEAD: Final = timedelta(hours=7)
 WARMUP_LEAD_MOST: Final = timedelta(hours=48)
+# H3: the rooms may ask for the warm-up at most this long before the end, so that one wrong model
+# does not heat an empty home for days. A longer lead set by hand stays as set.
+EARLIEST: Final = timedelta(hours=12)
+# H3, H10: how far a clock may step back behind the earliest beginning with the warm-up still begun.
+CLOCK_SLACK: Final = timedelta(hours=2)
 DEFAULT_WAIT: Final = timedelta(hours=2)
 WAIT_MOST: Final = timedelta(hours=24)
 # H7: the notification's id below ``cave_heating_``, and its title, which says nothing of a holiday.
@@ -205,7 +212,6 @@ class Holiday:
         self.zone = zone
         self.temperature = DEFAULT_TEMPERATURE
         self.warmup = True
-        self.warmup_temperature = DEFAULT_WARMUP_TEMPERATURE
         self.warmup_lead = DEFAULT_WARMUP_LEAD
         # The dashboard's holiday: its switch and its two dates, also while it is off.
         self.armed = False
@@ -216,6 +222,11 @@ class Holiday:
         self.spans: tuple[Span, ...] = ()
         self.done: set[Span] = set()
         self.told: set[Span] = set()
+        # The warm-ups that have begun: each from its beginning to its holiday's end (H3).
+        self.begun: set[Span] = set()
+        # H3: when the rooms need the warm-up to begin for a return at the first argument, as they
+        # are at the second; None while no room asks. Set by the controller.
+        self.needs: Callable[[datetime, datetime], datetime | None] = lambda _end, _now: None
         # G6 of concept section 5.19: while guest mode is on, a holiday waits as planned. Set at
         # every evaluation and never stored.
         self.waiting = False
@@ -235,20 +246,30 @@ class Holiday:
         return span.end + (self.config.wait_after_end if self.warmup else timedelta(0))
 
     def warmup_from(self, span: Span) -> datetime | None:
-        """When the warm-up begins: the end less the lead, not before the start; None while the
-        warm-up is switched off."""
+        """When the warm-up began, or begins at the latest: the end less the lead, not before
+        the start; None while the warm-up is switched off."""
         if not self.warmup:
             return None
-        return max(span.start, span.end - self.warmup_lead)
+        begun = next((item.start for item in self.begun if item.end == span.end), None)
+        return max(span.start, span.end - self.warmup_lead if begun is None else begun)
+
+    def _stays_begun(self, span: Span, now: datetime) -> bool:
+        """Whether the warm-up of ``span`` has begun and stays so at ``now`` (H3), whatever the
+        rooms, their sensors or the clock do since. Not much further from the end than a warm-up
+        may begin: a clock that was days ahead and is set right does not heat for days."""
+        most = max(self.warmup_lead, EARLIEST) + CLOCK_SLACK
+        return _known(span, self.begun) and now >= span.end - most
 
     def phase_of(self, span: Span, now: datetime) -> Phase:
-        """The holiday's phase at ``now``, from the time alone."""
+        """The holiday's phase at ``now``, from the time and whether its warm-up has begun."""
         if now < span.start:
             return Phase.PLANNED
         if now >= self.over_at(span):
             return Phase.OFF
-        begins = self.warmup_from(span)
-        return Phase.WARMUP if begins is not None and now >= begins else Phase.HOLIDAY
+        if not self.warmup:
+            return Phase.HOLIDAY
+        due = now >= span.end - self.warmup_lead or self._stays_begun(span, now)
+        return Phase.WARMUP if due else Phase.HOLIDAY
 
     def dashboard(self) -> Span | None:
         """The dashboard's holiday while its switch is on."""
@@ -289,17 +310,32 @@ class Holiday:
         return Effective(span, source, Phase.PLANNED)
 
     def target(self, now: datetime) -> HolidayTarget | None:
-        """Rows 4b and 4c: the holiday temperature, or the warm-up's; None without a holiday."""
+        """Rows 4b and 4c: the holiday temperature, or the warm-up; None without a holiday."""
         current = self.current(now)
         if current is None:
             return None
-        if current.phase is Phase.WARMUP:
-            return HolidayTarget(self.warmup_temperature, warmup=True)
-        return HolidayTarget(self.temperature, warmup=False)
+        return HolidayTarget(None if current.phase is Phase.WARMUP else self.temperature)
+
+    def _needed(self, now: datetime) -> tuple[Span, datetime] | None:
+        """H3: the holiday in effect whose warm-up has not begun, and when the rooms need it to
+        begin as they are now, at most ``EARLIEST`` before its end; before that moment they are
+        not asked. None while there is none, or no room asks for it before the lead."""
+        current = self.current(now)
+        if current is None or current.phase is not Phase.HOLIDAY or not self.warmup:
+            return None
+        span = current.span
+        earliest = max(span.start, span.end - EARLIEST)
+        if now < earliest:
+            return span, earliest
+        needed = self.needs(span.end, now)
+        return None if needed is None else (span, max(needed, earliest))
 
     def next_deadline(self, now: datetime) -> datetime | None:
         """When a phase changes next without new input."""
         moments: list[datetime] = []
+        if (needed := self._needed(now)) is not None:
+            # Needed by now: the rooms have cooled in this evaluation, and the next one begins it.
+            moments.append(max(needed[1], now + timedelta(seconds=1)))
         for span, _source in self._candidates():
             moments += [span.start, self.over_at(span)]
             if (begins := self.warmup_from(span)) is not None:
@@ -323,6 +359,7 @@ class Holiday:
         dashboard = self.dashboard()
         if dashboard is not None and now >= self.over_at(dashboard):
             self.armed = False
+        self._begin(now)
         current = self.current(now)
         if current is None or current.phase is not Phase.WARMUP:
             return notes
@@ -332,6 +369,27 @@ class Holiday:
         if home:
             self.end_now(now)
         return notes
+
+    def _begin(self, now: datetime) -> None:
+        """H3: begin the warm-up of the holiday in effect when its lead or the rooms ask for it,
+        and keep that it has begun while its end stays; an end that was moved, or a holiday that
+        is no more, is reckoned anew."""
+        spans = [span for span, _source in self._candidates()]
+        self.begun = {
+            item
+            for item in self.begun
+            if any(item.end == span.end and self._stays_begun(span, now) for span in spans)
+        }
+        if (needed := self._needed(now)) is not None and needed[1] <= now:
+            self.begun.add(Span(now, needed[0].end))
+        current = self.current(now)
+        if (
+            current is not None
+            and current.phase is Phase.WARMUP
+            and not _known(current.span, self.begun)
+            and (begins := self.warmup_from(current.span)) is not None
+        ):
+            self.begun.add(Span(begins, current.span.end))
 
     def read(self, spans: tuple[Span, ...], now: datetime) -> None:
         """H1: the calendar's holidays as just read. One first seen after its end is in the past
@@ -421,7 +479,6 @@ class Holiday:
         return {
             "temperature": self.temperature,
             "warmup": self.warmup,
-            "warmup_temperature": self.warmup_temperature,
             "warmup_lead": self.warmup_lead.total_seconds(),
             "armed": self.armed,
             "start": self.start.isoformat() if self.start else None,
@@ -431,6 +488,7 @@ class Holiday:
             "spans": spans(self.spans),
             "done": spans(self.done),
             "told": spans(self.told),
+            "begun": spans(self.begun),
         }
 
     def restore(self, data: object) -> None:
@@ -439,11 +497,6 @@ class Holiday:
             return
         self.temperature = _temperature(
             data.get("temperature"), DEFAULT_TEMPERATURE, "the holiday temperature"
-        )
-        self.warmup_temperature = _temperature(
-            data.get("warmup_temperature"),
-            DEFAULT_WARMUP_TEMPERATURE,
-            "the holiday's warm-up temperature",
         )
         if isinstance(data.get("warmup"), bool):
             self.warmup = data["warmup"]
@@ -457,6 +510,7 @@ class Holiday:
         self.start, self.end = _aware(data.get("start")), _aware(data.get("end"))
         self.armed = data.get("armed") is True and self.dashboard_ready()
         self.told = set(_spans(data.get("told")))
+        self.begun = set(_spans(data.get("begun")))
         if (data.get("calendar"), data.get("title")) == (self.config.calendar, self.config.title):
             self.spans = tuple(_spans(data.get("spans")))
             self.done = set(_spans(data.get("done")))

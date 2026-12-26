@@ -1241,6 +1241,7 @@ table, then this page.
 | **Warming up for the return** until someone is home, at the latest until {until}. | **Aufheizen für die Rückkehr**, bis jemand zu Hause ist, spätestens bis {until}. |
 | **Warming up for the return** until {until}. | **Aufheizen für die Rückkehr** bis {until}. |
 | The warm-up for the return begins at {begins}. | Beginn des Aufheizens für die Rückkehr: {begins}. |
+| The warm-up for the return begins at {begins} at the latest. | Spätester Beginn des Aufheizens für die Rückkehr: {begins}. |
 | No warm-up: the holiday temperature holds until the end. | Kein Aufheizen: Die Urlaubstemperatur gilt bis zum Ende. |
 | From the calendar. | Aus dem Kalender. |
 | The holiday begins when guest mode is switched off. | Der Urlaub beginnt, wenn der Gastmodus ausgeschaltet wird. |
