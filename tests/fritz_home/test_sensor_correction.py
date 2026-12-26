@@ -149,8 +149,8 @@ async def test_a_long_warmup_overshoots_no_more_than_a_return_does(
     home: FritzHome, tmp_path: Path
 ) -> None:
     """The same room, as cold after 12 hours set back, warms up for 12 hours: first after being
-    away, then in a holiday's warm-up. The correction moves in both; the warm-up neither warms the room
-    further above its comfort temperature nor sends its thermostat more."""
+    away, then in a holiday's warm-up. The correction moves in both; the warm-up neither warms the
+    room further above its comfort temperature nor sends its thermostat more."""
     config = {**living_heating(sensor_correction=True), "holiday": {}}
     await home.start_home(home=no_box_offset(tmp_path), config=config)
     await home.settle()

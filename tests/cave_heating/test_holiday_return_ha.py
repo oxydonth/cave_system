@@ -362,7 +362,8 @@ async def test_a_reckoning_that_fails_leaves_the_lead(
     # The log and the diagnostics say what failed, and nothing of a holiday.
     failing = flat.home.runtime().diagnostics()["failing"]
     logged = [record for record in caplog.records if "the pre-heat" in record.getMessage()]
-    assert [name for name in failing if "living_room" in name] and logged
+    assert [name for name in failing if "living_room" in name]
+    assert logged
     frames = [
         f"{frame.name} {frame.line}"
         for record in logged
