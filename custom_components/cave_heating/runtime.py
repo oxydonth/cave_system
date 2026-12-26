@@ -696,7 +696,7 @@ class HeatingRuntime:
 
     @property
     def on_our_way(self) -> OnOurWay | None:
-        """The press of somebody coming home, while the home offers it (section 5.20)."""
+        """The press of somebody coming home, while the home offers it (section 5.21)."""
         return self._on_our_way.instance
 
     @property
@@ -2232,7 +2232,7 @@ class HeatingRuntime:
 
     def _holiday_target(self, now: datetime) -> HolidayTarget | None:
         """Rows 4b and 4c: the holiday's temperature, or its warm-up, while one is in effect; the
-        warm-up also while somebody is on the way (section 5.20, Z3), whether there is a holiday
+        warm-up also while somebody is on the way (section 5.21, Z3), whether there is a holiday
         or not. A failing holiday leaves the rooms as without one."""
         way = self.on_our_way
         if way is not None and way.running(now):
@@ -2352,7 +2352,7 @@ class HeatingRuntime:
 
         self._holiday_change(change)
 
-    # --- Concept section 5.20: on our way -------------------------------------------------------
+    # --- Concept section 5.21: on our way -------------------------------------------------------
 
     @callback
     def set_on_our_way(self, on: bool) -> None:

@@ -1132,7 +1132,7 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
 
 
 class OnOurWayFeature(Feature[OnOurWay]):
-    """On our way (concept section 5.20), kept across a reload. It exists while somebody can be
+    """On our way (concept section 5.21), kept across a reload. It exists while somebody can be
     seen arriving and a room follows away. It stands after the presence in the controller's list,
     so that an arrival has ended the home's away and the holiday before the rooms are decided."""
 

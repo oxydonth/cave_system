@@ -391,7 +391,7 @@ needs, so presence from the FRITZ!Box is unproven until it runs against a real o
 ### 4.1 On our way, from outside
 
 "On our way" ([phone-and-remote.md](phone-and-remote.md#44-warm-the-rooms-on-the-way-home), concept
-section 5.20) is tapped far from home over the VPN. The tests prove it with simulated phones; what a
+section 5.21) is tapped far from home over the VPN. The tests prove it with simulated phones; what a
 real FRITZ!Box says of a phone on its VPN, and how long real rooms take, they cannot.
 
 - [ ] **A phone on the VPN is not at home.** Away, on mobile data with the VPN on and nobody at home:

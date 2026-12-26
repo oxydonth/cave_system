@@ -4,7 +4,7 @@ holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept se
 ``switch.cave_mould_protection`` (concept section 5.12, M9), ``switch.cave_airing_reminder``
 (concept section 5.14), ``switch.cave_summer_hints`` (concept section 5.15),
 ``switch.cave_dry_air`` (concept section 5.17) and ``switch.cave_leaving_note`` (concept section
-5.18). And ``switch.cave_on_our_way`` (concept section 5.20), while the home has ``presence``."""
+5.18). And ``switch.cave_on_our_way`` (concept section 5.21), while the home has ``presence``."""
 
 from __future__ import annotations
 
@@ -379,7 +379,7 @@ class LeavingNoteSwitch(HomeEntity, SwitchEntity):
 
 class OnOurWaySwitch(HomeEntity, SwitchEntity):
     """On: somebody is coming home, and every room that follows away is warmed to its own comfort
-    temperature (concept section 5.20). It turns itself off when they are there, and after six
+    temperature (concept section 5.21). It turns itself off when they are there, and after six
     hours. Off takes it back. Switching it on is refused where it would do nothing (Z2)."""
 
     _attr_translation_key = ON_OUR_WAY

@@ -1,4 +1,4 @@
-"""On our way in Home Assistant (work package 109, rules Z1 to Z9 of concept section 5.20): one
+"""On our way in Home Assistant (work package 109, rules Z1 to Z9 of concept section 5.21): one
 press warms every room that follows away to its own comfort temperature, until somebody is home or
 for six hours. The controller with fake thermostats, two phones and the dashboard's holiday; every
 date is synthetic, in 2030, in Europe/Berlin.

@@ -1,4 +1,4 @@
-"""On our way: rules Z1 to Z9 of concept section 5.20.
+"""On our way: rules Z1 to Z9 of concept section 5.21.
 
 Pure logic without Home Assistant, as ``holiday.py``: every function takes the time as an
 argument, so the tests drive simulated time, clock jumps included. Somebody who is coming home

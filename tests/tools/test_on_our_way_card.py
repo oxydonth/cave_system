@@ -1,4 +1,4 @@
-"""On our way on the start view (work package 109, concept section 5.20): when its tile is there,
+"""On our way on the start view (work package 109, concept section 5.21): when its tile is there,
 what a tap does, and that a home without the switch has none of it. Invented homes.
 """
 

@@ -1,4 +1,4 @@
-"""On our way without Home Assistant (work package 109; Z1, Z5, Z6 and Z8 of concept section 5.20):
+"""On our way without Home Assistant (work package 109; Z1, Z5, Z6 and Z8 of concept section 5.21):
 the press, the arrival, the six hours and the state file, with simulated time in 2030."""
 
 from __future__ import annotations

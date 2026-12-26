@@ -1035,7 +1035,7 @@ calendar and when a warm-up began, as it redacts presence: they say when the hom
 
 ## On our way
 
-`switch.cave_on_our_way` (concept section 5.20, rules Z1 to Z9) warms the rooms for whoever is coming
+`switch.cave_on_our_way` (concept section 5.21, rules Z1 to Z9) warms the rooms for whoever is coming
 home, pressed on the dashboard from wherever they are. It needs no key: it is there in every home
 with `presence` and at least one room without `follows_away: false`.
 

@@ -4991,7 +4991,7 @@ def on_our_way_template() -> str:
 
 
 def _on_our_way_cards(home: Home) -> list[Card]:
-    """On our way (concept section 5.20): the tile while the home is set back, and while it runs
+    """On our way (concept section 5.21): the tile while the home is set back, and while it runs
     until when, with a tap that takes it back. Never both, and neither while the home is lived in.
     At once, without a question: a tap by mistake is taken back at the same place. For a home with
     the switch only: with ``presence`` and a room that follows away (Z2)."""
