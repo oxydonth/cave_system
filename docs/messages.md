@@ -978,6 +978,10 @@ table, then this page.
 | Learns how long a room takes to warm up, and starts early. | Lernt, wie lange ein Raum zum Aufheizen braucht, und beginnt früher. |
 | Holiday | Urlaub |
 | Keeps every room low until shortly before you return. | Hält alle Räume niedrig, bis kurz vor der Rückkehr. |
+| Day off | Freier Tag |
+| On a day you choose, rooms with a schedule helper follow their Sunday. | An einem gewählten Tag folgen Räume mit einem Zeitplan-Helfer ihrem Sonntag. |
+| Public holidays | Feiertage |
+| Does the same on the public holidays of a calendar. | Macht dasselbe an den Feiertagen eines Kalenders. |
 | Guest mode | Gastmodus |
 | While a guest stays, the home keeps running when you leave. | Solange ein Gast da ist, läuft zu Hause alles weiter, wenn ihr geht. |
 | Question about a new device | Frage bei einem neuen Gerät |
@@ -1267,6 +1271,10 @@ table, then this page.
 | Not known: the schedule helper cannot be read. | Unbekannt: Der Zeitplan lässt sich nicht lesen. |
 | Comfort in these times, eco outside them. Change them in the room's schedule helper: [Settings → Devices & services → Helpers]\(/config/helpers). | Komfort zu diesen Zeiten, sonst Absenkung. Ändern kannst du sie im Zeitplan-Helfer des Raums: [Einstellungen → Geräte & Dienste → Helfer]\(/config/helpers). |
 | With pre-heat on, a room may start to warm up earlier. | Mit Vorheizen kann ein Raum früher anfangen aufzuheizen. |
+| **Today** is a public holiday: the rooms follow their Sunday. | **Heute** ist Feiertag: Die Räume folgen ihrem Sonntag. |
+| **Today** is a day off: the rooms follow their Sunday. | **Heute** ist ein freier Tag: Die Räume folgen ihrem Sonntag. |
+| **Tomorrow** is a public holiday: the rooms follow their Sunday. | **Morgen** ist Feiertag: Die Räume folgen ihrem Sonntag. |
+| **Tomorrow** is a day off: the rooms follow their Sunday. | **Morgen** ist ein freier Tag: Die Räume folgen ihrem Sonntag. |
 | Mould risk | Schimmelgefahr |
 | Humidity at the coldest wall | Luftfeuchte an der kältesten Wand |
 | Dew point | Taupunkt |
