@@ -300,6 +300,21 @@ def test_an_end_moved_by_hand_is_reckoned_anew() -> None:
     assert holiday.target(now + 2 * MIN) == HOLIDAY, "moved back, and the rooms are warm by now"
 
 
+def test_another_holiday_set_in_the_warmup_has_not_begun_with_it() -> None:
+    """The dashboard's holiday is set while the calendar's is in its warm-up: it wins (H4), and is
+    at the holiday temperature until its own warm-up, though its end is within the 12 hours."""
+    holiday = Holiday(HolidayConfig(calendar="calendar.holidays", title="Holiday"), ZONE)
+    holiday.read((Span(START, END),), START)
+    now = END - HOUR
+    holiday.step(now, home=False)
+    assert holiday.target(now) == WARMUP
+    holiday.set_start(START)
+    holiday.set_end(END + 10 * HOUR)
+    holiday.arm(True, now)
+    holiday.step(now + MIN, home=False)
+    assert holiday.target(now + MIN) == HOLIDAY
+
+
 def test_a_calendar_holiday_stays_begun_when_its_first_event_drops_out() -> None:
     """It is known by its end, as for what was told (H5)."""
     holiday = Holiday(HolidayConfig(calendar="calendar.holidays", title="Holiday"), ZONE)

@@ -271,11 +271,14 @@ async def test_a_beginning_missed_while_stopped_is_caught_up_at_once(
 async def test_a_room_the_warmup_does_not_heat_asks_for_nothing_earlier(
     flat: Flat, hass_storage: dict[str, Any], why: str
 ) -> None:
-    """The cold living room is out of the holiday, switched off, or in a home whose mode is off;
-    the bedroom is warm. Back in the holiday, the living room asks at once."""
+    """The cold living room is out of the holiday and as cold by its own eco temperature, switched
+    off, or in a home whose mode is off; the bedroom is warm. Back in the holiday, the living room
+    asks at once."""
     flat.air["bedroom"] = 17.0
     hass_storage[STORAGE_KEY] = flat.stored()
-    living = {"follows_away": False} if why == "follows_away" else {}
+    living: dict[str, Any] = {}
+    if why == "follows_away":
+        living = {"follows_away": False, "eco_temperature": COLD}
     await flat.start(heating(living_room=living))
     services = flat.hass.services
     climate, mode = "climate.cave_living_room", "select.cave_home_mode"
@@ -289,6 +292,7 @@ async def test_a_room_the_warmup_does_not_heat_asks_for_nothing_earlier(
         )
     await flat.until(LEAD_FROM - HOUR)
     assert (flat.phase(), flat.told) == ("holiday", [])
+    assert flat.air["living_room"] == COLD
     if why == "room_off":
         await services.async_call(
             "climate", "set_hvac_mode", {"entity_id": climate, "hvac_mode": "heat"}, blocking=True
