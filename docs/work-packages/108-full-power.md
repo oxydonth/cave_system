@@ -1,146 +1,114 @@
 # WP108 — Warm up at full power
 
-**State:** planned on 26 December 2026. Two steps, one pull request each; a trial on a real thermostat lies between them and decides whether step 2 is built.
+**State:** planned on 26 December 2026. One step, one pull request; no trial on a real thermostat is needed first.
 
 **Depends on:** 13, 38, 88, 102, 106, 107
 
-**Reads:** 4.5, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.8, 5.9, 5.10, 5.11, 5.12, 5.13, 5.16, 6, 8, 12, 15.7; step 2 changes 5.1, 5.2, 5.5, 5.9, 5.13, 5.16 and 12 and adds a section of its own to 5
+**Reads:** 4.2, 4.5, 5.1, 5.2, 5.3, 5.4, 5.5, 5.8, 5.9, 5.10, 5.11, 5.12, 5.13, 5.16, 6, 8, 12, 14.3, 14.4, 15.7; changes 4.2, 5.1, 5.2, 5.9, 5.13 and 5.16
 
-**Implementer:** Opus 5.6, medium (step 1); Opus 5.6, high (step 2). **Reviewer:** Opus 5.6, high, who hunts for a valve that stays open: a moment at which the server, Home Assistant, the box or a sensor stops and the heat goes on for longer than one boost, an end that is not sent, a renewal without a fresh reading, a boost begun in another room; then for a boost taken for a hand change, and for a home without the key in which anything changes. **Why this level:** For the first time the system opens a valve that the thermostat no longer closes by itself
+**Implementer:** Opus 5.6, medium. **Reviewer:** Opus 5.6, high, who hunts for a full target that outlives its reason: a sensor that is silent, frozen or falling, a restart, a hand change, a window, a change to eco; then for a room slower or warmer than before, and for a home without `sensor_correction` in which anything changes. **Why this level:** The targets go higher than before, but the thermostat still regulates and the driver stays as it is
 
-**Goal.** In a warm-up the valve is fully open until the room's own sensor is nearly at the target. Nothing that fails can keep it open for longer than the box's own timer, 30 minutes unless the owner sets more.
+**Goal.** A room that is clearly too cold is warmed as fast as its thermostat allows, every day, and then stays at its target.
 
-**The problem.** A FRITZ!Smart Thermo 302 measures beside the radiator. In a long warm-up it reads several kelvin above the room. The correction (section 5.13) raises the target it is sent, but by at most `sensor_correction_max`, and never above 28 °C, the most the integration takes. Example: comfort 22 °C, sent 27 °C, the thermostat reads 27 °C, the room has 20.5 °C. The valve is nearly shut and the room stays there for hours. The bound limits the warm-up, not the radiator.
-
-## What was read, and where
-
-- **The box has a boost with an end.** `sethkrboost` takes an end time, at most 24 hours ahead; 0 ends it (FRITZ! [AHA-HTTP-Interface](https://fritz.support/resources/AHA-HTTP-Interface.pdf), 5 August 2025). `pyfritzhome` 0.6.21 has it as `set_boost_mode`, but always adds the time now, so its 0 seconds is not the box's 0.
-- **Home Assistant 2026.12.2 offers no action for it.** Its preset `boost` sends the thermostat "on" (`PRESET_API_HKR_STATE_MAPPING`, `fritzbox/climate.py`), which has no end. An action for "window open" was merged into its development version on 7 December 2026 ([core #167125](https://github.com/home-assistant/core/pull/167125)); none for the boost.
-- **A template of the box can start the timed boost, and Home Assistant can apply a template.** A template for thermostats has the modes `boost`, with a time of 1 second to 4 hours, and `disableSpecialMode` (FRITZ! [Smart Home REST API](https://fritz.support/resources/SmarthomeRestApiFRITZOS82.html), `IF_template_thermostat`; `<timer_control>` in the AHA document). Users describe it in the box's pages as "Zeitlich begrenzte Einstellungen", "Boost-Funktion", 5 to 120 minutes, with a second template that ends it ([forum, 2023](https://www.ip-phone-forum.de/threads/fritz-dect-301-sehr-lange-aufheizphase-da-regler-das-ventil-nicht-voll-%C3%B6ffnet.312159/page-4)). The integration makes a `button` entity of each template (`fritzbox/button.py`). One template can hold all thermostats of a room.
-- **The boost lies over the target and does not change it.** A 302's diagnostics during a boost show `boost_active` with the target as before ([core #163316](https://github.com/home-assistant/core/issues/163316)). The climate entity then shows the preset `boost`.
-- **The time counts from the command at the box.** The thermostat fetches it up to about 4 minutes later and shows "Boost bis 18:29", so it seems to know the end itself (same forum thread).
-- **Not in any source:** which target applies after a boost; whether a new target, an "off" or the dial ends one; whether applying the template again moves the end; what a restart of the box does to it. The trial answers these.
+**The problem.** A thermostat measures beside the radiator, several kelvin above the room. The correction (section 5.13) makes up for it, but only by half the error every 15 minutes. In the night's eco it goes down to about nothing. So each morning it climbs again for hours, while the thermostat reads its target and closes the valve. In some rooms it ends at `sensor_correction_max` with the room still 0.5 to 1 K short, although the thermostat would accept more.
 
 ## Decisions
 
-**The way: the box's own timed boost, through two templates and `button.press`.** The owner makes two templates per room in the FRITZ!Box: one starts a boost of 30 minutes, one ends it. `cave_heating` presses their buttons. The target sent as ever stays under the boost, so whatever ends it leaves the thermostat regulating on the ordinary target. The timer runs in the box, not in the server. The controller already writes `number`, `select` and `switch` entities of thermostats (section 5.5), so a `button` is no new kind of coupling.
+**Two things, both in the correction.** The driver, the decision table and the hand-change rule (5.5) stay as they are, because the controller already sends "target plus correction".
 
-Rejected:
+1. **The full target.** In a warm-up the room is sent its target plus 6 K, at most the thermostats' maximum (22 °C: 28 °C), and never less than target plus correction.
+2. **The memory.** The correction that last held the room at comfort is kept, and comfort begins with it, not with what the night left.
 
-- **The preset `boost`.** Without the server the room heats without bound. A timetable in the box that ends it every hour would bound it, but would be a second scheduler (section 5.6) and change the target every hour of the day.
-- **`set_boost_mode` through the loaded entry's `runtime_data.fritz`.** It needs no templates and takes any length. But it reaches into the internals of another integration, which a contributor is moving to the box's new interface (core #167125). It is the second choice if the trial shows that templates do not do it.
-- **A login of our own to the box.** A second copy of the password and a second client, for the same command.
-- **28 °C instead of comfort plus correction.** Safe, but gains only the last kelvin, and nothing in a room whose thermostat reads higher.
-- **A higher `sensor_correction_max`.** 28 °C is the end of it.
-- **Waiting for an action in Home Assistant.** Worth proposing there. When it comes, it can replace the templates.
+**The full target applies** to the reasons `preheat`, `warmup`, `comfort` and `boost`. Not to an override: at the dial the correction gives way, and in the app it is how a person stops the full target, as are eco and the room's off. Not to eco, away, holiday and mould, where nobody waits for warmth.
 
-**Where it applies.** In rows 4 (a boost only), 4c, 6 and 7 of section 5.3: reasons `boost`, `warmup`, `preheat`, `comfort`. Not for an override (one from the dial is not meant on the room sensor; whoever wants heat fast has the boost), nor for `eco`, `away`, `holiday` and `mould`, where nobody waits for warmth. The rows, reasons and targets stay as they are.
+- **It begins** when the room sensor is at least 1.0 K below the room's target, the same figure as the pre-heat's `min_rise` (P4).
+- **It ends** at 0.4 K below. The radiator's heat brings the rest; 0.3 and 0.5 differed little.
+- **Only while the sensor can be trusted:** it has reported in the last 30 minutes, and has not fallen by 0.5 K within 30 minutes (an open window without a contact).
+- **At most 6 hours, then 1 hour of pause;** the pause also follows an ordinary end. After the 6 hours the correction is set to `sensor_correction_max`, where today's would have climbed by then. With 4 hours, or without this, slow rooms got slower than today.
+- A window pause, off, a hold, a hand change or another reason ends it at once, without a pause.
 
-**It begins** when all of this has held for 10 minutes:
+**The correction meanwhile** holds, with a new `Hold`, so nothing winds up. At the end the target is again target plus the remembered correction.
 
-- The room sensor reads at least 1.0 K below the room's target. That is `min_rise` of the pre-heat (P4); a room 0.3 K cold is left to the correction.
-- A thermostat of the room reads at most 3 K below the target it has, and at least 2 K above the room sensor. Then the radiator is hot and the valve about to close, so full power helps. So it never begins while the boiler gives no heat, and a second thermometer has seen the heat. The trial confirms both numbers.
-- The room sensor is fresh and has reported within the last 20 minutes. Never on the thermostats' own reading.
-- No window is open: no pause, no `window_detection` or guess, and 30 minutes since the last one closed.
-- Every thermostat of the room is `ok`, confirmed at its target, not held, and no change at a thermostat is being collected.
+**What is remembered** is the correction after two of its steps in a row with reason `comfort`, no full target, the room within 0.5 K of its target and the correction free to move or at its limit. It is taken up when one of the four reasons follows eco, away, holiday or mould. Until a room has one, the value from before the setback counts, which `before_setback` keeps today for away and holiday; it now covers eco and mould too.
 
-**It ends**, with the end template at once, when one of these comes:
+**Why both.** The full target alone is fast, but then the room falls back by up to 1.0 K, because the correction still has the night's value. The memory alone gains little where the thermostat closes early.
 
-- The room is 0.5 K below its target, or as far below as it rose in the last 15 minutes, if that is more. The radiator's heat and up to 4 minutes of radio bring the rest.
-- The target or the reason changes to one it does not apply to; the switch, the room or the home goes off; a window opens.
-- The room sensor is silent for 20 minutes, unavailable, or falls 0.3 K below its highest reading of this phase (an open window that nothing reports).
-- The room has not risen 0.3 K in 45 minutes. Then none begins until the sensor has risen 0.5 K from there, or for 6 hours: a frozen reading gets one try.
-- A thermostat is not `ok`, or its target was changed by hand. The hand change becomes the override as in section 5.5.
-- 2 hours are over. Then it pauses for 1 hour, in which the thermostats regulate as today.
+**Why 6 K and not simply 28 °C.** In a room at 22 °C it is the same. In one at 18 °C, 28 °C would let it get 7.6 K too warm if the server died at the worst moment, instead of 4.2 K, and the thermostat gains little from it.
 
-At most 6 hours in 24 per room, for the sensor that reads too low without being frozen. No system without a second room sensor can tell that one.
+**`sensor_correction_max` may be up to 6, so far 5;** its default stays 3. A room that stays short at 5 needs it: 22 °C and 6 K are the 28 °C the thermostat accepts. The owner sets it for such a room only.
 
-**Renewing.** The start template is pressed again after two thirds of its time, only while nothing of "It ends" applies: every 20 minutes, so at most 4 presses in an hour. Presses count in the command budget. The end is never held back by it: a used-up budget must not keep a valve open.
+**On for every room with `sensor_correction: true`.** Who wrote that key asked for the room to be warm by its own sensor, and the present behaviour is a weakness of that, not a choice. `full_warmup: false` in the room keeps full target and memory away, and the room is sent exactly what it was before. A room without `sensor_correction` changes in nothing. There is no new switch.
 
-**The proof before the trust.** The first phase of a room is not renewed. Only when a boost has been seen to end by itself, within 5 minutes of `minutes`, are later ones renewed; until then each phase is one boost long. This is kept in the state file and forgotten when the room's entry changes. So a template with a wrong time is found before it matters.
+## What it brings
 
-**Seen, not assumed.** A press of a button that is unavailable does nothing and reports no error. So a start counts once every FRITZ! thermostat of the room shows the preset `boost`. If not within 5 minutes, it is pressed once more, then ended, and the room's problem sensor says so; no new try before the next day or a reload. An end counts when the preset is gone. It is repeated every 5 minutes, three times, then the problem sensor says so, and the box ends it.
+From a small simulation round the real `Correction` class and the simulator's radiator: comfort 22 °C from 06:00 to 22:00, eco 18.5 °C, `sensor_correction_max` 5. The minutes depend on the model; the order of the columns is what counts. "Falls" is how far the room later drops below its target.
 
-**A boost the system did not begin**, from the device or the box's app, is left alone, as today.
+| Warmth beside the radiator | Minutes to 0.5 K below: today | Memory alone | Full target alone (falls) | Both (falls) | Valve held open |
+|---|---|---|---|---|---|
+| 2 K | 257 | 245 | 245 (0.5 K) | 240 (0.2 K) | 237 |
+| 4 K | 318 | 257 | 240 (0.7 K) | 245 (0.3 K) | 242 |
+| 7 K | 509 | 426 | 291 (1.0 K) | 289 (0.4 K) | 245 |
+| 7 K, strong radiator | 277 | 253 | 138 (0.6 K) | 138 (0.2 K) | 120 |
+| 2 K, valve that opens slowly over 6 K | 430 | 354 | 278 (1.0 K) | 277 (0.3 K) | 251 |
+| 7 K, valve that opens slowly over 3 K | never | never | 847 (0.5 K) | 847 (0.5 K); 424 with a maximum of 6 | 251 |
 
-**The correction** holds while full power runs (a new `Hold`) and for one interval after it. Nothing is wound up, and what was learnt is sent as before. A target that reads as none during a boost (firmware that reports "on") counts as the wanted one while ours runs. For `confirm_timeout` after the end no report is a hand change, as after a hold.
-
-**The pre-heat** marks each warm-up with whether full power was switched on for the room. The model uses those of the way in effect once it has `min_samples` of them, else all: too early at first after switching on, never too late. The newest `min_samples` of the other way are kept beside the 60, so switching off finds its old model again. The holiday's reckoning (H3) follows from the model; its latest beginning stays.
-
-**The weak radiator check** compares only warm-ups of the same way (Q3), because an open valve warms the thermostat too and would read as `covered`.
-
-**Nothing else changes.** The costs count the target, which stays. The insights judge a FRITZ! room by its temperature, as before.
+- With both, the room rises at most 0.3 K above its target (today 0.6 K) and gets 2 commands in a day instead of 4 to 14.
+- After ten days at 16 °C no room is slower than today: 392 to 376, 398 to 373, 534 to 280 minutes. The 7 K room, which never arrived, does so after 563. The 2 K room rises 0.9 K above its target (today 0.6 K).
+- **What it cannot do:** a room whose thermostat reads several kelvin below its target for hours and hardly rises is limited by its radiator or water. A higher target helps there only as far as the thermostat opens its valve further.
 
 ## When something fails
 
+The thermostat always regulates by itself. A failure leaves a target that is too high, never an open valve.
+
 | What | What happens |
 |---|---|
-| Server or Home Assistant dies | The box ends the boost at most 30 minutes after the last press; the ordinary target is already in the thermostat |
-| Home Assistant restarts | A phase from before is over: ended once if the preset is still `boost`, and begun again only by the rules. The hours used are kept |
-| The box restarts | The thermostats are unavailable, so the phase is over; ended once when they return with `boost`. Whether the thermostat ends it alone: trial |
-| The end is lost or refused | Repeated, then told; the box's timer ends it |
-| An open window while the end is lost | "Off" is sent after the end (row 3); whether it wins over a boost: trial. At most 30 minutes |
-| Summer or holiday mode or key lock in the box | The thermostat is `blocked`, so none begins and a running one ends |
-| Thermostats of another make in the room | They get nothing and regulate as today; only the FRITZ! ones have to show `boost` |
-| The server's clock jumps | The box counts its own 30 minutes; a phase whose times do not fit the clock is ended |
+| Server or Home Assistant dies in a phase | The last target stays, as today, until the server is back or someone turns the dial: at most 6 K above the room's target, today at most `sensor_correction_max`. Worst minute in the simulation: the room gets 2.0 to 4.2 K too warm (today at most 1.3 K), 0.4 K where the radiator limits. The limits of 6 hours and 1 hour do not help here |
+| The sensor falls silent or unavailable | The full target ends 30 minutes after its last report; then as today |
+| The sensor freezes but goes on reporting | 6 hours, 1 hour of pause, and again. 4.2 K too warm, today 3.3 K; at a maximum of 3 up to 3 K more is sent than today |
+| The sensor reads 3 K too low | 3.3 K too warm beside 2 K of warmth, as today; 2.1 instead of 1.6 K beside 7 K |
+| A window without a contact | No full target while the reading falls; otherwise as today, whose correction climbs too |
+| Home Assistant restarts | Begin, pause and the sensor's last report are in the state file. With a report in the last 30 minutes the phase goes on and nothing is sent |
 
-A radiator at full heat is as hot as today at 28 °C in a cold room.
+## What else it touches
 
-## Names
+- **Hand changes:** as in 5.5. A dial turned to exactly the target sent is not seen, as today.
+- **Pre-heat (5.9) and holiday (H3):** each warm-up is marked with whether the full target ran in it. A room with it uses all samples, so at first it begins too early, never too late. With `full_warmup: false` it uses only those without the mark, so that it does not begin too late. The latest beginning stays.
+- **Weak radiator check (5.16):** compares only warm-ups with the same mark (Q3).
+- **Insights, costs, dashboard:** count and show the room's target, never the one sent. The air conditioner's rule C1 (14.3) sees reasons and "off", which stay.
+- **Names:** per room `full_warmup` (default true, only with `sensor_correction: true`); `sensor_correction_state` gets the value `full`, and `sensor_correction` shows the kelvins added. In the state file, beside `offset`: `held`, and the phase's begin, pause and last report. A file of the release before is read as "nothing remembered", and an older release ignores the new keys.
 
-| Key or entity | Meaning |
-|---|---|
-| Per room, `full_power` | Optional; without it nothing changes. `start` and `end`: `button` entities, each only once in the file. `minutes`: 30, from 30 to 60, the time set in the start template and so the longest that a failure can last. Needs `temperature_sensor`; refused with an `external_temperature` |
-| `switch.cave_full_power` | Exists while a room has the key; off the first time it appears; kept. Off ends all at once |
-| `climate.cave_<room>` | For such a room `full_power` (`on`, `waiting`, `paused`, `off`) and `full_power_because` |
-| State file, per room | `full_power`: begun, last press, the hours used, the pause, the proof |
+## Not now: the FRITZ!Box's own timed boost
 
-The switch and the room's state stand in the dashboard, with a row on the page "Extras". The guide says how to make the templates.
+The box can open a valve fully for a set time, started by one of its templates, which Home Assistant offers as a button. It adds little: "both" is within 45 minutes of a valve held open in all rooms but the last. And it is the one way in which the thermostat no longer closes by itself. It is worth another look only for a room that stays short at 28 °C while its thermostat reads its target. It would have to meet:
 
-## Without building anything
+- A start template made as plain "on" has no end and looks the same to Home Assistant (preset `boost`, no target). One set to more than the time assumed is as bad. Both must be found before a boost is trusted.
+- A start template that also holds another room's thermostat heats that room blind: refused or ended.
+- Proof on a real thermostat that a boost ends by itself, also with the box off, and that the ordinary target comes back.
+- A rule against frozen sensors that does not lock out healthy rooms, a pause also after a normal end, and a way for a person to stop it.
+- Pre-heat samples marked by use, and rule C1 (14.3) told of it.
 
-The FRITZ!Box can shift a thermostat's reading (an offset, `docs/bluetooth-sensors.md`, part 6; so far the guides say 0 beside the correction). With -2 K the thermostat closes 2 K later, and the 28 °C reach 2 K further. The thermostat still regulates by itself, so no failure leaves a valve open.
-The price: beside a cold radiator it reads 2 K too low. So a room heats on for a while after the change to eco, until the correction has gone down, and is up to 2 K too warm when its sensor is silent.
-It is worth a week's try before step 2.
-
-## Steps
-
-**Step 1: the simulator and the trial.** The fake FRITZ!Box gets templates (`gettemplatelistinfos` with `<timer_control>`, `applytemplate`), a thermostat that keeps the boost's end itself while the box is down, and options for what no source says: the target during a boost, what ends one, whether a second start moves the end, the target after it. The room model gets a configurable warmth beside the radiator, 7 K, so that it shows the problem. `docs/hardware-acceptance.md` gets point 8.11, the trial, done by hand with the two buttons, the thermostat kept from the controller by `cave_heating.hold`:
-
-- Do both templates exist in the box, and do they appear as buttons? For how long at most?
-- With the start pressed: when does the valve open, what do the target and the preset show, and does the boost end by itself on time? Which target applies then?
-- Does a second start move the end? Does the end template end it, and after how long?
-- During a boost: a new target, "off", the dial, the thermostat's own window detection. What does each do?
-- With the box unplugged during a boost: does the thermostat close on time?
-- In a warm-up: how many kelvin below its target does the thermostat begin to close, how fast does the room rise with it open, and how far does it rise after the end? Does the valve whistle?
-
-Step 2 is not built if a boost does not end by itself, also without the box, or if the ordinary target does not come back.
-
-**Step 2: the rules**, as above, in a pure module of its own with the driver and the correction told of it. The numbers follow the trial.
+**An offset of -2 K in the FRITZ!Box** is no substitute. The correction absorbs it, and it adds reach only once 28 °C is sent. Its price: dial and display are 2 K off, the room is up to 2 K too warm when its sensor is silent, and so is any room without the correction. It is worth a try only for that same room that stays short at 28 °C.
 
 ## Acceptance
 
-Step 1:
+Each with the real controller against the simulator, unless it says otherwise:
 
-- Through Home Assistant's real integration a press starts the boost in the fake box and it ends by itself, also with the box down.
-- With 7 K beside the radiator, a room warmed to 22 °C with today's code stays more than 1 K below it for 3 hours. Step 2 turns this test.
+- The simulator's room gets a configurable warmth beside the radiator, `radiator_bias`; without it 2 K as today, and the existing tests do not change.
+- **An ordinary morning after a night of eco**, 7 K beside a strong radiator: 21.5 °C at least 90 minutes earlier than with `full_warmup: false`. From then until 22:00 the room stays within 0.5 K of its target, with at most 3 commands.
+- **Both parts are needed:** without the memory that test fails by the fall-back, without the full target by the time.
+- **A long absence:** for each room of the table no later than with `full_warmup: false`, and at most 1.0 K above its target. A phase reaches its 6 hours in one of them.
+- **Never wound up:** after a phase the correction is the remembered one; after the 6 hours the maximum.
+- Each condition alone prevents or ends a phase: a sensor silent for 30 minutes, unavailable, falling by 0.5 K; window, eco, away, holiday, off, hold, override, hand change. A room 0.9 K below its target begins none.
+- **A frozen sensor that goes on reporting:** never longer than 6 hours, at least 1 hour between, and never sent more than 6 K above the room's target.
+- **The server stopped at every minute of a phase** (pure model), at 22 °C and 18 °C: the target left is at most 6 K above the room's, the thermostat closes at it, and no room of the table gets more than 4.5 K above its target.
+- **A restart at every tenth minute of a phase** sends nothing; with a sensor silent since before it, the phase ends 30 minutes after the last report. A state file of the release before is read.
+- A room without `sensor_correction`, and one with `full_warmup: false`, gets the same commands at the same times as with the code before, over a simulated week.
+- Pre-heat: ready on the first morning after the update, and after `full_warmup: false`. The radiator check compares no marked warm-up with an unmarked one.
+- Insights and costs of a day with a phase count 22 °C, not 28 °C. `sensor_correction_max: 6` is accepted, 6.5 refused.
 
-Step 2:
-
-- The same room, from 19 °C, reaches 21.5 °C at most 30 minutes later than with a valve held fully open, and rises to at most 22.5 °C.
-- **The controller is stopped at every minute of a phase:** the valve is regulated again at most `minutes` and 5 after the last press, each time at the ordinary target.
-- Each cause in "It ends" ends a phase on its own, and each condition in "It begins" on its own prevents one.
-- A frozen sensor, one that falls silent and one that reads 3 K too low: the hours of full power stay within the limits named.
-- An end that is lost, refused or finds its button unavailable is repeated and told. A start template of another room is ended and told. A start template with 120 minutes is never renewed.
-- With each option of the fake box no boost becomes an override, and a target turned at the thermostat during one does.
-- Never more than 4 starts in an hour, and an end goes out with the budget used up.
-- The correction after a phase is what it was before it. The pre-heat is ready on the first morning after switching on and after switching off.
-- A restart during a phase, and with a state file of the release before.
-- A home without the key, and one with the switch off, sends exactly what it sent before.
-
-**Paths:** step 1: `sim/cave_sim/fritz/box.py`, `sim/cave_sim/room.py`, `sim/cave_sim/home.py`, `sim/README.md`, `tests/sim/`, `tests/fritz_home/`, `docs/hardware-acceptance.md`. Step 2: `custom_components/cave_heating/` (new `full_power.py`; `schema.py`, `driver.py`, `correction.py`, `room_features.py`, `runtime.py`, `preheat.py`, `radiator_check.py`, `climate.py`, `switch.py`, `diagnostics.py`, `texts.py`, `icons.json`, `translations/`, `README.md`), `tools/render_dashboard.py`, `tools/dashboard_texts.py`, `tools/features.py` and the rendered dashboards, `homeassistant/heating.example.yaml`, `docs/pairing.md`, their tests; shared: `docs/concept.md`, `docs/hardware-acceptance.md`, this file.
+**Paths:** `custom_components/cave_heating/` (`correction.py`, `room_features.py`, `runtime.py`, `schema.py`, `preheat.py`, `radiator_check.py`, `climate.py`, `diagnostics.py`, `const.py`, `translations/`, `README.md`), `sim/cave_sim/` (`room.py`, `fritz/box.py`, `zigbee/devices.py`, `season.py`, `home.py`, `runtime.py`, `control_api.py`), `sim/README.md`, `homeassistant/heating.example.yaml`, `docs/bluetooth-sensors.md`, `docs/pairing.md`, `tools/features.py`, `tools/dashboard_texts.py` and the rendered dashboards, `tests/cave_heating/`, `tests/fritz_home/`, `tests/sim/`, `tests/tools/`; shared: `docs/concept.md`, `docs/hardware-acceptance.md` (points 8.8), this file.
 
 ## For the owner
 
-1. **Try the offset of -2 K first?** Recommended: yes, for a week, while step 1 is built. If the rooms get warm with it, step 2 may not be worth its risk.
-2. **The trial takes about an hour** at one thermostat, with the box unplugged once. Step 2 waits for it.
+1. **On for all rooms with `sensor_correction`?** Recommended: yes, with `full_warmup: false` as the way out. The price is the first row of "When something fails".
+2. **`sensor_correction_max: 6` for a room that stays short at 5?** Recommended: yes, for that room only, once this is built. A room that is not short would rise further above its target after an absence.
