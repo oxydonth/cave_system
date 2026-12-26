@@ -998,6 +998,24 @@ sudo -u cave ./cave up
 Stopped, Home Assistant writes its files one last time; the copy goes over them after that, so
 nothing overwrites it before the start reads it.
 
+### A device is blocked after wrong passwords
+
+With a limit set for wrong logins ([the checklist](hardware-acceptance.md#security)), Home Assistant
+answers a blocked address with "403: Forbidden", also on the right password, and the notification
+"Banning IP address" names it. The block does not end by itself. Look first which device it is: an
+old login stored in an app counts like a wrong password. Then delete the address with its line
+`banned_at` from the list, or the whole file if nothing else is in it, and restart:
+
+```sh
+sudo nano /var/lib/cave/homeassistant/ip_bans.yaml
+cd /opt/cave
+sudo -u cave ./cave restart homeassistant
+```
+
+If the list holds `127.0.0.1`, the server has blocked itself: the script token was deleted or
+revoked in Home Assistant, and the stack shows as not healthy. Take the address off the list as
+above, then run `sudo -u cave ./cave bootstrap`, which makes a new token.
+
 ### The running stack is not healthy
 
 The update did nothing, because a rollback could only return to this unhealthy state. Find out

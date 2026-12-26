@@ -1458,6 +1458,10 @@ devices.
 
 - [ ] **Home Assistant** (**Settings**, **People**): you know every user, only those who need it are
   administrators, and every administrator has a strong password and a second factor.
+- [ ] **Wrong passwords** end in a block: **Settings**, **System**, **Network**, **HTTP server**,
+  "Login attempts before ban" says 10. Home Assistant starts with no limit; saving restarts it and
+  asks you to confirm within five minutes. A blocked device stays blocked until you
+  [take it off the list](operations.md#a-device-is-blocked-after-wrong-passwords).
 - [ ] **GitHub**: the account has two-factor authentication. You know which tokens exist, what each
   may do and where it is kept; delete what is not needed.
 - [ ] **The repository's settings**: the rulesets `main` and `release tags` are active, and the
