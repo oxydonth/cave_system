@@ -14,7 +14,9 @@ it does is in [concept section 18](concept.md#18-lamps-and-the-remote), the rule
   plug from the state Home Assistant has of it, and a plug that is unavailable is not switched.
   You switch a lamp on the dashboard, in the phone app, which shows the same dashboard, or with
   the plug's own button. The system itself switches a lamp **on** only under B9, and only a lamp
-  whose entry in the file has `dusk`.
+  whose entry in the file has `dusk`; during a holiday, one with `lived_in` (part 8); and, if you
+  set it up in `tv.yaml`, one lamp it switched off itself for a film
+  ([A lamp follows the film](tv.md#5-a-lamp-follows-the-film)).
 - **The plug does nothing of its own, and restores its last state** (B2). No schedule, timer,
   script or action on the plug; its cloud, its access point and its control over Bluetooth off;
   a password. After a power cut the lamp is as it was before. Home Assistant shows none of these
@@ -619,8 +621,9 @@ off. The **History** of the lamp's switch shows when it went on, off and unavail
   was none of part 5's. If neither automation ran at all, look at `apply`'s last line
   (`automation reloaded`) and run it again.
 - **A lamp came on by itself:** only a lamp with `dusk` is switched on by the system, at the dusk
-  moment or when someone came home in the evening (part 6; its trace says which), and one with
-  `lived_in` during a holiday while nobody is home (part 8). Otherwise power
+  moment or when someone came home in the evening (part 6; its trace says which), one with
+  `lived_in` during a holiday while nobody is home (part 8), and the `film_lamp` of `tv.yaml` after
+  a pause or the end of a film ([tv.md](tv.md#5-a-lamp-follows-the-film); it keeps no trace). Otherwise power
   came back with "restore last" while the home was not away, someone pressed the plug's button, or
   the plug has a schedule or timer after all (part 2.1, lines 11 and 12).
 - **A lamp with `dusk` did not come on:** its trace says why, or there is no run at the dusk

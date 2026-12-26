@@ -198,6 +198,7 @@ ROWS: Final[tuple[Row, ...]] = (
     _in_file("tv_welcome", "tv", "welcome", "docs/tv.md", switch="input_boolean.cave_tv_welcome"),
     _in_file("tv_playlist", "tv", "welcome.playlist", "docs/tv.md", needs=("welcome",)),
     _in_file("tv_receiver", "tv", "receiver", "docs/tv.md"),
+    _in_file("tv_film_lamp", "tv", "film_lamp", "docs/tv.md", needs=("lamp",)),
     _file("plan", _HEATING_GUIDE),
     # --- about persons: never a state ---------------------------------------------------------
     _person("recipients", "recipients", _HEATING_GUIDE),
@@ -672,7 +673,10 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
         "notify": "tv_messages",
         "receiver": "tv_receiver",
         "welcome": "tv_welcome",
+        "film_lamp": "tv_film_lamp",
     },
+    "tv.FILM_KEYS": {**_no(_INSIDE, "lamp apps")},
+    "tv.FilmLamp": "read from FILM_KEYS",
     "tv.WELCOME_KEYS": {
         **_no(_INSIDE, "video starts"),
         **_no(_THRESHOLD, "from until volume minutes"),

@@ -313,7 +313,7 @@ Each command is its own module, so work packages add commands without touching e
   It holds the lock while it makes the copy and checks; the copy is removed afterwards.
   Run as root, it makes the copy in its own `CAVE_DATA/.cave/ops/check`; run as the service user, in `CAVE_DATA/.cave/check`, which like the lock and `.cave/ops` is in no snapshot and no backup, and it leaves out the files that only root may read and names them.
 - **`version`.** Prints the release that is checked out and the image versions.
-- **`apply`.** Validates `cave/heating.yaml`, `cave/costs.yaml` against it where that file exists, `cave/garage.yaml` where that file exists, `cave/cooling.yaml` against `cave/heating.yaml` where that file exists, `cave/lamps.yaml` against `cave/heating.yaml`, and `cave/garage.yaml` in a home with a garage door, where that file exists, `cave/laundry.yaml` where that file exists, `cave/parcels.yaml` where that file exists, `cave/bins.yaml` where that file exists, `cave/dwd.yaml` where that file exists, `cave/batteries.yaml` where that file exists, `cave/tv.yaml` against `cave/heating.yaml` where that file exists, and `cave/plan.yaml` against `cave/heating.yaml` and, where those files exist, `cave/lamps.yaml`, `cave/laundry.yaml` and `cave/tv.yaml`, where that file exists; it refuses a `www/cave` of the owner's that holds anything.
+- **`apply`.** Validates `cave/heating.yaml`, `cave/costs.yaml` against it where that file exists, `cave/garage.yaml` where that file exists, `cave/cooling.yaml` against `cave/heating.yaml` where that file exists, `cave/lamps.yaml` against `cave/heating.yaml`, and `cave/garage.yaml` in a home with a garage door, where that file exists, `cave/laundry.yaml` where that file exists, `cave/parcels.yaml` where that file exists, `cave/bins.yaml` where that file exists, `cave/dwd.yaml` where that file exists, `cave/batteries.yaml` where that file exists, `cave/tv.yaml` against `cave/heating.yaml`, and `cave/lamps.yaml` in a home with lamps, where that file exists, and `cave/plan.yaml` against `cave/heating.yaml` and, where those files exist, `cave/lamps.yaml`, `cave/laundry.yaml` and `cave/tv.yaml`, where that file exists; it refuses a `www/cave` of the owner's that holds anything.
   In a home with a camera it validates `cave/cameras.yaml` too, against `cave/heating.yaml` and, where they exist, `cave/garage.yaml`, `cave/lamps.yaml` and `cave/laundry.yaml` (section 20.4).
   If all are valid: stores them as the applied copies, takes the dates of `cave/bins.ics` where `cave/bins.yaml` exists (section 21) (and removes the applied copy of an optional file whose edited file is gone), regenerates the dashboard and the lamps' automations (4.5) from them, and tells Home Assistant to reload `cave_heating`, `cave_costs` while costs are or were configured, `cave_garage` while a garage door is or was configured, whose reload restarts the door only when the applied copy differs from what runs, `cave_cooling` while cooling is or was configured, whose reload likewise changes nothing when the applied copy reads the same, `cave_laundry` while laundry is or was configured, whose reload likewise changes nothing when the applied copy reads the same, `cave_parcels` while parcels are or were configured, whose reload only reads the mailbox again when the applied copy reads the same, `cave_bins` while bins are or were configured, whose reload takes the dates anew, `cave_dwd` while weather warnings are or were configured, whose reload changes nothing when the applied copy reads the same, `cave_batteries` while the battery forecast is or was configured, likewise, and its automations while lamps are or were configured, or the generated automations differ from what it was last told to load.
   If any is not: reports the errors and changes nothing.
@@ -418,7 +418,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   `--edited` is passed by `apply` and `demo` and refuses a file of version 1; without it, for an applied copy, such a file passes with a line that says so.
   `cave restore` runs each of them on the applied copies it has put in place, with the release checked out, before it starts the stack, reports a copy that is rejected, and still starts the stack.
   The cameras': `python3 /cave/tools/cameras.py <file> --heating <heating.yaml> [--garage <file>] [--lamps <file>] [--laundry <file>]` (20.4).
-  The TV's: `python3 /cave/tools/tv.py <file> --heating <heating.yaml>`, beside the dashboard generator, the same way as the lamps', exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the field (23.3).
+  The TV's: `python3 /cave/tools/tv.py <file> --heating <heating.yaml> [--lamps <lamps.yaml>]`, with `--lamps` where that file exists, beside the dashboard generator, the same way as the lamps', exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the field (23.3).
 - **Paths in the Home Assistant container.** `/config` is the state directory; each integration of `custom_components/` is at `/config/custom_components/<name>`, read-only; `tools/` is at `/cave/tools`, read-only; `homeassistant/www/` is at `/config/www/cave`, read-only; the update's directories (4.2) are at `/cave/update/status`, read-only, and `/cave/update/request`, read-write.
 - **Lock.** One lock file, `CAVE_DATA/.cave/lock`, held by `apply`, `bootstrap`, `check`, `update`, `backup` and `restore`, so they never overlap, and by the release check (`update --check`) under the name "release check" for at most 90 seconds.
   Root and the service user both take it: it needs no write access, and root gives it (and `.cave`) to the owner of `CAVE_DATA`.
@@ -448,7 +448,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   Home Assistant loads them when it starts and when it is told to reload its automations, which `apply` does while lamps are or were configured and `update` after a regeneration whose files differ from what it was last told to load (4.4).
   The record `CAVE_DATA/.cave/dashboard.json` holds, as `automations`, the SHA-256 of the applied `lamps.yaml` and the generated files together that Home Assistant was last told to load, `null` for neither; a record without the key, written before work package 64, reads as `null`.
   The same run writes the cameras' automations there as the file `cameras.yaml`, from the applied `cameras.yaml` (20.4).
-  With `--tv` and `--automations` it writes the file `tv.yaml` there, with `cave_tv_off`, for a TV in a room or on the plan `cave_tv_on`, with `notify`, `cave_tv_message` and `cave_tv_parcels`, and with `welcome`, `cave_tv_welcome`, which the generator makes from `presence`, `holiday` and the guest switches of the applied `heating.yaml` and the lamps of B3 in the applied `lamps.yaml` (section 23.3).
+  With `--tv` and `--automations` it writes the file `tv.yaml` there, with `cave_tv_off`, for a TV in a room or on the plan `cave_tv_on`, with `notify`, `cave_tv_message` and `cave_tv_parcels`, and with `welcome`, `cave_tv_welcome`, which the generator makes from `presence`, `holiday` and the guest switches of the applied `heating.yaml` and the lamps of B3 in the applied `lamps.yaml`, and with `film_lamp`, `cave_tv_film_lamp`, made from that lamp of the applied `lamps.yaml` (section 23.3).
 - **Message language.** `input_select.cave_message_language` of the notification package (work package 73, section 6), options `English` and `Deutsch`, without `initial`, so it starts as `English` and survives restarts.
   Every integration that makes a message or a text of its own (all but `cave_parcels` and `cave_update`) and the package read it when a message is made; missing, unknown, unavailable or any other value means English.
   It decides every title, text and button the system sends or shows as a notification, the values written into them (decimal comma, "Std." and "Min.", days and dates) and the problem sensors' attribute `messages`; a message already sent and shown again keeps the title and text it was sent with (except the garage door's standing problem and its alert for a door left open, which are written anew in the language set then).
@@ -474,7 +474,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
 | `laundry.yaml` | `cave_laundry` | — | yes | yes | 17.4 |
 | `parcels.yaml` | `cave_parcels` | — | yes | no | 19.4 |
 | `plan.yaml` | the dashboard generator | `heating.yaml`, `lamps.yaml`, `laundry.yaml`, `tv.yaml` | no | yes | 6 |
-| `tv.yaml` | the dashboard generator | `heating.yaml` | no | no | 23.3 |
+| `tv.yaml` | the dashboard generator | `heating.yaml`, `lamps.yaml` | no | no | 23.3 |
 
 ### 4.6 Updates from Home Assistant
 
@@ -3889,7 +3889,7 @@ Not whether the bulb works, other than by its power.
 - **B1 A lamp is its plug.** The system keeps no state of its own about a lamp.
   It switches the plug from the state Home Assistant has of it.
   A plug that is unavailable is not switched, and the automation's trace says why.
-  The system switches a lamp by itself only under B3, which only switches off, under B9, which switches a lamp with `dusk` on while someone is home, and under B17 to B20, which switch a lamp with `lived_in` on and off during a holiday while nobody is home; only B9 and B18 switch a lamp on.
+  The system switches a lamp by itself only under B3, which only switches off, under B9, which switches a lamp with `dusk` on while someone is home, and under B17 to B20, which switch a lamp with `lived_in` on and off during a holiday while nobody is home, and under F13 (section 23), which switches one lamp off while a film plays and on again; only B9, B18 and F13 switch a lamp on, and F13 only a lamp that it switched off itself and only while somebody is home.
   Other schedules are later options (18.5).
 - **B2 The plugs do nothing of their own, and restore their last state.** Each plug is set up as the garage door's Shelly is, without that door's safety rules: cloud and access point off, a password, no schedule, timer, script or action on the device, control over Bluetooth and over Matter off.
   One exception, by the owner's decision of 24 December 2026: one plug may run `shelly/server-silent.js` (work package 99, [server-silent.md](server-silent.md)), which asks the server whether Home Assistant answers and sends a message when it does not; it holds no call that switches the plug or changes a setting.
@@ -4713,12 +4713,13 @@ It is a forecast for a large region, not a measurement, and no medical advice.
 
 ## 23. The TV
 
-Added on 22 December 2026 by the owner's decision, built by work package 82, steps 1 and 2 (`tools/tv.py`, `homeassistant/packages/cave_tv.yaml`, its guide [docs/tv.md](tv.md)).
+Added on 22 December 2026 by the owner's decision, built by work package 82, steps 1 to 3 (`tools/tv.py`, `homeassistant/packages/cave_tv.yaml`, its guide [docs/tv.md](tv.md)).
 Section 22 is work package 83's.
 
 The dashboard and the wall say whether the TV is on and what is playing, with play, pause, louder, quieter and off.
 "Good night" and "Everything off" switch it off.
 While it is on, it shows for a moment what a message said.
+A lamp can follow a film (F13, step 3, added on 26 December 2026; off unless the household sets it up, and not yet seen on a real TV).
 Two things switch the TV on, each only where the household set it up: the music when somebody comes home, while it is switched on (F8 to F12, added on 23 December 2026 with step 2), and a person's press of "Switch on" in the TV's room or on the floor plan (F16, added on 24 December 2026 with work package 104).
 
 ### 23.1 Path
@@ -4754,6 +4755,7 @@ The app takes messages from everybody on the home network, without a password an
   The last line is no fault: no message, no banner.
 - **F4 A title is a stranger's text.** It is folded, cut at 80 characters and, on the heating dashboard, escaped for Markdown and HTML; the wall card shows it as text. No picture of it is shown.
 - **F5 What somebody watches is nobody's business.** The recorder leaves out the domains `media_player` and `remote`, `input_text.cave_tv_parcels` and the automation "Cave: TV shows today's parcels", which runs with every start of the TV and keeps no trace; also the domain `notify`, whose entities' state is only the time of their last message.
+  It also leaves out the automation "Cave: TV film lamp" (`automation.cave_tv_film_lamp`), which runs with a film and keeps no trace (F13): the lamp's own states stay recorded (B8).
   It also leaves out `input_button.cave_tv_on`, whose state is the time of its last press, and the automation "Cave: TV on" (`automation.cave_tv_on`), which keeps no trace (F16).
   Nothing of it is logged or sent, with one exception: where the TV is named in `leaving_note.also`, the note at leaving says its name while it is on, and nothing about what is playing (section 5.18, J8).
   A message that is shown leaves the record of its call, as every action of the home does: after a parcel message the database holds the carrier and the time window in `call_service` rows, for as long as it keeps history (section 11).
@@ -4822,6 +4824,23 @@ The app takes messages from everybody on the home network, without a password an
   The calls stay in the `call_service` rows, as F5 says of every action, here with the video.
   **The video, the playlist and its songs** stand only in `cave/tv.yaml`, its applied copy, the automations made from them, those rows and the backups.
   An error names the field and never quotes the value.
+- **F13 A lamp follows a film,** only with `film_lamp` in `tv.yaml`, off without it.
+  When `cast` becomes `playing` in one of the `apps` while the TV and the lamp are `on`, the lamp goes off.
+  "Becomes playing" is a change from `paused`, `idle` or `off` to `playing`, also over `buffering` (waited for up to 60 seconds): a `buffering` between two `playing` is no new film, so a lamp switched by hand during it stays.
+  The same run then waits for the first of these:
+
+  | First comes | The lamp |
+  |---|---|
+  | `cast` is `paused`, `idle` or `off` for 3 seconds, or the TV goes `off` | On again, if somebody is home as B9 has it |
+  | Anything else changes the lamp; "Good night" or "Everything off"; the home becomes away; the `off_at` of the lamp's `dusk` | Is left alone |
+  | `cast` or the TV is `unavailable` or `unknown` for 3 seconds; 5 hours | Stays off |
+
+  Before it switches the lamp on again, the run checks once more that the lamp is still `off`, that neither off button was pressed and that `off_at` has not passed since it began, and that somebody is home.
+  A lamp that was off when the film began is never switched on.
+  A plug that does not report the lamp off within 5 seconds ends the run.
+  A restart or a reload ends the run, and the lamp stays off.
+  The music of F8 to F11 is no film: F13 does nothing in the first two minutes after `cave_tv_welcome` was triggered.
+  It switches nothing but the lamp, and the automation keeps no trace.
 - **F14 What the TV shows.** Anyone in the room reads it, so the list is closed. A new kind is added here first.
   - **Which:** a machine is done, a machine may have stopped, a dryer's short run (L15), the bins of the next day, the parcels expected today (F15), an open window (section 5.10: W3 with its repeats, W4 and the notice of a guess, W16; not W6, nor a reminder shown again after a restart, W7), and an official weather warning of level 3 or 4 (work package 83).
     Nothing else.
@@ -4863,6 +4882,7 @@ The app takes messages from everybody on the home network, without a password an
 The TV is optional: a home without its file has no tile and no automation. This section is a contract, like sections 19.4 and 21.3.
 
 **The file** is `cave/tv.yaml` in the state directory, applied as `cave/.applied/tv.yaml` (sections 4.2 and 4.5), version 1, validated by `./cave apply` against the `heating.yaml` it is applied with, with each error named by its field, and checked again by the update's pre-check and by `cave restore`.
+With `film_lamp` it is judged against the `lamps.yaml` applied with it too.
 The validator is `tools/tv.py`.
 Its keys; any other is refused:
 
@@ -4876,6 +4896,7 @@ Its keys; any other is refused:
 | `notify` | Optional: the `notify` entity of `nfandroidtv`. Without it there are no messages on the TV. |
 | `receiver` | Optional, `true` or `false` (default): the sound goes through a device that the TV cannot turn up or down. With `true` "louder" and "quieter" are gone from the tile, the wall and the neon card. |
 | `welcome` | Optional mapping (F8 to F12). Needs `cast`, and `presence` in `heating.yaml`. Its keys: `video` or `playlist` with `starts`, `from`, `until`, `volume`, `minutes`. |
+| `film_lamp` | Optional mapping (F13), no other key. Needs `cast`, and `lamps.yaml`: `lamp`, the `id` of one of its lamps, and `apps`, 1 to 20 names of apps as `cast` shows them (`app_name`), each once. |
 
 The keys of `welcome`; any other is refused:
 
@@ -4910,6 +4931,7 @@ The event with `tv: true` shows the message on the TV.
 |---|---|---|
 | `cave_tv_off` (`automation.cave_tv_off`) | `media_player.turn_off` on `tv` | F1, F2 |
 | `cave_tv_on`, "Cave: TV on" (`automation.cave_tv_on`), `single` | `media_player.turn_on` on `tv`; only with `room` or a place on the plan | F16 |
+| `cave_tv_film_lamp`, "Cave: TV film lamp" (`automation.cave_tv_film_lamp`), `single`, `stored_traces: 0` | `turn_off` and `turn_on` of the lamp's domain on that lamp; only with `film_lamp` | F13 |
 | `cave_tv_message` | `nfandroidtv.send_message` on `notify`; only with `notify` | F14 |
 | `cave_tv_parcels` | the same and `input_text.set_value` on `input_text.cave_tv_parcels`; only with `notify` | F15 |
 | `cave_tv_welcome`, "Cave: TV music when coming home" (`automation.cave_tv_music_when_coming_home`), `single`, `stored_traces: 0` | `media_player.turn_on` and `media_player.play_media` on `tv`, `input_button.press` on `input_button.cave_tv_off`, and only with `volume` `media_player.volume_set` on `cast`; only with `welcome` | F8 to F12 |

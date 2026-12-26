@@ -2990,12 +2990,15 @@ def tv_wall(tv: tv_file.Tv) -> Card:
     return found
 
 
-def load_tv(path: Path, source: Path, plan: plan_file.Plan | None = None) -> tv_file.Tv:
-    """Read and validate a ``tv.yaml`` against the ``heating.yaml`` at ``source``, with the
-    validator's own rules (``tools/tv.py``). A problem is one line."""
+def load_tv(
+    path: Path, source: Path, plan: plan_file.Plan | None = None, lamps: Path | None = None
+) -> tv_file.Tv:
+    """Read and validate a ``tv.yaml`` against the ``heating.yaml`` at ``source`` and the
+    ``lamps.yaml`` at ``lamps``, if any, with the validator's own rules
+    (``tools/tv.py``). A problem is one line."""
     placed = plan is not None and any(floor.tv is not None for floor in plan.floors)
     try:
-        return replace(tv_file.load(path, source), placed=placed)
+        return replace(tv_file.load(path, source, lamps), placed=placed)
     except tv_file.TvError as err:
         raise DashboardError(" ".join(err.errors)) from None
 
@@ -6168,7 +6171,7 @@ def render_file(
     mail, named = read is not None, bool(read and read.get("details_for"))
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
     days = load_bins(bins) if bins is not None else False
-    screen = load_tv(tv, source, placed) if tv is not None else None
+    screen = load_tv(tv, source, placed, lamps) if tv is not None else None
     warned = load_dwd(dwd) if dwd is not None else False
     forecast = load_pollen(dwd) if dwd is not None else False
     lasting = load_batteries(batteries) if batteries is not None else False
@@ -6218,7 +6221,7 @@ def render_wall_file(
     home = load_home(source)
     # Read for every look: a place on the plan gives the TV "Switch on" on the wall too.
     placed = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
-    screen = load_tv(tv, source, placed) if tv is not None else None
+    screen = load_tv(tv, source, placed, lamps) if tv is not None else None
     with speaking(language):
         dashboard = wall_dashboard(
             home, lit, machines, mail, seen, days, warned, look, placed, screen
@@ -6240,7 +6243,7 @@ def render_plan_file(
     machines = load_laundry(laundry) if laundry is not None else None
     placed = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
     home = load_home(source)
-    screen = load_tv(tv, source, placed) if tv is not None else None
+    screen = load_tv(tv, source, placed, lamps) if tv is not None else None
     with speaking(language):
         return render(plan_dashboard(home, placed, lit, machines, screen), WALL_HEADER)
 
@@ -6541,10 +6544,11 @@ def automation_files(
     the applied ``lamps.yaml``, if there is one: B3's automations, the remote's, the dusk rule's
     and the buttons' in ``lamps.yaml`` while the file has a lamp; the cameras' rules C1 to C5 in
     ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera; the TV's (rules F1, F8 to
-    F11, F14 and F15) in ``tv.yaml`` with an applied ``tv.yaml``."""
+    F11, F13, F14 and F15) in ``tv.yaml`` with an applied ``tv.yaml``."""
     files: dict[str, str] = {}
     looked: tuple[str, ...] = ()
     switched: tuple[str, ...] = ()
+    applied: lamp_file.Lamps | None = None
     if lamps is not None:
         applied = load_lamps(lamps, source, garage, laundry)
         looked = tuple(lamp.entity for lamp in applied.lived_in)
@@ -6559,7 +6563,9 @@ def automation_files(
     if tv is not None:
         household = tv_file.household_of(tv_file.read_file(source))
         floors = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
-        screen = tv_file.automations(load_tv(tv, source, floors), household, switched, looked)
+        screen = tv_file.automations(
+            load_tv(tv, source, floors, lamps), household, switched, looked, applied
+        )
         files[tv_file.AUTOMATIONS_FILE] = tv_file.render_automations(screen)
     return files
 

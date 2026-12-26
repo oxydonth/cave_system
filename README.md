@@ -71,8 +71,8 @@ way, from the carriers' e-mails; a home without a parcels configuration has none
 [bin days](docs/bins.md): a message the evening before a collection, from the city's calendar file. And
 [weather warnings](docs/weather-warnings.md): the German weather service's warnings on the phone and the
 dashboard, with the open windows before a storm, and, if you like, the pollen forecast;
-[the TV](docs/tv.md): what is on, off with "Good night", and short messages on the screen while it
-is on. And [the server is silent](docs/server-silent.md): a script on a lamp's plug sends a message when the
+[the TV](docs/tv.md): what is on, off with "Good night", short messages on the screen while it
+is on and, if you like, a lamp that goes off while a film plays. And [the server is silent](docs/server-silent.md): a script on a lamp's plug sends a message when the
 server is off or hangs, which the server cannot tell itself.
 
 Optional, after step 3: [a backup outside the home](docs/offsite.md), the newest backup encrypted on

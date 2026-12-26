@@ -780,3 +780,82 @@ def test_the_generator_writes_the_floor_plan_and_switch_on_from_the_plan(tmp_pat
         "on": tv.ON_BUTTON,
         "off": tv.OFF_BUTTON,
     }
+
+
+# ---------------------------------------------------------------------------------------------
+# The lamp that follows a film: film_lamp (F13)
+# ---------------------------------------------------------------------------------------------
+
+FILM = {"lamp": "desk", "apps": ["Netflix"]}
+DESK = {"version": 1, "lamps": [{"id": "desk", "name": "Desk", "entity": "switch.desk"}]}
+
+
+@pytest.mark.parametrize(
+    ("data", "lamps", "said"),
+    [
+        ({**FULL, "film_lamp": "desk"}, ["desk"], 'field "film_lamp": must be a mapping'),
+        ({**FILE, "film_lamp": FILM}, ["desk"], 'field "film_lamp": needs "cast"'),
+        ({**FULL, "film_lamp": FILM}, None, "needs a cave/lamps.yaml"),
+        ({**FULL, "film_lamp": FILM}, ["hall"], 'field "film_lamp.lamp"'),
+        ({**FULL, "film_lamp": {"apps": ["Netflix"]}}, ["desk"], 'field "film_lamp.lamp"'),
+        ({**FULL, "film_lamp": {"lamp": "desk"}}, ["desk"], 'field "film_lamp.apps"'),
+        ({**FULL, "film_lamp": {**FILM, "apps": []}}, ["desk"], 'field "film_lamp.apps"'),
+        ({**FULL, "film_lamp": {**FILM, "apps": "Netflix"}}, ["desk"], 'field "film_lamp.apps"'),
+        ({**FULL, "film_lamp": {**FILM, "apps": ["a"] * 21}}, ["desk"], 'field "film_lamp.apps"'),
+        ({**FULL, "film_lamp": {**FILM, "apps": ["a", " "]}}, ["desk"], "entry 2"),
+        ({**FULL, "film_lamp": {**FILM, "apps": [1]}}, ["desk"], "entry 1"),
+        ({**FULL, "film_lamp": {**FILM, "apps": ["a\nb"]}}, ["desk"], "entry 1"),
+        ({**FULL, "film_lamp": {**FILM, "apps": ["a", "a"]}}, ["desk"], "already in the list"),
+        ({**FULL, "film_lamp": {**FILM, "off": 1}}, ["desk"], 'field "film_lamp.off"'),
+    ],
+)
+def test_a_wrong_film_lamp_is_named_by_its_field(
+    data: dict[str, Any], lamps: list[str] | None, said: str
+) -> None:
+    with pytest.raises(tv.TvError) as err:
+        tv.parse(data, lamps=lamps)
+
+    assert said.lower() in " ".join(err.value.errors).lower()
+
+
+def test_the_validator_reads_the_lamps_beside_the_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file, lamps = tmp_path / "tv.yaml", tmp_path / "lamps.yaml"
+    file.write_text(yaml.safe_dump({**FULL, "film_lamp": FILM}), encoding="utf-8")
+    lamps.write_text(yaml.safe_dump(DESK), encoding="utf-8")
+    arguments = [str(file), "--heating", str(HEATING)]
+
+    assert tv.main(arguments) == 1
+    assert "lamps.yaml" in capsys.readouterr().err
+    assert tv.main([*arguments, "--lamps", str(lamps)]) == 0
+    assert "a lamp follows a film" in capsys.readouterr().out
+
+
+def test_the_generator_writes_the_film_lamps_automation_and_changes_nothing_else(
+    tmp_path: Path,
+) -> None:
+    lamps = tmp_path / "lamps.yaml"
+    lamps.write_text(yaml.safe_dump(DESK), encoding="utf-8")
+
+    def made(name: str, data: dict[str, Any]) -> dict[str, str]:
+        folder = tmp_path / name
+        folder.mkdir()
+        source = folder / "tv.yaml"
+        source.write_text(yaml.safe_dump(data), encoding="utf-8")
+        arguments = [str(HEATING), str(folder / "dashboard.yaml"), "--tv", str(source)]
+        arguments += ["--lamps", str(lamps), "--automations", str(folder / "automations")]
+        assert main(arguments) == 0
+        return {
+            "dashboard": (folder / "dashboard.yaml").read_text(encoding="utf-8"),
+            "tv": (folder / "automations" / "tv.yaml").read_text(encoding="utf-8"),
+        }
+
+    without, with_it = made("without", FULL), made("with", {**FULL, "film_lamp": FILM})
+
+    assert with_it["dashboard"] == without["dashboard"]
+    before, after = yaml.safe_load(without["tv"]), yaml.safe_load(with_it["tv"])
+    assert after[:-1] == before
+    assert with_it["tv"].startswith(without["tv"])
+    assert after[-1]["id"] == "cave_tv_film_lamp"
+    assert after[-1]["alias"] == "Cave: TV film lamp"

@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from cave_ops import integrations
 from cave_ops.health import check_health, wait_healthy
 from cave_ops.runner import Result
 
@@ -165,3 +166,38 @@ def test_a_switched_off_tv_leaves_the_stack_healthy_and_holds_no_update_up(
     asked = " ".join(path for _, path, _ in fake_ha.requests)
     assert "androidtv_remote" not in asked
     assert "nfandroidtv" not in asked
+
+
+FILM = "cast: media_player.cast\nfilm_lamp:\n  lamp: reading\n  apps: [Netflix]\n"
+LAMPS = "version: 1\nlamps:\n  - {id: reading, name: Reading lamp, entity: switch.reading}\n"
+
+
+def test_a_film_lamp_is_judged_against_the_lamps_applied_with_it(
+    home, ctx, run_cave, fake_runner, fake_ha, write_token
+):
+    write_token()
+    home.tv.write_text(TV + FILM)
+
+    refused_without = run_cave("apply")
+
+    assert refused_without.code == 1
+    assert "lamps.yaml" in refused_without.err
+    assert not home.tv_applied.exists()
+
+    home.lamps.write_text(LAMPS)
+    result = run_cave("apply")
+
+    assert result.code == 0, result.out + result.err
+    assert home.tv_applied.read_text() == TV + FILM
+    # The update's check of a new release judges the applied copies the same way.
+    assert integrations.TV.validation_result(ctx)[0].ok
+    home.lamps_applied.write_text(LAMPS.replace("reading,", "other,"))
+    checked, messages = integrations.TV.validation_result(ctx)
+    assert not checked.ok
+    assert any('ield "film_lamp.lamp"' in line and "/config" not in line for line in messages)
+
+    home.lamps.write_text(LAMPS.replace("reading,", "other,"))
+    result = run_cave("apply")
+
+    assert result.code == 1
+    assert "Nothing was changed" in result.err

@@ -1,6 +1,6 @@
 # The TV
 
-The dashboard and the wall say whether the TV is on and what is playing, with play, pause, louder, quieter and off. "Good night" and "Everything off" switch it off. While it is on, it can show for a moment that a machine is done, which bins go out, an open window, a severe weather warning and the parcels of the day. Nothing switches the TV on, except you (with [the TV in its room](#the-tv-in-its-room-and-on-the-floor-plan)) and the [music when coming home](#4-music-when-coming-home), which is off until you set it up and switch it on. The rules are in [concept section 23](concept.md#23-the-tv).
+The dashboard and the wall say whether the TV is on and what is playing, with play, pause, louder, quieter and off. "Good night" and "Everything off" switch it off. While it is on, it can show for a moment that a machine is done, which bins go out, an open window, a severe weather warning and the parcels of the day. Nothing switches the TV on, except you (with [the TV in its room](#the-tv-in-its-room-and-on-the-floor-plan)) and the [music when coming home](#4-music-when-coming-home), which is off until you set it up and switch it on. A [lamp can follow a film](#5-a-lamp-follows-the-film): off while it plays, on at a pause; also off until you set it up. The rules are in [concept section 23](concept.md#23-the-tv).
 
 A home without `cave/tv.yaml` has none of this.
 
@@ -120,6 +120,36 @@ If you switch "Music when coming home" off, or run an `apply` that changes it, w
 
 **Going back to an older release.** A release from before this step refuses a `tv.yaml` with `receiver` or `welcome`, by name, and changes nothing. Take them out and run `./cave apply` before you install an older release by hand. An update that fails and goes back needs none of this.
 
+## 5. A lamp follows the film
+
+Optional. A lamp goes off when a film starts on the TV, and on again when you pause it or it ends.
+
+**This has not been seen on a real TV yet.** It is built on what Home Assistant's Google Cast says, `playing` and `paused`. Whether your apps say so is for you to find out before you rely on it.
+
+```yaml
+# cave/tv.yaml
+cast: media_player.living_room_cast      # needed for it
+film_lamp:
+  lamp: reading_lamp                     # the id of a lamp in cave/lamps.yaml
+  apps: ["YouTube", "Prime Video"]       # the apps in which a film plays
+```
+
+The names of the apps must be exactly what `cast` calls them. Play something, open Developer tools > States in Home Assistant, and read `app_name` of the `cast` entity. Netflix does not work well: Home Assistant shows it as `playing` whenever it is open, menus included, so the lamp probably goes off when you open it and stays off at a pause. It needs `lamps.yaml`. Run `./cave apply`; taking `film_lamp` out and applying again switches it off.
+
+**What it does.** When `cast` starts `playing` in one of the apps while the TV and the lamp are on, the lamp goes off. Then:
+
+| What comes first | The lamp |
+|---|---|
+| Paused, stopped or off for 3 seconds, or the TV goes off | On again, if somebody is home |
+| You switch the lamp (or something else does); "Good night" or "Everything off"; everybody leaves, "Leaving now" or a holiday; the lamp's `off_at` at dusk | Left as it is |
+| The TV or `cast` cannot be reached for 3 seconds; 5 hours | Stays off |
+
+A lamp that was off when the film began is never switched on. A restart of Home Assistant, or an `apply` that changes it, leaves the lamp off. A short pause, buffering and the next video of a list change nothing. The [music when coming home](#4-music-when-coming-home) is no film for two minutes after it starts. After that, the next song of its playlist can look like the start of a film: if YouTube is among the apps, the lamp can go off then and stay off while the music plays. So leave YouTube out if you use a playlist there. If the dusk rule switches the lamp on during a film, it stays on for that film. A film that starts just as `cast` comes back from being unreachable is not noticed, and the lamp stays on.
+
+**Check it on your TV.** For each app you named, play one film with a pause: does the lamp go off when it starts, on at the pause, off when it goes on, and on at the end? If an app's lamp stays on, look at `app_name` and at the state of the `cast` entity while it plays and while it is paused: an app that never says `paused` cannot bring the lamp back at a pause.
+
+**Going back to an older release.** A release from before this refuses a `tv.yaml` with `film_lamp`, by name, and changes nothing. Take it out and run `./cave apply` before you install an older release by hand.
+
 ## Who can write on the screen
 
 The app for messages has no password, and its traffic is not encrypted. Everybody on your home network can write on the screen and read what is sent. So a message on the TV does not prove that it comes from this system. Put guests into the router's guest Wi-Fi. If the TV gets a new address, the messages stop without a word except in the log, while the tile goes on: enter the new address with "Reconfigure" on the integration's page. Another device at the old address would get the messages.
@@ -128,7 +158,7 @@ The app for messages has no password, and its traffic is not encrypted. Everybod
 
 - Never list the TV under `presence` in `heating.yaml`, even if the router knows it as a device.
 - "Device unavailable" leaves out every device with an entity of Android TV Remote, Google Cast or Android TV notifications, so it says nothing about any Cast speaker either. Give a device the label "Cave watch" to be told about it.
-- The recorder keeps no history of any media player, remote or `notify` entity, none of the parcels' helper, none of the parcels' automation and none of the music's automation, which also keeps no trace.
+- The recorder keeps no history of any media player, remote or `notify` entity, none of the parcels' helper, none of the parcels' automation and none of the music's and the film lamp's automations, which also keep no trace. The lamp's own states are recorded as every lamp's.
 - The music's calls leave a record, as every action of the home does: the `call_service` rows hold the link with the video, and when it was sent, for as long as the database keeps history.
 - A message that is shown leaves the record of its call, as every action of the home does. So after a parcel message the database holds the carrier and the time window in its `call_service` rows, for as long as it keeps history (90 days). To keep them out you would have to leave out the event type `call_service` for the whole home; the logbook then no longer says what an action was triggered by. That is your choice; the system does not do it.
 - If a message cannot be sent, Home Assistant's log can hold the TV's address on your home network. Look before you share a log.

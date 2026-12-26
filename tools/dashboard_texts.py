@@ -417,6 +417,11 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Starts a different song of a playlist each time.",
         "Beginnt jedes Mal mit einem anderen Lied einer Playlist.",
     ),
+    "extras_tv_film_lamp_name": _("A lamp follows the film", "Lampe folgt dem Film"),
+    "extras_tv_film_lamp_what": _(
+        "A lamp goes off when a film starts and on again at a pause.",
+        "Eine Lampe geht beim Start eines Films aus und bei einer Pause wieder an.",
+    ),
     "extras_tv_room_name": _("TV in its room", "Fernseher im Zimmer"),
     "extras_tv_room_what": _(
         "On or off and a switch for both, on the room's page or on the floor plan.",
