@@ -1311,8 +1311,8 @@ than twice the state's size and 1 GB for an hour.
 **Going back to an older release.** It keeps `CAVE_BACKUP_KEEP` archives by count (14), so its
 first backup deletes the weekly and monthly ones. Copy what you want to keep elsewhere first.
 Before you go back by hand, remove from `heating.yaml` the keys that the older release does not know
-and run `sudo -u cave ./cave apply`: `dry_air`, `summer_hints`, `radiator_check` and
-`damp_in_summer` are such keys for a release without them. It refuses the whole file, and then no
+and run `sudo -u cave ./cave apply`: `dry_air`, `summer_hints`, `radiator_check`,
+`days_off` and `damp_in_summer` are such keys for a release without them. It refuses the whole file, and then no
 room is controlled. The same holds for `care` in `laundry.yaml` and `cooling.yaml` (then there is
 no laundry or no cooling), for `changes` in `costs.yaml` and for `pollen` in `dwd.yaml` (then there
 are no weather warnings). And for `tell_short_run` in `laundry.yaml`, with the same effect as
