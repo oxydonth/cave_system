@@ -1044,10 +1044,11 @@ with `presence` and at least one room without `follows_away: false`.
   A window, a room or the home that is off, a boost, an override and the mould protection rule as
   there. The home mode, `binary_sensor.cave_home_occupied` and `sensor.cave_holiday` do not change,
   so lamps, camera, TV, notes and reminders go on as in an empty home.
-- **It ends at the arrival**, when an entity of `presence` that was last read as "not home" says home:
+- **It ends at the arrival**, when an entity of `presence` that was not home at the press says home:
   the home mode `away` becomes `auto`, a holiday that was in effect at the press ends, and the rooms
-  follow their schedule. Each entity counts by itself. A tracker that was only lost, however long, or
-  a phone that was home all along, is no arrival; a holiday that began after the press goes on.
+  follow their schedule. Each entity counts by itself. A phone that was home at the press
+  arrives only after `away_delay` of "not home", so one that drops off the Wi-Fi asleep does not; a
+  tracker that was only lost, however long, does not either; a holiday that began after the press goes on.
 - **After six hours** without an arrival everything is as before: away, or the holiday with its dates
   and its warm-up, also with a phone at home that did not arrive.
 - **Taken back** by switching it off, by the home mode `away` or `off`, and by guest mode going on.
@@ -1531,7 +1532,7 @@ and for holiday mode the dashboard's switch and dates, its numbers and warm-up s
 holidays last read from the calendar, those ended early, those whose warm-up was told and when a
 warm-up that has begun began, and while
 somebody is on the way home until when, whether a holiday was in effect at the press and which
-presence entities were last read as "not home", and for
+presence entities arrive with their next "home", and for
 the airing reminder its switch, the date of its last judgement, the date of a day that waits and
 what it found last (a morning that passed while Home Assistant was down is not made up). For a room with the
 sensor correction it keeps the correction, what it was before the home went away or on holiday, the

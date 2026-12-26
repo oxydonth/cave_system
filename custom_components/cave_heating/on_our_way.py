@@ -5,9 +5,8 @@ argument, so the tests drive simulated time, clock jumps included. Somebody who 
 presses ``switch.cave_on_our_way``, and until they are there, or for ``LIMIT`` at most, the
 controller gives every room that follows away row 4c of the decision table (section 5.3), the
 warm-up of a holiday's return. The feature in ``builtin_features.py`` tells :class:`OnOurWay` at
-each evaluation what each entity of ``presence`` said last, home or not home. One that says
-nothing keeps its reading here for as long as it is silent: an outage is neither a departure nor an
-arrival (Z5).
+each evaluation what each entity of ``presence`` says itself. An outage is neither a departure nor
+an arrival (Z5).
 
 It never changes the home mode, the occupancy or a holiday while it runs (Z4), so nothing else
 takes the home for occupied. What an arrival ends, the feature does (Z5).
@@ -16,7 +15,7 @@ takes the home for occupied. What an arrival ends, the feature does (Z5).
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Final
@@ -52,12 +51,24 @@ class Run:
     until: datetime
     # Whether a holiday was in effect at the press: only that one ends with the arrival (Z5).
     holiday: bool
-    # The entities of ``presence`` whose last reading is "not home": only they can arrive (Z5).
-    away: frozenset[str]
+    # The entities of ``presence`` whose "home" is an arrival (Z5): those that were not home at the
+    # press, and those that have been read as gone for the away delay since.
+    away: set[str]
+    # The others that are gone, a telephone asleep perhaps: since when, less every outage; for how
+    # long until then during an outage. Not stored: after a restart it is counted anew.
+    gone: dict[str, datetime | timedelta] = field(default_factory=dict)
 
-
-def _away(readings: Mapping[str, Presence]) -> frozenset[str]:
-    return frozenset(entity for entity, said in readings.items() if said is Presence.NOT_HOME)
+    def read(self, now: datetime, entity: str, said: Presence, delay: timedelta) -> None:
+        """Count how long an entity that may not arrive yet has been read as gone."""
+        gone = self.gone.pop(entity, timedelta(0))
+        if isinstance(gone, datetime):
+            gone = now - gone
+        if gone >= delay and (gone or said is Presence.NOT_HOME):
+            self.away.add(entity)
+        elif said is Presence.NOT_HOME:
+            self.gone[entity] = now - gone
+        elif said is Presence.UNKNOWN and gone:
+            self.gone[entity] = gone
 
 
 class OnOurWay:
@@ -67,11 +78,13 @@ class OnOurWay:
         """Nothing was pressed."""
         self.run: Run | None = None
 
-    def press(self, now: datetime, readings: Mapping[str, Presence], *, holiday: bool) -> None:
-        """Z1: warm the rooms from now on; ``readings`` as in :meth:`step`. A press while one runs
-        changes nothing, so that a tap sent twice neither ends nor lengthens it."""
+    def press(self, now: datetime, last: Mapping[str, Presence], *, holiday: bool) -> None:
+        """Z1: warm the rooms from now on; ``last`` is the last reading of each entity of
+        ``presence``, before an outage perhaps. A press while one runs changes nothing, so that a
+        tap sent twice neither ends nor lengthens it."""
         if not self.running(now):
-            self.run = Run(now + LIMIT, holiday, _away(readings))
+            away = {entity for entity, said in last.items() if said is Presence.NOT_HOME}
+            self.run = Run(now + LIMIT, holiday, away)
 
     def cancel(self) -> None:
         """Z7: taken back, without an arrival."""
@@ -82,27 +95,35 @@ class OnOurWay:
         that fails elsewhere heats an empty home for longer."""
         return self.run is not None and now < self.run.until
 
-    def step(self, now: datetime, readings: Mapping[str, Presence]) -> Finished | None:
-        """One evaluation; ``readings`` is what each entity of ``presence`` said last, without one
-        that never said anything. What to do when the run ended with it, None otherwise."""
+    def step(
+        self, now: datetime, heard: Mapping[str, Presence], delay: timedelta
+    ) -> Finished | None:
+        """One evaluation; ``heard`` is what each entity of ``presence`` says itself now, and
+        ``delay`` the home's away delay. What to do when the run ended with it, None otherwise."""
         run = self.run
         if run is None:
             return None
         # Z8: a clock that was ahead and is set back leaves no more than ``LIMIT``.
         run.until = min(run.until, now + LIMIT)
         pressed = run.until - LIMIT if run.holiday else None
-        if any(readings.get(entity) is Presence.HOME for entity in run.away):
+        for entity, said in heard.items():
+            if entity not in run.away:
+                run.read(now, entity, said, delay)
+        if any(heard.get(entity) is Presence.HOME for entity in run.away):
             self.run = None
             return Finished(End.ARRIVED, pressed)
         if now >= run.until:
             self.run = None
             return Finished(End.TIME_UP, pressed)
-        run.away = _away(readings)
         return None
 
-    def next_deadline(self) -> datetime | None:
-        """When it ends without an arrival."""
-        return None if self.run is None else self.run.until
+    def next_moments(self, delay: timedelta) -> list[datetime]:
+        """When it ends without an arrival, and when an entity that is gone may arrive: the state
+        file keeps that from then on."""
+        if self.run is None:
+            return []
+        since = [gone for gone in self.run.gone.values() if isinstance(gone, datetime)]
+        return [self.run.until, *(moment + delay for moment in since)]
 
     # --- The state file (Z8) --------------------------------------------------------------------
 
@@ -130,5 +151,5 @@ class OnOurWay:
         self.run = Run(
             until,
             data.get("holiday") is True,
-            frozenset(map(str, away)) if isinstance(away, list) else frozenset(),
+            set(map(str, away)) if isinstance(away, list) else set(),
         )

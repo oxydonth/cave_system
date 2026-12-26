@@ -2372,7 +2372,7 @@ class HeatingRuntime:
             holiday = self.holiday is not None and self.holiday.current(now) is not None
             if not holiday and self.home_mode is not HomeMode.AWAY and self.presence_home(now):
                 raise _refused("on_our_way_not_set_back")
-            way.press(now, self._on_our_way.readings(), holiday=holiday)
+            way.press(now, self._on_our_way.last(), holiday=holiday)
         self._evaluate()
 
     def arrived(self, now: datetime, holiday: datetime | None) -> None:

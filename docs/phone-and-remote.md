@@ -163,7 +163,7 @@ Then:
 
 - **Every room goes to its own comfort temperature at once,** also in a holiday that ends days later. A room with `follows_away: false` keeps its schedule, and a room whose window is open stays off. A flat that has cooled for days needs hours: tap when you set off, not when you are nearly there.
 - **When the first of the phones listed under `presence` that were away is back on the Wi-Fi, it ends,** and the rooms follow their schedule. The holiday is over then, and `away` is `auto` again. If you come back only for an hour, set the holiday again before you leave.
-- **If nobody arrives, it ends after six hours,** and everything is as before: away, or the holiday with its own end and warm-up. On a longer journey tap later, or tap again. That holds also when a phone was at home all the time: a telephone left there does not keep the home warm. If you are at home in a holiday or `away`, use **End holiday** or **Back home** instead.
+- **If nobody arrives, it ends after six hours,** and everything is as before: away, or the holiday with its own end and warm-up. On a longer journey tap later, or tap again. That holds also when a phone was at home all the time: a telephone left there does not keep the home warm, and it does not count as your arrival when it loses the Wi-Fi for less than `away_delay` and comes back. If you are at home in a holiday or `away`, use **End holiday** or **Back home** instead.
 - **Changed your mind?** Tap the sentence. "Leaving now" takes it back as well.
 - **Nothing else notices.** Lamps, camera and TV behave as in an empty home until you are there. No message comes, also not when it ends without you.
 

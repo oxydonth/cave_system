@@ -1156,9 +1156,8 @@ class OnOurWayFeature(Feature[OnOurWay]):
     def store(self) -> Any:
         return self.kept if self.instance is None else self.instance.to_dict()
 
-    def readings(self) -> dict[str, Presence]:
-        """Z5: what each entity of ``presence`` said last, for as long as nothing is heard of it:
-        an outage of any length is no reading."""
+    def last(self) -> dict[str, Presence]:
+        """Z5: what each entity of ``presence`` said last, before an outage perhaps."""
         last = self.host.presence.last
         return {entity: last[entity] for entity in self.host.config.presence if entity in last}
 
@@ -1171,12 +1170,14 @@ class OnOurWayFeature(Feature[OnOurWay]):
         if host.guest_on or host.home_mode is HomeMode.OFF:  # Z7
             way.cancel()
             return
-        finished = way.step(now, self.readings())
+        heard = {entity: host.presence.heard(entity) for entity in host.config.presence}
+        finished = way.step(now, heard, host.config.away_delay)
         if finished is not None and finished.end is End.ARRIVED:
             host.arrived(now, finished.holiday)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
-        return [] if self.instance is None else [self.instance.next_deadline()]
+        way = self.instance
+        return [] if way is None else way.next_moments(self.host.config.away_delay)
 
 
 class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):

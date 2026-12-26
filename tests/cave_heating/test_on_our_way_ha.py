@@ -404,6 +404,132 @@ async def test_a_tracker_that_is_lost_ends_no_holiday(
     assert (flat.rooms(), flat.state(MODE), flat.state(HOLIDAY)) == (SCHEDULE, "auto", "off")
 
 
+AWAY_DELAY = 30 * MIN  # the default ``away_delay``
+
+
+@pytest.mark.parametrize("since", ["the press", "an outage", "a first reading"])
+@pytest.mark.parametrize(("gone", "arrives"), [(AWAY_DELAY - MIN, False), (AWAY_DELAY, True)])
+async def test_a_phone_that_was_at_home_arrives_only_after_the_away_delay(
+    flat: Flat, since: str, gone: timedelta, arrives: bool
+) -> None:
+    """A telephone left at home drops off the Wi-Fi while it sleeps. One that had gone before the
+    press arrives at its first "home"; this one only after an absence that would count as one."""
+    phone = PHONE_2
+    await flat.start()
+    await set_back(flat, "holiday")
+    if since == "a first reading":
+        phone = "device_tracker.phone_c"
+        await flat.home.reload(heating(presence=[PHONE, PHONE_2, phone]))
+    else:
+        await flat.phones("home", phone)
+    if since == "an outage":
+        await flat.phones("unavailable", phone)
+    await flat.press()
+    await flat.pass_time(HOUR)
+    if since == "a first reading":
+        await flat.phones("home", phone)
+        assert flat.on()
+
+    await flat.phones("not_home", phone)
+    await flat.pass_time(gone)
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (WARM, True, "holiday")
+    await flat.phones("home", phone)
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (
+        (SCHEDULE, False, "off") if arrives else (WARM, True, "holiday")
+    )
+
+
+async def test_several_short_drops_do_not_add_up(flat: Flat) -> None:
+    await flat.start()
+    await set_back(flat, "holiday")
+    await flat.phones("home", PHONE_2)
+    await flat.press()
+    for _ in range(4):
+        await flat.phones("not_home", PHONE_2)
+        await flat.pass_time(20 * MIN)
+        await flat.phones("home", PHONE_2)
+        await flat.pass_time(MIN)
+    assert (flat.on(), flat.state(HOLIDAY)) == (True, "holiday")
+
+
+async def test_the_away_delay_of_the_file_is_the_measure(flat: Flat) -> None:
+    await flat.start(heating(away_delay="00:10:00"))
+    await set_back(flat, "holiday")
+    await flat.phones("home", PHONE_2)
+    await flat.press()
+    await flat.phones("not_home", PHONE_2)
+    await flat.pass_time(11 * MIN)
+    await flat.phones("home", PHONE_2)
+    assert (flat.on(), flat.state(HOLIDAY)) == (False, "off")
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "arrives"), [(10, 0, False), (10, 15, False), (10, 20, True), (30, 0, True)]
+)
+async def test_an_outage_does_not_lengthen_an_absence(
+    flat: Flat, before: int, after: int, arrives: bool
+) -> None:
+    """Read as gone, then not read for two hours, then read as gone for ``after``, then home: only
+    what was read as gone counts."""
+    await flat.start()
+    await set_back(flat, "holiday")
+    await flat.phones("home", PHONE_2)
+    await flat.press()
+    await flat.phones("not_home", PHONE_2)
+    await flat.pass_time(before * MIN)
+    await flat.phones("unavailable", PHONE_2)
+    await flat.pass_time(2 * HOUR)
+    if after:
+        await flat.phones("not_home", PHONE_2)
+        await flat.pass_time(after * MIN)
+    await flat.phones("home", PHONE_2)
+    assert (flat.on(), flat.state(HOLIDAY)) == ((False, "off") if arrives else (True, "holiday"))
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "arrives"), [(20, 0, False), (20, 20, False), (20, 30, True), (30, 0, True)]
+)
+async def test_a_restart_does_not_lengthen_an_absence(
+    flat: Flat, before: int, after: int, arrives: bool
+) -> None:
+    """Home Assistant is stopped for an hour in the drop. One that was shorter by then is counted
+    anew from the first reading after it, and one that had been long enough stays so."""
+    await flat.start()
+    await set_back(flat, "holiday")
+    await flat.phones("home", PHONE_2)
+    await flat.press()
+    await flat.phones("not_home", PHONE_2)
+    await flat.pass_time(before * MIN)
+    entry = flat.hass.config_entries.async_entries(DOMAIN)[0]
+    assert await flat.hass.config_entries.async_unload(entry.entry_id)
+    flat.freezer.tick(HOUR)
+    if not after:
+        flat.home.set(PHONE_2, "home")
+    assert await flat.hass.config_entries.async_setup(entry.entry_id)
+    await flat.home.settle()
+    if after:
+        await flat.pass_time(after * MIN)
+        await flat.phones("home", PHONE_2)
+    assert (flat.on(), flat.state(HOLIDAY)) == ((False, "off") if arrives else (True, "holiday"))
+
+
+async def test_who_was_away_at_the_press_arrives_at_once_beside_a_phone_that_drops(
+    flat: Flat,
+) -> None:
+    await flat.start()
+    await set_back(flat, "holiday")
+    await flat.phones("home", PHONE_2)
+    await flat.press()
+    await flat.phones("not_home", PHONE_2)
+    await flat.pass_time(5 * MIN)
+    await flat.phones("home", PHONE_2)
+    assert flat.on()
+    await flat.phones("not_home", PHONE_2)
+    await flat.pass_time(5 * MIN)
+    await flat.phones("home", PHONE)
+    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (SCHEDULE, False, "off")
+
+
 async def test_somebody_who_comes_during_an_outage_is_seen_after_it(flat: Flat) -> None:
     """Read as away before it, and as home after it."""
     await flat.start()
@@ -412,20 +538,6 @@ async def test_somebody_who_comes_during_an_outage_is_seen_after_it(flat: Flat) 
     await flat.phones("unavailable")
     await flat.pass_time(HOUR)
     await flat.phones("home", PHONE)
-    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (SCHEDULE, False, "off")
-
-
-async def test_a_tracker_never_read_arrives_only_after_it_was_away(flat: Flat) -> None:
-    """One the file has just named, and that has said nothing yet."""
-    new = "device_tracker.phone_c"
-    await flat.start()
-    await set_back(flat, "holiday")
-    await flat.home.reload(heating(presence=[PHONE, PHONE_2, new]))
-    await flat.press()
-    await flat.phones("home", new)
-    assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (WARM, True, "holiday")
-    await flat.phones("not_home", new)
-    await flat.phones("home", new)
     assert (flat.rooms(), flat.on(), flat.state(HOLIDAY)) == (SCHEDULE, False, "off")
 
 
