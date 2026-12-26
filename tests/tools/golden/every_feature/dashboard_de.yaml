@@ -170,6 +170,108 @@ views:
         state: away
       grid_options:
         columns: full
+    - type: tile
+      entity: switch.cave_on_our_way
+      name: Wir sind unterwegs
+      icon: mdi:home-clock-outline
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: switch.turn_on
+        target:
+          entity_id: switch.cave_on_our_way
+        data: {}
+      icon_tap_action:
+        action: perform-action
+        perform_action: switch.turn_on
+        target:
+          entity_id: switch.cave_on_our_way
+        data: {}
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: switch.cave_on_our_way
+        state: 'off'
+      - condition: state
+        entity: select.cave_home_mode
+        state_not: 'off'
+      - condition: or
+        conditions:
+        - condition: state
+          entity: binary_sensor.cave_home_occupied
+          state: 'off'
+        - condition: state
+          entity: select.cave_home_mode
+          state: away
+      grid_options:
+        columns: full
+    - type: markdown
+      content: |-
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.strftime('%d.%m.%Y, %H:%M') ~ ' Uhr' }}
+        {%- elif style == 'day_month' %}
+        {{- value.day ~ '. ' ~ ['Januar',
+          'Februar',
+          'März',
+          'April',
+          'Mai',
+          'Juni',
+          'Juli',
+          'August',
+          'September',
+          'Oktober',
+          'November',
+          'Dezember'][value.month - 1] }}
+        {%- elif style == 'weekday' %}
+        {{- ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][value.weekday()] ~ ' ' ~ value.strftime('%d.%m.') }}
+        {%- elif style == 'duration' %}
+        {%- set m = value | int(-1) -%}
+        {%- if m >= 60 and m % 60 == 0 %}{{ m // 60 }} Std.
+        {%- elif m >= 60 %}{{ m // 60 }} Std. {{ m % 60 }} Min.
+        {%- elif m >= 0 %}{{ m }} Min.
+        {%- else %}{{ {'unknown': 'unbekannt',
+          'unavailable': 'nicht erreichbar'}.get(value | string, value) }}{% endif -%}
+        {%- else %}
+        {%- set s = value | string -%}
+        {%- if s | regex_match('^\\d{4}-(0[1-9]|1[0-2])$') %}
+        {{- ['Januar',
+          'Februar',
+          'März',
+          'April',
+          'Mai',
+          'Juni',
+          'Juli',
+          'August',
+          'September',
+          'Oktober',
+          'November',
+          'Dezember'][s[5:] | int - 1] ~ ' ' ~ s[:4] }}
+        {%- elif s | regex_match('^\\d{2}-\\d{2}$') %}{{ s[3:] ~ '.' ~ s[:2] ~ '.' }}
+        {%- else %}
+        {%- set d = s | regex_replace('(\\d{4})-(\\d{2})-(\\d{2})', '\\3.\\2.\\1') -%}
+        {%- set p = d.split(' to ') -%}
+        {%- if p | count == 2 %}{{ p[0] ~ ' bis ' ~ p[1] }}
+        {%- else %}{{ {'unknown': 'unbekannt',
+          'unavailable': 'nicht erreichbar'}.get(d, d) }}
+        {%- endif -%}
+        {%- endif -%}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- set until = as_datetime(state_attr('switch.cave_on_our_way', 'until'), none) -%}
+        {%- if until %}Die Räume heizen auf, bis ihr da seid, längstens bis {#
+        #}{{ cave_date(until | as_local, 'clock') }}. Zum Abbrechen hier tippen.{% endif %}
+      tap_action:
+        action: perform-action
+        perform_action: switch.turn_off
+        target:
+          entity_id: switch.cave_on_our_way
+        data: {}
+      visibility:
+      - condition: state
+        entity: switch.cave_on_our_way
+        state: 'on'
   - type: grid
     cards:
     - type: heading

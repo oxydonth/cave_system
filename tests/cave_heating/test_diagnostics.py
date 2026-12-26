@@ -281,3 +281,23 @@ def test_a_left_out_key_is_replaced_inside_lists_as_well() -> None:
     """At any depth: in a mapping inside a list, too."""
     data = state() | {"listed": [{"occupied": None, "kept": 1}, [{"presence": {"a": "home"}}]]}
     assert redacted(data)["listed"] == [{"occupied": REDACTED, "kept": 1}, [{"presence": REDACTED}]]
+
+
+# What a home with ``days_off`` leaves out as well (concept section 5.20, DO8).
+DAYS_OFF_LEFT_OUT: list[tuple[str | int, ...]] = [
+    ("preheat", "rooms", LIVING, "comfort_since"),
+    ("preheat", "rooms", LIVING, "held_for"),
+    ("preheat", "rooms", LIVING, "run", "comfort_start"),
+]
+
+
+@pytest.mark.parametrize("path", DAYS_OFF_LEFT_OUT, ids=lambda path: ".".join(map(str, path)))
+def test_a_home_with_days_off_leaves_out_when_its_comfort_began(
+    path: tuple[str | int, ...],
+) -> None:
+    configured = state() | {"days_off": {"weeks": ["schedule.living_room"]}}
+    shown = {json.dumps(redacted(put(configured, path, value)), sort_keys=True) for value in VALUES}
+    assert len(shown) == 1, "the download tells the values apart"
+    assert redacted(configured)["days_off"] == {"weeks": ["schedule.living_room"]}
+    # Without the block the download is as it was.
+    assert get(redacted(put(state(), path, "kept")), path) == "kept"

@@ -225,7 +225,7 @@ class PreheatFeature(Feature[Preheat]):
             for entity_id in sources
         )
         statuses = [driver.status(now) for driver in room.drivers]
-        schedule = host.hass.states.get(room.config.schedule) if room.config.schedule else None
+        schedule = host.schedule_state(room, now)
         preheat.observe(
             room.config.id,
             now,

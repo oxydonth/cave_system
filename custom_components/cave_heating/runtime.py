@@ -64,9 +64,11 @@ from .builtin_features import (
     LeavingFeature,
     MouldFeature,
     NewDeviceFeature,
+    OnOurWayFeature,
     RadiatorFeature,
     ReminderFeature,
     SummerHintsFeature,
+    offers_on_our_way,
 )
 from .const import (
     AIRING_DAMP,
@@ -78,6 +80,7 @@ from .const import (
     INSIGHTS,
     LEAVING_NOTE,
     MOULD,
+    ON_OUR_WAY,
     RADIATOR_CHECK,
     ROOM_DEVICE_PREFIX,
     SLOW_PLATFORMS,
@@ -90,6 +93,9 @@ from .const import SENSOR_CORRECTION as SENSOR_CORRECTION
 from .const import SUMMER_HINTS as SUMMER_HINTS
 from .const import WINDOW_REMINDER as WINDOW_REMINDER
 from .correction import Correction, CorrectionState
+from .days_off import AHEAD, DAY_OFF_TODAY, DAY_OFF_TOMORROW, DaysOff
+from .days_off import KEY as DAYS_OFF
+from .days_off_feature import DaysOffFeature
 from .driver import (
     DEFAULT_STEP,
     PROBLEM_STATUSES,
@@ -162,6 +168,7 @@ from .logic import (
     sensor_fresh,
 )
 from .mould import MouldGuard, assess
+from .on_our_way import OnOurWay
 from .open_windows import report
 from .open_windows import sources as window_sources
 from .preheat import Preheat
@@ -252,6 +259,9 @@ HOME_EXTRA_DOMAINS: Final = {
     SUMMER_HINTS: "switch",
     DRY_AIR: "switch",
     LEAVING_NOTE: "switch",
+    ON_OUR_WAY: "switch",
+    DAY_OFF_TODAY: "switch",
+    DAY_OFF_TOMORROW: "switch",
     MOULD_PROTECTION: "switch",
     MOULD_PROTECTION_TEMPERATURE: "number",
     WATCHED_ROOMS: "sensor",
@@ -281,6 +291,11 @@ def _logged(key: str) -> str:
     written."""
     hidden = (LEAVING_KEY, HOLIDAY_KEY, GUEST_KEY, QUESTION_KEY)
     return "of this integration" if key in hidden else f"{DOMAIN}_{key}"
+
+
+def _refused(key: str) -> ServiceValidationError:
+    """A refusal on the dashboard, in the words of ``key``."""
+    return ServiceValidationError(translation_domain=DOMAIN, translation_key=key)
 
 
 def _none() -> None:
@@ -487,7 +502,8 @@ class HeatingRuntime:
         self._unsub_language: CALLBACK_TYPE | None = None
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._timer_at: datetime | None = None
-        self._issues: set[str] = set()
+        # The notices shown, each with the text and the names it was created with.
+        self._issues: dict[str, tuple[str, dict[str, str]]] = {}
         self._evaluating = False
         self._again = False
         self._started = False
@@ -515,8 +531,10 @@ class HeatingRuntime:
         self._reminder = ReminderFeature(self, stored.get(WINDOW_REMINDER))
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
+        self._on_our_way = OnOurWayFeature(self, stored.get(ON_OUR_WAY))
         self._guest_mode = GuestFeature(self, stored.get(GUEST_KEY))
         self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
+        self._days_off = DaysOffFeature(self, stored.get(DAYS_OFF))
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
         self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
@@ -533,6 +551,11 @@ class HeatingRuntime:
             # Before the presence: it counts the residents from what stood before (G3).
             self._guest_mode,
             self._presence,
+            # After the presence, which says who is home; before the holiday, which an arrival may
+            # end.
+            self._on_our_way,
+            # Only the schedules: what a room's says is read after the presence and before any room.
+            self._days_off,
             # Its place in this list does not matter (WP88): the pre-heat asks it when it judges.
             self._radiator,
             # Before the insights: its step follows the rooms' decisions at once.
@@ -681,6 +704,11 @@ class HeatingRuntime:
         return self._holiday.instance
 
     @property
+    def on_our_way(self) -> OnOurWay | None:
+        """The press of somebody coming home, while the home offers it (section 5.21)."""
+        return self._on_our_way.instance
+
+    @property
     def guest(self) -> GuestMode | None:
         """Guest mode while the applied file asks for it (concept section 5.19)."""
         return self._guest_mode.instance
@@ -689,6 +717,11 @@ class HeatingRuntime:
     def guest_on(self) -> bool:
         """Whether guest mode is on, by the helper's last reading (G4)."""
         return self.guest is not None and self.guest.on
+
+    @property
+    def days_off(self) -> DaysOff | None:
+        """Public holidays and days off while the applied file asks for them (section 5.20)."""
+        return self._days_off.instance
 
     def presence_home(self, now: datetime) -> bool:
         """Whether the entities of ``presence`` count as somebody at home, guest mode aside."""
@@ -1230,6 +1263,10 @@ class HeatingRuntime:
             wanted.add(DRY_AIR)
         if self.config.leaving_note is not None:
             wanted.add(LEAVING_NOTE)
+        if offers_on_our_way(self.config):
+            wanted.add(ON_OUR_WAY)
+        if self.config.days_off is not None:
+            wanted |= {DAY_OFF_TODAY, DAY_OFF_TOMORROW}
         if self.config.holiday is not None:
             wanted.add(HOLIDAY)
         if self.config.mould is not None:
@@ -1443,7 +1480,7 @@ class HeatingRuntime:
             self._unsub_timer = None
         for issue_id in self._issues:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
-        self._issues = set()
+        self._issues = {}
         await self._store.async_save(self._serialize())
 
     # --- Listening -----------------------------------------------------------------------------
@@ -1540,6 +1577,8 @@ class HeatingRuntime:
             add(entity_id, self._guess_role(entity_id))
         if self.config.holiday is not None and self.config.holiday.calendar is not None:
             add(self.config.holiday.calendar, self._calendar_role)
+        if (public := self._days_off.calendar) is not None:
+            add(public, self._public_holidays_role)
         if self._roles:
             self._unsub_events.append(
                 async_track_state_change_event(self.hass, set(self._roles), self._on_state_event)
@@ -1664,8 +1703,7 @@ class HeatingRuntime:
                 )
             for window in room.config.windows:
                 self._window_role(room, window)(self.hass.states.get(window), now)
-            if room.config.schedule:
-                self._schedule_role(room)(self.hass.states.get(room.config.schedule), now)
+            self.follow_schedule(room, now)
             for driver in room.drivers:
                 state = self.hass.states.get(driver.entity_id)
                 if state is None and not self._started:
@@ -1793,11 +1831,24 @@ class HeatingRuntime:
             guess.observe(entity_id, state.state if state is not None else None, now, heard=False)
 
     def _schedule_role(self, room: RoomRuntime) -> Callable[[State | None, datetime], None]:
-        def role(state: State | None, _now: datetime) -> None:
+        def role(state: State | None, now: datetime) -> None:
+            state = self._days_off.schedule(room, state, now)
             if room.schedule.update(state.state if state else None):
                 room.state.on_schedule_change(room.schedule.last)
 
         return role
+
+    def schedule_state(self, room: RoomRuntime, now: datetime) -> State | None:
+        """What the room's schedule says now, for every reader of it: its entity's state, and on a
+        day that follows the Sunday (section 5.20) that day's in its place, ``next_event``
+        included. None without a schedule, or while its entity does not exist."""
+        entity = room.config.schedule
+        return self._days_off.schedule(room, self.hass.states.get(entity), now) if entity else None
+
+    def follow_schedule(self, room: RoomRuntime, now: datetime) -> None:
+        """Tell the room its schedule as it is now, for a change that its entity did not tell."""
+        if room.config.schedule:
+            self._schedule_role(room)(self.hass.states.get(room.config.schedule), now)
 
     def _presence_role(self, entity_id: str) -> Callable[[State | None, datetime], None]:
         def role(state: State | None, now: datetime) -> None:
@@ -2070,7 +2121,7 @@ class HeatingRuntime:
             self._schedule_timer(now)
 
     def _decide(self, room: RoomRuntime, now: datetime, away: bool) -> Decision:
-        schedule = self.hass.states.get(room.config.schedule) if room.config.schedule else None
+        schedule = self.schedule_state(room, now)
         # A room with follows_away: false is kept out of the holiday and its warm-up as out of
         # away (rows 4b, 4c and 5): it follows its own schedule (section 5.3).
         holiday = self._holiday_target(now) if room.config.follows_away else None
@@ -2210,8 +2261,12 @@ class HeatingRuntime:
     # --- Concept section 5.11: holiday mode -----------------------------------------------------
 
     def _holiday_target(self, now: datetime) -> HolidayTarget | None:
-        """Rows 4b and 4c: the holiday's temperature, or its warm-up, while one is in effect.
-        A failing holiday leaves the rooms as without one."""
+        """Rows 4b and 4c: the holiday's temperature, or its warm-up, while one is in effect; the
+        warm-up also while somebody is on the way (section 5.21, Z3), whether there is a holiday
+        or not. A failing holiday leaves the rooms as without one."""
+        way = self.on_our_way
+        if way is not None and way.running(now):
+            return HolidayTarget(None)
         if self.holiday is None:
             return None
         try:
@@ -2243,6 +2298,32 @@ class HeatingRuntime:
         """The holiday calendar changed (an event began or ended, or the next one changed): it
         is read again at once."""
         self._holiday.calendar_due = now
+
+    # --- Concept section 5.20: public holidays and days off ---------------------------------------
+
+    def _public_holidays_role(self, _state: State | None, now: datetime) -> None:
+        """The calendar of the public holidays changed: it is read again at once."""
+        self._days_off.calendar_due = now
+
+    def day_off_shown(self, key: str) -> tuple[bool, dict[str, Any]]:
+        """``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow``: whether the day was
+        chosen by hand (DO5), whether it is a public holiday and what the rooms follow (DO2)."""
+        days, now = self.days_off, dt_util.utcnow()
+        if days is None:
+            return False, {}
+        day = days.today(now) + timedelta(days=AHEAD[key])
+        return days.is_chosen(AHEAD[key], now), {
+            "public_holiday": days.is_public(day),
+            "follows_sunday": days.follows_sunday(day),
+        }
+
+    @callback
+    def set_day_off(self, key: str, on: bool) -> None:
+        """The two switches: the date is kept, not ``on`` (DO5)."""
+        if (days := self.days_off) is None:
+            return
+        days.choose(AHEAD[key], on, dt_util.utcnow())
+        self._evaluate()
 
     def holiday_shown(self) -> tuple[str, dict[str, Any]]:
         """``sensor.cave_holiday``: the holiday in effect, or else the next one planned."""
@@ -2326,6 +2407,39 @@ class HeatingRuntime:
                 raise Refused("holiday_none_in_effect")
 
         self._holiday_change(change)
+
+    # --- Concept section 5.21: on our way -------------------------------------------------------
+
+    @callback
+    def set_on_our_way(self, on: bool) -> None:
+        """``switch.cave_on_our_way``: on warms the rooms for whoever is coming home, off takes
+        it back (Z1, Z7). Refused where it would do nothing (Z2)."""
+        way = self.on_our_way
+        if way is None:
+            return
+        now = dt_util.utcnow()
+        if not on:
+            way.cancel()
+        elif not way.running(now):
+            if self.home_mode is HomeMode.OFF:
+                raise _refused("on_our_way_heating_off")
+            if self.guest_on:
+                raise _refused("refused_guest_mode")
+            holidays = self._on_our_way.holidays(now)
+            if not holidays and self.home_mode is not HomeMode.AWAY and self.presence_home(now):
+                raise _refused("on_our_way_not_set_back")
+            way.press(now, self._on_our_way.last(), holidays)
+        self._evaluate()
+
+    def arrived(self, now: datetime, holidays: frozenset[datetime]) -> None:
+        """Somebody who was on the way is home (Z5): the home mode ``away`` ends as by "Back
+        home", and every holiday in effect that ends at one of ``holidays`` as by its end button
+        (H5)."""
+        if self.home_mode is HomeMode.AWAY:
+            self.summer.on_hand(HomeMode.AUTO)
+            self.change_home_mode(HomeMode.AUTO)
+        if self.holiday is not None:
+            self.holiday.end_now(now, holidays)
 
     # --- Concept section 5.8: the heating insights ---------------------------------------------
 
@@ -3206,6 +3320,20 @@ class HeatingRuntime:
         calendar = self.config.holiday.calendar if self.config.holiday else None
         if self._started and calendar is not None and self.hass.states.get(calendar) is None:
             wanted[f"missing_calendar_{calendar}"] = ("missing_calendar", {"entity": calendar})
+        public = self._days_off.calendar
+        if self._started and public is not None:
+            # DO8: Home Assistant adds the IDs of the notices to a diagnostics download, and the
+            # calendar's name usually holds the region. So it stands in the placeholders only.
+            if self.hass.states.get(public) is None:
+                wanted["missing_public_holidays"] = (
+                    "missing_public_holidays",
+                    {"entity": public},
+                )
+            elif self._days_off.lists_workdays():
+                wanted["calendar_of_workdays"] = (
+                    "calendar_of_workdays",
+                    {"entity": public},
+                )
         guest = self.guest
         if (
             self._started
@@ -3215,10 +3343,12 @@ class HeatingRuntime:
             # G4: the last reading stands; the notice says so when it is "on".
             key = "missing_guest_helper_on" if guest.on else "missing_guest_helper"
             wanted[f"{key}_{guest.config.entity}"] = (key, {"entity": guest.config.entity})
-        for issue_id in self._issues - wanted.keys():
+        for issue_id in self._issues.keys() - wanted.keys():
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
-        for issue_id in wanted.keys() - self._issues:
-            translation_key, placeholders = wanted[issue_id]
+        for issue_id, notice in wanted.items():
+            if self._issues.get(issue_id) == notice:
+                continue
+            translation_key, placeholders = notice
             ir.async_create_issue(
                 self.hass,
                 DOMAIN,
@@ -3228,7 +3358,7 @@ class HeatingRuntime:
                 translation_key=translation_key,
                 translation_placeholders=placeholders,
             )
-        self._issues = set(wanted)
+        self._issues = wanted
 
     @callback
     def async_add_listener(self, listener: CALLBACK_TYPE) -> CALLBACK_TYPE:
@@ -3408,9 +3538,9 @@ class HeatingRuntime:
         summer mode until the season changes (S6).
         """
         if mode is HomeMode.AWAY and self.guest_on:  # G5
-            raise ServiceValidationError(
-                translation_domain=DOMAIN, translation_key="refused_guest_mode"
-            )
+            raise _refused("refused_guest_mode")
+        if mode is not HomeMode.AUTO and (way := self.on_our_way) is not None:
+            way.cancel()  # Z7: nobody is on the way any more
         self.summer.on_hand(mode)
         self.change_home_mode(mode)
         self._evaluate()
@@ -3480,11 +3610,15 @@ class HeatingRuntime:
             "preheat": None if self.preheat is None else self.preheat.to_dict(),
             "window_reminder": stored.get(WINDOW_REMINDER),
             "holiday": stored.get(HOLIDAY),
+            "on_our_way": stored.get(ON_OUR_WAY),
             "mould": stored.get(MOULD),
             "airing_reminder": stored.get(AIRING_REMINDER),
             "summer_hints": stored.get(SUMMER_HINTS),
             "leaving_note": stored.get(LEAVING_NOTE),
             "dry_air": stored.get(DRY_AIR),
+            # Neither the dates nor the calendar: only whose schedules' weeks are known, and only
+            # in a home with the block.
+            **({} if self.days_off is None else {DAYS_OFF: {"weeks": sorted(self.days_off.weeks)}}),
             "limits": {
                 "home": self.home_limits.to_dict(),
                 "mould": self.mould_limits.to_dict(),

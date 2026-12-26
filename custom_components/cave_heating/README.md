@@ -92,6 +92,8 @@ airing_reminder: {}             # optional, needs outdoor_humidity and mould; se
 summer_hints: {}                # optional, needs outdoor_temperature; see "The summer hints"
 dry_air: {}                     # optional, needs outdoor_temperature and mould; see "The Dry air hint"
 leaving_note: {}                # optional, needs presence; see "The note of what is open or on"
+days_off:                       # optional; see "Public holidays and days off"
+  public_holidays: calendar.public_holidays
 timing: {}                      # optional; see below
 ```
 
@@ -185,6 +187,8 @@ timing: {}                      # optional; see below
 | `leaving_note` | none | The note of what is open or on (below). It needs `presence`. `leaving_note: {}` takes every default. |
 | `guest_mode` | none | Guest mode (below): while it is on, the home is not set back. `entity` is required. |
 | `guest_mode.ask_new_devices` | `false` | `true`: a new device on the Wi-Fi asks whether a guest is staying (below). |
+| `days_off` | none | Public holidays and days off (below): on them the rooms follow the Sunday of their schedule helper. `days_off: {}` gives the two switches alone. |
+| `days_off.public_holidays` | none | A `calendar` entity whose all-day events are the public holidays, such as the Holiday integration's. Not the calendar of `holiday.calendar`. |
 | `leaving_note.after` | `"00:10:00"`, or `away_delay` where shorter | How long all phones have been gone before the note; 10 seconds to `away_delay`. From 22:00 to 06:00 `away_delay` counts. |
 | `leaving_note.only_when_cold` | `false` | `true`: windows only while it is cold enough for the window reminder. |
 | `leaving_note.machines` | `true` | Name the machines of the laundry that are running. |
@@ -293,6 +297,8 @@ home). Each room is a device in the area named like the room.
 | `sensor.cave_<room>_mould_risk` | Only while `mould` is configured, for a room that takes part, one of `watched_rooms` too. `low`, `elevated` or `high` (shown "Low", "Elevated", "High"; German "Gering", "Erhöht", "Hoch"), with the attributes listed below under "The mould guard"; unavailable while the room's temperature or humidity has no fresh reading. Named "Mould risk" ("Schimmelrisiko"). |
 | `switch.cave_mould_protection` | Only while `mould` is configured. On: a room whose risk has been high for `high_for` is not set back below `number.cave_mould_protection_temperature` until its risk is low (reason `mould`), also during a holiday. Off: the guard only shows and notifies. Off the first time it appears; kept across restarts. Attribute `rooms`: the ids of the rooms the guard covers, which the notification package's "High humidity" leaves out while the switch is on or off. Named "Mould protection" ("Schimmelschutz"). |
 | `switch.cave_leaving_note` | Only while `leaving_note` is configured. On: the note is sent when the home is left. Off: nothing is sent. On the first time it appears, kept across restarts. Attribute `last`, not recorded: `sent`, `nothing`, `came_back`, `switched_off` or `failed`. Named "Note: open or on" ("Hinweis: offen oder an"). |
+| `switch.cave_day_off_today`, `switch.cave_day_off_tomorrow` | Only while `days_off` is configured. On: the day was chosen as a day off, and the rooms follow their Sunday on it. The date is kept across restarts, so at midnight "tomorrow" goes off and "today" on, and a day later "today" goes off. Attributes, not recorded: `public_holiday` (whether the calendar names the day; none while it was never read) and `follows_sunday` (whether the rooms follow their Sunday on it). Named "Day off today", "Day off tomorrow" ("Heute frei", "Morgen frei"). |
+| `switch.cave_on_our_way` | Only with `presence` and at least one room that follows away. On: somebody is coming home, and every such room is at its own comfort temperature until they are there, for six hours at most ("On our way" below). Off takes it back. Attribute `until`: when it ends if nobody comes. Named "On our way" ("Wir sind unterwegs"). |
 | `switch.cave_airing_reminder` | Only while `airing_reminder` is configured. On: the reminder judges each morning and notifies. Off: nothing is sent and no day is counted. On the first time it appears (it only governs messages); kept across restarts. Attributes `rooms`, the ids of the rooms that take part (those the mould guard covers), and `last`, what it judged last: `date`, `result` (`sent`, `no_room`, `holiday`, `nobody_home`, `no_outdoor_reading`, `no_room_reading`, `failed`, or one of the last four behind `waiting_` while the day waits for someone to come home or for a reading), `rooms`, `outdoor_dew_point` and `inside_dew_point`. Named "Airing reminder" ("Lüftungs-Erinnerung"). |
 | `switch.cave_summer_hints` | Only while `summer_hints` is configured. On: the summer hints and the messages about a damp room are sent. It governs messages only; on the first time it appears, kept across restarts. Attribute `last`: what each hint found. Named "Summer hints" ("Sommerhinweise"). |
 | `binary_sensor.cave_<room>_airing_damp` | Only for a room with `damp_in_summer: true`. On while airing would bring damp in; unavailable while a reading is missing. Named "Airing brings damp in" ("Lüften bringt Feuchte"). |
@@ -401,7 +407,11 @@ from what is wanted for `budget_exhausted_hours`, `book_waits` while the clock i
 calendar (`holiday.calendar`) that Home Assistant does not have: holidays already read from it stay
 in effect, and the dashboard's holiday works as before. `missing_guest_helper_<entity>` says that
 Home Assistant does not have the helper of `guest_mode`; `missing_guest_helper_on_<entity>` that its
-last reading was `on`, so that guest mode is still on. `stored_state_unreadable` names every part
+last reading was `on`, so that guest mode is still on. `missing_public_holidays` says that
+Home Assistant does not have the calendar of `days_off.public_holidays`: what was read from it still
+counts, later public holidays are ordinary weekdays. `calendar_of_workdays` says that this
+calendar is the Workday integration's, which lists the days that are worked and is not read. Neither ID
+names the calendar, because Home Assistant adds the IDs to a diagnostics download. `stored_state_unreadable` names every part
 of what the integration keeps in `.storage` that it could not read at a start (the state file
 `cave_heating.state` as a whole, or one part of it such as a room, the insights or the pre-heat,
 the book of days or one of its days,
@@ -1034,6 +1044,30 @@ would follow two masters.
 **Diagnostics.** The download redacts whether a holiday is set, its dates, those read from the
 calendar and when a warm-up began, as it redacts presence: they say when the home is empty ([Diagnostics](#diagnostics)).
 
+## On our way
+
+`switch.cave_on_our_way` (concept section 5.21, rules Z1 to Z9) warms the rooms for whoever is coming
+home, pressed on the dashboard from wherever they are. It needs no key: it is there in every home
+with `presence` and at least one room without `follows_away: false`.
+
+- **On**, every room that follows away is at its own comfort temperature at once, preset `comfort`,
+  reason `warmup`, as in the warm-up of a holiday's return, also in a holiday whose end is days off.
+  A window, a room or the home that is off, a boost, an override and the mould protection rule as
+  there. The home mode, `binary_sensor.cave_home_occupied` and `sensor.cave_holiday` do not change,
+  so lamps, camera, TV, notes and reminders go on as in an empty home.
+- **It ends at the arrival**, when an entity of `presence` that was not home at the press says home:
+  the home mode `away` becomes `auto`, a holiday that was in effect at the press ends, and the rooms
+  follow their schedule. Each entity counts by itself. A phone that was home at the press
+  arrives only after `away_delay` of "not home", so one that drops off the Wi-Fi asleep does not; a
+  tracker that was only lost, however long, does not either; a holiday that began after the press goes on.
+- **After six hours** without an arrival everything is as before: away, or the holiday with its dates
+  and its warm-up, also with a phone at home that did not arrive.
+- **Taken back** by switching it off, by the home mode `away` or `off`, and by guest mode going on.
+- **Refused** while the home mode is `off`, while guest mode is on, and while the home is not set
+  back.
+- It sends no message. It is kept across a restart, and no change of the server's clock makes it
+  last longer than six hours from then.
+
 ## Guest mode
 
 With `guest_mode:` in `heating.yaml` (concept section 5.19), one helper of yours says that a guest stays:
@@ -1060,6 +1094,30 @@ guest_mode:
 **A helper that stands in `presence` today:** install the release first, which alone changes nothing. Then, in one edit, take the helper out of `presence` and add the block, and run `./cave apply`, also while the helper is on.
 
 **Going back by hand** to a release without guest mode: take the block out first, such a release refuses it by name.
+
+## Public holidays and days off
+
+With `days_off:` in `heating.yaml` (concept section 5.20, rules DO1 to DO8), the rooms follow the
+Sunday of their schedule helper on a public holiday from Monday to Friday and on a day chosen with
+`switch.cave_day_off_today` or `switch.cave_day_off_tomorrow`.
+
+- **Every reader follows**: comfort and eco, the end of an override, and the pre-heat, which on the
+  evening before already plans for the Sunday's start. Everything that comes before the schedule
+  (away, a holiday, a boost, a window) is unchanged.
+- **Over midnight** a period belongs to the evening it began in, until 04:00 at most: a day off begins
+  with what the evening before brings, and the Sunday evening's rest runs into the day after.
+- **What is not known is the ordinary weekday**: a calendar that never answered, a week that was never
+  read. What was read before stands while neither answers, also across a restart.
+- **The public holidays** are read from the calendar at the start, after a reload, when it changes and
+  every 15 minutes, 60 days ahead. Only all-day events count.
+- **Rooms without a schedule helper** (an `input_boolean`, a `binary_sensor`, no schedule) have no
+  Sunday and stay as they are.
+
+To end it, remove the block; the chosen days are forgotten with it.
+
+**Diagnostics.** The download holds only which helpers' weeks were read, and with the block it leaves
+out of the pre-heat when a comfort period began and which one is heated for: a day off says that
+somebody is at home by day ([Diagnostics](#diagnostics)).
 
 ## The mould guard
 
@@ -1516,6 +1574,7 @@ confirmed), what holds its sensor correction, what it adds now and remembers fro
 since when it may send the full target of a warm-up or pauses, and the target it saw last, whether
 an override waits for someone to come home, whether the window reminder's leaving message was sent,
 whether a holiday is set, its dates and when its warm-up began,
+whether somebody is on the way home and until when,
 the airing reminder's days (the day it judged last, the day that waits and what it found), of the
 "Dry air" hint its message, to whom and when it went, whether it stands and whether the spell was
 told, of each warm-up of the pre-heat whether someone came home, the comfort start it served and,
@@ -1525,9 +1584,11 @@ that these parts read the same in every home mode; a warm-up's flags leave out t
 presence and the home mode set. The download keeps the rooms' comfort and eco temperatures, an
 override's or a boost's temperature, the away and holiday temperatures as settings, and the
 pre-heat's daily shortfalls, which it learns from and which grow by one on each day with settled
-comfort. The shortfalls can show on how many days the rooms were in comfort, and the room
-temperatures, the correction's offset and the commands counted can hint that a room was set back, so
-read the file before you share it.
+comfort. With `days_off` it also leaves out, of each room of the pre-heat, when its comfort period
+began, which comfort start a running pre-heat serves and which one an override holds. The shortfalls
+can show on how many days the rooms were in comfort, and the room temperatures, the correction's
+offset and the commands counted can hint that a room was set back, and the moments at which warm-ups
+began that a day was a day off, so read the file before you share it.
 
 ## Restarts
 
@@ -1543,7 +1604,9 @@ pressed, each contact's last available state and whether the leaving message was
 the end of each day, every hour, on every change of the reminder and when Home Assistant stops,
 and for holiday mode the dashboard's switch and dates, its numbers and warm-up switch, the
 holidays last read from the calendar, those ended early, those whose warm-up was told and when a
-warm-up that has begun began, and for
+warm-up that has begun began, and while
+somebody is on the way home until when, the ends of the holidays in effect at the press and which
+presence entities arrive with their next "home", and for
 the airing reminder its switch, the date of its last judgement, the date of a day that waits and
 what it found last (a morning that passed while Home Assistant was down is not made up). For a room with the
 sensor correction it keeps the correction, what it was before the home went away or on holiday, the

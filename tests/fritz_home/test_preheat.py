@@ -1021,7 +1021,9 @@ async def test_a_home_without_preheat_has_no_entity_of_it(home: FritzHome) -> No
     registry = er.async_get(home.hass)
     created = {entry.entity_id for entry in registry.entities.values()}
     assert not {entity_id for entity_id in created if "preheat" in entity_id}
-    assert [e for e in home.hass.states.async_entity_ids("switch") if "cave" in e] == []
+    # Its one switch comes with ``presence`` (concept section 5.21, Z2).
+    switches = [e for e in home.hass.states.async_entity_ids("switch") if "cave" in e]
+    assert switches == ["switch.cave_on_our_way"]
 
 
 # --- P9: what it tells, and how often the sensor writes --------------------------------------

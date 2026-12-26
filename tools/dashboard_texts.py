@@ -82,6 +82,16 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Keeps every room low until shortly before you return.",
         "Hält alle Räume niedrig, bis kurz vor der Rückkehr.",
     ),
+    "extras_days_off_name": _("Day off", "Freier Tag"),
+    "extras_days_off_what": _(
+        "On a day you choose, rooms with a schedule helper follow their Sunday.",
+        "An einem gewählten Tag folgen Räume mit einem Zeitplan-Helfer ihrem Sonntag.",
+    ),
+    "extras_public_holidays_name": _("Public holidays", "Feiertage"),
+    "extras_public_holidays_what": _(
+        "Does the same on the public holidays of a calendar.",
+        "Macht dasselbe an den Feiertagen eines Kalenders.",
+    ),
     "extras_guest_mode_name": _("Guest mode", "Gastmodus"),
     "extras_guest_mode_what": _(
         "While a guest stays, the home keeps running when you leave.",
@@ -427,6 +437,11 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "A lamp goes off when a film starts and on again at a pause.",
         "Eine Lampe geht beim Start eines Films aus und bei einer Pause wieder an.",
     ),
+    "extras_tv_off_leaving_name": _("TV off on leaving", "Fernseher aus beim Gehen"),
+    "extras_tv_off_leaving_what": _(
+        "Switches the TV off on leaving.",
+        "Schaltet den Fernseher beim Gehen aus.",
+    ),
     "extras_tv_room_name": _("TV in its room", "Fernseher im Zimmer"),
     "extras_tv_room_what": _(
         "On or off and a switch for both, on the room's page or on the floor plan.",
@@ -671,6 +686,12 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Set the home to auto? Every room follows its schedule again.",
         "Auf „Automatik“ stellen? Alle Räume folgen wieder ihrem Zeitplan.",
     ),
+    # Concept section 5.21: whoever is on the way presses it, on any phone.
+    "on_our_way": _("On our way", "Wir sind unterwegs"),
+    "on_our_way_runs": _(
+        "The rooms are warming up until you arrive, until {time} at the latest. Tap here to stop.",
+        "Die Räume heizen auf, bis ihr da seid, längstens bis {time}. Zum Abbrechen hier tippen.",
+    ),
     "rooms": _("Rooms", "Räume"),
     "no_rooms_start": _(
         "No rooms are configured yet. Describe them in `cave/heating.yaml` and run\n"
@@ -811,6 +832,23 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "week_preheat_text": _(
         "With pre-heat on, a room may start to warm up earlier.",
         "Mit Vorheizen kann ein Raum früher anfangen aufzuheizen.",
+    ),
+    # --- public holidays and days off, above the week ---
+    "day_off_today_public": _(
+        "**Today** is a public holiday: the rooms follow their Sunday.",
+        "**Heute** ist Feiertag: Die Räume folgen ihrem Sonntag.",
+    ),
+    "day_off_today_chosen": _(
+        "**Today** is a day off: the rooms follow their Sunday.",
+        "**Heute** ist ein freier Tag: Die Räume folgen ihrem Sonntag.",
+    ),
+    "day_off_tomorrow_public": _(
+        "**Tomorrow** is a public holiday: the rooms follow their Sunday.",
+        "**Morgen** ist Feiertag: Die Räume folgen ihrem Sonntag.",
+    ),
+    "day_off_tomorrow_chosen": _(
+        "**Tomorrow** is a day off: the rooms follow their Sunday.",
+        "**Morgen** ist ein freier Tag: Die Räume folgen ihrem Sonntag.",
     ),
     # --- the mould guard ---
     "mould_risk": _(

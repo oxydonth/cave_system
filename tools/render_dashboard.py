@@ -398,6 +398,8 @@ class Home:
     """The ``id`` and ``name`` of each entry of the window reminder's ``other_rooms``."""
     guest_mode: str | None = None
     """The helper of ``guest_mode`` (concept section 5.19)."""
+    days_off: bool = False
+    """Whether public holidays and days off are configured (``days_off:``, possibly empty)."""
 
     @property
     def room_names(self) -> dict[str, str]:
@@ -581,6 +583,9 @@ def parse_home(data: Any) -> Home:
     guest = data.get("guest_mode")
     if guest is not None and not isinstance(guest, Mapping):
         raise DashboardError("guest_mode: expected a mapping of guest mode's settings")
+    days_off = data.get("days_off")
+    if days_off is not None and not isinstance(days_off, Mapping):
+        raise DashboardError("days_off: expected a mapping of the settings of days off, or {}")
     mould = data.get("mould")
     if mould is not None and not isinstance(mould, Mapping):
         raise DashboardError("mould: expected a mapping of the mould guard's settings, or {}")
@@ -627,6 +632,7 @@ def parse_home(data: Any) -> Home:
         watched_rooms=watched,
         other_rooms=_other_rooms(reminder),
         guest_mode=None if guest is None else _entity_id(guest.get("entity"), "guest_mode.entity"),
+        days_off=days_off is not None,
     )
 
 
@@ -1279,6 +1285,7 @@ INSIGHTS_PATH = "insights"
 PARCELS_PATH = "parcels"
 OCCUPIED = "binary_sensor.cave_home_occupied"
 HOME_MODE = "select.cave_home_mode"
+ON_OUR_WAY = "switch.cave_on_our_way"
 # The notification package's judgement of batteries and silent devices, with the thresholds
 # the owner sets in its helpers (homeassistant/packages/cave_notifications.yaml): the banner
 # shows what was, or is about to be, pushed to the phone, not a threshold of its own.
@@ -1860,8 +1867,33 @@ def week_template(rooms: Sequence[Room]) -> str:
     return _fill(WEEK_TEMPLATE, DAY_NAMES=_words(_DAY_WORDS), ROOMS=_jinja_rows(pairs))
 
 
-def _week_cards(rooms: Sequence[Room], preheat: bool) -> list[Card]:
-    """The week plan's heading and card, or nothing when no room has a schedule helper."""
+# Concept section 5.20: exist only while ``days_off`` is in heating.yaml. Above the week: whether
+# the rooms follow their Sunday today or tomorrow, and why; nothing on an ordinary day.
+DAYS_OFF = ("switch.cave_day_off_today", "switch.cave_day_off_tomorrow")
+DAY_OFF_TEMPLATE = """\
+{% if state_attr('switch.cave_day_off_today', 'follows_sunday') -%}
+{% if state_attr('switch.cave_day_off_today', 'public_holiday') -%}
+@day_off_today_public@
+{% else -%}
+@day_off_today_chosen@
+{% endif %}
+{% endif -%}
+{% if state_attr('switch.cave_day_off_tomorrow', 'follows_sunday') -%}
+{% if state_attr('switch.cave_day_off_tomorrow', 'public_holiday') -%}
+@day_off_tomorrow_public@
+{% else -%}
+@day_off_tomorrow_chosen@
+{% endif %}
+{% endif -%}
+"""
+
+
+def _week_cards(
+    rooms: Sequence[Room], preheat: bool, *, days_off: bool = False, switches: bool = False
+) -> list[Card]:
+    """The week plan's heading and card, or nothing when no room has a schedule helper. With
+    ``days_off`` the card says above the week which day follows the Sunday, and with ``switches``
+    the two switches of a day off stand before it."""
     shown = [room for room in rooms if has_week(room)]
     if not shown:
         return []
@@ -1870,12 +1902,18 @@ def _week_cards(rooms: Sequence[Room], preheat: bool) -> list[Card]:
     note = _raw("week_text")
     if preheat:
         note += "\n\n" + _raw("week_preheat_text")
+    chosen = DAYS_OFF if days_off else ()
+    told = _fill(DAY_OFF_TEMPLATE) if days_off else ""
     return [
         {"type": "heading", "heading": _t("week_plan"), "icon": "mdi:calendar-clock"},
+        *(
+            {"type": "tile", "entity": entity, "name": dict(OWN_NAME)}
+            for entity in (chosen if switches else ())
+        ),
         {
             "type": "markdown",
-            "content": week_template(shown) + "\n" + note + "\n",
-            "entity_id": [f"sensor.cave_{room.id}_reason" for room in shown],
+            "content": told + week_template(shown) + "\n" + note + "\n",
+            "entity_id": [*(f"sensor.cave_{room.id}_reason" for room in shown), *chosen],
         },
     ]
 
@@ -1997,13 +2035,14 @@ def _room_view(
     cameras: Sequence[camera_file.Camera] = (),
     radiator: bool = False,
     tv: tv_file.Tv | None = None,
+    days_off: bool = False,
 ) -> dict[str, Any]:
     """The room's own page: its full card, its warm-up buttons and its week, and the tiles of the
     lamps that name the room."""
     more: list[Card] = [
         {"type": "heading", "heading": _t("warm_up_now"), "icon": "mdi:fire"},
         {"type": "entities", "show_header_toggle": False, "entities": [_warm_up_row(room)]},
-        *_week_cards([room], preheat),
+        *_week_cards([room], preheat, days_off=days_off),
         *(_radiator_cards(room) if radiator else []),
     ]
     lit = [_section(lamp_cards(lamps))] if lamps else []
@@ -4937,7 +4976,7 @@ def _who_is_home(home: Home) -> list[Card]:
     a heading (a chip is lower than 44 px, so the home mode is a tile and not a chip); then the
     home mode's tile, whose tap opens its dialog and sets ``off`` as the home's section's selector
     did, and Leaving now and Back home, each behind its confirmation and shown only in the home
-    mode it leaves."""
+    mode it leaves; then On our way."""
     badges = [
         {**_entity_badge(OCCUPIED), "name": dict(OWN_NAME)},
         *(_presence_badge(entity) for entity in home.presence),
@@ -4974,7 +5013,61 @@ def _who_is_home(home: Home) -> list[Card]:
             "auto",
             _t("back_confirmation"),
         ),
+        *_on_our_way_cards(home),
         *_guest_cards(home),
+    ]
+
+
+def on_our_way_template() -> str:
+    """Until when the rooms are warmed for whoever is on the way."""
+    return _with_helpers(
+        f"{{%- set until = as_datetime(state_attr('{ON_OUR_WAY}', 'until'), none) -%}}\n"
+        "{%- if until %}"
+        + _raw("on_our_way_runs", wrap=True, time="{{ cave_date(until | as_local, 'clock') }}")
+        + "{% endif %}"
+    )
+
+
+def _on_our_way_cards(home: Home) -> list[Card]:
+    """On our way (concept section 5.21): the tile while the home is set back, and while it runs
+    until when, with a tap that takes it back. Never both, and neither while the home is lived in.
+    At once, without a question: a tap by mistake is taken back at the same place. For a home with
+    the switch only: with ``presence`` and a room that follows away (Z2)."""
+    if not home.presence or not any(room.follows_away for room in home.rooms):
+        return []
+    set_back: list[Card] = [
+        {"condition": "state", "entity": OCCUPIED, "state": "off"},
+        {"condition": "state", "entity": HOME_MODE, "state": "away"},
+    ]
+    if home.holiday:
+        set_back.append({"condition": "state", "entity": HOLIDAY_SENSOR, "state": "holiday"})
+    visibility: list[Card] = [
+        {"condition": "state", "entity": ON_OUR_WAY, "state": "off"},
+        {"condition": "state", "entity": HOME_MODE, "state_not": "off"},
+        {"condition": "or", "conditions": set_back},
+    ]
+    if home.guest_mode is not None:  # Z2: refused while guest mode is on, so hidden
+        visibility.append({"condition": "state", "entity": home.guest_mode, "state_not": "on"})
+    press = _perform("switch.turn_on", ON_OUR_WAY, {})
+    return [
+        {
+            "type": "tile",
+            "entity": ON_OUR_WAY,
+            "name": _t("on_our_way"),
+            "icon": "mdi:home-clock-outline",
+            "hide_state": True,
+            "tap_action": press,
+            "icon_tap_action": dict(press),
+            "hold_action": dict(NO_ACTION),
+            "visibility": visibility,
+            "grid_options": {"columns": "full"},
+        },
+        {
+            "type": "markdown",
+            "content": on_our_way_template(),
+            "tap_action": _perform("switch.turn_off", ON_OUR_WAY, {}),
+            "visibility": [{"condition": "state", "entity": ON_OUR_WAY, "state": "on"}],
+        },
     ]
 
 
@@ -5280,7 +5373,7 @@ def _more_view(
         links.append(_link(_t("title_insights"), _t("insights_link"), INSIGHTS_PATH))
     if parcels:
         links.append(_link(_t("parcels"), _t("parcels_link"), PARCELS_PATH))
-    week = _week_cards(home.rooms, home.preheat)
+    week = _week_cards(home.rooms, home.preheat, days_off=home.days_off, switches=True)
     graph = temperature_graph(home)
     seen = camera_cards(cameras.cameras if cameras is not None else ())
     return {
@@ -5859,6 +5952,7 @@ def build_dashboard(
             cameras.in_room(room.id) if cameras is not None else (),
             room in _radiator_rooms(home),
             tv,
+            home.days_off,
         )
         for room in home.rooms
     )
@@ -6544,7 +6638,7 @@ def automation_files(
     the applied ``lamps.yaml``, if there is one: B3's automations, the remote's, the dusk rule's
     and the buttons' in ``lamps.yaml`` while the file has a lamp; the cameras' rules C1 to C5 in
     ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera; the TV's (rules F1, F8 to
-    F11, F13, F14 and F15) in ``tv.yaml`` with an applied ``tv.yaml``."""
+    F11 and F13 to F17) in ``tv.yaml`` with an applied ``tv.yaml``."""
     files: dict[str, str] = {}
     looked: tuple[str, ...] = ()
     switched: tuple[str, ...] = ()

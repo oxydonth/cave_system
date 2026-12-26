@@ -87,7 +87,13 @@ async def settle() -> None:
 
 
 async def set_up(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, *, at: int, guest: str, phone: str
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    *,
+    at: int,
+    guest: str,
+    phone: str,
+    file: dict[str, Any] = HEATING,
 ) -> tuple[FakeHome, Stand]:
     await hass.config.async_set_time_zone("Europe/Berlin")
     hass.config.latitude, hass.config.longitude = 50.0, 10.0
@@ -102,10 +108,10 @@ async def set_up(
         home.set(entity, "off")
     home.set(CAST, "off", volume_level=0.95)
     home.set("event.hall_motion", "unknown")
-    await home.start(HEATING)
+    await home.start(file)
 
-    heating = lamps.heating_of(HEATING)
-    household = tv.household_of(HEATING)
+    heating = lamps.heating_of(file)
+    household = tv.household_of(file)
     found = lamps.automations(lamps.parse(LAMP_FILE, heating))
     loaded = yaml.safe_load(lamps.render_automations(found))
     loaded += yaml.safe_load(

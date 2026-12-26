@@ -20,6 +20,7 @@ import yaml
 
 from .airing import DEFAULT_CATCH_UP, DEFAULT_TIME, AiringConfig
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
+from .days_off import DaysOffConfig
 from .dry_air import DryAirConfig
 from .guest_mode import REMIND_MOST, GuestConfig
 from .holiday import WAIT_MOST, HolidayConfig
@@ -231,6 +232,8 @@ class HeatingConfig:
     leaving_note: LeavingConfig | None = None
     # Concept section 5.19: guest mode.
     guest_mode: GuestConfig | None = None
+    # Concept section 5.20: public holidays and days off.
+    days_off: DaysOffConfig | None = None
     # Concept section 5.16: the weak radiator check.
     radiator_check: RadiatorConfig | None = None
 
@@ -636,6 +639,7 @@ _TOP_KEYS: Final = {
     "radiator_check",
     "summer_hints",
     "dry_air",
+    "days_off",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
 _WINDOW_DOMAINS: Final = ("binary_sensor", "input_boolean")
@@ -2042,6 +2046,28 @@ def _holiday(err: _Collector, value: object) -> HolidayConfig | None:
     return HolidayConfig(**{key: item for key, item in values.items() if item is not None})
 
 
+_DAYS_OFF_KEYS: Final = {f.name for f in fields(DaysOffConfig)}
+
+
+def _days_off(err: _Collector, value: object, holiday: object) -> DaysOffConfig | None:
+    """The ``days_off:`` block (concept section 5.20); an empty mapping means the two switches
+    alone. ``holiday`` is the holiday mode's block as the file has it."""
+    data = _mapping(err, "days_off", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "days_off.", data, _DAYS_OFF_KEYS)
+    path, calendar = "days_off.public_holidays", None
+    if data.get("public_holidays") is not None:
+        calendar = _entity(err, path, data["public_holidays"], ("calendar",))
+    if calendar is not None and isinstance(holiday, dict) and holiday.get("calendar") == calendar:
+        err.add(
+            path,
+            f'"{calendar}" is the holiday mode\'s calendar (holiday.calendar), which says when the '
+            "home is left: name the calendar of the public holidays",
+        )
+    return DaysOffConfig(calendar)
+
+
 def parse(data: object) -> HeatingConfig:
     """Validate parsed YAML and build the configuration. Raises ConfigError on any problem."""
     if data is None:
@@ -2154,6 +2180,10 @@ def parse(data: object) -> HeatingConfig:
     holiday: HolidayConfig | None = None
     if data.get("holiday") is not None:
         holiday = _holiday(err, data["holiday"])
+
+    days_off: DaysOffConfig | None = None
+    if data.get("days_off") is not None:
+        days_off = _days_off(err, data["days_off"], data.get("holiday"))
 
     hints: SummerHintsConfig | None = None
     if data.get("summer_hints") is not None:
@@ -2268,6 +2298,7 @@ def parse(data: object) -> HeatingConfig:
         airing_reminder=airing,
         leaving_note=leaving,
         guest_mode=guest,
+        days_off=days_off,
         radiator_check=radiator_check,
         summer_hints=hints,
         dry_air=dry_air,

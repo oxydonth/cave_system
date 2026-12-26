@@ -151,6 +151,26 @@ Many cable and fibre lines in Germany use DS-Lite: your FRITZ!Box has no public 
 
 The MyFRITZ! address from 4.1 is what the phone connects to. To find out whether your line is DS-Lite, look at the connection type on the FRITZ!Box overview page.
 
+### 4.4 Warm the rooms on the way home
+
+You are coming home, perhaps earlier than planned, and the home is set back: nobody is there, the home mode is `away`, or you are on holiday. One tap warms it before you arrive:
+
+1. Switch the VPN on (4.2). Without it the app does not reach your home.
+2. Open the Home Assistant app. On the start view, under "Who is home", tap **On our way**. It does not ask.
+3. A sentence takes the button's place and says until when the rooms warm up. If the button is still there after a few seconds, the tap did not reach your home: check the VPN and tap again. A second tap does no harm.
+
+Then:
+
+- **Every room goes to its own comfort temperature at once,** also in a holiday that ends days later. A room with `follows_away: false` keeps its schedule, and a room whose window is open stays off. A flat that has cooled for days needs hours: tap when you set off, not when you are nearly there.
+- **When the first of the phones listed under `presence` that were away is back on the Wi-Fi, it ends,** and the rooms follow their schedule. The holiday is over then, and `away` is `auto` again. If you come back only for an hour, set the holiday again before you leave.
+- **If nobody arrives, it ends after six hours,** and everything is as before: away, or the holiday with its own end and warm-up. On a longer journey tap later, or tap again. That holds also when a phone was at home all the time: a telephone left there does not keep the home warm, and it does not count as your arrival when it loses the Wi-Fi for less than `away_delay` and comes back. If you are at home, or have only just left, in a holiday or with `away`, use **End holiday** or **Back home** instead.
+- **Changed your mind?** Tap the sentence. "Leaving now" takes it back as well.
+- **Nothing else notices.** Lamps, camera and TV behave as in an empty home until you are there. No message comes, also not when it ends without you.
+
+The button is missing while somebody counts as home (unless the home mode is `away` or you are on holiday), while guest mode is on (nothing is set back then) and while the heating is off for the summer. A home without `presence` does not have it: "Back home", or "End holiday" on the holiday's card, does the same from afar, without an end.
+
+**Check once** whether your FRITZ!Box shows a phone on its VPN as at home: away, on mobile data with the VPN on, look at the phone's chip under "Who is home". If it is coloured, switching the VPN on counts as coming home, and this button is not for you: normally it is not there then, because the home counts as occupied. In a holiday or with `away` it is there all the same, but switching the VPN off and on again after the tap would count as your arrival, end the holiday for good and set `away` to `auto`. Use **End holiday** or **Back home** then. AVM does not say which it is ([the check](hardware-acceptance.md#41-on-our-way-from-outside)).
+
 ## 5. What depends on the internet
 
 | Works with the internet unplugged | Needs the internet |
@@ -182,7 +202,7 @@ Switch it on before you leave, on the start view under "Who is home". A guest ne
 
 While it is on:
 
-- the home is not set back: rooms follow their schedules, dusk lamps go on, the cooling goes on, the lamps do not go off when you leave, and the note at leaving does not come;
+- the home is not set back: rooms follow their schedules, dusk lamps go on, the cooling goes on, the lamps and the TV do not go off when you leave, and the note at leaving does not come;
 - "Leaving now" is hidden, and the home mode `away` is refused. `off` stays possible;
 - a holiday waits, shown as planned. It begins when you switch guest mode off; if you return during it, the card says so beforehand. A warm-up runs only with every listed phone gone;
 - **the camera does not watch**, so that a guest is not watched for movement; the live picture stays available;

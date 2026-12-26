@@ -9,6 +9,12 @@
       }
     },
     "switch": {
+      "day_off_today": {
+        "default": "mdi:calendar-today"
+      },
+      "day_off_tomorrow": {
+        "default": "mdi:calendar-arrow-right"
+      },
       "holiday": {
         "default": "mdi:bag-suitcase"
       },
@@ -17,6 +23,12 @@
       },
       "leaving_note": {
         "default": "mdi:bell-ring-outline"
+      },
+      "on_our_way": {
+        "default": "mdi:home-clock-outline",
+        "state": {
+          "on": "mdi:home-clock"
+        }
       },
       "mould_protection": {
         "default": "mdi:shield-off-outline",
