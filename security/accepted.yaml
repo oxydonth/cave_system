@@ -689,6 +689,20 @@ accepted:
       simulator never runs in a home.
     date: 2026-12-20
     review: 2027-03-20
+  - scanner: grype
+    where: cave-sim
+    ids:
+      - CVE-2026-159452
+    reason: >-
+      SQLite before 3.55.0 built with FTS5 (advisory of 24 December 2026), matched on Debian's
+      libsqlite3-0 3.46.1-7+deb13u2 of the simulator's base image; Debian puts it off as a minor
+      issue. A heap overflow of FTS5 full-text tables, as in the entry above: reached by a crafted
+      database file, or by writing the index's own tables, and a search. Neither the simulator's
+      code nor a package of its dependency group imports sqlite3 (searched on 26 December 2026),
+      so the library is never loaded; the simulator never runs in a home. Removed with a base
+      image that has a fixed SQLite.
+    date: 2026-12-26
+    review: 2027-03-26
   - scanner: codeql
     where: ops/cave_ops/context.py
     ids:
