@@ -188,6 +188,17 @@ While it is on:
 - **the camera does not watch**, so that a guest is not watched for movement; the live picture stays available;
 - the TV's music does not start by itself.
 
+**Rooms your guest does not use** may cool down all the same. Nothing is needed for a guest to be warm: by default every room keeps its schedule. To let a room follow your phones, write `guest_mode: false` in that room in `heating.yaml`, then `sudo -u cave ./cave apply`:
+
+```yaml
+rooms:
+  - id: study
+    # ... as before
+    guest_mode: false
+```
+
+Once every listed phone has been gone for `away_delay`, that room is at the away temperature, also while a holiday waits, and it follows its schedule again when one of you is back. A temperature you set in it meanwhile stays until then. It needs `presence`, and it is refused together with `follows_away: false`. Only its heating follows your phones: its lamps and cooling go on. The start view's sentence under the switch still says that the heating goes on. Before going back to a release without this key, take it out.
+
 **Messages.** Ten minutes after you have left (from 22:00 to 06:00 after `away_delay`) one message says that guest mode is on. At most one a day, never lost, only later: if the day's message has been used and the residents are still gone while guest mode is on, it comes at 08:00 the next morning, once, and never between 22:00 and 08:00; a phone that is back or guest mode going off cancels it. After `remind_after` days a reminder comes in the evening, and again after as many days. They also stand in the notification list of everybody signed in, the wall tablet too. To hide message texts on a locked phone, see [dashboard and notifications](dashboard-and-notifications.md).
 
 **Forgotten on**, the home is heated and cooled, the camera does not watch and a holiday's warm-up does not run, until somebody acts on a message. **Forgotten off**, everything is set back after the away delay; you can switch it on from afar over the VPN.

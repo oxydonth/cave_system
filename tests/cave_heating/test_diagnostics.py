@@ -97,12 +97,20 @@ def state() -> dict[str, Any]:
                     },
                 },
                 "sensor_correction": {
+                    "last_target": 21.0,
                     "state": "active",
                     "holding": None,
                     "offset": 1.0,
                     "before_setback": 2.0,
                 },
-                "thermostats": {TRV: {"status": "ok", "want": {"heat": True, "target": 21.0}}},
+                "thermostats": {
+                    TRV: {
+                        "status": "ok",
+                        "want": {"heat": True, "target": 21.0},
+                        "queue": [21.0],
+                        "last_confirmed": 19.0,
+                    }
+                },
                 "problems": [],
             }
         },
@@ -120,10 +128,15 @@ LEFT_OUT: list[tuple[str | int, ...]] = [
     ("occupied",),
     ("window_reminder", "away_noted"),
     *[("holiday", key) for key in ("armed", "start", "end", "spans", "done", "told", "begun")],
+    ("rooms", LIVING, "decision", "target"),
     ("rooms", LIVING, "decision", "preset"),
     ("rooms", LIVING, "decision", "reason"),
     ("rooms", LIVING, "sensor_correction", "holding"),
     ("rooms", LIVING, "sensor_correction", "before_setback"),
+    ("rooms", LIVING, "sensor_correction", "last_target"),
+    ("rooms", LIVING, "thermostats", TRV, "want", "target"),
+    ("rooms", LIVING, "thermostats", TRV, "queue"),
+    ("rooms", LIVING, "thermostats", TRV, "last_confirmed"),
     ("rooms", LIVING, "state", "hand", "waiting_for_home"),
     ("preheat", "rooms", LIVING, "day_hist"),
     *[
@@ -181,11 +194,15 @@ def test_the_rest_is_kept_as_it_is_and_the_state_is_not_changed() -> None:
         expected = put(expected, path, REDACTED)
     assert shown == expected
     # Among what is kept: the room's own mode, the override's preset, the pre-heat's comfort
-    # start, the target, the thermostats and the settings.
+    # start, the override's target, what each thermostat is asked to do and the settings.
     living = shown["rooms"][LIVING]
     assert living["state"]["mode"] == "heat"
     assert living["state"]["hand"]["preset"] == "none"
-    assert living["decision"]["target"] == 21.0
+    assert living["decision"]["heating"] is True
+    assert living["state"]["hand"]["target"] == 22.0
+    assert living["state"]["comfort_temperature"] == 21.0
+    assert living["sensor_correction"]["offset"] == 1.0
+    assert living["thermostats"][TRV]["want"]["heat"] is True
     assert living["thermostats"][TRV]["status"] == "ok"
     assert shown["preheat"]["rooms"][LIVING]["run"]["comfort_start"] == "2030-01-08T07:00:00+00:00"
     assert shown["holiday"]["temperature"] == 8.0
