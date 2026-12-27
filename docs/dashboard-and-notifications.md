@@ -335,8 +335,11 @@ To set a holiday, set its start and end, then switch "Holiday" on. Switching it 
 with a message saying why, without both dates, with the end not after the start, or with an end
 already past. It switches itself off when the holiday is over, and "End holiday" ends it, or one
 from the calendar, at once. Holidays from a calendar need one of their own, without invitations
-added by themselves. `custom_components/cave_heating/README.md`, "Holiday mode", has every
-rule. Without the key there is no card.
+added by themselves. When it cannot be read for a day, a repair notice says so
+([operations.md](operations.md#a-calendar-of-the-heating-cannot-be-read)): the holidays last read
+from it still count, also one that was deleted there since.
+`custom_components/cave_heating/README.md`, "Holiday mode", has every rule. Without the key there is
+no card.
 
 **The lamps during a holiday.** Only while a lamp of `cave/lamps.yaml` has `lived_in`
 ([lamps.md](lamps.md#8-a-lived-in-look-during-a-holiday)): after the holiday's card a line per such
@@ -906,6 +909,17 @@ browser. The generator prints one line, for example
 `render_dashboard: heating.yaml: room living_room, humidity_sensor: 'x' is not an entity ID`, and
 exits with status 1.
 
+A programming error in the generator while it makes the cards of one optional file does not cost
+the whole dashboard: "The cards for garage.yaml could not be made. Everything else is not
+affected." (with the file's name, in the dashboards' language) stands where those cards would be,
+and every other card is written. On the wall and the floor plan, whose one card draws several
+files, the notice stands above the card; on a touch device in landscape the cards of the wall and
+its neon look cover the whole screen and so the notice too. The run succeeds, so that an update is
+not held to have failed; the update also notifies it in Home Assistant, once per release, naming
+what is missing, and `apply` and the update show the line
+`render_dashboard: the cards for garage.yaml could not be made: KeyError`. It is a fault of the
+release, not of the file. An error in the heating's own part writes nothing, as before.
+
 It reads only `presence`, and per room `id`, `name`, `temperature_sensor`, `humidity_sensor`,
 `windows` and `schedule`. Everything else in the file, including keys of later releases, is ignored.
 With `--lamps /config/cave/.applied/lamps.yaml`, which `apply` and the update add while there is
@@ -947,7 +961,8 @@ back the dashboard from before the update with the rest of the state.
 
 The heating dashboard uses Home Assistant's own cards (`heading`, `thermostat`, `tile`,
 `entities`, `history-graph`, `markdown`, the costs' `statistics-graph` and `statistic`, and `map`
-on the plan) and the release's own cards
+on the plan; `vertical-stack` only around a wall's card and the notice of a failure above it) and
+the release's own cards
 ([why](#why-a-custom-card-and-what-it-may-do)); no third-party frontend code is loaded. The generator checks
 what it produces against a list of card types, features, badge types and options
 (`ALLOWED_CARD_OPTIONS` and its companions in `tools/render_dashboard.py`), taken from the

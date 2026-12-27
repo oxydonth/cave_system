@@ -81,6 +81,7 @@ from .const import (
     DRY_AIR,
     HOME_DEVICE_ID,
     INSIGHTS,
+    ISSUE_CALENDAR_UNREAD,
     ISSUE_FEATURE_FAILING,
     LEAVING_NOTE,
     MOULD,
@@ -132,7 +133,7 @@ from .insights import (
     Insights,
     key_of,
 )
-from .language import SETTING, current, written
+from .language import SETTING, Stamp, current, written
 from .leaving import KEY as LEAVING_KEY
 from .leaving import Leaving
 from .limits import (
@@ -194,7 +195,7 @@ from .summer import (
     SummerMode,
 )
 from .summer_hints import SummerHints
-from .texts import say
+from .texts import say, text
 from .values import number as _float
 from .window_guess import WindowGuess
 from .window_reminder import ROOM_KEY_PREFIX, Message, WindowReminder
@@ -1425,7 +1426,9 @@ class HeatingRuntime:
     @callback
     def _on_language(self, _event: Event[EventStateChangedData]) -> None:
         self._tell_listeners()
-        self._tell_failing(dt_util.utcnow())
+        now = dt_util.utcnow()
+        self._guarded("the repair notices", partial(self._sync_issues, now), _none)
+        self._tell_failing(now)
 
     @callback
     def _tell_listeners(self) -> None:
@@ -3387,6 +3390,22 @@ class HeatingRuntime:
             translation_placeholders={"parts": parts},
         )
 
+    def _unread_calendars(self) -> str:
+        """The calendars that could not be read for ``UNREAD_TOLD``, one line for each, in the
+        setting's language (section 5.4). One that does not exist has a notice of its own."""
+        found: list[tuple[str | None, datetime | None]] = []
+        if (holiday := self.holiday) is not None:
+            found.append((holiday.config.calendar, holiday.unread.told()))
+        if (days := self.days_off) is not None:
+            found.append((days.config.public_holidays, days.unread.told()))
+        lines: list[str] = []
+        for calendar, since in found:
+            if calendar and since and self.hass.states.get(calendar) is not None:
+                said = Stamp(dt_util.as_local(since))
+                line = text("calendar_unread", current(self.hass), entity=calendar, since=said)
+                lines.append(f"- {line}")
+        return "\n".join(lines)
+
     def _sync_issues(self, now: datetime) -> None:
         wanted: dict[str, tuple[str, dict[str, str]]] = {}
         for room in self.rooms.values():
@@ -3448,6 +3467,8 @@ class HeatingRuntime:
             # G4: the last reading stands; the notice says so when it is "on".
             key = "missing_guest_helper_on" if guest.on else "missing_guest_helper"
             wanted[f"{key}_{guest.config.entity}"] = (key, {"entity": guest.config.entity})
+        if calendars := self._unread_calendars():
+            wanted[ISSUE_CALENDAR_UNREAD] = (ISSUE_CALENDAR_UNREAD, {"calendars": calendars})
         for issue_id in self._issues.keys() - wanted.keys():
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         for issue_id, notice in wanted.items():

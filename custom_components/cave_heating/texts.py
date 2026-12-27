@@ -646,6 +646,8 @@ TEXTS: Final = {
     "failing_display": both("What {entity} shows", "Anzeige von {entity}"),
     "failing_room": both("Room {room}", "Raum {room}"),
     "failing_other": both("Something else: {name}", "Etwas anderes: {name}"),
+    # --- the repair notice about a calendar that cannot be read (section 5.4, ``unread.py``) ---
+    "calendar_unread": both("{entity}, since about {since}", "{entity}, etwa seit {since} Uhr"),
     # --- the line about pollen (concept section 22.7, U18) ---
     "with_pollen": both("{text} {pollen}", "{text} {pollen}"),
     "pollen_airing": both(

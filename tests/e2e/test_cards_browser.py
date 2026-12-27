@@ -10,7 +10,7 @@ import base64
 import math
 import os
 from collections.abc import Iterator
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -20,7 +20,7 @@ from playwright.sync_api import Error as PlaywrightError
 from tests.e2e import cards_browser as cards
 from tools import household as household_file
 from tools import render_dashboard
-from tools.render_dashboard import NEON, speaking, wall_card
+from tools.render_dashboard import NEON, Loaded, speaking, wall_card
 
 PHONE, TABLET, DESKTOP = (390, 844), (820, 1180), (1440, 900)
 SIZES = [PHONE, TABLET, DESKTOP, (360, 640), (915, 412), (1280, 800), (1024, 640)]
@@ -613,22 +613,29 @@ def test_a_machine_shows_its_state_and_a_tap_only_opens_it(
 
 
 def _parcel(carrier: str, status: str = "announced", days: int | None = 0, **more: Any) -> Any:
-    """One line of sensor.cave_parcels, ``days`` from today: `_show` makes the date of it.
-
-    Most lines are made when this file is loaded, and a run may pass midnight after that.
-    """
+    """One line of sensor.cave_parcels, ``days`` from today: `_show` makes the date of it."""
     base = {"carrier": carrier, "status": status, "day": days, "day_latest": None}
     return base | {"from": None, "until": None, "overdue": False} | more
 
 
+#: The moment of the tests whose words depend on the date: a minute before midnight, so that a
+#: page or a test that took the day from the real clock would disagree with the other, and the
+#: last of a year, so that "tomorrow" is in another month and year.
+LATE = datetime(2027, 12, 31, 23, 59)
+
+
+def _day(days: int) -> str:
+    return (LATE.date() + timedelta(days=days)).isoformat()
+
+
 def _dated(line: Any) -> Any:
-    """The line with its days, counted from today, as dates."""
-    today = date.today()
+    """The line with its days, counted from the day of ``LATE``, as dates."""
     days = {key: line[key] for key in ("day", "day_latest") if isinstance(line[key], int)}
-    return line | {key: (today + timedelta(days=n)).isoformat() for key, n in days.items()}
+    return line | {key: _day(n) for key, n in days.items()}
 
 
 def _show(card: cards.Card, waiting: int, lines: list[Any]) -> None:
+    card.page.clock.set_fixed_time(LATE)
     card.js(
         "([n, l]) => { S('sensor.cave_parcels', n, {parcels: l, listed: l.length}); push(); }",
         [str(waiting), [_dated(line) for line in lines]],
@@ -839,8 +846,9 @@ def _bins(card: cards.Card, days: int | None, *bins: tuple[str, int | None]) -> 
     """``sensor.cave_bins`` with the next collection ``days`` from today."""
 
     def day(count: int | None) -> str | None:
-        return None if count is None else (date.today() + timedelta(days=count)).isoformat()
+        return None if count is None else _day(count)
 
+    card.page.clock.set_fixed_time(LATE)
     listed = [{"name": name, "date": day(count)} for name, count in bins]
     card.js(
         "([s, b]) => { S('sensor.cave_bins', s, {bins: b}); push(); }",
@@ -1475,8 +1483,8 @@ def test_the_card_does_not_scroll_where_everything_fits(browser: Browser) -> Non
 
 
 def _line(kind: str, level: int, hours: tuple[int, int] = (1, 3), advance: bool = False) -> Any:
-    """One line of sensor.cave_weather_warnings' ``lines``, in ``hours`` from now."""
-    start, end = (datetime.now().astimezone() + timedelta(hours=h) for h in hours)
+    """One line of sensor.cave_weather_warnings' ``lines``, in ``hours`` from ``LATE``."""
+    start, end = (LATE.astimezone() + timedelta(hours=h) for h in hours)
     base = {"kind": kind, "level": level, "advance": advance}
     windows = kind in ("storm", "thunderstorm", "rain")
     return base | {"start": start.isoformat(), "end": end.isoformat(), "windows": windows}
@@ -1485,7 +1493,8 @@ def _line(kind: str, level: int, hours: tuple[int, int] = (1, 3), advance: bool 
 def _warned(
     card: cards.Card, lines: list[Any], state: str = "3", age: float = 0, rooms: Any = None
 ) -> None:
-    as_of = (datetime.now().astimezone() - timedelta(hours=age)).isoformat()
+    as_of = (LATE.astimezone() - timedelta(hours=age)).isoformat()
+    card.page.clock.set_fixed_time(LATE)
     card.js(
         "([s, a, r]) => { S('sensor.cave_weather_warnings', s, a);"
         " if (r) S('sensor.cave_open_windows', '1', {rooms: r}); push(); }",
@@ -3102,7 +3111,8 @@ SHOPPING_LIST = "todo.shopping_list"
 
 def shopping_wall_config(language: str = "en") -> dict[str, Any]:
     with speaking(language):
-        return wall_card(cards.home(), household=household_file.Household(shopping=SHOPPING_LIST))
+        household = household_file.Household(shopping=SHOPPING_LIST)
+        return wall_card(cards.home(), Loaded(household=household))
 
 
 def open_shopping_wall(
@@ -3198,7 +3208,7 @@ def open_appointments_wall(
         shopping=None, calendars=CALENDARS, appointments_on_wall=show
     )
     with speaking(language):
-        config = wall_card(cards.home(), household=household)
+        config = wall_card(cards.home(), Loaded(household=household))
     if name == "neon":
         config["type"] = NEON.card
     card = cards.open_card(browser, name, config, now=now)

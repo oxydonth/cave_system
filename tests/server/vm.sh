@@ -42,6 +42,15 @@ vm() {
   ssh "${options[@]}" "${VM_USER}@127.0.0.1" "$@"
 }
 
+# vm_terminal COMMAND: as vm, on a terminal of its own in the machine, as an owner who logs in has
+# one. Run in the background, it is the SSH client itself, so killing it drops the connection.
+vm_terminal() {
+  local options
+  mapfile -t options < <(_ssh_options)
+  # shellcheck disable=SC2029 # the command is meant to expand in the machine
+  exec ssh -tt "${options[@]}" "${VM_USER}@127.0.0.1" "$@"
+}
+
 # vm_put LOCAL REMOTE: copy a file into the machine (into the administrator's reach).
 vm_put() {
   local options

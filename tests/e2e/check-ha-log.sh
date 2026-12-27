@@ -34,7 +34,9 @@ fi
 # dashboard check closes its pages while Home Assistant still sends; it showed on the ARM64
 # runner, in one run of two (work package 20). Removed only if it is exactly that: the message
 # line, then one traceback, not chained to another, whose every frame is in aiohttp and one of
-# them in its WebSocket writer, and whose last line is that exception.
+# them in its WebSocket writer, and whose last line is that exception. The traceback ends at the
+# next log line of Home Assistant, or at a line of the container's init, which is what follows
+# when the container restarts right after (23 December 2026).
 #
 # 2. One of Home Assistant's Bluetooth integration (habluetooth 7.1.2), which the Shelly
 # integration depends on and so sets up wherever a Shelly is (the demo's garage door; work
@@ -94,6 +96,9 @@ awk '
     if (index($0, " ERROR (") > 0 && ends_with($0, message[1])) { start(1); next }
     if (index($0, " ERROR (") > 0 && ends_with($0, message[2])) { start(2); next }
   }
+  # What the init of the container prints (s6-overlay) ends the block as a log line does: after
+  # an error right before a restart, the first line of Home Assistant comes much later.
+  /^s6-rc[-:]/ || /^\[[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\] [A-Z]+: / { flush() }
   inblock {
     block = block $0 "\n"
     if ($0 != "") last = $0

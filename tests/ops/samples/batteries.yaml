@@ -1,0 +1,12 @@
+# A full sample for tests/ops/test_validators.py, after the example of
+# docs/dashboard-and-notifications.md. Invented values.
+version: 1
+time: "10:00"
+ahead_weeks: 3
+types:
+  - sensor: sensor.hallway_motion_battery
+    type: CR2032
+    count: 1
+  - sensor: binary_sensor.shed_door_battery
+    type: AA
+    count: 2

@@ -6,7 +6,9 @@ journal, the clock), so tests can replace each of them. ``Context.create`` build
 
 from __future__ import annotations
 
+import errno
 import os
+import stat
 import sys
 import time
 from collections.abc import Callable, Mapping
@@ -46,18 +48,29 @@ def write_line(stream: TextIO, message: str) -> None:
     at /dev/null, so that neither later lines, nor the programs a command starts with this output,
     nor Python's final flush at exit fail on it again.
 
-    That holds only where the reader is gone: ``BrokenPipeError``, ``ConnectionResetError`` or a
-    closed stream (``ValueError``). Any other ``OSError`` (``EAGAIN`` on a full non-blocking pipe,
-    ``ENOSPC`` on a full disk) is passed over: the stream stays and the command goes on. The line
-    is lost, or comes out late with the next one, because Python's buffered writer usually keeps
-    the bytes it could not write (a very long line may leave a part without its newline).
+    That holds only where the reader is gone: ``BrokenPipeError``, ``ConnectionResetError``, a
+    closed stream (``ValueError``) or a terminal that hung up (``EIO``). Any other ``OSError``
+    (``EAGAIN`` on a full non-blocking pipe, ``ENOSPC`` on a full disk) is passed over: the stream
+    stays and the command goes on. The line is lost, or comes out late with the next one, because
+    Python's buffered writer usually keeps the bytes it could not write (a very long line may leave
+    a part without its newline).
     """
     try:
         print(message, file=stream, flush=True)
     except (BrokenPipeError, ConnectionResetError, ValueError):
         _silence(stream)
-    except OSError:
-        pass
+    except OSError as error:
+        if error.errno == errno.EIO and _is_device(stream):
+            _silence(stream)
+
+
+def _is_device(stream: TextIO) -> bool:
+    """Whether ``stream`` is a terminal, also one that hung up, which ``isatty`` denies: a character
+    device. ``EIO`` from a file is a disk's, and may pass."""
+    try:
+        return stat.S_ISCHR(os.fstat(stream.fileno()).st_mode)
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def _silence(stream: TextIO) -> None:

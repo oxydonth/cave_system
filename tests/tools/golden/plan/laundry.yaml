@@ -4,3 +4,4 @@ machines:
     name: Dryer
     power: sensor.dryer_power
     switch: switch.dryer_plug
+    max_power: 3680
