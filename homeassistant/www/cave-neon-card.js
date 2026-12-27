@@ -78,7 +78,7 @@ const NEON = `
 .ax{display:flex;justify-content:space-between;font-size:.84em;color:var(--ink2);text-transform:uppercase;letter-spacing:.05em;padding-top:.2em}
 /* the buttons under the record */
 .acts{padding:0 1em .45em;gap:.45em}.act,.act.small{height:3.3em;padding:0 .7em;gap:.65em;border-radius:0;border:1px solid var(--tl2);box-shadow:none;background:rgba(3,20,20,.8);font-weight:600;font-size:1em}
-.acts>.act[data-go]:last-child{display:none}.acts>.act[data-mode],.acts>.act[data-go]:nth-last-child(2){grid-column:1/-1!important}.act span{min-width:0;overflow:hidden;text-overflow:ellipsis}.stat .chips{justify-content:flex-end}.room.risk:not(.sel) .sub{color:#ffc53d}.act i,.act.small i{width:2em;height:2em;border-radius:0;background:none;color:var(--tl);border:1px solid var(--tl2)}.act span{line-height:1.12;text-transform:uppercase;letter-spacing:.03em}.act small{font-weight:500;text-transform:none}
+.acts>.act[data-go]:last-child{display:none}.acts>.act[data-mode],.acts>.act[data-go]:nth-last-child(2){grid-column:1/-1!important}.acts>.act[data-pairs]+.act.act{grid-column:span 3!important}.act span{min-width:0;overflow:hidden;text-overflow:ellipsis}.stat .chips{justify-content:flex-end}.room.risk:not(.sel) .sub{color:#ffc53d}.act i,.act.small i{width:2em;height:2em;border-radius:0;background:none;color:var(--tl);border:1px solid var(--tl2)}.act span{line-height:1.12;text-transform:uppercase;letter-spacing:.03em}.act small{font-weight:500;text-transform:none}
 .act.lit{background:linear-gradient(90deg,rgba(243,227,182,.2),rgba(243,227,182,.05));border-color:var(--cream)}.act.lit i{background:var(--cream);border-color:var(--cream);color:#221a05}.act.lit small{color:var(--cream)}
 .night{grid-column:2;grid-row:auto;order:0;max-width:none;padding:0 1em .9em;gap:.45em}.night:not(:empty){margin:0}.lines{text-align:left;text-transform:none}
 .ask{background:rgba(2,8,8,.8)}.ask div{border-radius:0;background:#041a19;border:1px solid var(--tl);border-top-width:.5em}.ask button{border-radius:0;border:1px solid var(--tl2);background:none;font-weight:600}.ask .yes{background:var(--tl);color:var(--dark)}
@@ -96,6 +96,11 @@ for (const [cut, weight] of [["Medium", "500"], ["SemiBold", "600"], ["Bold", "7
 customElements.whenDefined("cave-wall-card").then(() => {
   if (!customElements.get("cave-neon-card")) customElements.define("cave-neon-card", class extends customElements.get("cave-wall-card") {
   _w(key) { return WORDS[this._lang][key]; }
+  _acts() {
+    super._acts();   // the settings are a tab here: an odd camera goes beside the mode tile, which saves a row
+    const tiles = this.$$(".acts>[data-cam]"), mode = this.$(".acts>[data-mode],.acts>[data-go]:nth-last-child(2)");
+    if (tiles.length % 2 && mode) { const odd = tiles.at(-1); odd.dataset.pairs = ""; if (odd.nextElementSibling !== mode) mode.before(odd); }  // moved again, it would lose the focus
+  }
   _build() {
     super._build(); const c = this._c, e = s => String(s).replace(/[&<>"']/g, x => `&#${x.charCodeAt(0)};`); this._e = e;
     this.$("style").textContent += NEON;

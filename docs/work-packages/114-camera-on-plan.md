@@ -17,7 +17,7 @@
 - "Watching" has an eye and "not reachable" a struck-through camera, a dashed edge and its words. Rejected: a colour alone.
 - Every press (a tap, a held one, the keyboard) opens the live view, nothing else. Rejected: switching the detection or the pause, as a lamp is switched: C1 to C3 decide that.
 - Without `live` no button, as the camera's card has no tap then. Rejected: the dialog of the detection switch, in which the detection can be switched.
-- The Plan tab and `/cave-plan` always show the camera, as "More" does; the neon look's plan only while nobody is home or the detection is on, as the wall does. Rejected: the camera always on a screen that hangs on a wall.
+- The Plan tab and `/cave-plan` always show the camera, as "More" does; the neon look's plan only while nobody is home or the detection is on, as the wall does. Rejected: the camera always on a screen that hangs on a wall. Changed by WP116: the wall and the neon look now always show the camera.
 
 **Acceptance** (concept sections 6 and 20.4)
 

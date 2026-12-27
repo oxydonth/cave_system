@@ -2585,8 +2585,12 @@ If it did, the home would count as occupied and the button would be hidden; with
 - **The neon look** at `/cave-neon` (work package 85), in the sidebar as "Neon", is a second view of the wall dashboard beside the first, which it does not change: the same generated configuration with the card `custom:cave-neon-card`, a subclass of the wall card that draws its own frame (tabs for the rooms, the settings and maintenance, the rooms as a list, the chosen room as a record with a gauge and the last 24 hours as bars, minus and plus instead of the dial).
   What is shown and what may be switched is the wall card's.
   Its font, Rajdhani (SIL Open Font License), is part of the release; without it the usual font is used.
-  With a `plan.yaml` of version 2 it has a second view, `/cave-neon/plan` (work package 86): the floor plan in the same style, the plan card `custom:cave-neon-plan-card`, a subclass of the plan card with the configuration of the Plan tab (and `tabs`, and `shown_while` per camera, section 20.4), and both views carry tabs between them, the present one marked; the key `tabs` is written into `neon.yaml` only, and only then.
+  With a `plan.yaml` of version 2 it has a second view, `/cave-neon/plan` (work package 86): the floor plan in the same style, the plan card `custom:cave-neon-plan-card`, a subclass of the plan card with the configuration of the Plan tab (and `tabs`), and both views carry tabs between them, the present one marked; the key `tabs` is written into `neon.yaml` only, and only then.
   A tab is a button that the card it stands on navigates with, so the neon cards do not act.
+  **The floor plan and the neon look always show the same things:** the neon plan card gets the configuration of the Plan tab and the neon card that of the wall card, apart from their type and `tabs`, and every state one draws the other draws, with the same words.
+  On both plans, what is not reachable (a lamp, the guest mode's button, the TV, a camera) is dashed and struck through and says so in its accessible name; an unreachable machine is dashed.
+  The neon card arranges the rooms its own way, the chosen one as a record whose labelled fields include a status word that the wall card's dial does not say.
+  A change to one is made in both.
   On a touch screen the plan covers Home Assistant's header as the wall card does, beside a docked sidebar, and scrolls inside where it is higher than the screen; with a mouse the header stays.
   Without a plan, or with one of version 1, `neon.yaml` is as before: one view, no tabs.
 - **The month in numbers** at `/cave-month` (work package 84), in the sidebar as "Trends": one view that fills the screen with the card `custom:cave-month-card`, generated from the applied files.
@@ -4654,6 +4658,7 @@ It follows the parcels (section 19) so that no section number before it changes.
 
 While nobody is home, a movement in front of an indoor camera is told on the phones of the household; while somebody is home, the camera's motion detection is off.
 In a home that names the camera's network tracker, a camera that is off the network while nobody is home is told too (C10, work package 112).
+A camera that cannot report movements while nobody is home is told as well (C11, work package 116).
 The live picture is one tap away on the dashboard.
 
 ### 20.1 Hardware and path
@@ -4679,7 +4684,8 @@ That the camera's service reported a movement, and whether the detection switch 
 The switch shows a new state before Ring has confirmed it, and Ring's library can leave a change out without an error; so it is read again later (C3).
 The integration does not say whether the camera is online: the entities of an unplugged camera keep their last state, and they become `unavailable` only when Ring's cloud cannot be asked, the motion event also when its push receiver did not start.
 It signs up for the pushes once, when the integration is loaded; if that fails at that moment, it may not try again, and movements are told only after the integration is loaded anew.
-`on` and "watching" say what the detection is set to, not that movements arrive; the guide says how to check it, and `tests/ring` holds the integration's limits.
+`on` says what the detection is set to, not that movements arrive; `tests/ring` holds the integration's limits.
+While the motion event is `unavailable`, the dashboards say "reports nothing" instead of "watching", and C11 tells it; the guide says what to do.
 The router's integration does say whether the camera is online, for a camera it lists: its `device_tracker` is `home` while the camera is connected and `not_home` otherwise, which needs no internet (C10).
 **It is no alarm system:** without power, internet or the maker's servers it sees nothing and says nothing.
 The guide and the dashboard say so, and nothing else in the system relies on it.
@@ -4701,7 +4707,7 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
   Two limits follow: after everybody left, also with "Leaving now", the detection begins only after the away delay; and a phone unavailable for longer than its grace time counts as home, so the detection goes off while the home may be empty.
   The other direction is the worse one: the camera also watches a person who is at home while their phone is off or off the Wi-Fi (the router reports it `not_home`, so after the away delay the home counts as empty), and a visitor or child whose phone is not in `presence`; the movement is then told on the phone of whoever is out.
   "Camera paused" is the way for visitors, sitters and people without a listed phone.
-  The dashboard therefore always says "watching", "not watching" or "paused" ("not reachable" while the switch says nothing, or while the camera's `network` tracker is `not_home`), never only the camera's name.
+  The dashboard therefore always says "watching", "not watching" or "paused" ("not reachable" while the switch says nothing, or while the camera's `network` tracker is `not_home`; "reports nothing" while the switch says `on` and the motion event is `unavailable`, at once), never only the camera's name.
 - **C4 A movement is told** when the home is empty at that moment (sensor `off`, not paused) and still is after `wait_for_arrival`: whoever comes home passes the camera before the phone is recognised.
   If somebody was recognised meanwhile, or the helper was switched on, nothing is sent.
   A movement within `quiet_for` of the last message sends nothing.
@@ -4716,7 +4722,7 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
 - **C7 It decides nothing.** A movement never counts as somebody being home, neither for the heating nor for the garage door or the lamps: the validator refuses a camera whose entity those files name.
 - **C8 What stays private.** Every user of the dashboard can see the live picture, also while somebody is home, since Home Assistant has no rights per entity: the guide says so and recommends the camera's own cover while at home.
   The recorder leaves out the domain `camera` (a recording's address is among the attributes; the entity ids are the owner's, so none is listed).
-  The motion event, the detection switch, the integration's "last activity" and the helper of what was told (C10) are presence data as in B8: they stay on the server, in the recorder, the logbook, the traces and the backups, and nothing of them goes into the repository.
+  The motion event, the detection switch, the integration's "last activity" and the two helpers of what was told (C10, C11) are presence data as in B8: they stay on the server, in the recorder, the logbook, the traces and the backups, and nothing of them goes into the repository.
   No picture is ever sent with a message or stored by the system.
 - **C9 The program FFmpeg is never run.** `ffmpeg_bin` in `homeassistant/configuration.yaml` names `/bin/false`, so an integration that asks Home Assistant for FFmpeg gets a command that ends at once.
   FFmpeg would read what the camera maker's servers answer, as root in the container, for still pictures that nothing here shows.
@@ -4732,6 +4738,16 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
   The message says which camera, that it is not reachable and to check power and Wi-Fi, in the message language, under a tag of its own; like C5 it does not say that nobody is home.
   When the tracker is `home` again, the message is taken off the phones (`script.cave_notify_clear`), without a second message.
   It is no alarm system here either: the message goes by the phones' push service, so with the home's internet down it arrives only later or not at all, and a camera that is connected but cannot reach its maker's servers is not noticed.
+- **C11 A camera that cannot report movements is told.** For every camera, by its `motion` entity, on the pattern of C10: once a minute the system looks, and tells the camera's recipients when the home is empty (sensor `off`), "Camera paused" is off and the motion entity has been `unavailable` for 15 minutes without a break, counted from its last change.
+  `unknown` is a working entity without a movement yet, and an entity that is not there says nothing.
+  While the camera's `network` tracker is `not_home`, only C10 tells.
+  It is told once, remembered in the helper "Cameras told as reporting nothing", and while that helper is missing or `unavailable` nothing is told; told again as in C10.
+  The message says which camera, that it cannot report movements at the moment and to reload the camera's integration in Home Assistant (Settings, Devices & services), in the message language, under a tag of its own; like C5 it does not say that nobody is home.
+  When the entity is back, which is any state but `unavailable`, the message is taken off the phones (`script.cave_notify_clear`), without a second message.
+  The system does not reload the integration itself (C6).
+  When Ring's cloud is away at a start or a reload, the entity is restored as `unavailable` and the message comes too; Home Assistant tries again by itself, the message goes when the cloud is back, and reloading does not help until then.
+  **Not covered:** a closed privacy cover: the integration has no entity for it, so the camera then counts as watching.
+  A motion entity that is missing (renamed, disabled, mistyped): it says nothing, and the camera counts as watching.
 
 ### 20.4 Configuration and entities
 
@@ -4751,23 +4767,24 @@ It needs `presence` in `heating.yaml`.
 **The entities.** The helper `input_boolean.cave_camera_pause`, "Camera paused" (package `homeassistant/packages/cave_cameras.yaml`, in every installation): on means no detection and no message.
 Without `initial`, so it is off the first time and keeps its state across restarts.
 The helper `input_text.cave_camera_told`, "Cameras told as not reachable" (same package, in every installation, written only by the automations of C10): the ids of the cameras told, each `<id>` while the household is still away and `<id>~` once somebody was home again; without `initial` too.
+The helper `input_text.cave_camera_silent_told`, "Cameras told as reporting nothing" (the same, written only by the automations of C11): the same entries, but of a key per camera, `c` and the first six hex digits of the SHA-256 of its `id`, so that C11 asks nothing of the ids.
 Everything else is the camera's integration's.
 
-**The automations**, generated by `./cave apply` into `cave/.automations/cameras.yaml` beside the lamps' (18.4), two per camera: `cave_camera_detection_<id>` (C1 to C3, mode `restart`) and `cave_camera_motion_<id>` (C4, C5, mode `single`, triggered by `event.received`), and for a camera with `network` a third, `cave_camera_offline_<id>` (C10, mode `single`, triggered once a minute).
+**The automations**, generated by `./cave apply` into `cave/.automations/cameras.yaml` beside the lamps' (18.4), three per camera: `cave_camera_detection_<id>` (C1 to C3, mode `restart`), `cave_camera_motion_<id>` (C4, C5, mode `single`, triggered by `event.received`) and `cave_camera_silent_<id>` (C11, mode `single`, triggered once a minute), and for a camera with `network` a fourth, `cave_camera_offline_<id>` (C10, mode `single`, triggered once a minute).
 No integration of its own: the rules are few and hold no state but what Home Assistant keeps.
-The messages' tags are `cave_camera_motion_<id>`, `cave_camera_detection_<id>` and `cave_camera_offline_<id>`.
+The messages' tags are `cave_camera_motion_<id>`, `cave_camera_detection_<id>`, `cave_camera_offline_<id>` and `cave_camera_silent_<id>`.
 
-**The dashboard:** a card per camera on "More" and on its room's page, with what the detection does and, with `live`, a tap to Home Assistant's live view, and a tile for the pause; on the start view and the wall dashboard only while nobody is home, and also while somebody is home as long as the detection is `on` (a camera that could not be switched off is not hidden).
+**The dashboard:** a card per camera on "More" and on its room's page, with what the detection does and, with `live`, a tap to Home Assistant's live view, and a tile for the pause; always on the wall dashboard and the neon look; on the start view only while nobody is home, and also while somebody is home as long as the detection is `on` (a camera that could not be switched off is not hidden).
 No card requests a picture, still or live, before the tap, and the live picture is never opened by itself.
 
 **On the floor plan** (work package 114) a camera that `plan.yaml` places (`cameras`, section 6) is a round button with a camera, as a lamp's or the TV's.
-It says what the camera's card says, from the same table of the generator, so the two cannot differ: "watching" is filled and has an eye, "paused" has a pause sign, "not watching" is plain, and "not reachable" has a struck-through camera, a dashed edge and the word under it; not by colour alone.
+It says what the camera's card says, from the same table of the generator, so the two cannot differ: "watching" is filled and has an eye, "paused" has a pause sign, "not watching" is plain, "not reachable" has a struck-through camera and "reports nothing" a camera with a "!", both with a dashed edge and the word under it; not by colour alone.
 Its accessible name is the camera's name and that word, in the language of the dashboard.
 A tap, a held press and the keyboard open the live view, as the card's tap does, and never switch the detection, the pause or anything else.
 Without `live` it is no button, and a tap does nothing, as on the card.
-Where the plan stands on a page that is opened on purpose (the Plan tab and `/cave-plan`), the camera is always there, as on "More"; in the neon look, which is made for a wall, only when the wall dashboard would show it: while nobody is home, and while its detection is `on`.
-An entity that is missing reads as "not reachable" and hides nothing else.
-The generator writes per camera of a floor `name`, `at`, `live` (when it has one), `states` (in this order, the first that holds counts: `state`, `word` and, but for the last, `when`, a list of pairs of an entity and a state that all have to hold) and, in `neon.yaml` only, `shown_while` (such pairs, of which one has to hold).
+The camera is always there, on the Plan tab, on `/cave-plan` and in the neon look, also while somebody is home.
+A detection switch that is missing reads as "not reachable", a motion entity that is missing as one that works ("watching" while the detection is on), and neither hides anything else.
+The generator writes per camera of a floor `name`, `at`, `live` (when it has one) and `states` (in this order, the first that holds counts: `state`, `word` and, but for the last, `when`, a list of pairs of an entity and a state that all have to hold).
 
 The live view also requests a still picture as its poster, once or twice (seen with a made-up camera in the pinned frontend): such a request fails without a visible error, with and without a Ring subscription (C9).
 

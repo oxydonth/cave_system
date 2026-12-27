@@ -20,7 +20,7 @@ const TEXT = {
     unit: "°C", page: "Open the room's page",
     allOff: "Everything off", goodNight: "Good night", lampsOn: "On", noLamp: "No lamp is on.", noneReached: "No reachable lamp is on.",
     stays: "stays on", lampsLost: "Not reachable", winOpen: "Window open", winMaybe: "Maybe open", winNone: "No open window known.", winSeen: "Watched: {n} of {m} rooms.",
-    watching: "watching", notWatching: "not watching", paused: "paused"},
+    watching: "watching", reportsNothing: "reports nothing", notWatching: "not watching", paused: "paused"},
   de: {comfort: "Komfort", eco: "Absenkung", boost: "Boost", override: "Manuell", away: "Abwesend", window: "Fenster offen",
     room_off: "Aus", summer: "Sommer", mould: "Schimmelschutz", holiday: "Urlaub", warmup: "Aufheizen", preheat: "Vorheizen",
     running: "läuft", done: "fertig", stopped: "unterbrochen", idle: "aus",
@@ -38,7 +38,7 @@ const TEXT = {
     unit: "°C", page: "Seite des Raums öffnen",
     allOff: "Alles aus", goodNight: "Gute Nacht", lampsOn: "An", noLamp: "Keine Lampe ist an.", noneReached: "Keine erreichbare Lampe ist an.",
     stays: "bleibt an", lampsLost: "Nicht erreichbar", winOpen: "Fenster offen", winMaybe: "Vielleicht offen", winNone: "Kein offenes Fenster bekannt.", winSeen: "Überwacht: {n} von {m} Räumen.",
-    watching: "beobachtet", notWatching: "beobachtet nicht", paused: "pausiert"},
+    watching: "beobachtet", reportsNothing: "meldet nichts", notWatching: "beobachtet nicht", paused: "pausiert"},
 };
 const WEATHER = {"clear-night": "mdi:weather-night", cloudy: "mdi:weather-cloudy", fog: "mdi:weather-fog", hail: "mdi:weather-hail",
   lightning: "mdi:weather-lightning", "lightning-rainy": "mdi:weather-lightning-rainy", partlycloudy: "mdi:weather-partly-cloudy",
@@ -381,11 +381,11 @@ class CaveWallCard extends HTMLElement {
     (c.lamps || []).forEach((l, i) => { const s = this._st(l.entity), on = s && s.state === "on";
       out.push(`<button class="act glass ${on ? "lit" : ""} ${spans[i] === 2 ? "small" : ""}" style="grid-column:span ${spans[i]}" data-lamp="${esc(l.entity)}" aria-pressed="${!!on}"><i><ha-icon icon="mdi:floor-lamp"></ha-icon></i><span>${esc(l.name)}<small>${esc(on ? this._t("on") : s && s.state === "off" ? this._t("off") : this._t("unreachable"))}</small></span></button>`); });
     const act = (attr, icon, label, small) => out.push(`<button class="act glass" style="grid-column:span 3" ${attr}><i><ha-icon icon="${icon}"></ha-icon></i><span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</span></button>`);
-    const empty = this._st(c.occupied)?.state === "off", paused = this._st(c.camera_pause)?.state === "on";
-    (c.cameras || []).forEach(k => { let s = this._st(k.detection)?.state;
-      if (!empty && s !== "on") return;  // at home only if still watching; no load before a tap
+    const paused = this._st(c.camera_pause)?.state === "on";
+    (c.cameras || []).forEach(k => { let s = this._st(k.detection)?.state;   // always there; no load before a tap
       if (this._st(k.network)?.state === "not_home") s = "";
-      act(k.live ? `data-more="${esc(k.live)}"` : "", "mdi:cctv", k.name, this._t(s === "on" ? "watching" : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); }); if (c.tv) out.push("<cave-tv-card></cave-tv-card>");
+      const on = this._st(k.motion)?.state === "unavailable" ? "reportsNothing" : "watching";   // set to watch, but movements cannot arrive
+      act(k.live ? `data-cam data-more="${esc(k.live)}"` : "data-cam", "mdi:cctv", k.name, this._t(s === "on" ? on : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); }); if (c.tv) out.push("<cave-tv-card></cave-tv-card>");
     if (c.home_mode) {
       const go = `data-go="${esc(c.settings_path)}"`;
       if (!m || !["auto", "away", "off"].includes(m.state)) act(go, "mdi:alert-circle-outline", this._t("heating"), this._t("unreachable"));

@@ -216,11 +216,31 @@ def camera_wall_config() -> dict[str, Any]:
     return wall_card(home(), Loaded(lamps=lamps(1), cameras=CAMERAS))
 
 
+def full_config(name: str, language: str = "en") -> dict[str, Any]:
+    """The card ``name`` of a home with everything a floor plan can show: cameras, a lamp, the
+    machines, the TV and the guest mode's switch; its words are the generator's, in
+    ``language``."""
+    plan = with_cameras()
+    ground = replace(plan.floors[0], tv=tuple(TV_AT))
+    plan = replace(plan, floors=(ground, *plan.floors[1:]))
+    machines = parse_laundry(yaml.safe_load(LAUNDRY))
+    files = Loaded(lamps=lamps(1), laundry=machines, cameras=CAMERAS, tv=TV)
+    with speaking(language):
+        if name == "plan":
+            return plan_card(plan, home(), files)
+        if name == "wall":
+            return wall_card(home(), files)
+        views = neon_dashboard(plan, CAMERAS, tv=TV)["views"]
+        return views[1 if name == "neon-plan" else 0]["cards"][0]
+
+
 def neon_dashboard(
-    plan: plan_file.Plan, cameras: camera_file.Cameras | None = None
+    plan: plan_file.Plan,
+    cameras: camera_file.Cameras | None = None,
+    tv: tv_file.Tv | None = None,
 ) -> dict[str, Any]:
     machines = parse_laundry(yaml.safe_load(LAUNDRY))
-    files = Loaded(lamps=lamps(1), laundry=machines, cameras=cameras, plan=plan)
+    files = Loaded(lamps=lamps(1), laundry=machines, cameras=cameras, plan=plan, tv=tv)
     return wall_dashboard(home(), files, NEON)
 
 

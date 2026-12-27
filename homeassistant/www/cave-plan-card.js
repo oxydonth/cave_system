@@ -63,17 +63,18 @@ button.r{pointer-events:auto}
 .lab{position:absolute;transform:translateY(-50%);font-size:clamp(11px,1.6cqw,14px);color:#ffada6;white-space:nowrap;pointer-events:none}
 .sw{position:absolute;transform:translate(-50%,-50%);width:max(44px,5.6cqw);height:max(44px,5.6cqw);border-radius:50%;display:grid;place-items:center;background:rgba(20,16,38,.75);border:1px solid rgba(255,255,255,.3)}
 .sw ha-icon{--mdc-icon-size:max(24px,3cqw);color:var(--ink2)}.sw.on{background:#ffc44d;border-color:#ffe2a0;box-shadow:0 0 22px rgba(255,196,77,.75)}.sw.on ha-icon{color:#241600}
-.sw.pill{width:auto;min-width:44px;height:44px;border-radius:22px;padding:0 14px;display:flex;align-items:center;gap:7px;font-size:13px;font-weight:500;white-space:nowrap}.sw.pill.on{color:#241600}.sw.na{opacity:.5}
+.sw.pill{width:auto;min-width:44px;height:44px;border-radius:22px;padding:0 14px;display:flex;align-items:center;gap:7px;font-size:13px;font-weight:500;white-space:nowrap}.sw.pill.on{color:#241600}
+.sw.na{border:2px dashed var(--ink2)}.sw.na::after{content:"";position:absolute;left:50%;top:50%;width:2px;height:118%;background:#ff9ea6;transform:translate(-50%,-50%) rotate(45deg)}   /* not reachable: dashed and struck through, as in the neon look */
 @container (max-width:350px){.r{font-size:9.2px;padding-top:.35em}.sw.pill{width:44px;padding:0;justify-content:center}.sw.pill span{display:none}}
 @container (max-width:520px){.r.up .v{justify-content:flex-start}.r.down .v{justify-content:flex-end}}   /* clear of a machine in the room */
 @media (max-width:600px){.sw.pill{padding:0 10px;gap:5px;font-size:12px}.sw.pill ha-icon{--mdc-icon-size:20px}}
 .tvl{position:absolute;transform:translate(-50%,max(24px,3cqw));font-size:clamp(10px,1.7cqw,13px);white-space:nowrap;color:var(--ink2);background:rgba(20,16,38,.85);padding:0 .35em;border-radius:.4em;pointer-events:none}.tvl[hidden]{display:none}@container (max-width:520px){.tvl{display:none}}   /* no room for the word: the struck icon and a tap say it */
-.sw[hidden]{display:none}.cam.na{opacity:1;border:2px dashed #ff9ea6}   /* a camera: watching filled with an eye, paused with a pause sign, lost struck out and dashed */
+.sw[hidden]{display:none}.cam.na{border-color:#ff9ea6}.cam.quiet::after{display:none}   /* a camera: watching filled with an eye, paused with a pause sign, lost struck out, reporting nothing with a "!" and not struck; the last two dashed, with the word */
 .cam i{position:absolute;right:-9px;bottom:-9px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#f4f1fa;border:2px solid #14102a}.cam i ha-icon,.cam.on i ha-icon{--mdc-icon-size:14px;color:#14102a}
 .dev{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:4px;min-width:44px;font-size:clamp(11px,2cqw,15px);line-height:1.2;color:var(--ink2);white-space:nowrap;text-align:center}
 .dev i{width:max(48px,7cqw);height:max(48px,7cqw);border-radius:50%;display:grid;place-items:center;background:rgba(20,16,38,.75);border:1px solid rgba(255,255,255,.22)}.dev ha-icon{--mdc-icon-size:max(28px,4cqw)}
 .dev b{display:block;font-weight:600;color:var(--ink)}.dev.running i{border-color:#ffb45c;box-shadow:0 0 18px rgba(255,180,92,.6)}.dev.running ha-icon{color:#ffb45c;animation:turn 3s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
-.dev.done i{background:#5fe3a1;border-color:#b6f5d3}.dev.done ha-icon{color:#06281a}.dev.stopped i{border-color:#ff7b86}.dev.stopped ha-icon{color:#ff9ea6}@media (prefers-reduced-motion:reduce){.dev.running ha-icon{animation:none}}
+.dev:not(.running,.done,.stopped,.idle) i{border:2px dashed var(--ink2)}.dev.done i{background:#5fe3a1;border-color:#b6f5d3}.dev.done ha-icon{color:#06281a}.dev.stopped i{border-color:#ff7b86}.dev.stopped ha-icon{color:#ff9ea6}@media (prefers-reduced-motion:reduce){.dev.running ha-icon{animation:none}}
 @container (min-width:900px){.grid.two{grid-template-columns:minmax(0,58%) minmax(0,1fr)}}
 .p.full{position:fixed;inset:0 0 0 var(--left,0);height:100vh;height:100dvh;border-radius:0;z-index:5;overflow-y:auto}
 @media (max-aspect-ratio:1/1),(max-height:500px){.p.full{position:relative;inset:auto;height:auto;z-index:0;overflow-y:visible}}
@@ -143,7 +144,7 @@ class CavePlanCard extends HTMLElement {
       const html = rooms.map((r, j) => tile(r.label_box || boxOf(r.shape), r.name, r.temperature ? `<span class="v" data-room="${id(j)}"></span>` : "", aside(r), tap(r), tap(r) ? "button" : "div")).join("") +
         outside.filter(o => o.label).map(o => tile(boxOf(o.shape), o.label, "", "other", "", "div")).join("") +
         rooms.filter(r => r.switch).map(r => `<button class="sw pill" style="${pos(...swAt(r))}" data-switch="${esc(r.switch.entity)}"><ha-icon icon="mdi:account-group"></ha-icon><span></span></button>`).join("") +
-        lamps.map(l => `<button class="sw" style="${pos(l.at[0], l.at[1])}" data-switch="${esc(l.entity)}" aria-label="${esc(l.name)}" title="${esc(l.name)}"><ha-icon icon="mdi:floor-lamp"></ha-icon></button>`).join("") +
+        lamps.map(l => `<button class="sw" style="${pos(l.at[0], l.at[1])}" data-switch="${esc(l.entity)}" data-name="${esc(l.name)}" aria-label="${esc(l.name)}" title="${esc(l.name)}"><ha-icon icon="mdi:floor-lamp"></ha-icon></button>`).join("") +
         (f.tv ? `<button class="sw tv" style="${pos(f.tv.at[0], f.tv.at[1])}" data-tv="1"><ha-icon icon="mdi:television"></ha-icon></button><span class="tvl" style="${pos(f.tv.at[0], f.tv.at[1])}" data-tvl="1" hidden></span>` : "") +
         cams.map((k, j) => { const [tag, more] = k.live ? ["button", `data-more="${esc(k.live)}"`] : ["div", `role="img"`], at = pos(k.at[0], k.at[1]);   // without a live picture there is nothing to tap, as on its card
           return `<${tag} class="sw cam" style="${at}" data-cam="${id(j)}" ${more}></${tag}><span class="tvl" style="${at}" data-caml="${id(j)}" hidden></span>`; }).join("") +
@@ -185,7 +186,8 @@ class CavePlanCard extends HTMLElement {
     for (const b of this.$$("[data-switch]")) {
       const st = this._st(b.dataset.switch), on = st?.state === "on", na = !st || !["on", "off"].includes(st.state);
       b.classList.toggle("on", on); b.classList.toggle("na", na); b.setAttribute("aria-pressed", on);
-      const label = b.querySelector("span");
+      const label = b.querySelector("span"), name = b.dataset.name || this._t("guest"), said = na ? `${name}, ${this._t("unreachable")}` : name;
+      b.setAttribute("aria-label", said); b.title = said;   // on and off are aria-pressed's
       if (label) this._put("l" + b.dataset.switch, label, esc(`${this._t("guest")} ${na ? "?" : on ? this._t("on") : this._t("offWord")}`));
     }
     for (const b of this.$$("[data-tv]")) {            // on or off by its icon and its name, not by colour alone
@@ -198,11 +200,11 @@ class CavePlanCard extends HTMLElement {
     c.floors.forEach((f, i) => (f.cameras || []).forEach((k, j) => {
       const id = `${i}-${j}`, holds = ([entity, state]) => this._st(entity)?.state === state, b = this.$(`[data-cam="${id}"]`), word = this.$(`[data-caml="${id}"]`);
       const is = (k.states || []).find(s => (s.when || []).every(holds)) || {state: "not_reachable", word: this._t("unreachable")};
-      const shown = !k.shown_while || k.shown_while.some(holds), lost = is.state === "not_reachable", said = `${k.name}: ${is.word}`;
-      const sign = is.state === "watching" ? "mdi:eye" : is.state === "paused" ? "mdi:pause" : "";
-      b.hidden = !shown; b.classList.toggle("on", is.state === "watching"); b.classList.toggle("na", lost); b.setAttribute("aria-label", said); b.title = said;
-      this._put("cam" + id, b, `<ha-icon icon="${lost ? "mdi:cctv-off" : "mdi:cctv"}"></ha-icon>${sign ? `<i><ha-icon icon="${sign}"></ha-icon></i>` : ""}`);
-      word.hidden = !shown || !lost; this._put("caml" + id, word, esc(is.word));
+      const lost = ["not_reachable", "reports_nothing"].includes(is.state), said = `${k.name}: ${is.word}`;
+      const sign = is.state === "watching" ? "mdi:eye" : is.state === "paused" ? "mdi:pause" : is.state === "reports_nothing" ? "mdi:exclamation" : "";
+      b.classList.toggle("on", is.state === "watching"); b.classList.toggle("na", lost); b.classList.toggle("quiet", is.state === "reports_nothing"); b.setAttribute("aria-label", said); b.title = said;
+      this._put("cam" + id, b, `<ha-icon icon="${is.state === "not_reachable" ? "mdi:cctv-off" : "mdi:cctv"}"></ha-icon>${sign ? `<i><ha-icon icon="${sign}"></ha-icon></i>` : ""}`);
+      word.hidden = !lost; this._put("caml" + id, word, esc(is.word));
     }));
     for (const x of this.$$("[data-glow]")) x.setAttribute("opacity", this._st(x.dataset.glow)?.state === "on" ? 1 : 0);
   }

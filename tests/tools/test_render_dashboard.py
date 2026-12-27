@@ -53,6 +53,7 @@ from tools.render_dashboard import (
     render,
     render_file,
     render_month_file,
+    render_plan_file,
     render_wall_file,
     wall_dashboard,
 )
@@ -242,13 +243,8 @@ def heating_plan_card(home: str) -> dict[str, Any]:
 
 
 def on_the_wall(plan_card: dict[str, Any]) -> dict[str, Any]:
-    """The Plan tab's card as the neon look has it: with the tabs, and each camera only while the
-    wall card shows it (nobody is home, or it still watches)."""
-    card = copy.deepcopy(plan_card) | {"type": "custom:cave-neon-plan-card", "tabs": TABS}
-    for camera in (one for floor in card["floors"] for one in floor.get("cameras", [])):
-        (watching,) = [s for s in camera["states"] if s["state"] == "watching"]
-        camera["shown_while"] = [["binary_sensor.cave_home_occupied", "off"], *watching["when"]]
-    return card
+    """The Plan tab's card as the neon look has it: with the tabs."""
+    return copy.deepcopy(plan_card) | {"type": "custom:cave-neon-plan-card", "tabs": TABS}
 
 
 def expected_neon(wall: dict[str, Any], plan_card: dict[str, Any] | None) -> dict[str, Any]:
@@ -301,14 +297,49 @@ def test_every_golden_homes_two_wall_dashboards_differ_in_name_and_card_type_onl
     assert yaml.safe_load(neon) == expected_neon(yaml.safe_load(wall), plan)
 
 
-@pytest.mark.parametrize("home", PLAN_GOLDENS)
-def test_the_neon_plan_is_the_heating_dashboards_plan_card_with_tabs(home: str) -> None:
-    """The same geometry and the same entities to switch as on the Plan tab: only the type, the
-    tabs and when a camera shows differ (both keep `grid_options`)."""
-    views = yaml.safe_load(rendered_wall(home, NEON))["views"]
-    (card,) = views[1]["cards"]
-    assert card == on_the_wall(heating_plan_card(home))
-    assert yaml.safe_load(rendered_wall(home))["views"][0]["cards"][0].get("tabs") is None
+def plan_home(name: str, tmp_path: Path) -> dict[str, Path | None]:
+    """The files of a test home with a floor plan: a golden one, the demo's, or the golden plan's
+    home with a TV in the plan too, so that everything a plan can show is on it."""
+    folder = REPO / "sim" / "demo" if name == "demo" else GOLDEN / "plan"
+    if name == "with a TV":
+        folder = tmp_path / "home"
+        shutil.copytree(GOLDEN / "plan", folder)
+        shutil.copy(GOLDEN.parent / "golden_tv" / "tv.yaml", folder / "tv.yaml")
+        plan = (folder / "plan.yaml").read_text(encoding="utf-8")
+        plan = plan.replace("    cameras:", "    tv: {at: [430, 370]}\n    cameras:", 1)
+        (folder / "plan.yaml").write_text(plan, encoding="utf-8")
+    names = ("heating", "lamps", "laundry", "cameras", "tv", "plan")
+    return {one: path if (path := folder / f"{one}.yaml").is_file() else None for one in names}
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+@pytest.mark.parametrize("name", ["plan", "demo", "with a TV"])
+def test_the_neon_look_shows_what_the_plan_and_the_wall_show(
+    tmp_path: Path, name: str, language: str
+) -> None:
+    """A change to one is made in both: the plan card of the Plan tab, of the page "Plan" and of
+    the neon look differ in nothing but the neon one's type and tabs, and the neon card differs
+    from the wall card in the same two only."""
+    files = plan_home(name, tmp_path)
+    heating = files.pop("heating")
+    assert heating is not None
+
+    def cards_of(text: str) -> list[dict[str, Any]]:
+        return [view["cards"][0] for view in yaml.safe_load(text)["views"]]
+
+    (wall,) = cards_of(render_wall_file(heating, language=language, **files))
+    neon, neon_plan = cards_of(render_wall_file(heating, language=language, look=NEON, **files))
+    (alone,) = cards_of(render_plan_file(heating, language=language, **files))
+    views = yaml.safe_load(render_file(heating, language=language, **files))["views"]
+    (tab,) = [view for view in views if view["path"] == "plan"]
+    tab_card = tab["sections"][0]["cards"][0]
+
+    assert alone == tab_card
+    assert neon_plan == on_the_wall(tab_card)
+    assert neon == wall | {"type": "custom:cave-neon-card", "tabs": TABS}
+    if name == "with a TV":  # the comparison is of a home that has all of it
+        assert {"cameras", "lamps", "machines", "tv"} <= {k for f in tab_card["floors"] for k in f}
+        assert {"cameras", "lamps", "machines", "tv"} <= set(wall)
 
 
 @pytest.mark.parametrize("home", PLAN_GOLDENS)

@@ -1019,6 +1019,7 @@ table, then this page.
 | %(name)s: its motion detection could not be set. Look in the camera maker's app. | %(name)s: Die Bewegungserkennung ließ sich nicht einstellen. Sieh in der App des Kameraherstellers nach. |
 | Open live picture | Live-Bild öffnen |
 | %(name)s is not reachable. Check its power and Wi-Fi. | %(name)s ist nicht erreichbar. Prüfe Strom und WLAN. |
+| %(name)s cannot report movements at the moment. In Home Assistant, reload the camera's integration (Settings, Devices & services). | %(name)s kann gerade keine Bewegungen melden. Lade in Home Assistant die Integration der Kamera neu (Einstellungen, Geräte & Dienste). |
 
 ## The TV (on its screen)
 
@@ -1608,6 +1609,7 @@ table, then this page.
 | not known | unbekannt |
 | no source | keine Quelle |
 | watching | beobachtet |
+| reports nothing | meldet nichts |
 | paused | pausiert |
 | not watching | beobachtet nicht |
 | not reachable | nicht erreichbar |

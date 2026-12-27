@@ -9,8 +9,10 @@ the system behaves as it does is in [concept section 20](concept.md#20-the-indoo
 **It is no alarm system.** Without power, without internet, or while the camera maker's servers or
 Google's push service are not working, it sees nothing and says nothing. A camera without power or
 Wi-Fi is told while nobody is home if you name its network tracker
-([part 3](#the-cameras-network-tracker)); nothing tells you about the other cases, and without the
-home's internet that message arrives only later or not at all. Do not rely on it for anyone's safety
+([part 3](#the-cameras-network-tracker)), and so is a camera whose movements Home Assistant cannot
+receive ([part 4](#4-what-it-does)). Nothing tells you about the other cases, such as a closed
+privacy cover: **open the cover before you leave.** Without the home's internet these messages
+arrive only later or not at all. Do not rely on it for anyone's safety
 or for your insurance.
 
 The guide is written for a Ring Indoor Camera (2nd generation). Another camera fits if Home
@@ -93,8 +95,8 @@ cd /opt/cave
 sudo -u cave ./cave apply
 ```
 
-`apply` validates the file, adds the camera's card to the dashboard, writes two automations per
-camera (three with `network`) and has Home Assistant reload. An error names the camera and the field, and nothing changes.
+`apply` validates the file, adds the camera's card to the dashboard, writes three automations per
+camera (four with `network`) and has Home Assistant reload. An error names the camera and the field, and nothing changes.
 
 ### The camera's network tracker
 
@@ -138,6 +140,16 @@ a phone only over the internet.
   A camera that is on the Wi-Fi but cannot reach Ring is not noticed.
   For an unplugged camera you can also get "its motion detection could not be set"; if that one is
   still there after the camera is back, look at the dashboard to see whether it is watching.
+- **A camera that cannot report movements is told:** "Hall cannot report movements at the moment.
+  In Home Assistant, reload the camera's integration (Settings, Devices & services)." It is sent
+  when nobody is home, **Camera paused** is off and the camera's motion entity has been
+  **Unavailable** for 15 minutes without a break. A restart of Home Assistant starts the 15 minutes
+  again. It comes once, again after the entity was back or after somebody was home and it is still
+  unavailable when the home is empty again, and it disappears from the phones, silently, when the
+  entity is back. While the router has the camera as away, only the message "is not reachable"
+  comes. It needs no key in `cameras.yaml`. The message also comes when Ring's cloud is away while
+  Home Assistant starts or reloads the integration: reloading does not help until the cloud is back,
+  then Home Assistant recovers by itself and the message goes.
 - **It only looks:** no siren, no lamp, no recording, and it never opens the live picture itself.
   A movement never counts as somebody being home.
 - **A lamp of the lived-in look** ([lamps.md](lamps.md#8-a-lived-in-look-during-a-holiday)) can
@@ -165,27 +177,30 @@ a phone only over the internet.
   on:** detection off and no messages, and it stays so across restarts until you switch it off.
 - A restart of Home Assistant or a reload of the automations in the minutes of a waiting movement
   loses that movement, and ends the quiet time.
-- **After a restart, an update or an outage, look at the motion entity.** When Home Assistant or the
+- **A restart, an update or an outage can stop the movements.** When Home Assistant or the
   Ring integration starts, the integration signs up once for the camera's movements. If that fails
   at that moment, it may not try again: the motion entity stays **Unavailable**, and no movement is
-  told until the integration is loaded anew. You get no message about it. If the entity is
-  unavailable for more than a few minutes, open **Settings**, **Devices & services**, **Ring** and
+  told until the integration is loaded anew. The dashboard then says **reports nothing**, and while
+  nobody is home you get the message above. Open **Settings**, **Devices & services**, **Ring** and
   choose **Reload** in its menu, or restart Home Assistant.
-- **The card says what the detection is set to, not whether movements arrive.** The full check is
-  the one in [part 7](#7-the-checklist): somebody moves in front of the camera while everybody is
-  away.
+- **"Watching" is no proof that movements arrive.** It means the detection is on and the motion
+  entity is not unavailable. A closed privacy cover is not noticed, nor is a fault on Ring's side
+  or of Google's push service that leaves the entity as it was, nor a motion entity that is missing
+  (renamed, disabled, mistyped): the camera then reads "watching". The full check is the one in [part 7](#7-the-checklist):
+  somebody moves in front of the camera while everybody is away.
 - A movement is told only if it reaches Home Assistant soon after it happened. Keep the server's
   clock right.
 
 ## 5. The dashboard
 
 Each camera has a card on **More**, and on its room's page, saying what the detection does:
-**watching**, **not watching**, **paused**, or **not reachable** while the switch says nothing or the
-camera's network tracker says it is away. A tap
-opens the live picture; nothing asks the camera for a picture before that. The start view and the
-[wall dashboard](dashboard-and-notifications.md#the-wall-dashboard) show the camera only while
-nobody is home, and also while somebody is home as long as its detection is on, so that a camera that
-could not be switched off is not hidden. The tile **Camera paused** is on More.
+**watching**, **not watching**, **paused**, **reports nothing** while the detection is on but no
+movement can arrive (the motion entity is unavailable), or **not reachable** while the switch says
+nothing or the camera's network tracker says it is away. A tap
+opens the live picture; nothing asks the camera for a picture before that. The
+[wall dashboard](dashboard-and-notifications.md#the-wall-dashboard) and the neon look always show the
+camera. The start view shows it only while nobody is home, and also while somebody is home as long as
+its detection is on, so that a camera that could not be switched off is not hidden. The tile **Camera paused** is on More.
 
 **On the floor plan.** With a [floor plan](dashboard-and-notifications.md#the-plan-view) you can put
 the camera where it stands. Add it to its floor in `plan.yaml`, with the `id` from `cameras.yaml`,
@@ -198,10 +213,10 @@ then `./cave apply`:
 
 It is a round button that says the same as the card: filled with an eye while the camera is
 **watching**, plain while it is **not watching**, with a pause sign while it is **paused**, and struck
-through with a dashed edge and the words "not reachable" under it (on a phone without the words). A
-tap opens the live picture, as on the card, and never switches the detection or the pause; without
-`live` a tap does nothing. The Plan tab and the page **Plan** in the sidebar always show it, as More
-does. The neon look, which is made for a wall, shows it only when the wall dashboard would.
+through while it is **not reachable**; while it **reports nothing** it has a "!". The last two have a
+dashed edge and the words under it (on a phone without the words). A tap opens the live picture, as
+on the card, and never switches the detection or the pause; without `live` a tap does nothing. It is
+always there, on the Plan tab, the page **Plan** in the sidebar and the neon look.
 Keep the camera at least a sixth of the floor's width away from a lamp or another button: on a small
 phone they overlap otherwise, and a tap on the shared strip opens the live picture. Beside the
 guest-mode button, which is wider, keep a quarter.

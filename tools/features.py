@@ -760,7 +760,10 @@ HELPERS: Final[Mapping[str, str]] = {
         "input_button.cave_everything_off input_button.cave_good_night input_button.cave_tv_off "
         "input_button.cave_tv_on",
     ),
-    **_no("what the system itself keeps", "input_text.cave_camera_told input_text.cave_tv_parcels"),
+    **_no(
+        "what the system itself keeps",
+        "input_text.cave_camera_silent_told input_text.cave_camera_told input_text.cave_tv_parcels",
+    ),
 }
 
 VARIABLES: Final[Mapping[str, str]] = {

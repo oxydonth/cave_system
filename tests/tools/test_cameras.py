@@ -5,6 +5,7 @@ without the file. The automations in a running Home Assistant: tests/packages/te
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -189,7 +190,13 @@ def test_the_automations_only_switch_the_detection_and_notify(tmp_path: Path) ->
     found = yaml.safe_load(text)
     detections = {CAMERA["detection"], second["detection"]}
 
-    allowed = {"switch.turn_on", "switch.turn_off", "script.cave_notify"}
+    allowed = {
+        "switch.turn_on",
+        "switch.turn_off",
+        "script.cave_notify",
+        "script.cave_notify_clear",
+        "input_text.set_value",
+    }
     steps = [step for automation in found for step in walk(automation["actions"])]
     assert {step["action"] for step in steps if "action" in step and "uri" not in step} <= allowed
     assert not [step for step in steps if {"service", "scene", "device_id", "event"} & set(step)]
@@ -199,20 +206,27 @@ def test_the_automations_only_switch_the_detection_and_notify(tmp_path: Path) ->
         if step.get("action", "").startswith("switch.")
     }
     assert switched == detections
-    # The live picture appears nowhere, and no automation lies outside the two kinds.
+    assert {
+        step["target"]["entity_id"]
+        for step in steps
+        if step.get("action", "") == "input_text.set_value"
+    } == {"input_text.cave_camera_silent_told"}
+    # The live picture appears nowhere, and no automation lies outside the three kinds.
     assert "camera." not in text
     assert sorted(automation["id"] for automation in found) == [
         "cave_camera_detection_attic",
         "cave_camera_detection_hall_camera",
         "cave_camera_motion_attic",
         "cave_camera_motion_hall_camera",
+        "cave_camera_silent_attic",
+        "cave_camera_silent_hall_camera",
     ]
 
 
 TRACKER = "device_tracker.hall_camera"
 
 
-def test_only_a_camera_with_network_has_the_third_automation(tmp_path: Path) -> None:
+def test_only_a_camera_with_network_has_the_fourth_automation(tmp_path: Path) -> None:
     attic = {
         "id": "attic",
         "name": "Attic",
@@ -229,6 +243,8 @@ def test_only_a_camera_with_network_has_the_third_automation(tmp_path: Path) -> 
         "cave_camera_motion_attic",
         "cave_camera_motion_hall_camera",
         "cave_camera_offline_hall_camera",
+        "cave_camera_silent_attic",
+        "cave_camera_silent_hall_camera",
     ]
     offline = found["cave_camera_offline_hall_camera"]
     steps = [step for step in walk(offline["actions"]) if "action" in step]
@@ -249,6 +265,32 @@ def test_without_the_key_the_automations_are_as_before(tmp_path: Path) -> None:
     assert "offline" not in text
     assert "device_tracker" not in text
     assert "cave_camera_told" not in text
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [
+        ["unknown", "unavailable"],
+        ["x" * 300],
+        [f"camera_number_{number}" for number in range(15)],
+    ],
+    ids=["named like a state", "very long", "many"],
+)
+def test_any_id_that_was_valid_stays_valid_and_its_key_fits_the_helper(ids: list[str]) -> None:
+    """Without ``network`` the validator knows no rule for the helper of rule C10, and the helper
+    of rule C11 asks for none: it holds a short key, never the id."""
+    data = {
+        "version": 1,
+        "cameras": [
+            {"id": name, "name": "A", "motion": f"event.m{n}", "detection": f"switch.d{n}"}
+            for n, name in enumerate(ids)
+        ],
+    }
+    keys = [cameras.silent_key(camera) for camera in parsed(data).cameras]
+
+    assert len(set(keys)) == len(keys)
+    assert len(",".join(f"{key}~" for key in keys)) <= cameras.TOLD_LENGTH
+    assert all(re.fullmatch(r"c[0-9a-f]{6}", key) for key in keys)
 
 
 @pytest.mark.parametrize(
@@ -331,7 +373,7 @@ def test_the_message_never_says_that_nobody_is_home() -> None:
     for sentences in cameras.TEXTS.values():
         for sentence in sentences.values():
             assert not any(
-                word in sentence.lower()
+                word in sentence.lower().replace("home assistant", "")
                 for word in ("home", "away", "empty", "nobody", "hause", "niemand", "abwesend")
             ), sentence
 
@@ -417,14 +459,20 @@ def test_without_a_live_picture_the_card_has_no_tap(tmp_path: Path) -> None:
     assert "tap_action" not in card
 
 
-def test_the_wall_card_gets_the_cameras_and_the_occupancy(tmp_path: Path) -> None:
+def test_the_wall_card_gets_the_cameras_and_not_the_occupancy(tmp_path: Path) -> None:
     files = write(tmp_path)
     wall = yaml.safe_load(render_wall_file(files["heating"], cameras=files["cameras"]))
     [card] = wall["views"][0]["cards"]
 
-    assert card["occupied"] == "binary_sensor.cave_home_occupied"
+    # The wall shows a camera whether or not somebody is home.
+    assert "occupied" not in card
     assert card["cameras"] == [
-        {"name": "Hall camera", "detection": CAMERA["detection"], "live": CAMERA["live"]}
+        {
+            "name": "Hall camera",
+            "detection": CAMERA["detection"],
+            "motion": CAMERA["motion"],
+            "live": CAMERA["live"],
+        }
     ]
 
 

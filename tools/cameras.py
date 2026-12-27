@@ -1,5 +1,5 @@
 """The indoor camera's file ``cave/cameras.yaml`` (concept section 20.4): its validator, and the
-automations of rules C1 to C10 that the dashboard generator makes from its applied copy.
+automations of rules C1 to C11 that the dashboard generator makes from its applied copy.
 
 Usage as the validator, inside the Home Assistant container (where PyYAML is installed), as
 ``./cave apply``, the update's check of a new release and ``cave restore`` run it::
@@ -34,15 +34,17 @@ The file, version 1::
         network: device_tracker.hall_camera  # optional: told when off the network (rule C10)
         room: hall                 # optional: a room of `rooms` in heating.yaml
 
-The rules of concept section 20.3 become two automations per camera: ``detection_automation``
-(C1 to C3) sets the detection switch and checks that it took, and ``motion_automation`` (C4, C5)
-tells a movement. Neither calls anything but the detection switch and ``script.cave_notify`` (C6).
-A camera with ``network`` has a third, ``offline_automation`` (C10), which calls only the message
-scripts and keeps what it told in a text helper.
+The rules of concept section 20.3 become three automations for each camera and a fourth for one
+with ``network``: ``detection_automation`` (C1 to C3) sets the detection switch and checks that it
+took, ``motion_automation`` (C4, C5) tells a movement, ``silent_automation`` (C11) tells that no
+movement can arrive and ``offline_automation`` (C10) that the camera is off the network. None calls
+anything of the camera but its detection switch (C6): beside it, ``script.cave_notify`` and, for
+C10 and C11, ``script.cave_notify_clear`` and a text helper of its own for each.
 Nothing here imports Home Assistant or ``cave_heating``, which never reads this file.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -96,10 +98,16 @@ home again and the message may still be on the phones."""
 NOT_AN_ID: Final = ("unknown", "unavailable")
 """Ids a camera with ``network`` cannot have: the helper's state would be taken for them, or them
 for its state."""
+SILENT_TOLD: Final = "input_text.cave_camera_silent_told"
+"""The helper of the same package for the cameras told as unable to report movements (rule C11),
+with entries as ``TOLD``'s but of ``silent_key``, not of the id."""
 TOLD_LENGTH: Final = 255
 """The most a text helper holds."""
 OFFLINE_MINUTES: Final = 15
 """How long a camera has to be off the network without a break before it is told (rule C10)."""
+SILENT_MINUTES: Final = 15
+"""How long its motion entity has to be ``unavailable`` without a break before that is told (rule
+C11)."""
 MESSAGE_LANGUAGE: Final = "input_select.cave_message_language"
 
 CHECK_SECONDS: Final = 90
@@ -111,6 +119,7 @@ TRIES: Final = 4
 DETECTION_ID_PREFIX: Final = "cave_camera_detection_"
 MOTION_ID_PREFIX: Final = "cave_camera_motion_"
 OFFLINE_ID_PREFIX: Final = "cave_camera_offline_"
+SILENT_ID_PREFIX: Final = "cave_camera_silent_"
 MADE: Final = "Made from cave/cameras.yaml."
 AUTOMATIONS_FILE: Final = "cameras.yaml"
 """The file in the directory of generated automations that holds the cameras' automations."""
@@ -151,6 +160,16 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "offline": {
         "en": "%(name)s is not reachable. Check its power and Wi-Fi.",
         "de": "%(name)s ist nicht erreichbar. Prüfe Strom und WLAN.",
+    },
+    "silent": {
+        "en": (
+            "%(name)s cannot report movements at the moment. In Home Assistant, reload the "
+            "camera's integration (Settings, Devices & services)."
+        ),
+        "de": (
+            "%(name)s kann gerade keine Bewegungen melden. Lade in Home Assistant die Integration "
+            "der Kamera neu (Einstellungen, Geräte & Dienste)."
+        ),
     },
 }
 
@@ -466,7 +485,7 @@ def load(
 
 
 # ---------------------------------------------------------------------------------------------
-# Rules C1 to C5: the automations
+# Rules C1 to C5, C10 and C11: the automations
 # ---------------------------------------------------------------------------------------------
 
 
@@ -721,46 +740,54 @@ def motion_automation(
     }
 
 
-def offline_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
-    """Rule C10 for one camera with ``network``.
+def _told_once(
+    cameras: Cameras,
+    *,
+    helper: str,
+    entries: Sequence[str],
+    entry: str,
+    back: str,
+    gone: str,
+    seen: str,
+    minutes: int,
+    text: str,
+    camera: Camera,
+    tag: str,
+    alias: str,
+    description: str,
+) -> dict[str, Any]:
+    """What rules C10 and C11 share: told once when the home is empty and ``gone`` has held for
+    ``minutes`` since the entity ``seen`` last changed, remembered in ``helper`` as ``entry``, and
+    taken off the phones once ``back`` holds.
 
     A look once a minute, not a ``for`` of a trigger: that would be lost with a restart or a reload,
-    and would not fire for a camera that was unplugged before the home became empty. The waiting
-    time is read from the tracker's ``last_changed``, so any other state in between starts it again.
-    What was told is kept in a helper, which outlives a restart.
+    and would not fire for a camera that was gone before the home became empty. The waiting time is
+    read from ``last_changed``, so any other state in between starts it again. What was told is kept
+    in a helper, which outlives a restart. ``entries`` are all the helper may hold.
     """
-    network = str(camera.network)
-    tracker = f"states['{network}']"
-    tag = f"{OFFLINE_ID_PREFIX}{camera.id}"
-    mine, earlier = camera.id, f"{camera.id}~"
-    # Only entries of cameras that are still there are kept, so that the helper never overflows.
-    entries = [
-        entry
-        for other in cameras.cameras
-        if other.network is not None
-        for entry in (other.id, f"{other.id}~")
-    ]
-    told = f"states('{TOLD}').split(',')"
+    mine, earlier = entry, f"{entry}~"
+    told = f"states('{helper}').split(',')"
     step = (
         f"{{% set told = {told} %}}\n"
-        f"{{% if is_state('{network}', 'home') and ('{mine}' in told or '{earlier}' in told) %}}"
+        f"{{% if {back} and ('{mine}' in told or '{earlier}' in told) %}}"
         "back\n"
         f"{{% elif is_state('{OCCUPIED}', 'on') and '{mine}' in told %}}arrived\n"
         f"{{% elif is_state('{OCCUPIED}', 'off') and is_state('{PAUSE}', 'off')\n"
         # Without its memory, a message would come again every minute.
-        f"  and states['{TOLD}'] is not none and not is_state('{TOLD}', 'unavailable')\n"
-        f"  and '{mine}' not in told and is_state('{network}', 'not_home')\n"
-        f"  and as_timestamp(now()) - as_timestamp({tracker}.last_changed) "
-        f">= {OFFLINE_MINUTES * 60} %}}tell\n"
+        f"  and states['{helper}'] is not none and not is_state('{helper}', 'unavailable')\n"
+        f"  and '{mine}' not in told and {gone}\n"
+        f"  and as_timestamp(now()) - as_timestamp(states['{seen}'].last_changed) "
+        f">= {minutes * 60} %}}tell\n"
         "{% else %}none{% endif %}"
     )
 
-    def remember(entry: str | None) -> dict[str, Any]:
-        keep = f"{told} | select('in', {entries!r}) | reject('in', ['{mine}', '{earlier}']) | list"
-        added = f" + ['{entry}']" if entry else ""
+    def remember(found: str | None) -> dict[str, Any]:
+        others = f"reject('in', ['{mine}', '{earlier}'])"
+        keep = f"{told} | select('in', {list(entries)!r}) | {others} | list"
+        added = f" + ['{found}']" if found else ""
         return {
             "action": "input_text.set_value",
-            "target": {"entity_id": TOLD},
+            "target": {"entity_id": helper},
             "data": {"value": f"{{{{ ({keep}{added}) | join(',') }}}}"},
         }
 
@@ -769,11 +796,8 @@ def offline_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
 
     return {
         "id": tag,
-        "alias": f"Cave: {camera.name} tells that it is not reachable",
-        "description": (
-            f"C10: told once when the home is empty and the camera has been off the network for "
-            f"{OFFLINE_MINUTES} minutes. {MADE}"
-        ),
+        "alias": alias,
+        "description": f"{description} {MADE}",
         "mode": "single",
         "max_exceeded": "silent",
         "triggers": [{"trigger": "time_pattern", "minutes": "/1"}],
@@ -802,7 +826,7 @@ def offline_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
                         cameras,
                         {
                             "title": message_template("title", camera),
-                            "message": message_template("offline", camera),
+                            "message": message_template(text, camera),
                             "notification_id": tag,
                             "tag": tag,
                         },
@@ -813,8 +837,77 @@ def offline_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
     }
 
 
+def offline_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
+    """Rule C10 for one camera with ``network`` (``_told_once``)."""
+    network = str(camera.network)
+    # Only entries of cameras that are still there are kept, so that the helper never overflows.
+    entries = [
+        entry
+        for other in cameras.cameras
+        if other.network is not None
+        for entry in (other.id, f"{other.id}~")
+    ]
+    return _told_once(
+        cameras,
+        helper=TOLD,
+        entries=entries,
+        entry=camera.id,
+        back=f"is_state('{network}', 'home')",
+        gone=f"is_state('{network}', 'not_home')",
+        seen=network,
+        minutes=OFFLINE_MINUTES,
+        text="offline",
+        camera=camera,
+        tag=f"{OFFLINE_ID_PREFIX}{camera.id}",
+        alias=f"Cave: {camera.name} tells that it is not reachable",
+        description=(
+            f"C10: told once when the home is empty and the camera has been off the network for "
+            f"{OFFLINE_MINUTES} minutes."
+        ),
+    )
+
+
+def silent_key(camera: Camera) -> str:
+    """What ``SILENT_TOLD`` calls a camera: not its id, which every camera may choose freely, so
+    that no id reads as a state of the helper and many long ids still fit. The letter keeps a
+    value of digits from being taken for a number."""
+    return f"c{hashlib.sha256(camera.id.encode()).hexdigest()[:6]}"
+
+
+def silent_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
+    """Rule C11 for one camera (``_told_once``). ``unknown`` is a working entity without a
+    movement yet; a missing one says nothing either way. While the network tracker is ``not_home``,
+    rule C10 tells."""
+    motion = camera.motion
+    gone = f"is_state('{motion}', 'unavailable')"
+    if camera.network is not None:
+        gone += f" and not is_state('{camera.network}', 'not_home')"
+    return _told_once(
+        cameras,
+        helper=SILENT_TOLD,
+        entries=[
+            entry
+            for other in cameras.cameras
+            for entry in (silent_key(other), f"{silent_key(other)}~")
+        ],
+        entry=silent_key(camera),
+        back=f"states['{motion}'] is not none and not is_state('{motion}', 'unavailable')",
+        gone=gone,
+        seen=motion,
+        minutes=SILENT_MINUTES,
+        text="silent",
+        camera=camera,
+        tag=f"{SILENT_ID_PREFIX}{camera.id}",
+        alias=f"Cave: {camera.name} tells that it cannot report movements",
+        description=(
+            f"C11: told once when the home is empty and the motion entity has been unavailable for "
+            f"{SILENT_MINUTES} minutes."
+        ),
+    )
+
+
 def automations(cameras: Cameras, lamps: Sequence[str] = ()) -> list[dict[str, Any]]:
-    """Two automations per camera, a third for one with ``network``, in the order of the file,
+    """Three automations per camera, a fourth for one with ``network``, in the order of the file,
     with stable ids. ``lamps`` are the entities of the applied lamps with ``lived_in`` (rule B21).
     """
     found: list[dict[str, Any]] = []
@@ -823,6 +916,7 @@ def automations(cameras: Cameras, lamps: Sequence[str] = ()) -> list[dict[str, A
         found.append(motion_automation(camera, cameras, lamps))
         if camera.network is not None:
             found.append(offline_automation(camera, cameras))
+        found.append(silent_automation(camera, cameras))
     return found
 
 
