@@ -52,18 +52,24 @@ def commit(repo, message):
     return git(repo, "rev-parse", "HEAD")
 
 
-def plan(repo, head, date=TODAY):
-    """Run the job's command exactly as the workflow does and parse what it prints."""
+def run_plan(repo, head, date=TODAY):
+    """Run the job's command exactly as the workflow does."""
     ops = Path(__file__).resolve().parents[3] / "ops"
     command = [sys.executable, "-m", "cave_ops.commands._releases"]
-    done = subprocess.run(
+    return subprocess.run(
         [*command, "plan", "--head", head, "--date", date],
         cwd=repo,
         env={**os.environ, "PYTHONPATH": str(ops)},
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
+
+
+def plan(repo, head, date=TODAY):
+    """``run_plan``, which has to succeed, and what it prints."""
+    done = run_plan(repo, head, date)
+    assert done.returncode == 0, done.stderr
     return dict(line.split("=", 1) for line in done.stdout.splitlines())
 
 
@@ -147,3 +153,31 @@ def test_versions_order_by_date_then_number():
     ]
     assert _releases.next_tag(names, datetime.date(2026, 11, 15)) == "v2026.11.15.11"
     assert _releases.next_tag(names, datetime.date(2026, 11, 16)) == "v2026.11.16.1"
+
+
+@pytest.mark.parametrize("released", [False, True])
+def test_a_tag_dated_ahead_fails_the_job_and_is_named(repo, released):
+    """Every release would be made below it, so none is, not even "nothing to release"."""
+    head = commit(repo, "today")
+    git(repo, "tag", "v2099.01.01.1")
+    if not released:
+        head = commit(repo, "and another")
+
+    done = run_plan(repo, head)
+
+    assert done.returncode == 1
+    assert done.stdout == "", "a line for $GITHUB_OUTPUT would create the release"
+    assert done.stderr.startswith(
+        "::error title=Nothing is released::the release tag v2099.01.01.1"
+    )
+    assert "Withdrawing a bad release" in done.stderr
+
+
+def test_a_tag_of_tomorrow_does_not_fail_the_job(repo):
+    commit(repo, "a runner whose clock is past midnight already")
+    git(repo, "tag", "v2026.11.16.1")
+    head = commit(repo, "today")
+
+    assert plan(repo, head)["tag"] == "v2026.11.15.1"
+    git(repo, "tag", "v2026.11.17.1")
+    assert run_plan(repo, head).returncode == 1

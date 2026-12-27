@@ -519,7 +519,7 @@ The request directory is the only place on the server, besides `/config`, that t
 | `format` | `1`. A reader that does not know the format shows nothing rather than guess. |
 | `written`, `checked` | When the file was written, and when the tags were last fetched. |
 | `installed` | The release that is checked out. |
-| `latest` | The release `cave update` would install now: the newest release on `main` newer than the installed one, skipping one that failed before, exactly as section 9 chooses without `--force`; the installed release when there is none. |
+| `latest` | The release `cave update` would install now: the newest release on `main` newer than the installed one, skipping one that failed before and leaving out a tag dated ahead, exactly as section 9 chooses without `--force`; the installed release when there is none. |
 | `failed` | The releases newer than the installed one that failed before and are skipped, each with when. |
 | `notes`, `notes_url` | The release notes and their link (below). |
 | `auto_update` | Whether `CAVE_AUTO_UPDATE` lets the timer install. |
@@ -2737,6 +2737,7 @@ flowchart LR
 - **One pipeline** in GitHub Actions.
   Checks: Ruff, mypy, yamllint, ShellCheck and actionlint; the unit tests and the device integration tests; hassfest; the simulator image; the stack check; the end-to-end test.
 - **Release:** when the pipeline passes on `main`, it creates a tag `vYYYY.MM.DD.N` and a GitHub Release with generated notes.
+  The date orders the releases, so a tag dated more than a day ahead is no release: the release job fails while there is one, naming it, and a server leaves it out by its own clock and names it.
 - **Deployment:** a systemd timer on the server runs `cave update` at night. Holding the lock, it fetches tags and looks for a newer release. Then, in this order:
   1. *Before anything is touched.*
      It checks that the running stack is healthy and does not update an unhealthy one.

@@ -588,6 +588,9 @@ def _check_releases(ctx: Context) -> int:
     except OSError as error:
         ctx.warn(f"Release check: the release file could not be written: {error}.")
         return CHECK_FAILED
+    ahead = button.tags_ahead(ctx, _server.git)
+    if ahead:
+        ctx.say(f"Release check: {button.left_out(ahead)}")
     if not fetched.ok:
         return CHECK_FAILED
     if offered.latest != offered.installed:
@@ -836,11 +839,7 @@ def judge_release(ctx: Context, request: button.Request) -> None:
     record = state.load(ctx)
     head = record.switch.from_commit if record.switch is not None else "HEAD"
     try:
-        installed = _releases.newest(
-            button.git_lines(
-                ctx, _server.git, "tag", "--list", _releases.TAG_PATTERN, "--merged", head
-            )
-        )
+        installed = button.installed_release(ctx, _server.git, head)
         asked = _releases.parse_tag(release)
         if installed is not None and asked is not None and asked <= installed:
             raise button.Refused("its release is not newer than the installed one", **known)
@@ -1049,9 +1048,11 @@ class _Update:
         self.checked = button.iso(ctx.wall())
         self.offered = None  # the fetch may have brought new releases
         try:
-            installed = _releases.newest(
-                self.git_lines("tag", "--list", _releases.TAG_PATTERN, "--merged", "HEAD")
-            )
+            ahead = button.tags_ahead(ctx, _server.git)
+            if ahead:
+                ctx.say(button.left_out(ahead))
+            merged = self.git_lines("tag", "--list", _releases.TAG_PATTERN, "--merged", "HEAD")
+            installed = _releases.newest(merged, _releases.day(ctx.wall()))
             newer = self.newer_on_main(installed)
         except CaveError as error:
             return self.not_updated(
@@ -1135,7 +1136,7 @@ class _Update:
         try:
             to_commit = self.git_value("rev-parse", "--verify", f"{tag}^{{commit}}")
             from_commit = self.git_value("rev-parse", "--verify", "HEAD")
-            from_label = self.git_value("describe", "--tags", "--always")
+            from_label = self.label()
         except CaveError as error:
             return self.not_updated(
                 tag, "refused", msg("update.no_tag", release=tag, cause=worded(error))
@@ -1944,6 +1945,14 @@ class _Update:
         if not result.ok:
             raise CaveError(msg("error.git_failed", command=" ".join(args), cause=_tail(result)))
         return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+    def label(self) -> str:
+        """What the checkout is called in messages and in a snapshot's name (``git describe``)."""
+        described = button.describe(self.ctx, _server.git)
+        if not described.ok or not described.stdout.strip():
+            command = "describe --tags --always"
+            raise CaveError(msg("error.git_failed", command=command, cause=_tail(described)))
+        return str(described.stdout.strip())
 
     def git_value(self, *args: str) -> str:
         lines = self.git_lines(*args)
