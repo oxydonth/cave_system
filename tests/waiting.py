@@ -7,10 +7,26 @@ comes.
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
+from collections.abc import Callable
+
+import pytest
 
 LIMIT = 30  # seconds
+STEP = 0.005
+
+
+async def until(done: Callable[[], object], what: str) -> None:
+    """Until ``done()`` is true, while the event loop goes on. Counted in real sleeps of a thread,
+    because the test's clock, and with it the loop's, may stand still."""
+    loop = asyncio.get_running_loop()
+    for _ in range(int(LIMIT / STEP)):
+        if done():
+            return
+        await loop.run_in_executor(None, time.sleep, STEP)
+    pytest.fail(f"not after {LIMIT} s: {what}")
 
 
 def threads_ended(prefix: str, before: frozenset[threading.Thread] = frozenset()) -> None:
