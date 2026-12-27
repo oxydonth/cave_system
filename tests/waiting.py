@@ -31,8 +31,8 @@ async def until(done: Callable[[], object], what: str) -> None:
 
 def threads_ended(prefix: str) -> None:
     """Let the threads whose name begins with ``prefix`` end before the test library counts
-    threads: one can still be there when its work is done. One that runs
-    on after the limit is left for the library to report."""
+    threads: one can still be there when its work is done. One that runs on after the limit is
+    left for the library to report."""
     deadline = time.monotonic() + LIMIT  # for all of them together
     for thread in threading.enumerate():
         if thread.name.startswith(prefix):
