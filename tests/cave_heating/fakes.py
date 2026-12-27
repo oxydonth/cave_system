@@ -53,9 +53,11 @@ FRITZ = "fritzbox"
 
 
 class _Refusable:
-    """Shared controls: refuse every command with a message, record every command."""
+    """Shared controls: refuse every command with a message or fail it with an error, record every
+    command."""
 
     refuse: str | None = None
+    fail: Exception | None = None
     commands: list[tuple[str, dict[str, Any]]]
 
     def _received(self, name: str, data: dict[str, Any]) -> None:
@@ -64,6 +66,8 @@ class _Refusable:
         self.commands.append((name, data))
         if self.refuse is not None:
             raise HomeAssistantError(self.refuse)
+        if self.fail is not None:
+            raise self.fail
 
 
 class FakeThermostat(_Refusable, ClimateEntity):

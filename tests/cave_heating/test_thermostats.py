@@ -10,14 +10,17 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+import requests
+from aiohttp import ClientConnectionError
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 from probatio import MultipleInvalid
 
 from custom_components.cave_heating.const import DOMAIN
 from tests.cave_heating.fakes import (
+    FAKE,
     FRITZ,
     FakeHome,
     FakeNumber,
@@ -30,6 +33,7 @@ from tests.cave_heating.fakes import (
 
 SEC = timedelta(seconds=1)
 MIN = timedelta(minutes=1)
+HOUR = timedelta(hours=1)
 LIVING = "climate.cave_living_room"
 PROBLEM = "binary_sensor.cave_living_room_problem"
 
@@ -382,6 +386,77 @@ async def test_blocked_thermostat_is_retried_sooner_when_it_changes(
     await home.advance(freezer, 3 * SEC)
     assert trv.commands[1:] == [heat(22.0, "heat" if change == "mode" else None)]
     assert statuses(home) == {"climate.summer": "ok"}
+
+
+# --- Commands without an answer -----------------------------------------------------------------
+
+
+def _wrapped() -> HomeAssistantError:
+    """What an integration raises that says itself that it could not connect."""
+    err = HomeAssistantError("Could not connect")
+    err.__cause__ = ClientConnectionError()
+    return err
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        TimeoutError("no answer"),
+        ConnectionResetError("reset"),
+        requests.exceptions.ConnectionError("no connection"),
+        requests.exceptions.ReadTimeout("no answer"),
+        _wrapped(),
+    ],
+    ids=["timeout", "reset", "requests-connection", "requests-timeout", "wrapped"],
+)
+@pytest.mark.parametrize("integration", [FAKE, FRITZ])
+async def test_a_command_without_an_answer_is_resent_and_does_not_block(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    integration: str,
+    error: Exception,
+) -> None:
+    """No connection and no answer in time are no refusal, also not for a slow thermostat: resent
+    after confirm_timeout, and a new target is sent at once."""
+    trv = await home.thermostat(
+        "climate.away", target=18.0, integration=integration, unique_id="away"
+    )
+    trv.fail = error
+    await start(home, "climate.away")
+    await home.advance(freezer, 3 * SEC)
+    assert home.runtime().drivers["climate.away"].slow is (integration == FRITZ)
+    assert trv.commands == [heat(21.0)]
+    assert statuses(home) == {"climate.away": "pending"}
+    await home.advance(freezer, 4 * MIN)
+    assert len(trv.commands) == 1
+    await set_comfort(hass, 22.0)
+    await home.advance(freezer, 3 * SEC)
+    assert trv.commands[1:] == [heat(22.0)]
+    trv.fail = None
+    await home.advance(freezer, 5 * MIN)
+    assert trv.commands[2:] == [heat(22.0)]
+    assert statuses(home) == {"climate.away": "ok"}
+    assert home.state(PROBLEM).state == "off"
+
+
+async def test_commands_that_never_get_an_answer_are_few_and_make_a_problem(
+    home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """Three resends, five minutes apart; then the problem sensor is on and there is one try every
+    retry_interval, as for any command that is not confirmed."""
+    trv = await home.thermostat("climate.away", target=18.0, integration=FRITZ, unique_id="away")
+    trv.fail = requests.exceptions.ReadTimeout("no answer")
+    await start(home, "climate.away")
+    await home.advance(freezer, 19 * MIN)
+    assert len(trv.commands) == 4
+    await home.advance(freezer, 2 * MIN)
+    assert statuses(home) == {"climate.away": "unresponsive"}
+    assert home.state(PROBLEM).state == "on"
+    await home.advance(freezer, 28 * MIN)
+    assert len(trv.commands) == 4
+    await home.advance(freezer, 5 * HOUR)
+    assert len(trv.commands) == 4 + 10
 
 
 # --- Changes made on the thermostat -------------------------------------------------------------

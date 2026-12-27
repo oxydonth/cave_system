@@ -179,6 +179,7 @@ class ThermostatDriver:
         self.expected_mode: str | None = None
         # Whether the last command sent sets the mode (set_hvac_mode, or hvac_mode with a target).
         self.mode_sent = False
+        self.last_command: Command | None = None
         self.hold_until: datetime | None = None
         self.budget: deque[datetime] = deque()
         self.budget_exhausted = False  # a send is being held back by the budget
@@ -533,7 +534,18 @@ class ThermostatDriver:
             self.phase = Phase.PENDING
             self.deadline = now + self.confirm_timeout
         self.resending = False
+        self.last_command = command
         return command
+
+    def on_no_answer(self, now: datetime, command: Command) -> None:
+        """A command's call ended without an answer: no connection, or none in time.
+
+        Nobody refused it, and it may have arrived all the same: it stays unconfirmed, and is
+        resent as any such command, after ``confirm_timeout`` for a slow thermostat too. A newer
+        command on its way keeps its own time.
+        """
+        if command is self.last_command and self.phase is Phase.PENDING and self.deadline:
+            self.deadline = min(self.deadline, now + self.timing.confirm_timeout)
 
     def on_refused(self, now: datetime, error: str, command: Command) -> bool:
         """Home Assistant rejected a command. True if that makes the thermostat blocked.

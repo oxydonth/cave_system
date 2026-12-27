@@ -213,7 +213,7 @@ a home of FRITZ! thermostats (8 to 28 °C), is used as the nearest they accept.
 |---|---|---|
 | `debounce` | 2 s | Changes within this time are sent once. |
 | `confirm_timeout` | 5 min | How long a command may take to be confirmed by the thermostat's report. |
-| `confirm_timeout_slow` | 20 min | The same for slow thermostats. |
+| `confirm_timeout_slow` | 20 min | The same for slow thermostats. A command whose call got no connection or no answer in time is resent after `confirm_timeout` for them too. |
 | `resend_attempts` | 3 | Resends before the thermostat is `unresponsive`. |
 | `retry_interval` | 30 min | How often an `unresponsive` or `blocked` thermostat is tried again. |
 | `manual_settle` | 45 s | Dial turns are collected this long before the last one becomes the room's override. |
