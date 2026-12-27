@@ -36,6 +36,7 @@ from ..context import Context
 from ..errors import CaveError, worded
 from ..lock import LockBusy
 from ..notify import BACKUP_WAITS, can_wait, notify
+from ..signals import outlives_the_terminal
 from ..texts import Text, join, msg, word
 from . import _archives, _places, _releases, _server
 from . import _update_button as button
@@ -83,6 +84,7 @@ def settings(ctx: Context) -> Settings:
     )
 
 
+@outlives_the_terminal()
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
     _server.require_state_access(ctx, "backup")

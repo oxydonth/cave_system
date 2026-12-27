@@ -335,8 +335,11 @@ To set a holiday, set its start and end, then switch "Holiday" on. Switching it 
 with a message saying why, without both dates, with the end not after the start, or with an end
 already past. It switches itself off when the holiday is over, and "End holiday" ends it, or one
 from the calendar, at once. Holidays from a calendar need one of their own, without invitations
-added by themselves. `custom_components/cave_heating/README.md`, "Holiday mode", has every
-rule. Without the key there is no card.
+added by themselves. When it cannot be read for a day, a repair notice says so
+([operations.md](operations.md#a-calendar-of-the-heating-cannot-be-read)): the holidays last read
+from it still count, also one that was deleted there since.
+`custom_components/cave_heating/README.md`, "Holiday mode", has every rule. Without the key there is
+no card.
 
 **The lamps during a holiday.** Only while a lamp of `cave/lamps.yaml` has `lived_in`
 ([lamps.md](lamps.md#8-a-lived-in-look-during-a-holiday)): after the holiday's card a line per such

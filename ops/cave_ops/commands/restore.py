@@ -51,6 +51,7 @@ from ..heating import validation_result
 from ..notify import notify
 from ..paths import Paths, default_data_dir
 from ..records import Stopped, clear_stopped, note_stopped, stopped
+from ..signals import outlives_the_terminal
 from ..texts import Text, english_only, join, msg, when
 from . import _archives, _releases, _server
 from ._update_state import BEFORE_SWITCH, SUPERSEDED, Switch, complete_undo, now
@@ -192,6 +193,7 @@ def _read(archive: tarfile.TarFile, member: tarfile.TarInfo) -> str:
     return _read_bytes(archive, member).decode("utf-8")
 
 
+@outlives_the_terminal()
 def run(ctx: Context, args: argparse.Namespace) -> int:
     if args.undo:
         if args.archive:

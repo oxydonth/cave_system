@@ -771,8 +771,7 @@ def forecast(ctx: Context, installed: str, release: str) -> list[str] | None:
             return list(services)
         return list(_close(ctx, compared).restart)
     except (Unknown, OSError, ValueError, KeyError, TypeError, AttributeError):
-        # The release file is written without it. Nothing broader: the release check's alarm
-        # (``update._CheckTooLong``) has to end the check.
+        # The release file is written without it.
         return None
 
 

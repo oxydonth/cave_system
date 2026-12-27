@@ -40,6 +40,7 @@ from typing import Any, Final
 from .logic import HolidayTarget, restored
 from .summer import Notification
 from .texts import say
+from .unread import Unread
 
 # The defaults of the entities (concept section 5.11). 8 °C is the lowest target a FRITZ!Smart
 # Thermo 302 takes in heat mode; lower targets are clamped to it anyway (section 5.5).
@@ -232,6 +233,8 @@ class Holiday:
         # The calendar's holidays that have begun to act and for which it is decided whether that
         # was told (H7).
         self.entered: set[Span] = set()
+        # Since when the calendar cannot be read; what was last read stands (H1).
+        self.unread = Unread()
         # The warm-ups that have begun: each from its beginning to its holiday's end (H3).
         self.begun: set[Span] = set()
         # H3: when the rooms need the warm-up to begin for a return at the first argument, as they
@@ -247,6 +250,8 @@ class Holiday:
             self.spans = ()
             self.done = set()
             self.entered = set()
+        if config.calendar != self.config.calendar:
+            self.unread = Unread()
         self.config = config
 
     # --- The phases (H2, H3) --------------------------------------------------------------------
@@ -430,6 +435,7 @@ class Holiday:
         known = set(self.spans)
         self.done |= {span for span in spans if not _known(span, known) and span.end <= now}
         self.spans = spans
+        self.unread.works()
 
     def in_effect(self, now: datetime) -> list[Effective]:
         """Every holiday in effect at ``now``, whether it waits or not, the dashboard's first."""
@@ -534,6 +540,7 @@ class Holiday:
             "told": spans(self.told),
             "entered": spans(self.entered),
             "begun": spans(self.begun),
+            **self.unread.stored(),
         }
 
     def restore(self, data: object) -> None:
@@ -556,6 +563,8 @@ class Holiday:
         self.armed = data.get("armed") is True and self.dashboard_ready()
         self.told = set(_spans(data.get("told")))
         self.begun = set(_spans(data.get("begun")))
+        if data.get("calendar") == self.config.calendar:
+            self.unread.restore(data.get("unread_since"))
         if (data.get("calendar"), data.get("title")) == (self.config.calendar, self.config.title):
             self.spans = tuple(_spans(data.get("spans")))
             self.done = set(_spans(data.get("done")))

@@ -709,6 +709,22 @@ def test_a_dropped_ssh_session_still_restores_and_releases(
     assert "Interrupted" not in terminal.getvalue(), "nothing could be written after the hang-up"
 
 
+def test_under_nohup_a_dropped_ssh_session_does_not_interrupt(run_cave, ctx, clock, thermostat):
+    """Whoever starts the check with `nohup` wants its table in the file: SIGHUP stays ignored."""
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        _interrupt_on_first_sleep(ctx, clock, lambda: os.kill(os.getpid(), signal.SIGHUP))
+
+        result = run_cave("device-check", ENTITY)
+
+        assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGHUP, before)
+    assert result.code == 0, result.out
+    assert "interrupted" not in result.out
+    assert thermostat.release_calls
+
+
 def test_the_interrupt_notice_without_a_hold(run_cave, ctx, clock, fake_runner, thermostat):
     """Without a hold (--not-in-heating-yaml) a second interrupt would leave the thermostat at
     the check's target, and the notice says so instead of promising a hold that does not exist."""
