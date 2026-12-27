@@ -7,8 +7,13 @@ owner is told by one repair notice, ``calendar_unread``, which names each such c
 (``HeatingRuntime._sync_issues``). Whether an old reading counts is not decided here.
 
 The first failed reading is kept in the state file, so a restart, that of a nightly update too,
-does not begin the day anew. It is written when it begins and when it is over, not at every
-reading. The last one is not kept: after a start nothing is told before a reading has failed again.
+does not begin the day anew. It is written once the readings have failed for ``UNREAD_KEPT`` and
+when that is over: neither at every reading nor for a calendar that comes and goes. So a restart
+before that loses at most as much of the day. The last failed one is not kept: after a start nothing
+is told before a reading has failed again.
+
+A calendar that Home Assistant does not have is not counted, neither as failed nor as read: it has
+a notice of its own, and at a start it can be missing for a moment.
 """
 
 from __future__ import annotations
@@ -21,6 +26,8 @@ from .values import moment
 
 # Longer than a night without internet, or a provider's bad evening.
 UNREAD_TOLD: Final = timedelta(days=1)
+# From when on the state file keeps it.
+UNREAD_KEPT: Final = timedelta(hours=1)
 # A stored moment before this year cannot be real; one that lies ahead ``failed`` puts right.
 _FIRST_YEAR: Final = 2000
 
@@ -53,8 +60,12 @@ class Unread:
         step.starts(self, "since", "_last")
 
     def stored(self) -> dict[str, str]:
-        """For the state file: nothing while the calendar can be read."""
-        return {} if self.since is None else {"unread_since": self.since.isoformat()}
+        """For the state file: nothing while the calendar can be read or has failed for less than
+        ``UNREAD_KEPT``. What a restart brought back stays before a reading has failed again."""
+        since, last = self.since, self._last
+        if since is None or (last is not None and last - since < UNREAD_KEPT):
+            return {}
+        return {"unread_since": since.isoformat()}
 
     def restore(self, value: object) -> None:
         """What the state file kept; a moment that cannot be read or be real is left out."""

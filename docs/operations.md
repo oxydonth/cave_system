@@ -1156,7 +1156,8 @@ stays healthy, and no message goes to a phone.
    was read from it is then forgotten.
 
 The notice goes away by itself with the next successful reading, at most a quarter of an hour after
-the calendar answers again. A restart of the server does not begin the day anew.
+the calendar answers again. A restart of the server does not begin the day anew, unless the calendar
+has failed for less than an hour then.
 
 ### A device is blocked after wrong passwords
 

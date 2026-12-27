@@ -274,10 +274,10 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
         instance = self.instance
         if instance is not None and self.calendar == calendar and not self.lists_workdays():
             days = public_days(events)
-            if days is None:
-                instance.unread.failed(dt_util.utcnow())
-            else:
+            if days is not None:
                 instance.public = days
                 instance.unread.works()
                 instance.tidy(dt_util.utcnow())
+            elif host.hass.states.get(calendar) is not None:  # a missing one has its own notice
+                instance.unread.failed(dt_util.utcnow())
         host.evaluate()  # also for the timer of the next read

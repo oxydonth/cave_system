@@ -1185,8 +1185,9 @@ It is one notice for both, its list in the setting's language (4.5), changes wit
 It names no event and no date of one, pushes no message and changes nothing the heating does.
 It is no refusal of an applied copy and leaves the stack healthy (4.5).
 The day counts from the first failed reading to the last.
-The state file keeps the first, so a restart does not begin the day anew and the time the server was off counts too; after a start nothing is told before a reading has failed again.
-A calendar that does not exist, or that lists the days that are worked (DO1), has a notice of its own instead.
+The state file keeps the first once the readings have failed for an hour, so that a calendar that comes and goes does not write it each time.
+So a restart after that does not begin the day anew, and one before loses at most that hour; the time the server was off counts too, and after a start nothing is told before a reading has failed again.
+A calendar that does not exist, or that lists the days that are worked (DO1), has a notice of its own instead, and the readings of one that does not exist do not count.
 Not noticed is an integration that answers with what it fetched before and does not say that it can fetch nothing new.
 
 **A step of the server's clock** (issue #259).

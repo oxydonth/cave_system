@@ -338,7 +338,8 @@ from the calendar, at once. Holidays from a calendar need one of their own, with
 added by themselves. When it cannot be read for a day, a repair notice says so
 ([operations.md](operations.md#a-calendar-of-the-heating-cannot-be-read)): the holidays last read
 from it still count, also one that was deleted there since.
-`custom_components/cave_heating/README.md`, "Holiday mode", has every rule. Without the key there is no card.
+`custom_components/cave_heating/README.md`, "Holiday mode", has every rule. Without the key there is
+no card.
 
 **The lamps during a holiday.** Only while a lamp of `cave/lamps.yaml` has `lived_in`
 ([lamps.md](lamps.md#8-a-lived-in-look-during-a-holiday)): after the holiday's card a line per such

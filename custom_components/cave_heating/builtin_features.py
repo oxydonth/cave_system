@@ -1233,7 +1233,7 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
             now = dt_util.utcnow()
             if isinstance(events, list):
                 current.read(calendar_spans(events, current.config.title, current.zone), now)
-            else:
+            elif host.hass.states.get(calendar) is not None:  # a missing one has its own notice
                 current.unread.failed(now)
         host.evaluate()  # also for the timer of the next read
 

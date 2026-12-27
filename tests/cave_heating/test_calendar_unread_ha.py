@@ -52,6 +52,10 @@ PUBLIC: Final = "calendar.public_holidays"
 TOMORROW: Final = "switch.cave_day_off_tomorrow"
 HOLIDAY_BLOCK: Final = {"holiday": {"calendar": CALENDAR, "title": "Holiday"}}
 DAYS_OFF_BLOCK: Final = {"days_off": {"public_holidays": PUBLIC}}
+# The block of the file, and which of ``calendars`` it names.
+each_calendar = pytest.mark.parametrize(
+    ("block", "part"), [(HOLIDAY_BLOCK, 0), (DAYS_OFF_BLOCK, 1)], ids=["holiday", "public"]
+)
 
 
 def heating(**blocks: Any) -> dict[str, Any]:
@@ -68,6 +72,15 @@ async def calendars(hass: HomeAssistant) -> tuple[FakeCalendar, FakeCalendar]:
     await hass.data[DATA_COMPONENT].async_add_entities([public])
     await hass.async_block_till_done()
     return holiday, public
+
+
+async def appears(hass: HomeAssistant, entity_id: str, *, fail: bool) -> None:
+    """Home Assistant gets the calendar, a new one of that name."""
+    calendar = FakeCalendar()
+    calendar.entity_id = entity_id
+    calendar.fail = fail
+    await hass.data[DATA_COMPONENT].async_add_entities([calendar])
+    await hass.async_block_till_done()
 
 
 def notice(hass: HomeAssistant) -> str | None:
@@ -204,7 +217,7 @@ async def test_both_calendars_stand_in_one_notice_in_the_language_chosen(
 # --- a restart, the state file, the clock -----------------------------------------------------
 
 
-@pytest.mark.parametrize(("block", "part"), [(HOLIDAY_BLOCK, 0), (DAYS_OFF_BLOCK, 1)])
+@each_calendar
 async def test_a_restart_does_not_begin_the_day_anew(
     hass: HomeAssistant,
     home: FakeHome,
@@ -255,7 +268,21 @@ async def test_a_calendar_that_is_late_at_a_start_is_not_told(
         await restart(hass, freezer, MIN)
 
 
-async def test_the_state_file_is_written_when_it_begins_and_when_it_is_over(
+def writes_of(home: FakeHome, monkeypatch: pytest.MonkeyPatch) -> list[None]:
+    """Grows by one with every write of the state file that the heating asks for."""
+    store = home.runtime()._store
+    writes: list[None] = []
+    saved = store.async_delay_save
+
+    def save(*args: Any) -> None:
+        writes.append(None)
+        saved(*args)
+
+    monkeypatch.setattr(store, "async_delay_save", save)
+    return writes
+
+
+async def test_the_state_file_is_written_once_it_lasts_an_hour_and_when_it_is_over(
     hass: HomeAssistant,
     home: FakeHome,
     freezer: FrozenDateTimeFactory,
@@ -267,21 +294,18 @@ async def test_the_state_file_is_written_when_it_begins_and_when_it_is_over(
     await home.thermostat(LIVING, target=21.0)
     await home.start(heating(**HOLIDAY_BLOCK, **DAYS_OFF_BLOCK))
     await home.advance(freezer, 20 * MIN)
-    runtime = home.runtime()
-    writes: list[None] = []
-    saved = runtime._store.async_delay_save
-
-    def save(*args: Any) -> None:
-        writes.append(None)
-        saved(*args)
-
-    monkeypatch.setattr(runtime._store, "async_delay_save", save)
+    writes = writes_of(home, monkeypatch)
     raises(holiday)
     raises(public)
-    await home.advance(freezer, 5 * HOUR)
-    assert len(writes) == 2, "each calendar's first failed reading"
+    await home.advance(freezer, HOUR)
+    assert len(writes) == 0
+    await home.advance(freezer, 4 * HOUR)
+    assert len(writes) == 2, "once for each calendar"
     data = hass_storage[STORAGE_KEY]["data"]
-    assert data["holiday"]["unread_since"] == data["days_off"]["unread_since"]
+    since = dt_util.parse_datetime(data["holiday"]["unread_since"])
+    assert since is not None
+    assert timedelta(0) <= since - (T0 + 20 * MIN) <= 15 * MIN, "the first failed reading"
+    assert data["days_off"]["unread_since"] == data["holiday"]["unread_since"]
     holiday.fail = public.fail = False
     await home.advance(freezer, 5 * HOUR)
     assert len(writes) == 4
@@ -289,8 +313,112 @@ async def test_the_state_file_is_written_when_it_begins_and_when_it_is_over(
     assert "unread_since" not in {**data["holiday"], **data["days_off"]}
 
 
+async def test_calendars_that_come_and_go_do_not_write_the_state_file(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    both = await calendars(hass)
+    both[0].events = []
+    await home.thermostat(LIVING, target=21.0)
+    await home.start(heating(**HOLIDAY_BLOCK, **DAYS_OFF_BLOCK))
+    await home.advance(freezer, 20 * MIN)
+    writes = writes_of(home, monkeypatch)
+    holiday, days = home.runtime().holiday, home.runtime().days_off
+    for _ in range(30):
+        for calendar in both:
+            unavailable(calendar)
+        await home.advance(freezer, 5 * MIN)
+        assert None not in (holiday.unread.since, days.unread.since), "read at once, and failed"
+        for calendar in both:
+            calendar._attr_available = True
+            calendar.async_write_ha_state()
+        await home.advance(freezer, 5 * MIN)
+        assert (holiday.unread.since, days.unread.since) == (None, None)
+    assert writes == []
+
+
+@each_calendar
+async def test_a_restart_in_the_first_hour_loses_no_more_than_that_hour(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    block: dict[str, Any],
+    part: int,
+) -> None:
+    raises((await calendars(hass))[part])
+    await home.thermostat(LIVING, target=21.0)
+    await home.start(heating(**block))
+    await home.advance(freezer, 50 * MIN)
+    await restart(hass, freezer, 5 * MIN)
+    await home.advance(freezer, DAY + 20 * MIN)
+    told = notice(hass)
+    assert told is not None
+    assert told.endswith("since about 2030-01-08 12:55")
+
+
+@each_calendar
+async def test_what_was_kept_outlasts_starts_at_which_the_calendar_is_missing(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    block: dict[str, Any],
+    part: int,
+) -> None:
+    """A calendar without an entry in the registry has no state until its integration runs. Two
+    restarts, and no reading that failed between them."""
+    calendar = (await calendars(hass))[part]
+    raises(calendar)
+    await home.thermostat(LIVING, target=21.0)
+    await home.start(heating(**block))
+    await home.advance(freezer, 2 * HOUR)
+    await calendar.async_remove()
+    for _ in range(2):
+        await restart(hass, freezer, 5 * MIN)
+        await home.advance(freezer, 20 * MIN)
+    await appears(hass, calendar.entity_id, fail=True)
+    await home.advance(freezer, 20 * HOUR)
+    assert notice(hass) is None
+    await home.advance(freezer, 2 * HOUR)
+    told = notice(hass)
+    assert told is not None
+    assert told.endswith("since about 2030-01-08 12:00")
+
+
+@each_calendar
+async def test_what_was_kept_of_another_calendar_does_not_count_after_a_restart(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    block: dict[str, Any],
+    part: int,
+) -> None:
+    """The file was changed while Home Assistant was stopped; the other calendar fails as well."""
+    both = await calendars(hass)
+    raises(both[0])
+    raises(both[1])
+    await home.thermostat(LIVING, target=21.0)
+    entry = await home.start(heating(**block))
+    await home.advance(freezer, 20 * HOUR)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    other = both[1 - part].entity_id
+    changed = (
+        {"days_off": {"public_holidays": other}}
+        if part
+        else {"holiday": {"calendar": other, "title": "Holiday"}}
+    )
+    await hass.async_add_executor_job(home.write_applied, heating(**changed))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await home.settle()
+    await home.advance(freezer, DAY - HOUR)
+    assert notice(hass) is None
+    await home.advance(freezer, 2 * HOUR)
+    assert notice(hass) == f"- {other}, since about 2030-01-09 08:00"
+
+
 @pytest.mark.parametrize("ahead", [timedelta(0), 13 * HOUR, 3 * DAY])
-@pytest.mark.parametrize(("block", "part"), [(HOLIDAY_BLOCK, 0), (DAYS_OFF_BLOCK, 1)])
+@each_calendar
 async def test_a_clock_that_was_ahead_and_is_set_right_tells_neither_later_nor_a_wrong_time(
     hass: HomeAssistant,
     home: FakeHome,
@@ -385,6 +513,82 @@ async def test_a_calendar_that_does_not_exist_has_its_own_notice_only(
     assert issues.async_get_issue(DOMAIN, f"missing_calendar_{CALENDAR}") is not None
     assert issues.async_get_issue(DOMAIN, "missing_public_holidays") is not None
     assert notice(hass) is None
+
+
+@each_calendar
+@pytest.mark.parametrize("fail", [False, True])
+async def test_the_time_a_calendar_was_missing_does_not_count(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    block: dict[str, Any],
+    part: int,
+    fail: bool,
+) -> None:
+    """Missing for two days, then there: the notice does not come up even for a moment, and one
+    that cannot be read is given its day from then on."""
+    raised: list[str] = []
+    created = ir.async_create_issue
+
+    def create(hass: HomeAssistant, domain: str, issue_id: str, **kwargs: Any) -> None:
+        raised.append(issue_id)
+        created(hass, domain, issue_id, **kwargs)
+
+    monkeypatch.setattr(ir, "async_create_issue", create)
+    calendar = (await calendars(hass))[part]
+    await calendar.async_remove()
+    await home.thermostat(LIVING, target=21.0)
+    await home.start(heating(**block))
+    await home.advance(freezer, 2 * DAY)
+    assert raised, "it is told that it does not exist"
+    await appears(hass, calendar.entity_id, fail=fail)
+    await home.advance(freezer, DAY - 20 * MIN)
+    assert ISSUE_CALENDAR_UNREAD not in raised
+    await home.advance(freezer, 40 * MIN)
+    said = f"- {calendar.entity_id}, since about 2030-01-10 12:00"
+    assert notice(hass) == (said if fail else None)
+
+
+@each_calendar
+async def test_a_told_calendar_that_goes_missing_is_told_as_missing(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    block: dict[str, Any],
+    part: int,
+) -> None:
+    calendar = (await calendars(hass))[part]
+    raises(calendar)
+    await home.thermostat(LIVING, target=21.0)
+    await home.start(heating(**block))
+    await home.advance(freezer, DAY + 20 * MIN)
+    told = notice(hass)
+    assert told is not None
+    await calendar.async_remove()
+    await home.settle()
+    assert notice(hass) is None
+    await appears(hass, calendar.entity_id, fail=True)
+    assert notice(hass) == told
+
+
+async def test_a_late_answer_of_the_calendar_before_counts_for_nothing(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """It was asked before the file named another one: neither its holiday nor its failure is the
+    new one's."""
+    old, _ = await calendars(hass)
+    await home.thermostat(LIVING, target=21.0)
+    await home.start(heating(holiday={"calendar": PUBLIC, "title": "Trip"}))
+    old.events = [event(START, END, "Trip")]
+    feature = home.runtime()._holiday
+    asked = len(old.asked)
+    await feature._read_calendar(CALENDAR, dt_util.utcnow())
+    assert len(old.asked) == asked + 1, "it was asked and answered"
+    assert home.state(SENSOR).state == "off"
+    raises(old)
+    await feature._read_calendar(CALENDAR, dt_util.utcnow())
+    assert feature.instance.unread.since is None
 
 
 async def test_a_calendar_of_the_working_days_is_not_told(
