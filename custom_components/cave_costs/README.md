@@ -647,10 +647,15 @@ began is due.
   `CAVE_COSTS_READING:<radiator>|<month>`) and "Later" (`CAVE_COSTS_LATER:…`, asks again after
   three hours). The answer, the event `mobile_app_notification_action` with `reply_text`, is
   recorded for the moment it was sent, with source `phone`, whatever month the notification
-  asked for; the notification is then taken back. A refused value comes back as a new
+  asked for; the notification is then taken back. It counts for a month the phone was asked
+  for, by this notification or by the one message below (`asked` in the stored `memory`, the
+  last 24 months of each radiator), also when a reading is in already: a second
+  value is a further reading, checked like any other. The value is up to nine digits, with up to
+  six after a decimal point or comma. A refused value comes back as a new
   notification that says why; a held one as a notification that says so. A reading after the
   reference date gets a notification asking for the reference-date value
-  (`CAVE_COSTS_REFERENCE:<radiator>|<reading id>`).
+  (`CAVE_COSTS_REFERENCE:<radiator>|<reading id>`), taken while that reading has none. Any other
+  answer records nothing and is told so on the phone.
 - **With a companion app and a time in `input_text.cave_notify_summary_at`** (the daily
   summary, work package 100): one message for all radiators through `script.cave_notify` with
   `later: true`, id and tag `cave_costs_readings_due`, with "Enter the value" as a link to the

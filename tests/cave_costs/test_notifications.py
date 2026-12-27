@@ -5,6 +5,7 @@ that links to the form. Both are taken back as the readings come in."""
 from __future__ import annotations
 
 from datetime import datetime
+from fractions import Fraction
 from typing import Any
 
 import pytest
@@ -15,6 +16,7 @@ from pytest_homeassistant.common import async_fire_time_changed, async_mock_serv
 
 from custom_components.cave_costs.const import POSTPONE
 from custom_components.cave_costs.language import SETTING
+from custom_components.cave_costs.runtime import CostsRuntime, Memory, _memory, parse_reply
 from tests.cave_costs.rig import call, start_costs
 from tests.cave_costs.synthetic import at, config_data
 from tools.render_dashboard import markdown_text
@@ -301,6 +303,179 @@ async def test_an_old_notification_answered_late_is_recorded_for_the_moment_it_w
         .attributes["time"]
         .startswith("2026-03-02")
     )
+
+
+def readings(hass: HomeAssistant) -> list[tuple[str, float, float | None, str]]:
+    """Every entry of the ledger: its radiator, value, reference-date value and source."""
+    ledger = hass.config_entries.async_entries("cave_costs")[0].runtime_data.ledger
+    return [
+        (
+            r.radiator,
+            float(r.value),
+            None if r.reference_value is None else float(r.reference_value),
+            r.source,
+        )
+        for r in ledger.readings
+    ]
+
+
+async def test_an_answer_counts_for_a_request_that_was_sent_and_for_no_other(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    sent: list[ServiceCall] = async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    await call(hass, "record_reading", radiator="living_window", value=1390)
+    before = readings(hass)
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", "1395")  # not asked for yet
+    assert readings(hass) == before
+    assert sent[-1].data == {
+        "title": "Heating costs: reading",
+        "message": "Wohnzimmer Fenster: not recorded, because the value is there already or the "
+        "phone was not asked for it. See the costs view.",
+        "data": {
+            "tag": "cave_costs_living_window",
+            "url": "/cave-heating/costs",
+            "clickAction": "/cave-heating/costs",
+        },
+    }
+    assert hass.states.get("binary_sensor.cave_costs_problem").state == "off"  # type: ignore[union-attr]
+
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    for month in ("2025-12", "2026-03", "2026-2", "2026-13", "2026-02|1", "", "²⁰²⁶-02"):
+        await answer(hass, f"CAVE_COSTS_READING:living_window|{month}", "1400")
+        assert readings(hass) == before, month
+
+
+async def test_a_second_or_corrected_answer_is_a_further_reading_checked_like_any(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Also to the month before's request, and while a reading of another source is in."""
+    sent: list[ServiceCall] = async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    await call(hass, "record_reading", radiator="living_window", value=1390)
+    recorded = readings(hass)
+    for month, value in (
+        ("2026-01", 1392),
+        ("2026-02", 1400),
+        ("2026-02", 1401),
+        ("2026-01", 1402),
+    ):
+        if value == 1400:
+            await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+        await answer(hass, f"CAVE_COSTS_READING:living_window|{month}", str(value))
+        recorded = [*recorded, ("living_window", float(value), None, "phone")]
+        assert readings(hass) == recorded
+        freezer.tick(60)
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", "1300")
+    assert readings(hass) == recorded, "lower than the one before"
+    assert sent[-1].data["message"].startswith("Not recorded: ")
+
+
+async def test_later_for_a_request_that_is_answered_postpones_nothing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    sent: list[ServiceCall] = async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    await call(hass, "record_reading", radiator="living_window", value=1390)
+    sent.clear()
+    await answer(hass, "CAVE_COSTS_LATER:living_window|2026-01", None)
+    await answer(hass, "CAVE_COSTS_LATER:bathroom_towel|2026-02", None)
+    assert hass.config_entries.async_entries("cave_costs")[0].runtime_data.memory.postponed == {}
+    assert sent == []
+
+
+async def test_a_reference_answer_completes_the_asked_reading_and_corrects_none(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    async_mock_service(hass, "notify", "mobile_app_pixel")
+    hass.states.async_set(HELPER, "notify.mobile_app_pixel")
+    freezer.move_to(at(2025, 12, 20, 12))
+    await start_costs(hass, config_data())
+    first = at(2025, 12, 1).isoformat()
+    await call(hass, "record_reading", radiator="living_window", value=1380, time=first)
+    await move_to(hass, freezer, at(2026, 1, 1, 9, 5))
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-01", "4")
+    before = readings(hass)
+    # The first reading's number, no number, one there is not, and what only looks like one.
+    for number in ("1", "", "9", "²", "2|2", " 2", "99999999999999999999"):
+        await answer(hass, f"CAVE_COSTS_REFERENCE:living_window|{number}", "1500")
+        assert readings(hass) == before, number
+    await answer(hass, "CAVE_COSTS_REFERENCE:living_window|2", "1500")
+    after = readings(hass)
+    assert after == [*before, ("living_window", 4.0, 1500.0, "phone")]
+    # It has its value now: another one is a correction, which the phone does not make.
+    for number in ("2", "3", ""):
+        await answer(hass, f"CAVE_COSTS_REFERENCE:living_window|{number}", "1600")
+        assert readings(hass) == after, number
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["1e3", "about 1400, or 1410 if I read the last digit wrong", "1/3", "١٢", 1400, ["1400"]],
+)
+async def test_an_answer_that_is_no_typed_number_is_repeated_in_a_line(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, text: Any
+) -> None:
+    sent: list[ServiceCall] = async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    before = readings(hass)
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", text)
+    assert readings(hass) == before
+    message = sent[-1].data["message"]
+    shown_text = text[:40] if isinstance(text, str) else ""
+    assert message.startswith(f'Not recorded: "{shown_text}" is not a number. ')
+
+
+async def test_an_action_that_is_no_text_is_left_alone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    await started(hass, "notify.mobile_app_pixel")
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    before = readings(hass)
+    for action in (None, 5, ["CAVE_COSTS_READING:living_window|2026-02"]):
+        await answer(hass, action, "1400")  # type: ignore[arg-type]
+    assert readings(hass) == before
+
+
+def test_a_request_of_the_release_before_is_still_answered() -> None:
+    """Its storage says only which month was sent last."""
+    sent = {"living_window": "2026-01"}
+    asked = {"living_window": ["2026-01"]}
+    assert _memory({"sent": sent}).asked == asked
+    assert _memory({"sent": sent, "together": "2026-01"}).asked == asked
+    assert _memory({"sent": sent, "asked": {}}).asked == {}
+
+
+def test_what_was_asked_is_remembered_for_two_years() -> None:
+    runtime = CostsRuntime.__new__(CostsRuntime)
+    runtime.memory = Memory()
+    months = [f"{year}-{month:02d}" for year in (2026, 2027, 2028) for month in range(1, 13)]
+    for month in months:
+        runtime._remember_asked("living_window", month)
+        runtime._remember_asked("living_window", month)
+    assert runtime.memory.asked == {"living_window": months[-24:]}
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        (" 1400 ", 1400),
+        ("1400,5", Fraction(2801, 2)),
+        ("1400.5", Fraction(2801, 2)),
+        ("1234,", 1234),
+        ("1234.", 1234),
+        ("123456789", 123456789),
+        ("1234567890", None),
+        ("123456789.123456", Fraction(123456789123456, 1000000)),
+        ("1.1234567", None),
+        ("1..", None),
+        (".", None),
+        ("", None),
+    ],
+)
+def test_what_a_typed_value_may_look_like(text: str, value: Fraction | None) -> None:
+    assert parse_reply(text) == value
 
 
 async def test_a_reading_after_the_reference_date_asks_for_the_reference_date_value(

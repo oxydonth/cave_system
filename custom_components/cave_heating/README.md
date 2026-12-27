@@ -1022,17 +1022,20 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
   temperatures. Without the block, or with it and no holiday set or in the calendar, every room
   does what it did before. Removing the block removes the entities and forgets what was set.
 
-**What it sends.** One notification per holiday when its warm-up begins, through
-`script.cave_notify`, or as a persistent notification while that script does not exist, with the
-title "Heating" and the id `cave_heating_holiday`, never twice for one holiday, also across a
-restart. A locked phone shows it to anybody, so it names no holiday and no time; the holiday's
-card on the dashboard shows until when it lasts. On the Home Assistant phone
-app it carries the button **Open dashboard**, a link to the heating dashboard's start view
-(`/cave-heating/rooms`); the holiday's card, one tap further on "More", moves the end of a late
-return or sets a holiday again; it changes nothing itself:
+**What it sends.** One notification per holiday when its warm-up begins, and one when a holiday from
+the calendar begins while someone is home (`binary_sensor.cave_home_occupied`; with guest mode, a
+resident), through `script.cave_notify`, or as a persistent notification while that script does not
+exist, with the title "Heating" and the id `cave_heating_holiday`, neither twice for one holiday,
+also across a restart. The second waits from 22:00 until 08:00, since an all-day event begins at
+midnight, and comes then if the holiday still acts and someone is home. A locked phone shows it to
+anybody, so it names no holiday and no time; the holiday's card on the dashboard shows until when it
+lasts. On the Home Assistant phone app it carries the button **Open dashboard**, a link to the
+heating dashboard's start view (`/cave-heating/rooms`); the holiday's card, one tap further on
+"More", moves the end of a late return or sets a holiday again; it changes nothing itself:
 
 | When | Text |
 |---|---|
+| A holiday from the calendar begins with someone home | `Somebody is home, but the rooms are being kept cooler. If you do not want that, end it on the heating dashboard under "More".` |
 | The warm-up begins | `The warm-up has begun.` |
 | Someone is home as it begins | `The rooms follow their schedule again.` |
 
@@ -1041,8 +1044,16 @@ the start, the end, then the switch. Or an event in the calendar named in the fi
 nothing on the dashboard. Do not use the FRITZ!Box's own holiday setting as well: the thermostats
 would follow two masters.
 
+**The calendar.** Give the holidays a calendar of their own that holds nothing else, and let only
+the people who live in the home write to it: every matching event in it sets the heating. Turn off
+that invitations are added to it by themselves (in the calendar's own settings), so that only what
+you entered is in it. The simplest is Home Assistant's own integration **Local calendar**
+(Settings › Devices & services › Add integration): its events are entered on Home Assistant's
+Calendar page, stay on the server, and it takes no invitations. When one of its holidays begins
+with somebody home, a message says so and where to end it (above).
+
 **Diagnostics.** The download redacts whether a holiday is set, its dates, those read from the
-calendar and when a warm-up began, as it redacts presence: they say when the home is empty ([Diagnostics](#diagnostics)).
+calendar, which of them have begun and when a warm-up began, as it redacts presence: they say when the home is empty ([Diagnostics](#diagnostics)).
 
 ## On our way
 

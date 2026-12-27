@@ -220,3 +220,9 @@ def phone_action(prefix: str, owner: str, entry_id: str, since: float) -> str:
     """The action of the phone's button "Done", which acts only on the count it was sent for
     (L13)."""
     return f"{prefix}:{owner}|{entry_id}|{int(since)}"
+
+
+def pressed(action: object, prefix: str, owner: str, entry_id: str, state: State) -> bool:
+    """Whether ``action`` is the button "Done" of a message that was sent for the entry's present
+    count (L13)."""
+    return state.told is not None and action == phone_action(prefix, owner, entry_id, state.since)

@@ -74,6 +74,22 @@ async def test_m1_feed_starts_although_the_input_has_no_value_yet(
     assert select.commands == [EXTERNAL], "nor is the sensor selection ever set"
 
 
+async def test_a_started_event_before_home_assistant_has_started_is_no_start(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The core's state says whether Home Assistant has started, not the event; the start that
+    follows is still heard."""
+    await home.thermostat("climate.a", target=21.0)
+    hass.set_state(CoreState.starting)
+    await one_room(home, "climate.a")
+    controller = home.runtime()
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    assert not controller.started
+    await ha_started(hass)
+    assert controller.started
+
+
 async def test_m2_settings_are_written_when_their_entity_appears_after_the_thermostat(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:

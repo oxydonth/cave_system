@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from homeassistant.components import persistent_notification as pn
 from homeassistant.components.climate import HVACMode
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
@@ -246,6 +246,20 @@ async def test_a_stop_of_home_assistant_writes_the_time_since_the_last_look(
     assert stored(hass_storage)["seconds"] == 1200
 
 
+async def test_a_stop_event_while_home_assistant_runs_writes_nothing(
+    cooling: Cooling, hass_storage: dict[str, Any]
+) -> None:
+    """The core's state says whether Home Assistant stops, not the event."""
+    await cooling.async_start(cared())
+    await idle_house(cooling)
+    await switch(cooling, HVACMode.FAN_ONLY)
+    await cooling.advance(1200, step=60)
+    before = stored(hass_storage)["seconds"]
+    cooling.hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await cooling.advance(2)
+    assert stored(hass_storage)["seconds"] == before < 1200
+
+
 async def test_the_seconds_are_written_while_on_and_when_the_unit_goes_off(
     cooling: Cooling, hass_storage: dict[str, Any]
 ) -> None:
@@ -311,6 +325,9 @@ async def test_nothing_is_told_before_home_assistant_has_started(
     await switch(cooling, HVACMode.FAN_ONLY)
     await cooling.advance(20 * 60, step=300)  # looks, which check what is due
     assert messages(cooling) == []
+    cooling.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)  # the event alone is no start
+    await cooling.hass.async_block_till_done()
+    assert messages(cooling) == []
     cooling.hass.set_state(CoreState.running)
     cooling.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
     await cooling.hass.async_block_till_done()
@@ -339,7 +356,22 @@ async def test_done_from_the_button_and_from_the_phone_once(
     action = f"CAVE_COOLING_CARE:bedroom|filter|{int(since)}"
     cooling.hass.bus.async_fire("mobile_app_notification_action", {"action": action})
     await cooling.hass.async_block_till_done()
-    assert stored(hass_storage)["since"] > since
+    assert stored(hass_storage)["since"] == since  # nothing was said about this count yet
+
+
+async def test_done_on_the_message_begins_the_count_anew(
+    cooling: Cooling, hass_storage: dict[str, Any]
+) -> None:
+    seed(hass_storage, 10 * HOUR)
+    await cooling.async_start(cared())
+    action = "CAVE_COOLING_CARE:bedroom|filter|1000"
+    for other in (None, [action], f"{action} ", action.replace("filter", "belt")):
+        cooling.hass.bus.async_fire("mobile_app_notification_action", {"action": other})
+        await cooling.hass.async_block_till_done()
+        assert stored(hass_storage)["since"] == 1000
+    cooling.hass.bus.async_fire("mobile_app_notification_action", {"action": action})
+    await cooling.hass.async_block_till_done()
+    assert stored(hass_storage)["since"] > 1000
 
 
 async def test_done_counts_what_ran_until_now_in_the_old_count(

@@ -6,10 +6,12 @@ button. Home Assistant provides the device support, the web UI and the phone app
 provides the deployment, the heating logic, the heating dashboard, simulated devices for testing,
 and the pipeline that ships tested changes to the server.
 
-Everything runs on a small server at home. Every control path works with the internet unplugged: the
-internet is used only to fetch updates and, if you want them, push notifications to a phone away
-from home. No vendor cloud is involved. The reasons for each decision are in the
-[concept](docs/concept.md).
+Everything runs on a small server at home, and heating, garage door, cooling and lamps are controlled
+without the internet. The server fetches its updates over it; push notifications and some optional
+parts use it too, a few of them a maker's cloud, and each is off until you set it up. What leaves the
+home, and who learns it, is in one table:
+[what leaves the home](docs/concept.md#101-what-leaves-the-home-and-what-comes-in). The reasons for
+each decision are in the [concept](docs/concept.md).
 
 ## What it needs
 
