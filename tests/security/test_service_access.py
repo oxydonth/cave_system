@@ -7,6 +7,10 @@ A service that the table does not have, or has with another access, fails, and s
 registration the reader cannot resolve to one name and one access: write it plainly then, as
 ``hass.services.async_register(DOMAIN, SERVICE_X, ...)`` or
 ``async_register_admin_service(hass, DOMAIN, SERVICE_X, ...)``.
+
+One more form is read: ``async_register_admin_service`` for the domain of another integration with
+a name that is known only at run time. It counts as ``<domain>.*`` and stands in the table's part
+``other_integrations``. That it covers every service is for the integration's own tests.
 """
 
 from __future__ import annotations
@@ -84,6 +88,13 @@ def registrations(integration: Path) -> tuple[set[tuple[str, str]], list[str]]:
             else:
                 continue
             words = [text(argument) for argument in arguments]
+            if (
+                how == "administrator"
+                and len(words) == 2
+                and words[1] is None
+                and words[0] not in (None, integration.name)
+            ):
+                words[1] = "*"
             if len(words) == 2 and None not in words:
                 found.add((f"{words[0]}.{words[1]}", how))
                 resolved.add(function)
@@ -110,8 +121,8 @@ def registrations(integration: Path) -> tuple[set[tuple[str, str]], list[str]]:
     return found, unresolved
 
 
-def table() -> dict[str, dict[str, str]]:
-    services: dict[str, dict[str, str]] = yaml.safe_load(TABLE.read_text("utf-8"))["services"]
+def table(part: str = "services") -> dict[str, dict[str, str]]:
+    services: dict[str, dict[str, str]] = yaml.safe_load(TABLE.read_text("utf-8"))[part]
     return services
 
 
@@ -127,7 +138,14 @@ def test_the_services_are_registered_as_the_table_says(integration: Path) -> Non
     assert found == {
         (f"{integration.name}.{service}", REGISTERED_AS[access])
         for service, access in table()[integration.name].items()
+    } | {
+        (service, REGISTERED_AS[access])
+        for service, access in table("other_integrations").get(integration.name, {}).items()
     }
+
+
+def test_the_other_integrations_services_belong_to_an_integration() -> None:
+    assert set(table("other_integrations")) <= {path.name for path in INTEGRATIONS}
 
 
 # --- the reader, on made-up integrations
@@ -176,10 +194,21 @@ def test_a_service_registered_in_both_ways_is_found_as_both(tmp_path: Path) -> N
     assert found == {("cave_example.a", "administrator"), ("cave_example.a", "open")}
 
 
+def test_another_integrations_services_limited_as_a_whole_are_read(tmp_path: Path) -> None:
+    line = 'async_register_admin_service(hass, "example", name, b)'
+    assert read(tmp_path, more=line) == (
+        {("cave_example.a", "administrator"), ("example.*", "administrator")},
+        [],
+    )
+
+
 @pytest.mark.parametrize(
     "line",
     [
         "for name in names:\n    hass.services.async_register(DOMAIN, name, b)",
+        "async_register_admin_service(hass, DOMAIN, name, b)",
+        "async_register_admin_service(hass, domain, name, b)",
+        'hass.services.async_register("example", name, b)',
         "hass.services.async_register(*what)",
         "hass.services.async_register(domain=DOMAIN, service=SERVICE_A, service_func=b)",
         "add = hass.services.async_register\nadd(DOMAIN, SERVICE_A, b)",

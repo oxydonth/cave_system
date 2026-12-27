@@ -2797,7 +2797,8 @@ flowchart LR
   A test reads the files for this.
 - **What is in the parcels** (section 19.3, P11) is told only to the people of `details_for`.
   Home Assistant does not tell an action which device calls: a wall tablet needs a user of its own that is not named, or the wall shows everything.
-  Who can read the texts all the same: an administrator (a script that calls the action and its trace, debug logging of `homeassistant.components.websocket_api`, which logs every answer, a backup downloaded from Home Assistant, a person's login changed, or a person's state set through the API), whoever has the mailbox, and whoever can read the server's files.
+  Reading and changing the parcels' mailbox through Home Assistant's own IMAP actions is for administrators (P11).
+  Who can read the texts all the same: an administrator (the IMAP actions, a script that calls the action and its trace, debug logging of `homeassistant.components.websocket_api`, which logs every answer, a backup downloaded from Home Assistant, a person's login changed, or a person's state set through the API), whoever has the mailbox, and whoever can read the server's files.
   The backups on the server and in `CAVE_BACKUP_COPY_TO` are not encrypted (mode 0600 on the server); the copy outside the home is encrypted.
   A backup keeps the texts of its day for as long as it is kept, by default up to three months on the server and six outside; the same holds for an update's snapshot and for a copy set aside because the store could not be read.
 - No port is opened to the internet. Remote access is through the FRITZ!Box VPN.
@@ -2854,8 +2855,10 @@ flowchart LR
   Home Assistant is reachable on the home network and through the VPN only.
   The Shelly's own web page gets a password, and its cloud connection stays off (section 13).
 - The integrations' own services (`cave_*`) that do something administrative require an administrator, which Home Assistant enforces: the cost services that record, correct or confirm a reading or record the monthly information, each integration's `reload`, and the garage door's `clear_problem`.
-  A call that carries no user, such as an automation, a button entity or `cave apply` with the script token, is allowed, as it is for Home Assistant's own administrator-only services.
+  A call that carries no user, such as an automation or `cave apply` with the script token, is allowed, as it is for Home Assistant's own administrator-only services.
+  A button's press carries the user who pressed it, and a button is no such service: by the owner's decision "Clear problem" of the garage door and the buttons of the form for the readings are open to every login, although the services that do the same are for administrators.
   Everyday heating and cooling comfort control (`cave_heating`'s hold, boost, release and resume-schedule, `cave_cooling`'s resume) stays open to any logged-in user, as does the cost what-if calculator, which changes nothing; controlling a thermostat or the home mode through Home Assistant's own entities is unchanged.
+  Such a login can also change helpers and switch automations on and off, as in every Home Assistant.
 - The air conditioner's local token and key are stored in Home Assistant's state and therefore in every backup: whoever has them and reaches the unit on the network controls it.
   They are never printed, and Home Assistant's diagnostics leave them out.
   The unit itself keeps the connection to Midea's cloud that its Wi-Fi module was built for, unless the owner decides otherwise (sections 14.1 and 14.6).
@@ -4351,11 +4354,17 @@ What Home Assistant's IMAP integration does, on which the design rests: it annou
   Neither changes anything about the heating or any other part.
   A restart keeps the list.
   An IMAP entry with another search than `ALL` (nothing is read then) or with push on, or a `mailbox` that belongs to no IMAP entry, raises a repair issue that says what to set; none of them counts against the stack's health.
+  Neither does the repair issue of P11 about the mailbox's actions.
 - **P11 What is in a parcel, to named people.** Only with `details_for` (19.4; decided by the owner on 23 December 2026, for the page "Parcels" on a phone, never the wall).
   - *Who gets it.*
     The action `cave_parcels.details` compares the user of the call, which Home Assistant sets and no field can change, with the logins of the people in `details_for`, read from the `person` entities at every call.
     Everybody else, an administrator who is not named, a call without a user (an automation, also one a named person set off) and a home without the key get `{"allowed": false}`.
     A script a named person starts runs as that person, and so does an `intent_script` their spoken or typed request sets off.
+  - *The mailbox* is for administrators.
+    The integration registers every action of Home Assistant's IMAP integration (the domain `imap`) again as an administrators' action, with the same handler, fields and answer: also one that a later Home Assistant adds, whichever of the two integrations starts first, after each new registration, and without the parcels' file.
+    A call without a user (this integration, an automation) works as before; a script acts for the person who starts it.
+    If this fails for an action, the parcels go on, and the log and a repair issue name the action.
+    The event `imap_content` can be followed by administrators only, which Home Assistant enforces itself.
   - *What is taken out*, after the cleaning of the rest of the message; what fits no pattern is unknown (P5).
     Amazon: from the subject, after the status and the colon, a count or none, the item in quotes (from the opening one to the last closing one, and no item at all when a second quoted part stands between them, any double or angle quote, or a single one after anything but a letter or a figure, so that "left with “Max”" never names a recipient; a closing single quote, which is also the apostrophe, only before "and N more" or the end), then "and N more items".
     Everybody else the sender, which comes from exactly one line, never from lines joined together: DPD the one line between a line "Versender & Paketnummer:" and a line with the number, both of the plain-text part; Hermes after "Paket von" or "Sendung von" in the subject, else in one line of the plain-text part; DHL between "Ihre" and "Sendung" in the subject; UPS a line of the plain-text part that is "From" and a name of at most six words, each with a capital or a figure, and nothing else.
@@ -4416,6 +4425,8 @@ The recorder keeps the call with its user and the id, which names nothing withou
 
 The action `cave_parcels.reload`, for administrators, reads the applied copy again (`./cave apply` calls it). Event `imap_content` is left out of the recorder, because it holds sender and subject.
 
+Home Assistant's own actions `imap.*` (`fetch`, `fetch_part`, `seen`, `move`, `delete`) are for administrators in every home with this integration, for all IMAP entries (P11).
+
 **The dashboard:** on the wall card one chip, only while a parcel is expected or was delivered today, with the number and the next arrival ("2 Pakete · Hermes heute 14:00–16:00"), and a tap opens the parcels' page.
 The next arrival is today's, else one out for delivery without a day, else what waits in a shop, else a later day's; never a parcel that could not be delivered or is overdue.
 On the generated dashboard a card on the start view under the same condition, which a tap opens in the same way, and a card on "More" that leads to the page.
@@ -4444,7 +4455,7 @@ What the integration gives, read in its source at the version of the pinned Home
 - a switch for the camera's motion detection, a setting at Ring, not in Home Assistant;
 - a camera entity for the live picture over WebRTC, between the browser and Ring, without `stream` or `go2rtc`, which stay out; to set the connection up, each device that shows it also asks Home Assistant's default STUN server (`stun.home-assistant.io`);
 - a second camera entity for the last recording, off by default and only with a Ring subscription;
-- FFmpeg in both camera entities: with a subscription a still picture or an MJPEG stream is made by FFmpeg from Ring's last recording, also for the live entity; without a subscription a still picture is an error;
+- FFmpeg in both camera entities: with a subscription a still picture or an MJPEG stream would be made by FFmpeg from Ring's last recording, also for the live entity; this system does not run FFmpeg (C9), so there is none, as without a subscription;
 - a siren, where the model has one, which nothing here uses.
 
 Any camera with such entities fits, not Ring's alone. Ring's libraries are not locked in `uv.lock`: no test loads the integration, so `make versions` has nothing of them to check.
@@ -4490,6 +4501,10 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
   The recorder leaves out the domain `camera` (a recording's address is among the attributes; the entity ids are the owner's, so none is listed).
   The motion event, the detection switch and the integration's "last activity" are presence data as in B8: they stay on the server, in the recorder, the logbook, the traces and the backups, and nothing of them goes into the repository.
   No picture is ever sent with a message or stored by the system.
+- **C9 The program FFmpeg is never run.** `ffmpeg_bin` in `homeassistant/configuration.yaml` names `/bin/false`, so an integration that asks Home Assistant for FFmpeg gets a command that ends at once.
+  FFmpeg would read what the camera maker's servers answer, as root in the container, for still pictures that nothing here shows.
+  Added on 27 December 2026; the live picture is not touched, and recordings are watched in the maker's app.
+  A camera added by hand that uses the integration `stream`, such as Generic Camera, reads its video with FFmpeg's libraries inside Home Assistant: this setting does not stop that.
 
 ### 20.4 Configuration and entities
 
@@ -4516,7 +4531,7 @@ The messages' tags are `cave_camera_motion_<id>` and `cave_camera_detection_<id>
 
 **The dashboard:** a card per camera on "More" and on its room's page, with what the detection does and, with `live`, a tap to Home Assistant's live view, and a tile for the pause; on the start view and the wall dashboard only while nobody is home, and also while somebody is home as long as the detection is `on` (a camera that could not be switched off is not hidden).
 No card requests a picture, still or live, before the tap, and the live picture is never opened by itself.
-The live view also requests a still picture as its poster, once or twice (seen with a made-up camera in the pinned frontend): without a Ring subscription such a request fails without a visible error, with one it runs FFmpeg.
+The live view also requests a still picture as its poster, once or twice (seen with a made-up camera in the pinned frontend): such a request fails without a visible error, with and without a Ring subscription (C9).
 
 ### 20.5 What the owner still decides, and what the hardware shows
 
