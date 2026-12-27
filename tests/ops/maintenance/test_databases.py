@@ -107,8 +107,9 @@ def writer(home):
                 stdout=subprocess.PIPE,
                 text=True,
             )
-            started.append(self.process)
-            threading.Thread(target=self.read, daemon=True).start()
+            self.reader = threading.Thread(target=self.read, daemon=True)
+            self.reader.start()
+            started.append(self)
             self.wait_for(1)
 
         def read(self):
@@ -124,9 +125,14 @@ def writer(home):
                 time.sleep(0.005)
 
     yield Writer
-    for process in started:
-        process.kill()
-        process.wait()
+    for one in started:
+        one.process.kill()
+        one.process.wait()
+        # The reader reads to the pipe's end and may go on a moment after the process is gone,
+        # and Home Assistant's test plugin fails a test that leaves a thread behind.
+        one.reader.join(30)
+        assert not one.reader.is_alive(), "the writer's output is still being read"
+        one.process.stdout.close()
 
 
 # ----------------------------------------------------------------------- a live database

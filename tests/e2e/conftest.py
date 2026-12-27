@@ -24,7 +24,6 @@ import json
 import os
 import re
 import subprocess
-import threading
 import time
 import urllib.request
 from collections.abc import Callable, Iterator
@@ -39,6 +38,7 @@ from cave_ops.commands.demo import default_data
 from cave_ops.envfile import load_env
 from cave_ops.ha import HAClient, HAError
 from tests.e2e import shard
+from tests.waiting import threads_ended
 from tools.bootstrap import ONBOARDING_STEPS, WebSocket
 
 REPO = Path(__file__).resolve().parents[2]
@@ -96,13 +96,9 @@ def writers_ended() -> Iterator[None]:
 
     For a file such as ``page.screenshot(path=...)`` Playwright starts a thread of its own event
     loop's default executor (``asyncio_0``), and closes that loop without waiting for the thread,
-    so a test could end before it is gone. One that still runs after five seconds is left for the
-    library to report."""
+    so a test could end before it is gone."""
     yield
-    until = time.monotonic() + 5  # for all of them together
-    for thread in threading.enumerate():
-        if thread.name.startswith("asyncio_"):
-            thread.join(max(0.0, until - time.monotonic()))
+    threads_ended("asyncio_")
 
 
 @dataclass

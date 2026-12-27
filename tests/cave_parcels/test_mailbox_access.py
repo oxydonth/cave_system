@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -42,6 +41,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import CLIENT_ID, MockConfigEntry
 
 from custom_components.cave_parcels import mailbox_access
+from tests.waiting import until
 
 from . import messages as m
 from .rig import CONFIG, PARCELS, Server, raw, write_applied
@@ -308,11 +308,12 @@ async def test_the_limit_waits_for_no_mail_server(home: Home) -> None:
     start = asyncio.gather(
         *(async_setup_component(hass, domain, {"cave_parcels": {}}) for domain in domains)
     )
-    for _ in range(300):
-        if home.entry.state is ConfigEntryState.LOADED and "cave_parcels" in hass.config.components:
-            break
-        # Not ``asyncio.sleep``: the test's clock stands still.
-        await hass.async_add_executor_job(time.sleep, 0.01)
+    await until(
+        lambda: (
+            home.entry.state is ConfigEntryState.LOADED and "cave_parcels" in hass.config.components
+        ),
+        "the first mailbox and the parcels",
+    )
     assert home.entry.state is ConfigEntryState.LOADED
     assert other.state is ConfigEntryState.SETUP_IN_PROGRESS
     try:

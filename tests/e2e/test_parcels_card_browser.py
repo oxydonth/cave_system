@@ -9,14 +9,14 @@ in ``window.reply``: ``{"ok": answer}``, ``{"error": true}`` or ``"later"``, whi
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from playwright.sync_api import Browser
 
 from tests.e2e import cards_browser as cards
-from tests.e2e.test_cards_browser import MARKUP, browser, quiet
+from tests.e2e.test_cards_browser import LATE, MARKUP, browser, quiet
 
 __all__ = ["browser"]
 
@@ -32,11 +32,14 @@ window.changed = []; window.addEventListener("card-visibility-changed", () => ch
 """  # noqa: E501
 
 
+TODAY = LATE.date()  # the page's clock stands at LATE (opened)
+
+
 def line(carrier: str = "dhl", **more: Any) -> dict[str, Any]:
     return {
         "carrier": carrier,
         "status": "announced",
-        "day": date.today().isoformat(),
+        "day": TODAY.isoformat(),
         "day_latest": None,
         "from": None,
         "until": None,
@@ -51,7 +54,7 @@ def line(carrier: str = "dhl", **more: Any) -> dict[str, Any]:
 
 
 def opened(browser: Browser, reply: Any, *, language: str = "en") -> cards.Card:
-    card = cards.open_card(browser, "parcels", None, size=(360, 780), touch=True)
+    card = cards.open_card(browser, "parcels", None, size=(360, 780), touch=True, now=LATE)
     card.js("r => { window.reply = r; }", reply)
     card.page.add_script_tag(content=SERVICE)
     card.js("S('sensor.cave_parcels', '1')")
@@ -73,7 +76,7 @@ def rows(card: cards.Card) -> list[str]:
 
 
 def test_the_named_person_sees_each_parcel(browser: Browser) -> None:
-    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    tomorrow = (TODAY + timedelta(days=1)).isoformat()
     card = opened(
         browser,
         allowed(
@@ -111,8 +114,7 @@ def test_it_speaks_german(browser: Browser) -> None:
 
 @pytest.mark.parametrize("language", ["en", "de"])
 def test_two_parcels_of_one_carrier_are_told_apart(browser: Browser, language: str) -> None:
-    today = date.today()
-    past = today - timedelta(days=2)
+    past = TODAY - timedelta(days=2)
     out = {"status": "out_for_delivery"}
     lines = [
         line(id="1" * 16, **out, **{"from": "10:00", "until": "12:00"}),
@@ -121,7 +123,7 @@ def test_two_parcels_of_one_carrier_are_told_apart(browser: Browser, language: s
         line(id="4" * 16),
         line(id="5" * 16, **out, day=None),
         line(id="6" * 16, day=past.isoformat(), overdue=True),
-        line(id="7" * 16, day_latest=today.isoformat(), until="<b>", **{"from": "x"}),
+        line(id="7" * 16, day_latest=TODAY.isoformat(), until="<b>", **{"from": "x"}),
     ]
     card = opened(browser, allowed(*lines), language=language)
     day = f"{past:%d.%m}."

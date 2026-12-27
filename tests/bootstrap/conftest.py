@@ -13,8 +13,6 @@ import importlib
 import importlib.util
 import io
 import sys
-import threading
-import time
 import types
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field, replace
@@ -32,6 +30,7 @@ from pytest_homeassistant.common import (
     mock_integration,
 )
 
+from tests.waiting import threads_ended
 from tools.bootstrap import EXIT_FAILED, Output, Settings, run_bootstrap
 
 OWNER_PASSWORD = "owner-pass-for-tests"
@@ -118,15 +117,10 @@ def expected_lingering_timers() -> bool:
 
 @pytest.fixture(autouse=True)
 def lookups_ended() -> Iterator[None]:
-    """Let the threads of the tool's name lookups end before the test library counts threads.
-
-    A lookup hands over its answer before its thread is gone, so a test could end in between. One
-    that still runs after five seconds is left for the library to report."""
+    """Let the threads of the tool's name lookups end before the test library counts threads: a
+    lookup hands over its answer before its thread is gone."""
     yield
-    until = time.monotonic() + 5  # for all of them together
-    for thread in threading.enumerate():
-        if thread.name.startswith("resolve "):
-            thread.join(max(0.0, until - time.monotonic()))
+    threads_ended("resolve ")
 
 
 @pytest.fixture
