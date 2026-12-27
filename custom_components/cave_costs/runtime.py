@@ -1210,14 +1210,18 @@ class CostsRuntime:
                     continue
                 if again is None and self.memory.sent.get(radiator) == month:
                     continue
-                if again is None and summary:
-                    new.append(radiator)
+                # While the month's one request is out, it stands for every radiator, also one
+                # that waits for a retry and with the summary's time emptied since (K11).
+                out = self.memory.together == month
+                if again is None and (summary or out):
+                    if out or self._tries(radiator, month, now) is not None:
+                        new.append(radiator)
                     continue
                 changed |= await self._async_request(target, radiator, month, again, now)
                 if self._has_stopped():
                     return  # the next runtime asks for the others; ``async_stop`` saves
             if new:
-                changed |= await self._async_ask_together(new, month)
+                changed |= await self._async_ask_together(new, month, now)
             for radiator in [r for r in self.memory.postponed if r not in due]:
                 del self.memory.postponed[radiator]  # answered meanwhile
                 changed = True
@@ -1239,13 +1243,8 @@ class CostsRuntime:
         with growing waits and only by day; one that may have arrived is never asked a second
         time, so no month asks twice (K11). Either way, one that is not tried again is listed in
         Home Assistant (``_list_due``)."""
-        failed_in, attempts, retry = self.memory.unsent.get(radiator, (month, 0, None))
-        if failed_in != month or retry is None:
-            attempts = 0  # a new month, or one given up and asked again since "Later"
-        elif (
-            datetime.fromisoformat(retry) > now
-            or not RETRY_FROM_HOUR <= now.astimezone(self.tz).hour < RETRY_BEFORE_HOUR
-        ):
+        attempts = self._tries(radiator, month, now)
+        if attempts is None:
             return False
         asked = self._was_asked(radiator, month)
         self._remember_asked(radiator, month)  # before it leaves: the answer may be quicker
@@ -1256,22 +1255,44 @@ class CostsRuntime:
         if self.memory.postponed.get(radiator) != again:
             return False
         attempts += 1
-        if handed is Handed.NO and attempts <= len(RETRY_AFTER):
-            following = (now + RETRY_AFTER[attempts - 1]).isoformat()
-            self.memory.unsent[radiator] = [month, attempts, following]
+        if handed is Handed.NO and self._try_again(radiator, month, attempts, now):
             return True
         self.memory.sent[radiator] = month
         self.memory.postponed.pop(radiator, None)
         if handed is Handed.YES:
             self.memory.unsent.pop(radiator, None)
         else:
-            self.memory.unsent[radiator] = [month, attempts, None]
-            _LOGGER.warning(
-                "The request for %s is not sent to the phone again this month; Home Assistant "
-                "lists it",
-                radiator,
-            )
+            self._give_up(radiator, month, attempts)
         return True
+
+    def _tries(self, radiator: str, month: str, now: datetime) -> int | None:
+        """How often the radiator's request of ``month`` has failed so far; ``None`` while the
+        next try has to wait."""
+        failed_in, attempts, retry = self.memory.unsent.get(radiator, (month, 0, None))
+        if failed_in != month or retry is None:
+            return 0  # a new month, or one given up and asked again since "Later"
+        if (
+            datetime.fromisoformat(retry) > now
+            or not RETRY_FROM_HOUR <= now.astimezone(self.tz).hour < RETRY_BEFORE_HOUR
+        ):
+            return None
+        return int(attempts)
+
+    def _try_again(self, radiator: str, month: str, attempts: int, now: datetime) -> bool:
+        """Note when a request that certainly did not leave is tried next; whether it is."""
+        if attempts > len(RETRY_AFTER):
+            return False
+        following = (now + RETRY_AFTER[attempts - 1]).isoformat()
+        self.memory.unsent[radiator] = [month, attempts, following]
+        return True
+
+    def _give_up(self, radiator: str, month: str, attempts: int) -> None:
+        """Not sent again this month: ``_list_due`` lists it in Home Assistant."""
+        self.memory.unsent[radiator] = [month, attempts, None]
+        _LOGGER.warning(
+            "The request for %s is not sent to the phone again this month; Home Assistant lists it",
+            radiator,
+        )
 
     def _list_due(self, due: list[str], month: str, target: str | None, now: datetime) -> bool:
         """The persistent reminder: every radiator due where no phone is asked, else those whose
@@ -1320,9 +1341,10 @@ class CostsRuntime:
             )
         )
 
-    async def _async_ask_together(self, radiators: list[str], month: str) -> bool:
+    async def _async_ask_together(self, radiators: list[str], month: str, now: datetime) -> bool:
         """Ask for ``radiators`` with the month's one message; whether that changed anything.
-        While it is out, it stands for them too."""
+        While it is out, it stands for them too. A message the script did not take is tried
+        again like a radiator's own request, and then listed in Home Assistant."""
         if self.memory.together is None:
             if self.hass.state is not CoreState.running:
                 return False  # the script's copy may not be heard yet: the start's check sends it
@@ -1341,13 +1363,21 @@ class CostsRuntime:
                     },
                     blocking=True,
                 )
-            except Exception:  # asked again at the next check
-                _LOGGER.warning("Sending the request for the readings failed", exc_info=True)
-                return False
+            except Exception:
+                tries = {radiator: self._tries(radiator, month, now) or 0 for radiator in radiators}
+                _LOGGER.warning(
+                    "Sending the request for the readings failed", exc_info=not any(tries.values())
+                )
+                for radiator, attempts in tries.items():
+                    if not self._try_again(radiator, month, attempts + 1, now):
+                        self.memory.sent[radiator] = month
+                        self._give_up(radiator, month, attempts + 1)
+                return True
             self.memory.together = month
             self._listed = False
         for radiator in radiators:
             self.memory.sent[radiator] = month
+            self.memory.unsent.pop(radiator, None)
             self._remember_asked(radiator, month)
         return True
 
