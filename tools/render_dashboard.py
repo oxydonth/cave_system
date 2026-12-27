@@ -3958,6 +3958,12 @@ def parse_costs(data: Any, home: Home) -> Costs:
     """Read the keys the costs view uses from a parsed ``costs.yaml``."""
     if not isinstance(data, Mapping):
         raise DashboardError("the cost configuration must be a mapping with a `radiators` list")
+    version = data.get("version", SUPPORTED_VERSION)
+    if version != SUPPORTED_VERSION:
+        raise DashboardError(
+            f"costs.yaml version {version!r} is not supported by this dashboard generator "
+            f"(it reads version {SUPPORTED_VERSION})"
+        )
     raw = data.get("radiators")
     if not isinstance(raw, list) or not raw:
         raise DashboardError("the cost configuration has no `radiators` list")

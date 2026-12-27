@@ -319,6 +319,20 @@ def _needs_value(var: Variable, existing: Mapping[str, str]) -> bool:
     return existing[var.name] == "" and (var.generated or var.default != "")
 
 
+_SWITCH_WORDS = ("", "1", "true", "yes", "on", "0", "false", "no", "off")
+
+
+def auto_update_problem(env: Mapping[str, str]) -> str | None:
+    """A ``CAVE_AUTO_UPDATE`` that says neither on nor off: the nightly install stays on."""
+    value = env.get("CAVE_AUTO_UPDATE", "")
+    if value.strip().lower() in _SWITCH_WORDS:
+        return None
+    return (
+        f"CAVE_AUTO_UPDATE={value!r} is not understood, so the nightly install is on. "
+        "`0` turns it off, `1` says on."
+    )
+
+
 def missing_names(existing: Mapping[str, str]) -> list[str]:
     """The variables of the table that ``existing`` (the parsed ``.env``) does not usably set."""
     return [var.name for var in VARIABLES if _needs_value(var, existing)]

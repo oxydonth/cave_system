@@ -29,7 +29,8 @@ def test_the_scan_of_main_runs_every_day():
     assert schedule["cron"].split()[2:] == ["*", "*", "*"]
 
 
-@pytest.mark.parametrize("job", list(SCAN["jobs"]))
+# `home-assistant` is no scan and compares nothing with a base.
+@pytest.mark.parametrize("job", [job for job in SCAN["jobs"] if job != "home-assistant"])
 def test_every_job_of_the_scan_checks_out_the_merge_with_its_base(job):
     [checkout] = [s for s in SCAN["jobs"][job]["steps"] if "actions/checkout" in s.get("uses", "")]
     assert checkout["with"]["fetch-depth"] == 2

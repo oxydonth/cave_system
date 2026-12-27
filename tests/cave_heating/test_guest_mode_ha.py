@@ -16,7 +16,7 @@ from homeassistant.const import (
     EVENT_HOMEASSISTANT_STARTED,
     EVENT_STATE_CHANGED,
 )
-from homeassistant.core import CoreState, Event, HomeAssistant, ServiceCall
+from homeassistant.core import CoreState, Event, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 
@@ -183,6 +183,7 @@ async def test_it_only_holds_back(
     """G1: it switches no device, and a schedule that is off leaves its room at eco."""
     switched: list[str] = []
 
+    @callback
     def heard(changed: Event) -> None:
         if changed.data["domain"] in ("switch", "light", "media_player", "cover", "input_boolean"):
             switched.append(f"{changed.data['domain']}.{changed.data['service']}")
@@ -593,6 +594,7 @@ async def test_a_waiting_holiday_is_never_shown_as_in_effect(
     await until(home, freezer, START + HOUR)
     shown: list[str] = []
 
+    @callback
     def seen(changed: Event) -> None:
         if changed.data["entity_id"] == HOLIDAY and changed.data["new_state"] is not None:
             shown.append(changed.data["new_state"].state)
@@ -731,14 +733,13 @@ async def test_a_restart_with_it_on_in_an_empty_home_is_no_edge(
     await home.advance(freezer, 2 * AWAY_DELAY)
     hass.states.async_remove(GUEST)  # the helper is not loaded yet at the start
     seen: list[str] = []
-    hass.bus.async_listen(
-        "state_changed",
-        lambda event: (
+
+    @callback
+    def note(event: Event) -> None:
+        if event.data["entity_id"] == OCCUPIED and event.data["new_state"] is not None:
             seen.append(event.data["new_state"].state)
-            if event.data["entity_id"] == OCCUPIED and event.data["new_state"] is not None
-            else None
-        ),
-    )
+
+    hass.bus.async_listen("state_changed", note)
     living.commands.clear()
     await restart(hass, home, heating(), starting=True)
     assert occupied(home) == "on"
@@ -765,13 +766,6 @@ async def test_from_presence_to_the_block_with_the_helper_on_there_is_no_edge(
     living, _ = await started(home, cfg, guest="on")
     await phones(home, "not_home")
     await home.advance(freezer, 2 * HOUR)
-    seen: list[str] = []
-    home.hass.bus.async_listen(
-        "state_changed",
-        lambda event: (
-            seen.append(event.data["entity_id"]) if event.data["entity_id"] == OCCUPIED else None
-        ),
-    )
     living.commands.clear()
     await home.reload(heating())
     await home.advance(freezer, HOUR)
