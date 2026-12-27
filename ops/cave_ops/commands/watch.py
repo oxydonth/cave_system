@@ -210,15 +210,19 @@ def assess(ctx: Context) -> Finding:
         )
     if health.healthy:
         return Finding("healthy", health)
-    if health.stopped and stopped(ctx.paths) is not None:
+    stop = stopped(ctx.paths) if health.stopped else None
+    if stop is not None and not stop.unreadable:
         return Finding("on-purpose", health)
     if health.stopped:
+        why = "it was not stopped on purpose"
+        if stop is not None:
+            why = "the record of a stop on purpose cannot be read"
         return Finding(
             "incident",
             health,
             "the stack is stopped",
-            "Nothing runs, and it was not stopped on purpose: Home Assistant does not control "
-            "the heating. The thermostats keep their last setpoint.",
+            f"Nothing runs, and {why}: Home Assistant does not control the heating. The "
+            "thermostats keep their last setpoint.",
         )
     if health.running is None:
         return Finding(

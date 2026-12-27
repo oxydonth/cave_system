@@ -45,6 +45,8 @@ REPOSITORY_ROOTS = (
     "zigbee2mqtt",
     "mosquitto",
     "shelly",
+    "security",
+    "wmbusmeters",
     ".github",
 )
 REPOSITORY_FILES = {
@@ -57,6 +59,8 @@ REPOSITORY_FILES = {
     ".env.example",
     "pyproject.toml",
     "uv.lock",
+    "SECURITY.md",
+    "LICENSE",
 }
 
 # Named in the documents as something that must not exist, or as an MQTT topic.
@@ -242,6 +246,8 @@ def repository_paths(code: str) -> Iterator[str]:
         if not word or re.search(r"[<>*{}$|\\]", word):
             continue
         word = re.sub(r"(#.*|:\d+(-\d+)?)$", "", word)
+        if ":" in word.rsplit("/", 1)[-1]:  # a container image with its tag, not a path
+            continue
         first = word.split("/")[0]
         is_file = word.endswith("/") or "." in word.rsplit("/", 1)[-1]
         if (

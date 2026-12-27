@@ -39,7 +39,12 @@ def test_the_module_imports_nothing_that_only_one_integration_has() -> None:
 def parsed(raw: object) -> tuple[tuple[care.CareEntry, ...], list[str]]:
     errors: list[str] = []
     found = care.parse_care(
-        raw, "care", "every_runs", 2, 1000, lambda path, text: errors.append(f"{path}: {text}")
+        raw,
+        "care",
+        ("id", "task", "every_runs"),
+        2,
+        1000,
+        lambda path, text: errors.append(f"{path}: {text}"),
     )
     return found, errors
 

@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 
-from .. import logins, radio
+from .. import envfile, logins, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError
@@ -50,6 +50,11 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     if problem is not None:
         failed = True
         ctx.warn(problem)
+
+    # A word to the owner, not a failure: the stack runs with it as with `1`.
+    unclear = envfile.auto_update_problem(ctx.env)
+    if unclear is not None:
+        ctx.warn(unclear)
 
     # Only where the radio is used: a home without it sees nothing of this.
     if any(ctx.env.get(name) for name in ("CAVE_WMBUS_RECEIVER", radio.PPM_VARIABLE)):

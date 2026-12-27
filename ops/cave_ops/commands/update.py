@@ -605,7 +605,8 @@ def _check_releases(ctx: Context) -> int:
 
 class _RequestRun:
     """``cave update --request``, as root: steps 1 to 6 of concept section 4.6. ``last`` is what
-    ``last-request.json`` says; the request service is its only writer."""
+    ``last-request.json`` says, which this run writes; besides it only the recovery does, to end a
+    request that was interrupted."""
 
     def __init__(self, ctx: Context, args: argparse.Namespace) -> None:
         self.ctx = ctx
