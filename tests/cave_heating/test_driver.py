@@ -47,9 +47,9 @@ def report(target: float | None = 21.0, mode: str = "heat", **fields: object) ->
     return Report(**values)  # type: ignore[arg-type]
 
 
-def started(target: float = 21.0, want: float = 21.0) -> ThermostatDriver:
+def started(target: float = 21.0, want: float = 21.0, *, slow: bool = False) -> ThermostatDriver:
     """A driver started an hour before T0, so the start's exemption window is over."""
-    driver = ThermostatDriver("climate.t", TIMING, slow=False, now=T0 - HOUR)
+    driver = ThermostatDriver("climate.t", TIMING, slow=slow, now=T0 - HOUR)
     driver.set_want(Want(heat=True, target=want), T0 - HOUR)
     driver.on_report(report(target), T0 - HOUR)
     return driver
@@ -376,6 +376,61 @@ def test_a_refused_commands_target_leaves_the_queue() -> None:
     assert driver.queue == [22.0]
     driver.on_refused(T0 + SEC, "key lock", command)
     assert driver.queue == []
+
+
+def test_a_command_without_an_answer_may_still_arrive() -> None:
+    """Its target, reported late, is no hand change."""
+    driver = started(target=21.0)
+    first = send(driver, 22.0, T0)
+    driver.on_no_answer(T0 + SEC, first)
+    send(driver, 23.0, T0 + 2 * SEC)
+    late = driver.on_report(report(22.0), T0 + 6 * MIN, adopt=True)
+    assert late.hand_target is None
+
+
+def test_a_command_without_an_answer_does_not_hurry_a_newer_one() -> None:
+    """The newer one may have arrived: a slow thermostat keeps its 20 minutes for it."""
+    driver = started(target=21.0, slow=True)
+    first = send(driver, 22.0, T0)
+    send(driver, 23.0, T0 + 2 * SEC)
+    driver.on_no_answer(T0 + 20 * SEC, first)
+    assert driver.next_deadline(T0 + MIN) == T0 + 2 * SEC + 20 * MIN
+
+
+def test_an_answer_between_two_calls_without_one_makes_no_problem() -> None:
+    driver = started(target=21.0)
+    driver.on_no_answer(T0, send(driver, 22.0, T0))
+    send(driver, 23.0, T0 + MIN)
+    driver.on_answered()
+    driver.on_no_answer(T0 + 2 * MIN, send(driver, 24.0, T0 + 2 * MIN))
+    assert driver.problem(T0 + 2 * MIN) is None
+    driver.on_no_answer(T0 + 3 * MIN, send(driver, 25.0, T0 + 3 * MIN))
+    assert driver.problem(T0 + 3 * MIN) is Status.UNRESPONSIVE
+
+
+def test_an_off_that_arrived_ends_the_problem_with_an_earlier_target_still_awaited() -> None:
+    driver = started(target=21.0, slow=True)
+    driver.on_no_answer(T0, send(driver, 22.0, T0))
+    driver.on_no_answer(T0 + MIN, send(driver, 23.0, T0 + MIN))
+    assert driver.problem(T0 + MIN) is Status.UNRESPONSIVE
+    driver.set_want(Want(heat=False, target=23.0), T0 + 2 * MIN)
+    assert driver.tick(T0 + 3 * MIN) is not None
+    driver.on_answered()
+    driver.on_report(report(21.0, mode="off"), T0 + 4 * MIN)
+    assert driver.queue
+    assert driver.problem(T0 + 4 * MIN) is None
+
+
+def test_one_that_disagreed_has_to_match_for_a_whole_retry_interval_after_a_turn_too() -> None:
+    """The retry falls due while a turn is collected, and the turn is what is wanted then."""
+    driver = started(target=21.0)
+    send(driver, 22.0, T0)
+    driver.phase, driver.disagreeing, driver.deadline = Phase.UNRESPONSIVE, True, T0 + MIN
+    assert driver.tick(T0 + MIN, may_send=False) is None
+    driver.on_report(report(19.0), T0 + MIN)
+    driver.set_want(Want(heat=True, target=19.0), T0 + 2 * MIN)
+    assert driver.tick(T0 + 2 * MIN) is None
+    assert driver.next_deadline(T0 + 2 * MIN) == T0 + 2 * MIN + TIMING.retry_interval
 
 
 def test_the_queue_is_cleared_when_the_thermostat_returns() -> None:

@@ -185,7 +185,7 @@ class DryAir:
             "rooms": {
                 room_id: {
                     "sensor": room.spec.sensor,
-                    "day": room.means.to_dict(),
+                    "day": room.means.kept(),
                     "days": {day.isoformat(): mean for day, mean in sorted(room.days.items())},
                     "dry": room.dry,
                 }
