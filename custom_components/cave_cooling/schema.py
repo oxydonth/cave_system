@@ -29,7 +29,7 @@ import yaml
 from .care import CareEntry, parse_care
 
 CURRENT_VERSION: Final = 1
-# The format of heating.yaml that heating_rooms reads.
+# The newest heating.yaml this release reads, as cave_heating's own validator does (tested).
 HEATING_VERSION: Final = 1
 
 # Home Assistant's own rule for entity IDs (homeassistant.core.valid_entity_id).
@@ -254,13 +254,7 @@ def read_file(path: Path) -> object:
 def heating_rooms(data: object) -> tuple[HeatingRoom, ...]:
     """The rooms of a parsed ``heating.yaml`` with their thermostats. Nothing else of it is
     read; what does not look like a room or a thermostat is skipped (the heating's own validator
-    judges that file). A version of the file this reader does not know is refused: in another
-    format it could find no thermostats, and C1 would have nothing to check."""
-    version = data.get("version", HEATING_VERSION) if isinstance(data, dict) else HEATING_VERSION
-    if version != HEATING_VERSION:
-        raise ConfigError(
-            [f"heating.yaml has version {version!r}; the cooling reads version {HEATING_VERSION}"]
-        )
+    judges that file)."""
     rooms: list[HeatingRoom] = []
     raw = data.get("rooms") if isinstance(data, dict) else None
     for room in raw if isinstance(raw, list) else []:
@@ -285,8 +279,19 @@ def heating_rooms(data: object) -> tuple[HeatingRoom, ...]:
 
 def load_heating_rooms(path: Path) -> tuple[HeatingRoom, ...]:
     """The rooms of the ``heating.yaml`` at ``path``. A file that cannot be read raises
-    ConfigError with the same words as for the cooling's own file."""
-    return heating_rooms(read_file(path))
+    ConfigError with the same words as for the cooling's own file, and so does one of a version
+    this release does not know: its rooms might name their thermostats in another way, and rule C1
+    would then have none to look at."""
+    data = read_file(path)
+    version = data.get("version") if isinstance(data, dict) else None
+    if type(version) is not int or not 1 <= version <= HEATING_VERSION:
+        raise ConfigError(
+            [
+                f'{path}, field "version": version {version!r} is not supported; this release '
+                f"reads versions 1 to {HEATING_VERSION}"
+            ]
+        )
+    return heating_rooms(data)
 
 
 def load_file(path: Path, heating: tuple[HeatingRoom, ...]) -> CoolingConfig:

@@ -195,9 +195,14 @@ def test_an_hour_is_stored_as_one_short_line_and_read_back_the_same() -> None:
 
 
 def test_every_reason_of_the_heating_is_counted_or_left_out_by_name() -> None:
-    """A new reason with the radiators on would otherwise be missing from the degree hours."""
-    off = {"summer", "room_off", "window"}
-    assert {reason.value for reason in Reason} - off == counters.WANTED_ON
-    # The simulator's season has no pre-heat, mould protection or holiday.
+    """A new reason with the radiators wanted on would else be missing from the what-if."""
+    left_out = {Reason.SUMMER, Reason.ROOM_OFF, Reason.WINDOW}
+
+    assert {reason.value for reason in set(Reason) - left_out} == counters.WANTED_ON
+
+
+def test_the_simulators_season_counts_the_same_reasons() -> None:
+    """The costs' tests take their seasons from it. It has no pre-heat, mould protection or
+    holiday."""
     not_simulated = {"preheat", "mould", "holiday", "warmup"}
     assert counters.WANTED_ON - not_simulated == season.WANTED_ON

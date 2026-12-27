@@ -1,8 +1,10 @@
 """Notifications from scripts (concept section 4.5).
 
 A call to ``script.cave_notify`` over Home Assistant's REST API; if that script does not exist
-yet, or Home Assistant answers its call with an error, ``persistent_notification.create``. Always
-also a line in the system journal.
+yet, ``persistent_notification.create``. Always also a line in the system journal. A call of the
+script that Home Assistant answers with an error is shown in the UI by
+``persistent_notification.create`` too, and counts as not delivered, so that a caller that tries
+again does. A call without an answer is not: the script may have run.
 
 ``script.cave_notify`` is called with the fields ``title`` and ``message``; the script of the
 notifications package must accept exactly these. Both are sent in the household's language
@@ -71,11 +73,19 @@ def can_wait(message: Text, waits: frozenset[str]) -> bool:
     return keys <= waits
 
 
-def notify(ctx: Context, title: Text, message: Text, *, later: bool = False) -> Notification:
+def notify(
+    ctx: Context,
+    title: Text,
+    message: Text,
+    *,
+    later: bool = False,
+    notification_id: str | None = None,
+) -> Notification:
     """Tell the owner. Never raises: a Home Assistant that is down must not break the caller.
 
     The journal line is written first and always. Without a script token, or when Home
-    Assistant cannot be reached, only the journal gets it and ``error`` says why.
+    Assistant cannot be reached, only the journal gets it and ``error`` says why. A caller that
+    tries again gives a ``notification_id``, so that its tries replace each other in the UI.
     """
     ctx.journal(f"{title}: {message}")
     try:
@@ -86,16 +96,19 @@ def notify(ctx: Context, title: Text, message: Text, *, later: bool = False) -> 
         # Asked only once Home Assistant has answered: one that is down is not waited for twice.
         language = message_language(ctx)
         data = {"title": _written(title, language), "message": _written(message, language)}
-        refused = None
+        if notification_id is not None:
+            data["notification_id"] = notification_id
         if script:
             sent = {**data, "later": True} if later else data
             try:
                 client.call_service(SCRIPT_DOMAIN, SCRIPT_SERVICE, sent)
-                return Notification("script")
-            except HAError as error:  # it answered: the notification can still be made
-                refused = str(error)
+            except HAError as error:
+                ctx.journal(f"{SCRIPT_DOMAIN}.{SCRIPT_SERVICE} failed: {error}")
+                client.call_service("persistent_notification", "create", data)
+                return Notification(None, f"{error}; shown in the Home Assistant UI only")
+            return Notification("script")
         client.call_service("persistent_notification", "create", data)
-        return Notification("persistent_notification", refused)
+        return Notification("persistent_notification")
     except CaveError as error:
         return Notification(None, str(error))
     except Exception as error:  # the contract: whatever goes wrong, never raise

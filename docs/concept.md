@@ -362,8 +362,11 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   Home Assistant's `components` list is not enough: it names an integration once its `async_setup` has run, also when the set-up of its entry then failed.
   An update whose integration is listed but did not set up is therefore rolled back.
   Without the token, recovery mode cannot be told from normal operation.
-- **Notifications from scripts.** A call to `script.cave_notify` (section 6) over Home Assistant's REST API; if that script does not exist yet, or Home Assistant answers its call with an error, `persistent_notification.create`.
-  The script's fields are `title` and `message`, and, optional, `notification_id`, `copy`, `actions` (the buttons of section 6), `tag` (the phone app's tag, section 6) and `later` (the copy may wait for the daily summary, section 6); `script.cave_notify_clear`, with the optional fields `notification_id`, `tag` and `notify_service`, removes such a notification again (section 6); `cave` uses `title` and `message`, and `later: true` for two results only: a backup whose message is made of nothing but `backup.written` and, where they apply, `backup.pruned`, `backup.copied` and `backup.same_directory`, and an update that ended as installed with neither a note nor an unwritten record.
+- **Notifications from scripts.** A call to `script.cave_notify` (section 6) over Home Assistant's REST API; if that script does not exist yet, `persistent_notification.create`.
+  A call of the script that Home Assistant answers with an error is written to the journal and shown with `persistent_notification.create`, so in the UI only; it does not count as delivered, so what is tried again until it is delivered still is.
+  A call without an answer (a time limit, a lost connection) is not shown a second time: the script may have run.
+  The messages that are tried again (a failed dashboard, the off-site backup's) carry a `notification_id`, so that the tries replace each other.
+  The script's fields are `title` and `message`, and, optional, `notification_id`, `copy`, `actions` (the buttons of section 6), `tag` (the phone app's tag, section 6) and `later` (the copy may wait for the daily summary, section 6); `script.cave_notify_clear`, with the optional fields `notification_id`, `tag` and `notify_service`, removes such a notification again (section 6); `cave` uses `title` and `message`, `notification_id` for the messages it tries again, and `later: true` for two results only: a backup whose message is made of nothing but `backup.written` and, where they apply, `backup.pruned`, `backup.copied` and `backup.same_directory`, and an update that ended as installed with neither a note nor an unwritten record.
   Every other message of `cave`, and `persistent_notification.create`, is sent without it; a script that does not know the field ignores it.
   For the phone app the copy and the clear go through `cave_push.send` (fields `action`, a `notify.mobile_app_...`, and `data`; internal; optional `notification_id`, `later` and `named`, the last two only to a `cave_push` whose state `cave_push.ready` has the attribute `later`), which sends a failed push again and holds what can wait while the helper `input_text.cave_notify_summary_at` (`HH:MM`, 06:00 to 21:59, at most 5 characters, without `initial`; empty: at once) holds a time (section 6).
   Always also a line in the system journal.
@@ -402,6 +405,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   An integration reads only the applied copy of its own file; the dashboard generator reads the applied copies too.
   The demo has no mailbox and asks no weather service.
   `cave_costs` reads, besides its applied copy, only the room ids and names of the applied `heating.yaml` and the ids and names of the cooled rooms of the applied `cooling.yaml`; `cave_cooling` reads only the rooms and thermostats of the applied `heating.yaml`.
+  It refuses one whose `version` it does not know, rather than find no thermostat in it (rule C1).
   No integration reads the lamps', the cameras', the floor plan's or the TV's file (`cave_heating` never reads the lamps'); the dashboard generator reads only their applied copies.
   Of the lamps' it reads the remote's mappings (`remote`) too, and, of the applied `heating.yaml`, the rooms with their `follows_away`, the watched rooms, `presence` and `holiday` (section 18.4).
   The floor plan's is for the plan view of section 6, the TV's for what section 23.3 says, the household's for the shopping list's and the appointments' cards and automation (section 24).
@@ -2553,7 +2557,8 @@ If it did, the home would count as occupied and the button would be hidden; with
   Only the newest of a tag or id is repeated, a clear included, and none whose persistent notification was removed, by the system or the person, and one under way is waited for before the next of its tag goes.
   A rate limit (logged as a warning) is not repeated.
   What waits is held in memory and lost at a restart.
-  Not covered: other notify actions, the pushes `cave_costs` sends itself (all but the one request for the readings, 15.3), a push accepted and not received, and a local push whose connection broke before it was confirmed (the guide).
+  The pushes `cave_costs` sends itself (all but the one request for the readings) go through `cave_push.send` too (15.3).
+  Not covered: other notify actions, a push accepted and not received, and a local push whose connection broke before it was confirmed (the guide).
   An integration that stopped logging would mean no repeats, and a test against the real `mobile_app` would fail.
 - **One daily summary** (work package 100, 24 December 2026): a caller of `script.cave_notify` may say `later: true`; the copy on the phone then waits for the time of day in the helper `input_text.cave_notify_summary_at` ("Notify: what can wait comes at, HH:MM (empty: at once)").
   The persistent notification appears at once, as always.
@@ -2681,6 +2686,7 @@ The attention sensors hold what the notifications found, one entry per thing to 
 
 `automation.cave_notify_about_what_needs_attention` is the package's automation that starts their check every minute and sends the notifications.
 While it is off the sensors keep what they last found, so the banner reads them only while it is on.
+Each sensor is computed on its own (a template block of its own): one that fails keeps what it listed, the other four go on, and the automation says in the UI, not to the phone, that this check has stopped, once the sensor was last written 150 seconds before the newest of the five, or, all five having stopped, 150 seconds ago while the automation ran less than 90 seconds before.
 
 ## 7. Phone apps and remote access
 
@@ -3193,8 +3199,9 @@ The contact is a reading and stays as it is.
 
 **An entity ID that is taken** (an open point).
 A heating room whose id is `garage` makes `binary_sensor.cave_garage_problem` too, as a room whose id is `costs` makes `binary_sensor.cave_costs_problem` (section 15.9).
-Home Assistant then gives the entity that starts second the ID with `_2`, and the door's card and the notifications package show the other.
-No impulse depends on it, but nothing prevents such a room id yet (`cave_heating`'s validator could refuse `garage` and `costs`); `cave_garage` raises a repair notice when one of its entities did not get its ID.
+Home Assistant then gives the entity that starts second the ID with `_2`, and the door's card, which names the ID, shows the other.
+The notifications package tells problem sensors apart by their integration and reads both forms, so the room's "Heating problem" and the door's own notifications both come.
+No impulse depends on it. Such a room id stays allowed, since a home may already have it; `cave_garage` raises a repair notice when one of its entities did not get its ID.
 
 ## 14. Cooling
 
@@ -3722,6 +3729,11 @@ A bill whose period ends before the first reading gives its price only: it is no
 The notification of that id in Home Assistant lists the radiators not yet read.
 Once all are, or a new month asks, `cave_costs` removes it, which takes a waiting copy off `cave_push`'s list (section 6), and clears the tag on the phone.
 Everywhere else the requests are as above, and "Later" and the answers to a typed value are the same in both.
+Those requests and answers, which keep their text field, go through `cave_push.send` while `cave_push.ready` is `on`, so a failed push is repeated (section 6).
+A month's request that `cave_push` took, or whose call returned, counts as asked.
+One that certainly did not leave, because the notify action is not there, is tried again after 30 minutes, 2 hours and 6 hours, the retries only between 06:00 and 22:00, four attempts in all.
+One whose call failed in another way may have arrived, so it is never asked a second time (K11).
+A radiator whose request is not tried again this month is listed in the persistent reminder `cave_costs_readings_due` until it is read, also after a restart.
 **By radio** (work package 30): the service `wmbusmeters` publishes each decoded telegram of a configured allocator to `cave/radio/telegram/<serial>` (not retained; the JSON of wmbusmeters' `qcaloric` driver with `current_consumption_hca`, `set_date`, `consumption_at_set_date_hca`, `set_date_17`, `consumption_at_set_date_17_hca` and `timestamp`), and a telegram of one that cannot be decrypted to `cave/radio/problem/<serial>` (retained; `{"reason": "key_missing" | "key_wrong" | "not_encrypted", "time": "<UTC, ISO 8601>"}`, emptied by every telegram of it that is decoded); `<serial>` is the allocator's eight digits.
 `cave_costs` subscribes to both through Home Assistant's MQTT integration while `radio` is configured.
 The first telegram of a local day with values becomes that day's reading with the source `radio` (K3), at the time it was received, with the reference-date value when its `set_date` is the reference date that ended since the reading before (a later telegram completes a reading that lacked it); a telegram whose `set_date` is not the reference date that ended since the reading before still counts the period before and is held, neither a reading nor a point, until one of the new period arrives; the later ones of the day are points of the statistic `cave_costs:<radiator>_units` only.

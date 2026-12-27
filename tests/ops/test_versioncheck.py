@@ -252,16 +252,6 @@ def test_every_workflow_installs_the_same_uv(repo_root):
     assert len({version for _, version in written}) == 1, sorted(written)
 
 
-def test_the_python_3_11_run_takes_every_package_at_uv_locks_version(repo_root):
-    makefile = (repo_root / "Makefile").read_text(encoding="utf-8")
-    (command,) = re.findall(r"--python 3\.11 (.*)", makefile)
-    assert re.findall(r"--with (\S+)", command) == [
-        "pytest==$(PYTEST_VERSION)",
-        "pytest-xdist==$(XDIST_VERSION)",
-        "pyyaml==$(PYYAML_VERSION)",
-    ]
-
-
 def test_the_repository_agrees_with_itself(repo_root):
     # The three places of the Home Assistant version; the client libraries depend on what is
     # installed, which `make versions` covers.

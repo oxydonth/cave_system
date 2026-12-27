@@ -18,11 +18,11 @@ name: security scan
 #   home-assistant not a scan and not on a pull request: keeps one issue that says when a Home
 #                  Assistant newer than compose.yaml's is out (`security/ha_release.py`)
 #
-# Each scan's job ends with the verdict against security/accepted.yaml (security/scan.py). On a pull
-# request it asks what the base has too: the base is the first parent of the merge commit that is
-# checked out, hence `fetch-depth: 2`. Scanners run through uv or as an image pinned in
-# security/scanners.Dockerfile, never as a third-party action, and with a token that can only read (`codeql` and `home-assistant`
-# say what each may write).
+# Each scan's job ends with the verdict against security/accepted.yaml (security/scan.py). On a
+# pull request it asks what the base has too: the base is the first parent of the merge commit that
+# is checked out, hence `fetch-depth: 2`. Scanners run through uv or as an image pinned in
+# security/scanners.Dockerfile, never as a third-party action, and with a token that can only read
+# (`codeql` and `home-assistant` say what each may write).
 
 on:
   schedule:
