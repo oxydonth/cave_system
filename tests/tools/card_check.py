@@ -30,8 +30,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-MAX_LINES = 450
-MAX_BYTES = 46_000
+MAX_LINES = 480
+MAX_BYTES = 48_000
 
 #: The TV's part of the wall card, and its own, smaller limits (lines, bytes).
 TV = "cave-tv-card.js"

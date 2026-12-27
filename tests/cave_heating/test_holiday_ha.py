@@ -60,6 +60,10 @@ SWITCH, WARMUP = "switch.cave_holiday", "switch.cave_holiday_warmup"
 FROM, TO = "datetime.cave_holiday_start", "datetime.cave_holiday_end"
 SENSOR, BUTTON = "sensor.cave_holiday", "button.cave_end_holiday"
 TOLD = "The warm-up has begun."
+BEGUN = (
+    "Somebody is home, but the rooms are being kept cooler. If you do not want that, "
+    'end it on the heating dashboard under "More".'
+)
 
 
 @pytest.fixture(autouse=True)
@@ -560,6 +564,67 @@ async def test_a_holiday_from_the_calendar(
     assert why(home)[2] == "away", "ended by someone home: not back at the next read"
 
 
+async def test_a_calendar_holiday_that_begins_with_someone_home_says_where_to_end_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """H7: one message with the way to the dashboard, once, also across a restart. The end button
+    ends it, and the rooms follow their schedule."""
+    await add_calendar(hass, event(START, END))
+    await started(home, heating({"calendar": CALENDAR, "title": "Holiday"}))
+    await advance_to(home, freezer, START - MIN)
+    assert notes.told() == []
+    await advance_to(home, freezer, START)
+    assert why(home) == (8.0, "away", "holiday")
+    assert notes.told() == [BEGUN]
+    sent = next(data for data in notes.calls if data["notification_id"] == "cave_heating_holiday")
+    assert sent["title"] == "Heating"
+    assert [action["uri"] for action in sent["actions"]] == [f"{DASHBOARD_URL}/{ROOMS_PATH}"]
+
+    await restart(hass, freezer, timedelta(minutes=5))
+    home.set(PHONE, "not_home")
+    await home.advance(freezer, timedelta(hours=1))
+    home.set(PHONE, "home")
+    await home.advance(freezer, timedelta(hours=1))
+    assert why(home)[2] == "holiday"
+    assert notes.told() == [BEGUN], "once"
+    await call(hass, "button", "press", BUTTON)
+    assert why(home)[2] == "comfort"
+    await home.advance(freezer, timedelta(hours=1))
+    assert (why(home)[2], notes.told()) == ("comfort", [BEGUN])
+
+
+@pytest.mark.parametrize("leaves", [False, True])
+async def test_an_all_day_holiday_is_told_in_the_morning_with_a_restart_in_between(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    leaves: bool,
+) -> None:
+    """H7: it begins at midnight and is told at 08:00, if somebody is home then."""
+    night = START.replace(hour=0)
+    whole_days = CalendarEvent(start=START.date(), end=END.date(), summary="Holiday")
+    await add_calendar(hass, whole_days)
+    await started(home, heating({"calendar": CALENDAR, "title": "Holiday"}))
+    await advance_to(home, freezer, night)
+    await home.advance(freezer, MIN)
+    assert why(home) == (8.0, "away", "holiday")
+    assert notes.told() == []
+    await advance_to(home, freezer, night + timedelta(hours=3))
+    await restart(hass, freezer, 2 * MIN)
+    await home.advance(freezer, MIN)
+    assert why(home) == (8.0, "away", "holiday")
+    if leaves:
+        home.set(PHONE, "not_home")
+    await advance_to(home, freezer, night + timedelta(hours=8) - MIN)
+    assert notes.told() == []
+    await advance_to(home, freezer, night + timedelta(hours=8))
+    assert notes.told() == ([] if leaves else [BEGUN])
+    home.set(PHONE, "home")
+    await home.advance(freezer, timedelta(hours=2))
+    assert notes.told() == ([] if leaves else [BEGUN])
+
+
 async def test_an_all_day_event_runs_from_midnight_to_midnight(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
 ) -> None:
@@ -850,7 +915,7 @@ async def test_the_diagnostics_redact_the_holidays_moments(
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     data = await async_get_config_entry_diagnostics(hass, entry)
     holiday = data["holiday"]
-    for key in ("armed", "start", "end", "spans", "done", "told", "begun"):
+    for key in ("armed", "start", "end", "spans", "done", "told", "entered", "begun"):
         assert holiday[key] == "**REDACTED**", key
     assert holiday["temperature"] == 8.0
     assert home.runtime().diagnostics()["holiday"]["armed"] is True

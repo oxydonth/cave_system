@@ -294,7 +294,7 @@ leave alone.
 | `CAVE_DATA`, `TZ` | Leave. `TZ` is `Europe/Berlin`. |
 | `CAVE_MQTT_USER`, `CAVE_MQTT_PASSWORD`, `CAVE_MQTT_Z2M_PASSWORD`, `CAVE_MQTT_WMBUS_PASSWORD`, `CAVE_MQTT_HEALTH_PASSWORD`, `CAVE_Z2M_FRONTEND_TOKEN` | Leave; generated. `CAVE_MQTT_USER` stays `cave`: the broker's access control list names that login, and `./cave check` and `./cave up` refuse another. |
 | `CAVE_HA_OWNER_NAME`, `CAVE_HA_OWNER_USER`, `CAVE_HA_OWNER_PASSWORD` | Change the name and user name if you like; the password is generated. This is the account you log in with. |
-| `CAVE_FRITZ_HOST`, `CAVE_FRITZ_USER`, `CAVE_FRITZ_PASSWORD` | Set them if you use FRITZ! thermostats or want presence from the FRITZ!Box: the box's address (`fritz.box`), and a user you created for Home Assistant: [the FRITZ!Box user](#the-fritzbox-user), below, says how. Do it first, because the setup in step 8 needs it. Leave them empty otherwise; both integrations are then left out. |
+| `CAVE_FRITZ_HOST`, `CAVE_FRITZ_USER`, `CAVE_FRITZ_PASSWORD` | Set them if you use FRITZ! thermostats or want presence from the FRITZ!Box: the box's address, best its name `fritz.box`, and a user you created for Home Assistant: [the FRITZ!Box user](#the-fritzbox-user), below, says how. Do it first, because the setup in step 8 needs it. Leave them empty otherwise; both integrations are then left out. |
 | `CAVE_Z2M_SERIAL_PORT`, `CAVE_Z2M_ADAPTER` | The coordinator, once you have one: `tcp://<address>:6638` for a network coordinator, and the driver `ember` (the default, for the SLZB-06MG24) or `zstack`. The coordinator itself has to be set up first, following its maker's manual, to serve Zigbee over Ethernet on that port; that is not verified here. |
 | `COMPOSE_PROFILES` | `zigbee` once the coordinator is connected and its address is in; empty before. |
 | `CAVE_AUTO_UPDATE` | `1`: the nightly timer installs new releases. `0`: manual only. |
@@ -320,17 +320,26 @@ English; the German interface names them differently, and that is not checked he
 1. Create a user for Home Assistant: **System**, **FRITZ!Box Users**, **Users**, **Add User**.
    Give it the permission **Smart Home** (FRITZ!SmartHome needs it) and **FRITZ!Box Settings**
    (FRITZ!Box Tools needs it). Put its name and password into `CAVE_FRITZ_USER` and
-   `CAVE_FRITZ_PASSWORD`, and the box's address into `CAVE_FRITZ_HOST` (`fritz.box`, an address
-   such as `192.168.178.1`, or a URL).
+   `CAVE_FRITZ_PASSWORD`, and the box's address into `CAVE_FRITZ_HOST`: best its name,
+   `fritz.box`, which stays right when the box gets another number. An address such as
+   `192.168.178.1` or a URL works too; take the address when the server uses another name server
+   than the box.
 2. For FRITZ!Box Tools only: **Home Network**, **Network**, **Network settings**, **Access Settings
    in the Home Network**, switch on **Permit access for apps** (TR-064) and **Transmit status
    information over UPnP**.
 
 `./cave bootstrap` sets up FRITZ!SmartHome first and FRITZ!Box Tools after it, both after every
 other step, so that a box that refuses costs nothing else. It never removes either integration,
-because you may have added one yourself, and on every run it looks again at what exists. If Home
-Assistant has discovered the box by itself (a "Discovered" card under **Settings**, **Devices &
-services**, which usually appears before the first `bootstrap`), the bootstrap removes the box's
+because you may have added one yourself, and on every run it looks again at what exists.
+
+The entries keep the address you gave: this system switches Home Assistant's own search for such
+devices (`ssdp`) off. `sudo -u cave ./cave status` shows a line `FRITZ!Box` when an entry has another
+address than `.env`. If the box ever gets another address, change it in both places: in `.env`, and
+under **Settings**, **Devices & services**, the integration, the entry's menu, **Reconfigure**.
+
+Some integrations that you may add yourself, those of several televisions and loudspeakers, switch
+that search on again. If Home Assistant has then discovered the box by itself (a "Discovered" card
+under **Settings**, **Devices & services**), the bootstrap removes the box's
 cards once both integrations are set up from `.env`, and says so: setting a card up as well would
 add the box a second time. It recognises the box's FRITZ!Box Tools card by its address, which it
 compares with `CAVE_FRITZ_HOST` after resolving both (a name such as `fritz.box`, an address or a
@@ -612,6 +621,7 @@ applied.
 |---|---|
 | Pair the thermostats and sensors, describe the rooms, apply them | [pairing.md](pairing.md) |
 | The phone app, notifications, presence, access from outside | [phone-and-remote.md](phone-and-remote.md) |
+| Before the first message comes: hide the messages' texts on a locked phone | [dashboard-and-notifications.md](dashboard-and-notifications.md#what-a-locked-phone-shows) |
 | Check what only real hardware can show | [hardware-acceptance.md](hardware-acceptance.md) |
 | Updates, backups, restoring, what to do when one fails | [operations.md](operations.md) |
 | The dashboard and the notifications | [dashboard-and-notifications.md](dashboard-and-notifications.md) |

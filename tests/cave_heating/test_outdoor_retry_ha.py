@@ -360,6 +360,28 @@ async def test_a_request_gives_up_after_a_minute(
     assert (sensor.updates, sensor.cancelled) == (2, 1)
 
 
+async def test_a_stop_event_while_home_assistant_runs_ends_no_request(
+    home: FakeHome, met: MetNo, freezer: FrozenDateTimeFactory
+) -> None:
+    """The core's state says whether Home Assistant stops, not the event; a real stop after it
+    still ends the request."""
+    hass = home.hass
+    sensor = await add_sensor(hass)
+    await start(home, SENSOR)
+    sensor.hang = True
+    sensor.lose()
+    await home.settle()
+    await home.advance(freezer, 5 * MIN)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await home.settle()
+    assert (sensor.updates, sensor.cancelled) == (1, 0)
+
+    hass.set_state(CoreState.stopping)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await home.settle()
+    assert sensor.cancelled == 1
+
+
 async def test_home_assistant_stopping_ends_the_requests(
     home: FakeHome, met: MetNo, freezer: FrozenDateTimeFactory
 ) -> None:

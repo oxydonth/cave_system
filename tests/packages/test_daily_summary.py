@@ -130,7 +130,7 @@ class Home:
 
     async def push_setup(self) -> None:
         """Set ``cave_push`` up, keeping what it does when Home Assistant stops."""
-        listen = EventBus.async_listen_once
+        listen = EventBus.async_listen
 
         def spy(bus: EventBus, event: Any, listener: Any, *args: Any, **kwargs: Any) -> Any:
             if event == "homeassistant_stop" and listener.__module__ == cave_push.__name__:
@@ -144,7 +144,7 @@ class Home:
             return self.hearing[-1]
 
         with (
-            patch.object(EventBus, "async_listen_once", spy),
+            patch.object(EventBus, "async_listen", spy),
             patch.object(persistent_notification, "async_register_callback", hear),
         ):
             assert await cave_push.async_setup(self.hass, {})
@@ -208,7 +208,10 @@ class Home:
         return {key: value["message"] for key, value in found.items()}
 
     async def stop(self) -> None:
+        before = self.hass.state
+        self.hass.set_state(CoreState.stopping)
         self.stops.pop()(None)
+        self.hass.set_state(before)
         await idle(self.hass)
 
     async def end(self) -> None:
@@ -744,6 +747,8 @@ async def test_a_start_that_ends_around_the_chosen_minute(home: Home, starts: st
     await home.say("x")
     await home.restart(starting=True)
     await home.at(starts)
+    home.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)  # the event alone is no start
+    await idle(home.hass)
     assert home.relay.posts == [], "not before Home Assistant has started"
     await home.started()
     await home.minutes(1)

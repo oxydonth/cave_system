@@ -620,3 +620,13 @@ def test_the_tv_in_its_room_is_set_up_by_either_file(
     files = {"tv": tv_file, "plan": {"floors": [{"id": "ground", **floor}]}}
 
     assert features.configured(features.BY_ID["tv_room"], files) is (said == "· Set up")
+
+
+def test_appointments_on_the_wall_with_none_is_not_set_up(tmp_path: Path) -> None:
+    def said(mode: str, folder: str) -> str:
+        household = {"version": 1, "calendars": ["calendar.home"], "appointments_on_wall": mode}
+        home = {"heating": _heating(), "household": household}
+        return paragraph(page(home, tmp_path / folder), "Appointments on the wall")
+
+    assert "· Not set up" in said("none", "none")
+    assert "· Set up" in said("time", "time")

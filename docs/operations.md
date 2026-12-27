@@ -456,7 +456,7 @@ share (concept section 4.5):
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
    an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml`,
    `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`,
-   `bins.yaml`, `dwd.yaml` and `tv.yaml` where they exist), never an edit of `cave/heating.yaml`
+   `bins.yaml`, `dwd.yaml`, `tv.yaml` and `household.yaml` where they exist), never an edit of `cave/heating.yaml`
    that was not applied, and applies nothing. The same run makes the wall's, the neon look's, the
    floor plan's and the month's files beside it (`dashboards/wall.yaml`, `dashboards/neon.yaml`, `dashboards/floor_plan.yaml`,
    `dashboards/month.yaml`) and the page "Extras" (`dashboards/extras.yaml`). Each file is replaced in one step, and left untouched when it comes out
@@ -674,7 +674,7 @@ reported.
 
 | Command | Does |
 |---|---|
-| `sudo -u cave ./cave status` | Shows what is installed, health, the last update, failed releases, the last backup, unapplied `heating.yaml` changes, why the stack does not run if it was stopped on purpose, the Install button in Home Assistant: the release it offers, whether it is set up, the last request, the server's own operating-system updates ([The server's own updates](#the-servers-own-updates)), and whether the units and host scripts that the provisioning installed are the checkout's (`Host files`, [The host's files](#the-hosts-files)). Changes nothing. Exit status 1 if unhealthy or an update was interrupted. |
+| `sudo -u cave ./cave status` | Shows what is installed, health, the last update, failed releases, the last backup, unapplied `heating.yaml` changes, why the stack does not run if it was stopped on purpose, the Install button in Home Assistant: the release it offers, whether it is set up, the last request, the server's own operating-system updates ([The server's own updates](#the-servers-own-updates)), whether the units and host scripts that the provisioning installed are the checkout's (`Host files`, [The host's files](#the-hosts-files)), and, only when they differ, which address the FRITZ! integrations have in Home Assistant and which is in `.env` (`FRITZ!Box`; a name and the number it resolves to do not differ). Changes nothing. Exit status 1 if unhealthy or an update was interrupted. |
 | `sudo -u cave ./cave check` | Validates `compose.yaml`, the radio receiver's settings in `.env` where the radio is used, and Home Assistant's configuration with the checked-out release's Home Assistant. That check runs on a copy of `/var/lib/cave/homeassistant`, made as the update makes its own ([How an update works](#how-an-update-works), step 2), never on the live directory, and removed when the check is over. It holds the lock meanwhile, so it refuses while an update, a backup or `apply` runs. As the service user it makes the copy in `/var/lib/cave/.cave/check`, giving itself read, write and search on every directory of it, and cannot read the files that only root may read (Home Assistant's `.storage/auth`, for example): it leaves them out and names them ("Left out of the copy for the configuration check, as this user may not read them …"), so Home Assistant checks without such stored files, its core settings (`.storage/core.config`: location, units, time zone) among them. `sudo ./cave check` copies them too and checks with them, into root's own `/var/lib/cave/.cave/ops/check`. A copy left by a kill is removed by the next `cave check` of the same user; root's also by the next update. If the service user's copy cannot be removed (a file the check wrote there as root, in a directory of its own), the check says so and `sudo rm -r /var/lib/cave/.cave/check` removes it. Changes nothing else. Exit status 1 if anything is invalid. |
 | `sudo -u cave ./cave watch` | What `cave-watch.timer` runs every five minutes: alerts through `CAVE_ALERT_URL` ([Alerts](#alerts-without-home-assistant)), also when the server's own operating-system updates are stuck, and once when installed units or scripts differ from the checkout's. Does nothing while it is unset. |
 | `sudo ./cave update` | Installs the newest release now, as described above. |
@@ -1195,7 +1195,7 @@ with its reason; `homeassistant/packages/cave_history.yaml` thins it.
 | Measured numbers: every sensor with a state class, and the mould risk sensors | 30 days |
 | Every other recorded state, the events and the logbook, `climate.cave_<room>` among them | 90 days |
 | Hourly long-term statistics | for good |
-| Cameras, trackers (`device_tracker`), media players, remotes, `notify` entities (only the time of their last message), radio quality, the router's throughput, "Last seen" sensors | not recorded |
+| Cameras, trackers (`device_tracker`), media players, remotes, `notify` entities (only the time of their last message), to-do lists and calendars, radio quality, the router's throughput, "Last seen" sensors | not recorded |
 
 The automation "Cave: thin the history" runs at 04:05 every night, before Home Assistant's own
 purge. A night missed is made up the next. After the server's clock was put back, both wait until
@@ -1441,8 +1441,8 @@ this server.
 **The applied copies are checked.** Once the state is in place, the restore runs the validators
 that `cave apply` and `cave update` run (concept section 4.5, "Validator") on the applied
 `heating.yaml` and, where they exist, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml`,
-`cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`, `bins.yaml`, `dwd.yaml` and `tv.yaml`,
-with the release checked out here. An archive taken with an older release may hold a copy that this
+`cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`, `bins.yaml`, `dwd.yaml`, `tv.yaml` and
+`household.yaml`, with the release checked out here. An archive taken with an older release may hold a copy that this
 release's validator rejects. The restore does not refuse it beforehand: before the state is in
 place, the validator could only run against the state and `.env` from before (on a new server there
 are none), and with the release checked out before an interrupted update is put back; and a
@@ -1758,6 +1758,14 @@ Only in a home with `cave/tv.yaml` ([tv.md](tv.md)).
 - **Going back to a release from before the TV goes off on leaving:** it refuses a `tv.yaml`
   with `off_when_leaving` in the same way.
 - **A home without a TV:** nothing of it is validated, written or generated.
+
+## The shopping list and the appointments during updates, backups and restores
+
+Only in a home with `cave/household.yaml` ([shopping-list.md](shopping-list.md)).
+
+- **What the backup contains.** The list itself and a local calendar (Home Assistant's own files in `.storage`), an external calendar's settings with its secret address, `cave/household.yaml` and its applied copy.
+- **A refused update** says `it does not accept the applied household.yaml`: fix the named field in `/var/lib/cave/homeassistant/cave/household.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
+- **A release without it** leaves `household.yaml` unread.
 
 ## The garage door during updates, backups and restores
 
