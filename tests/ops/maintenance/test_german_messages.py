@@ -145,6 +145,8 @@ def test_a_restore(server, run_cave, phone, ctx):
     assert message.startswith(f"{archive.name} nach {server.data} wiederhergestellt (erstellt ")
     assert re.search(r"\d\d\.\d\d\.\d{4}, \d\d:\d\d UTC", message)
     assert "Das System ist in Ordnung." in message
+    assert "Damit gelten wieder die Passwörter und Anmeldungen vom Tag der Sicherung: " in message
+    assert "eines verlorenen Handys erneut (docs/when-a-secret-leaks.md)." in message
 
 
 def test_a_broken_update_says_what_is_wrong(server, run_cave, phone):

@@ -11,13 +11,16 @@ import yaml
 
 from custom_components.cave_cooling import validate
 from custom_components.cave_cooling.schema import (
+    HEATING_VERSION,
     ConfigError,
     HeatingRoom,
     Timing,
     heating_rooms,
     load_file,
+    load_heating_rooms,
     parse,
 )
+from custom_components.cave_heating.schema import CURRENT_VERSION
 
 HEATING = (
     HeatingRoom("bedroom", "Schlafzimmer", ("climate.bedroom_radiator",)),
@@ -253,3 +256,17 @@ def test_an_id_with_a_trailing_newline_is_refused(field: str, value: str) -> Non
     parse({"version": 1, "rooms": [{**ROOM, field: value}]}, HEATING)
     found = errors({"version": 1, "rooms": [{**ROOM, field: f"{value}\n"}]})
     assert any(repr(f"{value}\n") in error for error in found)
+
+
+@pytest.mark.parametrize("version", ["version: 2\n", "version: true\n", ""])
+def test_a_heating_yaml_of_an_unknown_version_is_refused(tmp_path: Path, version: str) -> None:
+    """Its thermostats might be named another way, and rule C1 would have none to look at."""
+    path = tmp_path / "heating.yaml"
+    path.write_text(f"{version}rooms: [{{id: office, trvs: [{{entity: climate.a}}]}}]\n")
+
+    with pytest.raises(ConfigError, match=r"version .* is not supported"):
+        load_heating_rooms(path)
+
+
+def test_the_known_heating_versions_are_the_heatings_own() -> None:
+    assert HEATING_VERSION == CURRENT_VERSION

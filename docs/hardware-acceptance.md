@@ -1486,6 +1486,11 @@ devices.
 
 - [ ] **Home Assistant** (**Settings**, **People**): you know every user, only those who need it are
   administrators, and every administrator has a strong password and a second factor.
+- [ ] **The owner's second factor** does not hang on one phone: the code app is set up on a second device too,
+  or its setup code is printed and lies in a safe place at home.
+- [ ] **A lost phone**: you have found, on another device, where you would
+  [end its login](when-a-secret-leaks.md#end-the-login-of-a-phone-or-tablet) and where you would delete its VPN
+  connection.
 - [ ] **Wrong passwords** end in a block: **Settings**, **System**, **Network**, **HTTP server**,
   "Login attempts before ban" says 10. Home Assistant starts with no limit; saving restarts it and
   asks you to confirm within five minutes. A blocked device stays blocked until you

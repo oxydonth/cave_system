@@ -4,7 +4,8 @@ What the system protects, from whom, and what each boundary rests on. It belongs
 [work package 54](work-packages/054-penetration-test.md); what was tried and found is in
 [the report](reviews/pentest.md), and what you check at home is in
 [your checklist](hardware-acceptance.md#security). What protects each part in detail is
-[concept section 10](concept.md#10-security-and-privacy).
+[concept section 10](concept.md#10-security-and-privacy). What to do when a secret has leaked or a phone is
+lost, and where every secret lies, is in [when-a-secret-leaks.md](when-a-secret-leaks.md).
 
 If you find a weakness, report it privately, as [SECURITY.md](../SECURITY.md) says, and not in an
 issue. The report describes a weakness only once its fix is installed.

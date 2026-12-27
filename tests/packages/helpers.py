@@ -2,6 +2,7 @@
 
 import logging
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -123,19 +124,26 @@ def _fail(hass: HomeAssistant, name: str, config: Any, message: str, domain_conf
 
 
 async def load_package(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory | None = None, *, settle: bool = True
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory | None = None,
+    *,
+    settle: bool = True,
+    change: Callable[[dict[str, Any]], None] | None = None,
 ) -> Shown:
     """Merge the package into the configuration and set up what it contains.
 
     With a ``freezer`` (and ``settle``) a minute passes, so the sensors have made their first
     evaluation when this returns and what a test then changes is a change of the home. That
     first evaluation is the start-up case: what it finds is shown and not pushed. The restart
-    tests run it themselves, with the sensors restored, and pass nothing.
+    tests run it themselves, with the sensors restored, and pass nothing. ``change`` may alter
+    the package's YAML before it is merged.
     """
     check_clock()
     assert await async_setup_component(hass, "persistent_notification", {})
     assert await async_setup_component(hass, "system_log", {})
     package = load_yaml_dict(str(PACKAGE))
+    if change is not None:  # a test that breaks a part of the package
+        change(package)
     config = await merge_packages_config(hass, {}, {"cave_notifications": package}, _fail)
     for domain in ("input_select", "input_text", "script", "template", "automation"):
         assert await async_setup_component(hass, domain, config), domain

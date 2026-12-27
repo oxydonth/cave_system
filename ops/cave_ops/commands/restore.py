@@ -624,6 +624,7 @@ def _restore(
         ),
         abandoned,
         env_kept,
+        msg("restore.old_logins"),
     ]
     if previous.expanduser().resolve() != data:
         parts.append(msg("restore.data_moved", before=previous, data=data))

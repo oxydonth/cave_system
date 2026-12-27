@@ -1112,8 +1112,13 @@ seconds.
 - A rate limit of the push service is not repeated.
 - **What waits is lost when Home Assistant restarts**, as at an update. The bell keeps what it
   always keeps.
-- Not repeated: other notify actions than the phone app's; the cost requests for one
-  allocator and their answers, which `cave_costs` sends itself; a push that the service accepted and the phone never received; and a push to an app
+- The cost requests for one allocator and their answers, which `cave_costs` sends itself (with
+  their text field), are repeated the same way. A request that could not leave at all (the app is
+  not there) is tried again after 30 minutes, 2 hours and 6 hours, not between 22:00 and 06:00;
+  one whose call failed in another way may have arrived and is not asked again. In both cases,
+  once no more is tried, the bell lists the allocators ("Heating costs: readings due").
+- Not repeated: other notify actions than the phone app's; a push that the service accepted and
+  the phone never received; and a push to an app
   connected to Home Assistant at home whose connection broke before it confirmed. In that last
   case the app's integration still tries the push service once, but its failure may go unnoticed,
   or be taken for that of another message sent just before, which is then sent a second time under
@@ -1324,6 +1329,13 @@ happens from then on. The same holds for a kind of notification that a new relea
 Texts are in English and name the room by its Home Assistant area where the entity has one. On the
 phone app, Low battery, Device unavailable and Heating problem carry the button **Open dashboard**
 ("Buttons on the phone", above).
+
+**Check not working.** Each of the five sensors is checked on its own. Should one of them fail
+(a fault in the package, or an entity whose attributes it cannot read), the other four go on, the
+failing one keeps what it last listed, and after about three minutes the UI shows "Check not
+working" with its name. It is not sent to the phone. The log (Settings, System, Logs) says why.
+Dismissed while the fault lasts, it comes back within a minute. Once the check works again,
+dismiss it for good.
 
 **The garage door** (only with `cave/garage.yaml`) notifies through the same script, with the
 title "Garage door", but from its integration `cave_garage` and at once, not through these
