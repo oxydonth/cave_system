@@ -37,6 +37,12 @@ name: Server rehearsal
 # On a pull request the part "watch" runs only when the pull request changes a path it tests
 # (tests/server/scope.py); otherwise its machine is not started, and the summary of `server
 # rehearsal` says so and why. Every other run runs it.
+#
+# The part "from-older-release", an update from a release about 30 days old (never one before the
+# oldest that can update directly, tests/server/oldest-release.sh), runs only in the weekly run and
+# in a run on demand with `older` or with that part as `parts`: it costs runner time, and a release
+# waits for the run of its push. Every other run records it as skipped, and the summary of `server
+# rehearsal` says so and why.
 
 on:
   workflow_dispatch:
@@ -45,8 +51,15 @@ on:
         description: >-
           The last part to run, for developing the rehearsal part by part (runner, machine,
           provision, install, backup, update, update-broken, restore, reboot, unplugged, power-cut,
-          update-button, down-up, watch, repair, offsite, from-release), or "all"
+          update-button, down-up, watch, repair, offsite, from-release, from-older-release), or
+          "all"
         default: all
+      older:
+        description: >-
+          Also update from a release about 30 days old (part from-older-release), as the weekly run
+          does
+        type: boolean
+        default: false
   schedule:
     # Mondays, 04:17 UTC.
     - cron: "17 4 * * 1"
@@ -78,6 +91,13 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  # Whether the part "from-older-release" runs (tests/server/lib.sh, verdict.py). A push to main
+  # and a pull request have no input `older`.
+  REHEARSAL_OLDER: >-
+    ${{ github.event_name == 'schedule' || inputs.older == true
+    || inputs.parts == 'from-older-release' }}
 
 jobs:
   scope:
@@ -131,8 +151,9 @@ jobs:
   main:
     name: every part but the watch
     runs-on: ubuntu-24.04
-    # About 35 to 41 minutes (docs/operations.md). The limit is the same for both machines:
-    # REHEARSAL_LONGEST in tests/server/lib.sh, which keeps the nightly timers away from the run.
+    # About 35 to 41 minutes, longer with the part from-older-release (docs/operations.md). The
+    # limit is the same for both machines: REHEARSAL_LONGEST in tests/server/lib.sh, which keeps
+    # the nightly timers away from the run.
     timeout-minutes: 90
     permissions:
       contents: read
@@ -221,7 +242,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: tests/server/14-offsite.sh
 
-      # Last: it stops the home of the parts before and installs the newest published release
+      # Near the end: it stops the home of the parts before and installs the newest published release
       # beside it, then updates that to the commit under test (work package 62).
       - name: "Part from-release: the newest published release, updated to the commit under test"
         if: ${{ !cancelled() }}
@@ -229,6 +250,14 @@ jobs:
           # The releases on GitHub, read with the job's read-only token.
           GH_TOKEN: ${{ github.token }}
         run: tests/server/15-from-release.sh
+
+      # Last, and only in the weekly run or when asked for (REHEARSAL_OLDER): the same from a
+      # release about 30 days old.
+      - name: "Part from-older-release: a release about 30 days old, updated to the commit under test"
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tests/server/16-from-older-release.sh
 
       - name: Summary
         id: summary
