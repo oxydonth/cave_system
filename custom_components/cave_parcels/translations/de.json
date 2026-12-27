@@ -38,6 +38,10 @@
       "title": "Der IMAP-Eintrag der Pakete braucht andere Einstellungen",
       "description": "Öffne den IMAP-Eintrag des Paket-Postfachs unter Einstellungen, Geräte & Dienste, wähle Konfigurieren, setze die Suche auf ALL und schalte Push aus (Abfrage). Mit einer anderen Suche wird keine Nachricht gelesen; mit Push legt eine fehlerhafte Nachricht den Eintrag unbemerkt still (docs/parcels.md)."
     },
+    "mailbox_access": {
+      "title": "Nicht jede Aktion des Postfachs ist auf Administratoren beschränkt",
+      "description": "Das Postfach der Pakete über die IMAP-Aktionen von Home Assistant zu lesen und zu ändern ist Administratoren vorbehalten. Das ließ sich nicht einrichten für: {actions}\n\nDie Pakete werden weiter angezeigt. Den Grund nennt das Protokoll von Home Assistant. Starte Home Assistant neu; kommt dieser Hinweis wieder, melde ihn, wie es SECURITY.md im Repository sagt."
+    },
     "entity_id_taken": {
       "title": "Die Entität der Pakete hat ihre ID nicht bekommen",
       "description": "{expected} ist von einer anderen Entität belegt, deshalb heißt diese {actual}; das Dashboard verwendet {expected}. Benenne die andere Entität um oder entferne sie und lade Cave Parcels neu."

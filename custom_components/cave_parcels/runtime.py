@@ -27,7 +27,7 @@ from typing import Any, Final, cast
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -382,8 +382,12 @@ class ParcelsRuntime:
 
     @callback
     def async_request_step(self) -> None:
-        """Read the mailbox; steps never overlap, and a request during one starts one more."""
-        if self._stopped:
+        """Read the mailbox; steps never overlap, and a request during one starts one more.
+
+        Not before Home Assistant has started: the IMAP integration may be set up later than this
+        one (the manifest does not wait for it, ``mailbox_access.py``), and the start reads
+        whatever has arrived (``_on_started``)."""
+        if self._stopped or self.hass.state is not CoreState.running:
             return
         self._again = True
         if self._task is None or self._task.done():

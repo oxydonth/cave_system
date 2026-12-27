@@ -63,6 +63,12 @@ unreachable and is read again later. A mailbox used only for this keeps the numb
 
 The system raises a repair notice while the search is not `ALL` or push is on.
 
+**Reading and changing the mailbox is for administrators.** The actions of the IMAP integration
+(`imap.fetch`, `imap.fetch_part`, `imap.seen`, `imap.move`, `imap.delete`) answer administrators
+and automations only, for every IMAP entry of this Home Assistant and also without `parcels.yaml`.
+A script of yours that uses one of them acts for the person who starts it: it fails for somebody
+who is no administrator. If an action could not be limited, a repair notice names it.
+
 **Rename the sensor before you enter it anywhere.** Its default entity ID holds the mailbox's
 address. Open the entry's device, the sensor, its settings, and give it the entity ID
 `sensor.parcel_mailbox`.
@@ -146,10 +152,11 @@ Before a second person is named or forwards messages, agree on that.
   enabled again; take the key out instead. **Backups made meanwhile keep them**, for up to three
   months on the server and six outside; those on the server and in `CAVE_BACKUP_COPY_TO` are not
   encrypted.
-- An administrator can read the texts all the same: with a script or an `intent_script` that calls
-  the action, with debug logging of the websocket, from a downloaded backup, by changing a person's
-  login, or by setting a person's state through the API. So can whoever has the mailbox or can read
-  the server's files. The recorder keeps that the page was opened and by whom, not what it said.
+- An administrator can read the texts all the same: with the IMAP actions, with a script or an
+  `intent_script` that calls the action, with debug logging of the websocket, from a downloaded
+  backup, by changing a person's login, or by setting a person's state through the API. So can
+  whoever has the mailbox or can read the server's files. The recorder keeps that the page was
+  opened and by whom, not what it said.
 - A release before this one does not know `details_for` and refuses the file: take the key out
   before you go back to it by hand.
 - A repair notice says that a named person does not exist or has no login.
@@ -202,5 +209,6 @@ A Hermes parcel left with a neighbour counts as delivered.
 |---|---|
 | A repair notice about the IMAP entry's settings | Set search `ALL` and push off (section 3). |
 | A repair notice that the mailbox is no IMAP sensor | `mailbox` in `parcels.yaml` must be the IMAP entry's sensor. |
+| A repair notice that not every action of the mailbox is limited to administrators | Restart Home Assistant; the parcels are listed meanwhile. If it comes back, report it as [SECURITY.md](../SECURITY.md) says. |
 | "The mailbox has not been reachable for more than a day" | Check the IMAP entry under Settings → Devices & services (a changed password asks to sign in again). |
 | A parcel is missing | Look whether the message reached the mailbox with the carrier's own sender address (the filter). |
