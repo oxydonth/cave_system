@@ -3,7 +3,11 @@
 # The parts "from-release" and "from-older-release" (docs/operations.md, "The server rehearsal"):
 # an update from a release published on GitHub to the commit under test, for a release chosen by
 # its age. 15-from-release.sh and 16-from-older-release.sh source lib.sh, cards.sh and this file.
-# Sourcing it runs nothing, so that test_published.py runs the choice of the release here.
+# Sourcing it runs nothing but the reading of the oldest release (oldest-release.sh), so that
+# test_published.py runs the choice of the release here.
+
+# shellcheck source=tests/server/oldest-release.sh
+. "$(dirname "${BASH_SOURCE[0]}")/oldest-release.sh"
 
 DIR=/opt/cave-published
 DATA=/var/lib/cave-published
@@ -21,37 +25,62 @@ published_releases() {
     | sort_by(.published_at) | reverse | .[] | "\(.published_at | fromdateiso8601)\t\(.tag_name)"'
 }
 
-# find_the_published_release DAYS: the newest published release that was published at least DAYS
-# days ago, is an ancestor of the commit under test and is not that commit itself; when none is
-# that old, the oldest such release there is. Remembered as published-tag and published-commit.
+# commit_of_release TAG: the commit of the release's tag, fetched when the checkout lacks it.
+commit_of_release() {
+  local ref="refs/tags/$1"
+  git -C "${REPOSITORY}" rev-parse --verify --quiet "${ref}^{commit}" && return 0
+  git -C "${REPOSITORY}" fetch --quiet origin "${ref}:${ref}" < /dev/null || return 1
+  git -C "${REPOSITORY}" rev-parse --verify --quiet "${ref}^{commit}"
+}
+
+# find_the_published_release [DAYS BOUND]: without arguments, the newest published release that
+# is an ancestor of the commit under test and not that commit itself. With them, the newest such
+# release published at least DAYS days ago, but never one before the release BOUND: when there is
+# no release that is both that old and BOUND or after it, BOUND itself. BOUND has to be such a
+# published release too. Remembered as published-tag and published-commit; the summary says which.
 find_the_published_release() {
-  local days=$1 head releases limit published tag commit chosen="" chosen_commit=""
+  local days=${1:-0} bound=${2:-} head releases limit published tag commit
+  local chosen="" chosen_commit="" bound_commit="" why=""
   head=$(git -C "${REPOSITORY}" rev-parse HEAD) || return 1
   releases=$(published_releases) || return 1
+  if [ -n "${bound}" ]; then
+    if ! cut -f2 <<< "${releases}" | grep -qxF -- "${bound}"; then
+      echo "the oldest release to update from, ${bound} (oldest-release.sh), is not published"
+      return 1
+    fi
+    bound_commit=$(commit_of_release "${bound}") && [ "${bound_commit}" != "${head}" ] &&
+      git -C "${REPOSITORY}" merge-base --is-ancestor "${bound_commit}" "${head}" || {
+      echo "the oldest release to update from, ${bound} (oldest-release.sh), is not an" \
+        "ancestor of ${head}"
+      return 1
+    }
+  fi
   limit=$(($(date +%s) - days * 86400))
   while IFS=$'\t' read -r published tag; do
     [ -n "${tag}" ] || continue
-    if ! commit=$(git -C "${REPOSITORY}" rev-parse --verify --quiet "refs/tags/${tag}^{commit}"); then
-      git -C "${REPOSITORY}" fetch --quiet origin "refs/tags/${tag}:refs/tags/${tag}" < /dev/null || continue
-      commit=$(git -C "${REPOSITORY}" rev-parse --verify --quiet "refs/tags/${tag}^{commit}") || continue
-    fi
+    # With no age asked for, the first is it, whatever the runner's clock says.
+    [ "${days}" -eq 0 ] || [ "${published}" -le "${limit}" ] || continue
+    commit=$(commit_of_release "${tag}") || continue
     [ "${commit}" != "${head}" ] || continue
     git -C "${REPOSITORY}" merge-base --is-ancestor "${commit}" "${head}" || continue
     chosen=${tag}
     chosen_commit=${commit}
-    # With no age asked for, the first is it, whatever the runner's clock says.
-    if [ "${days}" -eq 0 ] || [ "${published}" -le "${limit}" ]; then
-      break
-    fi
+    break
   done <<< "${releases}"
+  if [ -n "${bound}" ] && { [ -z "${chosen}" ] ||
+    ! git -C "${REPOSITORY}" merge-base --is-ancestor "${bound_commit}" "${chosen_commit}"; }; then
+    chosen=${bound}
+    chosen_commit=${bound_commit}
+    why="; the bound decided: no release from ${bound} on was published ${days} days ago or earlier, and a server on an older one cannot update directly (tests/server/oldest-release.sh)"
+  fi
   if [ -z "${chosen}" ]; then
     echo "no published release is an ancestor of ${head}"
     return 1
   fi
-  echo "the release to update from (at least ${days} days old, or else the oldest):" \
-    "${chosen} (${chosen_commit})"
+  echo "the release to update from: ${chosen} (${chosen_commit})${why}"
   remember published-tag "${chosen}"
   remember published-commit "${chosen_commit}"
+  record note "updated from ${chosen}${why}" NOTE 0
 }
 
 # What an earlier update from a published release left on this machine: its stack stopped, its
@@ -133,12 +162,11 @@ publish_the_commit_under_test() {
   remember from-release-tag "${tag}"
 }
 
-# update_from_the_published_release DAYS: the steps and checks of both parts, for the release
-# that find_the_published_release DAYS chooses.
+# update_from_the_published_release [DAYS BOUND]: the steps and checks of both parts, for the
+# release that find_the_published_release chooses.
 update_from_the_published_release() {
-  local days=$1
   step "the published release to update from (GitHub's releases)" \
-    find_the_published_release "${days}"
+    find_the_published_release "$@"
   step "the forge serves it as published.git, with its tag" \
     vm "sudo bash forge.sh published $(recall published-tag) $(recall published-commit)"
   step "the home of the other parts stopped, with its timers" stop_the_home

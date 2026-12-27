@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1091 # lib.sh is found at run time
 # Part "from-older-release": the part "from-release" again, from a release about 30 days old: the
-# newest published one at least that old, or the oldest when none is. A server that was off for
+# newest published one at least that old, but never one before the oldest release that can update
+# directly (oldest-release.sh), and that one while it is younger. A server that was off for
 # weeks jumps over hundreds of releases in one update, which an update from the newest release
 # before the commit under test cannot show.
 #
@@ -15,4 +16,4 @@
 part from-older-release
 
 step "what the part from-release left of its release is removed" remove_the_published_install
-update_from_the_published_release 30
+update_from_the_published_release 30 "${OLDEST_DIRECT_RELEASE}"

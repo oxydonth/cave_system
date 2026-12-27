@@ -38,7 +38,8 @@ name: Server rehearsal
 # (tests/server/scope.py); otherwise its machine is not started, and the summary of `server
 # rehearsal` says so and why. Every other run runs it.
 #
-# The part "from-older-release", an update from a release about 30 days old, runs only in the
+# The part "from-older-release", an update from a release about 30 days old (never one before the
+# oldest that can update directly, tests/server/oldest-release.sh), runs only in the
 # weekly run and in a run on demand with `older`: it costs runner time, and a release waits for the
 # run of its push. Every other run records it as skipped, and the summary of `server rehearsal`
 # says so and why.

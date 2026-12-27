@@ -30,4 +30,4 @@
 . "$(dirname "$0")/published.sh"
 part from-release
 
-update_from_the_published_release 0
+update_from_the_published_release

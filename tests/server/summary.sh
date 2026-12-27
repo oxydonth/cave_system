@@ -44,7 +44,7 @@ total=$(awk -F '\t' '$2 == "part" && $3 == "(whole part)" { s += $5 } END { prin
   echo "| Part | Outcome | Steps and checks | Duration |"
   echo "|---|---|---|---|"
   awk -F '\t' '
-    $2 != "part" { count[$1]++; if ($4 == "FAIL") bad[$1]++; if ($4 == "FINDING") found[$1]++ }
+    $2 != "part" && $2 != "note" { count[$1]++; if ($4 == "FAIL") bad[$1]++; if ($4 == "FINDING") found[$1]++ }
     $2 == "part" && $3 == "(whole part)" { order[++n] = $1; outcome[$1] = $4; took[$1] = $5 }
     $2 == "part" && $3 == "(not run)" { order[++n] = $1; outcome[$1] = "not run"; took[$1] = 0 }
     $2 == "part" && $3 == "(left out)" { order[++n] = $1; outcome[$1] = "left out"; took[$1] = 0 }
@@ -60,6 +60,11 @@ total=$(awk -F '\t' '$2 == "part" && $3 == "(whole part)" { s += $5 } END { prin
     }' "${RESULTS}"
   echo
   echo "Total: $(minutes "${total}")."
+  if awk -F '\t' '$2 == "note" { found = 1 } END { exit !found }' "${RESULTS}"; then
+    echo
+    echo "### Notes"
+    awk -F '\t' '$2 == "note" { printf "- %s: %s\n", $1, $3 }' "${RESULTS}"
+  fi
   if awk -F '\t' '$4 == "FAIL" { found = 1 } END { exit !found }' "${RESULTS}"; then
     echo
     echo "### Failed"
