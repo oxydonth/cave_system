@@ -6,19 +6,29 @@ every one of the five to report is then set up in the home.
 
 from datetime import timedelta
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util.yaml import load_yaml_dict
 from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_time_changed,
     async_mock_service,
 )
 
-from tests.packages.helpers import Shown, advance, idle, load_package, room, set_helper
+from tests.packages.helpers import (
+    PACKAGE,
+    Shown,
+    advance,
+    idle,
+    load_package,
+    room,
+    set_helper,
+)
 
 # The sensor's name to the variable that holds what it lists.
 ENTRIES = {
@@ -136,3 +146,66 @@ async def test_a_jump_of_the_clock_names_no_check(
     await advance(hass, freezer, 4)
 
     assert _checks(shown) == []
+
+
+async def test_all_five_stopping_together_is_told(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, expected_errors: list[str]
+) -> None:
+    def break_all(package: dict[str, Any]) -> None:
+        for block in package["template"]:
+            (name,) = [key for key in block["variables"] if key in ENTRIES.values()]
+            block["variables"][name] = "{{ 1 / 0 }}"
+
+    expected_errors.append("(?s).*division by zero.*")
+    shown = await _load(hass, freezer, change=break_all)
+    await advance(hass, freezer, 4)
+
+    assert _checks(shown) == sorted(f"cave_check_{kind}" for kind in ENTRIES)
+
+
+async def test_the_automation_turned_on_after_a_pause_names_no_check(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, phone: list[ServiceCall]
+) -> None:
+    shown = await _load(hass, freezer)
+    target = {"entity_id": "automation.cave_notify_about_what_needs_attention"}
+    await hass.services.async_call("automation", "turn_off", target, blocking=True)
+    await advance(hass, freezer, 10)
+    await hass.services.async_call("automation", "turn_on", target, blocking=True)
+    await advance(hass, freezer, 4)
+
+    assert _checks(shown) == []
+
+
+async def test_a_reload_of_the_templates_names_no_check(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, phone: list[ServiceCall]
+) -> None:
+    shown = await _load(hass, freezer)
+    await advance(hass, freezer, 3)
+    package = load_yaml_dict(str(PACKAGE))
+    with patch(
+        "homeassistant.config.load_yaml_config_file",
+        return_value={"template": package["template"]},
+    ):
+        await hass.services.async_call("template", "reload", blocking=True)
+    await advance(hass, freezer, 4)
+
+    assert hass.states.get("sensor.cave_attention_problems").state == "0"
+    assert _checks(shown) == []
+
+
+async def test_the_checks_go_on_when_the_notice_cannot_be_sent(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, expected_errors: list[str]
+) -> None:
+    def no_script(package: dict[str, Any]) -> None:
+        del package["script"]["cave_notify"]
+        computed = [block["variables"] for block in package["template"]]
+        (variables,) = [v for v in computed if "problem_entries" in v]
+        variables["problem_entries"] = "{{ 1 / 0 }}"
+
+    expected_errors.append("(?s).*(division by zero|cave_notify).*")
+    await _load(hass, freezer, change=no_script)
+    await advance(hass, freezer, 5)  # the notice now fails at every check
+    hass.states.async_set("sensor.hall_contact_battery", "5", BATTERY)
+    await advance(hass, freezer, 2)
+
+    assert hass.states.get("sensor.cave_attention_battery").state == "1"

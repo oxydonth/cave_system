@@ -1096,8 +1096,10 @@ seconds.
 - **What waits is lost when Home Assistant restarts**, as at an update. The bell keeps what it
   always keeps.
 - The cost requests for one allocator and their answers, which `cave_costs` sends itself (with
-  their text field), are repeated the same way. A request that could not be handed over at all
-  (the app is not there) is asked for again at the next check, 5 minutes later.
+  their text field), are repeated the same way. A request that could not leave at all (the app is
+  not there) is tried again after 30 minutes, 2 hours and 6 hours, not between 22:00 and 06:00;
+  one whose call failed in another way may have arrived and is not asked again. In both cases,
+  once no more is tried, the bell lists the allocators ("Heating costs: readings due").
 - Not repeated: other notify actions than the phone app's; a push that the service accepted and
   the phone never received; and a push to an app
   connected to Home Assistant at home whose connection broke before it confirmed. In that last
@@ -1297,7 +1299,8 @@ phone app, Low battery, Device unavailable and Heating problem carry the button 
 (a fault in the package, or an entity whose attributes it cannot read), the other four go on, the
 failing one keeps what it last listed, and after about three minutes the UI shows "Check not
 working" with its name. It is not sent to the phone. The log (Settings, System, Logs) says why.
-Once the check works again, dismiss the notification.
+Dismissed while the fault lasts, it comes back within a minute. Once the check works again,
+dismiss it for good.
 
 **The garage door** (only with `cave/garage.yaml`) notifies through the same script, with the
 title "Garage door", but from its integration `cave_garage` and at once, not through these

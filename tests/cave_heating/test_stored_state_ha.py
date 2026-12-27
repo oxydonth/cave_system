@@ -409,9 +409,20 @@ async def test_a_feature_whose_part_of_the_state_file_fails_keeps_it_as_written_
 
 
 def test_the_copies_of_the_helper_are_the_same() -> None:
-    """Every integration's ``stored.py`` is one file."""
+    """Every integration's ``stored.py`` is one file, a new one's too."""
     copies = {path.parent.name: path.read_bytes() for path in COMPONENTS.glob("*/stored.py")}
-    assert len(copies) >= 9, "the copies were not found"
+    known = {
+        "cave_heating",
+        "cave_costs",
+        "cave_cooling",
+        "cave_garage",
+        "cave_laundry",
+        "cave_parcels",
+        "cave_bins",
+        "cave_dwd",
+        "cave_batteries",
+    }
+    assert known <= set(copies), "a copy is gone"
     assert len(set(copies.values())) == 1, sorted(copies)
 
 

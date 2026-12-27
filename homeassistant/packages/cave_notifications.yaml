@@ -1183,10 +1183,13 @@ automation:
           # A sensor whose templates fail is not written any more and would go on saying what
           # it said, mostly "nothing". Each check writes a sensor, changed or not, so one that
           # was last written much before the others has stopped. The others are the measure, not
-          # the clock: a jump of the clock makes none of them late. In the UI only, again each
-          # minute while it lasts; one that is left after a repair is the person's to dismiss.
-          - repeat:
-              for_each: >-
+          # the clock: a jump of the clock makes none of them late. The clock is the measure for
+          # all five stopping together, and only when this automation ran less than 90 s ago:
+          # not after a start, a jump or a time when it was off. Found before the event of this
+          # check, and in the UI only, again each minute while it lasts; one that is left after
+          # a repair is the person's to dismiss.
+          - variables:
+              stopped: >-
                 {% set ns = namespace(written={}, stopped=[]) %}
                 {% for kind in ['battery', 'unavailable', 'windows', 'humidity', 'problems'] %}
                 {% set sensor = states['sensor.cave_attention_' ~ kind] %}
@@ -1195,11 +1198,21 @@ automation:
                      **{kind: as_timestamp(sensor.last_reported)}) %}
                 {% endif %}
                 {% endfor %}
-                {% for kind, at in ns.written.items()
-                   if (ns.written.values() | max) - at >= 150 %}
+                {% if ns.written %}
+                {% set newest = ns.written.values() | max %}
+                {% set last = this.attributes.get('last_triggered') if this else none %}
+                {% set all_stopped = last is not none
+                     and (now() - last).total_seconds() < 90
+                     and as_timestamp(now()) - newest >= 150 %}
+                {% for kind, at in ns.written.items() if all_stopped or newest - at >= 150 %}
                 {% set ns.stopped = ns.stopped + [kind] %}
                 {% endfor %}
+                {% endif %}
                 {{ ns.stopped }}
+          # First the check itself, so that a failing notice below cannot stop it.
+          - event: cave_attention_check
+          - repeat:
+              for_each: "{{ stopped }}"
               sequence:
                 - action: script.cave_notify
                   data:
@@ -1209,7 +1222,6 @@ automation:
                          | format(title=texts[repeat.item ~ '_title'][language]) }}
                     notification_id: "cave_check_{{ repeat.item }}"
                     copy: false
-          - event: cave_attention_check
         else:
           - variables:
               # A sensor that has just been added (Home Assistant started, or the template

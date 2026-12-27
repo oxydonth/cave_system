@@ -9,8 +9,9 @@ done, is [docs/costs.md](../../docs/costs.md); this page is the reference.
 the applied `heating.yaml`; of the cooling, the room ids and names of the applied `cooling.yaml`
 and the state of each cooled room's `climate.cave_cooling_<room>`. It writes nothing to the
 heating, the cooling, a thermostat or any device (rule K1): the only services it calls are the
-notify action of `input_text.cave_notify_service`, `persistent_notification`, and
-`script.cave_notify` and `script.cave_notify_clear` for the one request of the daily summary. With readings
+notify action of `input_text.cave_notify_service` (through `cave_push.send` while
+`cave_push.ready` is `on`), `persistent_notification`, and `script.cave_notify` and
+`script.cave_notify_clear` for the one request of the daily summary. With readings
 by radio (work package 30) it also subscribes to the topics of
 [Readings by radio](#readings-by-radio-work-package-30) through Home Assistant's MQTT
 integration.
@@ -647,7 +648,12 @@ began is due.
   asked for; the notification is then taken back. A refused value comes back as a new
   notification that says why; a held one as a notification that says so. A reading after the
   reference date gets a notification asking for the reference-date value
-  (`CAVE_COSTS_REFERENCE:<radiator>|<reading id>`).
+  (`CAVE_COSTS_REFERENCE:<radiator>|<reading id>`). These go through `cave_push.send`, which
+  repeats a push that fails. A request counts as asked once it was handed over. While the
+  notify action is not there it is tried again after 30 minutes, 2 hours and 6 hours, the
+  retries only between 06:00 and 22:00; a call that failed in another way may have arrived and
+  is not made again. A radiator whose request is not tried again that month is listed in the
+  persistent notification `cave_costs_readings_due` until it is read.
 - **With a companion app and a time in `input_text.cave_notify_summary_at`** (the daily
   summary, work package 100): one message for all radiators through `script.cave_notify` with
   `later: true`, id and tag `cave_costs_readings_due`, with "Enter the value" as a link to the

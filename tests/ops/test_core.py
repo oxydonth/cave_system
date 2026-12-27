@@ -747,6 +747,35 @@ def test_a_failed_script_call_is_shown_in_the_ui_and_counts_as_not_delivered(
     assert any("script.cave_notify failed" in line for line in journal)
 
 
+def test_a_script_call_without_an_answer_is_not_shown_a_second_time(ctx, fake_ha, write_token):
+    write_token()
+    fake_ha.services["script"] = ["cave_notify"]
+    transport = ctx.transport
+
+    def times_out(method, url, headers, body, timeout):
+        if url.endswith("/api/services/script/cave_notify"):
+            raise TimeoutError("timed out")  # the script may have run
+        return transport(method, url, headers, body, timeout)
+
+    ctx.transport = times_out
+
+    result = notify(ctx, "Backup", "failed")
+
+    assert not result.delivered
+    assert fake_ha.service_calls == []
+
+
+@pytest.mark.parametrize("script", [["cave_notify"], []], ids=["script", "no_script"])
+def test_a_message_that_is_tried_again_keeps_one_notification(ctx, fake_ha, write_token, script):
+    write_token()
+    fake_ha.services["script"] = script
+
+    notify(ctx, "Backup", "failed", notification_id="cave_backup")
+
+    ((_domain, _service, data),) = fake_ha.service_calls
+    assert data["notification_id"] == "cave_backup"
+
+
 def test_notify_always_writes_the_journal_even_without_home_assistant(
     ctx, fake_ha, write_token, journal
 ):
