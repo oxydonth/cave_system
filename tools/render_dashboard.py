@@ -1632,7 +1632,7 @@ def _camera_words(camera: camera_file.Camera) -> str:
 
     words = ""
     for kind, when in camera_states(camera):
-        test = " and ".join(holds(*one) for one in when)
+        test = " and\n".join(holds(*one) for one in when)  # a line each, or too long a line
         opening = ("{%- elif " if words else "{% if ") + test if when else "{%- else"
         words += f"{opening} -%}}\n@{CAMERA_WORDS[kind]}@\n"
     return words + "{%- endif %}\n"
@@ -6113,9 +6113,7 @@ def plan_card(plan: plan_file.Plan, home: Home, files: Loaded) -> Card:
                 "off": tv_file.OFF_BUTTON,
             }
         if floor.cameras and seen:
-            entry["cameras"] = [
-                plan_camera(seen[item.id], item.at) for item in floor.cameras
-            ]
+            entry["cameras"] = [plan_camera(seen[item.id], item.at) for item in floor.cameras]
         if floor.labels:
             entry["labels"] = [
                 {"at": _numbers(item.at), "text": item.text} for item in floor.labels

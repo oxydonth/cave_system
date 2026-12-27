@@ -121,8 +121,9 @@ unavailable and switches nothing. A home without `lamps.yaml` has neither the he
 
 **The cameras' cards.** Only with `cave/cameras.yaml` (concept section 20,
 [cameras.md](cameras.md)): on "More", the heading "Cameras" with a card per camera saying
-"watching", "not watching", "paused" or "not reachable" (also while the camera's `network` tracker
-says it is away), the tile "Camera paused" and the sentence
+"watching", "not watching", "paused", "reports nothing" (the detection is on, but the motion entity
+is unavailable, so no movement can arrive) or "not reachable" (also while the camera's `network`
+tracker says it is away), the tile "Camera paused" and the sentence
 that it is no alarm system; on the page of the room a camera names, the same; on the start view,
 each camera's card while nobody is home, and also while somebody is home as long as its detection
 is on. A tap on a card opens the live view of the camera's
@@ -498,7 +499,7 @@ switch it off, and a home without rooms gets a note there instead.
 | Lamps | A button per lamp of `lamps.yaml`, above the other buttons: up to three in one row (one wide, two halves or three thirds), four as two pairs, and from five on rows of three with the rest as above |
 | Buttons | "We are leaving" or "Back home" (the home mode; each asks first), "Heating off" or "not reachable" while the mode is `off` or unknown, and "Settings", which opens the start view |
 | Everything off, Good night | With a lamp in `lamps.yaml` ("Good night" with its key `good_night`), and under them what is on and what is open: under the right-hand rooms on a wide screen, under the other buttons on a narrow one ([lamps.md](lamps.md#7-everything-off-and-good-night)) |
-| Cameras | With `cameras.yaml`, and only while nobody is home or while a camera's detection is still on: a button per camera with what its detection does; a tap opens the live view ([cameras.md](cameras.md)) |
+| Cameras | With `cameras.yaml`, always, also while somebody is home: a button per camera with what its detection does; a tap opens the live view ([cameras.md](cameras.md)) |
 
 The dial has a smallest size; where the lamps and buttons leave less than that, the card scrolls.
 
@@ -549,8 +550,8 @@ touch screen both views cover Home Assistant's header, so the tabs at the top ar
 them; on a computer the header stays. A plan of one floor, or of two, fits a landscape screen; a
 higher one scrolls. A lamp that is on is filled and ringed, one that is not reachable dashed and
 struck through; a machine that runs has a double edge, one that is done is filled, an interrupted
-one has a dashed edge. A camera is on this plan only while nobody is home or its detection is on, as
-on the wall. Without a plan the look has no tabs for it. The plan of a home with one
+one has a dashed edge. A camera is always on this plan, as on the Plan tab: the floor plan and the
+neon look show the same things. Without a plan the look has no tabs for it. The plan of a home with one
 of version 1 stays on the plain dashboards, with their note.
 
 The rooms view shows and switches what the wall dashboard does, arranged differently:
@@ -583,8 +584,8 @@ the geometry you write into the file, with no picture. A home without the file h
   it is on. A tap switches it on or off; while it cannot be reached a tap only says so.
 - A camera of [`cameras.yaml`](cameras.md#5-the-dashboard) is a round button with a camera icon that
   says the same as the camera's card: filled with an eye while it is **watching**, plain while it is
-  not, with a pause sign while it is paused, and struck through with a dashed edge and the words
-  "not reachable" under it. A tap, also a long one, opens the live view and never switches anything;
+  not, with a pause sign while it is paused. While it is not reachable it is struck through, and
+  while it reports nothing it has a "!"; both have a dashed edge and the words under them. A tap, also a long one, opens the live view and never switches anything;
   nothing asks the camera for a picture before that. A camera without `live` shows its state only.
 - **Guest mode** is derived, not configured: a room of the plan whose `schedule` in `heating.yaml`
   is an `input_boolean` gets a "Guest mode" button that toggles exactly that helper
@@ -1382,7 +1383,9 @@ movement at 14:30.", once somebody has had `wait_for_arrival` to be recognised a
 most one per `quiet_for` and camera (C4, C5); and, when a camera's motion detection could not be
 switched, one message naming it (C3); and, with `network`, one
 when the camera is off the network while nobody is home, taken off again silently when it is back
-(C10, tag `cave_camera_offline_<id>`). Title "Camera", tags `cave_camera_motion_<id>` and
+(C10, tag `cave_camera_offline_<id>`); and one when its motion entity has been unavailable for 15
+minutes while nobody is home, so that no movement can be told, taken off in the same way (C11, tag
+`cave_camera_silent_<id>`). Title "Camera", tags `cave_camera_motion_<id>` and
 `cave_camera_detection_<id>`, to the helper's phone or to each of the file's `recipients`. No
 message says whether anybody is home ([cameras.md](cameras.md#4-what-it-does)).
 

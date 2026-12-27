@@ -19,6 +19,9 @@
 - While the camera's `network` tracker is `not_home`, only C10 tells.
 - The dashboards say "reports nothing" instead of "watching" at once, without the 15 minutes.
 - The system does not reload the integration itself (C6: it only looks).
+- The floor plan and the neon look always show the same things: the neon cards get the configuration of the Plan tab and of the wall card apart from their type and `tabs`, and draw every state with the same words; a change to one is made in both. Decided by the owner on 27 December 2026.
+- The new state has a picture of its own on the plan, a camera with a "!" with the dashed edge and the word of "not reachable": struck through like that, the two would look the same on a phone, which shows no word.
+- The memory of C11 holds a short key per camera (`c` and six hex digits of the SHA-256 of its `id`), not the id: any id that was valid stays valid, and the validator gains no rule. Rejected: the ids, as C10 keeps them, which would forbid `unknown`, `unavailable` and many long ids.
 - The wall dashboard and the neon look always show the camera, also while somebody is home. The start view stays as it is. Decided by the owner on 27 December 2026.
 - **Not covered:** a closed privacy cover. The integration has no entity for it, so the camera then counts as watching. Rejected: reading the integration's internal data, which no interface promises.
 
@@ -30,3 +33,4 @@
 4. The entity is back: the message is taken off without another one.
 5. The card, the plan's button and the wall say "reports nothing" while the detection is on and the motion entity is `unavailable`.
 6. The wall and the neon look show the camera while somebody is home, and the wall still fits its screens.
+7. The floor plan and the neon look show the same: the same configuration apart from type and `tabs`, and every state of one is drawn in the other with the same words and names, unlike every other state there; the same for the wall card and the neon card.

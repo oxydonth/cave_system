@@ -396,11 +396,13 @@ views:
       content: |
         **{{ "Door camera" }}**: {% if is_state("device_tracker.door_camera", 'not_home') -%}
         not reachable
-        {%- elif is_state("switch.door_detection", 'on') and is_state("event.door_camera_motion", 'unavailable') -%}
+        {%- elif is_state("switch.door_detection", 'on') and
+        is_state("event.door_camera_motion", 'unavailable') -%}
         reports nothing
         {%- elif is_state("switch.door_detection", 'on') -%}
         watching
-        {%- elif is_state("switch.door_detection", 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
+        {%- elif is_state("switch.door_detection", 'off') and
+        is_state('input_boolean.cave_camera_pause', 'on') -%}
         paused
         {%- elif is_state("switch.door_detection", 'off') -%}
         not watching
@@ -423,11 +425,13 @@ views:
           state: 'on'
     - type: markdown
       content: |
-        **{{ "Cellar camera" }}**: {% if is_state("switch.cellar_detection", 'on') and is_state("event.cellar_camera_motion", 'unavailable') -%}
+        **{{ "Cellar camera" }}**: {% if is_state("switch.cellar_detection", 'on') and
+        is_state("event.cellar_camera_motion", 'unavailable') -%}
         reports nothing
         {%- elif is_state("switch.cellar_detection", 'on') -%}
         watching
-        {%- elif is_state("switch.cellar_detection", 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
+        {%- elif is_state("switch.cellar_detection", 'off') and
+        is_state('input_boolean.cave_camera_pause', 'on') -%}
         paused
         {%- elif is_state("switch.cellar_detection", 'off') -%}
         not watching
@@ -810,11 +814,13 @@ views:
       content: |
         **{{ "Door camera" }}**: {% if is_state("device_tracker.door_camera", 'not_home') -%}
         not reachable
-        {%- elif is_state("switch.door_detection", 'on') and is_state("event.door_camera_motion", 'unavailable') -%}
+        {%- elif is_state("switch.door_detection", 'on') and
+        is_state("event.door_camera_motion", 'unavailable') -%}
         reports nothing
         {%- elif is_state("switch.door_detection", 'on') -%}
         watching
-        {%- elif is_state("switch.door_detection", 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
+        {%- elif is_state("switch.door_detection", 'off') and
+        is_state('input_boolean.cave_camera_pause', 'on') -%}
         paused
         {%- elif is_state("switch.door_detection", 'off') -%}
         not watching
@@ -828,11 +834,13 @@ views:
         entity: camera.door_camera_live_view
     - type: markdown
       content: |
-        **{{ "Cellar camera" }}**: {% if is_state("switch.cellar_detection", 'on') and is_state("event.cellar_camera_motion", 'unavailable') -%}
+        **{{ "Cellar camera" }}**: {% if is_state("switch.cellar_detection", 'on') and
+        is_state("event.cellar_camera_motion", 'unavailable') -%}
         reports nothing
         {%- elif is_state("switch.cellar_detection", 'on') -%}
         watching
-        {%- elif is_state("switch.cellar_detection", 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
+        {%- elif is_state("switch.cellar_detection", 'off') and
+        is_state('input_boolean.cave_camera_pause', 'on') -%}
         paused
         {%- elif is_state("switch.cellar_detection", 'off') -%}
         not watching

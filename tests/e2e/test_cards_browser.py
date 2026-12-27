@@ -7,6 +7,7 @@ where ``CAVE_E2E`` is set: the end-to-end job runs them and must not pass by ski
 from __future__ import annotations
 
 import base64
+import itertools
 import math
 import os
 from collections.abc import Iterator
@@ -775,38 +776,40 @@ def test_a_parcels_text_with_markup_is_shown_as_text(browser: Browser) -> None:
 def camera_config(**camera: str) -> dict[str, Any]:
     """The wall's configuration with one made-up camera, as the generator writes it."""
     return cards.wall_config() | {
-        "occupied": "binary_sensor.cave_home_occupied",
         "camera_pause": "input_boolean.cave_camera_pause",
         "cameras": [
-            {"name": MARKUP, "detection": "switch.hall_detection", "live": "camera.hall"} | camera
+            {
+                "name": MARKUP,
+                "detection": "switch.hall_detection",
+                "motion": "event.hall_motion",
+                "live": "camera.hall",
+            }
+            | camera
         ],
     }
 
 
-def test_the_camera_is_on_the_wall_while_nobody_is_home_or_it_still_watches(
-    browser: Browser,
-) -> None:
+def test_the_camera_is_always_on_the_wall_and_says_what_it_does(browser: Browser) -> None:
     card = cards.open_card(browser, "wall", camera_config())
     selector = "[data-more='camera.hall']"
-    for occupied, detection, shown in [
-        ("on", "off", 0),
-        ("unknown", "off", 0),
-        ("unavailable", "unavailable", 0),
-        ("off", "off", 1),
-        ("off", "unavailable", 1),
-        ("on", "unavailable", 0),
-        ("on", "on", 1),  # it could not be switched off: not hidden
+    for occupied, detection, motion, words in [
+        ("on", "off", "unknown", "not watching"),
+        ("unknown", "off", "unknown", "not watching"),
+        ("on", "unavailable", "unknown", "Not reachable"),
+        ("off", "off", "unavailable", "not watching"),
+        ("off", "unavailable", "unavailable", "Not reachable"),
+        ("off", "on", "unavailable", "reports nothing"),
+        ("on", "on", "unavailable", "reports nothing"),
+        ("on", "on", "unknown", "watching"),
     ]:
         card.js(
-            "([o, d]) => { S('binary_sensor.cave_home_occupied', o); "
-            "S('switch.hall_detection', d); push(); }",
-            [occupied, detection],
+            "([o, d, m]) => { S('binary_sensor.cave_home_occupied', o); "
+            "S('switch.hall_detection', d); S('event.hall_motion', m); push(); }",
+            [occupied, detection, motion],
         )
         card.wait(100)
-        assert card.js("q => all(q).length", selector) == shown, (occupied, detection)
-    card.js("S('binary_sensor.cave_home_occupied', 'off'); push();")
-    card.wait(100)
-    assert "watching" in card.text(selector)
+        assert card.js("q => all(q).length", selector) == 1, (occupied, detection)
+        assert card.js("q => sr(q + ' small').textContent", selector) == words
     assert MARKUP in card.text(selector)
     assert card.js("all('img, video, iframe').length") == 0
     card.js("q => sr(q).click()", selector)
@@ -815,13 +818,68 @@ def test_the_camera_is_on_the_wall_while_nobody_is_home_or_it_still_watches(
     quiet(card)
 
 
+def crowded_wall() -> dict[str, Any]:
+    """The wall with the most tiles these tests know: twelve lamps, the TV, "Everything off" and
+    "Good night", the heating's and the settings' buttons and two cameras."""
+    cameras = cards.camera_wall_config()
+    words = render_dashboard._wall_words(["tv"])
+    with speaking("de"):
+        words += render_dashboard._wall_words(["tv"])
+    config = cards.wall_config(12, good_night=True)
+    config |= {key: cameras[key] for key in ("camera_pause", "cameras")}
+    config["tv"] = {"entity": "media_player.tv", "name": "Living room TV",
+                    "off": "input_button.cave_tv_off", "apps": []}  # fmt: skip
+    config["words"] = config["words"] + words
+    return config
+
+
+@pytest.mark.parametrize("size", [*SIZES, (1280, 752), (1024, 600), (960, 540)], ids=str)
+def test_the_crowded_wall_holds_its_cameras_while_somebody_is_home(
+    browser: Browser, size: tuple[int, int]
+) -> None:
+    """Somebody home and no camera watching: the tiles are there, every button can be reached,
+    nothing lies over minus and plus, nothing scrolls sideways, and the card is laid out as while
+    nobody is home."""
+    config = crowded_wall()
+    card = cards.open_card(browser, "wall", config, size=size, touch=size[0] < 1300)
+    card.js(
+        """e => { S(e, 'heat', {temperature: 18, current_temperature: 21, min_temp: 8,
+          max_temp: 28, reason: 'override'}); S('switch.hall_detection', 'off');
+          S('switch.cellar', 'off'); S('media_player.tv', 'on');
+          S('binary_sensor.cave_home_occupied', 'on'); push(); }""",
+        config["rooms"][0]["climate"],
+    )
+    card.wait(300)
+    tiles = ".acts .act:has([icon='mdi:cctv']) small"
+    assert card.texts(tiles) == ["not watching", "not watching"]
+    at_home = card.js(BOXES, ".disc, .act, .room")
+
+    assert card.js(UNDER_MINUS_AND_PLUS) == []
+    unreached = card.js(
+        """all('[data-lamp], [data-press], .acts .act').filter(b => {
+          b.scrollIntoView({block: 'center'}); const r = b.getBoundingClientRect();
+          const x = r.x + r.width / 2, y = r.y + r.height / 2;
+          return !b.contains(card.shadowRoot.elementFromPoint(x, y)) || r.height < 43.5;
+        }).map(b => b.textContent.trim())"""
+    )
+    assert unreached == []
+    assert card.js("w => document.documentElement.scrollWidth <= w", size[0])
+
+    card.js("sr('.w').scrollTop = 0; window.scrollTo(0, 0)")
+    card.js("S('binary_sensor.cave_home_occupied', 'off'); push();")
+    card.wait(300)
+    assert card.js(BOXES, ".disc, .act, .room") == at_home
+    quiet(card)
+
+
 def test_a_camera_off_the_network_is_not_reachable_on_the_wall(browser: Browser) -> None:
     card = cards.open_card(browser, "wall", camera_config(network="device_tracker.hall"))
     selector = "[data-more='camera.hall']"
-    for network, words in [("not_home", "Not reachable"), ("home", "watching")]:
+    for network, words in [("not_home", "Not reachable"), ("home", "reports nothing")]:
         card.js(
-            "n => { S('binary_sensor.cave_home_occupied', 'off'); "
-            "S('switch.hall_detection', 'on'); S('device_tracker.hall', n); push(); }",
+            "n => { S('binary_sensor.cave_home_occupied', 'off'); S('event.hall_motion', "
+            "'unavailable'); S('switch.hall_detection', 'on'); S('device_tracker.hall', n); "
+            "push(); }",
             network,
         )
         card.wait(100)
@@ -1681,7 +1739,7 @@ def every(browser: Browser) -> dict[str, Any]:
     return (
         camera_config()
         | cards.wall_config(3, True)
-        | {key: camera_config()[key] for key in ("occupied", "camera_pause", "cameras")}
+        | {key: camera_config()[key] for key in ("camera_pause", "cameras")}
     )
 
 
@@ -2450,11 +2508,13 @@ def test_after_a_failed_switch_on_the_walls_switch_off_works_at_once(
 HALL, CELLAR = "[data-cam='0-0']", "[data-cam='1-0']"
 LIVE = "camera.hall_live_view"
 TRACKER, DETECTION = "device_tracker.hall_camera", "switch.hall_detection"
+MOTION = "event.hall_motion"
 OCCUPIED, CAMERA_PAUSE = "binary_sensor.cave_home_occupied", "input_boolean.cave_camera_pause"
 WATCHING = {TRACKER: "home", DETECTION: "on", CAMERA_PAUSE: "off", OCCUPIED: "off"}
 NOT_WATCHING = WATCHING | {DETECTION: "off"}
 PAUSED = NOT_WATCHING | {CAMERA_PAUSE: "on"}
 LOST = WATCHING | {TRACKER: "not_home"}
+SILENT = WATCHING | {MOTION: "unavailable"}
 
 
 def with_camera(
@@ -2488,26 +2548,45 @@ def camera(card: cards.Card, selector: str = HALL) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("language", "words"),
     [
-        ("en", ["watching", "not watching", "paused", "not reachable"]),
-        ("de", ["beobachtet", "beobachtet nicht", "pausiert", "nicht erreichbar"]),
+        ("en", ["watching", "not watching", "paused", "not reachable", "reports nothing"]),
+        (
+            "de",
+            ["beobachtet", "beobachtet nicht", "pausiert", "nicht erreichbar", "meldet nichts"],
+        ),
     ],
 )
 def test_a_camera_on_the_plan_says_what_it_does_by_icon_and_word(
     browser: Browser, name: str, language: str, words: list[str]
 ) -> None:
     card = with_camera(browser, name, language)
-    states = [WATCHING, NOT_WATCHING, PAUSED, LOST]
-    icons = [["mdi:cctv", "mdi:eye"], ["mdi:cctv"], ["mdi:cctv", "mdi:pause"], ["mdi:cctv-off"]]
+    states = [WATCHING, NOT_WATCHING, PAUSED, LOST, SILENT]
+    icons = [
+        ["mdi:cctv", "mdi:eye"],
+        ["mdi:cctv"],
+        ["mdi:cctv", "mdi:pause"],
+        ["mdi:cctv-off"],
+        ["mdi:cctv", "mdi:exclamation"],
+    ]
 
+    badges = set()
     for state, icon, word in zip(states, icons, words, strict=True):
         cameras_are(card, state)
         assert camera(card) == {
             "icons": icon,  # another picture for each, so not by colour alone
             "said": f"Hall camera: {word}",
             "lit": state is WATCHING,
-            "word": word if state is LOST else None,
+            "word": word if state in (LOST, SILENT) else None,
             "shown": True,
         }
+        edge = card.js("q => getComputedStyle(sr(q)).borderTopStyle", HALL)
+        assert (edge == "dashed") == (state in (LOST, SILENT)), word
+        badges.update(
+            card.js(
+                "q => [...sr(q).querySelectorAll('i ha-icon')].map(i => getComputedStyle(i).color)",
+                HALL,
+            )
+        )
+    assert len(badges) == 1, "a badge is as dark on its light ground when the camera is dashed"
     quiet(card)
 
 
@@ -2521,22 +2600,25 @@ def test_the_plan_the_wall_and_the_cameras_card_say_the_same_of_every_state(
     hall = cards.CAMERAS.cameras[0]
     said = set()
     lost = (None, "unknown", "unavailable")
-    for tracker in ("home", "not_home", *lost):
-        for detection in ("on", "off", *lost):
-            for paused in ("on", "off", *lost):
-                states = {TRACKER: tracker, DETECTION: detection, CAMERA_PAUSE: paused}
-                cameras_are(on_plan, states)
-                cameras_are(on_wall, states | {OCCUPIED: "off"})
-                wall = on_wall.text(f"[data-more='{LIVE}'] small").lower()
-                plan = camera(on_plan)["said"].removeprefix("Hall camera: ")
-                rule = next(
-                    kind
-                    for kind, when in render_dashboard.camera_states(hall)
-                    if all(states[entity] == state for entity, state in when)
-                )
-                assert plan == wall == rule.replace("_", " "), states
-                said.add(plan)
-    assert said == {"watching", "not watching", "paused", "not reachable"}
+    for tracker, detection, paused, motion in itertools.product(
+        ("home", "not_home", *lost),
+        ("on", "off", *lost),
+        ("on", "off", *lost),
+        ("unknown", "unavailable", None),
+    ):
+        states = {TRACKER: tracker, DETECTION: detection, CAMERA_PAUSE: paused, MOTION: motion}
+        cameras_are(on_plan, states)
+        cameras_are(on_wall, states)
+        wall = on_wall.text(f"[data-more='{LIVE}'] small").lower()
+        plan = camera(on_plan)["said"].removeprefix("Hall camera: ")
+        rule = next(
+            kind
+            for kind, when in render_dashboard.camera_states(hall)
+            if all(states[entity] == state for entity, state in when)
+        )
+        assert plan == wall == rule.replace("_", " "), states
+        said.add(plan)
+    assert said == {"watching", "not watching", "paused", "not reachable", "reports nothing"}
 
 
 @pytest.mark.parametrize("name", LOOKS)
@@ -2547,7 +2629,7 @@ def test_a_camera_on_the_plan_opens_its_live_view_and_switches_nothing(
     """In every state, also while it is not reachable, as its card does; and nothing asks for a
     picture: the browser is asked for no resource and the card holds no picture or player."""
     card = with_camera(browser, name)
-    for state in (WATCHING, NOT_WATCHING, PAUSED, LOST):
+    for state in (WATCHING, NOT_WATCHING, PAUSED, LOST, SILENT):
         cameras_are(card, state)
         x, y, *_ = card.js("q => centre(q)", HALL)
         assert card.js("events.splice(0)") == [], "nothing opens by itself"
@@ -2625,34 +2707,16 @@ def test_a_camera_whose_entities_are_missing_hides_nothing_else(
     quiet(card)
 
 
-@pytest.mark.parametrize(
-    ("occupied", "detection", "on_wall"),
-    [
-        ("on", "off", False),
-        ("unknown", "off", False),
-        ("on", "unavailable", False),
-        (None, None, False),
-        ("off", "off", True),
-        ("off", "unavailable", True),
-        ("on", "on", True),  # it could not be switched off: not hidden
-    ],
-)
-def test_on_the_neon_look_a_camera_stands_on_the_plan_only_while_the_wall_shows_it(
-    browser: Browser, occupied: str | None, detection: str | None, on_wall: bool
-) -> None:
-    states = {TRACKER: "home", DETECTION: detection, CAMERA_PAUSE: "off", OCCUPIED: occupied}
-    wall = cards.open_card(browser, "wall", cards.camera_wall_config())
-    neon, tab = with_camera(browser, "neon-plan"), with_camera(browser)
-    for card in (wall, neon, tab):
-        cameras_are(card, states)
+@pytest.mark.parametrize("name", ["plan", "neon-plan"])
+def test_a_camera_stays_on_the_plan_while_somebody_is_home(browser: Browser, name: str) -> None:
+    """The neon look, made for a wall, too."""
+    card = with_camera(browser, name)
+    for occupied in ("on", "unknown", None):
+        cameras_are(card, NOT_WATCHING | {OCCUPIED: occupied})
 
-    assert (wall.js("q => all(q).length", f"[data-more='{LIVE}']") == 1) == on_wall
-    assert camera(neon)["shown"] == on_wall
-    lost = "not reachable" if on_wall and detection == "unavailable" else None
-    assert camera(neon)["word"] == lost, "the word goes with its button"
-    assert camera(tab)["shown"], "as on More, the Plan tab always has it"
-    neon.js("q => { sr(q).focus(); }", HALL)
-    assert neon.js("card.shadowRoot.activeElement !== null") == on_wall
+        assert camera(card)["shown"], occupied
+        card.js("q => sr(q).focus()", HALL)
+        assert card.js("card.shadowRoot.activeElement !== null")
 
 
 @pytest.mark.parametrize("name", LOOKS)
@@ -2695,7 +2759,7 @@ def test_a_camera_overlaps_nothing_and_is_large_enough_for_a_finger(
     browser: Browser, name: str, size: tuple[int, int]
 ) -> None:
     card = with_camera(browser, name, size=size, touch=size[0] < 1000)
-    for state in (WATCHING, PAUSED, LOST):
+    for state in (WATCHING, PAUSED, LOST, SILENT):
         cameras_are(card, {**state, "switch.cellar": state[DETECTION]})
         card.wait(100)
         mine = _boxes(card, "[data-cam], [data-caml], [data-cam] i")
@@ -2708,6 +2772,117 @@ def test_a_camera_overlaps_nothing_and_is_large_enough_for_a_finger(
         for left, top, right, bottom in _boxes(card, "[data-cam]"):
             assert min(right - left, bottom - top) >= 43.5
     assert card.js("w => document.documentElement.scrollWidth <= w", size[0])
+
+
+# ------------------------------- the floor plan and the neon look show the same (work package 116)
+
+#: What a thing on a card looks like and says: its text and name, and every drawn property of it
+#: and of what stands in it, the crossing-out included.
+LOOK = """qs => { const drawn = e => [e.tagName, e.getAttribute('icon'), ...[null, '::after']
+    .map(p => { const c = getComputedStyle(e, p); return [c.display, c.content, c.borderTopStyle,
+      c.borderTopWidth, c.borderTopColor, c.backgroundColor, c.backgroundImage, c.color, c.opacity,
+      c.boxShadow].join('|'); }), e.getAttribute('opacity')];
+  const shown = qs.map(q => sr(q)).filter(e => e && !e.hidden);
+  return {words: shown.map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
+    named: shown.map(e => e.getAttribute('aria-label')),
+    looks: JSON.stringify(shown.flatMap(e => [e, ...e.querySelectorAll('*')].map(drawn)))}; }"""
+
+#: Between a thing's drawing and its words.
+WORDS = " words: "
+CAMERA_THING = (
+    [HALL, "[data-caml='0-0']"],
+    {
+        "watching": WATCHING,
+        "not watching": NOT_WATCHING,
+        "paused": PAUSED,
+        "not reachable": LOST,
+        "reports nothing": SILENT,
+    },
+)
+LAMP, GUEST = "switch.lamp_1", "input_boolean.guest_mode"
+DRYER = "sensor.cave_laundry_dryer"
+
+
+def one(entity: str, *states: str | None) -> dict[str, dict[str, str | None]]:
+    return {str(state): {entity: state} for state in states}
+
+
+#: Every state of every thing the plan card draws: selectors, and what the entities say.
+PLAN_THINGS: dict[str, tuple[list[str], dict[str, dict[str, Any]]]] = {
+    "camera": CAMERA_THING,
+    "lamp": ([f"[data-switch='{LAMP}']"], one(LAMP, "on", "off", "unavailable")),
+    "guest mode": ([f"[data-switch='{GUEST}']"], one(GUEST, "on", "off", "unavailable")),
+    "tv": (["[data-tv]", "[data-tvl]"], one(TV, "on", "off", "unavailable")),
+    "machine": (["[data-machine]"], one(DRYER, "running", "done", "stopped", "idle", "x")),
+    "room": (
+        ["button.r[data-go='/cave-heating/room-living_room']", "[data-tint='0-0']"],
+        {
+            "warm": {"sensor.living_temperature": "25", "climate.cave_living_room": "heat"},
+            "cold": {"sensor.living_temperature": "15", "climate.cave_living_room": "heat"},
+            "off": {"sensor.living_temperature": "20", "climate.cave_living_room": "off"},
+            "unknown": {"sensor.living_temperature": "unavailable"},
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("thing", PLAN_THINGS)
+def test_the_neon_plan_shows_every_state_the_plan_shows(browser: Browser, thing: str) -> None:
+    """The same words and names in both. In the neon look each state is drawn unlike every other
+    also without its words, which a phone leaves out; in the plan card at least with them (its
+    idle and unreachable machines differ by the word alone)."""
+    selectors, states = PLAN_THINGS[thing]
+    both = [
+        cards.open_card(browser, name, cards.full_config(name)) for name in ("plan", "neon-plan")
+    ]
+    seen: list[list[str]] = [[], []]
+    for state, entities in states.items():
+        found = []
+        for card, looks in zip(both, seen, strict=True):
+            cameras_are(card, dict.fromkeys((LAMP, GUEST, TV, DRYER)))
+            cameras_are(card, entities)
+            card.wait(100)
+            said = card.js(LOOK, selectors)
+            looks.append(said.pop("looks") + WORDS + "".join(said["words"]))
+            found.append(said)
+        assert found[0] == found[1], state
+        assert found[0]["words"], state
+    plan, neon = seen
+    assert len(set(plan)) == len(states), thing
+    assert len({drawn.split(WORDS)[0] for drawn in neon}) == len(states), thing
+
+
+WALL_THINGS: dict[str, tuple[list[str], dict[str, dict[str, Any]]]] = {
+    "camera": ([f".acts [data-more='{LIVE}']"], CAMERA_THING[1]),
+    "lamp": ([f"[data-lamp='{LAMP}']"], one(LAMP, "on", "off", "unavailable")),
+    "machine": (
+        [f".people [data-more='{DRYER}']"],
+        one(DRYER, "running", "done", "stopped", "idle"),
+    ),
+    "home mode": (
+        [".acts [data-mode], .acts [data-go]"],
+        one("select.cave_home_mode", "auto", "away", "off", "unavailable"),
+    ),
+}
+
+
+@pytest.mark.parametrize("thing", WALL_THINGS)
+def test_the_neon_card_shows_every_state_the_wall_shows(browser: Browser, thing: str) -> None:
+    selectors, states = WALL_THINGS[thing]
+    both = [cards.open_card(browser, name, cards.full_config(name)) for name in ("wall", "neon")]
+    seen: list[list[str]] = [[], []]
+    for state, entities in states.items():
+        found = []
+        for card, looks in zip(both, seen, strict=True):
+            cameras_are(card, entities)
+            card.wait(100)
+            said = card.js(LOOK, selectors)
+            looks.append(said.pop("looks") + "".join(said["words"]))
+            found.append(said)
+        assert found[0] == found[1], state
+        assert found[0]["words"], state
+    for looks in seen:
+        assert len(set(looks)) == len(states), thing
 
 
 # ------------------------------------------- the floor plan in the neon look (work package 86)
