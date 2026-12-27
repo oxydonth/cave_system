@@ -575,6 +575,20 @@ async def test_an_answer_during_a_reload_is_kept(
     assert sorted(sent) == RADIATORS
 
 
+async def test_after_a_reload_an_answer_is_heard_once(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    phone = async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 0))
+    (entry,) = hass.config_entries.async_entries("cave_costs")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    phone.clear()
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", "no number")
+    assert [call.data["data"]["tag"] for call in phone] == ["cave_costs_living_window"]
+
+
 async def test_costs_that_have_stopped_save_nothing_over_the_next_ones(
     hass: HomeAssistant, hass_storage: dict[str, Any]
 ) -> None:
