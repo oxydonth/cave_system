@@ -176,14 +176,16 @@ def test_while_the_disk_is_full_the_recovery_recreates_nothing(
     assert file.exists()
 
 
-def test_a_service_stopped_before_the_snapshot_is_started_again(server, run_cave, killed):
+def test_a_service_stopped_before_the_snapshot_is_started_again(server, run_cave, killed, clock):
     server.release(NEW)
     killed_at(server, run_cave, killed, "down")
     stop_one(server, "homeassistant")
+    began = clock.now
 
     assert run_cave("update", "--recover").code == 1
 
     assert running(server) == sorted(SERVICES)
+    assert clock.now - began < 60, "it is not waited for before it is started"
 
 
 # ------------------------------------------------------------- the last write of the record fails
