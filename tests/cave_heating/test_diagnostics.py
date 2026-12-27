@@ -76,6 +76,7 @@ def state() -> dict[str, Any]:
             "spans": [],
             "done": [],
             "told": [],
+            "entered": [],
             "begun": [],
         },
         "rooms": {
@@ -134,7 +135,10 @@ LEFT_OUT: list[tuple[str | int, ...]] = [
     ("home", "held_season"),
     ("occupied",),
     ("window_reminder", "away_noted"),
-    *[("holiday", key) for key in ("armed", "start", "end", "spans", "done", "told", "begun")],
+    *[
+        ("holiday", key)
+        for key in ("armed", "start", "end", "spans", "done", "told", "entered", "begun")
+    ],
     ("rooms", LIVING, "decision", "target"),
     ("rooms", LIVING, "decision", "preset"),
     ("rooms", LIVING, "decision", "reason"),

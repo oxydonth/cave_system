@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -606,9 +606,7 @@ async def test_home_assistant_stopping_stores_the_running_day_up_to_then(
     outdoor(home, WARM)
     await home.settle()
     await home.advance(freezer, 40 * SEC)  # no report meanwhile: nothing counted the day since
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
-    await hass.async_block_till_done()
-    await home.advance(freezer, 6 * SEC)  # the state file's delayed write
+    await hass.async_stop(force=True)  # writes what waits to be written
     saved = hass_storage[STORAGE_KEY]["data"]["summer_day"]
     assert saved["covered"] == pytest.approx(40.0, abs=0.5)
     assert saved["weighted"] == pytest.approx(40.0 * WARM, abs=10)

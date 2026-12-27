@@ -795,3 +795,18 @@ by 1 or at least once an hour, so the reading does not move every minute.
 A window contact has two parts: the sensor on the fixed frame and the magnet on the sash, as close
 together as the window allows when it is closed. It starts the window pause after a minute open
 and ends it two minutes after closing, so airing for shorter than that does not stop the heating.
+
+## A new Zigbee network key
+
+The key is of use only to somebody near your home, and a new one means pairing **every** Zigbee device
+again. So do it only if you believe that somebody near you has the key. **Not tried yet with this system.**
+
+1. `cd /opt/cave && sudo ./cave backup`, then `sudo -u cave ./cave down`.
+2. `sudo nano /var/lib/cave/zigbee2mqtt/configuration.yaml`: below `advanced`, replace the whole value of
+   `network_key` by `GENERATE`; the same for `pan_id` and `ext_pan_id`. A value can be a list over several
+   lines: delete all of them.
+3. If there is a `coordinator_backup.json` in the same directory, move it out: it holds the old key.
+   `sudo mv /var/lib/cave/zigbee2mqtt/coordinator_backup.json /root/`
+4. `sudo -u cave ./cave up`. Zigbee2MQTT makes a new key.
+5. [Pair each device again](#2-pair-the-zigbee-devices), with the same name as before. Until then a radiator
+   thermostat goes on by itself, with its last setting.

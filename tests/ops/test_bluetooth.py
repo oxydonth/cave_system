@@ -48,14 +48,14 @@ def test_the_overlay_gives_exactly_what_home_assistants_bluetooth_documentation_
 
 def test_without_the_overlay_home_assistant_gets_no_bluetooth(repo_root):
     """A server that reads no Bluetooth sensor, the pipeline, the rehearsal and the ARM64 run start
-    Home Assistant as before: no D-Bus, no added capability, still no device nodes."""
+    Home Assistant with no D-Bus, neither of the two capabilities, and no device nodes."""
     ha = _load(repo_root / "compose.yaml")["services"]["homeassistant"]
 
     assert not [volume for volume in ha["volumes"] if "dbus" in volume]
-    assert "cap_add" not in ha
+    assert not {"NET_ADMIN", "NET_RAW", "MKNOD"} & set(ha["cap_add"])
     assert "privileged" not in ha
     assert "devices" not in ha
-    assert ha["cap_drop"] == ["MKNOD"]
+    assert ha["cap_drop"] == ["ALL"]
 
 
 def test_the_overlay_is_not_in_any_file_compose_reads_by_itself(repo_root):

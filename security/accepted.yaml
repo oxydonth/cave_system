@@ -25,7 +25,7 @@ accepted:
       not call it. Looked at again for the upgrade to 2026.12.2; removed once a fixed orjson is
       locked.
     date: 2026-12-12
-    review: 2027-03-12
+    review: 2027-02-01
   - scanner: pip-audit
     where: pillow
     ids:
@@ -41,14 +41,14 @@ accepted:
       crash), not code execution (CVSS medium, not known to be exploited). A home may have an
       indoor camera (concept section 20): the integration ring, its libraries ring-doorbell and
       firebase-messaging, ha-ffmpeg and Home Assistant's camera component import no PIL and call
-      no ImageMath (a still picture comes from FFmpeg as JPEG, and Home Assistant scales one with
+      no ImageMath (this system makes no still picture, and Home Assistant would scale one with
       TurboJPEG), no Python code of the image outside PIL itself names ImageMath (searched in the
       image on 22 December 2026), stream and go2rtc stay out of the configuration
       (homeassistant/configuration.yaml), and the system's own code imports no PIL and calls no
       ImageMath (custom_components, tools, sim, ops). Fixed in pillow 13.1.0; removed once Home
       Assistant's image brings pillow 13.1.0 or newer.
     date: 2026-12-22
-    review: 2027-03-22
+    review: 2027-02-22
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -160,7 +160,7 @@ accepted:
       and hassfest. Looked at again for the upgrade to 2026.12.2, whose image fixes five of them
       and adds none. Not analysed one by one; waits for the next Home Assistant upgrade.
     date: 2026-12-12
-    review: 2027-03-12
+    review: 2027-01-18
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -174,32 +174,26 @@ accepted:
       - CVE-2026-151040
       - CVE-2026-151041
       - CVE-2026-151042
+      - CVE-2026-154752
     reason: >-
       FFmpeg through 9.1, in the image twice: Alpine's ffmpeg 8.1.3-r0 with its libav* packages,
-      and the FFmpeg 9.0.2 libraries that PyAV bundles (av.libs); neither has a fixed release
-      yet. Each is a memory error in one of the video and audio filters drawgraph, v360,
-      stereo3d, showfreqs, showvolume, removelogo, waveform, headphone and dctdnoiz, reached only
-      through a filter graph that names that filter (CVSS 4.0 attack vector local). No Python code
-      of Home Assistant 2026.12.2 or of a package in its image builds a filter graph that names
-      one (searched in the image on 15 December 2026), and the system's own code runs no FFmpeg.
-      A home with a Ring camera (concept section 20) does run it, and only with a Ring
-      subscription: for a still picture of the last recording and for an MJPEG stream of it, both
-      asked for over Home Assistant's API by somebody signed in or holding the camera's access
-      token, the live view's poster being such a still picture. The integration ring (camera.py)
-      gives ha-ffmpeg 3.2.2 the recording's address as Ring answers it and passes no extra
-      arguments of its own. For an ordinary recording address the command is `ffmpeg -i <address>
-      -an -frames:v 1 -c:v mjpeg [-s <width>x<height>] -f image2pipe -` or `ffmpeg -i <address> -an
-      -c:v mjpeg -f mpjpeg -`, width and height whole numbers of the request, and then neither
-      names a filter graph. The recording's content cannot name one, and the filters FFmpeg inserts
-      on its own (rotation, scaling, pixel format) are none of these (ring, ha-ffmpeg and
-      ring-doorbell 0.9.14 read at these versions on 22 December 2026, and none of them names one
-      of the filters). What remains: this rests on trust in Ring's servers, as everything the
-      integration does with their answers. The live picture does not pass through FFmpeg. stream
-      and go2rtc stay out of the configuration (homeassistant/configuration.yaml), and the extra
-      arguments of an FFmpeg camera in YAML are not there, configuration.yaml being mounted
-      read-only (compose.yaml). Removed once Home Assistant's image brings a fixed FFmpeg.
-    date: 2026-12-22
-    review: 2027-03-22
+      and the FFmpeg 9.0.2 libraries that PyAV bundles (av.libs); neither has a release yet that
+      fixes the filters. Each but the last is a memory error in one of the video and audio filters
+      drawgraph, v360, stereo3d, showfreqs, showvolume, removelogo, waveform, headphone and
+      dctdnoiz, reached only through a filter graph that names that filter (CVSS 4.0 attack vector
+      local). No Python code of Home Assistant 2026.12.2 or of a package in its image builds a
+      filter graph that names one (searched in the image on 15 December 2026), and the system's
+      own code runs no FFmpeg. A Ring camera's integration (concept section 20) would run it for
+      still pictures of the last recording, with a Ring subscription: it asks Home Assistant's
+      ffmpeg integration for the command, and that names `/bin/false` since 27 December 2026
+      (ffmpeg_bin in homeassistant/configuration.yaml, mounted read-only by compose.yaml;
+      tests/ops/test_tracked_files.py). Tried in the image of 2026.12.2 on that day: ha-ffmpeg
+      gives an empty picture and an empty stream. The live picture does not pass through FFmpeg,
+      and stream and go2rtc, which run it by themselves, stay out of the configuration.
+      CVE-2026-154752 is no filter but the demuxer of ASF files, fixed in Alpine's 8.1.4-r0; it
+      too needs FFmpeg to read a file. Removed once Home Assistant's image brings a fixed FFmpeg.
+    date: 2026-12-27
+    review: 2027-01-25
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -221,7 +215,7 @@ accepted:
       Go. Removed once Home
       Assistant's image brings a go2rtc built with the fixed Go.
     date: 2026-12-22
-    review: 2027-03-22
+    review: 2027-02-01
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -239,7 +233,7 @@ accepted:
       Assistant 2026.12.2 links or runs them (searched in the image on 16 December 2026). Removed
       once Home Assistant's image brings a fixed krb5.
     date: 2026-12-16
-    review: 2027-03-16
+    review: 2027-02-01
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -253,7 +247,7 @@ accepted:
       nor any code of Home Assistant 2026.12.2 links or runs. Removed once Home Assistant's
       image brings a fixed krb5.
     date: 2026-12-21
-    review: 2027-03-21
+    review: 2027-02-22
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -277,7 +271,7 @@ accepted:
       as `python3 -P -m homeassistant`, which processes the startup file, and `import orjson`
       there gives meteorjson. Removed once Home Assistant's image no longer brings orjson 3.13.0.
     date: 2026-12-20
-    review: 2027-03-20
+    review: 2027-02-01
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -292,7 +286,7 @@ accepted:
       sets up neither and its own code does not use zeep. onvif-zeep-async and noaa-coops allow
       no zeep 5 yet; removed once Home Assistant's image brings zeep 5.0.0 or newer.
     date: 2026-12-23
-    review: 2027-03-23
+    review: 2027-02-22
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -315,7 +309,7 @@ accepted:
       Assistant 2026.12.3 (19 December 2026) still has 1.37.0-r31. Removed once Home Assistant's
       image brings a fixed BusyBox.
     date: 2026-12-20
-    review: 2027-03-20
+    review: 2027-02-08
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -341,7 +335,7 @@ accepted:
       there without this flaw. Home Assistant 2026.12.3 (19 December 2026) still has 3.53.4-r0.
       Removed once Home Assistant's image brings a fixed SQLite.
     date: 2026-12-24
-    review: 2027-03-24
+    review: 2027-02-15
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -377,7 +371,7 @@ accepted:
       Assistant runs curl. (yt-dlp could, when told to, and curl_cffi brings a library of its own,
       which is not this package.) Removed once Home Assistant's image brings curl 8.24.0 or newer.
     date: 2026-12-26
-    review: 2027-03-26
+    review: 2027-01-25
   - scanner: grype
     where: eclipse-mosquitto
     ids:
@@ -400,7 +394,7 @@ accepted:
       on the Compose network only, with password authentication (concept section 4.1). Fixed in a
       newer image, which Dependabot proposes; not analysed one by one.
     date: 2026-12-11
-    review: 2027-03-11
+    review: 2027-01-25
   - scanner: grype
     where: eclipse-mosquitto
     ids:
@@ -420,7 +414,7 @@ accepted:
       2.0.23 is the newest 2.0 image (17 November 2026, the digest pinned); removed with a newer
       image, which Dependabot proposes.
     date: 2026-12-20
-    review: 2027-03-20
+    review: 2027-02-08
   - scanner: grype
     where: ghcr.io/koenkk/zigbee2mqtt
     ids:
@@ -456,7 +450,7 @@ accepted:
       The image moves by hand together with the simulator's stand-in (.github/dependabot.yml); not
       analysed one by one.
     date: 2026-12-11
-    review: 2027-03-11
+    review: 2027-01-18
   - scanner: grype
     where: ghcr.io/koenkk/zigbee2mqtt
     ids:
@@ -476,7 +470,7 @@ accepted:
       profile zigbee. 2.14.4, the newest release (1 December 2026), still has 1.37.0-r31.
       Removed with a newer image.
     date: 2026-12-20
-    review: 2027-03-20
+    review: 2027-02-08
   - scanner: grype
     where: ghcr.io/koenkk/zigbee2mqtt
     ids:
@@ -494,7 +488,7 @@ accepted:
       (1 December 2026), still has 3.53.4-r0. Removed with a newer image that brings a fixed
       SQLite.
     date: 2026-12-24
-    review: 2027-03-24
+    review: 2027-02-15
   - scanner: grype
     where: wmbusmeters/wmbusmeters
     ids:
@@ -524,7 +518,7 @@ accepted:
       but DAC_OVERRIDE, a read-only root and no listening socket (compose.yaml). Fixed in a newer
       image, which Dependabot proposes; not analysed one by one.
     date: 2026-12-11
-    review: 2027-03-11
+    review: 2027-01-18
   - scanner: grype
     where: wmbusmeters/wmbusmeters
     ids:
@@ -547,7 +541,7 @@ accepted:
       the newest release (the newer `latest` is no release); removed with a newer image, which
       Dependabot proposes.
     date: 2026-12-20
-    review: 2027-03-20
+    review: 2027-02-08
   - scanner: grype
     where: wmbusmeters/wmbusmeters
     ids:
@@ -582,7 +576,7 @@ accepted:
       the Compose network, with no redirect, login or proxy. Removed with a newer image, which
       Dependabot proposes.
     date: 2026-12-26
-    review: 2027-03-26
+    review: 2027-01-25
   - scanner: grype
     where: cave-sim
     ids:
@@ -620,7 +614,7 @@ accepted:
       simulator runs in the pipeline and in the demo, never in a home. Fixed with a newer base
       image, which Dependabot proposes.
     date: 2026-12-11
-    review: 2027-03-11
+    review: 2027-01-18
   - scanner: grype
     where: cave-sim
     ids:
@@ -632,7 +626,7 @@ accepted:
       never runs in a home. Debian has no fixed version yet and puts it off as a minor issue.
       Removed with a newer base image, which Dependabot proposes.
     date: 2026-12-23
-    review: 2027-03-23
+    review: 2027-02-22
   - scanner: grype
     where: cave-sim
     ids:
@@ -644,7 +638,7 @@ accepted:
       Python's sqlite3 module loads does not contain it. The simulator never runs in a home.
       Accepted for Home Assistant's image as well (above).
     date: 2026-12-16
-    review: 2027-03-16
+    review: 2027-03-01
   - scanner: grype
     where: cave-sim
     ids:
@@ -658,7 +652,7 @@ accepted:
       simulator runs as an unprivileged user that calls none, and never in a home. Removed with
       the newer base image, which Dependabot proposes.
     date: 2026-12-16
-    review: 2027-03-16
+    review: 2027-03-01
   - scanner: grype
     where: cave-sim
     ids:
@@ -674,7 +668,7 @@ accepted:
       python:3.14-slim-trixie has the same perl-base. Removed with a fixed perl in a newer base
       image, which Dependabot proposes.
     date: 2026-12-20
-    review: 2027-03-20
+    review: 2027-02-15
   - scanner: grype
     where: cave-sim
     ids:
@@ -688,7 +682,7 @@ accepted:
       sqlite3 (searched in the image on 20 December 2026), so the library is never loaded; the
       simulator never runs in a home.
     date: 2026-12-20
-    review: 2027-03-20
+    review: 2027-02-15
   - scanner: grype
     where: cave-sim
     ids:
@@ -702,7 +696,7 @@ accepted:
       so the library is never loaded; the simulator never runs in a home. Removed with a base
       image that has a fixed SQLite.
     date: 2026-12-26
-    review: 2027-03-26
+    review: 2027-03-01
   - scanner: codeql
     where: ops/cave_ops/context.py
     ids:
@@ -715,7 +709,7 @@ accepted:
       and `--new-key` prints the new secret key once, on purpose, for the owner to keep outside
       the home; it refuses unless its output is a terminal, so no journal, pipe or unit gets it.
     date: 2026-12-22
-    review: 2027-03-22
+    review: 2027-03-01
   - scanner: codeql
     where: sim/cave_sim/__main__.py
     ids:
@@ -724,7 +718,7 @@ accepted:
       Not sensitive: the log line names the simulated Shelly's device ID, which is made from its
       invented MAC address.
     date: 2026-12-11
-    review: 2027-03-11
+    review: 2027-03-08
   - scanner: codeql
     where: sim/cave_sim/midea/protocol.py
     ids:
@@ -733,7 +727,7 @@ accepted:
       The simulated PortaSplit speaks the device's own protocol, which encrypts with AES in ECB
       mode. The simulator never runs in a home.
     date: 2026-12-11
-    review: 2027-03-11
+    review: 2027-03-08
   - scanner: codeql
     where: sim/cave_sim/shelly/rpc.py
     ids:
@@ -744,4 +738,4 @@ accepted:
       device.py when the plug became the second model (work package 64). The simulator never runs
       in a home.
     date: 2026-12-16
-    review: 2027-03-16
+    review: 2027-03-08

@@ -18,7 +18,9 @@ from playwright.sync_api import Browser, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 from tests.e2e import cards_browser as cards
+from tools import household as household_file
 from tools import render_dashboard
+from tools.render_dashboard import NEON, speaking, wall_card
 
 PHONE, TABLET, DESKTOP = (390, 844), (820, 1180), (1440, 900)
 SIZES = [PHONE, TABLET, DESKTOP, (360, 640), (915, 412), (1280, 800), (1024, 640)]
@@ -803,6 +805,20 @@ def test_the_camera_is_on_the_wall_while_nobody_is_home_or_it_still_watches(
     card.js("q => sr(q).click()", selector)
     assert card.js("events") == ["camera.hall"]
     assert card.calls() == []
+    quiet(card)
+
+
+def test_a_camera_off_the_network_is_not_reachable_on_the_wall(browser: Browser) -> None:
+    card = cards.open_card(browser, "wall", camera_config(network="device_tracker.hall"))
+    selector = "[data-more='camera.hall']"
+    for network, words in [("not_home", "Not reachable"), ("home", "watching")]:
+        card.js(
+            "n => { S('binary_sensor.cave_home_occupied', 'off'); "
+            "S('switch.hall_detection', 'on'); S('device_tracker.hall', n); push(); }",
+            network,
+        )
+        card.wait(100)
+        assert words in card.text(selector)
     quiet(card)
 
 
@@ -2812,3 +2828,201 @@ def test_every_text_in_a_room_of_every_warmth_is_readable(
         card.js(AT, temperature)
         card.wait(400)
         assert faint(card, ".p", 10) == []
+
+
+# --- The shopping list's chip (concept section 24, rule X3) ------------------------------------
+
+SHOPPING_LIST = "todo.shopping_list"
+
+
+def shopping_wall_config(language: str = "en") -> dict[str, Any]:
+    with speaking(language):
+        return wall_card(cards.home(), household=household_file.Household(shopping=SHOPPING_LIST))
+
+
+def open_shopping_wall(
+    browser: Browser, state: str | None, language: str = "en", **options: Any
+) -> Any:
+    card = cards.open_card(browser, "wall", shopping_wall_config(language), **options)
+    if state is not None:
+        card.js(
+            "([e, s, n]) => { S(e, s, {friendly_name: n}); push(); }",
+            [SHOPPING_LIST, state, MARKUP],
+        )
+    return card
+
+
+@pytest.mark.parametrize("size", [PHONE, TABLET])
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [
+        ("0", "Nothing to buy"),
+        ("1", "1 to buy"),
+        ("5", "5 to buy"),
+        ("unavailable", "List not reachable."),
+        ("unknown", "List not reachable."),
+        (None, "List not reachable."),
+    ],
+)
+def test_the_shopping_chip_says_the_number(
+    browser: Browser, size: tuple[int, int], state: str | None, said: str
+) -> None:
+    card = open_shopping_wall(browser, state, size=size)
+
+    chip = card.page.locator("cave-wall-card .chip.shop")
+
+    assert chip.inner_text().startswith(said)
+    box = chip.bounding_box()
+    assert box is not None
+    assert box["height"] >= 43.5  # a finger's size
+    assert card.js("window.pwned") is None
+
+
+def test_a_tap_on_the_shopping_chip_opens_the_page_and_calls_nothing(browser: Browser) -> None:
+    card = open_shopping_wall(browser, "3")
+
+    card.page.locator("cave-wall-card .chip.shop").click()
+
+    assert card.js("location.pathname") == "/cave-heating/shopping"
+    assert card.calls() == []
+
+
+def test_the_shopping_chip_in_german_and_in_the_neon_look(browser: Browser) -> None:
+    with speaking("de"):
+        neon = shopping_wall_config("de") | {"type": NEON.card}
+    card = cards.open_card(browser, "neon", neon, size=(1280, 800))
+    card.js("e => { S(e, '5'); push(); }", SHOPPING_LIST)
+
+    chip = card.page.locator("cave-neon-card .chip.shop")
+
+    assert chip.inner_text() == "5 offen"
+    box = chip.bounding_box()
+    assert box is not None
+    assert box["height"] >= 43.5
+
+
+# --- The day's appointments on the wall (concept section 24, rules X11 and X14) ----------------
+
+CALENDARS = ("calendar.home", "calendar.visitors")
+TODAY = datetime(2027, 3, 10, 9, 0)  # a Wednesday, invented
+
+
+def appointment(
+    start: str, end: str, title: str = "Dentist", *, all_day: bool = False, state: str = "off"
+) -> tuple[str, dict[str, Any]]:
+    """A calendar's state and attributes, as Home Assistant writes them."""
+    return state, {
+        "message": title,
+        "all_day": all_day,
+        "start_time": start,
+        "end_time": end,
+        "location": "Zz Street",
+        "description": "Zz notes",
+    }
+
+
+def open_appointments_wall(
+    browser: Browser,
+    states: list[tuple[str, dict[str, Any]] | None],
+    show: str = "title",
+    language: str = "en",
+    name: str = "wall",
+    now: datetime = TODAY,
+) -> Any:
+    household = household_file.Household(
+        shopping=None, calendars=CALENDARS, appointments_on_wall=show
+    )
+    with speaking(language):
+        config = wall_card(cards.home(), household=household)
+    if name == "neon":
+        config["type"] = NEON.card
+    card = cards.open_card(browser, name, config, now=now)
+    for entity, found in zip(CALENDARS, states, strict=False):
+        if found is not None:
+            card.js("([e, s, a]) => { S(e, s, a); push(); }", [entity, *found])
+    return card
+
+
+def appointment_chips(card: Any) -> list[str]:
+    return [text.strip() for text in card.texts(".chip.appt")]
+
+
+LATER = appointment("2027-03-10 15:00:00", "2027-03-10 16:00:00")
+SOON = appointment("2027-03-10 11:30:00", "2027-03-10 12:00:00", "Plumber")
+WHOLE_DAY = appointment("2027-03-10 00:00:00", "2027-03-11 00:00:00", "Fair", all_day=True)
+
+
+@pytest.mark.parametrize(
+    ("states", "said"),
+    [
+        ([LATER], ["Next at 15:00 · Dentist"]),
+        ([LATER, SOON], ["Next at 11:30 · Plumber"]),
+        ([SOON, LATER], ["Next at 11:30 · Plumber"]),
+        ([WHOLE_DAY], ["Next today, all day · Fair"]),
+        # A time of today is said before the whole day.
+        ([WHOLE_DAY, LATER], ["Next at 15:00 · Dentist"]),
+        # Runs over several days, today among them.
+        (
+            [appointment("2027-03-08 00:00:00", "2027-03-12 00:00:00", "Fair", all_day=True)],
+            ["Next today, all day · Fair"],
+        ),
+        # Ends today at midnight: yesterday's.
+        ([appointment("2027-03-09 00:00:00", "2027-03-10 00:00:00", all_day=True)], []),
+        ([appointment("2027-03-11 00:00:00", "2027-03-12 00:00:00", all_day=True)], []),
+        # Running, tomorrow, nothing, not reachable.
+        ([appointment("2027-03-10 08:30:00", "2027-03-10 10:00:00", state="on")], []),
+        ([appointment("2027-03-09 23:00:00", "2027-03-10 10:00:00", state="on")], []),
+        ([appointment("2027-03-11 11:00:00", "2027-03-11 12:00:00")], []),
+        ([("off", {})], []),
+        ([("unavailable", LATER[1])], []),
+        ([("unknown", LATER[1])], []),
+        ([None], []),
+    ],
+)
+def test_the_appointment_chip_says_the_next_of_today(
+    browser: Browser, states: list[tuple[str, dict[str, Any]] | None], said: list[str]
+) -> None:
+    card = open_appointments_wall(browser, states)
+
+    assert appointment_chips(card) == said
+    assert "Zz" not in card.text(".w")  # never a place or notes
+
+
+def test_with_time_the_appointment_chip_says_no_title(browser: Browser) -> None:
+    card = open_appointments_wall(browser, [LATER], show="time")
+
+    assert appointment_chips(card) == ["Next at 15:00"]
+    assert "Dentist" not in str(card.js("card.shadowRoot.innerHTML"))
+
+
+@pytest.mark.parametrize(("name", "tag"), [("wall", "cave-wall-card"), ("neon", "cave-neon-card")])
+def test_a_tap_on_the_appointment_chip_opens_the_page_in_german(
+    browser: Browser, name: str, tag: str
+) -> None:
+    card = open_appointments_wall(browser, [LATER], language="de", name=name)
+    assert appointment_chips(card) == ["Nächster um 15:00 Uhr · Dentist"]
+    chip = card.page.locator(f"{tag} .chip.appt")
+    box = chip.bounding_box()
+    assert box is not None
+    assert box["height"] >= 43.5
+
+    chip.click()
+
+    assert card.js("location.pathname") == "/cave-heating/appointments"
+    assert card.calls() == []
+
+
+def test_a_hostile_appointment_title_stays_text_and_is_cut(browser: Browser) -> None:
+    title = f'{MARKUP} {{{{ states("sensor.x") }}}}\n\n' + "x" * 5000
+    card = open_appointments_wall(
+        browser, [appointment("2027-03-10 15:00:00", "2027-03-10 16:00:00", title)]
+    )
+
+    (said,) = appointment_chips(card)
+
+    shown = said.removeprefix("Next at 15:00 · ")
+    assert len(shown) == 60
+    assert shown.endswith("…")
+    assert shown.startswith(" ".join(MARKUP.split())[:20])
+    assert card.js("window.pwned") is None
+    assert card.js("all('.chip.appt img, .chip.appt script').length") == 0

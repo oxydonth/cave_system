@@ -66,6 +66,7 @@ class Folder:
                 frozenset(self.known),
                 self.fetch,
                 self.fetch_part,
+                asyncio.to_thread,
                 first_start=self.first_start,
                 now=NOW,
                 zone=m.ZONE,

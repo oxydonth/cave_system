@@ -8,9 +8,9 @@ Concept section 9, in this order, holding the lock of section 4.5:
    local changes; there must be room for the snapshot. The new release is exported into
    ``CAVE_DATA/.cave/ops/tmp/release``, its images are pulled, and the Home Assistant
    configuration, the applied ``heating.yaml`` and, in a home with costs, a garage door,
-   cooling, lamps, laundry, cameras, a TV or a floor plan, the applied ``costs.yaml``,
-   ``garage.yaml``, ``cooling.yaml``, ``lamps.yaml``, ``laundry.yaml``, ``cameras.yaml``,
-   ``tv.yaml`` and ``plan.yaml`` are validated by that
+   cooling, lamps, laundry, cameras, a TV, a list or calendar, or a floor plan, the applied
+   ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``, ``lamps.yaml``, ``laundry.yaml``,
+   ``cameras.yaml``, ``tv.yaml``, ``household.yaml`` and ``plan.yaml`` are validated by that
    release in its image; Home Assistant's own check on a copy of the state, never on the live
    ``/config`` (``_update_precheck``).
    A failure here costs no downtime. Last, ``_update_plan`` finds out, by content, which
@@ -601,7 +601,8 @@ def _check_releases(ctx: Context) -> int:
 
 class _RequestRun:
     """``cave update --request``, as root: steps 1 to 6 of concept section 4.6. ``last`` is what
-    ``last-request.json`` says; the request service is its only writer."""
+    ``last-request.json`` says, which this run writes; besides it only the recovery does, to end a
+    request that was interrupted."""
 
     def __init__(self, ctx: Context, args: argparse.Namespace) -> None:
         self.ctx = ctx

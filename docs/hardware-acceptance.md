@@ -1503,6 +1503,11 @@ devices.
 
 - [ ] **Home Assistant** (**Settings**, **People**): you know every user, only those who need it are
   administrators, and every administrator has a strong password and a second factor.
+- [ ] **The owner's second factor** does not hang on one phone: the code app is set up on a second device too,
+  or its setup code is printed and lies in a safe place at home.
+- [ ] **A lost phone**: you have found, on another device, where you would
+  [end its login](when-a-secret-leaks.md#end-the-login-of-a-phone-or-tablet) and where you would delete its VPN
+  connection.
 - [ ] **Wrong passwords** end in a block: **Settings**, **System**, **Network**, **HTTP server**,
   "Login attempts before ban" says 10. Home Assistant starts with no limit; saving restarts it and
   asks you to confirm within five minutes. A blocked device stays blocked until you
@@ -1517,7 +1522,8 @@ devices.
 - [ ] **The backups**: you know every place where one lies, and who can read it and write there.
 - [ ] **The server's disk**: you know who can get at it, and what happens to it when you replace it.
 - [ ] **A locked phone** shows of a notification only what a stranger may read; the phone's own
-  settings can hide the content.
+  settings hide the content
+  ([what a locked phone shows](dashboard-and-notifications.md#what-a-locked-phone-shows)).
 
 ## The dashboard on your own screens
 

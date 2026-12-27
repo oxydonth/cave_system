@@ -32,6 +32,8 @@ one column; on a wider screen the sections stand side by side. The rooms are in 
 | Lamps | Only with lamps: the heading "Lamps", **a tile per lamp**, the button **Everything off** (and **Good night**) with what is on and open under them, and, with a remote, what its buttons do (below) |
 | Cameras | Only with `cameras.yaml`, and **only while nobody is home** or while a camera's detection is still on: a card per indoor camera with what its detection does, a tap for the live picture (below) |
 | What has something to say | A line for the garage door while it is not closed or has a problem, one per cooled room while it cools or has a problem, and one per machine while it runs, is done or stopped (until "Emptied") or has a problem, and a line per care of `care` only while it is due (work package 93); a tap opens "More", where each has its full card. The garage door's line never opens the door's dialog, whose open button does not ask |
+| Shopping list | Only with `cave/household.yaml` ([shopping-list.md](shopping-list.md)): a card with the number of open entries, with the cards above; a tap opens the list's page |
+| Appointments | Only with `calendars` in `cave/household.yaml` ([shopping-list.md](shopping-list.md#7-the-days-appointments-optional)): a card that says when a calendar cannot be reached; a tap opens the week's page |
 | More | One card that says what "More" holds; a tap opens it |
 
 The start view shows no costs; they are on the Costs tab.
@@ -119,7 +121,8 @@ unavailable and switches nothing. A home without `lamps.yaml` has neither the he
 
 **The cameras' cards.** Only with `cave/cameras.yaml` (concept section 20,
 [cameras.md](cameras.md)): on "More", the heading "Cameras" with a card per camera saying
-"watching", "not watching", "paused" or "not reachable", the tile "Camera paused" and the sentence
+"watching", "not watching", "paused" or "not reachable" (also while the camera's `network` tracker
+says it is away), the tile "Camera paused" and the sentence
 that it is no alarm system; on the page of the room a camera names, the same; on the start view,
 each camera's card while nobody is home, and also while somebody is home as long as its detection
 is on. A tap on a card opens the live view of the camera's
@@ -175,6 +178,10 @@ Built-in cards.
 at 0, such as "Pollen today: birch high, ash not known. Tomorrow: birch medium.", hidden while every chosen kind is 0
 on both days (a tap opens "More"); on "More" every chosen kind. The wall dashboards show nothing of pollen. Built-in
 cards.
+
+**The shopping list's card.** Only with `cave/household.yaml` ([shopping-list.md](shopping-list.md)): on the start view the number of open entries ("5 to buy", "Nothing to buy"), a tap opens `/cave-heating/shopping`; the wall and the neon look have the number as a chip.
+
+**The appointments' card.** Only with `calendars` ([shopping-list.md](shopping-list.md#7-the-days-appointments-optional)): a tap opens `/cave-heating/appointments`; with `appointments_on_wall` `time` or `title` the wall and the neon look have a chip with the next appointment of today.
 
 **The TV's card.** Only with `cave/tv.yaml` (concept section 23, [tv.md](tv.md)): on the start view the TV's name and what is on, in the dashboard's language. While the TV is `on`, a tile with volume down, play, pause and volume up (with `receiver: true` play and pause only), and "Switch off". No tap or hold action: the dialog behind them has a power key. The wall card has the same. With `welcome` in `tv.yaml`, "More" also has the switch "Music when coming home" ("Musik beim Heimkommen"), in the home's section: a tap turns it on or off ([tv.md](tv.md#4-music-when-coming-home)). A home without `tv.yaml` has none of this.
 
@@ -327,7 +334,8 @@ the tile's dialog shows `rooms`, the rooms that take part, `dry`, those that are
 To set a holiday, set its start and end, then switch "Holiday" on. Switching it on is refused,
 with a message saying why, without both dates, with the end not after the start, or with an end
 already past. It switches itself off when the holiday is over, and "End holiday" ends it, or one
-from the calendar, at once. `custom_components/cave_heating/README.md`, "Holiday mode", has every
+from the calendar, at once. Holidays from a calendar need one of their own, without invitations
+added by themselves. `custom_components/cave_heating/README.md`, "Holiday mode", has every
 rule. Without the key there is no card.
 
 **The lamps during a holiday.** Only while a lamp of `cave/lamps.yaml` has `lived_in`
@@ -505,9 +513,18 @@ and only while that entity exists.
 
 #### The wall tablet
 
-Open `http://<server>:8123/cave-wall` on the tablet, sign in, and set that address as the start page
-of the browser or of the app. Each user can also choose it as their default dashboard in their
-profile. Nothing else has to be registered on the tablet.
+1. **Give the tablet a login of its own**, before you sign in on it: **Settings**, **People**, a new
+   person with **Allow login**. Leave **Administrator** off, and switch **Can only log in from the
+   local network** on. A tablet on the wall is used by everybody in the room, also with the rights
+   of the login it has; its own can be ended without touching yours, and it is no person of
+   `details_for` ([parcels](parcels.md)).
+2. Open `http://<server>:8123/cave-wall` on the tablet, sign in with that login, and set the address
+   as the start page of the browser or of the app. Each user can also choose it as their default
+   dashboard in their profile. Nothing else has to be registered on the tablet.
+3. **Keep the tablet on this one page** with its own means: on Android **Pin app** (or a kiosk
+   browser), on an iPad **Guided Access**, with a code of its own.
+
+The tablet's login controls what the dashboards show, as every login does.
 
 #### The neon look
 
@@ -1095,8 +1112,13 @@ seconds.
 - A rate limit of the push service is not repeated.
 - **What waits is lost when Home Assistant restarts**, as at an update. The bell keeps what it
   always keeps.
-- Not repeated: other notify actions than the phone app's; the cost requests for one
-  allocator and their answers, which `cave_costs` sends itself; a push that the service accepted and the phone never received; and a push to an app
+- The cost requests for one allocator and their answers, which `cave_costs` sends itself (with
+  their text field), are repeated the same way. A request that could not leave at all (the app is
+  not there) is tried again after 30 minutes, 2 hours and 6 hours, not between 22:00 and 06:00;
+  one whose call failed in another way may have arrived and is not asked again. In both cases,
+  once no more is tried, the bell lists the allocators ("Heating costs: readings due").
+- Not repeated: other notify actions than the phone app's; a push that the service accepted and
+  the phone never received; and a push to an app
   connected to Home Assistant at home whose connection broke before it confirmed. In that last
   case the app's integration still tries the push service once, but its failure may go unnoticed,
   or be taken for that of another message sent just before, which is then sent a second time under
@@ -1120,7 +1142,7 @@ next morning. Empty the helper to switch it off; what waits is then sent one by 
 | Batteries soon; "Dry air"; care of a machine or the air conditioner; the allocators' readings being due | Device unavailable, heating problem, window open or left open, humidity, mould, airing |
 | The weekly summary, the pre-heat's messages, the radiator check of a room or of all rooms slower | "Nothing has warmed up" and "warm again"; heating season, summer mode; weather warnings, pollen |
 | The bin calendar running out, or with entries that fit no bin, while the first date named is two or more days away | Tomorrow's bins, the calendar ending today; laundry, garage door, cooling |
-| | The note of what is open or on when everybody has left; the holiday's warm-up |
+| | The note of what is open or on when everybody has left; the holiday's messages |
 | A plain success of the nightly `cave backup` and of an installed `cave update` | Every other result of `cave backup` and `cave update` (failed, not updated, rolled back, or with any warning or remark), restore, the copy outside the home |
 | | The costs' other messages; everything with `tv`; the alerts of `CAVE_ALERT_URL`, `cave watch` and the plug's script |
 
@@ -1177,6 +1199,24 @@ With `recipients` empty (the default) the message goes to **Notify service** lik
 notification. As soon as the list has an entry, **Notify service** is not used for this message:
 an action left out of the list does not get it.
 
+### What a locked phone shows
+
+A phone shows a message on its lock screen to anybody who sees it, unless you set it otherwise.
+The messages are written for that: none says that nobody is home, that somebody left, or until when
+a holiday lasts. Even so a message tells something of the home, by its text or by the moment it
+comes. So hide the texts on every phone that gets messages, best before the first one:
+
+- **Android:** the app's notifications follow the phone's setting for sensitive content, since their
+  visibility is `private` unless set otherwise. In the phone's settings for notifications, set the
+  lock screen to hide sensitive content
+  ([Companion app, basic notifications](https://companion.home-assistant.io/docs/notifications/notifications-basic/)).
+- **iPhone:** Settings, Notifications, Show Previews, "When Unlocked"
+  ([Apple's guide](https://support.apple.com/guide/iphone/change-notification-settings-iph7c3d96bab/ios)).
+
+To see that it works, lock the phone and run `script.cave_notify` from **Developer tools, Actions**
+with a `title` and a `message`: the phone says that there is a message, not what it says. A watch or
+a car that repeats the phone's messages has a setting of its own.
+
 ### Buttons on the phone
 
 When **Notify service** names the Home Assistant app's notify action (`notify.mobile_app_...`),
@@ -1194,7 +1234,7 @@ Nothing has to be set up: the buttons come with the app's notify action.
 | Heating costs: readings due (the one request, with a time for the daily summary) | **Enter the value** | Opens the costs view, whose form takes the readings |
 | Airing (the airing reminder, below) | **Open dashboard** | Opens the page of the first room it names, with its risk. It changes nothing |
 | Camera: a movement (below), for a camera with a `live` entity | **Open live picture** | Opens the heating dashboard's "More" (`/cave-heating/more`), where the camera's card opens the live view. It changes nothing |
-| Holiday (holiday mode, below) | **Open dashboard** | Opens the start view of the heating dashboard (`/cave-heating/rooms`), whose entry to "More" leads to the holiday card, which moves the end of a late return. It changes nothing |
+| Holiday (holiday mode, below) | **Open dashboard** | Opens the start view of the heating dashboard (`/cave-heating/rooms`), whose entry to "More" leads to the holiday card, which moves the end of a late return and ends a holiday. It changes nothing |
 
 No other notification carries a button, and no button switches the heating, the cooling or the
 garage door: a change of the summer mode is undone on the dashboard, and the garage door never
@@ -1290,6 +1330,13 @@ Texts are in English and name the room by its Home Assistant area where the enti
 phone app, Low battery, Device unavailable and Heating problem carry the button **Open dashboard**
 ("Buttons on the phone", above).
 
+**Check not working.** Each of the five sensors is checked on its own. Should one of them fail
+(a fault in the package, or an entity whose attributes it cannot read), the other four go on, the
+failing one keeps what it last listed, and after about three minutes the UI shows "Check not
+working" with its name. It is not sent to the phone. The log (Settings, System, Logs) says why.
+Dismissed while the fault lasts, it comes back within a minute. Once the check works again,
+dismiss it for good.
+
 **The garage door** (only with `cave/garage.yaml`) notifies through the same script, with the
 title "Garage door", but from its integration `cave_garage` and at once, not through these
 sensors (concept section 13.3, rule G8): the door opened by the arrival rule; an arrival for
@@ -1304,7 +1351,9 @@ second push. The Shelly's device can also appear under **Device unavailable** af
 **Camera** (only with `cave/cameras.yaml`, concept section 20.3): while nobody is home, "Hall saw a
 movement at 14:30.", once somebody has had `wait_for_arrival` to be recognised and has not been, at
 most one per `quiet_for` and camera (C4, C5); and, when a camera's motion detection could not be
-switched, one message naming it (C3). Title "Camera", tags `cave_camera_motion_<id>` and
+switched, one message naming it (C3); and, with `network`, one
+when the camera is off the network while nobody is home, taken off again silently when it is back
+(C10, tag `cave_camera_offline_<id>`). Title "Camera", tags `cave_camera_motion_<id>` and
 `cave_camera_detection_<id>`, to the helper's phone or to each of the file's `recipients`. No
 message says whether anybody is home ([cameras.md](cameras.md#4-what-it-does)).
 
@@ -1486,12 +1535,16 @@ attribute `rooms` (the rooms of `heating.yaml` the reminder covers), so that a r
 twice; while the switch is unavailable, or without `window_reminder`, every room gets **Window
 left open** as before.
 
-**Holiday mode** (only with `holiday:` in `heating.yaml`) sends one notification per holiday
-through the same script, titled "Heating", with the id `cave_heating_holiday`, when the warm-up
-for the return begins (concept section 5.11; `custom_components/cave_heating/README.md`, "Holiday
+**Holiday mode** (only with `holiday:` in `heating.yaml`) sends a notification through the same
+script, titled "Heating", with the id `cave_heating_holiday`, when a holiday's warm-up for the
+return begins (concept section 5.11; `custom_components/cave_heating/README.md`, "Holiday
 mode"): "The warm-up has begun." When someone is home as it begins it says "The rooms follow their
-schedule again." A locked phone shows it to anybody, so it names no holiday and no time; the
-holiday's card shows them. It is not sent again for the same holiday, also not after a restart. On
+schedule again." When a holiday from the calendar begins while somebody is home, it says
+"Somebody is home, but the rooms are being kept cooler. If you do not want that, end
+it on the heating dashboard under "More"."; there, on the holiday's card, is the button "End
+holiday". One that begins in the night, as an all-day event does, is told at 08:00, if somebody is
+home then. A locked phone shows them to anybody, so they name no holiday and no time; the
+holiday's card shows them. Neither is sent again for the same holiday, also not after a restart. On
 the phone app it carries the button **Open dashboard** ("Buttons on the phone", above).
 
 **The mould guard** (only with `mould:` in `heating.yaml`) comes from `cave_heating` through the
@@ -1542,14 +1595,8 @@ stove, an iron or a tap, unless a plug in `also` tells.
 | `cave_heating_guest_question` | Only with `guest_mode.ask_new_devices`: ten minutes after a device joins the Wi-Fi that the router had not listed before, from 08:00 to 22:00, once a day at most; removed when guest mode goes on, or after a day ([guests](phone-and-remote.md#6-guests)) | `A new device is on the Wi-Fi. Is a guest staying?` |
 
 The text does not say that somebody left, but whoever knows this system can tell from the fact that
-the note came. So hide its text on a locked phone:
-
-- **Android:** the app's notifications follow the phone's setting for sensitive content, since their
-  visibility is `private` unless set otherwise. In the phone's settings for notifications, set the
-  lock screen to hide sensitive content
-  ([Companion app, basic notifications](https://companion.home-assistant.io/docs/notifications/notifications-basic/)).
-- **iPhone:** Settings, Notifications, Show Previews, "When Unlocked"
-  ([Apple's guide](https://support.apple.com/guide/iphone/change-notification-settings-iph7c3d96bab/ios)).
+the note came. So hide its text on a locked phone
+([what a locked phone shows](#what-a-locked-phone-shows)).
 
 It goes to `recipients`, or without them to the phone of the helper; the message is removed, from the
 interface and each phone, when somebody returns, the mode is taken back from `away`, nothing it named

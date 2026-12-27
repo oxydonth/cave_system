@@ -674,15 +674,15 @@ class WindowReminder:
         "Remind me in 15 min" makes the opening's next reminder due ``SNOOZE`` after the press,
         also after its last one, which it then follows with one more; "Stop reminding" sends
         none more for this opening. The later press wins. An action of another app, of a room
-        the reminder does not cover, or of an opening that has ended (closed, or closed and
-        opened again since) does nothing.
+        the reminder does not cover, of an opening that has ended (closed, or closed and opened
+        again since), or of one that nothing was sent for yet does nothing.
         """
         kind, separator, rest = action.partition(":")
         room_id, bar, opened = rest.partition("|")
         if not separator or not bar or kind not in (SNOOZE_ACTION, STOP_ACTION):
             return False
         opening = self.openings.get(room_id)
-        if opening is None or opening_id(opening.start) != opened:
+        if opening is None or opening_id(opening.start) != opened or not opening.sent:
             return False
         if kind == SNOOZE_ACTION:
             opening.due = now + SNOOZE

@@ -289,7 +289,7 @@ _ABSENT: Final = object()
 
 def _logged(key: str) -> str:
     """A notification as a warning names it. The ids of the note of work package 90, of the
-    holiday's warm-up and of guest mode say something of who is at home, so they are not
+    holiday and of guest mode say something of who is at home, so they are not
     written."""
     hidden = (LEAVING_KEY, HOLIDAY_KEY, GUEST_KEY, QUESTION_KEY)
     return "of this integration" if key in hidden else f"{DOMAIN}_{key}"
@@ -1395,7 +1395,7 @@ class HeatingRuntime:
         if not self._started:
             # Kept apart from the event subscriptions, which a reload renews.
             self._unsub_started = async_at_started(self.hass, self._on_started)
-        self._unsub_stop = self.hass.bus.async_listen_once(
+        self._unsub_stop = self.hass.bus.async_listen(
             EVENT_HOMEASSISTANT_STOP, self._on_home_assistant_stop
         )
         self._unsub_phone = self.hass.bus.async_listen(PHONE_ACTION_EVENT, self._on_phone_action)
@@ -1420,8 +1420,10 @@ class HeatingRuntime:
     def _on_home_assistant_stop(self, _event: Event) -> None:
         """Home Assistant stops without unloading its entries: count the outdoor temperature's
         running day up to now, so that the state file it writes last has it (S1, S8). Its source
-        is asked nothing more: the integrations are about to stop."""
-        self._unsub_stop = None
+        is asked nothing more: the integrations are about to stop. An event alone stops nothing:
+        the core's state says whether Home Assistant is stopping."""
+        if not self.hass.is_stopping:
+            return
         self._outdoor.retry.stop()
         if not self._started:
             return
@@ -1430,7 +1432,10 @@ class HeatingRuntime:
         self._save_if_changed()
 
     @callback
-    def _on_started(self, _hass: HomeAssistant) -> None:
+    def _on_started(self, hass: HomeAssistant) -> None:
+        if hass.state is not CoreState.running:  # the event alone is no start: wait for it
+            self._unsub_started = async_at_started(hass, self._on_started)
+            return
         self._unsub_started = None
         self._started = True
         self._enable_last_seen()

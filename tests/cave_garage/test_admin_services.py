@@ -1,8 +1,8 @@
 """Who may call the cave_garage services (concept section 10).
 
 Both ``reload`` and ``clear_problem`` change what the door does and require an administrator. A
-call with no user (the clear-problem button, an automation or an internal call) is allowed, as
-Home Assistant allows for its own admin services.
+call with no user (an automation or an internal call) is allowed, as Home Assistant allows for its
+own admin services. The clear-problem button is not this service: every login may press it.
 
 The refusal test fails if the admin gate is removed: a user who is not an administrator then
 clears the problem or reloads instead of being refused with ``Unauthorized``.

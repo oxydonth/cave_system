@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
-from homeassistant.core import CoreState, HomeAssistant, ServiceCall
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -289,6 +289,7 @@ async def test_nothing_says_that_somebody_is_home_and_nothing_is_sent(flat: Flat
     seen: list[tuple[str, str]] = []
     watched = (MODE, OCCUPIED, HOLIDAY, HOLIDAY_SWITCH)
 
+    @callback
     def changed(event: Any) -> None:
         if event.data["entity_id"] in watched:
             seen.append((event.data["entity_id"], event.data["new_state"].state))

@@ -1151,7 +1151,8 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
 
     def before_rooms(self, now: datetime, away: bool) -> None:
         """What the holiday does at an evaluation (H3, H5, H7), and the calendar read when it is
-        due (H1). Nothing is told or ended before Home Assistant has finished starting.
+        due (H1). Nothing is told or ended before Home Assistant has finished starting, and a
+        holiday that begins is not told from 22:00 to 08:00.
 
         Someone is home while ``binary_sensor.cave_home_occupied`` is on; with ``guest_mode``
         only the residents count (G6 of section 5.19). In a home without ``presence`` nobody is

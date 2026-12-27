@@ -565,6 +565,17 @@ def test_an_integration_or_a_file_the_script_does_not_know_stops_it(
         contracts.main(["--check"])
 
 
+@pytest.mark.parametrize(
+    ("file", "key"), [("laundry.yaml", "every_runs"), ("cooling.yaml", "every_hours")]
+)
+def test_the_keys_of_the_care_entries_are_read(file: str, key: str) -> None:
+    component = f"cave_{file.removesuffix('.yaml')}"
+    path = contracts.ROOT / "custom_components" / component / "schema.py"
+    found = contracts.module_names(path.read_text(encoding="utf-8"), path.name, file=file)
+
+    assert {"id", "task", key} <= {name.name for name in found if name.kind == f"key of {file}"}
+
+
 def test_what_the_code_does_not_name() -> None:
     schema = CODE["custom_components/cave_heating/schema.py"]
     const = CODE["custom_components/cave_heating/const.py"]

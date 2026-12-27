@@ -22,6 +22,9 @@ tells through ``script.cave_notify``.
 * A holiday is known by its end, the return: one from the calendar that was ended early, or whose
   warm-up was told, stays so while its end stays, also when the calendar's answer no longer holds
   an event merged into its start (H5, H7).
+* A holiday from the calendar that begins to act while someone is home is told once, with where to
+  end it (H7): unlike the dashboard's, it was set elsewhere, perhaps weeks before. In the night
+  nothing is told: that is decided at 08:00.
 
 It never changes the home mode or a room's state: all it gives is a target for rows 4b and 4c.
 """
@@ -58,6 +61,10 @@ TITLE: Final = say("heating_title")
 BUTTONS: Final = ({"action": "URI", "title": say("open_dashboard"), "uri": "/cave-heating/rooms"},)
 # Holidays ended early or told longer ago than this after their end are forgotten (H8).
 FORGET_AFTER: Final = timedelta(days=30)
+# H7: from the first to the second nothing is told of a calendar's holiday that begins; an all-day
+# event begins at midnight.
+QUIET_FROM: Final = time(22)
+QUIET_UNTIL: Final = time(8)
 # What a restored date may be (H8): anything else cannot be real.
 _YEARS: Final = (2000, 2999)
 
@@ -222,6 +229,9 @@ class Holiday:
         self.spans: tuple[Span, ...] = ()
         self.done: set[Span] = set()
         self.told: set[Span] = set()
+        # The calendar's holidays that have begun to act and for which it is decided whether that
+        # was told (H7).
+        self.entered: set[Span] = set()
         # The warm-ups that have begun: each from its beginning to its holiday's end (H3).
         self.begun: set[Span] = set()
         # H3: when the rooms need the warm-up to begin for a return at the first argument, as they
@@ -236,6 +246,7 @@ class Holiday:
         if (config.calendar, config.title) != (self.config.calendar, self.config.title):
             self.spans = ()
             self.done = set()
+            self.entered = set()
         self.config = config
 
     # --- The phases (H2, H3) --------------------------------------------------------------------
@@ -336,6 +347,9 @@ class Holiday:
         if (needed := self._needed(now)) is not None:
             # Needed by now: the rooms have cooled in this evaluation, and the next one begins it.
             moments.append(max(needed[1], now + timedelta(seconds=1)))
+        current, morning = self.current(now), self._quiet_until(now)
+        if current is not None and morning is not None and self._undecided(current):
+            moments.append(morning)
         for span, _source in self._candidates():
             moments += [span.start, self.over_at(span)]
             if (begins := self.warmup_from(span)) is not None:
@@ -349,10 +363,11 @@ class Holiday:
         """Bring the holiday to ``now``. ``home`` is True while someone is home, False while
         nobody is, None in a home without presence, where nobody is ever known to come home.
 
-        The dashboard's holiday that is over switches itself off. A warm-up seen for the first
-        time is told once (H7); someone home during it ends every holiday in effect at once, as
-        the end button does, so that a longer one from the calendar under it does not take over
-        with someone home (H5).
+        The dashboard's holiday that is over switches itself off. One from the calendar that is
+        first seen to act by day is told once when someone is home then, and not later when
+        someone comes (H7). A warm-up seen for the first time is told once (H7); someone home
+        during it ends every holiday in effect at once, as the end button does, so that a longer
+        one from the calendar under it does not take over with someone home (H5).
         """
         self._forget(now)
         notes: list[Notification] = []
@@ -361,7 +376,13 @@ class Holiday:
             self.armed = False
         self._begin(now)
         current = self.current(now)
-        if current is None or current.phase is not Phase.WARMUP:
+        if current is None:
+            return notes
+        if self._undecided(current) and self._quiet_until(now) is None:
+            self.entered.add(current.span)
+            if home and current.phase is Phase.HOLIDAY:
+                notes.append(Notification(KEY, TITLE, say("holiday_begun")))
+        if current.phase is not Phase.WARMUP:
             return notes
         if not _known(current.span, self.told):
             self.told.add(current.span)
@@ -369,6 +390,18 @@ class Holiday:
         if home:
             self.end_now(now)
         return notes
+
+    def _undecided(self, current: Effective) -> bool:
+        """H7: a holiday from the calendar acts, and it is not decided yet whether to tell it."""
+        return current.source is Source.CALENDAR and not _known(current.span, self.entered)
+
+    def _quiet_until(self, now: datetime) -> datetime | None:
+        """The end of the night ``now`` lies in, or None by day."""
+        local = now.astimezone(self.zone)
+        if QUIET_UNTIL <= local.time() < QUIET_FROM:
+            return None
+        day = local.date() + timedelta(days=local.time() >= QUIET_FROM)
+        return datetime.combine(day, QUIET_UNTIL, self.zone).astimezone(UTC)
 
     def _begin(self, now: datetime) -> None:
         """H3: begin the warm-up of the holiday in effect when its lead or the rooms ask for it,
@@ -429,6 +462,7 @@ class Holiday:
 
         self.done = {span for span in self.done if keep(span)}
         self.told = {span for span in self.told if keep(span)}
+        self.entered = {span for span in self.entered if keep(span)}
 
     def stamp(self, value: datetime) -> str:
         """A moment as a refusal's message says it in either language, in local time:
@@ -498,6 +532,7 @@ class Holiday:
             "spans": spans(self.spans),
             "done": spans(self.done),
             "told": spans(self.told),
+            "entered": spans(self.entered),
             "begun": spans(self.begun),
         }
 
@@ -524,6 +559,7 @@ class Holiday:
         if (data.get("calendar"), data.get("title")) == (self.config.calendar, self.config.title):
             self.spans = tuple(_spans(data.get("spans")))
             self.done = set(_spans(data.get("done")))
+            self.entered = set(_spans(data.get("entered")))
 
     def dashboard_ready(self) -> bool:
         """Whether the dashboard's dates make a holiday: both set, the end after the start."""

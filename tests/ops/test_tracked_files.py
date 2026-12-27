@@ -182,10 +182,14 @@ def test_home_assistant_configuration_has_the_hooks_of_the_work_packages(repo_ro
     # The lamps' generated automations (concept section 18.4): a directory that may be missing.
     assert config["automation cave"] == "cave/.automations"
     # What the system needs on top of Home Assistant's core set, and nothing that phones home.
-    assert {"history", "logbook", "sun", "mobile_app", "zeroconf", "ssdp"} <= set(config)
-    assert not {"cloud", "homeassistant_alerts", "go2rtc", "stream", "bluetooth", "usb"} & set(
-        config
-    )
+    assert {"history", "logbook", "sun", "mobile_app", "zeroconf"} <= set(config)
+    left_out = {"cloud", "homeassistant_alerts", "go2rtc", "stream", "bluetooth", "usb"}
+    # Devices are entered by their address. tests/packages/test_discovery.py: also not brought in
+    # by an integration that is loaded.
+    left_out |= {"dhcp", "ssdp"}
+    assert not left_out & set(config)
+    # A camera's recordings never reach FFmpeg (concept section 20, rule C9).
+    assert config["ffmpeg"] == {"ffmpeg_bin": "/bin/false"}
     # The stack job reads these two log lines.
     assert config["logger"]["logs"]["homeassistant.setup"] == "info"
     assert config["logger"]["logs"]["homeassistant.bootstrap"] == "info"
@@ -282,8 +286,8 @@ def test_the_broker_starts_through_its_entry_point_with_the_images_command(repo_
     assert "./mosquitto:/mosquitto/config:ro" in service["volumes"]
     script = (repo_root / "mosquitto/entrypoint.sh").read_text()
     assert "rm -f /mosquitto/acl\ncp /mosquitto/config/acl /mosquitto/acl\n" in script
-    assert "chown mosquitto:mosquitto /mosquitto/acl\n" in script
-    assert "chmod 0600 /mosquitto/acl\n" in script
+    # The mode first: root without FOWNER cannot change the mode of the broker's own file.
+    assert "chmod 0600 /mosquitto/acl\nchown mosquitto:mosquitto /mosquitto/acl\n" in script
     # The image's own entry point and command (eclipse-mosquitto 2.0), run last.
     assert script.rstrip().endswith(
         "exec /docker-entrypoint.sh /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf"

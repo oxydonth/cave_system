@@ -9,6 +9,12 @@
 #
 # tests/security/test_service_access.py compares this with the code. Who adds a service, or
 # changes who may call it, changes its line here in the same pull request.
+#
+# A button of an integration is an entity and no service of this table: every logged-in user may
+# press it, also one that does the same as an administrator's service (concept section 10).
+#
+# other_integrations: services of Home Assistant's own integrations that one of ours registers
+# again for administrators; `*` is every service of the domain.
 services:
   cave_batteries:
     reload: administrator
@@ -49,3 +55,6 @@ services:
   cave_push:
     send: any user
   cave_update: {}
+other_integrations:
+  cave_parcels:
+    imap.*: administrator  # the parcels' mailbox, concept section 19.3, P11

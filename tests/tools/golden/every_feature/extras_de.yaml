@@ -329,6 +329,10 @@ views:
         **Grundriss** · Nicht eingerichtet
         Zeichnet Räume, Lampen und Geräte der Wohnung.
         `cave/plan.yaml` · Anleitung: `docs/dashboard-and-notifications.md`
+
+        **Einkaufsliste und Termine** · Nicht eingerichtet
+        Die Datei für die Einkaufsliste und die Termine.
+        `cave/household.yaml` · Anleitung: `docs/shopping-list.md`
   - type: grid
     cards:
     - type: markdown

@@ -1,6 +1,5 @@
-"""Tests added for the fourth review of pull request #10, beyond the reviewer's own
-(test_restore_repeats.py, test_apply_lock_after_root.py): `cave restore --undo`, a failed repeat,
-`.env` quoting, and links onto the directories that hold the commands' own records."""
+"""Added for the fourth review of pull request #10: `cave restore --undo`, a failed repeat, `.env`
+quoting, and links onto the directories that hold the commands' own records."""
 
 from __future__ import annotations
 
@@ -15,7 +14,7 @@ from cave_ops.commands import _server, restore
 from cave_ops.envfile import load_env, parse_env, quote_value
 
 from .test_backup import archives, backups  # noqa: F401  (backups is a fixture)
-from .test_review3_fixes import make_archive
+from .test_restore_archive_trust import make_archive
 
 OLD = "v2026.11.14.1"
 

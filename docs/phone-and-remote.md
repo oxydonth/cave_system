@@ -20,6 +20,8 @@ The official Home Assistant app is free and open source. It needs iOS 16.4 or ne
 
 Away from home the app needs the VPN of part 4; until you set it up it works only on the home network.
 
+**A phone or tablet is lost?** It stays signed in until you end its login: [when-a-secret-leaks.md](when-a-secret-leaks.md#a-phone-is-lost-or-stolen).
+
 ## 2. Notifications on the phone
 
 The system sends every notification through one script, `script.cave_notify`. It always creates a notification inside Home Assistant. It also sends one to your phone when the helper `input_text.cave_notify_service` holds the name of the phone's notify action. The helper holds one name, so only one phone receives notifications; a second phone sees them only inside Home Assistant.
@@ -36,10 +38,11 @@ To enter it:
 1. Open **Settings**, **Devices & services**, **Helpers**.
 2. Search for `input_text.cave_notify_service` and open it. Enter the full name, for example `notify.mobile_app_pixel_8`, and save. What you enter stays across restarts and updates.
 3. To test, run `script.cave_notify` from **Developer tools**, **Actions** with a `title` and a `message`. The phone should show it within seconds.
+4. Hide the messages' texts on the locked phone: [what a locked phone shows](dashboard-and-notifications.md#what-a-locked-phone-shows). A second phone that gets messages needs it too.
 
 Because the helper names the app's own notify action, some notifications arrive with buttons, on Android and on an iPhone alike: **Open dashboard** on a low battery, a device unavailable and a heating problem, and **Remind me in 15 min** and **Stop reminding** on the window reminder. A press travels from the app to Home Assistant as the app's own requests do, so away from home only while the VPN is connected (part 4). [Buttons on the phone](dashboard-and-notifications.md#buttons-on-the-phone) lists them all. Any other notify action in the helper, a notify group for example, gets the same notifications without buttons.
 
-Notifications to a phone away from home pass through Apple's or Google's push service. This is the only place the internet is involved. If it is down, the notification still appears in Home Assistant, and the push is [sent again for a while](dashboard-and-notifications.md#a-push-that-could-not-be-delivered).
+Notifications to a phone away from home pass through Apple's or Google's push service. If it is down, the notification still appears in Home Assistant, and the push is [sent again for a while](dashboard-and-notifications.md#a-push-that-could-not-be-delivered).
 
 ## 3. Presence: setting the heating back when nobody is home
 
@@ -52,7 +55,7 @@ Do this before `./cave bootstrap`, because the integration's setup needs it.
 1. In the FRITZ!Box interface go to **Home Network**, **Network**, **Network settings**, then **Access Settings in the Home Network**, and switch on both **Permit access for apps** (TR-064) and **Transmit status information over UPnP**.
 2. Create a separate user for Home Assistant: **System**, **FRITZ!Box Users**, **Users**, **Add User**. Give it both the **FRITZ!Box Settings** permission (FRITZ!Box Tools needs it) and the **Smart Home** permission (the FRITZ!SmartHome integration needs it; without it a FRITZ!Smart Thermo never appears). The two integrations share one login, the one in `.env` (`CAVE_FRITZ_USER`, `CAVE_FRITZ_PASSWORD`).
 
-If you gave the credentials in `.env`, `./cave bootstrap` adds the integration. If the box refuses it, the bootstrap still sets up everything else and exits 0, and its last line says that presence from the FRITZ!Box is not set up and why; [install.md](install.md#the-fritzbox-user) says what to change for each reason. Then run `./cave bootstrap` again: it looks at FRITZ!Box Tools on every run. If you gave no credentials, add FRITZ!Box Tools yourself under **Settings**, **Devices & services**, **Add integration**.
+If you gave the credentials in `.env`, `./cave bootstrap` adds the integration. If the box refuses it, the bootstrap still sets up everything else and exits 0, and its last line says that presence from the FRITZ!Box is not set up and why; [install.md](install.md#the-fritzbox-user) says what to change for each reason. Then run `./cave bootstrap` again: it looks at FRITZ!Box Tools on every run. If you gave no credentials, add FRITZ!Box Tools yourself under **Settings**, **Devices & services**, **Add integration**, with the name `fritz.box` as its host rather than a number.
 
 ### 3.2 Keep the phone's Wi-Fi address fixed
 
@@ -178,12 +181,16 @@ The button is missing while somebody counts as home (unless the home mode is `aw
 | Every heating control: schedules, window pause, away, boost | Updating the system (the server pulls releases from GitHub) |
 | The web UI and the phone app at home | Push notifications to a phone outside the home (through Apple's or Google's service) |
 | Presence through the FRITZ!Box | The VPN from outside, and MyFRITZ! name lookup |
-| Notifications inside Home Assistant | |
+| Notifications inside Home Assistant | Optional parts, such as the weather, the parcels and the camera |
 | Radiators keep their last setpoint and frost protection even if the server is off | |
+
+Every connection that leaves the home, and who learns what by it, is in [the concept's table](concept.md#101-what-leaves-the-home-and-what-comes-in).
 
 ## 6. Guests
 
 If somebody stays with you, one switch keeps the home running after you have left: heating, lamps and cooling go on as with somebody home. It needs a helper of yours and one block in `heating.yaml`.
+
+**The Wi-Fi first.** Give guests the router's guest Wi-Fi and not the password of yours: in the FRITZ!Box **Wi-Fi**, **Guest Access**. Their devices then have the internet and nothing of the home network: not the server, the plugs or the TV. A guest needs none of these: the lamps and rooms go on by themselves, and what a guest should switch, switch for them or on the wall tablet.
 
 1. In Home Assistant: **Settings > Devices & services > Helpers > Create helper > Toggle**, name it for example "Guest mode". A helper that already is a guest room's `schedule` does as well.
 2. In `cave/heating.yaml`, at the top level, then `sudo -u cave ./cave apply`:
@@ -219,7 +226,7 @@ rooms:
 
 Once every listed phone has been gone for `away_delay`, that room is at the away temperature, also while a holiday waits, and it follows its schedule again when one of you is back. A temperature you set in it meanwhile stays until then. It needs `presence`, and it is refused together with `follows_away: false`. Only its heating follows your phones: its lamps and cooling go on. The start view's sentence under the switch still says that the heating goes on. Before going back to a release without this key, take it out.
 
-**Messages.** Ten minutes after you have left (from 22:00 to 06:00 after `away_delay`) one message says that guest mode is on. At most one a day, never lost, only later: if the day's message has been used and the residents are still gone while guest mode is on, it comes at 08:00 the next morning, once, and never between 22:00 and 08:00; a phone that is back or guest mode going off cancels it. After `remind_after` days a reminder comes in the evening, and again after as many days. They also stand in the notification list of everybody signed in, the wall tablet too. To hide message texts on a locked phone, see [dashboard and notifications](dashboard-and-notifications.md).
+**Messages.** Ten minutes after you have left (from 22:00 to 06:00 after `away_delay`) one message says that guest mode is on. At most one a day, never lost, only later: if the day's message has been used and the residents are still gone while guest mode is on, it comes at 08:00 the next morning, once, and never between 22:00 and 08:00; a phone that is back or guest mode going off cancels it. After `remind_after` days a reminder comes in the evening, and again after as many days. They also stand in the notification list of everybody signed in, the wall tablet too. To hide the texts on a locked phone, see [what a locked phone shows](dashboard-and-notifications.md#what-a-locked-phone-shows).
 
 **Forgotten on**, the home is heated and cooled, the camera does not watch and a holiday's warm-up does not run, until somebody acts on a message. **Forgotten off**, everything is set back after the away delay; you can switch it on from afar over the VPN.
 
@@ -230,6 +237,7 @@ It needs FRITZ!Box Tools with "Enable network device tracking" on (**Settings > 
 - It asks ten minutes after the device joins, from 08:00 to 22:00, else the next morning; once a day at most, and once for several devices that come together. The message is removed when you switch guest mode on, or after a day.
 - It does not ask while guest mode is on, about a device it asked about in the last 12 months, about what joins while Home Assistant starts or in the first hour after adding the router's integration, or when more than five come at once (a new or reset router).
 - Not every guest is asked about: not one who does not use the Wi-Fi, nor one whose device the router still knows, nor one whose phone the box lists before it has given it an address, nor one who arrives while an earlier question stands (their device is taken as part of it, and not asked about for 12 months). A new plug or television of yours asks too. So does a device of your own that the box had forgotten.
+- On the guest Wi-Fi: the FRITZ!Box lists its devices as well. Whether the question comes for them has not been tried; see it once with a device of your own.
 - Away from home the message arrives, but the dashboard opens only over the VPN.
 
 To see that it works, join a device that has never been on the Wi-Fi.

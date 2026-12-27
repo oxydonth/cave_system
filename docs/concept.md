@@ -25,6 +25,7 @@ How the build is split up is in [work-packages.md](work-packages.md).
 - 21.3 Bin days: configuration and entities
 - 22.5 Official weather warnings: configuration and entities
 - 23.3 The TV: configuration and entities
+- 24.3 The shopping list and the appointments: configuration and entities
 
 ## 1. What we are building
 
@@ -39,7 +40,7 @@ Requirements, referenced by ID in the work packages:
 
 | ID | Requirement |
 |---|---|
-| R1 | **Local.** Every control path works with the internet unplugged. The internet is used only to fetch updates, optionally for phone push notifications, and once when the air conditioner is added, to fetch its local key from Midea's cloud (section 14.1; subject to the owner's answer in section 14.6), and, in a home with parcels, to read the mailbox that the parcel messages are forwarded to, which is read only and controls nothing (section 19), and optionally for the outdoor temperature from Met.no (section 5.7): Home Assistant's own Met.no integration asks Met.no's forecast service about every three to four hours, more often only after a failed request: after a failed refresh at most every five minutes and no sooner than `PyMetno`'s wait after the failure allows; while the entry cannot be set up (Home Assistant started without internet), at each of Home Assistant's retries of the set-up, after 5, 10, 20, 40, 80, 160 and 320 seconds and then every 10 minutes, each with a new `PyMetno` that has no wait to keep (section 5.7). It sends the home's location rounded to two decimals (about a kilometre) and its elevation rounded to 10 m, and Met.no logs the request with the home's public IP address. The summer mode also reads the hourly forecast that the same answer carries (section 5.7, S10): nothing more is asked or sent. The automatic summer mode is driven by it, but no control path needs it: while Met.no cannot be reached the outdoor temperature is unavailable, the summer mode switches nothing off and after three days without it returns its own `off` to `auto`, the rooms are controlled as before, and the costs fall back to their table of monthly means. Optionally, for the official weather warnings (section 22), Home Assistant's own DWD integration asks the German weather service every 15 minutes with the municipality's warn cell ID, so that the service learns the ID and the home's public IP address; no control path needs it. Optionally, for an indoor camera (section 20), Home Assistant's own Ring integration talks to Ring's cloud, receives motion events through Google's push service (`mtalk.google.com`, port 5228), and each device that shows the live picture asks Home Assistant's default STUN server and Ring; none of it has any part in the heating or any other control path. Optionally, in a home with bin days whose `bins.yaml` has the field `form` (section 21), the server asks the city's web form for the calendar of the home's address, about once a month, once a day while the dates run out, sending the street and house number to the host of the configured address and nowhere else; it too has no part in the heating or any other control path, and without it the dates that are known stay. One exception the system cannot prevent: an entry moved on Home Assistant's map, or a Met.no entry added by hand, sends the location as typed, unrounded; `cave bootstrap` reports either (section 5.7). In a home with `pollen:` in `dwd.yaml` it is also used to fetch the German weather service's pollen file, about once a day (section 22.7). |
+| R1 | **Local.** Every control path of the heating, the garage door, the cooling and the lamps works with the internet unplugged. The internet is used only for what the first table of [section 10.1](#101-what-leaves-the-home-and-what-comes-in) lists: the server's updates and the integrations' icons in every home, push notifications to a phone, and optional parts, each off until the household sets it up. |
 | R2 | **Heating first.** Per-room radiator control with schedules, window-open pause, away setback and boost. Thermostats that accept an external temperature (Sonoff, Bosch) regulate on the room sensor instead of the sensor next to the hot radiator; FRITZ! thermostats regulate on their own sensor, which the FRITZ!Box corrects from a FRITZ!Smart Control 440 room sensor where the room has one; with a room sensor the FRITZ!Box cannot use, such as a Bluetooth one, `cave_heating` corrects the target it sends them instead, where the room asks for it (section 5.13). |
 | R3 | **Connects to every recommended product** in section 3. Each has a simulated counterpart, device integration tests exercise each one through Home Assistant, and the same checks can be run against the real device. |
 | R4 | **Web UI.** Home Assistant's frontend plus a heating dashboard generated from the room configuration. |
@@ -69,7 +70,12 @@ Section 11 says how each could be added later.
 | Deployment | The server **pulls** tagged releases from GitHub | No inbound access to the home network, no credentials for the home in GitHub. | A self-hosted Actions runner or SSH push from GitHub into the home. |
 | Versions | Everything pinned; upgrades arrive as pull requests; CI gates them | Upgrades are the main source of breakage for a custom integration. | Floating tags such as `stable` or `latest`. |
 
-Pinned versions at the time of writing: Home Assistant 2026.12.2 (moved by hand together with the test library, as work package 15 moved it to 2026.11.3; the tests run against the same release through Home Assistant's own test library `pytest-homeassistant`, whose release numbers follow Home Assistant's, and which replaced the community's `pytest-homeassistant-custom-component` when that was retired in November 2026), Zigbee2MQTT 2.14.3, Mosquitto 2.0.22, Python 3.14 for development and inside the Home Assistant container.
+Pinned versions at the time of writing: Home Assistant 2026.12.2 (moved by hand together with the test library, as work package 15 moved it to 2026.11.3; the tests run against the same release through Home Assistant's own test library `pytest-homeassistant`, whose release numbers follow Home Assistant's, and which replaced the community's `pytest-homeassistant-custom-component` when that was retired in November 2026), Zigbee2MQTT 2.14.3, Mosquitto 2.0.23, Python 3.14 for development and inside the Home Assistant container.
+
+**What goes into YAML and what into Python.**
+An automation, generated by `tools/` or written in a package of `homeassistant/packages/`, takes a trigger, a few conditions and an action, and remembers nothing of its own.
+What has states, waits more than once on the way, or has to remember something, also across a restart, goes into an integration: there the rules are a pure module with unit tests, while a sequence put together from template strings can only be tested through Home Assistant.
+The notification package, and the TV's automations for the welcome and for a film (section 23), are past this line already: they stay as they are until they are next changed, and are no pattern for something new.
 
 ## 3. Hardware
 
@@ -313,7 +319,7 @@ Each command is its own module, so work packages add commands without touching e
   It holds the lock while it makes the copy and checks; the copy is removed afterwards.
   Run as root, it makes the copy in its own `CAVE_DATA/.cave/ops/check`; run as the service user, in `CAVE_DATA/.cave/check`, which like the lock and `.cave/ops` is in no snapshot and no backup, and it leaves out the files that only root may read and names them.
 - **`version`.** Prints the release that is checked out and the image versions.
-- **`apply`.** Validates `cave/heating.yaml`, `cave/costs.yaml` against it where that file exists, `cave/garage.yaml` where that file exists, `cave/cooling.yaml` against `cave/heating.yaml` where that file exists, `cave/lamps.yaml` against `cave/heating.yaml`, and `cave/garage.yaml` in a home with a garage door, where that file exists, `cave/laundry.yaml` where that file exists, `cave/parcels.yaml` where that file exists, `cave/bins.yaml` where that file exists, `cave/dwd.yaml` where that file exists, `cave/batteries.yaml` where that file exists, `cave/tv.yaml` against `cave/heating.yaml`, and `cave/lamps.yaml` in a home with lamps, where that file exists, and `cave/plan.yaml` against `cave/heating.yaml` and, where those files exist, `cave/lamps.yaml`, `cave/laundry.yaml` and `cave/tv.yaml`, where that file exists; it refuses a `www/cave` of the owner's that holds anything.
+- **`apply`.** Validates `cave/heating.yaml`, `cave/costs.yaml` against it where that file exists, `cave/garage.yaml` where that file exists, `cave/cooling.yaml` against `cave/heating.yaml` where that file exists, `cave/lamps.yaml` against `cave/heating.yaml`, and `cave/garage.yaml` in a home with a garage door, where that file exists, `cave/laundry.yaml` where that file exists, `cave/parcels.yaml` where that file exists, `cave/bins.yaml` where that file exists, `cave/dwd.yaml` where that file exists, `cave/batteries.yaml` where that file exists, `cave/tv.yaml` against `cave/heating.yaml`, and `cave/lamps.yaml` in a home with lamps, where that file exists, `cave/household.yaml` against `cave/heating.yaml` where that file exists (section 24), and `cave/plan.yaml` against `cave/heating.yaml` and, where those files exist, `cave/lamps.yaml`, `cave/laundry.yaml` and `cave/tv.yaml`, where that file exists; it refuses a `www/cave` of the owner's that holds anything.
   In a home with a camera it validates `cave/cameras.yaml` too, against `cave/heating.yaml` and, where they exist, `cave/garage.yaml`, `cave/lamps.yaml` and `cave/laundry.yaml` (section 20.4).
   If all are valid: stores them as the applied copies, takes the dates of `cave/bins.ics` where `cave/bins.yaml` exists (section 21) (and removes the applied copy of an optional file whose edited file is gone), regenerates the dashboard and the lamps' automations (4.5) from them, and tells Home Assistant to reload `cave_heating`, `cave_costs` while costs are or were configured, `cave_garage` while a garage door is or was configured, whose reload restarts the door only when the applied copy differs from what runs, `cave_cooling` while cooling is or was configured, whose reload likewise changes nothing when the applied copy reads the same, `cave_laundry` while laundry is or was configured, whose reload likewise changes nothing when the applied copy reads the same, `cave_parcels` while parcels are or were configured, whose reload only reads the mailbox again when the applied copy reads the same, `cave_bins` while bins are or were configured, whose reload takes the dates anew, `cave_dwd` while weather warnings are or were configured, whose reload changes nothing when the applied copy reads the same, `cave_batteries` while the battery forecast is or was configured, likewise, and its automations while lamps are or were configured, or the generated automations differ from what it was last told to load.
   If any is not: reports the errors and changes nothing.
@@ -329,7 +335,8 @@ Each command is its own module, so work packages add commands without touching e
   A dashboard or automations that are not the ones the checked-out release makes, or automations Home Assistant was not told to load (a regeneration or a reload cut off, failed or refused, a restore), are made again, and loaded, by `update --recover` and by a run that installs nothing.
   A failed regeneration is notified once per release and changes no outcome; a reload that Home Assistant does not take is said in the journal and tried again by the next run.
   `update --check`, the release check, fetches the release tags and writes the release file without installing or stopping anything, as the service user; `update --request`, the request service, carries out a request from Home Assistant, an install of exactly the release it showed or a check (4.6).
-  `status` also shows the newest available release, whether the Install button is set up, and the last request.
+  `status` also shows the newest available release, whether the Install button is set up, and the last request, and, when an entry of the FRITZ! integrations in Home Assistant has another address than `CAVE_FRITZ_HOST`, both addresses; a name and the number it resolves to are the same one.
+  When Home Assistant has an entry of an integration that sends raw packets (Ping, Nmap Tracker) and its container has no `NET_RAW`, a line `Raw packets` says so (section 10).
 - **`backup`, `restore`.** Archives and restores the state, `.env` and the local `compose.override.yaml`; `backup` keeps the archives by the rules of section 11, makes room for the new one and records what it saw (4.2).
   A restore completes the broker's logins as `update` does, under the lock it holds, so that a backup from before them ends with every login.
 - **`offsite`.** Run by a timer at 04:15, only where set up (section 11, `docs/offsite.md`): encrypts the newest finished backup with `age` for the owner's key, uploads it with `rclone` as the user `cave-offsite` under a temporary name, reads it back, compares its checksum, renames it, then deletes what the retention does not keep; once a month and with `--check` it downloads the newest file and unpacks and checks it in a private directory.
@@ -357,7 +364,10 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   An update whose integration is listed but did not set up is therefore rolled back.
   Without the token, recovery mode cannot be told from normal operation.
 - **Notifications from scripts.** A call to `script.cave_notify` (section 6) over Home Assistant's REST API; if that script does not exist yet, `persistent_notification.create`.
-  The script's fields are `title` and `message`, and, optional, `notification_id`, `copy`, `actions` (the buttons of section 6), `tag` (the phone app's tag, section 6) and `later` (the copy may wait for the daily summary, section 6); `script.cave_notify_clear`, with the optional fields `notification_id`, `tag` and `notify_service`, removes such a notification again (section 6); `cave` uses `title` and `message`, and `later: true` for two results only: a backup whose message is made of nothing but `backup.written` and, where they apply, `backup.pruned`, `backup.copied` and `backup.same_directory`, and an update that ended as installed with neither a note nor an unwritten record.
+  A call of the script that Home Assistant answers with an error is written to the journal and shown with `persistent_notification.create`, so in the UI only; it does not count as delivered, so what is tried again until it is delivered still is.
+  A call without an answer (a time limit, a lost connection) is not shown a second time: the script may have run.
+  The messages that are tried again (a failed dashboard, the off-site backup's) carry a `notification_id`, so that the tries replace each other.
+  The script's fields are `title` and `message`, and, optional, `notification_id`, `copy`, `actions` (the buttons of section 6), `tag` (the phone app's tag, section 6) and `later` (the copy may wait for the daily summary, section 6); `script.cave_notify_clear`, with the optional fields `notification_id`, `tag` and `notify_service`, removes such a notification again (section 6); `cave` uses `title` and `message`, `notification_id` for the messages it tries again, and `later: true` for two results only: a backup whose message is made of nothing but `backup.written` and, where they apply, `backup.pruned`, `backup.copied` and `backup.same_directory`, and an update that ended as installed with neither a note nor an unwritten record.
   Every other message of `cave`, and `persistent_notification.create`, is sent without it; a script that does not know the field ignores it.
   For the phone app the copy and the clear go through `cave_push.send` (fields `action`, a `notify.mobile_app_...`, and `data`; internal; optional `notification_id`, `later` and `named`, the last two only to a `cave_push` whose state `cave_push.ready` has the attribute `later`), which sends a failed push again and holds what can wait while the helper `input_text.cave_notify_summary_at` (`HH:MM`, 06:00 to 21:59, at most 5 characters, without `initial`; empty: at once) holds a time (section 6).
   Always also a line in the system journal.
@@ -389,16 +399,17 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   `status` shows it while the stack does not run; `cave watch` raises no alert for a stopped stack while it exists, and removes one that containers outlive by more than five minutes.
   Like the lock and `.cave/ops`, it is in no snapshot and no backup.
 - **Home description.** Edited file: `CAVE_DATA/homeassistant/cave/heating.yaml`.
-  Applied copy: `cave/.applied/heating.yaml` next to it, written only through one shared function that validates first, used by `init`, `apply` and `demo`.
+  Applied copy: `cave/.applied/heating.yaml` next to it, written by `apply` and `demo` only after its validator has passed; `init` stores the starter file as it is, which the release tracks and which is known to be valid.
   `cave_heating` reads only the applied copy.
   Each optional file of the table below has an edited file `cave/<file>` and an applied copy `cave/.applied/<file>`.
   `apply`, and `demo` where the demo has such a file, write the copy only after the file was validated against the files the table names, as they are applied with it; `apply` removes it when the edited file is gone.
   An integration reads only the applied copy of its own file; the dashboard generator reads the applied copies too.
   The demo has no mailbox and asks no weather service.
   `cave_costs` reads, besides its applied copy, only the room ids and names of the applied `heating.yaml` and the ids and names of the cooled rooms of the applied `cooling.yaml`; `cave_cooling` reads only the rooms and thermostats of the applied `heating.yaml`.
+  It refuses one whose `version` it does not know, rather than find no thermostat in it (rule C1).
   No integration reads the lamps', the cameras', the floor plan's or the TV's file (`cave_heating` never reads the lamps'); the dashboard generator reads only their applied copies.
   Of the lamps' it reads the remote's mappings (`remote`) too, and, of the applied `heating.yaml`, the rooms with their `follows_away`, the watched rooms, `presence` and `holiday` (section 18.4).
-  The floor plan's is for the plan view of section 6, the TV's for what section 23.3 says.
+  The floor plan's is for the plan view of section 6, the TV's for what section 23.3 says, the household's for the shopping list's and the appointments' cards and automation (section 24).
   With the bins' applied copy go `cave/.applied/bins-dates.json`, the dates that `apply` and `demo` take from `cave/bins.ics`: `cave_bins` reads only these two applied files, and `apply` removes both (section 21.3).
 - **Validator.** Every home file has a validator, run in a one-off Home Assistant container with `/config` as the working directory, so it also works while Home Assistant is down.
   Exit status 0 means valid; otherwise the messages name what is wrong.
@@ -414,6 +425,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   With `--calendar` it reads the calendar from standard input (section 21.3); only `apply` and `demo` call it so.
   The weather warnings': `python -m custom_components.cave_dwd.validate <file>` the same way, its messages naming the field and never quoting a value.
   The battery forecast's: `python -m custom_components.cave_batteries.validate <file>`, likewise.
+  The household's: `python3 /cave/tools/household.py <file> --heating <heating.yaml>`, beside the dashboard generator, the same way, exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the field (section 24.3).
   The floor plan's: `python3 /cave/tools/plan.py <file> --heating <heating.yaml> [--lamps <lamps.yaml>] [--laundry <laundry.yaml>] [--tv <tv.yaml>] [--edited]`, beside the dashboard generator, the same way as the lamps', with `--lamps`, `--laundry` and `--tv` where those files exist, exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the floor, room, lamp or machine and the field.
   `--edited` is passed by `apply` and `demo` and refuses a file of version 1; without it, for an applied copy, such a file passes with a line that says so.
   `cave restore` runs each of them on the applied copies it has put in place, with the release checked out, before it starts the stack, reports a copy that is rejected, and still starts the stack.
@@ -429,7 +441,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
 - **Release file and update request.** Section 4.6 gives every key's meaning and the rules.
   `CAVE_DATA/.cave/update/status/release.json`: one JSON object, `format` 1, with `written`, `checked`, `installed`, `latest`, `failed`, `notes`, `notes_url`, `auto_update`, `button` (`state` and `concerned`), `run` and `restarts`; written by `cave update` while it holds the lock and by the release check, under a temporary name renamed into place.
   A reader that does not know `restarts` ignores it, and `cave_update` reads a file without it as not knowing what installing restarts.
-  `last-request.json` next to it: `format` 1, `id`, `kind`, `release`, `taken`, `waiting`, `outcome`, `message`, `newer`, `ended` and `written`; written by the request service only.
+  `last-request.json` next to it: `format` 1, `id`, `kind`, `release`, `taken`, `waiting`, `outcome`, `message`, `newer`, `ended` and `written`; written by the request service, and by the recovery, which ends a request that was interrupted.
   `CAVE_DATA/.cave/update/request/request.json`: exactly `format` (1), `kind`, `release`, `id`, `requested_at` and `user`; written by `cave_update` under a temporary name and renamed, taken by `cave-update-request.service` (started by `cave-update-request.path`) with one rename.
 - **Heating dashboard.** YAML mode, URL path `cave-heating`, file `/config/dashboards/heating.yaml`, URL path `cave-wall`, file `/config/dashboards/wall.yaml` (work package 70), and URL path `cave-plan`, file `/config/dashboards/floor_plan.yaml` (issue #253, section 6; not a path `plan-…`, which a dashboard made in the UI may have, and not the file name `plan.yaml`, which is the owner's file), and URL path `cave-neon`, file `/config/dashboards/neon.yaml` (work package 85, section 6), with the view `neon` and, in a home with a floor plan of version 2, the view `plan` (work package 86; the two paths `/cave-neon/neon` and `/cave-neon/plan` are also the only ones outside `/cave-heating` that the system's cards go to), and URL path `cave-month`, file `/config/dashboards/month.yaml` (work package 84, sections 5.8 and 6); the heating dashboard's views' paths `rooms` (the start view), `costs`, `plan`, `more`, `maintenance`, `insights` and `room-<room id>` (section 6).
   Written by the generator `tools/render_dashboard.py` of the checked-out release, from the applied copies, run by `apply`, and by `update` after an install and whenever a file is not the one the checked-out release makes (4.4); `demo` runs it for the demo's own state.
@@ -448,6 +460,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   Home Assistant loads them when it starts and when it is told to reload its automations, which `apply` does while lamps are or were configured and `update` after a regeneration whose files differ from what it was last told to load (4.4).
   The record `CAVE_DATA/.cave/dashboard.json` holds, as `automations`, the SHA-256 of the applied `lamps.yaml` and the generated files together that Home Assistant was last told to load, `null` for neither; a record without the key, written before work package 64, reads as `null`.
   The same run writes the cameras' automations there as the file `cameras.yaml`, from the applied `cameras.yaml` (20.4).
+  With `--household` and `--automations` it writes the file `household.yaml` there while the applied file has `calendars`, with `cave_household_calendars` (24.3).
   With `--tv` and `--automations` it writes the file `tv.yaml` there, with `cave_tv_off`, for a TV in a room or on the plan `cave_tv_on`, with `notify`, `cave_tv_message` and `cave_tv_parcels`, and with `welcome`, `cave_tv_welcome`, which the generator makes from `presence`, `holiday` and the guest switches of the applied `heating.yaml` and the lamps of B3 in the applied `lamps.yaml`, with `film_lamp`, `cave_tv_film_lamp`, made from that lamp of the applied `lamps.yaml`, and with `off_when_leaving`, `cave_tv_leaving`, made from `presence` and `holiday` of the applied `heating.yaml` (section 23.3).
 - **Message language.** `input_select.cave_message_language` of the notification package (work package 73, section 6), options `English` and `Deutsch`, without `initial`, so it starts as `English` and survives restarts.
   Every integration that makes a message or a text of its own (all but `cave_parcels` and `cave_update`) and the package read it when a message is made; missing, unknown, unavailable or any other value means English.
@@ -470,6 +483,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
 | `costs.yaml` | `cave_costs` | `heating.yaml`, `cooling.yaml` | yes | yes | 15.9 |
 | `dwd.yaml` | `cave_dwd` | — | yes | no | 22.5 |
 | `garage.yaml` | `cave_garage` | — | yes | yes | 13.5 |
+| `household.yaml` | the dashboard generator | `heating.yaml` | no | no | 24.3 |
 | `lamps.yaml` | the dashboard generator | `heating.yaml`, `garage.yaml`, `laundry.yaml` | no | yes | 18.4 |
 | `laundry.yaml` | `cave_laundry` | — | yes | yes | 17.4 |
 | `parcels.yaml` | `cave_parcels` | — | yes | no | 19.4 |
@@ -490,10 +504,10 @@ Directories, not files, are mounted, because a file is replaced by renaming and 
 | On the server | In the Home Assistant container | Written by | Read by |
 |---|---|---|---|
 | `CAVE_DATA/.cave/update/status/release.json` | `/cave/update/status/release.json`, mounted read-only | `cave update` in every mode while it holds the lock, as root, and the release check, as the service user | `cave_update`, `cave status` |
-| `CAVE_DATA/.cave/update/status/last-request.json` | `/cave/update/status/last-request.json`, the same mount | the request service, as root | `cave_update`, `cave status` |
+| `CAVE_DATA/.cave/update/status/last-request.json` | `/cave/update/status/last-request.json`, the same mount | the request service and the recovery, as root | `cave_update`, `cave status` |
 | `CAVE_DATA/.cave/update/request/request.json` | `/cave/update/request/request.json`, mounted read-write | `cave_update` | the request service, as root |
 
-Each file has one writer at a time, so that no write undoes another: the release file only the holder of the lock, the last request only the request service, which systemd never runs twice at once.
+Each file has one writer at a time, so that no write undoes another: the release file only the holder of the lock, the last request only the request service, which systemd never runs twice at once, or the recovery, which takes that service's lock for it.
 
 **Owners and modes.** `CAVE_DATA/.cave/update/` and `status/` belong to the owner of `CAVE_DATA` (the service user), mode 0755, so that the release check can write and Home Assistant can read.
 `request/` belongs to the service user too, mode 0700: the container's root writes it without being its owner, and nobody else needs it.
@@ -596,7 +610,7 @@ The run:
    A link, a FIFO, a device, a socket or a directory is never opened: it is removed (a directory with all it holds, through descriptors, following no link and without recursion: its directories are moved up into `taken/` and removed one by one, so that a tree thousands of levels deep, which the container can make, costs a few descriptors and no stack), and the request is refused.
    What cannot be removed is said, without the names the container chose, and left in `taken/`, where every later run tries again; the names there are unique, so a leftover never stands in the way of the next request.
    The device matters because the container runs as root: opening a serial device resets many USB adapters, and a Zigbee stick is one.
-   Besides, the Home Assistant service drops the capability to create device nodes (`cap_drop: [MKNOD]` in `compose.yaml`), which it has no use for; the check of the type stays, because it does not depend on that.
+   Besides, the Home Assistant service does not have the capability to create device nodes (it drops all and adds back three others in `compose.yaml`, section 10), which it has no use for; the check of the type stays, because it does not depend on that.
 2. **Checks it strictly.** UTF-8; one JSON object with exactly the keys above; no key twice; `format` and the times of the right type, where an integer is an integer and not `true` (a JSON `true` is no `1`); `NaN` and `Infinity`, which Python's reader would accept, and a nesting so deep that the reader gives up are refusals, not errors; `kind` one of the two; for `install`, `release` a whole release tag (`vYYYY.MM.DD.N`, matched in full, so that a line break after it does not pass); for `check`, `release` `null`; an `id` that the server has not taken in the last 11 minutes; `requested_at` with a UTC offset, not older than 10 minutes and not more than one minute ahead of the server's clock; `user` `null` or 32 lower-case hexadecimal characters; and the spacing: an install at least 5 minutes after the last install the server accepted, a check at least one minute after the last check ended, so that a check that took 50 seconds is not followed by another 10 seconds later.
    An accepted install that then changed nothing because its release was no longer the one to choose once the tags were fetched (step 5) does not count (work package 44); the spacing then counts from the install before it.
    Such a run pulled and touched nothing, so the press for the release then offered works at once; a failed fetch still counts.
@@ -1278,7 +1292,7 @@ What was put to him, and what he chose:
 - **Targets by outdoor temperature: not planned.** The building's boiler already follows the outdoor temperature with its heating curve, and the room thermostats close their valves when the room has reached its target.
   A room target that moves with the weather would add little to either.
 - **An automatic summer mode.** The heating switches itself to `off` after a sustained warm spell and back to `auto` after a cold one, so that nobody has to remember either, and so that cooling (section 14.3, C1) is not held back in spring by a heating still in `auto`.
-- **The outdoor temperature from Met.no.** It is optional and an internet path, recorded in R1. Work package 28's estimate uses it as well (section 15.4).
+- **The outdoor temperature from Met.no.** It is optional and an internet path, listed in section 10.1. Work package 28's estimate uses it as well (section 15.4).
 - **An adaptive start** ("optimum start": heating up early enough to reach comfort when the schedule begins) would bring something too.
   It is not part of this subsection: it is the learning pre-heat of section 5.9 (work package 38).
 
@@ -1705,7 +1719,7 @@ So both bathrooms are covered, from their contacts. The rooms with a thermostat 
 | W9 | **Across a restart and a reload.** Each room's opening (its start, the reminders sent and the next one's time, and the last reminder's text), a detected opening waiting for its reminder with the lowest reading of W4a, each contact's last available state, and whether the leaving message was sent for the present time away are kept in the state file. Nothing is sent before Home Assistant has finished starting. A kept moment stored by a clock that was ahead does not hold a reminder back (as in section 5.5, start-up): an opening's or a detected opening's start more than a minute ahead counts as now (an opening's as begun at the start, "since at least", with its first reminder `delay` after it if none was sent), and a next reminder due further ahead than the longest of `delay`, `repeat_every` and the 15 minutes of "Remind me in 15 min" (W12), and a minute, is due at that bound, with a warning in the log. At the start, a kept opening goes on while a contact of the room is `on`, and ends when all are `off`; a contact `on` without a kept opening begins one at the start. The time Home Assistant was stopped holds reminders back as W2 and W5 do: a reminder from contacts that fell due meanwhile goes out once at the start if a contact of the room is `on` and W5 lets it through, and the next is due `repeat_every` after it; one from the detection that fell due meanwhile is dropped, because it would say less than it did. A reload keeps the openings of the rooms whose sources stay; a room that loses its last source, is removed from `other_rooms`, or gets `window_reminder: false` loses its opening and its notification in the UI. A file without `window_reminder` removes the switch, every opening and their notifications; an applied file that cannot be read at a start forgets nothing. |
 | W10 | **One window notification, not two.** `switch.cave_window_reminder` has the attribute `rooms`, the ids of the rooms of `heating.yaml` that the reminder covers from contacts or the thermostats' detection (W1); a room the guess covers is not among them, since it has no contact whose window pause "Window left open" could follow (W16). While the switch is `on` or `off`, the notification package's "Window left open" leaves out those rooms, so that a room with a contact is not told twice; it keeps every other room, among them one with `window_reminder: false`. While the switch is unavailable or does not exist (no `window_reminder`, or `cave_heating` failed to load), "Window left open" works as before for every room. |
 | W11 | **It changes nothing.** The reminder sends no command to a thermostat and changes no room, mode or schedule. Nothing new leaves the home (R1): a push to the phone travels as every notification's does (section 7), and the contact's Bluetooth is received on the server only. |
-| W12 | **Buttons on the phone** (work package 41, 7 December 2026, at the owner's request). A reminder from contacts carries two buttons for the Home Assistant phone app (section 6): "Remind me in 15 min" and "Stop reminding"; the last of an opening's reminders only the first, since nothing is left to stop. "Remind me in 15 min" makes the room's next reminder due 15 minutes after the press, sooner or later than `repeat_every` would; pressed on the last reminder it brings one more, which says it is the last and offers the button again. "Stop reminding" sends no more reminders for this opening; the next opening reminds as usual. The later press wins. Everything else holds as before: a reminder asked for waits while W2 or W5 holds it back, the closing removes the notification, and the leaving message (W6) still names a room whose reminders were stopped, because it is not a reminder of the room but the last chance to close it. Each button names its room and opening (section 5.2), so a press of an earlier opening's button, a press after the closing, of a room the reminder no longer covers, without `window_reminder`, and any other app's action change nothing. A press is kept in the state file with the opening (W9), so it holds across a restart. The detection's reminder (W4), the leaving message and a reminder shown again after a start (W7) carry no button. The buttons only change when the reminder speaks: no button switches a room, the heating or a window pause. Any phone registered with the Home Assistant app, by any user of this Home Assistant, can fire the event; the most it can do is snooze or stop the reminders of a window open now, the same exposure as the cost reminders' buttons (section 15.3). |
+| W12 | **Buttons on the phone** (work package 41, 7 December 2026, at the owner's request). A reminder from contacts carries two buttons for the Home Assistant phone app (section 6): "Remind me in 15 min" and "Stop reminding"; the last of an opening's reminders only the first, since nothing is left to stop. "Remind me in 15 min" makes the room's next reminder due 15 minutes after the press, sooner or later than `repeat_every` would; pressed on the last reminder it brings one more, which says it is the last and offers the button again. "Stop reminding" sends no more reminders for this opening; the next opening reminds as usual. The later press wins. Everything else holds as before: a reminder asked for waits while W2 or W5 holds it back, the closing removes the notification, and the leaving message (W6) still names a room whose reminders were stopped, because it is not a reminder of the room but the last chance to close it. Each button names its room and opening (section 5.2), so a press of an earlier opening's button, a press after the closing or before the opening's first reminder, of a room the reminder no longer covers, without `window_reminder`, and any other app's action change nothing. A press is kept in the state file with the opening (W9), so it holds across a restart. The detection's reminder (W4), the leaving message and a reminder shown again after a start (W7) carry no button. The buttons only change when the reminder speaks: no button switches a room, the heating or a window pause. Any phone registered with the Home Assistant app, by any user of this Home Assistant, can fire the event; the most it can do is snooze or stop the reminders of a window open now, after the first of them, as the cost reminders' buttons answer only a request that was sent (section 15.3). |
 
 **Configuration and entities.** Sections 5.1 and 5.2 hold them as the contract; in short:
 
@@ -1853,11 +1867,11 @@ Until 26 December 2026 the warm-up took every room to one temperature, 26 °C, a
 | H4 | **The dashboard wins.** When the dashboard's holiday and one from the calendar are in effect at the same moment, the dashboard's decides the phase. The dashboard is the hand change of a holiday: the place to lengthen or shorten one at short notice, from the phone, without editing the calendar. The holiday temperature, the lead and the warm-up switch are the same for both. |
 | H5 | **The end.** A holiday is over `wait_after_end` after its end, or at its end without the warm-up. Someone home during the warm-up, as `binary_sensor.cave_home_occupied` shows it, ends every holiday in effect at once, as the end button does, also a longer one from the calendar under the dashboard's, and each room returns to rows 5 to 8, so to its schedule. One reading of "home" is enough, and the holiday stays ended when presence changes back; a presence entity unavailable for longer than `presence_unavailable_grace` counts as home (section 5.4), so one that drops out during the warm-up ends the holiday too. Someone home before the warm-up ends nothing (H2): a neighbour watering the plants carries a phone that may count as present. A home without `presence` never knows that someone came home, so its warm-up lasts until `wait_after_end` after the end. `button.cave_end_holiday` ends every holiday in effect at once, and is refused while none is. The dashboard's holiday turns `switch.cave_holiday` off when it ends, by any of these. A holiday from the calendar that ended early is remembered as ended, and comes back only when its end changes in the calendar: a holiday is known by its end, so one whose first event no longer comes in the calendar's answer stays the same holiday. The other side of it: a new, separate event that ends at exactly the same moment as one ended early (with all-day events, on the same last day) counts as ended too, never acts and is not shown as planned, until its end is moved. While guest mode is on only the residents count as somebody home (section 5.19, G6). |
 | H6 | **What shows it.** `sensor.cave_holiday` is `off`, `planned`, `holiday` or `warmup`: for the holiday in effect, or else for the next one planned. Its attributes are `source` (`dashboard` or `calendar`), `start`, `end`, `warmup_from` and `warmup_until` (none without the warm-up). `warmup_from` is when the warm-up began, and until then its latest beginning, the end less the lead; the card says "at the latest" while `preheat` is configured. The heating dashboard's home section ends with the holiday's card (section 6). While guest mode is on, a holiday that would be in effect shows as `planned` with its real dates (G6). |
-| H7 | **One notification.** When a holiday's warm-up begins, a notification goes through `script.cave_notify` (section 6), or as a persistent notification while that script does not exist, with the title "Heating" and the id `cave_heating_holiday`. It goes once per holiday, also across restarts, and never before Home Assistant has finished starting. A locked phone shows it to anybody, so it says nothing of a holiday, an absence, a return or a time (the owner's decision of 24 December 2026, which replaces that of 11 December 2026 to name the holiday's end): "The warm-up has begun." When someone is home as the warm-up begins, the holiday ends at once, and it says "The rooms follow their schedule again." Until when the holiday and the warm-up last is on the dashboard's holiday card, and each room shows its target and what it does. On the Home Assistant phone app both carry the button "Open dashboard", a link to the heating dashboard's start view (`/cave-heating/rooms`); the holiday's card, one tap further on "More", moves the end of a late return or sets a holiday again (section 6). |
-| H8 | **Kept, and inert without a holiday.** The state file keeps the dashboard's switch and dates, the holiday temperature, the lead, the warm-up switch, what was last read from the calendar, the holidays that ended early or whose warm-up was told, and when a warm-up that has begun began. A state file of a release before work package 107 is read as it is; its warm-up temperature is dropped, and `number.cave_holiday_warmup_temperature` is removed from the entity registry. A reload keeps all of it; another `calendar` or `title` forgets what was read of the old one. A file without `holiday` removes every entity of this subsection and forgets all of it; added again, everything starts at its default. An applied file that cannot be read at a start forgets nothing. Without the block, or with it and no holiday set on the dashboard or in the calendar, every room does exactly what it did before; the reason sensor's list of reasons gains `holiday` and `warmup` either way. |
+| H7 | **What it tells.** When a holiday's warm-up begins, a notification goes through `script.cave_notify` (section 6), or as a persistent notification while that script does not exist, with the title "Heating" and the id `cave_heating_holiday`. It goes once per holiday, also across restarts, and never before Home Assistant has finished starting. A locked phone shows it to anybody, so it says nothing of a holiday, an absence, a return or a time (the owner's decision of 24 December 2026, which replaces that of 11 December 2026 to name the holiday's end): "The warm-up has begun." When someone is home as the warm-up begins, the holiday ends at once, and it says "The rooms follow their schedule again." Until when the holiday and the warm-up last is on the dashboard's holiday card, and each room shows its target and what it does. On the Home Assistant phone app both carry the button "Open dashboard", a link to the heating dashboard's start view (`/cave-heating/rooms`); the holiday's card, one tap further on "More", moves the end of a late return or sets a holiday again (section 6). **A holiday from the calendar that begins while someone is home** is told as well, by the same id, title and button, because it was set elsewhere, perhaps weeks before: "Somebody is home, but the rooms are being kept cooler. If you do not want that, end it on the heating dashboard under "More"." There the card has the button "End holiday". It is decided once, when the holiday first acts (after guest mode has held it back, or once the dashboard's no longer covers it, at that moment), but never from 22:00 to 08:00: a holiday that begins in the night, as every all-day event does, is told at 08:00 if it still acts and someone is home then. Someone who comes later is not told, and it goes once per holiday, also across restarts; it changes nothing of H2. A home without `presence` never knows that someone is home and gets none, and the dashboard's own holiday is not told as it begins. |
+| H8 | **Kept, and inert without a holiday.** The state file keeps the dashboard's switch and dates, the holiday temperature, the lead, the warm-up switch, what was last read from the calendar, the holidays that ended early, that have begun or whose warm-up was told, and when a warm-up that has begun began. A state file of a release before work package 107 is read as it is; its warm-up temperature is dropped, and `number.cave_holiday_warmup_temperature` is removed from the entity registry. A reload keeps all of it; another `calendar` or `title` forgets what was read of the old one. A file without `holiday` removes every entity of this subsection and forgets all of it; added again, everything starts at its default. An applied file that cannot be read at a start forgets nothing. Without the block, or with it and no holiday set on the dashboard or in the calendar, every room does exactly what it did before; the reason sensor's list of reasons gains `holiday` and `warmup` either way. |
 | H9 | **Refused.** Switching the holiday on is refused, with a message that says why, without both dates, with the end not after the start, or with an end already past. While it is on, a date that puts the end before the start is refused. Before it is switched on, the dates may be set in any order. A holiday from the calendar first read after its end does nothing. |
 | H10 | **Restarts and clock jumps.** A holiday's phase follows from the time and from whether its warm-up has begun (H3). Its moments are kept in UTC, so the lead and `wait_after_end` are real hours also on the days the clocks change to or from summer time. After a restart, or a jump of the clock forward or back, every room is at what the new time asks. A warm-up that has begun stays begun when the clock steps back, to at most 2 hours before the earliest moment it could have begun (12 hours, or a longer lead, before the end); further back it is forgotten and reckoned anew, so that a clock that was days ahead does not heat an empty home for days. A warm-up that began while Home Assistant was stopped is told once at the start; one that was told is not told again. A jump past a holiday's end ends it as its end does. |
-| H11 | **It changes nothing else.** The holiday never changes the home mode, a room's mode or schedule, or the comfort, eco and away temperatures. It acts only through rows 4b and 4c and its one notification, so an automation that sets the home mode works as before. Nothing new leaves the home (R1): the calendar is read through Home Assistant, from wherever its integration keeps it. |
+| H11 | **It changes nothing else.** The holiday never changes the home mode, a room's mode or schedule, or the comfort, eco and away temperatures. It acts only through rows 4b and 4c and the notifications of H7, so an automation that sets the home mode works as before. Nothing new leaves the home (R1): the calendar is read through Home Assistant, from wherever its integration keeps it. |
 
 **How it sits beside the rest.**
 
@@ -1891,7 +1905,7 @@ Until 26 December 2026 the warm-up took every room to one temperature, 26 °C, a
 | Key in `heating.yaml` | Meaning |
 |---|---|
 | `holiday` | Optional; without it nothing of this subsection exists. `holiday: {}` takes every default. |
-| `holiday` › `calendar` | Optional: a `calendar` entity whose events are holidays (H1); it needs `title`. |
+| `holiday` › `calendar` | Optional: a `calendar` entity whose events are holidays (H1); it needs `title`. Give the holidays a calendar of their own, which adds no invitations by itself. |
 | `holiday` › `title` | Required with `calendar`, and not allowed without it: a non-empty text that an event's title must contain, case ignored, so that not every event of the calendar is a holiday. |
 | `holiday` › `wait_after_end` | `"02:00:00"`, from 0 to 24 hours: how long after the end the warm-up waits for someone to come home (H3, H5). |
 
@@ -1907,7 +1921,7 @@ Until 26 December 2026 the warm-up took every room to one temperature, 26 °C, a
 
 Each exists while `holiday` is configured; unique IDs `home_<key>`, named in English and German.
 The numbers and the warm-up switch are kept across restarts.
-The diagnostics download redacts whether a holiday is set, its dates, those read from the calendar and when a warm-up began, since they tell when the home is empty, as it redacts presence.
+The diagnostics download redacts whether a holiday is set, its dates, those read from the calendar, which of them have begun and when a warm-up began, since they tell when the home is empty, as it redacts presence.
 For the same reason it redacts the targets that follow from the home mode, away or a holiday: each room's decided target, the target wanted from each thermostat with those queued for it and last confirmed, and the target the sensor correction saw last (section 5.13), whether the home is occupied or not.
 Of the full target of a warm-up (section 5.13) it redacts whether a lower target came before, the sensor's report it counts from and its pause, which tell since when the room is warmed for people, and for every room with a correction what is added to the target now.
 The rooms' comfort and eco temperatures, an override's or a boost's temperature and the away and holiday temperatures as settings stay.
@@ -1929,7 +1943,7 @@ The earlier beginning is tested there with rooms that have learnt, and in Home A
 In Home Assistant, on fake thermostats with a phone as presence and Home Assistant's own calendar integration with a test calendar, the tests cover:
 
 - the whole timeline from the dashboard: planned, the holiday, the warm-up with each room at its own comfort temperature, someone coming home, and nobody coming;
-- the calendar: its title, all-day events, an edit, a failing answer, a missing calendar, and the dashboard winning over it;
+- the calendar: its title, all-day events, an edit, a failing answer, a missing calendar, the message when its holiday begins with someone home, and the dashboard winning over it;
 - the refusals and the end button;
 - the home mode `off`, a window pause and a boost during a holiday;
 - a restart in every phase and while Home Assistant starts;
@@ -2490,7 +2504,7 @@ If it did, the home would count as occupied and the button would be hidden; with
   While `radiator_check` is configured, maintenance has a line per room with its `sensor.cave_<room>_radiator`, and the page of a room that is `slow` shows that sensor and the button (section 5.16); the wall shows nothing of it.
   While the file of the lamps has a lamp, the start view has after the lamps' tiles the button "Everything off" and, with the key `good_night`, "Good night", and under them, without a tap, a line that names the lamps that are on or cannot be reached and, with `good_night`, a line about the open windows (rules B13 and B14); the buttons and lines are in the language of the dashboards (4.5), and change when the files are made anew.
   A room and a lamp have the name of their file on every view.
-  It uses Home Assistant's built-in cards and the release's own two cards (section 10), so there is no third-party frontend code.
+  It uses Home Assistant's built-in cards and the release's own cards (section 10), so there is no third-party frontend code.
   Home Assistant's own Overview and Map are hidden from the sidebar and the heating dashboard is made the one the phone opens by a step of `docs/dashboard-and-notifications.md` (the owner's decision on work package 68): at the pinned version the Map is a dashboard stored in Home Assistant and the default dashboard a setting per user and browser, and the system writes nothing to Home Assistant's storage.
 - **On our way** (section 5.21), in a home with `switch.cave_on_our_way`: under "Back home" a tile that switches it on, at once and without a question, since it ends by itself and is taken back at the same place.
   It is shown while the switch is `off`, the home mode is not `off`, guest mode is not on, and the home is set back: nobody home after the away delay, the home mode `away`, or a holiday in its phase `holiday`.
@@ -2520,6 +2534,8 @@ If it did, the home would count as occupied and the button would be hidden; with
 - **The laundry's card**, generated by `./cave apply` when laundry is configured (section 17), on "More" after the cooled rooms: a heading "Laundry" with each machine's problem sensor, per machine a tile of its state and a tile "Emptied", and a text with each machine's state, since when, and for a run that ended how long it ran and the energy it used.
   Nothing on it switches a plug.
 - **The lamps' tiles**, generated by `./cave apply` when lamps are configured (section 18): a heading "Lamps" and a tile per lamp, named as the file names it, on the start view after the rooms' lines, and on the page of the room a lamp names; a tap on the tile switches the lamp, holding it opens its dialog with the plug's power.
+- **The shopping list**, generated by `./cave apply` when `cave/household.yaml` is present (section 24): on the start view a card with the number of open entries, whose tap opens the list's page at `/cave-heating/shopping`, a subview with Home Assistant's `todo-list` card; with `shopping_on_wall` (the default) the wall card and the neon look have one chip with the number, which opens the same page.
+- **The day's appointments**, generated when `household.yaml` names `calendars` (section 24): a page `/cave-heating/appointments` with the `calendar` card, a card on the start view that opens it, and with `appointments_on_wall` `time` or `title` one chip on the wall and in the neon look, which opens the same page.
 - **The TV**, generated by `./cave apply` when `cave/tv.yaml` is present (section 23): on the start view what is on, and while it is on its play, pause and volume keys (no volume keys with `receiver: true`) and "Switch off"; the wall card has the same.
   With `room` in `tv.yaml` or `tv` in `plan.yaml` the TV also stands in its room and on the floor plan, on or off, and is switched there (F16).
   With `welcome`, the switch "Music when coming home" is on "More".
@@ -2569,7 +2585,8 @@ If it did, the home would count as occupied and the button would be hidden; with
   Only the newest of a tag or id is repeated, a clear included, and none whose persistent notification was removed, by the system or the person, and one under way is waited for before the next of its tag goes.
   A rate limit (logged as a warning) is not repeated.
   What waits is held in memory and lost at a restart.
-  Not covered: other notify actions, the pushes `cave_costs` sends itself (all but the one request for the readings, 15.3), a push accepted and not received, and a local push whose connection broke before it was confirmed (the guide).
+  The pushes `cave_costs` sends itself (all but the one request for the readings) go through `cave_push.send` too (15.3).
+  Not covered: other notify actions, a push accepted and not received, and a local push whose connection broke before it was confirmed (the guide).
   An integration that stopped logging would mean no repeats, and a test against the real `mobile_app` would fail.
 - **One daily summary** (work package 100, 24 December 2026): a caller of `script.cave_notify` may say `later: true`; the copy on the phone then waits for the time of day in the helper `input_text.cave_notify_summary_at` ("Notify: what can wait comes at, HH:MM (empty: at once)").
   The persistent notification appears at once, as always.
@@ -2697,6 +2714,7 @@ The attention sensors hold what the notifications found, one entry per thing to 
 
 `automation.cave_notify_about_what_needs_attention` is the package's automation that starts their check every minute and sends the notifications.
 While it is off the sensors keep what they last found, so the banner reads them only while it is on.
+Each sensor is computed on its own (a template block of its own): one that fails keeps what it listed, the other four go on, and the automation says in the UI, not to the phone, that this check has stopped, once the sensor was last written 150 seconds before the newest of the five, or, all five having stopped, 150 seconds ago while the automation ran less than 90 seconds before.
 
 ## 7. Phone apps and remote access
 
@@ -2708,7 +2726,7 @@ While it is off the sensors keep what they last found, so the banner reads them 
   The phone connects to the VPN and the app uses the same address as at home.
   With a plain `http://` address the app's connection security level must allow it over the VPN: on Android "Most secure" with "VPN connected" as home network, on iOS "Less secure", because iOS recognises the home network only by its Wi-Fi name.
   Connections where the provider gives no public IPv4 address (DS-Lite) need IPv6 on the phone's side.
-- **Push notifications** to a phone outside the home travel through Apple's or Google's push service. This is the one place the internet is involved, and nothing depends on it.
+- **Push notifications** to a phone outside the home travel through Apple's or Google's push service. No control path depends on it; what else uses the internet is in section 10.1.
 - **A custom app later:** Home Assistant exposes a documented WebSocket and REST API with token authentication.
   The entities and services in section 5.2 are the stable contract; a custom app would be another client of that API and needs no change on the server.
 
@@ -2824,7 +2842,8 @@ flowchart LR
   A test reads the files for this.
 - **What is in the parcels** (section 19.3, P11) is told only to the people of `details_for`.
   Home Assistant does not tell an action which device calls: a wall tablet needs a user of its own that is not named, or the wall shows everything.
-  Who can read the texts all the same: an administrator (a script that calls the action and its trace, debug logging of `homeassistant.components.websocket_api`, which logs every answer, a backup downloaded from Home Assistant, a person's login changed, or a person's state set through the API), whoever has the mailbox, and whoever can read the server's files.
+  Reading and changing the parcels' mailbox through Home Assistant's own IMAP actions is for administrators (P11).
+  Who can read the texts all the same: an administrator (the IMAP actions, a script that calls the action and its trace, debug logging of `homeassistant.components.websocket_api`, which logs every answer, a backup downloaded from Home Assistant, a person's login changed, or a person's state set through the API), whoever has the mailbox, and whoever can read the server's files.
   The backups on the server and in `CAVE_BACKUP_COPY_TO` are not encrypted (mode 0600 on the server); the copy outside the home is encrypted.
   A backup keeps the texts of its day for as long as it is kept, by default up to three months on the server and six outside; the same holds for an update's snapshot and for a copy set aside because the store could not be read.
 - No port is opened to the internet. Remote access is through the FRITZ!Box VPN.
@@ -2841,6 +2860,15 @@ flowchart LR
   No room, device or reading is sent, and no text says anything about who is at home.
   Whoever knows the topic can read the pending alarm (and so see that the home is online), cancel it and send false ones: a long random name is the protection, or a token on a server with accounts.
   Nothing new comes in: of an answer the server uses `sequence_id` for a comparison and `time` as a number within bounds.
+- **The shopping list** (section 24): Home Assistant has no rights per list, so every user can read, change and empty every list.
+  The wall shows the number only; a visitor who taps it gets the list's page, unless `shopping_on_wall` is `false`.
+  The recorder keeps nothing of the list's state; the action that added or ticked an entry is recorded with its text, as every action is.
+  A picture in an entry's note is fetched by every device that opens the list, from the address in the note (X4).
+- **The appointments** (section 24): every user sees every appointment.
+  The wall shows nothing of them unless `appointments_on_wall` says so, and a visitor who taps the chip gets the page.
+  A calendar at a provider is a connection to it: its provider learns the home's public IP address and when it is read, which with this system is every hour from 06:00 to 22:00 too.
+  Its secret address is a password, kept in Home Assistant and in every backup.
+  The recorder keeps nothing of a calendar.
 - **The indoor camera** (section 20) is the first device that can see and hear.
   Its pictures and sound are with its maker, not with the system: nothing is stored or sent by the system, and the recorder leaves out the camera entities.
   Who is a user of the dashboard can see the live picture at any time, also while somebody is home.
@@ -2861,11 +2889,16 @@ flowchart LR
 - Secrets are generated on the server and never committed: `.env` and the state directory are outside version control. On the development machine a hook scans commits and pushes for secrets.
 - Supply chain: pinned image versions, Actions pinned to commit hashes (enforced by the repository's Actions settings since 7 December 2026, which also allow only GitHub's own actions and the two third-party ones in use), workflow tokens with the minimum permissions.
   The server reads the public repository over HTTPS and holds no key for it; it installs only release tags whose commit is on `main`.
-- Apart from the air conditioner and, where a household set it up, the music on the TV (section 23.2, F12: the TV opens YouTube when somebody comes home, so Google learns when), no vendor cloud is involved, and device data stays in the home.
+- Which connection leaves the home and who learns what by it is the first table of section 10.1; no control path of the heating, the garage door, the cooling or the lamps needs one of them.
   The air conditioner's key is fetched from Midea's cloud once when the unit is added, and the unit's own Wi-Fi module keeps its connection to Midea's cloud unless the owner blocks it (section 14).
 - Home Assistant's container can write one directory on the server besides its own state (section 4.6), the request directory, and what it writes there can at most start, once every five minutes, the update to the release the nightly run would install anyway.
-  The server takes every request by renaming it out of the container's reach, opens nothing but a regular file, checks it strictly and runs nothing named in it; the container also drops the capability to create device nodes.
+  The server takes every request by renaming it out of the container's reach, opens nothing but a regular file, checks it strictly and runs nothing named in it; the container also has no capability to create device nodes.
   Only administrators can press Install, which Home Assistant enforces itself; a check for a new release, which changes nothing, is open to every user, at most once a minute.
+- Every container drops all capabilities and adds back only those its start or its work needs, and no process in one can gain another (`no-new-privileges`).
+  Home Assistant keeps `DAC_OVERRIDE`, `CHOWN` and `FOWNER`, the broker `CHOWN`, `DAC_OVERRIDE`, `SETUID` and `SETGID` until it has become its own user, who has none, and Zigbee2MQTT and wmbusmeters `DAC_OVERRIDE`.
+  Without Bluetooth none has `NET_RAW`, one of Docker's defaults: nothing the guides set up needs it, but Ping and Nmap Tracker, which an owner may add, report `not_home` without it, and `cave status` says so.
+  Their root file systems are read-only, except Home Assistant's, which installs into it the Python packages of an integration that its image lacks.
+  `docs/operations.md` ("The containers' rights") gives the reason of each and says how to add one for an integration of one's own, and a test holds the list.
 - Home Assistant's container gets no Bluetooth unless the owner links `compose.bluetooth.yaml` as `compose.override.yaml` for Bluetooth room sensors (section 11).
   It then reaches the host's system bus as root and has `NET_ADMIN` on the host's network, which Home Assistant's documentation asks for; such a container counts as root on the server, so this is a choice for the owner, made in the guide (`docs/bluetooth-sensors.md`) and not by any default.
   An ESP32 as a Bluetooth proxy needs none of it.
@@ -2881,8 +2914,10 @@ flowchart LR
   Home Assistant is reachable on the home network and through the VPN only.
   The Shelly's own web page gets a password, and its cloud connection stays off (section 13).
 - The integrations' own services (`cave_*`) that do something administrative require an administrator, which Home Assistant enforces: the cost services that record, correct or confirm a reading or record the monthly information, each integration's `reload`, and the garage door's `clear_problem`.
-  A call that carries no user, such as an automation, a button entity or `cave apply` with the script token, is allowed, as it is for Home Assistant's own administrator-only services.
+  A call that carries no user, such as an automation or `cave apply` with the script token, is allowed, as it is for Home Assistant's own administrator-only services.
+  A button's press carries the user who pressed it, and a button is no such service: by the owner's decision "Clear problem" of the garage door and the buttons of the form for the readings are open to every login, although the services that do the same are for administrators.
   Everyday heating and cooling comfort control (`cave_heating`'s hold, boost, release and resume-schedule, `cave_cooling`'s resume) stays open to any logged-in user, as does the cost what-if calculator, which changes nothing; controlling a thermostat or the home mode through Home Assistant's own entities is unchanged.
+  Such a login can also change helpers and switch automations on and off, as in every Home Assistant.
 - The air conditioner's local token and key are stored in Home Assistant's state and therefore in every backup: whoever has them and reaches the unit on the network controls it.
   They are never printed, and Home Assistant's diagnostics leave them out.
   The unit itself keeps the connection to Midea's cloud that its Wi-Fi module was built for, unless the owner decides otherwise (sections 14.1 and 14.6).
@@ -2900,6 +2935,71 @@ flowchart LR
 - The allocators' readings, the heating bill and the prices are the household's data and stay on the server.
   If the allocators are ever received by radio (section 15.3), a receiver picks up every allocator and meter in range, the neighbours' too; everything that is not the flat's own is discarded unread: never logged, stored or shown.
   If the monthly information is ever read from the mailbox (section 15.3), the mailbox's login is stored in Home Assistant's state and therefore in every backup, as the air conditioner's key is, and only the provider's messages are searched for.
+
+### 10.1 What leaves the home, and what comes in
+
+Whoever adds a connection or a source adds its row here and, for a source, in the [threat model](security.md#sources-outside-the-system), in the same pull request.
+
+**What leaves the home.** Every service also learns the home's public IP address and the time; that is not repeated.
+The first five rows are in every home, the others only once the household sets the part up.
+
+| Connection | Set up by | It learns | When |
+|---|---|---|---|
+| GitHub: the releases of this repository | Always | Nothing more | Every 15 minutes, and at an update |
+| The image registries (`ghcr.io`, Docker Hub) | Always | Which images | At an update that brings a new image |
+| The package servers of Debian and of Docker | Always | Which packages | Daily, by the operating system |
+| The time servers the operating system is set to: Debian's, unless the server or its network names others | Always | Nothing more | Regularly, by the operating system |
+| `brands.home-assistant.io`, asked by Home Assistant's own `brands` | Always | Which integration's icon | When one is shown and the stored copy is missing or old |
+| GitHub: the list of firmware for Zigbee devices, asked by Zigbee2MQTT | With Zigbee devices | Nothing more | When a device asks for firmware |
+| Apple's or Google's push service, through the relay of Home Assistant's phone app | `input_text.cave_notify_service`, `recipients` | Every message's title and text | At every message to a phone |
+| MyFRITZ!, asked by the FRITZ!Box and by the phone (section 7) | The VPN's guide | The address the VPN needs | When the address changes, and when the phone connects |
+| Met.no (section 5.7) | `CAVE_WEATHER_LOCATION` | The location rounded to about a kilometre, the elevation rounded to 10 m | About every three to four hours |
+| The German weather service, by Home Assistant's own integration: warnings (section 22.1) | The integration, `dwd.yaml` | The municipality's warn cell | Every 15 minutes |
+| The German weather service, `opendata.dwd.de`: the pollen file (section 22.7) | `pollen` in `dwd.yaml` | Nothing more | About once a day |
+| The provider of the parcels' mailbox (section 19) | The integration IMAP, `parcels.yaml` | The login, and that a message is read | Connected all the time |
+| The city's web form for the bin days (section 21) | `form` in `bins.yaml` | Street and house number | About once a month; once a day while the dates run out |
+| A calendar or a to-do list kept at a provider (sections 5.11, 5.20, 24) | Its integration, `household.yaml` | The login or the calendar's address, and a list's entries | As its integration asks; for `calendars` also hourly from 06:00 to 22:00 |
+| The address of a picture in the note of a list's entry (rule X4) | Whoever writes the note | That the list was opened | When a device opens the list's page |
+| Ring's cloud and Google's push service for it; for the live picture also Home Assistant's STUN server (section 20) | The integration, `cameras.yaml` | Pictures and sound, movements, the switched detection, when somebody looks | About once a minute, and at each movement and look |
+| Midea's cloud (section 14.1) | Adding the unit | Once the account, for the unit's key; from the unit's own module how it is used, unless its internet access is blocked | Once; the module all the time |
+| YouTube, opened by the TV (rule F12) | `welcome` in `tv.yaml` | When somebody comes home, on the TV's account | Once a day at most |
+| OpenStreetMap, asked by Home Assistant for its map card | A phone's position or a person in `presence`, `plan.yaml` | The part of the map that is shown | While the plan page is open, for pictures Home Assistant does not have in memory |
+| An ntfy server outside: the alarm of a silent home (section 4.5) | `CAVE_SILENCE_URL` | The server's name, and when it did not report | Every 15 minutes |
+| The address for alerts, if it is outside | `CAVE_ALERT_URL` | The server's name and what happened, in fixed words | When something is wrong, and when it is right again |
+| An ntfy server, by the plug's script ([the server is silent](server-silent.md)) | `shelly/server-silent.js` | That a server is silent or back, without a name | At those two moments |
+| The storage outside for the backups (section 11) | `CAVE_OFFSITE_TO` | An encrypted file, its size and name | Every night |
+
+What a phone, the TV, the FRITZ!Box or the camera's app asks by itself is theirs and not listed, and neither is what a Shelly device asks by itself: its maker for new firmware, and a time server.
+The guides leave the cloud connection of Shelly devices off, and Home Assistant's own analytics and alerts are off too.
+
+**What comes in, and who checks it.** Who can write to each source, and what it can change at most, is in the [threat model](security.md#sources-outside-the-system).
+
+| Input | Checked by | How |
+|---|---|---|
+| A release | `cave update` (section 4.4) | Only a release tag whose commit is on `main`; checked against the home's files before the switch, rolled back if unhealthy |
+| Container images | Docker | The digest in `compose.yaml` |
+| The operating system's and Docker's packages | apt, `scripts/provision-host.sh` | The packages' signatures; Docker's key by its fingerprint |
+| The outdoor temperature and the forecast | `cave_heating` (section 5.7) | A number with a unit, not older than `outdoor_stale`; without it nothing is switched off for summer |
+| The messages of the parcels' mailbox | `cave_parcels` (P2 to P5, P8, P11) | Known senders, closed patterns, at most 2 MiB a text; only a fixed vocabulary, and texts cleaned and cut |
+| The city's form and its calendar | `cave_bins`, `cave apply` (T2, T5, T7, T8, T10) | One host, no redirect, bounds on time and size, a complete calendar that agrees with the dates before it |
+| Weather warnings | `cave_dwd` (U1 to U4, U9) | The event's code from a table, plausible times; the text only on "More", cut and escaped |
+| The pollen file | `cave_dwd` (U13 to U16) | One address, no redirect, bounds on time and size; numbers only |
+| Calendars: holidays, public holidays | `cave_heating` (H1, H7, H9, DO1) | The title, readable dates within the bounds, ten seconds; a holiday that begins with someone home is told |
+| The shopping list and the day's appointments | The generated cards, `cave apply` (X4, X12, X13) | Shown as text, a note as Markdown, a title on the wall cut; no calendar the heating uses, and they decide nothing |
+| The camera's movements | The generated automations (C4, C5, C7) | They send a message and decide nothing else |
+| Titles from the TV | The dashboards (F4) | Cut and shown as text |
+| Phones: who is home | `cave_heating` (section 5.4), `cave_garage` (section 13.4) | Missing counts as home; the door opens by itself only under every condition of its rule |
+| Phones: a button or an answer in a message | `cave_heating`, `cave_cooling`, `cave_laundry`, `cave_costs` (W12, L13, section 15.3) | Only for a message that was sent; a reading is a number of a fixed form, and has to be plausible |
+| The router's list of devices | `cave_heating` (G13 to G17) | It asks a question and switches nothing |
+| Zigbee, Bluetooth and the FRITZ!Box: readings | The broker's logins and list; `cave_heating` (section 5.4), the remote's key (B6) | Range and age; a silent sensor stops counting |
+| The allocators' radio | wmbusmeters, `cave_costs` (section 15.3) | Only the flat's own numbers, with their key; a reading has to be plausible |
+| The answer of the silence alarm's server | `cave watch` (section 4.5) | One value compared, one number within bounds |
+| People, on the home network or through the VPN | Home Assistant's login | Administrators only for updates and administrative services |
+| Home Assistant's request to the server | `cave update --request` (section 4.6) | Taken by renaming, a regular file, checked strictly, nothing in it is run |
+
+**An ordinary login**, such as the partner's or a wall tablet's, controls every room, the home mode, the lamps, the cooling, the TV and the garage door, sees the live picture and the costs, and may ask for a check for a release.
+It cannot install a release, call the administrative services or use the mailbox's IMAP actions (above).
+Home Assistant has no rights per entity, so this holds for every ordinary login alike.
 
 ## 11. Operations and extension points
 
@@ -2937,7 +3037,7 @@ What protects the copies from a server that was taken over is the provider's kee
 **History** (work package 78).
 Home Assistant's database keeps measured numbers (every sensor with a state class, and the mould sensors) for 30 days, everything else it records for 90 days (`purge_keep_days`), and the hourly long-term statistics for good.
 The first is the automation of `homeassistant/packages/cave_history.yaml`, which calls `recorder.purge_entities` at 04:05 every night; a night missed is made up the next, and without it everything stays 90 days.
-Not recorded at all: `camera`, `device_tracker`, `media_player`, `remote` and `notify` entities, radio quality (`sensor.*_signal_strength`, `_signalstarke`, `_rssi`, `_linkquality`, `_bluetooth_signal`, `_wi_fi_signal`, `_wlan_signal`), the router's throughput (`sensor.*_throughput`, `sensor.*_durchsatz*`), `sensor.*_last_seen`, the notifications' own check, the TV's two automations "TV shows today's parcels" and "TV music when coming home" (section 23), and of the mould sensor the attributes `dew_point`, `surface_humidity`, `surface_temperature`, `temperature`, `humidity` and `outdoor`.
+Not recorded at all: `camera`, `device_tracker`, `media_player`, `remote`, `notify`, `todo` and `calendar` entities (the last two for section 24), radio quality (`sensor.*_signal_strength`, `_signalstarke`, `_rssi`, `_linkquality`, `_bluetooth_signal`, `_wi_fi_signal`, `_wlan_signal`), the router's throughput (`sensor.*_throughput`, `sensor.*_durchsatz*`), `sensor.*_last_seen`, the notifications' own check, the TV's two automations "TV shows today's parcels" and "TV music when coming home" (section 23), and of the mould sensor the attributes `dew_point`, `surface_humidity`, `surface_temperature`, `temperature`, `humidity` and `outdoor`.
 What is not recorded has no history, no logbook line and no long-term statistics; the old rows of it are removed by the same automation.
 `person` entities, `binary_sensor.cave_home_occupied`, the rooms' own sensors, the climate entities, the reasons, the energy counters and the contacts stay recorded.
 
@@ -3141,8 +3241,9 @@ The contact is a reading and stays as it is.
 
 **An entity ID that is taken** (an open point).
 A heating room whose id is `garage` makes `binary_sensor.cave_garage_problem` too, as a room whose id is `costs` makes `binary_sensor.cave_costs_problem` (section 15.9).
-Home Assistant then gives the entity that starts second the ID with `_2`, and the door's card and the notifications package show the other.
-No impulse depends on it, but nothing prevents such a room id yet (`cave_heating`'s validator could refuse `garage` and `costs`); `cave_garage` raises a repair notice when one of its entities did not get its ID.
+Home Assistant then gives the entity that starts second the ID with `_2`, and the door's card, which names the ID, shows the other.
+The notifications package tells problem sensors apart by their integration and reads both forms, so the room's "Heating problem" and the door's own notifications both come.
+No impulse depends on it. Such a room id stays allowed, since a home may already have it; `cave_garage` raises a repair notice when one of its entities did not get its ID.
 
 ## 14. Cooling
 
@@ -3162,7 +3263,7 @@ A model "PortaSplit Cool" has a manual of its own; whether a unit can heat shows
 The unit is reached on the home network: Home Assistant keeps one TCP connection to it on port 6444. Units of this generation speak Midea's protocol version 3, which accepts a command only after a handshake with two values that belong to the unit, a token and a key.
 There is no documented way to get them from the unit itself: they come from Midea's cloud, once, through the account the unit is registered to, and they do not expire.
 After that, control and status stay on the home network.
-This is why R1 names the one time the cloud is used.
+This is why section 10.1 lists Midea's cloud.
 The unit's own Wi-Fi module keeps talking to Midea's cloud by design; where its internet access is blocked, the module keeps restarting and probing until it reaches the cloud (Midea AC LAN's README, which gives no interval), and a PortaSplit so blocked has been reported to drop off the Wi-Fi and reconnect every hour (msmart-ng issue 277).
 The plan leaves the unit's internet access as it is (14.6).
 
@@ -3417,6 +3518,9 @@ Ranked by convenience, as put to the owner on 2 December 2026:
 Android shows at most three actions per notification, iOS about ten.
 So each allocator gets a notification of its own, named after its radiator, with one action that asks for the value and one that postpones it; a typed value goes through the same checks as one entered on the dashboard (K3), and a value that is refused comes back as a new notification that says why.
 Each notification carries the allocator and the month it asks for, so an old notification answered late records its value for the moment it was typed, never for a month it no longer belongs to.
+An answer counts for a request that was sent: the phone was asked for this allocator's reading of that month, by its own notification or by the one for all (15.9), or the reading named waits for its reference-date value.
+It counts whether or not a reading is in already: a second one is a further reading, checked like any other.
+For anything else nothing is recorded, and the phone is told so with the link to the costs view.
 It goes to the phone named in `input_text.cave_notify_service` (section 6), when that names a companion app's notify action (`notify.mobile_app_...`), the only kind that carries actions.
 When the helper is empty or names another notify action, the reminder is one persistent notification in Home Assistant that lists the allocators due and links to the form on the dashboard, and the guide says so; it is dismissed when their readings are in.
 With a time for the daily summary (section 6), the month's notifications are one message that can wait, without the text field (15.9, work package 100).
@@ -3667,6 +3771,11 @@ A bill whose period ends before the first reading gives its price only: it is no
 The notification of that id in Home Assistant lists the radiators not yet read.
 Once all are, or a new month asks, `cave_costs` removes it, which takes a waiting copy off `cave_push`'s list (section 6), and clears the tag on the phone.
 Everywhere else the requests are as above, and "Later" and the answers to a typed value are the same in both.
+Those requests and answers, which keep their text field, go through `cave_push.send` while `cave_push.ready` is `on`, so a failed push is repeated (section 6).
+A month's request that `cave_push` took, or whose call returned, counts as asked.
+One that certainly did not leave, because the notify action is not there, is tried again after 30 minutes, 2 hours and 6 hours, the retries only between 06:00 and 22:00, four attempts in all.
+One whose call failed in another way may have arrived, so it is never asked a second time (K11).
+A radiator whose request is not tried again this month is listed in the persistent reminder `cave_costs_readings_due` until it is read, also after a restart.
 **By radio** (work package 30): the service `wmbusmeters` publishes each decoded telegram of a configured allocator to `cave/radio/telegram/<serial>` (not retained; the JSON of wmbusmeters' `qcaloric` driver with `current_consumption_hca`, `set_date`, `consumption_at_set_date_hca`, `set_date_17`, `consumption_at_set_date_17_hca` and `timestamp`), and a telegram of one that cannot be decrypted to `cave/radio/problem/<serial>` (retained; `{"reason": "key_missing" | "key_wrong" | "not_encrypted", "time": "<UTC, ISO 8601>"}`, emptied by every telegram of it that is decoded); `<serial>` is the allocator's eight digits.
 `cave_costs` subscribes to both through Home Assistant's MQTT integration while `radio` is configured.
 The first telegram of a local day with values becomes that day's reading with the source `radio` (K3), at the time it was received, with the reference-date value when its `set_date` is the reference date that ended since the reading before (a later telegram completes a reading that lacked it); a telegram whose `set_date` is not the reference date that ended since the reading before still counts the period before and is held, neither a reading nor a point, until one of the new period arrives; the later ones of the day are points of the statistic `cave_costs:<radiator>_units` only.
@@ -3911,7 +4020,7 @@ All times count in time, from the readings' changes, never in polls.
   It replaces nothing and does not touch "is done"; it holds no date and no time.
 - **L13 "Done"** is said by the button on the dashboard or on the message, by everybody who sees one of them.
   It begins the count at zero, also before the care is due, ends the sensor and removes the message.
-  The phone's action is `CAVE_LAUNDRY_CARE:<machine>|<id>|<since>` or `CAVE_COOLING_CARE:<room>|<id>|<since>`, `<since>` in whole seconds: it acts only on the count it was sent for, so a second phone's press or an old message does nothing.
+  The phone's action is `CAVE_LAUNDRY_CARE:<machine>|<id>|<since>` or `CAVE_COOLING_CARE:<room>|<id>|<since>`, `<since>` in whole seconds: it acts only on the count it was sent for, and only once a message was sent for it, so a second phone's press or an old message does nothing.
 - **L14 What is kept.** Each integration has a store of its own, `.storage/cave_laundry.care` and `.storage/cave_cooling.care`, version 1, read as every stored state is (section 11): per entry `since` and `told`, for the cooling also its seconds (L10).
   A `told` above the count is forgotten.
   A new entry begins at zero at the first start with it; runs from before are not counted.
@@ -4335,6 +4444,7 @@ What Home Assistant's IMAP integration does, on which the design rests: it annou
   At the first start it reads at most 30, later at most 200, and logs when that limit cut it short.
   It stops only at three known messages in a row, so that a message moved back into the folder hides none, and only once it passed at least as many messages as the folder grew since the last step that succeeded, so that old messages sent again hide none that arrived before them; after the folder shrank it cannot tell what is new and reads up to the limit.
   Steps never overlap; an event during a step starts one more after it.
+  What a message says is worked out in another thread, from at most 2 MiB of its text.
   A message is known by a hash of its sender, date, subject and text, never by its number; the last 250 hashes are stored.
   The mailbox not answering (`ServiceValidationError`) ends the step, which stores nothing and is made again after five minutes and at the next reason to read.
   Anything else that goes wrong with one message leaves out that message alone, so that no message can block the ones after it.
@@ -4387,11 +4497,17 @@ What Home Assistant's IMAP integration does, on which the design rests: it annou
   Neither changes anything about the heating or any other part.
   A restart keeps the list.
   An IMAP entry with another search than `ALL` (nothing is read then) or with push on, or a `mailbox` that belongs to no IMAP entry, raises a repair issue that says what to set; none of them counts against the stack's health.
+  Neither does the repair issue of P11 about the mailbox's actions.
 - **P11 What is in a parcel, to named people.** Only with `details_for` (19.4; decided by the owner on 23 December 2026, for the page "Parcels" on a phone, never the wall).
   - *Who gets it.*
     The action `cave_parcels.details` compares the user of the call, which Home Assistant sets and no field can change, with the logins of the people in `details_for`, read from the `person` entities at every call.
     Everybody else, an administrator who is not named, a call without a user (an automation, also one a named person set off) and a home without the key get `{"allowed": false}`.
     A script a named person starts runs as that person, and so does an `intent_script` their spoken or typed request sets off.
+  - *The mailbox* is for administrators.
+    The integration registers every action of Home Assistant's IMAP integration (the domain `imap`) again as an administrators' action, with the same handler, fields and answer: also one that a later Home Assistant adds, whichever of the two integrations starts first, after each new registration, and without the parcels' file.
+    A call without a user (this integration, an automation) works as before; a script acts for the person who starts it.
+    If this fails for an action, the parcels go on, and the log and a repair issue name the action.
+    The event `imap_content` can be followed by administrators only, which Home Assistant enforces itself.
   - *What is taken out*, after the cleaning of the rest of the message; what fits no pattern is unknown (P5).
     Amazon: from the subject, after the status and the colon, a count or none, the item in quotes (from the opening one to the last closing one, and no item at all when a second quoted part stands between them, any double or angle quote, or a single one after anything but a letter or a figure, so that "left with “Max”" never names a recipient; a closing single quote, which is also the apostrophe, only before "and N more" or the end), then "and N more items".
     Everybody else the sender, which comes from exactly one line, never from lines joined together: DPD the one line between a line "Versender & Paketnummer:" and a line with the number, both of the plain-text part; Hermes after "Paket von" or "Sendung von" in the subject, else in one line of the plain-text part; DHL between "Ihre" and "Sendung" in the subject; UPS a line of the plain-text part that is "From" and a name of at most six words, each with a capital or a figure, and nothing else.
@@ -4452,6 +4568,8 @@ The recorder keeps the call with its user and the id, which names nothing withou
 
 The action `cave_parcels.reload`, for administrators, reads the applied copy again (`./cave apply` calls it). Event `imap_content` is left out of the recorder, because it holds sender and subject.
 
+Home Assistant's own actions `imap.*` (`fetch`, `fetch_part`, `seen`, `move`, `delete`) are for administrators in every home with this integration, for all IMAP entries (P11).
+
 **The dashboard:** on the wall card one chip, only while a parcel is expected or was delivered today, with the number and the next arrival ("2 Pakete · Hermes heute 14:00–16:00"), and a tap opens the parcels' page.
 The next arrival is today's, else one out for delivery without a day, else what waits in a shop, else a later day's; never a parcel that could not be delivered or is overdue.
 On the generated dashboard a card on the start view under the same condition, which a tap opens in the same way, and a card on "More" that leads to the page.
@@ -4467,6 +4585,7 @@ Added on 22 December 2026 by the owner's decisions of that day, built by work pa
 It follows the parcels (section 19) so that no section number before it changes.
 
 While nobody is home, a movement in front of an indoor camera is told on the phones of the household; while somebody is home, the camera's motion detection is off.
+In a home that names the camera's network tracker, a camera that is off the network while nobody is home is told too (C10, work package 112).
 The live picture is one tap away on the dashboard.
 
 ### 20.1 Hardware and path
@@ -4480,7 +4599,7 @@ What the integration gives, read in its source at the version of the pinned Home
 - a switch for the camera's motion detection, a setting at Ring, not in Home Assistant;
 - a camera entity for the live picture over WebRTC, between the browser and Ring, without `stream` or `go2rtc`, which stay out; to set the connection up, each device that shows it also asks Home Assistant's default STUN server (`stun.home-assistant.io`);
 - a second camera entity for the last recording, off by default and only with a Ring subscription;
-- FFmpeg in both camera entities: with a subscription a still picture or an MJPEG stream is made by FFmpeg from Ring's last recording, also for the live entity; without a subscription a still picture is an error;
+- FFmpeg in both camera entities: with a subscription a still picture or an MJPEG stream would be made by FFmpeg from Ring's last recording, also for the live entity; this system does not run FFmpeg (C9), so there is none, as without a subscription;
 - a siren, where the model has one, which nothing here uses.
 
 Any camera with such entities fits, not Ring's alone. Ring's libraries are not locked in `uv.lock`: no test loads the integration, so `make versions` has nothing of them to check.
@@ -4489,6 +4608,8 @@ Any camera with such entities fits, not Ring's alone. Ring's libraries are not l
 
 That the camera's service reported a movement, and whether the detection switch says on or off.
 The switch shows a new state before Ring has confirmed it, and Ring's library can leave a change out without an error; so it is read again later (C3).
+The integration does not say whether the camera is online: the entities of an unplugged camera keep their last state, and they become `unavailable` only when Ring's cloud cannot be asked.
+The router's integration does say it, for a camera it lists: its `device_tracker` is `home` while the camera is connected and `not_home` otherwise, which needs no internet (C10).
 **It is no alarm system:** without power, internet or the maker's servers it sees nothing and says nothing.
 The guide and the dashboard say so, and nothing else in the system relies on it.
 
@@ -4509,7 +4630,7 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
   Two limits follow: after everybody left, also with "Leaving now", the detection begins only after the away delay; and a phone unavailable for longer than its grace time counts as home, so the detection goes off while the home may be empty.
   The other direction is the worse one: the camera also watches a person who is at home while their phone is off or off the Wi-Fi (the router reports it `not_home`, so after the away delay the home counts as empty), and a visitor or child whose phone is not in `presence`; the movement is then told on the phone of whoever is out.
   "Camera paused" is the way for visitors, sitters and people without a listed phone.
-  The dashboard therefore always says "watching", "not watching" or "paused" ("not reachable" while the switch says nothing), never only the camera's name.
+  The dashboard therefore always says "watching", "not watching" or "paused" ("not reachable" while the switch says nothing, or while the camera's `network` tracker is `not_home`), never only the camera's name.
 - **C4 A movement is told** when the home is empty at that moment (sensor `off`, not paused) and still is after `wait_for_arrival`: whoever comes home passes the camera before the phone is recognised.
   If somebody was recognised meanwhile, or the helper was switched on, nothing is sent.
   A movement within `quiet_for` of the last message sends nothing.
@@ -4524,8 +4645,22 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
 - **C7 It decides nothing.** A movement never counts as somebody being home, neither for the heating nor for the garage door or the lamps: the validator refuses a camera whose entity those files name.
 - **C8 What stays private.** Every user of the dashboard can see the live picture, also while somebody is home, since Home Assistant has no rights per entity: the guide says so and recommends the camera's own cover while at home.
   The recorder leaves out the domain `camera` (a recording's address is among the attributes; the entity ids are the owner's, so none is listed).
-  The motion event, the detection switch and the integration's "last activity" are presence data as in B8: they stay on the server, in the recorder, the logbook, the traces and the backups, and nothing of them goes into the repository.
+  The motion event, the detection switch, the integration's "last activity" and the helper of what was told (C10) are presence data as in B8: they stay on the server, in the recorder, the logbook, the traces and the backups, and nothing of them goes into the repository.
   No picture is ever sent with a message or stored by the system.
+- **C9 The program FFmpeg is never run.** `ffmpeg_bin` in `homeassistant/configuration.yaml` names `/bin/false`, so an integration that asks Home Assistant for FFmpeg gets a command that ends at once.
+  FFmpeg would read what the camera maker's servers answer, as root in the container, for still pictures that nothing here shows.
+  Added on 27 December 2026; the live picture is not touched, and recordings are watched in the maker's app.
+  A camera added by hand that uses the integration `stream`, such as Generic Camera, reads its video with FFmpeg's libraries inside Home Assistant: this setting does not stop that.
+- **C10 A camera that is off the network is told.** Only for a camera with `network`, its `device_tracker`.
+  Once a minute the system looks, and tells the camera's recipients when the home is empty (sensor `off`), "Camera paused" is off and the tracker has been `not_home` for 15 minutes without a break, counted from its last change.
+  So a short drop of the Wi-Fi says nothing, a camera that was unplugged before everybody left is told once the home counts as empty, and after a restart of Home Assistant the 15 minutes start again.
+  `unknown`, `unavailable` and a tracker that is not there say nothing, so a restart of the router or of its integration says nothing unless the camera stays `not_home` for the whole time after it.
+  It is told once: the helper "Cameras told as not reachable" remembers it across restarts and reloads, and while that helper is missing or `unavailable` nothing is told.
+  Told means handed over to the notification script: a push to the phone app that fails is repeated for about an hour (`cave_push`), not beyond a restart of Home Assistant.
+  It is told again when the camera was back (`home`) in between and is lost again, and when somebody was home in between and it is still missing after everybody left.
+  The message says which camera, that it is not reachable and to check power and Wi-Fi, in the message language, under a tag of its own; like C5 it does not say that nobody is home.
+  When the tracker is `home` again, the message is taken off the phones (`script.cave_notify_clear`), without a second message.
+  It is no alarm system here either: the message goes by the phones' push service, so with the home's internet down it arrives only later or not at all, and a camera that is connected but cannot reach its maker's servers is not noticed.
 
 ### 20.4 Configuration and entities
 
@@ -4537,22 +4672,23 @@ It needs `presence` in `heating.yaml`.
 | Key | Meaning |
 |---|---|
 | `version` | `1`, required. |
-| `cameras` | Required; a list, which may be empty. Per camera: `id` (a lower-case ASCII slug, unique), `name`, `motion` (an `event` entity), `motion_type` (its event type, default `motion`), `detection` (the `switch` of the motion detection), `live` (a `camera` entity, optional) and `room` (optional: a room of `rooms` in `heating.yaml`). No entity of the system's own (`<domain>.cave_...`), none named by two cameras, and none named anywhere in the other files. |
+| `cameras` | Required; a list, which may be empty. Per camera: `id` (a lower-case ASCII slug, unique), `name`, `motion` (an `event` entity), `motion_type` (its event type, default `motion`), `detection` (the `switch` of the motion detection), `live` (a `camera` entity, optional), `network` (the camera's own `device_tracker`, optional, C10) and `room` (optional: a room of `rooms` in `heating.yaml`). No entity of the system's own (`<domain>.cave_...`), none named by two cameras, and none named anywhere in the other files, so no phone of `presence`. The ids of the cameras with `network` have to fit the helper together (255 characters, two more per id than its length), and none of them is `unknown` or `unavailable`. |
 | `wait_for_arrival` | Optional, whole minutes from 0 to 10, default 2 (C4). |
 | `quiet_for` | Optional, whole minutes from 1 to 120, default 10: the least time between two messages of one camera (C4). |
 | `recipients` | Optional, as the airing reminder's (5.14): notify actions that each get the messages; without, the helper's phone. |
 
 **The entities.** The helper `input_boolean.cave_camera_pause`, "Camera paused" (package `homeassistant/packages/cave_cameras.yaml`, in every installation): on means no detection and no message.
 Without `initial`, so it is off the first time and keeps its state across restarts.
+The helper `input_text.cave_camera_told`, "Cameras told as not reachable" (same package, in every installation, written only by the automations of C10): the ids of the cameras told, each `<id>` while the household is still away and `<id>~` once somebody was home again; without `initial` too.
 Everything else is the camera's integration's.
 
-**The automations**, generated by `./cave apply` into `cave/.automations/cameras.yaml` beside the lamps' (18.4), two per camera: `cave_camera_detection_<id>` (C1 to C3, mode `restart`) and `cave_camera_motion_<id>` (C4, C5, mode `single`, triggered by `event.received`).
+**The automations**, generated by `./cave apply` into `cave/.automations/cameras.yaml` beside the lamps' (18.4), two per camera: `cave_camera_detection_<id>` (C1 to C3, mode `restart`) and `cave_camera_motion_<id>` (C4, C5, mode `single`, triggered by `event.received`), and for a camera with `network` a third, `cave_camera_offline_<id>` (C10, mode `single`, triggered once a minute).
 No integration of its own: the rules are few and hold no state but what Home Assistant keeps.
-The messages' tags are `cave_camera_motion_<id>` and `cave_camera_detection_<id>`.
+The messages' tags are `cave_camera_motion_<id>`, `cave_camera_detection_<id>` and `cave_camera_offline_<id>`.
 
 **The dashboard:** a card per camera on "More" and on its room's page, with what the detection does and, with `live`, a tap to Home Assistant's live view, and a tile for the pause; on the start view and the wall dashboard only while nobody is home, and also while somebody is home as long as the detection is `on` (a camera that could not be switched off is not hidden).
 No card requests a picture, still or live, before the tap, and the live picture is never opened by itself.
-The live view also requests a still picture as its poster, once or twice (seen with a made-up camera in the pinned frontend): without a Ring subscription such a request fails without a visible error, with one it runs FFmpeg.
+The live view also requests a still picture as its poster, once or twice (seen with a made-up camera in the pinned frontend): such a request fails without a visible error, with and without a Ring subscription (C9).
 
 ### 20.5 What the owner still decides, and what the hardware shows
 
@@ -5123,3 +5259,89 @@ The event with `tv: true` shows the message on the TV.
 
 **The dashboard:** on the start view a card with F3's lines and, while the TV is `on`, a tile with the feature `media-player-playback` (controls `volume_down`, `media_play`, `media_pause`, `volume_up`) and "Switch off" (with `receiver: true` the controls are `media_play` and `media_pause` only), and with `welcome` the switch's tile on "More"; the wall and the neon card have the same, without the switch, drawn by `cave-tv-card.js` (section 10), which has no other service than those four on `tv` and `input_button.press` on the two helpers; the wall card itself calls none of them.
 Neither has a tap or hold action on the TV, whose dialog has a power key.
+
+## 24. The shopping list and the day's appointments
+
+Added on 27 December 2026 by the owner's decision, built by work package 91 (`tools/household.py`, its guide [docs/shopping-list.md](shopping-list.md)).
+The owner decided to build it without waiting for the trial of the guide: a local list, visitors may open it from the wall, nothing is put on it from a phone's "Share".
+The day's appointments are built too, and are off until the file names a calendar; the wall shows nothing of them until the file says so.
+
+### 24.1 Path
+
+The list is Home Assistant's own Local to-do integration, on the server, without an account.
+There is no integration, automation, message or entity of this system.
+The dashboard generator reads the applied copy of `cave/household.yaml` and writes the number, the page and the wall's chip.
+Another to-do entity, such as a cloud list's, can be named instead.
+
+The appointments are those of up to six calendars that Home Assistant already has, local or external.
+The generator writes the page, the start view's card, the wall's chip and one automation that asks the calendars anew.
+The system stores no appointment and opens no connection of its own.
+
+### 24.2 Rules
+
+- **X1 The list is Home Assistant's.** The system stores no entry, copies none and sends none.
+- **X2 Everybody in the home may do everything:** see, add, tick, delete. Home Assistant has no rights per list, so the guide says: no surprise presents there, and nothing about health.
+- **X3 The wall shows a number, no entry.** A visitor who taps it gets the page and can read and change the list there; that is accepted for a shopping list, and `shopping_on_wall: false` takes the chip away.
+  The wall card's closed list of actions (section 10) does not grow: the chip only navigates, under `/cave-heating`.
+- **X4 An entry is text.** The system's own cards and templates print the number only.
+  The built-in card shows the entries, and a note there is Markdown; only somebody with a login can write one.
+  A picture written into a note is fetched by every device that opens the list, from the address in the note.
+  Entries that come from outside are not taken: no automation listens to `mobile_app.share`, to a mail or to a message.
+- **X5 What stays on the server.** The recorder keeps nothing of the list's state. The text of an added entry stays in the record of its action, up to 90 days, as every action of the home does.
+- **X6 Backups.** The list is in every backup, the encrypted one outside the home included, and a deleted entry stays in the old ones. A restore brings back the list of that day.
+- **X7 Nothing depends on it.** No list, a renamed one or one that cannot be read: the card and the chip say so, and everything else goes on. The health check does not look at it.
+  A list file cut off half-way, as by a power cut while it is saved, is not recognised: it usually loads as an empty list.
+- **X8 No message.** Nobody's phone rings because of an entry.
+- **X9 External is a choice, with a price.** A local calendar sends and fetches nothing.
+  An external one is read by Home Assistant's own integration: its provider sees the home's address and when it is read, and what is in the calendar comes into the home.
+  The address of a calendar is a password; it is never written into `household.yaml`, a log or the repository.
+- **X10 Everybody in the home sees every appointment,** on the page and in Home Assistant's own calendar page.
+- **X11 The wall shows nothing by itself.** With `appointments_on_wall: none`, the default, the wall's configuration names no calendar.
+  With `time` or `title` a visitor learns when somebody goes out, so both are a choice.
+  Home Assistant sends the state of every entity to every logged-in browser, the title among a calendar's attributes: `time` keeps a title off the screen, not out of the browser.
+- **X12 A title is a stranger's text,** because anybody can send an invitation.
+  The wall card folds it, cuts it at 60 characters and shows it as text.
+  No own card shows a place, a description or a link, and no template and no message gets a title.
+- **X13 No calendar of this kind steers the home.** `apply` refuses a calendar that `holiday.calendar` (H1) or `days_off.public_holidays` in `heating.yaml` names too: an invitation would otherwise change the temperatures.
+  The files are checked together.
+- **X14 The next one only.** A calendar's state knows one appointment, the current or the next, so an all-day one can hide a later one on the wall.
+  The chip says the earliest appointment with a time that starts later today, of all calendars, else that there is one all day, and is otherwise absent; it never says "nothing today".
+  A running appointment with a time shows no chip.
+- **X15 No reminder.** The phones do that.
+- **X16 Old news is marked.** If a calendar is unavailable, unknown or missing, the start view's card says so, and never "no appointments".
+
+### 24.3 The shopping list and the appointments: configuration and entities
+
+**The file** is `cave/household.yaml` in the state directory, applied as `cave/.applied/household.yaml` (sections 4.2 and 4.5), optional, version 1, validated by `./cave apply`, with each error named by its field, and checked again by the update's pre-check and by `cave restore`.
+Any other key is refused.
+
+| Key | Meaning |
+|---|---|
+| `version` | `1`. |
+| `shopping` | The `todo` entity of the list, such as `todo.shopping_list`. Required where `calendars` is not given. |
+| `shopping_on_wall` | Optional, default `true`: the chip on the wall and in the neon look. Refused without `shopping`. |
+| `calendars` | Optional: 1 to 6 `calendar` entities, each once, none that `heating.yaml` names (X13). |
+| `appointments_on_wall` | Optional, default `none`: `none`, `time` or `title`. Refused without `calendars`. |
+
+**The entities.** The system makes none.
+It reads the state of `shopping`, the number of open entries; the entries are in no attribute.
+Of each calendar the wall card reads the state and the attributes `message`, `all_day`, `start_time` and `end_time`.
+
+**The page and the card.** The page `/cave-heating/appointments` is a subview with Home Assistant's `calendar` card as a list of the week; the start view has a card that opens it.
+
+**The automation.** With `calendars` the generator writes `cave/.automations/household.yaml` with one automation, `cave_household_calendars`: every hour from 06:00 to 22:00, 17 times a day, `homeassistant.update_entity` for the calendars, and never because of a start or a reload.
+A remote calendar is otherwise read once a day.
+Without `calendars` there is no such file.
+
+**Texts.**
+
+| English | German |
+|---|---|
+| Shopping list | Einkaufsliste |
+| 5 to buy | 5 offen |
+| Nothing to buy | Nichts offen |
+| List not reachable. Look under Settings, Devices & services. | Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+| Appointments | Termine |
+| Next at 15:00 | Nächster um 15:00 Uhr |
+| Next today, all day | Heute, ganztägig |
+| Calendar not reachable. Look under Settings, Devices & services. | Kalender nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |

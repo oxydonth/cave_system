@@ -305,6 +305,12 @@ TEXTS: Final = {
     ),
     # --- the holiday (5.11, H7): a locked phone shows it to anybody, so it names neither a holiday
     # nor a time (WP90, question 8) ---
+    "holiday_begun": both(
+        "Somebody is home, but the rooms are being kept cooler. If you do not want that, end it "
+        'on the heating dashboard under "More".',
+        "Es ist jemand zu Hause, aber die Räume werden kühler gehalten. Möchtest du das nicht, "
+        "beende es im Heizungs-Dashboard unter „Mehr“.",
+    ),
     "holiday_home": both(
         "The rooms follow their schedule again.",
         "Die Räume folgen wieder ihrem Zeitplan.",

@@ -17,7 +17,7 @@ who is at home, and when the home is or was empty:
   The rooms' comfort and eco temperatures, an override's or a boost's temperature and the away
   and holiday temperatures as settings stay;
 * the holiday's moments (concept section 5.11): whether one is set, its dates, those read from
-  the calendar, and when a warm-up for a return began;
+  the calendar, which of these have begun, and when a warm-up for a return began;
 * whether somebody on the way home has the rooms warmed, and until when (concept section 5.21);
 * the airing reminder's days (concept section 5.14): the day it judged last, the day that waits
   and what it found, which says whether anybody was home on a morning, and the moment of its
@@ -89,7 +89,7 @@ WANT_REDACT = frozenset({"target"})
 # What the correction adds now is the whole ``sensor_correction_max`` in a warm-up at full power
 # only, and depends on the room's target where the thermostats' range cuts it.
 CORRECTION_REDACT = frozenset({"holding", "applied"})
-HOLIDAY_REDACT = frozenset({"armed", "start", "end", "spans", "done", "told", "begun"})
+HOLIDAY_REDACT = frozenset({"armed", "start", "end", "spans", "done", "told", "entered", "begun"})
 # The airing reminder's days: a day that waited says nobody was home (concept section 5.14, A8).
 AIRING_REDACT = frozenset({"judged", "waiting", "last", "sent_at"})
 # The summer hints' days and moments, and what follows from them (concept section 5.15, E14): a

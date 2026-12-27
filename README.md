@@ -6,10 +6,12 @@ button. Home Assistant provides the device support, the web UI and the phone app
 provides the deployment, the heating logic, the heating dashboard, simulated devices for testing,
 and the pipeline that ships tested changes to the server.
 
-Everything runs on a small server at home. Every control path works with the internet unplugged: the
-internet is used only to fetch updates and, if you want them, push notifications to a phone away
-from home. No vendor cloud is involved. The reasons for each decision are in the
-[concept](docs/concept.md).
+Everything runs on a small server at home, and heating, garage door, cooling and lamps are controlled
+without the internet. The server fetches its updates over it; push notifications and some optional
+parts use it too, a few of them a maker's cloud, and each is off until you set it up. What leaves the
+home, and who learns it, is in one table:
+[what leaves the home](docs/concept.md#101-what-leaves-the-home-and-what-comes-in). The reasons for
+each decision are in the [concept](docs/concept.md).
 
 ## What it needs
 
@@ -68,12 +70,16 @@ the dryer is done, from the power its smart plug measures, which nothing ever sw
 own checklist; a home without a laundry configuration has none of it.
 Optional, after step 6: [parcels](docs/parcels.md), the dashboard shows which parcels are on their
 way, from the carriers' e-mails; a home without a parcels configuration has none of it. And
+[a shopping list](docs/shopping-list.md): one list for both, on the phones and, if you like, the dashboards, with the day's appointments as a further option. And
 [bin days](docs/bins.md): a message the evening before a collection, from the city's calendar file. And
 [weather warnings](docs/weather-warnings.md): the German weather service's warnings on the phone and the
 dashboard, with the open windows before a storm, and, if you like, the pollen forecast;
 [the TV](docs/tv.md): what is on, off with "Good night", short messages on the screen while it
 is on and, if you like, a lamp that goes off while a film plays. And [the server is silent](docs/server-silent.md): a script on a lamp's plug sends a message when the
 server is off or hangs, which the server cannot tell itself.
+
+**A phone is lost, or somebody knows a password?** [When a secret leaks](docs/when-a-secret-leaks.md) says
+what to do first, and how every secret of the system is changed.
 
 Optional, after step 3: [a backup outside the home](docs/offsite.md), the newest backup encrypted on
 storage elsewhere, tested once a month.
@@ -102,6 +108,9 @@ window, turn a dial or take a thermostat offline from the command line.
 | [`cave_costs`](custom_components/cave_costs/README.md) | The costs integration, optional: the file format, the figures, the entities, the services |
 | [`cave_garage`](custom_components/cave_garage/README.md) | The garage door's integration, optional: the file format, the entities, the services, the rules |
 | [`cave_cooling`](custom_components/cave_cooling/README.md) | The cooling integration, optional: the file format, the entities, the reasons, the services, the rules |
+| [`cave_laundry`](custom_components/cave_laundry/README.md) | The laundry integration, optional |
+| [`cave_update`](custom_components/cave_update/README.md) | The update and the check for a release in Home Assistant |
+| [Parcels](docs/parcels.md), [bin days](docs/bins.md), [weather warnings](docs/weather-warnings.md) | The guides of the optional integrations without a README of their own; batteries and pushed messages are in [the dashboard and notifications](docs/dashboard-and-notifications.md) |
 | [`cave` command](ops/README.md) | The command-line tool and how a command is added |
 | [Simulated devices](sim/README.md) | Every simulated topic and endpoint, and the differences from the real devices |
 
@@ -117,13 +126,14 @@ make check   # lint, type check and tests: everything that can run locally
 | Command | Does |
 |---|---|
 | `make setup` | `uv sync --locked`: create `.venv` from `uv.lock` |
-| `make lint` | Ruff (lint and format check), yamllint, ShellCheck, actionlint |
+| `make lint` | Ruff (lint and format check), yamllint, ShellCheck, actionlint, zizmor |
 | `make format` | Apply Ruff fixes and formatting |
-| `make typecheck` | mypy `--strict` on `custom_components`, `sim` and `tools`; `ops` and `cave` against Python 3.11 |
+| `make typecheck` | mypy `--strict` on `custom_components`, `sim`, `tools` and `security`; `ops` and `cave` against Python 3.11 |
 | `make test` | pytest with coverage: the unit tests, the device tests, and the check that the documentation matches the repository (below) |
 | `make test-py311` | The tests of the `cave` command (`tests/ops`) on Python 3.11, without Home Assistant |
 | `make versions` | Home Assistant's version in `uv.lock`, `compose.yaml` and `ci.yml`, and its client libraries, agree |
 | `make check` | `lint`, `typecheck`, `test`, `test-py311` and `versions`: everything that can run locally |
+| `make scan` | The security scan's parts that need no Docker; they ask the network, so `check` does not run them ([docs/operations.md](docs/operations.md), "The security scan") |
 
 Configuration lives in `pyproject.toml` (dependencies, pytest, Ruff, mypy) and `.yamllint`. The pipeline is `.github/workflows/ci.yml`; the one check to wait for is `ci-ok`. The stack itself (`./cave up`, [docs/install.md](docs/install.md)) and the demo need Docker (the `cave` command, [ops/README.md](ops/README.md), needs only Python 3.11 or newer for `init`, `help` and `version`); hassfest, Home Assistant's validator for integrations, and the `e2e` job (the stack check, the simulator check, the demo and its scenarios, and the heating dashboard opened in a real browser, whose screenshots are an artifact of the run) run only in the pipeline, so a green `make check` does not replace a green pipeline. After editing dependencies in `pyproject.toml`, run `uv lock`.
 

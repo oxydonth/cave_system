@@ -32,6 +32,15 @@ BASE: Final = "base"
 # How often the reminders are looked at, and how long "later" on a phone notification waits.
 REMINDER_CHECK_INTERVAL: Final = timedelta(minutes=5)
 POSTPONE: Final = timedelta(hours=3)
+# How long a stop waits, in seconds, for a request that is on its way to the phone: less than the
+# ten seconds `cave apply` gives a reload to answer.
+STOP_WAIT: Final = 8
+# A request that certainly did not leave (the phone app's action is not there) is tried again
+# after these waits, only between these hours of the day (those the daily summary's time may
+# name); then it is listed in Home Assistant instead.
+RETRY_AFTER: Final = (timedelta(minutes=30), timedelta(hours=2), timedelta(hours=6))
+RETRY_FROM_HOUR: Final = 6
+RETRY_BEFORE_HOUR: Final = 22
 
 # The path of the costs view on the heating dashboard (concept sections 4.5 and 15.8), which the
 # reminders link to.

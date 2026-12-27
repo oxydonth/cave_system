@@ -1,7 +1,8 @@
 """``cave apply``: make an edited ``cave/heating.yaml``, and ``cave/costs.yaml``,
 ``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml``, ``cave/laundry.yaml``,
 ``cave/parcels.yaml``, ``cave/cameras.yaml``, ``cave/bins.yaml``, ``cave/dwd.yaml``,
-``cave/batteries.yaml``, ``cave/tv.yaml`` and ``cave/plan.yaml`` where they exist, take effect.
+``cave/batteries.yaml``, ``cave/tv.yaml``, ``cave/household.yaml`` and ``cave/plan.yaml`` where
+they exist, take effect.
 
 It holds the lock of concept section 4.5, the same one as ``update``, ``backup`` and ``restore``,
 for its whole run. So two ``apply`` runs cannot interleave (one rendering the dashboard of a copy
@@ -45,7 +46,8 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 1
    which is there); with costs it has a costs view, with a garage door the door's card, with
    cooling the cooling card, with lamps a tile per lamp, with laundry the laundry's card, with a
    plan the plan view; the same run writes rule B3's automations from the applied ``lamps.yaml``,
-   the cameras' from ``cameras.yaml`` and the TV's from ``tv.yaml`` into ``cave/.automations``,
+   the cameras' from ``cameras.yaml``, the TV's from ``tv.yaml`` and the calendars' from
+   ``household.yaml`` into ``cave/.automations``,
    or removes them there when that file was taken out. ``dashboard.regenerate`` does it, which
    ``update`` uses after an install too; a dashboard that comes out the same is left untouched.
    What it made is recorded
@@ -105,7 +107,8 @@ from ._update_state import refused_while_pending
 HELP = (
     "Validate cave/heating.yaml (and cave/costs.yaml, cave/garage.yaml, cave/cooling.yaml, "
     "cave/lamps.yaml, cave/laundry.yaml, cave/parcels.yaml, cave/cameras.yaml, "
-    "cave/bins.yaml, cave/dwd.yaml, cave/batteries.yaml, cave/tv.yaml, cave/plan.yaml), "
+    "cave/bins.yaml, cave/dwd.yaml, cave/batteries.yaml, cave/tv.yaml, cave/household.yaml, "
+    "cave/plan.yaml), "
     "then use them: regenerate "
     "the dashboard and the generated automations and reload cave_heating (and cave_costs, "
     "cave_garage, cave_cooling, cave_laundry, cave_parcels, cave_bins, cave_dwd, "
@@ -214,25 +217,44 @@ def _hidden_by_the_cards(directory: Path) -> Path | None:
     return entries[0] if entries else None
 
 
+@dataclass
+class _Progress:
+    """How far a run got, for the report of an error that ends it."""
+
+    storing: bool = False
+    """The heating's applied copy is stored, and the other files follow."""
+    changed: list[str] = field(default_factory=list)
+    """The applied copies this run has replaced or removed."""
+
+
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
+    progress = _Progress()
     try:
         with ctx.lock("apply"):
-            return _apply(ctx)
+            return _apply(ctx, progress)
     except LockBusy as error:
         ctx.warn(str(error))
         ctx.warn("Nothing was changed.")
         return 1
     except OSError as error:
-        # The state directory is read-only or owned by someone else, or the file cannot be read.
-        # Both happen before the applied copy is replaced, and that is done in one step.
+        # The state directory is read-only or owned by someone else, or a file cannot be read or
+        # written. Each file is replaced in one step, but one may be before another fails.
         where = f" ({error.filename})" if error.filename else ""
         ctx.warn(f"cannot read or write the state directory{where}: {error.strerror or error}")
-        ctx.warn("Nothing was changed.")
+        if progress.storing:
+            already = ", ".join(progress.changed)
+            named = f" (the applied copy of {already} already was)" if already else ""
+            ctx.warn(
+                f"Part of it may have been applied{named}; run `./cave apply` again once this "
+                "is fixed."
+            )
+        else:
+            ctx.warn("Nothing was changed.")
         return 1
 
 
-def _apply(ctx: Context) -> int:
+def _apply(ctx: Context, progress: _Progress) -> int:
     if refused_while_pending(ctx, "Not applied"):
         return 1
     # Only after the check above: a restore that stopped half-way may have set the file aside, and
@@ -298,14 +320,20 @@ def _apply(ctx: Context) -> int:
                 ctx.say(f"  {line}")
     had = {row.key: row.applied(paths).is_file() for row in rows}
     changed = store_applied(ctx, heating)
+    progress.storing = True  # from here on more than one file is written, one after another
+    if changed:
+        progress.changed.append("heating.yaml")
     outcome = _Outcome(applied="updated" if changed else "unchanged (already up to date)")
     for row in rows:
         content = edited[row.key]
         if content is not None:
-            stored = row.store_applied(ctx, content)
-            outcome.copies[row.key] = "updated" if stored else "unchanged (already up to date)"
+            replaced = row.store_applied(ctx, content)
+            if replaced:
+                progress.changed.append(row.edited_name)
+            outcome.copies[row.key] = "updated" if replaced else "unchanged (already up to date)"
         elif had[row.key]:
             row.store_applied(ctx, None)
+            progress.changed.append(row.edited_name)
             outcome.copies[row.key] = f"removed: there is no {row.edited_name} any more"
         if row is integrations.COSTS:
             # After the applied copies, which the integration's reader of the meters reads.

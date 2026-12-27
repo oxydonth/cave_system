@@ -1,6 +1,7 @@
 """``cave status``: what is installed, whether it is healthy, how the last update and backup went,
 and whether ``heating.yaml``, and ``lamps.yaml``, ``laundry.yaml``, ``cameras.yaml``,
-``tv.yaml`` and ``plan.yaml`` in a home with lamps, laundry, cameras, a TV or a floor plan, has
+``tv.yaml``, ``household.yaml`` and ``plan.yaml`` in a home with lamps, laundry, cameras, a TV,
+a list or calendar, or a floor plan, has
 changes that were not applied.
 
 Read-only and without the lock, so it also answers while an update runs, and as the service user
@@ -29,6 +30,14 @@ of the exit status.
 With ``CAVE_OFFSITE_TO`` set, the line ``Offsite`` shows the last confirmed upload of ``cave
 offsite``, its size and the last test.
 
+With ``CAVE_FRITZ_HOST`` set, the line ``FRITZ!Box`` appears when an entry of the FRITZ!
+integrations in Home Assistant has another address than ``.env``, and names both; it does not
+change the exit status. A name and the number it resolves to are the same address.
+
+The line ``Raw packets`` appears when Home Assistant has an entry of an integration that sends raw
+network packets and its container, as Compose merges it, has no ``NET_RAW``: such a tracker says
+``not_home`` without an error. It does not change the exit status either.
+
 The line ``Host files`` says whether the units of ``scripts/systemd/`` and the scripts of
 ``scripts/host/`` that ``scripts/provision-host.sh`` installed are the checkout's, and names those
 that differ (``_host_files.py``); an update changes the checkout and nothing on the host. It does
@@ -38,12 +47,18 @@ not change the exit status either: ``cave watch`` alerts once.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import ipaddress
+import json
+import socket
+import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from .. import alert, integrations, nofollow, offsite, retention, silence
+from .. import alert, envfile, integrations, nofollow, offsite, retention, silence
 from ..context import Context
 from ..errors import CaveError
-from ..health import check_health
+from ..health import DOCKER_TIMEOUT, check_health
 from ..lock import held_by
 from ..records import ahead_of_clock, stopped
 from . import _archives, _places, _releases, _server
@@ -162,7 +177,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         "Updates",
         "manual only (CAVE_AUTO_UPDATE=0)"
         if auto_updates_off(ctx.env)
-        else "nightly, automatic (CAVE_AUTO_UPDATE=1)",
+        else envfile.auto_update_problem(ctx.env) or "nightly, automatic (CAVE_AUTO_UPDATE=1)",
     )
 
     _button_lines(ctx)
@@ -182,6 +197,12 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     alarm = _silence(ctx)
     if alarm is not None:
         _line(ctx, "Silence alarm", alarm)
+    box = _fritz(ctx)
+    if box is not None:
+        _line(ctx, "FRITZ!Box", box)
+    raw = _raw_packets(ctx)
+    if raw is not None:
+        _line(ctx, "Raw packets", raw)
     _line(ctx, "OS updates", _os_updates(ctx))
     files = _host_files(ctx)
     if files is not None:
@@ -196,6 +217,130 @@ def _silence(ctx: Context) -> str | None:
         return silence.describe(ctx)
     except Exception as error:  # the type only: an exception's text could quote the address
         return f"could not be looked at: {type(error).__name__}"
+
+
+# The integrations that `cave bootstrap` sets up with CAVE_FRITZ_HOST.
+_FRITZ = {"fritz": "FRITZ!Box Tools", "fritzbox": "FRITZ!SmartHome"}
+RESOLVED_WITHIN = 2.0
+
+
+def _host(address: str) -> str:
+    """The host alone: ``fritz.box`` of ``fritz.box``, ``http://fritz.box`` or a login's URL."""
+    return urlsplit(address if "://" in address else f"//{address}").hostname or address
+
+
+def _is_number(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def _numbers_of(name: str) -> set[str]:
+    """The numbers the server's resolver gives for ``name`` within ``RESOLVED_WITHIN``; none when it
+    does not answer in time or not at all. In a thread, since a look-up knows no time limit."""
+    found: set[str] = set()
+
+    def look_up() -> None:
+        with contextlib.suppress(Exception):
+            found.update(str(row[4][0]) for row in socket.getaddrinfo(name, None))
+
+    thread = threading.Thread(target=look_up, name="cave-status-name", daemon=True)
+    thread.start()
+    thread.join(RESOLVED_WITHIN)
+    return set(found)
+
+
+def _same_box(one: str, other: str) -> bool:
+    """Whether one of the two is a name and the other a number that the name gives."""
+    if _is_number(one) == _is_number(other):
+        return False
+    name, number = (other, one) if _is_number(one) else (one, other)
+    return number in _numbers_of(name)
+
+
+def _fritz(ctx: Context) -> str | None:
+    """The line about an entry of the FRITZ! integrations whose address is not that of ``.env``;
+    ``None`` when they agree, also as a name and its number, without an entry or without
+    ``CAVE_FRITZ_HOST``. Whatever goes wrong in looking is said there and changes nothing else."""
+    if not ctx.env.get("CAVE_FRITZ_HOST"):
+        return None
+    try:
+        wanted = _host(ctx.env["CAVE_FRITZ_HOST"])
+        stored = json.loads(nofollow.read_bytes(ctx.paths.config_entries, ctx.paths.data))
+        other = [
+            (_FRITZ[entry["domain"]], host)
+            for entry in stored["data"]["entries"]
+            if entry["domain"] in _FRITZ and entry.get("source") != "ignore"
+            if (host := _host(str(entry["data"]["host"]))) != wanted
+        ]
+        other = [(name, host) for name, host in other if not _same_box(host, wanted)]
+    except FileNotFoundError:
+        return None  # Home Assistant has not run yet
+    except Exception as error:  # the type only: an exception's text could quote the entry
+        return f"its entries in Home Assistant could not be read: {type(error).__name__}"
+    if not other:
+        return None
+    uses = " and ".join(f"{name} uses {host}" for name, host in other)
+    mixed = any(_is_number(host) != _is_number(wanted) for _, host in other)
+    hint = " A name and a number can be the same box; the name is better." if mixed else ""
+    return (
+        f"{uses} in Home Assistant, and .env says CAVE_FRITZ_HOST={wanted}.{hint} Set the "
+        "right one there: Settings, Devices & services, the integration, the entry's menu, "
+        "Reconfigure"
+    )
+
+
+# The integrations with an entry that send raw packets. Wake on LAN is not among them: its entry
+# is a button that pings nothing; only its switch in YAML does.
+_RAW = {"ping": "Ping (ICMP)", "nmap_tracker": "Nmap Tracker"}
+PING_GROUPS = Path("/proc/sys/net/ipv4/ping_group_range")
+
+
+def _root_may_ping() -> bool:
+    """Whether the kernel lets root's group send pings without ``NET_RAW``. Home Assistant is on the
+    host's network, so the host's setting is its container's."""
+    try:
+        lowest, highest = map(int, PING_GROUPS.read_text(encoding="ascii").split())
+    except (OSError, ValueError):
+        return False
+    return lowest <= 0 <= highest
+
+
+def _raw_packets(ctx: Context) -> str | None:
+    """The line about integrations that need ``NET_RAW`` in a container without it; ``None`` when
+    there is none. Whatever goes wrong in looking is said there and changes nothing else."""
+    try:
+        stored = json.loads(nofollow.read_bytes(ctx.paths.config_entries, ctx.paths.data))
+        used = {
+            entry["domain"]
+            for entry in stored["data"]["entries"]
+            if entry.get("source") != "ignore" and not entry.get("disabled_by")
+        }
+        if _root_may_ping():
+            used.discard("ping")
+        names = [name for domain, name in _RAW.items() if domain in used]
+        if not names:
+            return None
+        merged = ctx.compose("config", "--format", "json", timeout=DOCKER_TIMEOUT)
+        if not merged.ok:
+            return "could not be looked at: `docker compose config` failed"
+        service = json.loads(merged.stdout)["services"]["homeassistant"]
+        if service.get("privileged"):
+            return None
+        added = service.get("cap_add") or []
+    except FileNotFoundError:
+        return None  # Home Assistant has not run yet
+    except Exception as error:  # the type only: an exception's text could quote the entry
+        return f"could not be looked at: {type(error).__name__}"
+    if {"NET_RAW", "CAP_NET_RAW", "ALL"} & {str(name).upper() for name in added}:
+        return None
+    return (
+        f"Home Assistant uses {' and '.join(names)}, but its container has no NET_RAW: what it "
+        "tracks can show as away although it is there. docs/operations.md, \"The containers' "
+        'rights", says how to give it'
+    )
 
 
 def _os_updates(ctx: Context) -> str:

@@ -39,7 +39,15 @@ from uuid import uuid4
 import probatio as vol
 from homeassistant.components import persistent_notification
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, STATE_UNAVAILABLE
-from homeassistant.core import CALLBACK_TYPE, Event, HassJob, HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    CoreState,
+    Event,
+    HassJob,
+    HomeAssistant,
+    ServiceCall,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
@@ -479,7 +487,10 @@ class _Collector:
         self.unsubscribe.append(async_at_started(self.hass, self._on_started))
 
     @callback
-    def _on_started(self, _hass: HomeAssistant) -> None:
+    def _on_started(self, hass: HomeAssistant) -> None:
+        if hass.state is not CoreState.running:  # the event alone is no start: wait for it
+            self.unsubscribe.append(async_at_started(hass, self._on_started))
+            return
         self.started = True
         self._tick(dt_util.now())
 
@@ -833,11 +844,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     @callback
     def _stop(_event: Event) -> None:
+        if not hass.is_stopping:  # the event alone is no stop
+            return
         logger.removeHandler(watch)
         collector.stop()
         pusher.stop()
 
-    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop)
+    hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _stop)
     hass.services.async_register(DOMAIN, SERVICE_SEND, pusher.send, schema=SEND_SCHEMA)
     hass.states.async_set(READY, "on", {"later": True})
     return True
