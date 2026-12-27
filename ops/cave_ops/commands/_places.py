@@ -161,7 +161,8 @@ def measure(data: Path) -> tuple[int, int]:
 
 def needed(directory: Path, record: Record, state: int, database: int, now: float) -> int | None:
     """V9: an upper bound of what the next archive needs in ``CAVE_BACKUP_DIR``; ``None``
-    without an archive to judge by."""
+    without an archive to judge by. The largest database counts twice: beside the archive there is
+    room for its files and for the copy made of them (``_databases``)."""
     archives = scan(directory)
     past = [a for a in archives if not retention.dated_ahead(a, now)] or archives
     if not past:
@@ -174,7 +175,7 @@ def needed(directory: Path, record: Record, state: int, database: int, now: floa
             then = found.unpacked if found.whole else 0
         except OSError:
             then = 0
-    return newest.stat().st_size * 5 // 4 + max(0, state - then) + database + MARGIN
+    return newest.stat().st_size * 5 // 4 + max(0, state - then) + 2 * database + MARGIN
 
 
 @dataclass

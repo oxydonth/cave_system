@@ -14,6 +14,7 @@ from custom_components.cave_heating.correction import (
     Correction,
     CorrectionState,
     Hold,
+    Turn,
 )
 from custom_components.cave_heating.full_warmup import PAUSE, TRUST
 from tests.cave_heating.warmup_model import (
@@ -185,22 +186,114 @@ def test_what_a_reported_window_let_out_does_not_count_as_a_fall() -> None:
     assert update(correction, START + 10 * MIN, 16.9) == FULL
 
 
-def test_a_change_at_the_thermostat_ends_it_until_its_override_ends() -> None:
-    correction = begun()
+def warming() -> Correction:
+    """21 °C and 5 K sent, the room at 20 °C and 2 K learnt."""
+    correction = knowing(5.0)
+    correction.offset = 2.0
+    assert update(correction, START, 20.0) == 5.0
+    return correction
+
+
+def turned(correction: Correction, dial: float, target: float, until: datetime) -> float:
+    """The dial turned to ``dial`` in a room wanted at ``target``: the room's new target."""
+    distance = correction.applied(target, FRITZ) + correction.hidden
+    meant = correction.meant(dial, distance, target)
+    wanted = FRITZ.fit(meant)
+    correction.turned(
+        until,
+        dial=dial,
+        meant=meant,
+        target=wanted,
+        before=target,
+        distance=distance,
+        limits=FRITZ,
+    )
+    return wanted
+
+
+def test_a_turn_below_the_room_ends_it_and_the_way_back_is_the_target_of_before() -> None:
+    """21 °C and 5 K, the room at 20: 25 °C on the dial are 20 °C, and the display falls to 22.
+    Turned up again it is never warmer than before, until the dial is beyond the old figure."""
     until = START + timedelta(hours=2)
-    correction.give_way(until)
-    now = START + MIN
-    assert update(correction, now, warms=None, override_until=until) == 0.0
-    assert correction.shown is CorrectionState.HAND
-    ended = copy.deepcopy(correction)
-    assert update(correction, until, override_until=None) == FULL
-    # It is over, not only hidden: half a kelvin below the target none goes on. The correction
-    # that held the room comes back instead of starting again from zero.
-    assert update(ended, until, 20.5, override_until=None) == 2.0
-    without = made(FULL, False)
-    without.offset = 2.0
-    without.give_way(until)
-    assert update(without, until, 20.5, override_until=None) == 0.0
+    first = warming()
+    assert turned(first, 25.0, 21.0, until) == 20.0
+    held = update(first, START + MIN, 20.0, target=20.0, warms=None, override_until=until)
+    assert held == 2.0
+    for dial, wanted in ((22.5, 20.5), (23.0, 21.0), (25.0, 21.0), (26.0, 21.0), (27.5, 22.5)):
+        again = copy.deepcopy(first)
+        assert turned(again, dial, 20.0, until) == wanted
+        shown = update(
+            again, START + 2 * MIN, 19.8, target=wanted, warms=None, override_until=until
+        )
+        assert wanted + shown == dial
+    # One turn after the other as well.
+    target = 20.0
+    for dial, wanted in ((25.0, 21.0), (26.0, 21.0), (28.0, 23.0), (25.0, 20.0), (26.0, 21.0)):
+        target = turned(first, dial, target, until)
+        assert target == wanted
+        update(first, START + 2 * MIN, 20.0, target=target, warms=None, override_until=until)
+    # And after a turn up and one down that ends it: up again is never colder.
+    assert turned(first, 28.0, 21.0, until) == 23.0
+    assert turned(first, 27.0, 23.0, until) == 22.0
+    now = START + 3 * MIN
+    assert update(first, now, 22.0, target=22.0, warms=None, override_until=until) == 2.0
+    assert turned(copy.deepcopy(first), 26.0, 22.0, until) == 22.0
+    assert turned(first, 28.0, 22.0, until) == 23.0
+
+
+def test_what_a_turn_asked_for_beyond_the_range_counts_with_the_target_of_before() -> None:
+    """The dial asked for 7 °C of a room that takes 8 °C at least, before a full target began."""
+    until = START + timedelta(hours=2)
+    correction = warming()
+    correction.turn = Turn(until, hidden=1.0)
+    turned(correction, 14.0, 8.0, until)
+    assert correction.turn.first == (7.0, 6.0)
+    assert not correction.turn.down
+    # 7.5 °C is more than the 7 °C asked for before, and less than the 8 °C the room took.
+    correction.turn = Turn(until, hidden=1.0)
+    turned(correction, 13.5, 8.0, until)
+    assert not correction.turn.down
+    # Then the present target, less what lies beyond the range, is the most a turn up means.
+    correction.turn = Turn(until, hidden=1.0, first=(6.0, FULL))
+    assert correction.meant(10.0, 0.0, 8.0) == 7.0
+
+
+def test_a_room_that_got_what_the_dial_asked_for_forgets_the_figure_of_before() -> None:
+    until = START + timedelta(hours=2)
+    correction = warming()
+    turned(correction, 25.0, 21.0, until)
+    update(correction, START + MIN, 20.0, target=20.0, warms=None, override_until=until)
+    turned(correction, 25.0, 20.0, until)
+    now = START + 2 * MIN
+    assert update(correction, now, 20.0, warms=None, override_until=until) == 4.0
+    now = START + 20 * MIN
+    assert update(correction, now, 20.9, warms=None, override_until=until) == 2.0
+    assert turned(correction, 25.0, 21.0, until) == 23.0
+
+
+def test_what_a_full_target_adds_after_a_turn_is_not_taken_for_the_correction() -> None:
+    """A turn up while the end of the full target is on its way: the 5 K shown end with the new
+    target reached, and what the correction has learnt counts again."""
+    until = START + timedelta(hours=2)
+    correction = warming()
+    assert update(correction, START + MIN, 20.9) == 2.0
+    correction.turned(
+        until, dial=27.0, meant=22.0, target=22.0, before=21.0, distance=5.0, limits=FRITZ
+    )
+    now = START + 2 * MIN
+    assert update(correction, now, 20.9, target=22.0, warms=None, override_until=until) == 5.0
+    now = START + 20 * MIN
+    assert update(correction, now, 21.8, target=22.0, warms=None, override_until=until) == 2.0
+
+
+def test_a_full_target_after_a_turn_adds_no_less_than_the_correction() -> None:
+    until = START + timedelta(hours=2)
+    correction = warming()
+    turned(correction, 24.0, 21.0, until)
+    assert correction.full_target
+    assert correction.turn is not None
+    correction.turn.level = 1.0
+    assert correction.applied(19.0, FRITZ) == correction.offset == 2.0
 
 
 def test_it_stands_still_while_home_assistant_starts() -> None:
@@ -466,7 +559,7 @@ def test_times_ahead_of_the_clock_do_not_count() -> None:
     "part", [None, "x", {}, {"held": "much", "lowered": 1, "full_report": 3, "paused_until": "x"}]
 )
 def test_a_file_of_an_older_release_or_a_broken_one_remembers_nothing(part: Any) -> None:
-    stored = {"offset": 1.0, "hand_until": None, "checked": START.isoformat()}
+    stored = {"offset": 1.0, "checked": START.isoformat()}
     restored = made(FULL, True)
     restored.restore(stored if part is None else stored | {"full_warmup": part}, START, STALE)
     assert restored.offset == 1.0

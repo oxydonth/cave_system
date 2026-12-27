@@ -10,7 +10,7 @@ import itertools
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
@@ -20,6 +20,7 @@ from custom_components.cave_heating.logic import (
     AwayTracker,
     Boost,
     Contact,
+    HolidayTarget,
     HomeMode,
     Override,
     Presence,
@@ -80,6 +81,9 @@ def _decide(
     window: bool = False,
     away: bool = False,
     schedule: bool = True,
+    preheat: bool = False,
+    holiday: HolidayTarget | None = None,
+    mould_floor: float | None = None,
 ) -> logic.Decision:
     return decide(
         home_mode=home_mode,
@@ -88,6 +92,9 @@ def _decide(
         away=is_away(home_mode, not away),
         schedule_is_on=schedule,
         away_temperature=AWAY,
+        preheat=preheat,
+        holiday=holiday,
+        mould_floor=mould_floor,
     )
 
 
@@ -186,9 +193,19 @@ HANDS = {
     "none": None,
     "boost": Boost(BOOST_T, T0 + MIN),
     "override": Override(T0 + MIN, target=23.0),
+    "cool override": Override(T0 + MIN, target=17.0),
 }
 
 
+# Rows 4b and 4c: a holiday colder than away, and its warm-up.
+HOLIDAYS: Final = (None, HolidayTarget(12.0), HolidayTarget(None))
+# Row 4a: a temperature above eco and below comfort.
+FLOOR: Final = 19.0
+
+
+@pytest.mark.parametrize(
+    ("preheat", "holiday", "mould"), [*itertools.product([False, True], HOLIDAYS, [False, True])]
+)
 @pytest.mark.parametrize(
     ("home_mode", "room_mode", "window", "hand", "away", "schedule"),
     list(
@@ -204,10 +221,13 @@ def test_first_matching_row_wins_in_every_combination(
     hand: str,
     away: bool,
     schedule: bool,
+    preheat: bool,
+    holiday: HolidayTarget | None,
+    mould: bool,
 ) -> None:
     """Every combination of the table's conditions, against the table as the concept writes it.
 
-    The target and preset always show the outcome of rows 4 to 7, also while the radiators are
+    The target and preset always show the outcome of rows 4 to 8, also while the radiators are
     off, so the room returns to it when the pause ends.
     """
     decision = _decide(
@@ -216,17 +236,30 @@ def test_first_matching_row_wins_in_every_combination(
         window=window,
         away=away,
         schedule=schedule,
+        preheat=preheat,
+        holiday=holiday,
+        mould_floor=FLOOR if mould else None,
     )
     if hand == "boost":
-        expected_target, expected_reason = BOOST_T, Reason.BOOST
+        expected_target, expected_reason, preset = BOOST_T, Reason.BOOST, Preset.BOOST
     elif hand == "override":
-        expected_target, expected_reason = 23.0, Reason.OVERRIDE
+        expected_target, expected_reason, preset = 23.0, Reason.OVERRIDE, Preset.NONE
+    elif hand == "cool override":
+        expected_target, expected_reason, preset = 17.0, Reason.OVERRIDE, Preset.NONE
+    elif holiday is HOLIDAYS[1]:
+        expected_target, expected_reason, preset = 12.0, Reason.HOLIDAY, Preset.AWAY
+    elif holiday is HOLIDAYS[2]:
+        expected_target, expected_reason, preset = COMFORT, Reason.WARMUP, Preset.COMFORT
     elif home_mode is HomeMode.AWAY or away:
-        expected_target, expected_reason = AWAY, Reason.AWAY
+        expected_target, expected_reason, preset = AWAY, Reason.AWAY, Preset.AWAY
+    elif preheat:
+        expected_target, expected_reason, preset = COMFORT, Reason.PREHEAT, Preset.COMFORT
     elif schedule:
-        expected_target, expected_reason = COMFORT, Reason.COMFORT
+        expected_target, expected_reason, preset = COMFORT, Reason.COMFORT, Preset.COMFORT
     else:
-        expected_target, expected_reason = ECO, Reason.ECO
+        expected_target, expected_reason, preset = ECO, Reason.ECO, Preset.ECO
+    if mould and hand == "none" and expected_target < FLOOR:
+        expected_target, expected_reason = FLOOR, Reason.MOULD
     if home_mode is HomeMode.OFF:
         expected_reason, heating = Reason.SUMMER, False
     elif room_mode is RoomMode.OFF:
@@ -237,6 +270,7 @@ def test_first_matching_row_wins_in_every_combination(
         heating = True
     assert decision.target == expected_target
     assert decision.reason is expected_reason
+    assert decision.preset is preset
     assert decision.heating is heating
 
 

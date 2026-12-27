@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import sqlite3
+import sys
 import tarfile
 import warnings
 from collections.abc import Callable
@@ -109,6 +110,8 @@ class Tools:
             argv = argv[argv.index("--") + 1 :]
         if self.dead:
             raise Killed
+        if argv[0] == sys.executable:  # the process that checks a database (``_databases``)
+            return SubprocessRunner().run(argv, cwd=cwd, input_text=input_text, timeout=timeout)
         if argv[0] == "age-keygen":
             return self._keygen(argv)
         if argv[0] == "age":
@@ -914,6 +917,31 @@ def test_a_damaged_database_fails_and_one_named_unreadable_is_only_reported(home
 
     assert code == 1
     assert _offsite_test.BAD_DATABASE in output
+
+
+def test_a_database_whose_check_was_stopped_is_not_checked_and_not_called_bad(
+    home, alerts, monkeypatch
+):
+    """The process that checks it is killed after it has begun, as when its time is up."""
+    home.key()
+    home.backup()
+    checked = []
+    real = home.tools.run
+
+    def run(args, **options):
+        if args[0] == sys.executable:
+            checked.append(args)
+            return Result(tuple(args), 137, "confined\n", "Killed\n")
+        return real(args, **options)
+
+    monkeypatch.setattr(home.tools, "run", run)
+
+    _code, output = home.night()
+
+    assert checked
+    assert _offsite_test.BAD_DATABASE not in output
+    assert "The databases in the backup could not be checked: SQLite was stopped" in output
+    assert home.record().tested == "unfinished"
 
 
 def test_an_older_valid_file_under_the_newest_name_is_noticed(home, alerts):

@@ -1013,8 +1013,11 @@ async def test_a_clock_that_was_days_ahead_does_not_heat_for_days(
     await flat.home.settle()
     assert (flat.rooms(), flat.on()) == (WARM, True)
     left = datetime.fromisoformat(flat.home.state(WAY).attributes["until"]) - dt_util.utcnow()
-    assert left == 6 * HOUR
-    await flat.pass_time(6 * HOUR + MIN)
+    # Two minutes have passed since the press, whatever the clock said meanwhile.
+    assert left == 6 * HOUR - 2 * MIN
+    await flat.pass_time(left - MIN)
+    assert flat.on()
+    await flat.pass_time(2 * MIN)
     assert (flat.rooms(), flat.on()) == (SET_BACK, False)
 
 

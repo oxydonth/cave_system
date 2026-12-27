@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .holiday import Span
 from .logic import Presence, restored_end
 
@@ -133,6 +134,13 @@ class OnOurWay:
             self.run = None
             return Finished(End.TIME_UP, run.holidays)
         return None
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """Z8: a run ends no later for a clock set back; an absence that is being counted was
+        measured by the clock that was changed, in either direction, and is counted anew."""
+        if self.run is not None:
+            step.ends(self.run, "until")
+            self.run.gone.clear()
 
     def next_moments(self, delay: timedelta) -> list[datetime]:
         """When it ends without an arrival, and when an entity that is gone may arrive: the state

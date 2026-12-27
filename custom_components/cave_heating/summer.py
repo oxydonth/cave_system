@@ -26,6 +26,7 @@ from datetime import UTC, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .language import Joined, Num
 from .logic import HomeMode
 from .texts import day_label, days, say
@@ -293,6 +294,17 @@ class DayMeans:
         self.value_since = self.last_advanced
         self.value_until = until
         return completed
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back. On the same day nothing changes: the time already counted is
+        not counted twice. A day that has not begun yet by the new time is dropped, as ``restore``
+        does, and the running one begins anew; the value goes on with the next look."""
+        if self.day_start <= self.clock.start_of(step.now):
+            return
+        begun = DayMeans(self.clock, self.min_coverage, step.now)
+        self.day_start, self.last_advanced = begun.day_start, begun.last_advanced
+        self.weighted = self.covered = 0.0
+        self._end_value()
 
     def stop(self, now: datetime) -> None:
         """Home Assistant stops: integrate up to now; from then on there is no value.

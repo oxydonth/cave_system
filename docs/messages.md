@@ -134,7 +134,10 @@ table, then this page.
 | Guest mode is on: the home keeps running. | Der Gastmodus ist an: Zu Hause läuft alles weiter. |
 | Guest mode has been on for a day. Switch it off when it is no longer needed. | Der Gastmodus ist seit einem Tag an. Schalte ihn aus, wenn er nicht mehr gebraucht wird. |
 | Guest mode has been on for {days} days. Switch it off when it is no longer needed. | Der Gastmodus ist seit {days} Tagen an. Schalte ihn aus, wenn er nicht mehr gebraucht wird. |
-| A new device is on the Wi-Fi. Is a guest staying? | Ein neues Gerät ist im WLAN. Bleibt ein Gast? |
+| A new phone is on the Wi-Fi. Is a guest staying? | Ein neues Handy ist im WLAN. Bleibt ein Gast? |
+| A new phone ({name}) is on the Wi-Fi. Is a guest staying? | Ein neues Handy ({name}) ist im WLAN. Bleibt ein Gast? |
+| New phones ({names}) are on the Wi-Fi. Is a guest staying? | Neue Handys ({names}) sind im WLAN. Bleibt ein Gast? |
+| {names} and {n} more | {names} und {n} weitere |
 | Heating | Heizung |
 | {value} °C | {value} °C |
 | {day}: {value} °C | {day}: {value} °C |
@@ -212,6 +215,30 @@ table, then this page.
 | {entity} ({field}) does not exist | {entity} ({field}) existiert nicht |
 | window contact {entity} stopped reporting while open; the window pause has ended | Fensterkontakt {entity} meldet seit dem Öffnen nichts mehr; die Fensterpause ist beendet |
 | setting {entity} was refused: {error} | die Einstellung {entity} wurde abgelehnt: {error} |
+| Outdoor temperature | Außentemperatur |
+| Summer mode | Sommermodus |
+| Guest mode | Gastmodus |
+| Presence | Anwesenheit |
+| On our way | Wir sind unterwegs |
+| Day off | Freier Tag |
+| Radiator check | Heizkörper-Prüfung |
+| Pre-heat | Vorheizen |
+| Insights | Auswertung |
+| An optional message | Eine optionale Nachricht |
+| Window reminder | Fenster-Erinnerung |
+| Window guess from a room sensor | Fenstervermutung per Raumsensor |
+| Holiday | Urlaub |
+| Mould protection | Schimmelschutz |
+| Question about a new phone | Frage bei einem neuen Handy |
+| Summer hints | Sommerhinweise |
+| Airing reminder | Lüftungs-Erinnerung |
+| Dry air | Hinweis bei trockener Luft |
+| Book of days | Tagebuch |
+| Room sensor correction | Fühler-Korrektur |
+| The thermostats' ranges | Die Bereiche der Thermostate |
+| What {entity} shows | Anzeige von {entity} |
+| Room {room} | Raum {room} |
+| Something else: {name} | Etwas anderes: {name} |
 | {text} {pollen} | {text} {pollen} |
 | Pollen load today: {level}. Shut the windows fully afterwards. | Pollenbelastung heute: {level}. Schließe die Fenster danach ganz. |
 | Pollen load today: {level}. | Pollenbelastung heute: {level}. |
@@ -726,6 +753,7 @@ table, then this page.
 | Not updating to {release}: {entries} in {data} is on another file system than the rest of the state, so the snapshot could not be put back by renaming. Nothing was changed. See {operations}, 'One file system'. | Kein Update auf {release}: {entries} in {data} liegt auf einem anderen Dateisystem als die übrigen Daten, der Snapshot ließe sich nicht durch Umbenennen zurückspielen. Nichts wurde geändert. Siehe {operations}, 'One file system'. |
 | Not updating to {release}: the checkout {root} has local changes ({detail}). Nothing was changed. See {operations}, 'Local changes'. | Kein Update auf {release}: Die Arbeitskopie {root} hat lokale Änderungen ({detail}). Nichts wurde geändert. Siehe {operations}, 'Local changes'. |
 | Not updating to {release} now: `cave device-check` holds {thermostats}, and the switch would stop Home Assistant under it. Nothing was changed; the next run tries again. | Jetzt kein Update auf {release}: `cave device-check` prüft gerade {thermostats}, und das Update würde Home Assistant dabei anhalten. Nichts wurde geändert; der nächste Lauf versucht es wieder. |
+| every run for more than three days found a thermostat held, now {thermostats}, so this update no longer waited for `cave device-check`; the room's target is sent once Home Assistant runs | Seit mehr als drei Tagen war bei jedem Lauf ein Thermostat angehalten, jetzt {thermostats}. Deshalb hat dieses Update nicht mehr auf `cave device-check` gewartet. Sobald Home Assistant läuft, bekommt das Thermostat die Solltemperatur des Raums |
 | Not updating to {release}: exporting it failed: {cause}. | Kein Update auf {release}: Der Export ist fehlgeschlagen: {cause}. |
 | Not updating to {release}: its Compose file does not accept this server's .env and compose.override.yaml: {cause}. Nothing was changed. Run `sudo -u cave ./cave init` (it adds variables a release needs), check compose.override.yaml, then `sudo ./cave update`. | Kein Update auf {release}: Die Compose-Datei passt nicht zu .env und compose.override.yaml dieses Servers: {cause}. Nichts wurde geändert. Führe `sudo -u cave ./cave init` aus (es ergänzt fehlende Variablen), prüfe compose.override.yaml und starte dann `sudo ./cave update`. |
 | Not updating to {release}: pulling its images failed: {cause}. Nothing was changed; the next run tries again. | Kein Update auf {release}: Die Images konnten nicht geladen werden: {cause}. Nichts wurde geändert; der nächste Lauf versucht es wieder. |
@@ -889,7 +917,7 @@ table, then this page.
 | is not a directory | ist kein Verzeichnis |
 | belongs to uid {uid}, not to uid {expected}, who runs this command | gehört uid {uid}, nicht uid {expected}, die diesen Befehl ausführt |
 | can be written by its group or others (mode {mode}) | ist für Gruppe oder andere beschreibbar (Modus {mode}) |
-| the copy of {source} failed SQLite's check: {verdict} | Die Kopie von {source} hat die Prüfung von SQLite nicht bestanden: {verdict} |
+| the databases can only be copied by a process without root and without the network, and that one could not be started: {cause} | Die Datenbanken kopiert nur ein Prozess ohne Root-Rechte und ohne Netz, und der ließ sich nicht starten: {cause} |
 | `git {command}` failed: {cause} | `git {command}` ist fehlgeschlagen: {cause} |
 | `git {command}` printed nothing | `git {command}` hat nichts ausgegeben |
 | {release} has no compose.yaml | {release} hat keine compose.yaml |
@@ -914,6 +942,8 @@ table, then this page.
 | it resolves outside, to {target} | er führt hinaus, nach {target} |
 | it points into {place}, or at a directory that contains it, which is reserved | er zeigt in {place} oder auf ein Verzeichnis, das es enthält; das ist reserviert |
 | it must be a file or a symbolic link | es muss eine Datei oder ein symbolischer Link sein |
+| the archive was taken with {taken}, which the checkout does not have, and which is dated more than a day ahead of this server's clock, {today}: an older release may not read newer state. If the clock is wrong, set it right (`timedatectl`) and run the restore again. If the date in the release's name is the mistake, pass --force. Nothing was changed. | Das Archiv wurde mit {taken} erstellt. Diese Version ist hier nicht installiert, und nach der Uhr dieses Servers ({today}) liegt ihr Datum mehr als einen Tag in der Zukunft. Eine ältere Version kann neuere Daten vielleicht nicht lesen. Wenn die Uhr falsch geht, stelle sie richtig (`timedatectl`) und starte die Wiederherstellung noch einmal. Wenn das Datum im Namen der Version falsch ist, nimm --force. Nichts wurde geändert. |
+| The archive was taken with {taken}, which is dated more than a day ahead of this server's clock, {today}. The checkout has that release, so the restore goes on. If the clock is wrong, set it right (`timedatectl`). | Das Archiv wurde mit der Version {taken} erstellt. Nach der Uhr dieses Servers ({today}) liegt ihr Datum mehr als einen Tag in der Zukunft. Diese Version ist hier vorhanden, also geht die Wiederherstellung weiter. Wenn die Uhr falsch geht, stelle sie richtig (`timedatectl`). |
 | .cave must be a directory | .cave muss ein Verzeichnis sein |
 | the commands' own records and lock are never backed up | die eigenen Aufzeichnungen und die Sperre der Befehle werden nie gesichert |
 | {member} in the archive has no content | {member} im Archiv hat keinen Inhalt |
@@ -992,8 +1022,8 @@ table, then this page.
 | Does the same on the public holidays of a calendar. | Macht dasselbe an den Feiertagen eines Kalenders. |
 | Guest mode | Gastmodus |
 | While a guest stays, the home keeps running when you leave. | Solange ein Gast da ist, läuft zu Hause alles weiter, wenn ihr geht. |
-| Question about a new device | Frage bei einem neuen Gerät |
-| Asks once whether a guest is staying when a new device joins the Wi-Fi. | Fragt einmal, ob ein Gast bleibt, wenn ein neues Gerät ins WLAN kommt. |
+| Question about a new phone | Frage bei einem neuen Handy |
+| Asks once whether a guest is staying when a new phone joins the Wi-Fi. | Fragt einmal, ob ein Gast bleibt, wenn ein neues Handy ins WLAN kommt. |
 | Holiday from a calendar | Urlaub aus einem Kalender |
 | Takes holidays from the events of a calendar. | Übernimmt Urlaube aus den Terminen eines Kalenders. |
 | Mould protection | Schimmelschutz |

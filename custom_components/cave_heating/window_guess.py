@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Final, Protocol
 
+from .clock_step import ClockStep
 from .language import Joined, Num
 from .mould import TEMPERATURE_RANGE, dew_point
 from .texts import celsius, say
@@ -397,6 +398,30 @@ class WindowGuess:
     def _stale(self, sensor: _Sensor, now: datetime) -> bool:
         """W17: the sensor's last reading is older than ``sensor_stale`` (section 5.4)."""
         return sensor.heard is not None and now - sensor.heard >= self.stale
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: the readings and the opening go on as they were. Until it is
+        noticed every reading is taken as held from the last one's time (W14), so all that a
+        track holds is of the old clock and moves by the same."""
+        if not step.back:
+            return
+        self.evaluated = None
+        for track in self.tracks.values():
+            moved = [
+                (track, ("last", "begun", "notified_at", "ended")),
+                *((sensor, ("unknown_since",)) for sensor in track.sensors()),
+                *([(track.opening, ("start", "level_at"))] if track.opening else []),
+            ]
+            for owner, names in moved:
+                for name in names:
+                    if (moment := getattr(owner, name)) is not None:
+                        setattr(owner, name, moment - step.back)
+            for held in (track.held, track.medians, track.lows):
+                values = [(moment - step.back, value) for moment, value in held]
+                held.clear()
+                held.extend(values)
+            for sensor in track.sensors():
+                step.starts(sensor, "heard")
 
     # --- Each evaluation (W14a to W17) -----------------------------------------------------------
 

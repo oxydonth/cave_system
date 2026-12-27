@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from typing import Any, Final, Protocol
 
+from .clock_step import ClockStep
 from .language import ENGLISH, Joined, written
 from .logic import Contact, restored_end, restored_start
 from .texts import celsius, count, say
@@ -186,6 +187,8 @@ class Message:
     copy: bool = True  # False: in the UI only, nothing pushed (W7)
     buttons: tuple[Button, ...] = ()  # W12; only the phone app shows them
     tv: bool = False  # also shown on the TV while it is on (section 23.2, F14)
+    # What the notification in the UI says where it differs, escaped for Markdown (G13).
+    markdown: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -517,6 +520,16 @@ class WindowReminder:
     def _open(self, room: Source) -> bool:
         """W2: a contact of the room is ``on``; otherwise the window is closed or not known."""
         return any(self._states.get(entity) is Contact.OPEN for entity in room.contacts)
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: no reminder comes later for it. An opening's start moves too,
+        or its reminder would tell a wrong duration; the buttons of the one already on the phone
+        then belong to no opening, until the next reminder replaces it."""
+        for opening in self.openings.values():
+            step.starts(opening, "start")
+            step.dues(opening, "due")  # it may be held back for days
+        for detected in self.detected.values():
+            step.starts(detected, "start")
 
     def step(self, now: datetime, conditions: Conditions) -> list[Message]:
         """Send what is due and nothing holds back; return the messages, removals first."""

@@ -25,6 +25,7 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from .builtin_features import CALENDAR_AHEAD, CALENDAR_CHECK, CALENDAR_TIMEOUT
+from .clock_step import ClockStep
 from .const import DOMAIN
 from .days_off import KEY, DaysOff, DaysOffConfig, public_days
 from .features import OptionalFeature
@@ -155,6 +156,10 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
             if room.config.schedule in self._sources:
                 host.follow_schedule(room, now)
 
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The days are dates and stay; the calendar is read no later."""
+        step.dues(self, "calendar_due")  # not read while Home Assistant starts
+
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         instance = self.instance
         if instance is None:
@@ -163,6 +168,13 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
         if self.host.started and self.calendar_due is not None and not self._asking:
             moments.append(max(self.calendar_due, now + timedelta(seconds=1)))
         return moments
+
+    def hears(self) -> Iterable[str]:
+        return () if self.calendar is None else (self.calendar,)
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        """The calendar of the public holidays changed: it is read again at once."""
+        self.calendar_due = now
 
     # --- The helpers' weeks -------------------------------------------------------------------
 

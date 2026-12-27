@@ -340,9 +340,33 @@ room's entry of `heating.yaml` (next to its `temperature_sensor`, then `./cave a
 by at most 3 K, half a degree a quarter of an hour at most (concept section 5.13). The offset by
 hand is then not needed: leave it at 0 in the FRITZ!Box, or set it back to 0, because both at once
 would correct the same difference twice. The room's dashboard still shows the target you set; the
-thermostat's display shows the corrected one. A target set at the thermostat's dial wins, and the
-correction waits until that override has ended. Without the sensor's readings the correction is
-zero, and the thermostat regulates on its own reading as before.
+thermostat's display, and the FRITZ! app, show the corrected one.
+
+So **turn the dial by what you want to change, not to what you want to have**: two degrees down
+makes the room two degrees cooler. For example, the room is wanted at 21 °C and the thermostat
+shows 26 °C. Turned to 24 °C, the room's target becomes 19 °C; turned to 27 °C, 22 °C. The display stays
+where you turned it and moves later by half a degree now and then, as the correction does; that is
+no second change. You can always turn back: the figure from before is the temperature from before,
+also from the lowest figure (for `OFF` see
+[pairing.md](pairing.md#a-room-is-switched-off-in-the-dashboard-not-at-a-fritz-dial)).
+
+**One exception, with `full_warmup`** (below): while a room warms up, the display can be up to
+`sensor_correction_max` higher than the room will get. Turn it down by a little when the room is
+already warm enough for that, and the display soon falls by some degrees more, by itself: the
+warm-up is over. For example 26 °C shown for 21 °C in a room at 20 °C: turned to 25 °C, the room is
+wanted at 20 °C, and the display falls to 20 to 23 °C. That is right, do not correct it. Changed
+your mind? Turn it back to 26 °C, and the room is wanted at 21 °C again. **Warmer than before
+begins above the old figure:** below 26 °C the room gets 21 °C at most, and 26.5 °C is 21.5 °C. The
+display also falls by itself when a warm-up ends without any turn, so read it before you turn.
+
+**To set a temperature as such, use the room's card on the dashboard.** Two things on the FRITZ!
+side set a fixed temperature, which the heating cannot tell from a turn, so in a room with
+`sensor_correction` 21 °C set there can become 16 °C: **do not use the comfort and setback buttons
+of the FRITZ! app**, and **empty the thermostat's timetable in the FRITZ!Box**
+([pairing.md](pairing.md#give-it-a-timetable-that-changes-nothing)).
+
+Without the sensor's readings the correction is zero, and the thermostat regulates on its own
+reading as before.
 
 `full_warmup: true` beside it warms a cold room up at once with the most the correction may add,
 instead of in steps ([`cave_heating`'s README](../custom_components/cave_heating/README.md#warm-up-at-full-power)).

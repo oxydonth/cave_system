@@ -28,6 +28,10 @@ watch_says_alerted_already() {
     grep -q '^The stack is not healthy: alerted already\.$'
 }
 
+watch_output() {
+  vm "sudo journalctl -u cave-watch.service --since @${incident_started} --no-pager -o cat"
+}
+
 body_after_its_first_line() {
   last_alert_body | tail -n +2
 }
@@ -156,5 +160,11 @@ check "the alerts of this part: not healthy, then healthy again" \
   equals "$(printf '%s\n' "cave-server: the stack is not healthy (token: true)" \
     "cave-server: healthy again (token: true)")" \
   alert_titles_after "${alerts_before}"
+# The watch asks the checkout's Git and the release file, which only the server's own users,
+# owners and modes can show to work.
+check "the watch, as the service user, could compare the releases" \
+  contains '^Releases: (no newer one is known here|v[0-9.]+ is newer than the installed .+)\.$' \
+  watch_output
+check "and found nothing it could not look at" lacks 'could not be (found out|judged)' watch_output
 check "the URL's token is in no journal" equals 0 token_in_the_journal
 echo "The all-clear came $(( $(alerts | tail -n 1 | jq -r '.time | floor') - up_at )) s after cave up."

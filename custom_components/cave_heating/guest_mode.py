@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .leaving import BUTTON, night
 from .logic import AwayTracker, restored_start
 from .texts import say
@@ -55,7 +56,7 @@ class GuestConfig:
     entity: str
     remind_after: int = REMIND_AFTER
     recipients: tuple[str, ...] = ()
-    #: G13: a new device on the Wi-Fi asks whether a guest stays (``guest_devices.py``).
+    #: G13: a new phone on the Wi-Fi asks whether a guest stays (``guest_devices.py``).
     ask_new_devices: bool = False
 
 
@@ -232,6 +233,12 @@ class GuestMode:
         """The block is gone: the recipients of a message that stands, which is forgotten."""
         self.later = None
         return self._remove()
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back. All of it moves alike, so that an absence judged stays the one
+        judged. ``later``, a morning, is bounded where it is read."""
+        step.starts(self.residents, "nobody_home_since")
+        step.starts(self, "since", "judged", "reminded")
 
     def step(self, now: datetime, said_home: bool) -> Outcome:
         """One evaluation. ``said_home``: an entity of ``presence`` says "home" itself."""

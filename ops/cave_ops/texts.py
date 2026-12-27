@@ -483,6 +483,14 @@ _add(
     "versucht es wieder.",
 )
 _add(
+    "update.held_long",
+    "every run for more than three days found a thermostat held, now {thermostats}, so this update "
+    "no longer waited for `cave device-check`; the room's target is sent once Home Assistant runs",
+    "Seit mehr als drei Tagen war bei jedem Lauf ein Thermostat angehalten, jetzt {thermostats}. "
+    "Deshalb hat dieses Update nicht mehr auf `cave device-check` gewartet. Sobald Home Assistant "
+    "läuft, bekommt das Thermostat die Solltemperatur des Raums",
+)
+_add(
     "update.export_failed",
     "Not updating to {release}: exporting it failed: {cause}.",
     "Kein Update auf {release}: Der Export ist fehlgeschlagen: {cause}.",
@@ -1422,9 +1430,11 @@ _add(
     "ist für Gruppe oder andere beschreibbar (Modus {mode})",
 )
 _add(
-    "error.sqlite_check",
-    "the copy of {source} failed SQLite's check: {verdict}",
-    "Die Kopie von {source} hat die Prüfung von SQLite nicht bestanden: {verdict}",
+    "error.not_confined",
+    "the databases can only be copied by a process without root and without the network, and that "
+    "one could not be started: {cause}",
+    "Die Datenbanken kopiert nur ein Prozess ohne Root-Rechte und ohne Netz, und der ließ sich "
+    "nicht starten: {cause}",
 )
 _add(
     "error.git_failed",
@@ -1545,6 +1555,29 @@ _add(
     "archive.override_kind",
     "it must be a file or a symbolic link",
     "es muss eine Datei oder ein symbolischer Link sein",
+)
+_add(
+    "archive.release_ahead",
+    "the archive was taken with {taken}, which the checkout does not have, and which is dated more "
+    "than a day ahead of this server's clock, {today}: an older release may not read newer state. "
+    "If the clock is wrong, set it right (`timedatectl`) and run the restore again. If the date in "
+    "the release's name is the mistake, pass --force. Nothing was changed.",
+    "Das Archiv wurde mit {taken} erstellt. Diese Version ist hier nicht installiert, und nach "
+    "der Uhr dieses Servers ({today}) liegt ihr Datum mehr als einen Tag in der Zukunft. Eine "
+    "ältere Version kann neuere Daten vielleicht nicht lesen. Wenn die Uhr falsch geht, stelle sie "
+    "richtig "
+    "(`timedatectl`) und starte die Wiederherstellung noch einmal. Wenn das Datum im Namen der "
+    "Version falsch ist, nimm --force. Nichts wurde geändert.",
+)
+_add(
+    "archive.release_ahead_here",
+    "The archive was taken with {taken}, which is dated more than a day ahead of this server's "
+    "clock, {today}. The checkout has that release, so the restore goes on. If the clock is wrong, "
+    "set it right (`timedatectl`).",
+    "Das Archiv wurde mit der Version {taken} erstellt. Nach der Uhr dieses Servers ({today}) "
+    "liegt ihr Datum mehr als einen Tag in der Zukunft. Diese Version ist hier vorhanden, also "
+    "geht die Wiederherstellung weiter. Wenn die Uhr falsch geht, stelle sie richtig "
+    "(`timedatectl`).",
 )
 _add("archive.cave_directory", ".cave must be a directory", ".cave muss ein Verzeichnis sein")
 _add(

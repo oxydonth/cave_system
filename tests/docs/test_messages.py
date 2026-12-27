@@ -117,6 +117,9 @@ EXCEPTIONS = {
     ("custom_components/cave_costs", "calc_follows_away"): (
         "a caveat of a calculation the person asked for, about a room's setting"
     ),
+    ("custom_components/cave_heating", "failing_holiday"): (
+        "names the feature in a repair notice, in the settings after login, never sent"
+    ),
     (DASHBOARD, "leaving_confirmation"): CONFIRM,
     (DASHBOARD, "leaving_all_keep_one"): CONFIRM,
     (DASHBOARD, "leaving_all_keep_many"): CONFIRM,

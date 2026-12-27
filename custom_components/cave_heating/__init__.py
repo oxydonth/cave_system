@@ -87,7 +87,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry) 
     if runtime.loaded:
         runtime.update_devices()
     runtime.async_start()
-    links.start(runtime)
+    try:
+        links.start(runtime)
+    except Exception:  # counting link losses never stops the heating (work package 113)
+        _LOGGER.exception("The link losses could not be started; the heating goes on")
     # A step of the server's clock is noticed and told (issue #259, ``clock_watch.py``).
     entry.async_on_unload(async_watch_clock(hass, runtime))
     return True
