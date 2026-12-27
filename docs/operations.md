@@ -1005,7 +1005,10 @@ concept section 11). An error inside Cave Heating has kept the parts it names fr
 least ten minutes; they stand still, and everything else goes on: the schedules, hand changes, the
 window contacts and the other features. The stack stays healthy, so an update that brought the
 error is not undone. While the presence is among them, somebody counts as home: nothing is set back
-when everybody leaves, unless the home is set to away by hand.
+when everybody leaves, unless the home is set to away by hand. The rest of the home believes it
+too: the cameras' automatic detection is off while you are out, no lamp of the lived-in look goes
+on, and the cooling runs as if somebody were home. A room among them keeps what its thermostats
+were sent last, and its problem sensor is on.
 
 The notice goes away by itself when all of it works again. If it stays, restart Home Assistant
 (`sudo -u cave ./cave restart homeassistant`). If it comes back, the log says what failed, once for
