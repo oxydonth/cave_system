@@ -80,8 +80,8 @@ lines_of_the_journal_with_the_key() {
 }
 
 alerts_before=$(alert_count)
-check "no alert came between the part down-up and this part" \
-  equals "$(recall alerts-after-down-up)" echo "${alerts_before}"
+check "no alert came between the part repair and this part" \
+  equals "$(recall alerts-after-repair)" echo "${alerts_before}"
 
 check "without --offsite the provisioning has set up nothing of it" nothing_of_it
 step "provision the host with --offsite" \

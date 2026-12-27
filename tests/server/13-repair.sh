@@ -8,7 +8,7 @@
 # 1. The way back: `sudo ./cave update --back` says what the choices mean and changes nothing; with
 #    `--state keep` it refuses a database whose schema is newer than the older release reads; with
 #    `--state snapshot` release 5 runs again, healthy, with the state from before release 8, and
-#    the next nightly update does not bring release 8 back.
+#    the next nightly update brings back neither release 8 nor the two between, 6 and 7.
 # 2. The repair that fails: release 9 has the same fault, which shows after its install too, and
 #    release 9b, tried over it, has a broker that is never healthy. Release 9 runs again as it did,
 #    every service that ran before included. Meanwhile the allocators' receiver is in the stack and
@@ -64,6 +64,8 @@ newest_snapshot() {
 }
 
 alerts_before=$(alert_count)
+check "no alert came between the part down-up and this part" \
+  equals "$(recall alerts-after-down-up)" echo "${alerts_before}"
 before=$(checkout)
 
 # --- 1. The way back
@@ -108,8 +110,11 @@ check "the checkout is clean and has no file of root's" \
   equals "" vm 'sudo -u cave git -C /opt/cave status --porcelain; sudo find /opt/cave -user root'
 night=$(vm 'date +%s')
 step "the next nightly update" run_the_nightly_update
-check "it skips release 8" \
-  contains "^$(recall tag8) failed on .* and is skipped until a newer release appears" journal_since "${night}"
+# Releases 6 and 7 (the part update-button) lie between the two, so going back leaves them as well.
+left="failed on [0-9-]{10} [0-9:]{5} UTC \\(the owner went back to ${before}\\)"
+check "it skips release 8 and the two between, 7 and 6, and names no other" \
+  contains "^$(recall tag8) ${left}; $(recall tag7) ${left}; $(recall tag6) ${left} and are skipped until a newer release appears or \`sudo \\./cave update --force\` is run\\.\$" \
+  journal_since "${night}"
 check "and the release from before stays" equals "${before}" checkout
 
 # --- 2. The repair that fails
@@ -176,3 +181,5 @@ step "the file is removed" vm "sudo rm ${FAULT}"
 check "the service user can apply" exits 0 cave apply
 check "the only alert is that of the repair that failed" \
   equals "cave-server: an update did not repair the stack (token: true)" alert_titles_after "${alerts_before}"
+# The next part, offsite, checks that nothing came in between.
+remember alerts-after-repair "$(alert_count)"
