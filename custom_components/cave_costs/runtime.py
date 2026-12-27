@@ -33,7 +33,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-import voluptuous as vol
+import probatio as vol
 
 # mqtt is imported with the module, which Home Assistant does in an executor: imported later, in
 # the event loop, its client library reads files there (work package 30).
@@ -322,6 +322,7 @@ class CostsRuntime:
         self.form_reference: float | None = None
         self._listeners: list[Callable[[], None]] = []
         self._unsubscribe: list[Callable[[], None]] = []
+        self._unsubscribe_answers: Callable[[], None] | None = None
         self._unsubscribe_started: Callable[[], None] | None = None
         self._day: date | None = None
         # The notification of the one request lists the radiators since this start.
@@ -493,8 +494,8 @@ class CostsRuntime:
         self._unsubscribe.append(
             async_track_time_interval(self.hass, self._async_tick, REMINDER_CHECK_INTERVAL)
         )
-        self._unsubscribe.append(
-            self.hass.bus.async_listen(MOBILE_APP_ACTION, self._async_on_action)
+        self._unsubscribe_answers = self.hass.bus.async_listen(
+            MOBILE_APP_ACTION, self._async_on_action
         )
         # The problem sensor's messages are written in the setting's language.
         self._unsubscribe.append(
@@ -686,10 +687,14 @@ class CostsRuntime:
         for unsubscribe in self._unsubscribe:
             unsubscribe()
         self._unsubscribe.clear()
-        # A request on its way to the phone is remembered before the next runtime asks.
+        # A request on its way to the phone is remembered before the next runtime asks. Its answer
+        # is heard until then.
         with contextlib.suppress(TimeoutError):
             async with asyncio.timeout(STOP_WAIT), self._tick_lock:
                 pass
+        if self._unsubscribe_answers is not None:
+            self._unsubscribe_answers()
+            self._unsubscribe_answers = None
         await self._save()
         self._closed = True
         if self.cooling is not None:
@@ -1154,7 +1159,7 @@ class CostsRuntime:
             self.refresh()
 
     async def _async_check_reminders(self) -> None:
-        if self.config is None or self.report is None:
+        if self.config is None or self.report is None or self._has_stopped():
             return
         now = dt_util.utcnow()
         if now.astimezone(self.tz).date() != self._day:

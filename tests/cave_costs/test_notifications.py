@@ -534,6 +534,47 @@ async def test_a_reload_while_a_request_is_on_its_way_asks_nobody_twice(
     assert sorted(sent) == RADIATORS
 
 
+@pytest.mark.parametrize("answered", ["value", "later"])
+async def test_an_answer_during_a_reload_is_kept(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, answered: str
+) -> None:
+    """The request has reached the phone while the send still waits, and the costs are reloaded."""
+    sent: list[str] = []
+    entered, released = asyncio.Event(), asyncio.Event()
+
+    async def send(call: ServiceCall) -> None:
+        if call.data["message"] == "clear_notification":
+            return
+        sent.append(call.data["data"]["tag"])
+        if len(sent) == 1:
+            entered.set()
+            await released.wait()
+
+    await started(hass, "notify.mobile_app_pixel")
+    hass.services.async_register("notify", "mobile_app_pixel", send)
+    freezer.move_to(at(2026, 2, 1, 9, 0))
+    async_fire_time_changed(hass)
+    await turns(entered.is_set)
+    (entry,) = hass.config_entries.async_entries("cave_costs")
+    reload = hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))
+    await turns(lambda: False)
+    action = "CAVE_COSTS_READING" if answered == "value" else "CAVE_COSTS_LATER"
+    data = {"action": f"{action}:living_window|2026-02", "reply_text": "1400"}
+    hass.bus.async_fire("mobile_app_notification_action", data)
+    await turns(lambda: False)
+    released.set()
+    assert await reload
+    await hass.async_block_till_done()
+
+    kept = entry.runtime_data
+    if answered == "value":
+        assert "1400" in str(kept.ledger.to_json())
+    else:
+        assert "living_window" in kept.memory.postponed
+    # A reading starts a check of its own; no radiator is asked twice by it either.
+    assert sorted(sent) == RADIATORS
+
+
 async def test_costs_that_have_stopped_save_nothing_over_the_next_ones(
     hass: HomeAssistant, hass_storage: dict[str, Any]
 ) -> None:
