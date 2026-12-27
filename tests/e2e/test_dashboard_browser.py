@@ -14,9 +14,7 @@ from __future__ import annotations
 import base64
 import os
 import subprocess
-import threading
 import time
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -26,18 +24,8 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 from tests.e2e import dashboard_browser as check
-from tests.waiting import threads_ended
 
 REPO = Path(__file__).resolve().parents[2]
-
-
-@pytest.fixture(autouse=True)
-def playwrights_threads_ended() -> Iterator[None]:
-    """Playwright writes a screenshot's file in a thread of its own event loop, and closing that
-    loop does not wait for the thread, which the test library then counted as left behind."""
-    before = frozenset(threading.enumerate())
-    yield
-    threads_ended("asyncio_", before)
 
 
 def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[no-untyped-def]

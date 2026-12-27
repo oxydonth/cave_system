@@ -49,11 +49,18 @@ apt_timers() {
   vm 'systemctl list-timers --all apt-daily.timer apt-daily-upgrade.timer; systemctl is-active apt-daily.service apt-daily-upgrade.service || true'
 }
 
+# The loop waits for the lock of the package lists, which DPkg::Lock::Timeout does not cover: at
+# most 30 turns of 10 s (the step is tried three times, so a quarter of an hour of waiting at
+# most). Error-Mode=any makes a mirror that fails an error here, where apt would otherwise only
+# warn and upgrade by old lists.
 update_the_system() {
-  vm 'for _ in $(seq 60); do
-        sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && break
-        echo "the package lists are locked; trying again"; sleep 10
-      done &&
+  vm 'updated=
+      for _ in $(seq 30); do
+        sudo apt-get -o DPkg::Lock::Timeout=600 -o APT::Update::Error-Mode=any update -qq &&
+          { updated=yes; break; }
+        echo "apt-get update failed (the package lists locked, or a mirror); trying again"; sleep 10
+      done
+      [ -n "${updated}" ] &&
       sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 full-upgrade -y -qq > /dev/null &&
       echo upgraded'
 }

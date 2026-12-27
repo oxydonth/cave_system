@@ -619,8 +619,9 @@ def _parcel(carrier: str, status: str = "announced", days: int | None = 0, **mor
 
 
 #: The moment of the tests whose words depend on the date: a minute before midnight, so that a
-#: page or a test that took the day from the real clock would disagree with the other.
-LATE = datetime(2027, 3, 10, 23, 59)
+#: page or a test that took the day from the real clock would disagree with the other, and the
+#: last of a year, so that "tomorrow" is in another month and year.
+LATE = datetime(2027, 12, 31, 23, 59)
 
 
 def _day(days: int) -> str:
@@ -1482,8 +1483,8 @@ def test_the_card_does_not_scroll_where_everything_fits(browser: Browser) -> Non
 
 
 def _line(kind: str, level: int, hours: tuple[int, int] = (1, 3), advance: bool = False) -> Any:
-    """One line of sensor.cave_weather_warnings' ``lines``, in ``hours`` from now."""
-    start, end = (datetime.now().astimezone() + timedelta(hours=h) for h in hours)
+    """One line of sensor.cave_weather_warnings' ``lines``, in ``hours`` from ``LATE``."""
+    start, end = (LATE.astimezone() + timedelta(hours=h) for h in hours)
     base = {"kind": kind, "level": level, "advance": advance}
     windows = kind in ("storm", "thunderstorm", "rain")
     return base | {"start": start.isoformat(), "end": end.isoformat(), "windows": windows}
@@ -1492,7 +1493,8 @@ def _line(kind: str, level: int, hours: tuple[int, int] = (1, 3), advance: bool 
 def _warned(
     card: cards.Card, lines: list[Any], state: str = "3", age: float = 0, rooms: Any = None
 ) -> None:
-    as_of = (datetime.now().astimezone() - timedelta(hours=age)).isoformat()
+    as_of = (LATE.astimezone() - timedelta(hours=age)).isoformat()
+    card.page.clock.set_fixed_time(LATE)
     card.js(
         "([s, a, r]) => { S('sensor.cave_weather_warnings', s, a);"
         " if (r) S('sensor.cave_open_windows', '1', {rooms: r}); push(); }",

@@ -29,11 +29,11 @@ async def until(done: Callable[[], object], what: str) -> None:
     pytest.fail(f"not after {LIMIT} s: {what}")
 
 
-def threads_ended(prefix: str, before: frozenset[threading.Thread] = frozenset()) -> None:
-    """Let the threads whose name begins with ``prefix``, those in ``before`` left out, end before
-    the test library counts threads: one can still be there when its work is done. One that runs
+def threads_ended(prefix: str) -> None:
+    """Let the threads whose name begins with ``prefix`` end before the test library counts
+    threads: one can still be there when its work is done. One that runs
     on after the limit is left for the library to report."""
     deadline = time.monotonic() + LIMIT  # for all of them together
     for thread in threading.enumerate():
-        if thread.name.startswith(prefix) and thread not in before:
+        if thread.name.startswith(prefix):
             thread.join(max(0.0, deadline - time.monotonic()))
