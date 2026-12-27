@@ -45,6 +45,9 @@ and ``month.yaml``, the month in numbers (work package 84): the month card alone
 missing. Last it writes ``extras.yaml``, the page "Extras" (work package 102, the table of
 ``features.py``): every optional part, whether it is set up and whether it acts, read-only; an error
 there leaves the other files as they are.
+A programming error while the cards of one optional file are made leaves out those cards alone,
+with a notice in their place and a line on stderr (``_cards``, ``_contained``); the exit status
+stays 0. An error in the heating's own part, like a file that is refused, writes nothing.
 Maintenance and, while ``insights`` is configured, the insights view of concept section
 5.8 are subviews with their back arrow to "More"; each room has a page of its own (a subview whose
 back arrow leads to the start view) with its full card, its warm-up buttons, its week and the lamps
@@ -89,10 +92,10 @@ import os
 import re
 import sys
 import tempfile
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -197,6 +200,9 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     "thermostat": frozenset(
         {"type", "entity", "name", "theme", "show_current_as_primary", "features"}
     ),
+    # https://www.home-assistant.io/dashboards/vertical-stack/: only to put a notice above the
+    # one card of a panel view (``_one``).
+    "vertical-stack": frozenset({"type", "cards"}),
     "tile": frozenset(
         {"type", "entity", "name", "icon", "color", "show_entity_picture", "vertical"}
         | {"hide_state", "state_content", "time_format", "features", "features_position"}
@@ -1273,8 +1279,8 @@ def _home_section(
     if home.preheat:
         cards.append({"type": "tile", "entity": PREHEAT_SWITCH, "name": dict(OWN_NAME)})
     cards += _holiday_cards(home)
-    cards += _lived_in_cards(lamps)
-    cards += tv_welcome_cards(tv)
+    cards += _cards("lamps", lambda: _lived_in_cards(lamps))
+    cards += _cards("tv", lambda: tv_welcome_cards(tv))
     return _section(cards)
 
 
@@ -2098,11 +2104,11 @@ def _room_view(
         *_week_cards([room], preheat, days_off=days_off),
         *(_radiator_cards(room) if radiator else []),
     ]
-    lit = [_section(lamp_cards(lamps))] if lamps else []
+    lit = _sections("lamps", lambda: [_section(lamp_cards(lamps))]) if lamps else []
     if tv is not None and tv.room == room.id:
-        lit.append(_section(tv_room_cards(tv)))
+        lit += _sections("tv", lambda: [_section(tv_room_cards(tv))])
     if cameras:
-        lit.append(_section(camera_cards(cameras)))
+        lit += _sections("cameras", lambda: [_section(camera_cards(cameras))])
     return {
         "title": room.name,
         "path": room_path(room),
@@ -3895,7 +3901,10 @@ def _maintenance_view(home: Home, batteries: bool = False) -> dict[str, Any]:
                 {"type": "heading", "heading": _t("batteries"), "icon": "mdi:battery-heart"},
                 {"type": "markdown", "content": battery_template()},
                 *(
-                    [{"type": "markdown", "content": battery_outlook_template()}]
+                    _cards(
+                        "batteries",
+                        lambda: [{"type": "markdown", "content": battery_outlook_template()}],
+                    )
                     if batteries
                     else []
                 ),
@@ -5429,6 +5438,93 @@ class Loaded:
     household: household_file.Household | None = None
 
 
+# The lines already printed in this run (``main``); ``None`` outside one.
+_SAID: ContextVar[set[str] | None] = ContextVar("said", default=None)
+
+
+def _notice(file: str, error: Exception) -> Card:
+    """What stands where the cards of ``file`` would, after a programming error in making them.
+    Only the error's type is printed, since its words may quote the home's files."""
+    line = (
+        f"render_dashboard: the cards for {file}.yaml could not be made: {type(error).__name__}\n"
+    )
+    said = _SAID.get()
+    if said is None or line not in said:
+        sys.stderr.write(line)
+    if said is not None:
+        said.add(line)
+    return {"type": "markdown", "content": _as_is(_t("cards_failed", file=f"{file}.yaml"))}
+
+
+def _cards(file: str, make: Callable[[], list[Card]]) -> list[Card]:
+    """The cards of one optional file, or the notice if making them fails: an error here holds
+    back none of the others, and none of the heating's own."""
+    try:
+        return make()
+    except Exception as error:
+        return [_notice(file, error)]
+
+
+def _sections(file: str, make: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """``_cards``, for whole sections."""
+    try:
+        return make()
+    except Exception as error:
+        return [_section([_notice(file, error)])]
+
+
+def _view(
+    file: str, title: str, path: str, make: Callable[[], dict[str, Any]], tab: bool = False
+) -> dict[str, Any]:
+    """``_cards``, for a view of its own: it stays at its address, so that no link breaks."""
+    try:
+        return make()
+    except Exception as error:
+        view: dict[str, Any] = {"title": _t(title), "path": path, "type": "sections"}
+        view |= {"sections": [_section([_notice(file, error)])]}
+        return (
+            view | {"icon": "mdi:alert"} if tab else _subview_of_more(view | {"icon": "mdi:alert"})
+        )
+
+
+# The file a field of ``Loaded`` comes from, where its name is not the file's.
+_FILE_OF = {"parcel_details": "parcels", "warnings": "dwd", "pollen": "dwd"}
+
+
+def _contained(
+    make: Callable[[Loaded], Card], files: Loaded, file: str | None = None
+) -> list[Card]:
+    """``make(files)``, for a card that draws several files at once. After an error it is made
+    of every file that does not raise, with a notice before it for each that does. An error
+    without any of them is the card's own: ``file``'s, or the heating's (``None``), which is not
+    contained."""
+    try:
+        return [make(files)]
+    except Exception:
+        kept = Loaded()
+        try:
+            make(kept)
+        except Exception as error:
+            if file is None:
+                raise
+            return [_notice(file, error)]
+        notices: list[Card] = []
+        for name in (one.name for one in fields(Loaded)):
+            trial = replace(kept, **{name: getattr(files, name)})
+            try:
+                make(trial)
+            except Exception as error:
+                notices.append(_notice(_FILE_OF.get(name, name), error))
+            else:
+                kept = trial
+        return [*notices, make(kept)]
+
+
+def _one(cards: list[Card]) -> Card:
+    """The one card of a panel view: ``cards`` themselves, stacked if a notice is among them."""
+    return cards[0] if len(cards) == 1 else {"type": "vertical-stack", "cards": cards}
+
+
 def more_words(home: Home, files: Loaded) -> str:
     """What the "More" view holds, in the order it shows it, for the entry that opens it."""
     garage, cooling, cameras = files.garage, files.cooling, files.cameras
@@ -5463,6 +5559,30 @@ def more_words(home: Home, files: Loaded) -> str:
     return _t("more_sentence", parts=text[0].upper() + text[1:])
 
 
+def _cooling_to_say(cooling: Cooling) -> list[Card]:
+    to_say: list[Card] = []
+    for room in cooling.rooms:
+        to_say.append(cooling_status(room))
+        to_say.extend(
+            _care_status(
+                _t("cooling_room", room=room.name), care, cooling_care(room.id, care.id)[0]
+            )
+            for care in room.care
+        )
+    return to_say
+
+
+def _laundry_to_say(laundry: Laundry) -> list[Card]:
+    to_say: list[Card] = []
+    for machine in laundry.machines:
+        to_say.append(laundry_status(machine))
+        to_say.extend(
+            _care_status(machine.name, care, laundry_care(machine.id, care.id)[0])
+            for care in machine.care
+        )
+    return to_say
+
+
 def _start_view(home: Home, files: Loaded) -> dict[str, Any]:
     """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
     every room on one line with its open window, the lamps, what has something to say now (the
@@ -5471,42 +5591,37 @@ def _start_view(home: Home, files: Loaded) -> dict[str, Any]:
     lamps, cameras, tv, household = files.lamps, files.cameras, files.tv, files.household
     to_say: list[Card] = []
     if files.warnings:
-        to_say.append(warnings_status(home))
+        to_say += _cards("dwd", lambda: [warnings_status(home)])
     if files.pollen:
-        to_say.append(pollen_status())
+        to_say += _cards("dwd", lambda: [pollen_status()])
     if garage is not None:
-        to_say.append(garage_status(garage))
-    for room in cooling.rooms if cooling else ():
-        to_say.append(cooling_status(room))
-        to_say.extend(
-            _care_status(
-                _t("cooling_room", room=room.name), care, cooling_care(room.id, care.id)[0]
-            )
-            for care in room.care
-        )
-    for machine in laundry.machines if laundry else ():
-        to_say.append(laundry_status(machine))
-        to_say.extend(
-            _care_status(machine.name, care, laundry_care(machine.id, care.id)[0])
-            for care in machine.care
-        )
+        to_say += _cards("garage", lambda: [garage_status(garage)])
+    if cooling is not None:
+        to_say += _cards("cooling", lambda: _cooling_to_say(cooling))
+    if laundry is not None:
+        to_say += _cards("laundry", lambda: _laundry_to_say(laundry))
     if files.parcels:
-        to_say.append(parcels_status())
+        to_say += _cards("parcels", lambda: [parcels_status()])
     if files.bins:
-        to_say.append(bins_status())
-    if household is not None and household.shopping is not None:
-        to_say.append(shopping_status(household.shopping))
-    if household is not None and household.calendars:
-        to_say.append(appointments_status(household.calendars))
+        to_say += _cards("bins", lambda: [bins_status()])
+    if household is not None and (shopping := household.shopping) is not None:
+        to_say += _cards("household", lambda: [shopping_status(shopping)])
+    if household is not None and (calendars := household.calendars):
+        to_say += _cards("household", lambda: [appointments_status(calendars)])
     more = _link(_t("title_more"), more_words(home, files), MORE_PATH)
-    watching = away_camera_cards(cameras.cameras if cameras is not None else ())
+    watching = _cards(
+        "cameras", lambda: away_camera_cards(cameras.cameras if cameras is not None else ())
+    )
     # Under the lamps' tiles the two buttons with their lines (B13, B14), and what the remote's
     # buttons do (B7).
-    lit = [
-        *lamp_cards(lamps.lamps if lamps is not None else ()),
-        *good_night_cards(home, lamps),
-        *remote_cards(lamps),
-    ]
+    lit = _cards(
+        "lamps",
+        lambda: [
+            *lamp_cards(lamps.lamps if lamps is not None else ()),
+            *good_night_cards(home, lamps),
+            *remote_cards(lamps),
+        ],
+    )
     return {
         "title": _t("title_home"),
         "path": ROOMS_PATH,
@@ -5516,7 +5631,7 @@ def _start_view(home: Home, files: Loaded) -> dict[str, Any]:
             _section([_banner(home.rooms), *_who_is_home(home)]),
             _section(_rooms_cards(home)),
             *([_section(lit)] if lit else []),
-            *([_section(tv_cards(tv))] if tv is not None else []),
+            *([_section(_cards("tv", lambda: tv_cards(tv)))] if tv is not None else []),
             *([_section(watching)] if watching else []),
             _section([*to_say, more]),
         ],
@@ -5536,7 +5651,7 @@ def _more_view(home: Home, files: Loaded) -> dict[str, Any]:
         links.append(_link(_t("parcels"), _t("parcels_link"), PARCELS_PATH))
     week = _week_cards(home.rooms, home.preheat, days_off=home.days_off, switches=True)
     graph = temperature_graph(home)
-    seen = camera_cards(cameras.cameras if cameras is not None else ())
+    seen = _cards("cameras", lambda: camera_cards(cameras.cameras if cameras is not None else ()))
     return {
         "title": _t("title_more"),
         "path": MORE_PATH,
@@ -5544,16 +5659,23 @@ def _more_view(home: Home, files: Loaded) -> dict[str, Any]:
         "type": "sections",
         "sections": [
             _section(links),
-            *([_warnings_section()] if files.warnings else []),
-            *([_pollen_section()] if files.pollen else []),
+            *(_sections("dwd", lambda: [_warnings_section()]) if files.warnings else []),
+            *(_sections("dwd", lambda: [_pollen_section()]) if files.pollen else []),
             _home_section(home, lamps, tv),
             *_mould_sections(home),
             *([_section(week)] if week else []),
-            *([_garage_section(garage)] if garage is not None else []),
-            *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
-            *([_laundry_section(laundry)] if laundry is not None else []),
+            *(_sections("garage", lambda: [_garage_section(garage)]) if garage is not None else []),
+            *_sections(
+                "cooling",
+                lambda: [_cooling_section(room) for room in (cooling.rooms if cooling else ())],
+            ),
+            *(
+                _sections("laundry", lambda: [_laundry_section(laundry)])
+                if laundry is not None
+                else []
+            ),
             *([_section(seen)] if seen else []),
-            *([_bins_section()] if files.bins else []),
+            *(_sections("bins", lambda: [_bins_section()]) if files.bins else []),
             *([_section(graph)] if graph else []),
         ],
     }
@@ -5820,27 +5942,31 @@ def wall_dashboard(home: Home, files: Loaded | None = None, look: Look = WALL) -
     files = files or Loaded()
     plan = files.plan
     if home.rooms or home.watched_rooms:
-        card = wall_card(home, files) | {"type": look.card}
+        shown = _contained(lambda loaded: wall_card(home, loaded) | {"type": look.card}, files)
     else:
-        card = {
-            "type": "markdown",
-            "content": _as_is(_t("no_rooms_wall")),
-        }
-    views = [{"title": _t(look.title), "path": look.path, "type": "panel", "cards": [card]}]
+        shown = [{"type": "markdown", "content": _as_is(_t("no_rooms_wall"))}]
+    card = shown[-1]
+    views: list[dict[str, Any]] = [{"title": _t(look.title), "path": look.path, "type": "panel"}]
     if look.plan_card and plan is not None and not plan.outdated and card["type"] == look.card:
-        url = f"/cave-{look.path}"
-        tabs = [
-            {"kind": "rooms", "path": f"{url}/{look.path}"},
-            {"kind": "plan", "path": f"{url}/{PLAN_PATH}"},
-        ]
-        card["tabs"] = tabs
-        floors = plan_card(plan, home, files, on_wall=True) | {
-            "type": look.plan_card,
-            "tabs": tabs,
-        }
-        views.append(
-            {"title": _t("title_plan"), "path": PLAN_PATH, "type": "panel", "cards": [floors]}
+        floors = _contained(
+            lambda loaded: plan_card(plan, home, loaded, on_wall=True) | {"type": look.plan_card},
+            files,
+            "plan",
         )
+        if floors[-1]["type"] == look.plan_card:
+            url = f"/cave-{look.path}"
+            tabs = [
+                {"kind": "rooms", "path": f"{url}/{look.path}"},
+                {"kind": "plan", "path": f"{url}/{PLAN_PATH}"},
+            ]
+            card["tabs"] = floors[-1]["tabs"] = tabs
+            views.append(
+                {"title": _t("title_plan"), "path": PLAN_PATH, "type": "panel"}
+                | {"cards": [_one(floors)]}
+            )
+        else:  # without the plan's card nothing on a wall would lead back from its view
+            shown = [*floors, *shown]
+    views[0]["cards"] = [_one(shown)]
     dashboard: dict[str, Any] = {"title": _t(look.title), "views": views}
     problems = check_dashboard(dashboard)
     if problems:
@@ -5922,7 +6048,8 @@ def plan_card(plan: plan_file.Plan, home: Home, files: Loaded, on_wall: bool = F
                 {"shape": _shape(item.shape), **({"label": item.label} if item.label else {})}
                 for item in floor.outside
             ]
-        if floor.lamps:
+        # Without their file's entries, only after an error in them (``_contained``).
+        if floor.lamps and lit:
             entry["lamps"] = [
                 {
                     "entity": lit[item.id].entity,
@@ -5931,7 +6058,7 @@ def plan_card(plan: plan_file.Plan, home: Home, files: Loaded, on_wall: bool = F
                 }
                 for item in floor.lamps
             ]
-        if floor.machines:
+        if floor.machines and washed:
             entry["machines"] = [
                 {
                     "entity": laundry_entities(item.id)["state"],
@@ -5949,7 +6076,7 @@ def plan_card(plan: plan_file.Plan, home: Home, files: Loaded, on_wall: bool = F
                 "on": tv_file.ON_BUTTON,
                 "off": tv_file.OFF_BUTTON,
             }
-        if floor.cameras:
+        if floor.cameras and seen:
             entry["cameras"] = [
                 plan_camera(seen[item.id], item.at, on_wall) for item in floor.cameras
             ]
@@ -5975,14 +6102,11 @@ def plan_card(plan: plan_file.Plan, home: Home, files: Loaded, on_wall: bool = F
     }
 
 
-def _plan_or_note(plan: plan_file.Plan, home: Home, files: Loaded) -> Card:
+def _plan_cards(plan: plan_file.Plan, home: Home, files: Loaded) -> list[Card]:
     """The floor plan card; for a file of an old version, what to do about it."""
     if not plan.outdated:
-        return plan_card(plan, home, files)
-    return {
-        "type": "markdown",
-        "content": _as_is(_t("plan_outdated")),
-    }
+        return _contained(lambda loaded: plan_card(plan, home, loaded), files, "plan")
+    return [{"type": "markdown", "content": _as_is(_t("plan_outdated"))}]
 
 
 def plan_dashboard(home: Home, files: Loaded | None = None) -> dict[str, Any]:
@@ -5990,7 +6114,7 @@ def plan_dashboard(home: Home, files: Loaded | None = None) -> dict[str, Any]:
     ``plan.yaml`` what is missing."""
     files = files or Loaded()
     card = (
-        _plan_or_note(files.plan, home, files)
+        _one(_plan_cards(files.plan, home, files))
         if files.plan is not None
         else {"type": "markdown", "content": _as_is(_t("plan_missing"))}
     )
@@ -6009,7 +6133,7 @@ def plan_dashboard(home: Home, files: Loaded | None = None) -> dict[str, Any]:
 def _plan_view(plan: plan_file.Plan, home: Home, files: Loaded) -> dict[str, Any]:
     """The floor plan card, with Home Assistant's map card where someone can be on a map; for a
     file of an old version, what to do about it."""
-    cards: list[Card] = [_plan_or_note(plan, home, files)]
+    cards = _plan_cards(plan, home, files)
     if not plan.outdated:
         located = [
             entity
@@ -6072,8 +6196,16 @@ def build_dashboard(home: Home, files: Loaded | None = None) -> dict[str, Any]:
     files = files or Loaded()
     lamps, cameras, household = files.lamps, files.cameras, files.household
     views: list[dict[str, Any]] = [_start_view(home, files)]
-    if files.costs is not None:
-        views.append(_costs_view(files.costs, files.cooling))
+    if (costs := files.costs) is not None:
+        views.append(
+            _view(
+                "costs",
+                "title_costs",
+                "costs",
+                lambda: _costs_view(costs, files.cooling),
+                tab=True,
+            )
+        )
     if files.plan is not None:
         views.append(_plan_view(files.plan, home, files))
     views.append(_more_view(home, files))
@@ -6081,11 +6213,22 @@ def build_dashboard(home: Home, files: Loaded | None = None) -> dict[str, Any]:
     if home.insights:
         views.append(_subview_of_more(_insights_view(home)))
     if files.parcels:
-        views.append(_parcels_view(files.parcel_details))
-    if household is not None and household.shopping is not None:
-        views.append(_shopping_view(household.shopping))
-    if household is not None and household.calendars:
-        views.append(_appointments_view(household.calendars))
+        views.append(
+            _view("parcels", "parcels", PARCELS_PATH, lambda: _parcels_view(files.parcel_details))
+        )
+    if household is not None and (shopping := household.shopping) is not None:
+        views.append(
+            _view("household", "shopping_list", SHOPPING_PATH, lambda: _shopping_view(shopping))
+        )
+    if household is not None and (calendars := household.calendars):
+        views.append(
+            _view(
+                "household",
+                "appointments",
+                APPOINTMENTS_PATH,
+                lambda: _appointments_view(calendars),
+            )
+        )
     views.extend(
         _room_view(
             room,
@@ -6225,6 +6368,9 @@ def _check_card(where: str, card: Any) -> list[str]:
                 problems.extend(_check_row(f"{where}.entities[{index}]", row))
     if "visibility" in card:
         problems.extend(_check_conditions(f"{where}.visibility", card["visibility"]))
+    if card_type == "vertical-stack":
+        for index, inner in enumerate(card.get("cards", [])):
+            problems.extend(_check_card(f"{where}.cards[{index}]", inner))
     return problems
 
 
@@ -6930,6 +7076,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         # Everything is made before anything is written: a lamps.yaml the generator refuses
         # leaves both the dashboard and the automations as they were.
+        _SAID.set(set())
         text = render_file(source, language=language, **paths)
         files = automation_files(source, **paths) if args.automations is not None else None
         if str(args.output) == "-":

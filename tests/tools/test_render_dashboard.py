@@ -92,6 +92,8 @@ BUILT_IN_CARDS = {
     "tile",
     "statistics-graph",
     "statistic",
+    # Only around the one card of a panel view and a notice above it (a file's cards failed).
+    "vertical-stack",
     # Home Assistant's map card beside the plan card, and the system's own two cards.
     "map",
     "custom:cave-plan-card",
@@ -765,7 +767,8 @@ def test_the_allow_list_is_not_wider_than_what_is_used() -> None:
     is exercised by a golden file."""
     used = _all_used_types()
 
-    assert {t for kind, t in used if kind == "card"} == BUILT_IN_CARDS
+    # The stack stands only around a notice of a failure (test_contained.py), in no golden file.
+    assert {t for kind, t in used if kind == "card"} == BUILT_IN_CARDS - {"vertical-stack"}
     assert {t for kind, t in used if kind == "feature"} == BUILT_IN_FEATURES
     assert {t for kind, t in used if kind == "badge"} == BUILT_IN_BADGES
     assert {t for kind, t in used if kind == "name item"} == BUILT_IN_NAME_ITEMS

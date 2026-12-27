@@ -906,6 +906,15 @@ browser. The generator prints one line, for example
 `render_dashboard: heating.yaml: room living_room, humidity_sensor: 'x' is not an entity ID`, and
 exits with status 1.
 
+A programming error in the generator while it makes the cards of one optional file does not cost
+the whole dashboard: "The cards for garage.yaml could not be made. Everything else is not
+affected." (with the file's name, in the dashboards' language) stands where those cards would be,
+and every other card is written. On the wall and the floor plan, whose one card draws several
+files, the notice stands above the card. The run succeeds, so that an update is not held to have
+failed; `apply` and the update show the line
+`render_dashboard: the cards for garage.yaml could not be made: KeyError`. It is a fault of the
+release, not of the file. An error in the heating's own part writes nothing, as before.
+
 It reads only `presence`, and per room `id`, `name`, `temperature_sensor`, `humidity_sensor`,
 `windows` and `schedule`. Everything else in the file, including keys of later releases, is ignored.
 With `--lamps /config/cave/.applied/lamps.yaml`, which `apply` and the update add while there is
@@ -947,7 +956,8 @@ back the dashboard from before the update with the rest of the state.
 
 The heating dashboard uses Home Assistant's own cards (`heading`, `thermostat`, `tile`,
 `entities`, `history-graph`, `markdown`, the costs' `statistics-graph` and `statistic`, and `map`
-on the plan) and the release's own cards
+on the plan; `vertical-stack` only around a wall's card and the notice of a failure above it) and
+the release's own cards
 ([why](#why-a-custom-card-and-what-it-may-do)); no third-party frontend code is loaded. The generator checks
 what it produces against a list of card types, features, badge types and options
 (`ALLOWED_CARD_OPTIONS` and its companions in `tools/render_dashboard.py`), taken from the

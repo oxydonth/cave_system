@@ -447,6 +447,8 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   Written by the generator `tools/render_dashboard.py` of the checked-out release, from the applied copies, run by `apply`, and by `update` after an install and whenever a file is not the one the checked-out release makes (4.4); `demo` runs it for the demo's own state.
   `init` and `demo` write placeholders before Home Assistant first starts, and `cave_update` writes those of `floor_plan.yaml`, `wall.yaml`, `neon.yaml`, `month.yaml` and `extras.yaml` at its setup where nothing is there, so that none of these dashboards leads to a missing file: an update from a release without a file is run by that release's `cave`, which makes it only after the new one has started.
   `cave_update` never touches a file that is there.
+  A programming error in making the cards of one optional file leaves out those cards only: a notice stands in their place, a line on stderr names the file and the error's type (`apply` and `update` show it), the run succeeds and every other card is written.
+  A file the generator refuses, or an error in the heating's own part, writes nothing.
   The generator replaces each file in one step, and leaves one alone that already holds exactly what it would write: Home Assistant reads a file again whenever it is newer, so nothing is reloaded after it.
   A file that is not English says so in a header line, `# Language: de` (work package 79).
   `cave` writes the dashboards in the language of the setting; without an answer in the language of the heating dashboard's line, English only without a file.

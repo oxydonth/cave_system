@@ -1241,6 +1241,7 @@ table, then this page.
 | With the switch off, "Window left open" does not come for the rooms it covers either. | Ist der Schalter aus, kommt für die Räume, die sie abdeckt, auch „Fenster noch offen“ nicht. |
 | While set up, the window reminder's message on leaving is not sent, switch on or off. | Solange dieser Hinweis eingerichtet ist, schickt die Fenster-Erinnerung beim Gehen keine Meldung, auch wenn sein Schalter aus ist. |
 | This page could not be made. The other pages are not affected. | Diese Seite konnte nicht erzeugt werden. Die anderen Seiten sind nicht betroffen. |
+| The cards for {file} could not be made. Everything else is not affected. | Die Karten zu {file} konnten nicht erzeugt werden. Alles andere ist nicht betroffen. |
 | {items} and {last} | {items} und {last} |
 | Window contact | Fensterkontakt |
 | Window contact {number} | Fensterkontakt {number} |
