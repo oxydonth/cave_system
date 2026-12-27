@@ -725,8 +725,6 @@ def test_the_way_back_looks_again_before_it_puts_a_snapshot_back(
     before = tree(outside)
 
     def swap(release: str | None) -> None:
-        if which == "discard" and not os.path.islink(path):
-            path.rmdir()  # made, and still empty, when the first look found that it can be
         if not os.path.lexists(path):
             path.symlink_to(outside)
             touched.watch(outside)

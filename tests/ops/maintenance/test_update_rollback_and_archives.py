@@ -273,7 +273,7 @@ def test_an_unfinished_way_back_is_shown_and_blocks_backups(
     server, run_cave, backups, notifications
 ):
     server.release(NEW)
-    server.stack.unhealthy.add(NEW)
+    server.stack.unhealthy |= {OLD, NEW}  # not in order afterwards either
 
     def hiccup(release):
         if release == NEW:

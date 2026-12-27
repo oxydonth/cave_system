@@ -19,7 +19,9 @@ The rest does nothing while ``CAVE_ALERT_URL`` is unset. Otherwise, each run:
 2. Decides whether there is an incident: an update that was interrupted, a restore that stopped
    half-way, or the stack not healthy or stopped. A stack that is stopped on purpose is none:
    after ``cave down``, after a restore or ``--undo`` with ``--no-start``, and before the first
-   ``cave up`` (``records.py``).
+   ``cave up`` (``records.py``). An update that waits, for a service to start or for its owner,
+   is a condition of its own (``_watch_update``): the stack is judged without that service, so
+   that neither alert hides the other.
 3. Alerts once when an incident has lasted ``ALERT_AFTER`` (15 minutes; at the fourth run that
    sees it, whatever the timer's noise: see ``TOLERANCE``), and once when the stack
    is healthy again. What it has alerted is remembered in ``CAVE_DATA/.cave/watch.json``
@@ -190,17 +192,9 @@ class Finding:
 def assess(ctx: Context) -> Finding:
     """Whether there is an incident, as described in the module's documentation."""
     record = state.load(ctx)
-    health = check_health(ctx)
-    if state.waits_for_a_start(ctx, record):
-        return Finding(
-            "incident",
-            health,
-            "a service did not start again after an update",
-            "An update did not go through, and the state and the release from before it are back, "
-            "but something that ran before does not start. The nightly update tries again. "
-            "`./cave status` says what is not running.",
-        )
-    if record.switch is not None:
+    waited = state.waited_for(ctx, record)  # an incident of its own: _watch_update
+    health = check_health(ctx, without=waited)
+    if record.switch is not None and not state.at_rest(ctx, record):
         return Finding(
             "incident",
             health,
@@ -218,7 +212,7 @@ def assess(ctx: Context) -> Finding:
             "Run the same restore again, restore another archive, or `sudo ./cave restore "
             "--undo`.",
         )
-    if health.healthy:
+    if health.healthy or (health.problems and not health.blocking(waited)):
         return Finding("healthy", health)
     stop = stopped(ctx.paths) if health.stopped else None
     if stop is not None and not stop.unreadable:
@@ -322,6 +316,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     _watch_host_files(ctx, memory, finding.health, now, unwritable)
     _watch_releases(ctx, memory, finding.health, now, unwritable)
     _watch_offsite(ctx, memory, finding.health, now, unwritable, afresh)
+    _watch_update(ctx, memory, finding.health, now, unwritable)
     _drop_a_stale_record(ctx, finding, now)
     if finding.kind == "healthy":
         memory.since = None
@@ -598,6 +593,34 @@ def _condition(
         return
     if _send(ctx, headline, happened, health).delivered:
         setattr(memory, field, now)
+
+
+def _watch_update(
+    ctx: Context, memory: alert.Memory, health: Health, now: float, unwritable: str | None
+) -> None:
+    """Alert once that an update waits for a service to start or for its owner, unless its own
+    alert arrived, and once when it does not any more. Apart from the stack's incident: neither
+    hides the other."""
+    record = state.load(ctx)
+    due = None
+    if state.waited_for(ctx, record):
+        due = (
+            "a service did not start again after an update",
+            "An update did not go through, and the state and the release from before it are back, "
+            "but something that ran before does not start. The nightly update tries again. "
+            "`./cave status` says what is not running.",
+        )
+    elif state.at_rest(ctx, record):
+        due = (
+            "an update waits for your decision",
+            "An update did not go through, and the state from before it could not be put back. "
+            "What runs is in order and stays. `sudo ./cave update --back` says what you can "
+            "choose.",
+        )
+    ended = ("the update does not wait any more", "What an update had left open is done.")
+    _condition(
+        ctx, memory, "update_alerted", due, lambda _: due is None, ended, health, now, unwritable
+    )
 
 
 def _watch_host_files(

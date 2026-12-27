@@ -63,7 +63,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     # (concept section 4.2: "a changed checkout takes effect when the containers are recreated").
     no_wait = args.no_wait
     started, not_started = starting.up(ctx, capture=False)
-    if not started.ok and state.waits_for_a_start(ctx, state.load(ctx)):
+    if not started.ok and state.waited_for(ctx, state.load(ctx)):
         # An update waits for a service that does not start: it must not keep the others down.
         some, failed, aside = starting.each(ctx)
         if some:

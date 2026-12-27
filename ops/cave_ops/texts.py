@@ -978,11 +978,44 @@ _add(
     "sauber: {problems}. Siehe {operations}, 'The way back was not clean'.",
 )
 _add(
-    "broken.left_running",
-    "{head} {release} is still installed and was left running, because the way back could not "
-    "be finished: {problems}. See {operations}, 'The way back was not clean'.",
-    "{head} {release} ist noch installiert und läuft weiter, weil der Rückweg nicht abgeschlossen "
-    "werden konnte: {problems}. Siehe {operations}, 'The way back was not clean'.",
+    "broken.asks",
+    " What runs stays, and backups go on, until you decide. `sudo ./cave update --back --state "
+    "keep` keeps today's state and ends the update. `sudo ./cave update --back --state snapshot` "
+    "stops the stack and puts back the state from before ({snapshot}); today's is then kept as a "
+    "snapshot.",
+    " Was läuft, bleibt, und Sicherungen laufen weiter, bis du entscheidest. `sudo ./cave update "
+    "--back --state keep` behält den heutigen Stand und beendet das Update. `sudo ./cave update "
+    "--back --state snapshot` stoppt alles und spielt den Stand von davor zurück ({snapshot}); der "
+    "heutige bleibt dann als Snapshot erhalten.",
+)
+_add(
+    "way_back.kept",
+    "Today's state stays, and the update to {release} is ended. The snapshot {snapshot} is kept "
+    "like any other.",
+    "Der heutige Stand bleibt, und das Update auf {release} ist beendet. Der Snapshot {snapshot} "
+    "bleibt wie jeder andere erhalten.",
+)
+_add(
+    "way_back.refused",
+    "The snapshot {snapshot} cannot be put back ({cause}). Nothing was changed.",
+    "Der Snapshot {snapshot} lässt sich nicht zurückspielen ({cause}). Es wurde nichts geändert.",
+)
+_add(
+    "way_back.today_kept",
+    "today's state was kept as the snapshot {snapshot}",
+    "Der heutige Stand bleibt als Snapshot {snapshot} erhalten",
+)
+_add(
+    "way_back.impossible",
+    "the update had been cut off, and its snapshot {snapshot} cannot be put back ({cause}); the "
+    "release passed the health check now",
+    "Das Update war unterbrochen, und sein Snapshot {snapshot} lässt sich nicht zurückspielen "
+    "({cause}); die Version hat die Prüfung jetzt bestanden",
+)
+_add(
+    "reason.owner",
+    "you asked for the state from before",
+    "Du wolltest den Stand von davor",
 )
 _add(
     "broken.retry",

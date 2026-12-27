@@ -6,14 +6,15 @@ from __future__ import annotations
 
 import errno
 import os
+import shutil
 
 import pytest
 
-from cave_ops.commands import _server, watch
 from cave_ops.commands import _update_state as state
+from cave_ops.commands import watch
 from cave_ops.health import NOT_FOR_THE_HEATING
 
-from .conftest import SERVICES
+from .conftest import SERVICES, git
 from .test_command_alerts import headlines, receiver  # noqa: F401  (receiver is a fixture)
 from .test_update_aborts import (
     ALL,
@@ -60,79 +61,209 @@ def spoil(ctx):
 
 
 # ------------------------------------------------------------ a snapshot that cannot be put back
-def test_a_snapshot_that_cannot_be_read_stops_nothing_that_runs(
-    server, run_cave, ctx, notifications
-):
-    """The way back stopped, could not put it back and started the release from before."""
+def left_running(server, run_cave, ctx, monkeypatch, why="busy"):
+    """A night whose way back could not put the snapshot back and left the release from before
+    running, in order, on the state the new one had left. What makes it possible again."""
     server.release(NEW)
     server.stack.unhealthy.add(NEW)
-    server.stack.before["down"] = lambda release: release == NEW and spoil(ctx)
+    whole, rename = [], os.rename
+    if why == "busy":
+
+        def busy(old, new, **kwargs):
+            if ".cave/ops/snapshots" in str(old) and str(new).endswith("/mosquitto"):
+                raise OSError(errno.EBUSY, "Device or resource busy")
+            rename(old, new, **kwargs)
+
+        monkeypatch.setattr(os, "rename", busy)
+    else:
+        server.stack.before["down"] = lambda release: release == NEW and whole.append(spoil(ctx))
     assert run_cave("update", "--auto").code == 3
     server.stack.before.clear()
     server.stack.ops.clear()
+    assert running(server) == sorted(SERVICES)
+    assert server.checked_out() == OLD
+    assert state.load(ctx).switch.phase == state.ASKED
+
+    def again():
+        monkeypatch.setattr(os, "rename", rename)
+        for manifest, text in whole:
+            manifest.write_text(text)
+
+    return again
+
+
+@pytest.mark.parametrize("why", ["busy", "the manifest"])
+def test_a_state_that_is_not_back_is_put_back_by_no_run(
+    server, run_cave, ctx, monkeypatch, notifications, why
+):
+    """What runs learns from then on, also once the snapshot could be put back again."""
+    again = left_running(server, run_cave, ctx, monkeypatch, why)
+    assert "--back --state keep" in notifications()[-1]
+    assert server.schema() == NEW, "one whole state, not half of the snapshot"
     file, told, before = learnt(server), len(notifications()), every_id(server)
 
-    for _boot_or_unit in range(3):
-        result = run_cave("update", "--recover")
-        assert result.code == 3
-        assert "left alone" in result.err
-    assert len(notifications()) == told
+    for possible in (False, True):
+        if possible:
+            again()
+        for command in ("--recover", "--recover", "--auto", "--recover"):
+            result = run_cave("update", command)
+            assert result.code == 3
+            assert "waits for you" in result.err
+    stop_one(server, "homeassistant")
+    assert run_cave("update", "--recover").code == 3
 
-    assert run_cave("update", "--auto").code == 3  # the night
     assert server.stack.ops == []
     assert every_id(server) == before
     assert file.exists()
-    assert server.checked_out() == OLD
-    assert state.load(ctx).switch.restored is False
+    assert len(notifications()) == told
 
 
-def test_a_snapshot_that_can_be_read_again_is_put_back(server, run_cave, ctx):
+def test_the_owner_keeps_todays_state(server, run_cave, ctx, monkeypatch):
+    left_running(server, run_cave, ctx, monkeypatch)()
+    file, before = learnt(server), every_id(server)
+    said = run_cave("update", "--back")
+    assert said.code == 0
+    assert "--state snapshot" in said.err
+    assert server.record()["switch"] is not None
+
+    assert run_cave("update", "--back", "--state", "keep").code == 0
+
+    assert server.record()["switch"] is None
+    assert server.record()["failed"].keys() == {NEW}
+    assert file.exists()
+    assert every_id(server) == before
+    assert len(state.snapshots(ctx)) == 1
+    server.release(NEWER)
+    assert run_cave("update", "--auto").code == 0, "and the updates go on"
+    assert server.checked_out() == NEWER
+
+
+def test_the_owner_puts_the_state_back_and_todays_is_kept(server, run_cave, ctx, monkeypatch):
+    left_running(server, run_cave, ctx, monkeypatch)()
+    file = learnt(server)
+
+    result = run_cave("update", "--back", "--state", "snapshot")
+
+    assert result.code == 2
+    assert server.schema() == OLD
+    assert server.record()["switch"] is None
+    assert not file.exists()
+    [kept] = state.snapshots(ctx)
+    assert kept in result.err
+    assert (state.snapshots_dir(ctx) / kept / "data/homeassistant/learnt-since").exists()
+    assert "homeassistant" in state.read_manifest(state.snapshots_dir(ctx) / kept)[1]
+
+
+@pytest.mark.parametrize("why", ["busy", "the manifest", "gone"])
+def test_a_state_that_still_cannot_be_put_back_leaves_todays_in_place(
+    server, run_cave, ctx, monkeypatch, why
+):
+    left_running(server, run_cave, ctx, monkeypatch, "the manifest" if why == "gone" else why)
+    if why == "gone":
+        [name] = state.snapshots(ctx)
+        shutil.rmtree(state.snapshots_dir(ctx) / name)
+    file = learnt(server)
+
+    result = run_cave("update", "--back", "--state", "snapshot")
+
+    assert result.code == (3 if why == "busy" else 1)
+    assert ("down" in server.stack.names()) is (why == "busy")
+    assert file.exists()
+    assert running(server) == sorted(SERVICES)
+    assert state.load(ctx).switch.phase == state.ASKED
+
+
+def test_a_put_back_that_is_cut_off_is_finished_by_the_recovery(
+    server, run_cave, ctx, killed, monkeypatch
+):
+    left_running(server, run_cave, ctx, monkeypatch)()
+    killed_at(server, run_cave, killed, "up", "--back", "--state", "snapshot")
+
+    assert run_cave("update", "--recover").code == 2
+
+    assert server.schema() == OLD
+    assert running(server) == sorted(SERVICES)
+
+
+def test_a_stack_that_is_not_in_order_goes_back_by_itself_and_keeps_todays_state(
+    server, run_cave, ctx
+):
     server.release(NEW)
-    server.stack.unhealthy.add(NEW)
+    server.stack.unhealthy.update({OLD, NEW})
+    server.stack.unhealthy.discard(OLD)
     kept = []
-    server.stack.before["down"] = lambda release: release == NEW and kept.append(spoil(ctx))
+
+    def night(release):
+        if release == NEW:
+            kept.append(spoil(ctx))
+            server.stack.unhealthy.add(OLD)
+
+    server.stack.before["down"] = night
     assert run_cave("update", "--auto").code == 3
     server.stack.before.clear()
-    assert server.schema() == NEW
+    assert state.load(ctx).switch.phase == state.ROLLING_BACK
+    learnt(server)
+    server.stack.unhealthy.discard(OLD)
     manifest, whole = kept[0]
     manifest.write_text(whole)
 
     assert run_cave("update", "--recover").code == 2
 
     assert server.schema() == OLD
-    assert server.record()["switch"] is None
+    [name] = state.snapshots(ctx)
+    assert (state.snapshots_dir(ctx) / name / "data/homeassistant/learnt-since").exists()
 
 
-@pytest.mark.parametrize("why", ["the manifest", "no room for what is set aside"])
-def test_a_new_release_that_runs_is_not_stopped_for_a_snapshot_that_cannot_be_put_back(
-    server, run_cave, ctx, killed, monkeypatch, notifications, why
+def test_while_the_owner_is_asked_the_home_is_a_home(
+    server, run_cave, ctx, monkeypatch, tmp_path, fake_ha
 ):
-    """Cut off once the new release ran and before its check had ended. Without the snapshot the
-    release from before would start on the new one's state."""
+    """Backed up, adjustable, and named by the status; only installing waits."""
+    left_running(server, run_cave, ctx, monkeypatch)
+    ctx.env["CAVE_BACKUP_DIR"] = str(tmp_path / "backups")
+    fake_ha.services["cave_heating"] = ["reload"]
+
+    assert run_cave("backup").code == 0
+    assert run_cave("apply").code == 0
+    assert run_cave("up").code == 0
+    assert "until you decide" in " ".join(run_cave("status").out.split())
+    assert run_cave("update", "--check").code == 76
+    server.release(NEWER)
+    assert run_cave("update", "--auto").code == 3
+    assert server.checked_out() == OLD
+
+
+def test_a_new_release_that_cannot_go_back_gets_its_health_check(
+    server, run_cave, ctx, killed, notifications
+):
+    """Cut off once the new release ran and before its check had ended, and the snapshot cannot be
+    read: the release from before would start on the new one's state."""
     server.release(NEW)
     killed_after_the_start(server, run_cave, killed)
-    if why == "the manifest":
-        spoil(ctx)
-    else:
-        own = _server.require_own_directory
-
-        def full(path, create=None):
-            if path.name == _server.DISCARD_DIR:
-                raise OSError(errno.ENOSPC, "No space left on device")
-            return own(path, create)
-
-        monkeypatch.setattr(_server, "require_own_directory", full)
+    spoil(ctx)
     server.stack.ops.clear()
     before = every_id(server)
 
-    first = run_cave("update", "--recover")
-    again = run_cave("update", "--recover")
+    assert run_cave("update", "--recover").code == 0
 
-    assert (first.code, again.code) == (3, 3)
     assert server.stack.ops == []
     assert every_id(server) == before
     assert server.checked_out() == NEW
-    assert f"{NEW} is still installed and was left running" in notifications()[-1]
+    assert server.record()["last_result"]["outcome"] == "installed"
+    assert "cannot be put back" in notifications()[-1]
+
+
+def test_a_new_release_that_cannot_go_back_and_is_not_healthy_goes_all_the_same(
+    server, run_cave, ctx, killed
+):
+    server.release(NEW)
+    killed_after_the_start(server, run_cave, killed)
+    spoil(ctx)
+    server.stack.unhealthy.add(NEW)
+
+    assert run_cave("update", "--recover").code == 3
+
+    assert server.checked_out() == OLD
+    assert state.load(ctx).switch.phase == state.ASKED
 
 
 def killed_after_the_start(server, run_cave, killed):
@@ -272,16 +403,60 @@ def test_the_proof_of_one_switch_is_none_for_the_next(server, run_cave, ctx, kil
     assert server.checked_out() == OLD
 
 
-def test_a_proven_release_with_another_checkout_goes_back(server, run_cave, monkeypatch):
+def test_a_file_edited_beside_a_proven_release_stays(server, run_cave, monkeypatch):
     server.release(NEW)
     with monkeypatch.context() as patch:
         disk_full_from(3, patch)
         assert run_cave("update", "--auto").code == 0
-    (server.root / "RELEASE").write_text("edited\n")
+    edited = server.root / "RELEASE"
+    edited.write_text("edited\n")
+
+    assert run_cave("update", "--recover").code == 0
+
+    assert edited.read_text() == "edited\n"
+    assert server.record()["last_result"]["outcome"] == "installed"
+
+
+def test_a_mark_counts_only_for_the_release_checked_out(server, run_cave, monkeypatch):
+    server.release(NEW)
+    with monkeypatch.context() as patch:
+        disk_full_from(3, patch)
+        assert run_cave("update", "--auto").code == 0
+    git("checkout", "--quiet", "--detach", OLD, cwd=server.root)
+
+    assert run_cave("update", "--recover").code == 2
+
+    assert server.schema() == OLD
+
+
+def way_back_without_an_end(server, run_cave, ctx, killed):
+    """A proven release that was not the one checked out, so that a recovery took the way back,
+    which was cut off once the state was back. The mark names the release."""
+    server.release(NEW)
+    killed_after_the_start(server, run_cave, killed)
+    commit = state.load(ctx).switch.to_commit
+    state.prove(ctx, commit)
+    git("checkout", "--quiet", "--detach", OLD, cwd=server.root)
+    killed_at(server, run_cave, killed, "up", "--recover")
+    return commit
+
+
+def test_the_way_back_takes_the_mark_away(server, run_cave, ctx, killed):
+    way_back_without_an_end(server, run_cave, ctx, killed)
+
+    assert state.proven(ctx) is None
+
+
+def test_a_mark_does_not_end_a_way_back_that_has_begun(server, run_cave, ctx, killed):
+    """Even with the release checked out again: the state from before is back."""
+    commit = way_back_without_an_end(server, run_cave, ctx, killed)
+    state.prove(ctx, commit)
+    git("checkout", "--quiet", "--detach", NEW, cwd=server.root)
 
     assert run_cave("update", "--recover").code == 2
 
     assert server.checked_out() == OLD
+    assert server.schema() == OLD
 
 
 def test_the_watch_says_that_a_healthy_release_stays(server, run_cave, ctx, monkeypatch):
@@ -314,7 +489,9 @@ def test_the_heating_is_adjustable_while_a_service_does_not_start(server, run_ca
     assert "down" not in server.stack.names()
 
 
-@pytest.mark.parametrize("argv", [("up",), ("up", "--no-wait"), ("restart", "homeassistant")])
+@pytest.mark.parametrize(
+    "argv", [("up",), ("up", "--no-wait"), ("restart",), ("restart", "homeassistant")]
+)
 def test_up_and_restart_run_while_a_service_does_not_start(server, run_cave, argv):
     """And what cannot start takes nothing with it."""
     lose_the_coordinator(server, run_cave)
@@ -325,6 +502,21 @@ def test_up_and_restart_run_while_a_service_does_not_start(server, run_cave, arg
     assert "Not started" not in result.err
     assert "Not restarted" not in result.err
     assert running(server) == sorted(SERVICES)
+
+
+@pytest.mark.parametrize("command", ["--auto", "--recover"])
+def test_a_stack_stopped_while_a_service_is_waited_for_stays_stopped(server, run_cave, command):
+    where = lose_the_coordinator(server, run_cave)
+    assert run_cave("down").code == 0
+    server.stack.ops.clear()
+
+    assert run_cave("update", command).code == (0 if command == "--recover" else 1)
+
+    assert server.stack.ops == []
+    where.touch()
+    assert run_cave("up").code == 0
+    assert run_cave("update", "--recover").code == 2
+    assert server.record()["switch"] is None
 
 
 def test_a_release_check_still_leaves_the_file_to_the_run_that_ends_it(server, run_cave):
@@ -467,8 +659,87 @@ def test_a_dead_stick_is_alerted_once_and_its_end_once(
     clock.now += 300
     run_cave("watch")
 
-    assert headlines(receiver) == ["update failed, act now", "healthy again"]
+    assert headlines(receiver) == ["update failed, act now", "the update does not wait any more"]
     assert len(notifications()) == told + 1
+
+
+@pytest.mark.parametrize("wrong", ["not healthy", "stopped"])
+def test_the_heating_that_fails_during_a_wait_is_an_incident_of_its_own(
+    server,
+    run_cave,
+    ctx,
+    clock,
+    receiver,  # noqa: F811
+    wrong,
+):
+    """With its own alert, from the watch and from the next night, and its own all-clear."""
+    ctx.wall = lambda: 1_800_000_000 + clock.now
+
+    def watch_for(minutes):
+        for _run in range(minutes // 5):
+            clock.now += 300
+            run_cave("watch")
+
+    lose_the_coordinator(server, run_cave)
+    watch_for(30)
+    assert headlines(receiver) == ["update failed, act now"]
+    if wrong == "stopped":
+        stop_one(server, "homeassistant")
+    else:
+        server.stack.unhealthy.add(OLD)
+    watch_for(30)
+    assert headlines(receiver) == ["update failed, act now", "the stack is not healthy"]
+
+    if wrong == "stopped":
+        server.stack.containers["homeassistant"].up = True
+    else:
+        assert run_cave("update", "--auto").code == 3
+        assert headlines(receiver)[2:] == ["update failed, act now"]
+        server.stack.unhealthy.discard(OLD)
+    watch_for(30)
+    assert headlines(receiver)[-1] == "healthy again"
+    assert headlines(receiver).count("healthy again") == 1
+
+
+def test_the_end_of_a_wait_is_told_while_the_receiver_is_missing(
+    server,
+    run_cave,
+    ctx,
+    clock,
+    receiver,  # noqa: F811
+):
+    ctx.wall = lambda: 1_800_000_000 + clock.now
+    where = lose_the_coordinator(server, run_cave)
+    server.stack.services = (*server.stack.services, RADIO)
+    where.touch()
+    server.stack.failing[RADIO] = {OLD}
+    server.stack.mounts[RADIO] = ("RELEASE",)
+    server.stack.stateless.add(RADIO)
+
+    assert run_cave("update", "--recover").code == 2
+    run_cave("watch")
+
+    assert headlines(receiver) == ["update failed, act now", "the update does not wait any more"]
+
+
+def test_an_alert_that_did_not_arrive_is_sent_by_the_watch(
+    server,
+    run_cave,
+    ctx,
+    monkeypatch,
+    receiver,  # noqa: F811
+):
+    receiver_url = ctx.env.pop("CAVE_ALERT_URL")
+    left_running(server, run_cave, ctx, monkeypatch)
+    ctx.env["CAVE_ALERT_URL"] = receiver_url
+
+    run_cave("watch")
+    run_cave("watch")
+    assert headlines(receiver) == ["an update waits for your decision"]
+    assert run_cave("update", "--back", "--state", "keep").code == 0
+    run_cave("watch")
+
+    assert headlines(receiver)[1:] == ["the update does not wait any more"]
 
 
 def test_another_service_lost_meanwhile_is_alerted(

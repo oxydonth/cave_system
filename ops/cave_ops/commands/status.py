@@ -102,7 +102,10 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         _line(
             ctx,
             "INTERRUPTED",
-            f"an update from {record.switch.from_label} to {record.switch.to_release} "
+            f"the update to {record.switch.to_release} did not go through, and the state from "
+            "before it is not back. What runs stays until you decide: `sudo ./cave update --back`."
+            if record.switch.phase == state.ASKED
+            else f"an update from {record.switch.from_label} to {record.switch.to_release} "
             f"({record.switch.phase}, started {record.switch.started}) was interrupted. "
             "`sudo ./cave update --recover` finishes it; it also runs at boot."
             if not record.switch.waits_for

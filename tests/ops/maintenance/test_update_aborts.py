@@ -518,8 +518,8 @@ def test_a_backup_is_made_once_the_state_is_back(
 
     assert result.code == (0 if cause == "one service" else 1), result.err
     assert len(list((tmp_path / "backups").glob("*.tar.gz"))) == (cause == "one service")
-    told = "a service did not start again after an update"
-    assert (watch.assess(ctx).headline == told) is (cause == "one service")
+    interrupted = "an update was interrupted"  # not the stack's incident while one is waited for
+    assert (watch.assess(ctx).headline == interrupted) is (cause != "one service")
     status = " ".join(run_cave("status").out.split())
     assert (f"{ZIGBEE} did not start again" in status) is (cause != "the snapshot")
 

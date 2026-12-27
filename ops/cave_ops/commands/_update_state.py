@@ -31,6 +31,7 @@ at a time, each step repeatable after an interruption. The snapshot is used up b
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import os
@@ -66,6 +67,9 @@ SWITCHING = "switching"
 the containers and the state may have changed."""
 ROLLING_BACK = "rolling-back"
 """Putting back the snapshot and the previous release."""
+ASKED = "asked"
+"""A run has ended with the stack running in order and the snapshot not back. What runs learns from
+then on, so no run puts the snapshot back by itself: the owner decides (``cave update --back``)."""
 
 
 def now() -> str:
@@ -196,11 +200,19 @@ def only_the_start_is_left(ctx: Context, record: UpdateRecord) -> bool:
     return checked_out(ctx, switch.from_commit, edited=bool(switch.waits_for))
 
 
-def waits_for_a_start(ctx: Context, record: UpdateRecord) -> bool:
-    """``only_the_start_is_left``, of some services while the others run: the state is a running
-    home's like any other, so it is backed up."""
-    waits = record.switch is not None and bool(record.switch.waits_for)
-    return waits and only_the_start_is_left(ctx, record)
+def waited_for(ctx: Context, record: UpdateRecord) -> dict[str, str]:
+    """``only_the_start_is_left``, of these services (``Switch.waits_for``) while the others
+    run."""
+    waits = record.switch.waits_for if record.switch is not None else None
+    return waits if waits and only_the_start_is_left(ctx, record) else {}
+
+
+def at_rest(ctx: Context, record: UpdateRecord) -> bool:
+    """An update is in flight, and no run changes the state or the release of what runs by itself
+    any more: it only waits for a service to start, or for its owner. The state is a running
+    home's like any other: it is backed up, and the owner's commands run."""
+    asked = record.switch is not None and record.switch.phase == ASKED
+    return asked or bool(waited_for(ctx, record))
 
 
 def checked_out(ctx: Context, commit: str, edited: bool = False) -> bool:
@@ -303,12 +315,11 @@ def maintenance_pending(ctx: Context) -> str | None:
     ``None``: an update that was interrupted (its way back would put a snapshot back over whatever
     is changed now, and the stack started now would run on a state that is half switched) or a
     restore that stopped half-way (the state is half restored). ``backup`` refuses for the same.
-    Not an update that only waits for a service to start (``waits_for_a_start``): its state and
-    release are back, no later run puts anything back over a change made now, and the heating has
-    to stay adjustable for as long as a device is missing."""
+    Not an update ``at_rest``: no later run puts anything back over a change made now by itself,
+    and the heating has to stay adjustable for as long as it waits."""
     record = load(ctx)
     switch = record.switch
-    if switch is not None and not waits_for_a_start(ctx, record):
+    if switch is not None and not at_rest(ctx, record):
         return (
             f"an update to {switch.to_release} was interrupted ({switch.phase}); its way back "
             "would undo a change made now. `sudo ./cave update --recover` finishes it"
@@ -422,22 +433,24 @@ def forget_proof(ctx: Context) -> None:
 
 
 def cannot_put_back(ctx: Context, name: str) -> str | None:
-    """Why snapshot ``name`` cannot be put back, found out before anything is stopped for it: what
-    ``restore_snapshot`` does before it moves the first entry. ``None``: nothing is in the way, or
-    it is used up."""
+    """Why snapshot ``name`` cannot be put back, as far as that shows without stopping anything,
+    or ``None``."""
     source = snapshot_path(ctx, name)
     if source is None:
-        return None
+        return msg("error.no_snapshot", name=repr(name), directory=snapshots_dir(ctx))
     try:
         read_manifest(source)
         _require_own_data(source)
         _server.require_own_ops(ctx)
-        _server.require_own_directory(_server.ops_dir(ctx) / _server.DISCARD_DIR, create=0o700)
-    except FileNotFoundError:
-        return None
     except (OSError, ValueError, CaveError) as error:
         return worded(error)
     return None
+
+
+def _next_name(ctx: Context, label: str) -> str:
+    existing = [int(name[:4]) for name in snapshots(ctx)]
+    safe_label = re.sub(r"[^A-Za-z0-9._-]+", "_", label)[:80].rstrip(".")
+    return f"{max(existing, default=0) + 1:04d}-{safe_label}"
 
 
 def take_snapshot(
@@ -461,9 +474,7 @@ def take_snapshot(
     _server.require_own_directory(folder.parent, create=0o755)
     _server.require_own_directory(folder, create=0o700)
     remove_partial_snapshots(ctx)
-    existing = [int(name[:4]) for name in snapshots(ctx)]
-    safe_label = re.sub(r"[^A-Za-z0-9._-]+", "_", label)[:80].rstrip(".")
-    name = f"{max(existing, default=0) + 1:04d}-{safe_label}"
+    name = _next_name(ctx, label)
     partial = folder / f"{name}{PARTIAL}"
     present = _server.state_entries(ctx.paths.data)
     copied = present if entries is None else [entry for entry in present if entry in entries]
@@ -535,6 +546,23 @@ def snapshot_said(ctx: Context, name: str) -> tuple[str, list[str] | None]:
     return str(created or "?"), None if set(copied) == set(entries) else copied
 
 
+def keep_aside(ctx: Context, label: str) -> str | None:
+    """Make a snapshot of what ``restore_snapshot`` has set aside in ``discard/``, by renaming (it
+    needs no room), and return its name; ``None`` when nothing is there."""
+    discard = _server.ops_dir(ctx) / _server.DISCARD_DIR
+    entries = _server.state_entries(discard)
+    if not entries:
+        return None
+    name = _next_name(ctx, label)
+    kept = snapshots_dir(ctx) / name
+    kept.mkdir(mode=0o700, exist_ok=True)
+    os.rename(discard, kept / "data")
+    manifest = {"entries": entries, "copied": entries, "label": label, "created": now()}
+    (kept / "snapshot.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    _server.sync()
+    return name
+
+
 def restore_snapshot(ctx: Context, name: str) -> None:
     """Put the state entries of snapshot ``name`` back in place of the current ones, by renaming.
 
@@ -542,8 +570,9 @@ def restore_snapshot(ctx: Context, name: str) -> None:
     takes its place. An entry the snapshot no longer holds was put back by an earlier, interrupted
     run and stays. Entries that only the new release created (not among ``entries``) go to
     ``discard/`` too; an entry that was there and not copied (a service that kept running wrote
-    it) stays as it is. So this can be repeated after an interruption until it completes. The
-    stack must be stopped.
+    it) stays as it is. So this can be repeated after an interruption until it completes; when a
+    step fails, those before it are taken back, so that the state stays one whole. The stack must
+    be stopped.
     """
     source = snapshot_path(ctx, name)
     if source is None:
@@ -557,24 +586,33 @@ def restore_snapshot(ctx: Context, name: str) -> None:
         _server.ops_dir(ctx) / _server.DISCARD_DIR, create=0o700
     )
     data = ctx.paths.data
+    moved: list[tuple[Path, Path]] = []
+
+    def move(old: Path, new: Path) -> None:
+        new.parent.mkdir(parents=True, exist_ok=True)
+        os.rename(old, new)
+        moved.append((old, new))
 
     def set_aside(entry: str) -> None:
-        target = discard / entry
-        _server.remove(target)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        os.rename(data / entry, target)
+        _server.remove(discard / entry)
+        move(data / entry, discard / entry)
 
-    for entry in copied:
-        saved = source / "data" / entry
-        if not os.path.lexists(saved):
-            continue  # already put back
-        if os.path.lexists(data / entry):
-            set_aside(entry)
-        (data / entry).parent.mkdir(parents=True, exist_ok=True)
-        os.rename(saved, data / entry)
-    for entry in _server.state_entries(data):
-        if entry not in entries:
-            set_aside(entry)
+    try:
+        for entry in copied:
+            saved = source / "data" / entry
+            if not os.path.lexists(saved):
+                continue  # already put back
+            if os.path.lexists(data / entry):
+                set_aside(entry)
+            move(saved, data / entry)
+        for entry in _server.state_entries(data):
+            if entry not in entries:
+                set_aside(entry)
+    except OSError:
+        for old, new in reversed(moved):
+            with contextlib.suppress(OSError):
+                os.rename(new, old)
+        raise
     _server.sync()
 
 
