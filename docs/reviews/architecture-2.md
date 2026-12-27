@@ -90,7 +90,7 @@ What is weak lies around these parts:
 | C2 The server rehearsal updates a home that has only the heating | medium | a work package | open; its first step is done in #360 |
 | C3 An update is proved from the newest release only | medium | a fix and a rule | open |
 | C4, F1 The security scan was red on every pull request | medium | a fix | done in #343 |
-| C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #362 |
+| C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #362; the rule comes with this document |
 | C6 Everything runs for everything: about 200 runner minutes a push | medium | a fix | open: the owner's decision |
 | C7 Leftovers in operations and pipeline | low | a fix | open: F9.7; the others are done in #343, #347, #358 and #363 |
 | C8 Nothing said that a new Home Assistant is there | low | a fix | done in #347 |
@@ -226,8 +226,9 @@ runs weekly and when the images or the Dockerfile change.
 **C7 — Leftovers in operations and pipeline** (low, a fix).
 *Evidence.* Coverage is measured and has no limit (F9.7).
 *Cost.* A module that no test runs shows only to somebody who reads the report.
-*Done.* `update`, `backup`, `restore`, `apply`, `up`, `down` and `restart` go on when their SSH session drops, and the time
-limit of the release check can no longer be swallowed (F6.3 and F4.3, #363). `apply` says what it had stored when it
+*Done.* `update`, `backup`, `restore` and `apply` go on when their SSH session drops, and so do `up`, `down` and `restart`
+when they were started on a terminal; the time limit of the release check can no longer be swallowed (F6.3 and F4.3,
+#363). `apply` says what it had stored when it
 fails half-way (F6.5, #347); test files have names that say what they test (F9.5, #343); the rehearsal starts for
 `compose.bluetooth.yaml` (F9.6, #343); the versions of uv, playwright and the Python 3.11 tools are held (F10.1, #343,
 #347). `up` refuses while an update or a restore is pending, which is what F6.4 asked for, except where the update only
