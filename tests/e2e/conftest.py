@@ -46,8 +46,9 @@ URL = "http://127.0.0.1:8123"
 
 
 STACKS = ("home", "demo")
-# Every value of CAVE_E2E: the broker's tests (test_broker_acl.py) need no stack.
-VALUES = (*STACKS, "broker")
+# Every value of CAVE_E2E: the broker's tests (test_broker_acl.py) and the cards' tests in a
+# browser (test_cards_browser.py) need no stack.
+VALUES = (*STACKS, "broker", "cards")
 CONTROL_API = "http://127.0.0.1:8481"
 
 

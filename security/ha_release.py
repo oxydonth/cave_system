@@ -23,11 +23,15 @@ import sys
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = "home-assistant/core"
 TITLE = "Home Assistant: a release newer than the pinned one"
-AUTHOR = "app/github-actions"
+# The workflow's token writes as this bot: gh takes the first name in a search, and prints the
+# second as the login of an issue's author.
+AUTHOR = "github-actions[bot]"
+AUTHOR_LOGIN = "app/github-actions"
 
 # A release of Home Assistant: year, month, patch. ASCII digits only.
 VERSION = re.compile(r"20[0-9]{2}\.(?:[1-9]|1[0-2])\.(?:0|[1-9][0-9]?)")
@@ -77,12 +81,19 @@ def gh(arguments: Sequence[str]) -> str:
     return done.stdout
 
 
+def is_ours(issue: dict[str, Any]) -> bool:
+    """The issue this job keeps. Anybody may open one with the same title, and the list gh was
+    asked for is not relied on to leave theirs out."""
+    author = issue["author"]
+    return issue["title"] == TITLE and author["is_bot"] and author["login"] == AUTHOR_LOGIN
+
+
 def run(run_gh: Gh, pinned: str) -> str:
     """Bring the issue up to date; returns what was done."""
     newest = run_gh(["api", f"repos/{UPSTREAM}/releases/latest", "--jq", ".tag_name"]).strip()
     wanted = ["--state", "all", "--author", AUTHOR, "--limit", "100"]
-    listed = run_gh(["issue", "list", *wanted, "--json", "number,title,state,body"])
-    ours = [issue for issue in json.loads(listed) if issue["title"] == TITLE]
+    listed = run_gh(["issue", "list", *wanted, "--json", "number,title,state,body,author"])
+    ours = [issue for issue in json.loads(listed) if is_ours(issue)]
     is_open = next((issue for issue in ours if issue["state"] == "OPEN"), None)
     if parse(newest) <= parse(pinned):
         if is_open is None:
@@ -116,6 +127,10 @@ def main() -> int:
         said = run(gh, pinned_version((ROOT / "compose.yaml").read_text(encoding="utf-8")))
     except Unusable as error:
         sys.stderr.write(f"Home Assistant's version was not compared: {error}.\n")
+        return 1
+    except (OSError, subprocess.SubprocessError) as error:
+        said_by_gh = " ".join(str(getattr(error, "stderr", None) or error).split())
+        sys.stderr.write(f"Home Assistant's version was not compared: gh failed: {said_by_gh}\n")
         return 1
     sys.stdout.write(said + "\n")
     return 0

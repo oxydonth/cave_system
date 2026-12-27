@@ -503,7 +503,7 @@ Directories, not files, are mounted, because a file is replaced by renaming and 
 | On the server | In the Home Assistant container | Written by | Read by |
 |---|---|---|---|
 | `CAVE_DATA/.cave/update/status/release.json` | `/cave/update/status/release.json`, mounted read-only | `cave update` in every mode while it holds the lock, as root, and the release check, as the service user | `cave_update`, `cave status` |
-| `CAVE_DATA/.cave/update/status/last-request.json` | `/cave/update/status/last-request.json`, the same mount | the request service, as root | `cave_update`, `cave status` |
+| `CAVE_DATA/.cave/update/status/last-request.json` | `/cave/update/status/last-request.json`, the same mount | the request service and the recovery, as root | `cave_update`, `cave status` |
 | `CAVE_DATA/.cave/update/request/request.json` | `/cave/update/request/request.json`, mounted read-write | `cave_update` | the request service, as root |
 
 Each file has one writer at a time, so that no write undoes another: the release file only the holder of the lock, the last request only the request service, which systemd never runs twice at once.

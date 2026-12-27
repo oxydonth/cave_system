@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
@@ -28,13 +29,24 @@ class FakeGh:
         if arguments[0] == "api":
             return self.newest + "\n"
         if list(arguments[:2]) == ["issue", "list"]:
-            return json.dumps(self.issues)
+            asked = dict(zip(arguments[2::2], arguments[3::2], strict=True))
+            # Another name of the bot finds nothing on GitHub, and without "all" a closed issue
+            # is not listed. What is listed may still hold anybody's issue.
+            assert asked["--author"] == "github-actions[bot]"
+            assert set(asked["--json"].split(",")) >= {"number", "title", "state", "body", "author"}
+            every = asked.get("--state") == "all"
+            return json.dumps([i for i in self.issues if every or i["state"] == "OPEN"])
         self.writes.append(list(arguments))
         return ""
 
 
-def issue(state: str, text: str, number: int = 7, title: str = TITLE) -> dict[str, Any]:
-    return {"number": number, "title": title, "state": state, "body": text}
+BOT = {"login": "app/github-actions", "is_bot": True}
+
+
+def issue(
+    state: str, text: str, number: int = 7, title: str = TITLE, author: dict[str, Any] = BOT
+) -> dict[str, Any]:
+    return {"number": number, "title": title, "state": state, "body": text, "author": author}
 
 
 def test_of_the_daily_runs_only_mondays_ask() -> None:
@@ -130,6 +142,45 @@ def test_an_issue_closed_by_hand_comes_back_only_for_a_newer_release() -> None:
 
     assert same.writes == []
     assert [write[1] for write in newer.writes] == ["create"]
+
+
+@pytest.mark.parametrize(
+    "author",
+    [
+        {"login": "somebody", "is_bot": False},
+        {"login": "app/some-other-app", "is_bot": True},
+        {"login": "app/github-actions", "is_bot": False},
+    ],
+)
+@pytest.mark.parametrize("state", ["OPEN", "CLOSED"])
+def test_an_issue_of_anybody_else_is_never_taken_for_ours(
+    state: str, author: dict[str, Any]
+) -> None:
+    theirs = issue(state, body("2026.12.2", "2027.1.0"), number=8, author=author)
+    newer = FakeGh("2027.1.0", [theirs])
+    caught_up = FakeGh("2027.1.0", [theirs])
+
+    run(newer, "2026.12.2")
+    run(caught_up, "2027.1.0")
+
+    assert [write[1] for write in newer.writes] == ["create"]
+    assert caught_up.writes == []
+
+
+def test_a_failure_of_gh_is_one_line_with_what_gh_said(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fails(arguments: Sequence[str]) -> str:
+        raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 403: no\nrate limit\n")
+
+    monkeypatch.setattr(ha_release, "gh", fails)
+    monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
+
+    assert ha_release.main() == 1
+
+    said = capsys.readouterr().err
+    assert said.count("\n") == 1
+    assert "HTTP 403: no rate limit" in said
 
 
 def test_the_issue_is_closed_once_the_pin_has_caught_up() -> None:

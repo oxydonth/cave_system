@@ -7,7 +7,8 @@ mounted into the Home Assistant container:
 ``status/`` (``/cave/update/status``, read-only in the container)
     ``release.json``, what is installed and what an Install would install, written by every run
     of ``cave update`` that holds the lock and by the release check; ``last-request.json``, what
-    became of the last request, written by the request service alone.
+    became of the last request, written by the request service, and by the recovery, which ends a
+    request that was interrupted.
 ``request/`` (``/cave/update/request``, writable by the container)
     ``request.json``, which ``cave_update`` writes and ``cave update --request`` takes.
 

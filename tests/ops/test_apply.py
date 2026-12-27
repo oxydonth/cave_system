@@ -697,4 +697,52 @@ def test_an_error_after_a_copy_was_replaced_does_not_say_that_nothing_changed(
     assert result.code == 1
     assert home.heating_applied.is_file()
     assert "Nothing was changed" not in result.err
-    assert "heating.yaml was already changed" in result.err
+    assert "the applied copy of heating.yaml already was" in result.err
+
+
+@pytest.mark.parametrize("change", ["updated", "removed"])
+def test_an_error_after_an_optional_copy_changed_names_it(
+    run_cave, home, fake_runner, write_token, monkeypatch, change
+):
+    edit(home)
+    write_token()
+    containers(fake_runner, home)
+    home.garage.write_text("version: 1\n")
+    run_cave("apply")  # ends with the hint to restart: the stand-in has not loaded the integration
+    assert home.garage_applied.read_text() == "version: 1\n"
+    if change == "updated":
+        home.garage.write_text("version: 1\n# another\n")
+    else:
+        home.garage.unlink()
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(13, "Permission denied", "dashboard.json")
+
+    monkeypatch.setattr("cave_ops.commands.apply.automations_now", refuse)
+
+    result = run_cave("apply")
+
+    assert result.code == 1
+    assert "the applied copy of cave/garage.yaml already was" in result.err
+
+
+def test_an_error_while_a_file_is_removed_does_not_say_that_nothing_changed(
+    run_cave, home, fake_runner, write_token, monkeypatch
+):
+    edit(home)
+    write_token()
+    containers(fake_runner, home)
+    assert run_cave("apply").code == 0
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(13, "Permission denied", "bins.json")
+
+    # As the bins' dates are gone and their copy cannot be removed: nothing is counted yet.
+    monkeypatch.setattr("cave_ops.bins.store_applied", refuse)
+    home.bins.write_text("version: 1\n")
+
+    result = run_cave("apply")
+
+    assert result.code == 1
+    assert "Nothing was changed" not in result.err
+    assert "Part of it may have been applied; run" in result.err

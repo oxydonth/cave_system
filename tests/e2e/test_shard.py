@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import random
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -142,6 +143,43 @@ def test_a_stack_that_does_not_exist_is_refused_and_not_skipped() -> None:
     )
     assert done.returncode != 0
     assert "CAVE_E2E=demos" in done.stdout + done.stderr
+
+
+def pipeline_stacks() -> list[str]:
+    """Every value the workflows and actions give CAVE_E2E."""
+    files = [*(REPO / ".github").glob("*/*.yml"), *(REPO / ".github").glob("actions/*/*.yml")]
+    found = {
+        value
+        for path in files
+        for value in re.findall(r"\bCAVE_E2E(?::\s*|=)[\"']?([\w-]+)", path.read_text("utf-8"))
+    }
+    assert {"home", "demo", "broker", "cards"} <= found
+    return sorted(found)
+
+
+@pytest.mark.parametrize("value", pipeline_stacks())
+def test_every_stack_the_pipeline_names_is_accepted(value: str) -> None:
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "no:xdist",
+            "--no-cov",
+            "tests/e2e/test_scenarios.py",
+        ],
+        cwd=REPO,
+        env={**os.environ, "CAVE_E2E": value},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 def pipeline_parts() -> int:
