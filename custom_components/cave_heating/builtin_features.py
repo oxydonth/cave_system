@@ -689,6 +689,33 @@ class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
             for message in instance.close():
                 self.host.send_reminder(message)
 
+    def hears(self) -> Iterable[str]:
+        """The window contacts and ``window_detection`` entities of its rooms."""
+        rooms = self.instance.rooms.values() if self.instance is not None else ()
+        return [entity for room in rooms for entity in (*room.contacts, *room.detection)]
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        """Nothing is told before Home Assistant has finished starting; the first reading then
+        is the start's (W9)."""
+        if self.instance is not None and self.host.started:
+            self.instance.observe(entity_id, contact_of(state.state if state else None), now)
+
+    def read(self, entity_id: str, state: State | None, now: datetime, at_start: bool) -> None:
+        """At the start (W9), or after a reload, when a source it did not read before begins an
+        opening at its state's last change."""
+        if self.instance is None or not self.host.started:
+            return
+        self.instance.observe(
+            entity_id,
+            contact_of(state.state if state else None),
+            now if at_start or state is None else min(state.last_changed, now),
+            at_start=at_start,
+        )
+
+    def started(self, now: datetime) -> None:
+        if self.instance is not None:
+            self.instance.started(now)
+
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         reminder = self.instance if self.host.started else None
         return [] if reminder is None else [reminder.next_deadline(now)]
@@ -743,6 +770,27 @@ class GuessFeature(Feature[WindowGuess]):
         guess.configure(wanted, rooms, stale, names)
         for message in guess.drain():
             self.host.send_reminder(message)
+
+    def sensors(self) -> Iterable[str]:
+        """The guessed rooms' sensors, judged as a room sensor is (W17)."""
+        return () if self.instance is None else sorted(self.instance.entities())
+
+    def hears(self) -> Iterable[str]:
+        return self.sensors()
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        """Each state with the time Home Assistant stamped it (W14). Nothing is told before Home
+        Assistant has finished starting; the readings then begin at the start (W20)."""
+        if self.instance is not None and self.host.started:
+            stamp = state.last_changed if state is not None else now
+            self.instance.observe(entity_id, state.state if state is not None else None, stamp)
+
+    def read(self, entity_id: str, state: State | None, now: datetime, at_start: bool) -> None:
+        """A room guessed for anew begins its readings now (W14a); for a room kept, its readings
+        go on."""
+        if self.instance is not None and self.host.started:
+            value = state.state if state is not None else None
+            self.instance.observe(entity_id, value, now, heard=False)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         guess = self.instance if self.host.started else None
@@ -827,6 +875,13 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
         orphan, self._orphan = self._orphan, None
         if orphan is not None:
             self.host.clear_hint(GUEST_KEY, orphan)
+
+    def hears(self) -> Iterable[str]:
+        return () if self.instance is None else (self.instance.config.entity,)
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        if self.instance is not None:
+            self.instance.hear(state.state if state else None, now)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         guest = self.instance if self.host.started else None
@@ -1023,6 +1078,15 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
         self.calendar_due = now if holiday is not None and holiday.calendar is not None else None
         # A waiting holiday is not shown as in effect before the first evaluation (G6 of 5.19).
         self.read_home(now)
+
+    def hears(self) -> Iterable[str]:
+        block = self.host.config.holiday
+        return () if block is None or block.calendar is None else (block.calendar,)
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        """The calendar changed (an event began or ended, or the next one changed): it is read
+        again at once."""
+        self.calendar_due = now
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         """The holiday's next phase change and the calendar's next read."""

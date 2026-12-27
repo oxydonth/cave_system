@@ -19,17 +19,24 @@ from typing import Any, Final
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 
 from custom_components.cave_heating import runtime
 from custom_components.cave_heating.builtin_features import MouldFeature
 from custom_components.cave_heating.const import STORAGE_KEY
+from custom_components.cave_heating.correction import Correction
 from custom_components.cave_heating.features import Feature
+from custom_components.cave_heating.guest_mode import GuestMode
+from custom_components.cave_heating.holiday import Holiday
 from custom_components.cave_heating.home_features import PresenceFeature, SummerFeature
+from custom_components.cave_heating.logic import PresenceReadings
+from custom_components.cave_heating.mould import MouldGuard
 from custom_components.cave_heating.preheat import Preheat
 from custom_components.cave_heating.room_features import CorrectionFeature
 from custom_components.cave_heating.schema import HeatingConfig
 from custom_components.cave_heating.summer import DayMeans
+from custom_components.cave_heating.window_guess import WindowGuess
+from custom_components.cave_heating.window_reminder import WindowReminder
 from tests.cave_heating.fakes import FakeHome
 from tests.cave_heating.test_stored_state_ha import BED, LIVING, every_feature, thermostats
 
@@ -725,3 +732,227 @@ async def test_hooks_that_fail_keep_the_keys_of_home_and_of_a_room_as_written_la
         # A stored ``null`` is left out instead, which reads as the same.
         assert saved["home"].get(key) == before["home"][key]
     assert saved["rooms"]["living_room"]["sensor_correction"] == correction
+
+
+# --- what a feature hears, and what the entities show (work package 113) ----------------------
+
+HEARD: Final = "sensor.probe_heard"
+SPOILT: Final = "sensor.probe_spoilt"
+
+
+class Hearer(Probe):
+    """A probe that is told two entities; what it hears of ``SPOILT`` raises when broken."""
+
+    def __init__(self, host: Any, broken: set[str]) -> None:
+        super().__init__(host, broken)
+        self.told: list[tuple[str, str | None]] = []
+        self.reads: list[tuple[str, bool]] = []
+
+    def hears(self) -> Iterable[str]:
+        self._call("hears")
+        return (SPOILT, HEARD, SPOILT)
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        if "heard" in self.broken and entity_id == SPOILT:
+            raise RuntimeError("a feature nothing foresaw")
+        self.told.append((entity_id, state.state if state else None))
+
+    def read(self, entity_id: str, state: State | None, now: datetime, at_start: bool) -> None:
+        self.reads.append((entity_id, at_start))
+        super().read(entity_id, state, now, at_start)
+
+
+@pytest.fixture
+def hearer(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    return adds(monkeypatch, Hearer)
+
+
+async def test_a_feature_is_told_its_entities_at_the_start_on_a_reload_and_when_they_change(
+    hass: HomeAssistant, home: FakeHome, hearer: dict[str, Any]
+) -> None:
+    await thermostats(home)
+    home.set(HEARD, "1")
+    await home.start(every_feature())
+    feature: Hearer = hearer["probe"]
+    assert feature.reads == [(SPOILT, True), (HEARD, True)], "each entity once"
+    assert feature.told == [(SPOILT, None), (HEARD, "1")]
+    before = feature.calls.count("before_rooms")
+    home.set(HEARD, "2")
+    await home.settle()
+    assert feature.told[-1] == (HEARD, "2")
+    assert feature.calls.count("before_rooms") > before, "a change is a reason to evaluate"
+    await home.reload(every_feature())
+    assert feature.reads[2:] == [(SPOILT, False), (HEARD, False)]
+
+
+async def test_an_entity_a_feature_cannot_be_told_of_costs_only_itself(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hearer: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The other entity is told; it neither clears the failure nor has it logged again; the
+    diagnostics do not name the entity, the log does."""
+    hearer["broken"].add("heard")
+    await thermostats(home)
+    with caplog.at_level(logging.ERROR):
+        entry = await home.start(every_feature())
+        assert entry.state is ConfigEntryState.LOADED
+        for value in ("1", "2", "3"):
+            home.set(HEARD, value)
+            await home.settle()
+            before = hearer["probe"].calls.count("before_rooms")
+            home.set(SPOILT, value)
+            await home.settle()
+            assert hearer["probe"].calls.count("before_rooms") > before, "the rooms go on"
+    assert [value for _entity, value in hearer["probe"].told][-3:] == ["1", "2", "3"]
+    assert len([r for r in caplog.records if f"what it hears of {SPOILT} failed" in r.message]) == 1
+    failing = home.runtime().diagnostics()["failing"]
+    assert failing == {"the probe: what it hears": "RuntimeError"}
+    assert home.state("climate.cave_bedroom").state == "heat"
+
+
+async def test_a_feature_that_cannot_say_what_it_listens_to_stops_nothing(
+    hass: HomeAssistant, home: FakeHome, hearer: dict[str, Any]
+) -> None:
+    hearer["broken"].add("hears")
+    await thermostats(home)
+    entry = await home.start(every_feature())
+    assert entry.state is ConfigEntryState.LOADED
+    assert home.runtime().diagnostics()["failing"] == {
+        "the probe: what it listens to": "RuntimeError"
+    }
+
+
+@pytest.mark.parametrize(
+    ("owner", "method", "named"),
+    [
+        (WindowReminder, "observe", "the window-open reminder: what it hears"),
+        (WindowReminder, "started", "the window-open reminder: its start"),
+        (WindowGuess, "observe", "the window guess: what it hears"),
+        (PresenceReadings, "update", "the presence: what it hears"),
+        (GuestMode, "hear", "guest mode: what it hears"),
+    ],
+)
+async def test_a_reading_that_raises_ends_neither_the_set_up_nor_the_heating(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    owner: type,
+    method: str,
+    named: str,
+) -> None:
+    """The entry is set up while Home Assistant runs, as by a reload of it: the rooms are
+    driven, the timer ends a boost, and a window still switches its radiator off."""
+    monkeypatch.setattr(owner, method, raising)
+    living = await home.thermostat(LIVING, target=15.0)
+    await home.thermostat(BED, target=15.0)
+    home.set("binary_sensor.living_window", "off")
+    home.set("sensor.living_temperature", "20", unit_of_measurement="°C")
+    found = every_feature()
+    found["window_reminder"] = {"guess": True}
+    found["rooms"][1] |= {"temperature_sensor": "sensor.bed_t", "humidity_sensor": "sensor.bed_h"}
+    found["presence"] = ["person.a"]
+    found["guest_mode"] = {"entity": "input_boolean.guests"}
+    entry = await home.start(found)
+    assert entry.state is ConfigEntryState.LOADED
+    assert named in home.runtime().diagnostics()["failing"]
+    await boost(hass)
+    await home.advance(freezer, timedelta(minutes=31))
+    assert home.state("climate.cave_bedroom").attributes["reason"] == "comfort", "the timer"
+    home.set("binary_sensor.living_window", "on")
+    await home.advance(freezer, timedelta(minutes=5))
+    assert living.sent[-1] == ("set_hvac_mode", {"hvac_mode": "off"})
+    assert home.state("sensor.cave_living_room_reason").state == "window"
+
+
+@pytest.mark.parametrize(
+    ("owner", "method", "entity", "shows", "named"),
+    [
+        (
+            MouldGuard,
+            "shown",
+            "sensor.cave_living_room_mould_risk",
+            "unavailable",
+            "the mould guard: its sensor of room living_room",
+        ),
+        (
+            Holiday,
+            "shown",
+            "sensor.cave_holiday",
+            None,
+            "what sensor.cave_holiday shows",
+        ),
+        (
+            Preheat,
+            "attributes",
+            "sensor.cave_living_room_preheat",
+            "unknown",
+            "the pre-heat: its sensor of room living_room",
+        ),
+        (
+            Correction,
+            "shown",
+            "climate.cave_living_room",
+            "heat",
+            "the sensor correction: its state of room living_room",
+        ),
+    ],
+)
+@pytest.mark.parametrize("from_the_start", [True, False])
+async def test_a_display_that_raises_costs_only_its_own_entity(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    owner: type,
+    method: str,
+    entity: str,
+    shows: str | None,
+    named: str,
+    from_the_start: bool,
+) -> None:
+    """The entry is set up, and what is decided afterwards reaches every other entity. The
+    holiday's sensor stands for the entities whose display no feature's hook guards."""
+    broken = property(raising) if method == "shown" and owner is Correction else raising
+    await thermostats(home)
+    home.set("schedule.living", "on")
+    home.set("binary_sensor.living_window", "off")
+    home.set("sensor.living_temperature", "20", unit_of_measurement="°C")
+    home.set("sensor.living_humidity", "50", unit_of_measurement="%")
+    if from_the_start:
+        monkeypatch.setattr(owner, method, broken)
+    with caplog.at_level(logging.ERROR):
+        entry = await home.start(every_feature())
+        assert entry.state is ConfigEntryState.LOADED
+        monkeypatch.setattr(owner, method, broken)
+        home.set("binary_sensor.living_window", "on")
+        await home.advance(freezer, timedelta(minutes=5))
+        assert home.state("climate.cave_living_room").attributes["reason"] == "window"
+        assert home.state("sensor.cave_living_room_reason").state == "window"
+        assert home.state("binary_sensor.cave_living_room_window_open").state == "on"
+        if shows is not None:
+            assert home.state(entity).state == shows
+    failing = home.runtime().diagnostics()["failing"]
+    if owner is Holiday and from_the_start:
+        assert hass.states.get(entity) is None, "Home Assistant could not add it, and logged why"
+    else:
+        assert named in failing
+        assert len([r for r in caplog.records if f"{named} failed" in r.message]) == 1
+
+
+async def test_a_listener_that_raises_leaves_the_others_told(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    await thermostats(home)
+    await home.start(every_feature())
+    controller, told = home.runtime(), []
+    stop = controller.async_add_listener(raising, "the broken one")
+    controller.async_add_listener(lambda: told.append(True), "the next one")
+    controller.evaluate()
+    assert told == [True]
+    assert controller.diagnostics()["failing"] == {"the broken one": "RuntimeError"}
+    stop()
+    assert controller.diagnostics()["failing"] == {}, "nothing is left of one that is gone"

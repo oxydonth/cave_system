@@ -161,7 +161,6 @@ from .logic import (
     hand_from_dict,
     hand_to_dict,
     is_away,
-    presence_of,
     restored,
     room_temperature,
     schedule_on,
@@ -302,6 +301,8 @@ def _none() -> None:
     """The first-start value of a hook that returns nothing."""
 
 
+# How what a feature could not be told is named, before the entity (``_unnamed``).
+HEARS: Final = "what it hears of "
 # After a part failed to say when it is due next, it is asked again this much later; the timer is
 # armed for everything else all the same (issue #166).
 MOMENT_RETRY: Final = timedelta(minutes=5)
@@ -491,7 +492,7 @@ class HeatingRuntime:
         self._sensor_entities: set[str] = set()
         self._resubscribe = False
         self._sensor_report_due = False
-        self._listeners: list[CALLBACK_TYPE] = []
+        self._listeners: list[tuple[str, CALLBACK_TYPE]] = []
         # Rule V1 (work package 78): each room's snapshot that its entities show, ``entity.py``'s.
         self.displays: dict[str, RoomDisplay] = {}
         self._room_adders: list[Callable[[list[RoomRuntime]], None]] = []
@@ -1129,10 +1130,7 @@ class HeatingRuntime:
                 damp_adder(damp_rooms)
         if self._running:
             self._subscribe()
-            self._read_all(now)
-            if self._started:
-                self._read_reminder(now, at_start=False)
-                self._read_guess(now)
+            self._read_all(now, at_start=False)
             for room in self.rooms.values():
                 self._write_all_settings(room, now)
             self._evaluate()
@@ -1161,17 +1159,14 @@ class HeatingRuntime:
 
     def radiator_quiet(self, room_id: str) -> bool:
         """Whether the room's radiator is slow; never raises, so the pre-heat goes on."""
-        return self._guarded(
-            "the radiator check: the pre-heat's doubts",
-            partial(self._radiator.quiet, room_id),
-            lambda: False,
-        )
+        call = partial(self._radiator.quiet, room_id)
+        name = f"the pre-heat's doubts of room {room_id}"
+        return self.hook(self._radiator, name, call, lambda: False)
 
     def radiator_shown(self, room_id: str) -> RadiatorView | None:
         """``sensor.cave_<room>_radiator``; None while it cannot be worked out."""
-        return self._guarded(
-            "the radiator check: its sensor", partial(self._radiator.shown, room_id), lambda: None
-        )
+        call = partial(self._radiator.shown, room_id)
+        return self.hook(self._radiator, f"its sensor of room {room_id}", call, _none)
 
     @callback
     def reset_radiator(self, room_id: str) -> None:
@@ -1399,10 +1394,8 @@ class HeatingRuntime:
         self._started = self.hass.state is CoreState.running
         now = dt_util.utcnow()
         self._subscribe()
-        self._read_all(now)
+        self._read_all(now, at_start=True)
         if self._started:
-            self._read_reminder(now, at_start=True)
-            self._read_guess(now)
             self._start_features(now)
         for room in self.rooms.values():
             self._write_all_settings(room, now)
@@ -1421,8 +1414,14 @@ class HeatingRuntime:
 
     @callback
     def _on_language(self, _event: Event[EventStateChangedData]) -> None:
-        for listener in list(self._listeners):
-            listener()
+        self._tell_listeners()
+
+    @callback
+    def _tell_listeners(self) -> None:
+        """Every entity shows what is decided now. One whose display fails keeps what it showed;
+        the others, the set-up and the heating go on (work package 113)."""
+        for name, listener in list(self._listeners):
+            self._guarded(name, listener, _none)
 
     @callback
     def _on_home_assistant_stop(self, _event: Event) -> None:
@@ -1443,9 +1442,7 @@ class HeatingRuntime:
         self._started = True
         self._enable_last_seen()
         now = dt_util.utcnow()
-        self._read_all(now)
-        self._read_reminder(now, at_start=True)
-        self._read_guess(now)
+        self._read_all(now, at_start=True)
         self._start_features(now)
         self._evaluate()
 
@@ -1459,7 +1456,8 @@ class HeatingRuntime:
             now = dt_util.utcnow()
             self._stop_features(now)
         # Also without a finished start: nothing may go on listening to the registry.
-        self._new_devices.stopping(dt_util.utcnow())
+        now = dt_util.utcnow()
+        self.hook(self._new_devices, "its stop", partial(self._new_devices.stopping, now), _none)
         self._running = False
         self._outdoor.retry.stop()
         self._unsubscribe()
@@ -1545,10 +1543,6 @@ class HeatingRuntime:
         def add(entity_id: str, role: Callable[[State | None, datetime], None]) -> None:
             self._roles.setdefault(entity_id, []).append(role)
 
-        for entity_id in self.config.presence:
-            add(entity_id, self._presence_role(entity_id))
-        if self.config.guest_mode is not None:
-            add(self.config.guest_mode.entity, self._guest_role)
         for room in self.rooms.values():
             for entity_id, field_name in room.config.entities():
                 add(entity_id, self._existence_role(room, entity_id, field_name))
@@ -1568,17 +1562,9 @@ class HeatingRuntime:
         for sensor in feature_sensors:
             # Read by a feature in each evaluation; a change is a reason to evaluate.
             add(sensor, lambda _state, _now: None)
-        if self.window_reminder is not None:
-            for source in self.window_reminder.rooms.values():
-                for entity_id in (*source.contacts, *source.detection):
-                    add(entity_id, self._reminder_role(entity_id))
-        guess_sensors = self.window_guess.entities() if self.window_guess is not None else set()
-        for entity_id in sorted(guess_sensors):
-            add(entity_id, self._guess_role(entity_id))
-        if self.config.holiday is not None and self.config.holiday.calendar is not None:
-            add(self.config.holiday.calendar, self._calendar_role)
-        if (public := self._days_off.calendar) is not None:
-            add(public, self._public_holidays_role)
+        for feature in self._features:
+            for entity_id in self._heard_by(feature):
+                add(entity_id, self._feature_role(feature, entity_id))
         if self._roles:
             self._unsub_events.append(
                 async_track_state_change_event(self.hass, set(self._roles), self._on_state_event)
@@ -1599,8 +1585,6 @@ class HeatingRuntime:
         sensors |= self._watched_sensors()
         # What a feature reads, judged as a room sensor is (section 5.4).
         sensors |= feature_sensors
-        # The guessed rooms' sensors, judged as a room sensor is (W17).
-        sensors |= guess_sensors
         self._sensor_devices = {
             sensor: {entry.entity_id for entry in self._device_entries(sensor)}
             for sensor in sensors
@@ -1625,6 +1609,25 @@ class HeatingRuntime:
         for feature in self._features:
             found.update(self.hook(feature, "its sensors", partial(_sensors_of, feature), tuple))
         return found
+
+    def _heard_by(self, feature: Feature[Any]) -> tuple[str, ...]:
+        """The entities whose states the feature is told (``Feature.hears``), each once."""
+        return self.hook(feature, "what it listens to", partial(_heard_of, feature), tuple)
+
+    def _feature_role(
+        self, feature: Feature[Any], entity_id: str
+    ) -> Callable[[State | None, datetime], None]:
+        """Tell a feature each new state of an entity."""
+
+        def role(state: State | None, now: datetime) -> None:
+            self._tell(feature, entity_id, partial(feature.heard, entity_id, state, now))
+
+        return role
+
+    def _tell(self, feature: Feature[Any], entity_id: str, call: Callable[[], None]) -> None:
+        """What a feature hears, guarded for each entity on its own: one it can be told says
+        nothing of one it cannot."""
+        self.hook(feature, HEARS + entity_id, call, _none)
 
     def _feature_awaits_report(self) -> bool:
         """Whether a feature waits for a sensor to report again (``Feature.awaits_report``)."""
@@ -1694,7 +1697,7 @@ class HeatingRuntime:
         self.hass.loop.call_soon(evaluate)
 
     @callback
-    def _read_all(self, now: datetime) -> None:
+    def _read_all(self, now: datetime, *, at_start: bool) -> None:
         """Read every configured entity as it is now (start-up and reload)."""
         for room in self.rooms.values():
             for entity_id, field_name in room.config.entities():
@@ -1712,10 +1715,11 @@ class HeatingRuntime:
                 if report is not None and state is not None:
                     self._learn_range(driver.entity_id, state, report)
                 driver.on_report(report, now, exists=state is not None)
-        for entity_id in self.config.presence:
-            self._presence_role(entity_id)(self.hass.states.get(entity_id), now)
-        if (block := self.config.guest_mode) is not None:
-            self._guest_role(self.hass.states.get(block.entity), now)
+        for feature in self._features:
+            for entity_id in self._heard_by(feature):
+                state = self.hass.states.get(entity_id)
+                call = partial(feature.read, entity_id, state, now, at_start)
+                self._tell(feature, entity_id, call)
 
     def _existence_role(
         self, room: RoomRuntime, entity_id: str, field_name: str
@@ -1768,68 +1772,6 @@ class HeatingRuntime:
 
         return role
 
-    def _reminder_role(self, entity_id: str) -> Callable[[State | None, datetime], None]:
-        """A window contact or ``window_detection`` entity the reminder reads (section 5.10).
-
-        Nothing is told before Home Assistant has finished starting; the first reading then is
-        the start's (W9).
-        """
-
-        def role(state: State | None, now: datetime) -> None:
-            reminder = self.window_reminder
-            if reminder is None or not self._started:
-                return
-            reminder.observe(entity_id, contact_of(state.state if state else None), now)
-
-        return role
-
-    def _read_reminder(self, now: datetime, *, at_start: bool) -> None:
-        """Tell the reminder every source as it is now: at the start (W9), or after a reload,
-        when a source it did not read before begins an opening at its state's last change."""
-        reminder = self.window_reminder
-        if reminder is None:
-            return
-        entities = dict.fromkeys(
-            entity_id
-            for source in reminder.rooms.values()
-            for entity_id in (*source.contacts, *source.detection)
-        )
-        for entity_id in entities:
-            state = self.hass.states.get(entity_id)
-            changed = now if at_start or state is None else min(state.last_changed, now)
-            reminder.observe(
-                entity_id,
-                contact_of(state.state if state else None),
-                changed,
-                at_start=at_start,
-            )
-        if at_start:
-            reminder.started(now)
-
-    def _guess_role(self, entity_id: str) -> Callable[[State | None, datetime], None]:
-        """A sensor of a room the guess reads (section 5.10, W14): each state with the time Home
-        Assistant stamped it. Nothing is told before Home Assistant has finished starting; the
-        readings then begin at the start (W20)."""
-
-        def role(state: State | None, now: datetime) -> None:
-            guess = self.window_guess
-            if guess is None or not self._started:
-                return
-            stamp = state.last_changed if state is not None else now
-            guess.observe(entity_id, state.state if state is not None else None, stamp)
-
-        return role
-
-    def _read_guess(self, now: datetime) -> None:
-        """Tell the guess every sensor as it is now, at the start or after a reload: a room
-        guessed for anew begins its readings now (W14a); for a room kept, its readings go on."""
-        guess = self.window_guess
-        if guess is None:
-            return
-        for entity_id in sorted(guess.entities()):
-            state = self.hass.states.get(entity_id)
-            guess.observe(entity_id, state.state if state is not None else None, now, heard=False)
-
     def _schedule_role(self, room: RoomRuntime) -> Callable[[State | None, datetime], None]:
         def role(state: State | None, now: datetime) -> None:
             state = self._days_off.schedule(room, state, now)
@@ -1849,20 +1791,6 @@ class HeatingRuntime:
         """Tell the room its schedule as it is now, for a change that its entity did not tell."""
         if room.config.schedule:
             self._schedule_role(room)(self.hass.states.get(room.config.schedule), now)
-
-    def _presence_role(self, entity_id: str) -> Callable[[State | None, datetime], None]:
-        def role(state: State | None, now: datetime) -> None:
-            if state is None and not self._started:
-                return  # not loaded yet: a restored reading stands meanwhile
-            self.presence.update(
-                entity_id, presence_of(entity_id, state.state if state else None), now
-            )
-
-        return role
-
-    def _guest_role(self, state: State | None, now: datetime) -> None:
-        if self.guest is not None:
-            self.guest.hear(state.state if state else None, now)
 
     def _report(self, entity_id: str, state: State | None) -> Report | None:
         """Read a thermostat's state into a report; None while it cannot be used."""
@@ -2111,9 +2039,8 @@ class HeatingRuntime:
             if self._resubscribe:
                 self._subscribe()
             self._save_if_changed()
-            self._sync_issues(now)
-            for listener in list(self._listeners):
-                listener()
+            self._guarded("the repair notices", partial(self._sync_issues, now), _none)
+            self._tell_listeners()
         finally:
             self._evaluating = False
             # Armed from the time the evaluation used, so a deadline that passed meanwhile is
@@ -2227,9 +2154,16 @@ class HeatingRuntime:
     def correction_attributes(self, room: RoomRuntime) -> dict[str, Any]:
         """``sensor_correction`` and ``sensor_correction_state`` of the room's climate entity,
         only for a room that has the correction."""
-        if room.correction is None:
+        correction = room.correction
+        if correction is None:
             return {}
-        state = CorrectionState.FAILED if room.correction_failed else room.correction.shown
+        state = self.room_hook(
+            self._correction,
+            room,
+            "its state",
+            lambda: CorrectionState.FAILED if room.correction_failed else correction.shown,
+            lambda: CorrectionState.FAILED,
+        )
         return {
             SENSOR_CORRECTION: room.correction_applied,
             SENSOR_CORRECTION_STATE: state.value,
@@ -2242,13 +2176,13 @@ class HeatingRuntime:
         preheat = self.preheat
         if preheat is None or room_id not in preheat.rooms:
             return None
-        try:
-            return preheat.rooms[room_id].plan.state.value, preheat.attributes(
-                room_id, dt_util.utcnow()
-            )
-        except Exception:  # the sensor shows unknown; the heating and other entities go on
-            _LOGGER.exception("Showing the pre-heat of room %s failed", room_id)
-            return None
+
+        def shown() -> tuple[str, dict[str, Any]] | None:
+            state = preheat.rooms[room_id].plan.state.value
+            return state, preheat.attributes(room_id, dt_util.utcnow())
+
+        # Without it the sensor shows unknown; the heating and the other entities go on.
+        return self.hook(self._preheat, f"its sensor of room {room_id}", shown, _none)
 
     @callback
     def set_preheat_switch(self, on: bool) -> None:
@@ -2294,16 +2228,7 @@ class HeatingRuntime:
         ]
         return min((moment for moment in asked if moment is not None), default=None)
 
-    def _calendar_role(self, _state: State | None, now: datetime) -> None:
-        """The holiday calendar changed (an event began or ended, or the next one changed): it
-        is read again at once."""
-        self._holiday.calendar_due = now
-
     # --- Concept section 5.20: public holidays and days off ---------------------------------------
-
-    def _public_holidays_role(self, _state: State | None, now: datetime) -> None:
-        """The calendar of the public holidays changed: it is read again at once."""
-        self._days_off.calendar_due = now
 
     def day_off_shown(self, key: str) -> tuple[bool, dict[str, Any]]:
         """``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow``: whether the day was
@@ -2549,8 +2474,13 @@ class HeatingRuntime:
             )
 
     def mould_shown(self, room_id: str) -> tuple[str, dict[str, Any]] | None:
-        """``sensor.cave_<room>_mould_risk``'s state and attributes, None while unavailable."""
-        return self.mould.shown(room_id) if self.mould is not None else None
+        """``sensor.cave_<room>_mould_risk``'s state and attributes, None while unavailable, also
+        while it cannot be worked out: the room's other entities share its snapshot (V1)."""
+        guard = self.mould
+        if guard is None:
+            return None
+        call = partial(guard.shown, room_id)
+        return self.hook(self._mould, f"its sensor of room {room_id}", call, _none)
 
     @callback
     def set_mould_protection(self, on: bool) -> None:
@@ -3361,13 +3291,18 @@ class HeatingRuntime:
         self._issues = wanted
 
     @callback
-    def async_add_listener(self, listener: CALLBACK_TYPE) -> CALLBACK_TYPE:
-        """Call ``listener`` after every evaluation; returns the function that removes it."""
-        self._listeners.append(listener)
+    def async_add_listener(
+        self, listener: CALLBACK_TYPE, name: str = "a listener"
+    ) -> CALLBACK_TYPE:
+        """Call ``listener`` after every evaluation; returns the function that removes it. ``name``
+        is what the log and the diagnostics call it when it fails."""
+        entry = (name, listener)
+        self._listeners.append(entry)
 
         def remove() -> None:
-            if listener in self._listeners:
-                self._listeners.remove(listener)
+            if entry in self._listeners:
+                self._listeners.remove(entry)
+                self._failing.pop(name, None)
 
         return remove
 
@@ -3601,7 +3536,7 @@ class HeatingRuntime:
             # The stored parts that could not be read since Home Assistant started, and what fails
             # now on the shared paths, each with the kind of error only (issue #166).
             "stored_state_unreadable": unreadable(self.hass, DOMAIN),
-            "failing": dict(self._failing),
+            "failing": {_unnamed(name): kind for name, kind in self._failing.items()},
             "home": stored["home"],
             "occupied": self.away.occupied(now),
             "outdoor_temperature": self.outdoor,
@@ -3677,3 +3612,14 @@ type CaveHeatingConfigEntry = ConfigEntry[HeatingRuntime]
 
 def _sensors_of(feature: Feature[Any]) -> tuple[str, ...]:
     return tuple(feature.sensors())
+
+
+def _heard_of(feature: Feature[Any]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(feature.hears()))
+
+
+def _unnamed(name: str) -> str:
+    """The name of what fails without the entity it was told of, which the log has: a calendar's
+    name may tell the region (concept section 5.20, DO8)."""
+    before, hears, _entity = name.partition(HEARS)
+    return before + hears.removesuffix(" of ")

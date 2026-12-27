@@ -23,6 +23,7 @@ from .logic import (
     UNAVAILABLE_STATES,
     AwayTracker,
     PresenceReadings,
+    presence_of,
     restored_start,
     sensor_fresh,
     someone_home,
@@ -72,11 +73,7 @@ def _outdoor_celsius(source: str, state: State | None) -> float | None:
 
 class PresenceFeature(Feature[None]):
     """Who is at home (concept section 5.5): the readings of the presence entities and since
-    when nobody is home. It always exists; its two keys are in the state file's ``home``.
-
-    The controller tells it of each change of a presence entity, as it does for the other states
-    it listens to.
-    """
+    when nobody is home. It always exists; its two keys are in the state file's ``home``."""
 
     name = "the presence"
     home_keys = ("nobody_home_since", "presence")
@@ -106,6 +103,14 @@ class PresenceFeature(Feature[None]):
     def configure(self, config: HeatingConfig, now: datetime) -> None:
         self.away.delay = config.away_delay
         self.readings.grace = config.timing.presence_unavailable_grace
+
+    def hears(self) -> Iterable[str]:
+        return self.host.config.presence
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        if state is None and not self.host.started:
+            return  # not loaded yet: a restored reading stands meanwhile
+        self.readings.update(entity_id, presence_of(entity_id, state.state if state else None), now)
 
     def residents(self, now: datetime) -> bool:
         """Whether the entities of ``presence`` count as somebody at home (section 5.4)."""

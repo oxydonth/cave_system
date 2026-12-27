@@ -164,6 +164,13 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
             moments.append(max(self.calendar_due, now + timedelta(seconds=1)))
         return moments
 
+    def hears(self) -> Iterable[str]:
+        return () if self.calendar is None else (self.calendar,)
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        """The calendar of the public holidays changed: it is read again at once."""
+        self.calendar_due = now
+
     # --- The helpers' weeks -------------------------------------------------------------------
 
     @callback

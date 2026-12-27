@@ -17,6 +17,10 @@ The hooks and where the controller calls them:
 * ``store()``: the feature's part of the state file, or None for nothing. ``store_home()``: its
   keys of the state file's ``home``, which ``home_keys`` names.
 * ``started(now)``: Home Assistant has finished starting.
+* ``hears()``: the entities whose states the feature is told (work package 113), and
+  ``heard(entity_id, state, now)``: one of them has a new state, before the evaluation it causes.
+  ``read(entity_id, state, now, at_start)``: its state as it is, after the feature was configured
+  at a start or on a reload. Each entity is guarded on its own.
 * ``read_home(now)``: an evaluation, first of all, before the home's away is worked out.
 * ``before_rooms(now, away)`` and ``after_rooms(now, away)``: an evaluation, before and after
   the rooms' decisions. ``step_failed(now)`` runs when one of them raised, ``step_ok(now)`` when
@@ -125,6 +129,19 @@ class Feature[T]:
         changes and judges it by its device's reports (section 5.4); read it with
         ``HeatingRuntime.fresh_reading``. Asked at every subscription, so after every reload."""
         return ()
+
+    def hears(self) -> Iterable[str]:
+        """The entities whose states the feature is told through ``heard`` and ``read``. A change
+        of one is a reason to evaluate. Asked at every subscription, so after every reload."""
+        return ()
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        """An entity of ``hears`` has a new state; None: Home Assistant does not have it."""
+
+    def read(self, entity_id: str, state: State | None, now: datetime, at_start: bool) -> None:
+        """An entity of ``hears`` as it is when the controller begins to listen, when Home
+        Assistant has finished starting, both ``at_start``, and after a reload."""
+        self.heard(entity_id, state, now)
 
     def awaits_report(self) -> bool:
         """Whether the feature waits for a sensor of ``sensors`` that is stale to report again,

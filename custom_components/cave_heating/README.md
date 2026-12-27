@@ -1525,7 +1525,9 @@ guard, the airing reminder and the sensor correction are built this way.
    its `name`, as the log and the diagnostics name it, what it keeps in the state file (`key` for
    a part of its own, `home_keys` for keys of `home`, `room_keys` for keys of a room's entry) and
    overrides the hooks it needs:
-   - of the home: `configure` (from the applied file), `next_moments` (what arms the timer),
+   - of the home: `configure` (from the applied file), `hears`, `heard` and `read` (the entities
+     whose states it is told, a new state, and the state at a start or on a reload; each entity
+     guarded on its own), `next_moments` (what arms the timer),
      `store` and `store_home` (the state file), `started`, `read_home` (first in an evaluation,
      before the home's away is worked out), `before_rooms` and `after_rooms` (around the rooms'
      decisions), `step_failed` and `step_ok`, and `stopping`;
@@ -1554,14 +1556,20 @@ start), for `room_preheat` the plain schedule, for `room_target_offset` nothing 
 others nothing. The timer, the state file, the other features and the start of the integration go
 on.
 
+An entity that shows what a feature says is told after every evaluation on its own: one whose
+display raises keeps what it showed, is logged once and stands under `failing` as `what <entity>
+shows`. What a feature adds to a room's snapshot (rule V1: `climate.cave_<room>`, the temperature
+and the mould risk) goes through a hook in `runtime.py` (`mould_shown`, `correction_attributes`),
+because the three share it. `failing` never names the entity a feature could not be told of; the
+log does.
+
 A feature that reads sensors of its own gives them in `sensors()`: the controller evaluates when
 one changes and judges each by its device's reports as a room sensor is (concept section 5.4),
 and `awaits_report()` says that a report of a stale one is worth an evaluation (the airing
 reminder, work package 71, the first feature added this way; its entity, the switch, is added
 through the home's entities in `switch.py` and `runtime.wanted_home_extras`). What is not behind
-the interface: the entities a feature adds and what they show, the other states it listens to
-(the presence entities among them), what a room's decision asks of the holiday mode and the mould
-guard, and the report of a stale outdoor sensor.
+the interface: the entities a feature adds, what a room's decision asks of the holiday mode and
+the mould guard, and the report of a stale outdoor sensor.
 
 ## Diagnostics
 
