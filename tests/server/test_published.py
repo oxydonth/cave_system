@@ -1,0 +1,177 @@
+"""Which published release the server rehearsal updates from (tests/server/published.sh), with a
+stand-in for ``gh`` and a repository made here: no network and no machine."""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SERVER = Path(__file__).resolve().parent
+
+
+def git(cwd: Path, *args: str) -> str:
+    identity = ("-c", "user.name=t", "-c", "user.email=t@invalid")
+    signing = ("-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false")
+    hooks = ("-c", "core.hooksPath=/dev/null")
+    return subprocess.run(
+        ["git", *identity, *signing, *hooks, *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+@pytest.fixture
+def repository(tmp_path: Path) -> Path:
+    """A main branch with the releases v1 to v4 and the commit under test on top, and a release
+    ``aside`` that is no ancestor of it."""
+    here = tmp_path / "repository"
+    here.mkdir()
+    git(here, "init", "--quiet", "--initial-branch=main")
+    for name in ("v1", "v2", "v3", "v4"):
+        git(here, "commit", "--quiet", "--allow-empty", "-m", name)
+        git(here, "tag", name)
+    git(here, "switch", "--quiet", "-c", "branch", "v2")
+    git(here, "commit", "--quiet", "--allow-empty", "-m", "aside")
+    git(here, "tag", "aside")
+    git(here, "switch", "--quiet", "main")
+    git(here, "commit", "--quiet", "--allow-empty", "-m", "under test")
+    return here
+
+
+def release(tag: str, days_old: float, **more: bool) -> dict:
+    """A release as GitHub's API lists it."""
+    published = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=days_old)
+    return {
+        "tag_name": tag,
+        "published_at": published.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "draft": False,
+        "prerelease": False,
+        **more,
+    }
+
+
+def choose(
+    tmp_path: Path, repository: Path, days: int, *pages: list[dict]
+) -> tuple[int, str | None, list[str]]:
+    """Run the choice with a ``gh`` that answers with these pages, as ``gh api --paginate`` prints
+    them (one array after the other). Returns the exit status, the tag chosen and ``gh``'s
+    arguments."""
+    (tmp_path / "pages.json").write_text("".join(json.dumps(page) for page in pages))
+    stand_in = tmp_path / "bin" / "gh"
+    stand_in.parent.mkdir(exist_ok=True)
+    stand_in.write_text(
+        f'#!/bin/sh\nprintf \'%s\\n\' "$@" > "{tmp_path}/args"\ncat "{tmp_path}/pages.json"\n'
+    )
+    stand_in.chmod(0o755)
+    facts = tmp_path / "run" / "facts"
+    facts.mkdir(parents=True, exist_ok=True)
+    (facts / "published-tag").unlink(missing_ok=True)
+    done = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f". '{SERVER / 'lib.sh'}'; . '{SERVER / 'published.sh'}'\n"
+            f"REPOSITORY='{repository}'; find_the_published_release {days}",
+        ],
+        env={
+            **os.environ,
+            "PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}",
+            "REHEARSAL_DIR": str(tmp_path / "run"),
+            "GITHUB_REPOSITORY": "owner/name",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    chosen = facts / "published-tag"
+    tag = chosen.read_text() if chosen.exists() else None
+    if tag is not None:
+        assert (facts / "published-commit").read_text() == git(repository, "rev-parse", tag)
+    return done.returncode, tag, (tmp_path / "args").read_text().split()
+
+
+def test_the_newest_release_at_least_that_old_is_chosen_over_all_pages(tmp_path, repository):
+    # The one to choose is on the second page, and the list is not in the order of age.
+    status, tag, args = choose(
+        tmp_path,
+        repository,
+        30,
+        [release("v4", 1), release("v3", 29.9)],
+        [release("v1", 90), release("v2", 30.1)],
+    )
+
+    assert (status, tag) == (0, "v2")
+    assert "--paginate" in args
+    assert "repos/owner/name/releases?per_page=100" in args
+
+
+def test_no_age_asked_for_is_the_newest_release(tmp_path, repository):
+    releases = [release("v3", 2), release("v4", 0), release("v1", 90)]
+
+    assert choose(tmp_path, repository, 0, releases)[:2] == (0, "v4")
+
+
+def test_when_none_is_that_old_the_oldest_is_chosen(tmp_path, repository):
+    releases = [release("v4", 1), release("v2", 20), release("v3", 10)]
+
+    assert choose(tmp_path, repository, 30, releases)[:2] == (0, "v2")
+
+
+@pytest.mark.parametrize("field", ["draft", "prerelease"])
+def test_a_draft_and_a_pre_release_are_no_releases(tmp_path, repository, field):
+    releases = [release("v3", 40, **{field: True}), release("v2", 50)]
+    assert choose(tmp_path, repository, 30, releases)[:2] == (0, "v2")
+
+    # Nor when nothing is old enough and the oldest is taken.
+    releases = [release("v1", 9, **{field: True}), release("v2", 5)]
+    assert choose(tmp_path, repository, 30, releases)[:2] == (0, "v2")
+
+
+def test_only_an_ancestor_other_than_the_commit_under_test_is_chosen(tmp_path, repository):
+    git(repository, "tag", "itself")
+    releases = [release("aside", 40), release("itself", 41), release("v1", 50)]
+
+    assert choose(tmp_path, repository, 30, releases)[:2] == (0, "v1")
+
+
+def test_without_any_such_release_the_choice_fails(tmp_path, repository):
+    status, tag, _ = choose(tmp_path, repository, 30, [release("aside", 40)])
+
+    assert status != 0
+    assert tag is None
+
+
+@pytest.mark.parametrize("installed", [True, False])
+def test_the_published_install_is_stopped_and_removed_before_the_next(tmp_path, installed):
+    """The command the machine gets, run here: ``sudo`` is a stand-in that only removes."""
+    home, data = tmp_path / "published", tmp_path / "data"
+    home.mkdir()
+    data.mkdir()
+    if installed:
+        (home / ".env").write_text("")
+    said = tmp_path / "said"
+    script = f"""
+. '{SERVER / "lib.sh"}'; . '{SERVER / "published.sh"}'
+DIR='{home}'; DATA='{data}'
+sudo() {{ echo "$*" >> '{said}'; if [ "$1" = rm ]; then "$@"; fi; }}
+vm() {{ (eval "$1"); }}
+remove_the_published_install
+"""
+    subprocess.run(
+        ["bash", "-c", script],
+        env={**os.environ, "REHEARSAL_DIR": str(tmp_path / "run")},
+        check=True,
+        capture_output=True,
+    )
+
+    stopped = ["-u cave ./cave down"] if installed else []
+    assert said.read_text().splitlines() == [*stopped, f"rm -rf {home} {data}"]
+    assert not home.exists()
+    assert not data.exists()
