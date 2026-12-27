@@ -95,6 +95,14 @@ dev = [
     # time (homeassistant/components/camera/manifest.json and stream/manifest.json).
     "numpy==2.3.2",
     "pyturbojpeg==1.8.3",
+    # The client library of Home Assistant's Ring integration, pinned the same way
+    # (homeassistant/components/ring/manifest.json), and that of the FFmpeg integration it depends
+    # on (homeassistant/components/ffmpeg/manifest.json), which its camera platform imports although
+    # this system never runs FFmpeg. The camera's tests run the real integration against a played
+    # Ring cloud (work package 115). What ring-doorbell needs itself, firebase-messaging for the push
+    # receiver among it, the resolution brings (see also constraint-dependencies below).
+    "ring-doorbell==0.11.1",
+    "ha-ffmpeg==3.2.2",
     # The browser check of the heating dashboard in the end-to-end job (tests/e2e/test_dashboard_browser.py).
     "playwright==1.66.1",
     { include-group = "sim" },
@@ -112,6 +120,10 @@ sim = [
 [tool.uv]
 # An application, not a distributable package: nothing here is built or installed.
 package = false
+# What Home Assistant's own list of constraints (homeassistant/package_constraints.txt) says of two
+# libraries the Ring camera's libraries need, so that the tests run what its image runs.
+# tests/ring/test_ring_libraries.py compares them. They move together with Home Assistant.
+constraint-dependencies = ["protobuf==7.36.0", "async-timeout==4.0.3"]
 
 [tool.pytest.ini_options]
 # custom_components must be importable from the repository root, and cave_ops from ops/. Do not add

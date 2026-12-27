@@ -4612,14 +4612,17 @@ What the integration gives, read in its source at the version of the pinned Home
 - FFmpeg in both camera entities: with a subscription a still picture or an MJPEG stream would be made by FFmpeg from Ring's last recording, also for the live entity; this system does not run FFmpeg (C9), so there is none, as without a subscription;
 - a siren, where the model has one, which nothing here uses.
 
-Any camera with such entities fits, not Ring's alone. Ring's libraries are not locked in `uv.lock`: no test loads the integration, so `make versions` has nothing of them to check.
+Any camera with such entities fits, not Ring's alone.
+Ring's library and the FFmpeg integration's (`ring-doorbell`, `ha-ffmpeg`) are locked in `uv.lock` at the versions Home Assistant asks for, which `make versions` checks: `tests/ring` runs the real integration against a played Ring cloud and a played push service (work package 115).
 
 ### 20.2 What the system can know
 
 That the camera's service reported a movement, and whether the detection switch says on or off.
 The switch shows a new state before Ring has confirmed it, and Ring's library can leave a change out without an error; so it is read again later (C3).
-The integration does not say whether the camera is online: the entities of an unplugged camera keep their last state, and they become `unavailable` only when Ring's cloud cannot be asked.
-The router's integration does say it, for a camera it lists: its `device_tracker` is `home` while the camera is connected and `not_home` otherwise, which needs no internet (C10).
+The integration does not say whether the camera is online: the entities of an unplugged camera keep their last state, and they become `unavailable` only when Ring's cloud cannot be asked, the motion event also when its push receiver did not start.
+It signs up for the pushes once, when the integration is loaded; if that fails at that moment, it may not try again, and movements are told only after the integration is loaded anew.
+`on` and "watching" say what the detection is set to, not that movements arrive; the guide says how to check it, and `tests/ring` holds the integration's limits.
+The router's integration does say whether the camera is online, for a camera it lists: its `device_tracker` is `home` while the camera is connected and `not_home` otherwise, which needs no internet (C10).
 **It is no alarm system:** without power, internet or the maker's servers it sees nothing and says nothing.
 The guide and the dashboard say so, and nothing else in the system relies on it.
 
