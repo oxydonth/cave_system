@@ -46,7 +46,8 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 1
    which is there); with costs it has a costs view, with a garage door the door's card, with
    cooling the cooling card, with lamps a tile per lamp, with laundry the laundry's card, with a
    plan the plan view; the same run writes rule B3's automations from the applied ``lamps.yaml``,
-   the cameras' from ``cameras.yaml`` and the TV's from ``tv.yaml`` into ``cave/.automations``,
+   the cameras' from ``cameras.yaml``, the TV's from ``tv.yaml`` and the calendars' from
+   ``household.yaml`` into ``cave/.automations``,
    or removes them there when that file was taken out. ``dashboard.regenerate`` does it, which
    ``update`` uses after an install too; a dashboard that comes out the same is left untouched.
    What it made is recorded

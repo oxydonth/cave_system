@@ -163,6 +163,7 @@ _WALL_OPTIONS = frozenset(
     | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
     | {"maintenance_path", "everything_off", "good_night", "parcels"}
     | {"cameras", "occupied", "camera_pause", "bins", "warnings", "words", "tv", "shopping"}
+    | {"appointments"}
 )
 
 ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
@@ -217,6 +218,8 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     # plan card, only with the options used here.
     # https://www.home-assistant.io/dashboards/todo-list/: the list's card, only with the entity.
     "todo-list": frozenset({"type", "entity", "grid_options"}),
+    # https://www.home-assistant.io/dashboards/calendar/: as a list of the next 7 days.
+    "calendar": frozenset({"type", "entities", "initial_view", "grid_options"}),
     "map": frozenset(
         {"type", "entities", "default_zoom", "hours_to_show", "theme_mode", "grid_options"}
     ),
@@ -1289,6 +1292,7 @@ MAINTENANCE_PATH = "maintenance"
 INSIGHTS_PATH = "insights"
 PARCELS_PATH = "parcels"
 SHOPPING_PATH = "shopping"
+APPOINTMENTS_PATH = "appointments"
 OCCUPIED = "binary_sensor.cave_home_occupied"
 HOME_MODE = "select.cave_home_mode"
 ON_OUR_WAY = "switch.cave_on_our_way"
@@ -2903,21 +2907,21 @@ def shopping_template(entity: str) -> str:
     )
 
 
-def shopping_status(household: household_file.Household) -> Card:
+def shopping_status(entity: str) -> Card:
     """The start view's tile: always there, and it opens the list's page."""
     return {
         "type": "markdown",
-        "content": shopping_template(household.shopping),
+        "content": shopping_template(entity),
         "tap_action": _navigate(SHOPPING_PATH),
     }
 
 
-def _shopping_view(household: household_file.Household) -> dict[str, Any]:
+def _shopping_view(entity: str) -> dict[str, Any]:
     """The list's page, a subview without a ``back_path``, as the parcels'. The card is Home
     Assistant's own, so an entry is shown by the frontend, never by the system (rule X4)."""
     card = {
         "type": "todo-list",
-        "entity": household.shopping,
+        "entity": entity,
         "grid_options": {"columns": "full"},
     }
     return {
@@ -2930,11 +2934,56 @@ def _shopping_view(household: household_file.Household) -> dict[str, Any]:
     }
 
 
-def load_household(path: Path) -> household_file.Household:
-    """Read and validate a ``household.yaml`` with the validator's own rules
-    (``tools/household.py``). A problem is one line."""
+# ---------------------------------------------------------------------------------------------
+# The day's appointments (concept section 24.4)
+# ---------------------------------------------------------------------------------------------
+
+# Only whether the calendars can be reached: no title, place or description (rules X12, X16).
+_APPOINTMENTS_SUMMARY = """\
+**@appointments@**
+
+{% for e in [@ENTITIES@] if states(e) not in ['on', 'off'] %}
+{%- if loop.first %}@~appointments_unreachable@{% endif %}
+{%- endfor %}
+"""
+
+
+def appointments_template(calendars: Sequence[str]) -> str:
+    return _fill(_APPOINTMENTS_SUMMARY, ENTITIES=", ".join(f"'{e}'" for e in calendars))
+
+
+def appointments_status(calendars: Sequence[str]) -> Card:
+    """The start view's tile, which opens the page."""
+    return {
+        "type": "markdown",
+        "content": appointments_template(calendars),
+        "tap_action": _navigate(APPOINTMENTS_PATH),
+    }
+
+
+def _appointments_view(calendars: Sequence[str]) -> dict[str, Any]:
+    """The page: Home Assistant's own ``calendar`` card, a list of the next 7 days."""
+    card = {
+        "type": "calendar",
+        "entities": list(calendars),
+        "initial_view": "listWeek",
+        "grid_options": {"columns": "full"},
+    }
+    return {
+        "title": _t("appointments"),
+        "path": APPOINTMENTS_PATH,
+        "icon": "mdi:calendar",
+        "subview": True,
+        "type": "sections",
+        "sections": [_section([card])],
+    }
+
+
+def load_household(path: Path, source: Path) -> household_file.Household:
+    """Read and validate a ``household.yaml`` against the ``heating.yaml`` at ``source`` with the
+    validator's own rules (``tools/household.py``). A problem is one line."""
     try:
-        return household_file.load(path)
+        return household_file.load(path, source)
     except household_file.HouseholdError as err:
         raise DashboardError(" ".join(err.errors)) from None
 
@@ -5390,8 +5439,10 @@ def _start_view(
         to_say.append(parcels_status())
     if bins:
         to_say.append(bins_status())
-    if household is not None:
-        to_say.append(shopping_status(household))
+    if household is not None and household.shopping is not None:
+        to_say.append(shopping_status(household.shopping))
+    if household is not None and household.calendars:
+        to_say.append(appointments_status(household.calendars))
     more = _link(
         _t("title_more"),
         more_words(home, garage, cooling, laundry, parcels, cameras, bins, warnings, pollen),
@@ -5606,6 +5657,7 @@ WALL_WORDS: dict[str, tuple[str, ...]] = {
     ),
     "tv_switch": ("tvStart", "tvStarting"),
     "shopping": ("shopBuy", "shopNone", "shopLost"),
+    "appointments": ("apptAt", "apptAllDay"),
 }  # fmt: skip
 
 
@@ -5700,11 +5752,18 @@ def wall_card(
         found["parcels"] = {"entity": PARCELS, "path": f"{DASHBOARD_URL}/{PARCELS_PATH}"}
     if bins:
         found["bins"] = {"entity": BINS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
-    if household is not None and household.shopping_on_wall:
+    if household is not None and household.shopping and household.shopping_on_wall:
         # A number and a way to the list's page; the card calls nothing for it (rule X3).
         found["shopping"] = {
             "entity": household.shopping,
             "path": f"{DASHBOARD_URL}/{SHOPPING_PATH}",
+        }
+    if household is not None and household.calendars and household.appointments_on_wall != "none":
+        # With "none" the card knows nothing of the calendars (rule X11).
+        found["appointments"] = {
+            "entities": list(household.calendars),
+            "show": household.appointments_on_wall,
+            "path": f"{DASHBOARD_URL}/{APPOINTMENTS_PATH}",
         }
     if tv is not None:
         found["tv"] = tv_wall(tv)
@@ -6034,8 +6093,10 @@ def build_dashboard(
         views.append(_subview_of_more(_insights_view(home)))
     if parcels:
         views.append(_parcels_view(parcel_details))
-    if household is not None:
-        views.append(_shopping_view(household))
+    if household is not None and household.shopping is not None:
+        views.append(_shopping_view(household.shopping))
+    if household is not None and household.calendars:
+        views.append(_appointments_view(household.calendars))
     views.extend(
         _room_view(
             room,
@@ -6362,7 +6423,7 @@ def render_file(
     warned = load_dwd(dwd) if dwd is not None else False
     forecast = load_pollen(dwd) if dwd is not None else False
     lasting = load_batteries(batteries) if batteries is not None else False
-    shared = load_household(household) if household is not None else None
+    shared = load_household(household, source) if household is not None else None
     with speaking(language):
         dashboard = build_dashboard(
             home,
@@ -6412,7 +6473,7 @@ def render_wall_file(
     # Read for every look: a place on the plan gives the TV "Switch on" on the wall too.
     placed = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
     screen = load_tv(tv, source, placed, lamps) if tv is not None else None
-    shared = load_household(household) if household is not None else None
+    shared = load_household(household, source) if household is not None else None
     with speaking(language):
         dashboard = wall_dashboard(
             home, lit, machines, mail, seen, days, warned, look, placed, screen, shared
@@ -6730,12 +6791,14 @@ def automation_files(
     cameras: Path | None = None,
     tv: Path | None = None,
     plan: Path | None = None,
+    household: Path | None = None,
 ) -> dict[str, str]:
     """The files of the directory of generated automations, by name, for a ``heating.yaml`` and
     the applied ``lamps.yaml``, if there is one: B3's automations, the remote's, the dusk rule's
     and the buttons' in ``lamps.yaml`` while the file has a lamp; the cameras' rules C1 to C5 in
     ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera; the TV's (rules F1, F8 to
-    F11 and F13 to F17) in ``tv.yaml`` with an applied ``tv.yaml``."""
+    F11 and F13 to F17) in ``tv.yaml`` with an applied ``tv.yaml``; the hourly asking of the
+    calendars in ``household.yaml`` while the applied ``household.yaml`` names one."""
     files: dict[str, str] = {}
     looked: tuple[str, ...] = ()
     switched: tuple[str, ...] = ()
@@ -6752,12 +6815,16 @@ def automation_files(
         if items := camera_file.automations(seen, looked):
             files[camera_file.AUTOMATIONS_FILE] = camera_file.render_automations(items)
     if tv is not None:
-        household = tv_file.household_of(tv_file.read_file(source))
+        at_home = tv_file.household_of(tv_file.read_file(source))
         floors = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
         screen = tv_file.automations(
-            load_tv(tv, source, floors, lamps), household, switched, looked, applied
+            load_tv(tv, source, floors, lamps), at_home, switched, looked, applied
         )
         files[tv_file.AUTOMATIONS_FILE] = tv_file.render_automations(screen)
+    if household is not None and (
+        asking := household_file.automations(load_household(household, source))
+    ):
+        files[household_file.AUTOMATIONS_FILE] = household_file.render_automations(asking)
     return files
 
 
@@ -6788,6 +6855,7 @@ def write_automations(directory: Path, files: Mapping[str, str]) -> None:
                 lamp_file.AUTOMATIONS_FILE,
                 camera_file.AUTOMATIONS_FILE,
                 tv_file.AUTOMATIONS_FILE,
+                household_file.AUTOMATIONS_FILE,
             )
         )
         if stale and (entry.is_symlink() or entry.is_file()):
@@ -6890,7 +6958,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--household",
         type=Path,
-        help="the applied household.yaml: adds the shopping list (concept section 24)",
+        help="the applied household.yaml: adds the shopping list and the appointments, and with "
+        "--automations the hourly asking of the calendars (concept section 24)",
     )
     parser.add_argument(
         "--plan",
@@ -6902,7 +6971,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         help="the directory of generated automations, which only the generator writes: it "
         "holds the lamps' automations with --lamps, the cameras' with --cameras, the TV's with "
-        "--tv, and none of "
+        "--tv, the calendars' with --household, and none of "
         "the generator's files without",
     )
     parser.add_argument(
@@ -6944,6 +7013,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.cameras),
                 cast(Path | None, args.tv),
                 cast(Path | None, args.plan),
+                cast(Path | None, args.household),
             )
             if args.automations is not None
             else None

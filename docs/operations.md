@@ -1759,11 +1759,11 @@ Only in a home with `cave/tv.yaml` ([tv.md](tv.md)).
   with `off_when_leaving` in the same way.
 - **A home without a TV:** nothing of it is validated, written or generated.
 
-## The shopping list during updates, backups and restores
+## The shopping list and the appointments during updates, backups and restores
 
 Only in a home with `cave/household.yaml` ([shopping-list.md](shopping-list.md)).
 
-- **What the backup contains.** The list itself (Home Assistant's own file in `.storage`), `cave/household.yaml` and its applied copy.
+- **What the backup contains.** The list itself and a local calendar (Home Assistant's own files in `.storage`), an external calendar's settings with its secret address, `cave/household.yaml` and its applied copy.
 - **A refused update** says `it does not accept the applied household.yaml`: fix the named field in `/var/lib/cave/homeassistant/cave/household.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
 - **A release without it** leaves `household.yaml` unread.
 

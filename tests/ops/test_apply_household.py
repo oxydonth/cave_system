@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from cave_ops import integrations
 from cave_ops.runner import Result
 
 CONTAINER = ["docker", "compose", "run"]
@@ -109,3 +110,29 @@ def test_a_file_taken_out_takes_its_copy_with_it(home, run_cave, fake_runner, wr
     assert result.code == 0, result.out + result.err
     assert not home.household_applied.exists()
     assert "--household" not in generator_calls(fake_runner)[-1]
+
+
+def test_a_calendar_that_steers_the_home_changes_nothing(home, run_cave, write_token):
+    write_token()
+    home.heating.write_text(HEATING + "holiday:\n  calendar: calendar.home\n  title: Away\n")
+    home.household.write_text("version: 1\ncalendars: [calendar.home]\n")
+
+    result = run_cave("apply")
+
+    said = result.out + result.err
+    assert result.code == 1
+    assert "calendar.home is holiday.calendar in heating.yaml" in said
+    assert "the calendars' automation" in said
+    assert not home.household_applied.exists()
+
+
+def test_the_check_of_the_applied_copy_reads_the_applied_heating(home, run_cave, ctx, write_token):
+    write_token()
+    assert run_cave("apply").code == 0
+    home.household_applied.write_text("version: 1\ncalendars: [calendar.home]\n")
+    home.heating_applied.write_text(HEATING + "holiday:\n  calendar: calendar.home\n  title: A\n")
+
+    result, messages = integrations.HOUSEHOLD.validation_result(ctx)
+
+    assert not result.ok
+    assert any("holiday.calendar" in line for line in messages)

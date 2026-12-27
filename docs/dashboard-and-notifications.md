@@ -33,6 +33,7 @@ one column; on a wider screen the sections stand side by side. The rooms are in 
 | Cameras | Only with `cameras.yaml`, and **only while nobody is home** or while a camera's detection is still on: a card per indoor camera with what its detection does, a tap for the live picture (below) |
 | What has something to say | A line for the garage door while it is not closed or has a problem, one per cooled room while it cools or has a problem, and one per machine while it runs, is done or stopped (until "Emptied") or has a problem, and a line per care of `care` only while it is due (work package 93); a tap opens "More", where each has its full card. The garage door's line never opens the door's dialog, whose open button does not ask |
 | Shopping list | Only with `cave/household.yaml` ([shopping-list.md](shopping-list.md)): a card with the number of open entries, with the cards above; a tap opens the list's page |
+| Appointments | Only with `calendars` in `cave/household.yaml` ([shopping-list.md](shopping-list.md#7-the-days-appointments-optional)): a card that says when a calendar cannot be reached; a tap opens the week's page |
 | More | One card that says what "More" holds; a tap opens it |
 
 The start view shows no costs; they are on the Costs tab.
@@ -178,6 +179,8 @@ on both days (a tap opens "More"); on "More" every chosen kind. The wall dashboa
 cards.
 
 **The shopping list's card.** Only with `cave/household.yaml` ([shopping-list.md](shopping-list.md)): on the start view the number of open entries ("5 to buy", "Nothing to buy"), a tap opens `/cave-heating/shopping`; the wall and the neon look have the number as a chip.
+
+**The appointments' card.** Only with `calendars` ([shopping-list.md](shopping-list.md#7-the-days-appointments-optional)): a tap opens `/cave-heating/appointments`; with `appointments_on_wall` `time` or `title` the wall and the neon look have a chip with the next appointment of today.
 
 **The TV's card.** Only with `cave/tv.yaml` (concept section 23, [tv.md](tv.md)): on the start view the TV's name and what is on, in the dashboard's language. While the TV is `on`, a tile with volume down, play, pause and volume up (with `receiver: true` play and pause only), and "Switch off". No tap or hold action: the dialog behind them has a power key. The wall card has the same. With `welcome` in `tv.yaml`, "More" also has the switch "Music when coming home" ("Musik beim Heimkommen"), in the home's section: a tap turns it on or off ([tv.md](tv.md#4-music-when-coming-home)). A home without `tv.yaml` has none of this.
 

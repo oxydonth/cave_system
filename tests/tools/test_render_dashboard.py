@@ -82,6 +82,7 @@ REPO = Path(__file__).parents[2]
 BUILT_IN_CARDS = {
     "entities",
     "todo-list",
+    "calendar",
     "heading",
     "history-graph",
     "markdown",
@@ -693,6 +694,10 @@ def _all_used_types() -> set[tuple[str, str]]:
     home_dir = GOLDEN.parent / "golden_household"
     listed = render_file(home_dir / "heating.yaml", household=home_dir / "household.yaml")
     used.update(_walk_types(yaml.safe_load(listed)))
+    # And the calendar card in golden_appointments/ (test_appointments_card.py).
+    days = GOLDEN.parent / "golden_appointments"
+    shown = render_file(days / "heating.yaml", household=days / "household.yaml")
+    used.update(_walk_types(yaml.safe_load(shown)))
     # The card of what is in the parcels needs ``details_for``, which no golden home has.
     parcels = GOLDEN.parent / "golden_parcels"
     with tempfile.TemporaryDirectory() as folder:

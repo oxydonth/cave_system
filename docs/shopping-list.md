@@ -1,6 +1,6 @@
-# The shopping list
+# The shopping list and the day's appointments
 
-Two people keep one list, on both phones and on the wall. The list is Home Assistant's own ([Local to-do](https://www.home-assistant.io/integrations/local_todo/)): no account, no provider, no price. It lives on the server, so in the shop a phone needs the [VPN](phone-and-remote.md#4-access-from-outside-the-fritzbox-vpn). The rules are in [concept section 24](concept.md#24-the-shopping-list).
+Two people keep one list, on both phones and on the wall. The list is Home Assistant's own ([Local to-do](https://www.home-assistant.io/integrations/local_todo/)): no account, no provider, no price. It lives on the server, so in the shop a phone needs the [VPN](phone-and-remote.md#4-access-from-outside-the-fritzbox-vpn). The rules are in [concept section 24](concept.md#24-the-shopping-list-and-the-days-appointments). The [appointments](#7-the-days-appointments-optional) are a second, separate option.
 
 Sections 1 to 5 need no setting of this system: try the list with them for a few weeks first. Section 6 adds it to the dashboards. The names of the buttons are those of the English interface.
 
@@ -51,3 +51,43 @@ Then run `sudo -u cave ./cave apply`. A wrong field is named, and nothing change
 - **The wall and the neon look** have one chip with the number. A visitor who taps it gets the same page and can read and change the list there. If you do not want that, set `shopping_on_wall: false`; the page can still be opened from the dashboard on that tablet.
 - **If the list is not there,** has another name or cannot be read, both say "List not reachable. Look under Settings, Devices & services." Everything else goes on.
 - **Without the file** there is none of this.
+
+## 7. The day's appointments (optional)
+
+The phones' own calendars show appointments better, and without the VPN. The only gain here is the display on the wall and the dashboard. It is off until the file names a calendar.
+
+### 7.1 Which calendar
+
+- **A local calendar** (Settings > Devices & services > Add integration > **Local Calendar**) sends and fetches nothing. The phones' own calendars do not know its appointments.
+- **An external calendar:** make one for this purpose, which both of you fill and which holds only what may be seen at home. Not the calendar of work or of health. Add it with the integration **Remote calendar** and its address (`.ics`). That way only reading is possible. Google Calendar and CalDAV work too, but need an account's access, which may reach more than this one calendar.
+
+| | What leaves the home | What comes in |
+|---|---|---|
+| An address | The secret address and the home's IP address, at each fetch: the provider sees that and when it is read | The whole calendar: titles, places, descriptions, past and future |
+| Google or CalDAV | The same, and an access that may reach more than this calendar | The calendars chosen |
+
+**The secret address is a password:** whoever has it reads the calendar. Type it into Home Assistant only. It is in Home Assistant's own settings and so in every backup. Never write it into `household.yaml`. If it leaks, make a new one at the provider.
+
+A calendar that `heating.yaml` names for the holiday mode or for public holidays is refused: an invitation would otherwise change the temperatures.
+
+### 7.2 The file
+
+```yaml
+version: 1
+shopping: todo.shopping_list      # leave out if you only want the appointments
+calendars: [calendar.home]        # 1 to 6
+appointments_on_wall: none        # or time, or title
+```
+
+Then `sudo -u cave ./cave apply`.
+
+- **The start view** gets a card that opens `/cave-heating/appointments`, a list of the week.
+- **The system asks the calendars anew** every hour from 06:00 to 22:00, so an appointment made this morning shows up to an hour late, not tomorrow.
+- **The wall** shows nothing with `none`. `time` shows "Next at 15:00" or "Next today, all day"; `title` adds the title, cut at 60 characters. A visitor learns from either when somebody goes out.
+- **The wall knows only the next appointment** of each calendar. An all-day one can hide a later one, so the chip is absent rather than saying "nothing today". It is also absent while an appointment with a time is running. The page has them all.
+- **If a calendar cannot be reached,** the card on the start view says "Calendar not reachable."
+- **No reminder** comes from this system; the phones do that.
+
+### 7.3 Who can see it
+
+Everybody with a login sees every appointment, on this page and on Home Assistant's own calendar page, and can change a local calendar. The page can be opened from the dashboard on the wall tablet even with `none`. Home Assistant sends every state, the title of the current or next appointment among it, to every logged-in browser: `time` keeps the title off the screen, not out of the browser. The recorder keeps nothing of a calendar.

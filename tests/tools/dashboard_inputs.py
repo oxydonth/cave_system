@@ -45,6 +45,7 @@ def _golden() -> dict[str, Home]:
     folders = [path for path in (TOOLS / "golden").iterdir() if (path / "heating.yaml").is_file()]
     more = (
         "golden_airing",
+        "golden_appointments",
         "golden_batteries",
         "golden_bins",
         "golden_dry_air",
@@ -134,6 +135,12 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["bins"] = copy.deepcopy(golden["golden_bins"]["bins"])
     home["batteries"] = copy.deepcopy(golden["golden_batteries"]["batteries"])
     home["dwd"] = {"version": 1, "pollen": {"region": 11, "kinds": ["hazel", "alder"]}}
+    home["household"] = {
+        "version": 1,
+        "shopping": "todo.shopping_list",
+        "calendars": ["calendar.home"],
+        "appointments_on_wall": "time",
+    }
     home["cameras"] = {
         "version": 1,
         "cameras": [

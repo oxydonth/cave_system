@@ -25,7 +25,7 @@ How the build is split up is in [work-packages.md](work-packages.md).
 - 21.3 Bin days: configuration and entities
 - 22.5 Official weather warnings: configuration and entities
 - 23.3 The TV: configuration and entities
-- 24.3 The shopping list: configuration and entities
+- 24.3 The shopping list and the appointments: configuration and entities
 
 ## 1. What we are building
 
@@ -314,7 +314,7 @@ Each command is its own module, so work packages add commands without touching e
   It holds the lock while it makes the copy and checks; the copy is removed afterwards.
   Run as root, it makes the copy in its own `CAVE_DATA/.cave/ops/check`; run as the service user, in `CAVE_DATA/.cave/check`, which like the lock and `.cave/ops` is in no snapshot and no backup, and it leaves out the files that only root may read and names them.
 - **`version`.** Prints the release that is checked out and the image versions.
-- **`apply`.** Validates `cave/heating.yaml`, `cave/costs.yaml` against it where that file exists, `cave/garage.yaml` where that file exists, `cave/cooling.yaml` against `cave/heating.yaml` where that file exists, `cave/lamps.yaml` against `cave/heating.yaml`, and `cave/garage.yaml` in a home with a garage door, where that file exists, `cave/laundry.yaml` where that file exists, `cave/parcels.yaml` where that file exists, `cave/bins.yaml` where that file exists, `cave/dwd.yaml` where that file exists, `cave/batteries.yaml` where that file exists, `cave/tv.yaml` against `cave/heating.yaml`, and `cave/lamps.yaml` in a home with lamps, where that file exists, `cave/household.yaml` where that file exists (section 24), and `cave/plan.yaml` against `cave/heating.yaml` and, where those files exist, `cave/lamps.yaml`, `cave/laundry.yaml` and `cave/tv.yaml`, where that file exists; it refuses a `www/cave` of the owner's that holds anything.
+- **`apply`.** Validates `cave/heating.yaml`, `cave/costs.yaml` against it where that file exists, `cave/garage.yaml` where that file exists, `cave/cooling.yaml` against `cave/heating.yaml` where that file exists, `cave/lamps.yaml` against `cave/heating.yaml`, and `cave/garage.yaml` in a home with a garage door, where that file exists, `cave/laundry.yaml` where that file exists, `cave/parcels.yaml` where that file exists, `cave/bins.yaml` where that file exists, `cave/dwd.yaml` where that file exists, `cave/batteries.yaml` where that file exists, `cave/tv.yaml` against `cave/heating.yaml`, and `cave/lamps.yaml` in a home with lamps, where that file exists, `cave/household.yaml` against `cave/heating.yaml` where that file exists (section 24), and `cave/plan.yaml` against `cave/heating.yaml` and, where those files exist, `cave/lamps.yaml`, `cave/laundry.yaml` and `cave/tv.yaml`, where that file exists; it refuses a `www/cave` of the owner's that holds anything.
   In a home with a camera it validates `cave/cameras.yaml` too, against `cave/heating.yaml` and, where they exist, `cave/garage.yaml`, `cave/lamps.yaml` and `cave/laundry.yaml` (section 20.4).
   If all are valid: stores them as the applied copies, takes the dates of `cave/bins.ics` where `cave/bins.yaml` exists (section 21) (and removes the applied copy of an optional file whose edited file is gone), regenerates the dashboard and the lamps' automations (4.5) from them, and tells Home Assistant to reload `cave_heating`, `cave_costs` while costs are or were configured, `cave_garage` while a garage door is or was configured, whose reload restarts the door only when the applied copy differs from what runs, `cave_cooling` while cooling is or was configured, whose reload likewise changes nothing when the applied copy reads the same, `cave_laundry` while laundry is or was configured, whose reload likewise changes nothing when the applied copy reads the same, `cave_parcels` while parcels are or were configured, whose reload only reads the mailbox again when the applied copy reads the same, `cave_bins` while bins are or were configured, whose reload takes the dates anew, `cave_dwd` while weather warnings are or were configured, whose reload changes nothing when the applied copy reads the same, `cave_batteries` while the battery forecast is or was configured, likewise, and its automations while lamps are or were configured, or the generated automations differ from what it was last told to load.
   If any is not: reports the errors and changes nothing.
@@ -399,7 +399,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   `cave_costs` reads, besides its applied copy, only the room ids and names of the applied `heating.yaml` and the ids and names of the cooled rooms of the applied `cooling.yaml`; `cave_cooling` reads only the rooms and thermostats of the applied `heating.yaml`.
   No integration reads the lamps', the cameras', the floor plan's or the TV's file (`cave_heating` never reads the lamps'); the dashboard generator reads only their applied copies.
   Of the lamps' it reads the remote's mappings (`remote`) too, and, of the applied `heating.yaml`, the rooms with their `follows_away`, the watched rooms, `presence` and `holiday` (section 18.4).
-  The floor plan's is for the plan view of section 6, the TV's for what section 23.3 says, the household's for the shopping list's cards (section 24).
+  The floor plan's is for the plan view of section 6, the TV's for what section 23.3 says, the household's for the shopping list's and the appointments' cards and automation (section 24).
   With the bins' applied copy go `cave/.applied/bins-dates.json`, the dates that `apply` and `demo` take from `cave/bins.ics`: `cave_bins` reads only these two applied files, and `apply` removes both (section 21.3).
 - **Validator.** Every home file has a validator, run in a one-off Home Assistant container with `/config` as the working directory, so it also works while Home Assistant is down.
   Exit status 0 means valid; otherwise the messages name what is wrong.
@@ -415,7 +415,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   With `--calendar` it reads the calendar from standard input (section 21.3); only `apply` and `demo` call it so.
   The weather warnings': `python -m custom_components.cave_dwd.validate <file>` the same way, its messages naming the field and never quoting a value.
   The battery forecast's: `python -m custom_components.cave_batteries.validate <file>`, likewise.
-  The household's: `python3 /cave/tools/household.py <file>`, beside the dashboard generator, the same way, exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the field (section 24.3).
+  The household's: `python3 /cave/tools/household.py <file> --heating <heating.yaml>`, beside the dashboard generator, the same way, exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the field (section 24.3).
   The floor plan's: `python3 /cave/tools/plan.py <file> --heating <heating.yaml> [--lamps <lamps.yaml>] [--laundry <laundry.yaml>] [--tv <tv.yaml>] [--edited]`, beside the dashboard generator, the same way as the lamps', with `--lamps`, `--laundry` and `--tv` where those files exist, exit status 0 valid, 1 not valid or not readable, 2 called wrongly, its messages naming the floor, room, lamp or machine and the field.
   `--edited` is passed by `apply` and `demo` and refuses a file of version 1; without it, for an applied copy, such a file passes with a line that says so.
   `cave restore` runs each of them on the applied copies it has put in place, with the release checked out, before it starts the stack, reports a copy that is rejected, and still starts the stack.
@@ -450,6 +450,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   Home Assistant loads them when it starts and when it is told to reload its automations, which `apply` does while lamps are or were configured and `update` after a regeneration whose files differ from what it was last told to load (4.4).
   The record `CAVE_DATA/.cave/dashboard.json` holds, as `automations`, the SHA-256 of the applied `lamps.yaml` and the generated files together that Home Assistant was last told to load, `null` for neither; a record without the key, written before work package 64, reads as `null`.
   The same run writes the cameras' automations there as the file `cameras.yaml`, from the applied `cameras.yaml` (20.4).
+  With `--household` and `--automations` it writes the file `household.yaml` there while the applied file has `calendars`, with `cave_household_calendars` (24.3).
   With `--tv` and `--automations` it writes the file `tv.yaml` there, with `cave_tv_off`, for a TV in a room or on the plan `cave_tv_on`, with `notify`, `cave_tv_message` and `cave_tv_parcels`, and with `welcome`, `cave_tv_welcome`, which the generator makes from `presence`, `holiday` and the guest switches of the applied `heating.yaml` and the lamps of B3 in the applied `lamps.yaml`, with `film_lamp`, `cave_tv_film_lamp`, made from that lamp of the applied `lamps.yaml`, and with `off_when_leaving`, `cave_tv_leaving`, made from `presence` and `holiday` of the applied `heating.yaml` (section 23.3).
 - **Message language.** `input_select.cave_message_language` of the notification package (work package 73, section 6), options `English` and `Deutsch`, without `initial`, so it starts as `English` and survives restarts.
   Every integration that makes a message or a text of its own (all but `cave_parcels` and `cave_update`) and the package read it when a message is made; missing, unknown, unavailable or any other value means English.
@@ -472,7 +473,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
 | `costs.yaml` | `cave_costs` | `heating.yaml`, `cooling.yaml` | yes | yes | 15.9 |
 | `dwd.yaml` | `cave_dwd` | — | yes | no | 22.5 |
 | `garage.yaml` | `cave_garage` | — | yes | yes | 13.5 |
-| `household.yaml` | the dashboard generator | — | no | no | 24.3 |
+| `household.yaml` | the dashboard generator | `heating.yaml` | no | no | 24.3 |
 | `lamps.yaml` | the dashboard generator | `heating.yaml`, `garage.yaml`, `laundry.yaml` | no | yes | 18.4 |
 | `laundry.yaml` | `cave_laundry` | — | yes | yes | 17.4 |
 | `parcels.yaml` | `cave_parcels` | — | yes | no | 19.4 |
@@ -2458,6 +2459,7 @@ If it did, the home would count as occupied and the button would be hidden; with
   Nothing on it switches a plug.
 - **The lamps' tiles**, generated by `./cave apply` when lamps are configured (section 18): a heading "Lamps" and a tile per lamp, named as the file names it, on the start view after the rooms' lines, and on the page of the room a lamp names; a tap on the tile switches the lamp, holding it opens its dialog with the plug's power.
 - **The shopping list**, generated by `./cave apply` when `cave/household.yaml` is present (section 24): on the start view a card with the number of open entries, whose tap opens the list's page at `/cave-heating/shopping`, a subview with Home Assistant's `todo-list` card; with `shopping_on_wall` (the default) the wall card and the neon look have one chip with the number, which opens the same page.
+- **The day's appointments**, generated when `household.yaml` names `calendars` (section 24): a page `/cave-heating/appointments` with the `calendar` card, a card on the start view that opens it, and with `appointments_on_wall` `time` or `title` one chip on the wall and in the neon look, which opens the same page.
 - **The TV**, generated by `./cave apply` when `cave/tv.yaml` is present (section 23): on the start view what is on, and while it is on its play, pause and volume keys (no volume keys with `receiver: true`) and "Switch off"; the wall card has the same.
   With `room` in `tv.yaml` or `tv` in `plan.yaml` the TV also stands in its room and on the floor plan, on or off, and is switched there (F16).
   With `welcome`, the switch "Music when coming home" is on "More".
@@ -2781,6 +2783,9 @@ flowchart LR
   Nothing new comes in: of an answer the server uses `sequence_id` for a comparison and `time` as a number within bounds.
 - **The shopping list** (section 24): Home Assistant has no rights per list, so every user can read, change and empty every list.
   The wall shows the number only; a visitor who taps it gets the list's page, unless `shopping_on_wall` is `false`.
+- **The appointments** (section 24): every user sees every appointment.
+  The wall shows nothing of them unless `appointments_on_wall` says so, and a visitor who taps the chip gets the page.
+  An external calendar is a connection to its provider, and its address is a secret that is in every backup.
   The recorder keeps nothing of the list's state; the action that added or ticked an entry is recorded with its text, as every action is.
 - **The indoor camera** (section 20) is the first device that can see and hear.
   Its pictures and sound are with its maker, not with the system: nothing is stored or sent by the system, and the recorder leaves out the camera entities.
@@ -5056,10 +5061,11 @@ The event with `tv: true` shows the message on the TV.
 **The dashboard:** on the start view a card with F3's lines and, while the TV is `on`, a tile with the feature `media-player-playback` (controls `volume_down`, `media_play`, `media_pause`, `volume_up`) and "Switch off" (with `receiver: true` the controls are `media_play` and `media_pause` only), and with `welcome` the switch's tile on "More"; the wall and the neon card have the same, without the switch, drawn by `cave-tv-card.js` (section 10), which has no other service than those four on `tv` and `input_button.press` on the two helpers; the wall card itself calls none of them.
 Neither has a tap or hold action on the TV, whose dialog has a power key.
 
-## 24. The shopping list
+## 24. The shopping list and the day's appointments
 
 Added on 27 December 2026 by the owner's decision, built by work package 91 (`tools/household.py`, its guide [docs/shopping-list.md](shopping-list.md)).
 The owner decided to build it without waiting for the trial of the guide: a local list, visitors may open it from the wall, nothing is put on it from a phone's "Share".
+The day's appointments are built too, and are off until the file names a calendar; the wall shows nothing of them until the file says so.
 
 ### 24.1 Path
 
@@ -5067,6 +5073,10 @@ The list is Home Assistant's own Local to-do integration, on the server, without
 There is no integration, automation, message or entity of this system.
 The dashboard generator reads the applied copy of `cave/household.yaml` and writes the number, the page and the wall's chip.
 Another to-do entity, such as a cloud list's, can be named instead.
+
+The appointments are those of up to six calendars that Home Assistant already has, local or external.
+The generator writes the page, the start view's card, the wall's chip and one automation that asks the calendars anew.
+The system stores no appointment and opens no connection of its own.
 
 ### 24.2 Rules
 
@@ -5081,8 +5091,25 @@ Another to-do entity, such as a cloud list's, can be named instead.
 - **X6 Backups.** The list is in every backup, the encrypted one outside the home included, and a deleted entry stays in the old ones. A restore brings back the list of that day.
 - **X7 Nothing depends on it.** No list, a renamed one or one that cannot be read: the card and the chip say so, and everything else goes on. The health check does not look at it.
 - **X8 No message.** Nobody's phone rings because of an entry.
+- **X9 External is a choice, with a price.** A local calendar sends and fetches nothing.
+  An external one is read by Home Assistant's own integration: its provider sees the home's address and when it is read, and what is in the calendar comes into the home.
+  The address of a calendar is a password; it is never written into `household.yaml`, a log or the repository.
+- **X10 Everybody in the home sees every appointment,** on the page and in Home Assistant's own calendar page.
+- **X11 The wall shows nothing by itself.** With `appointments_on_wall: none`, the default, the wall's configuration names no calendar.
+  With `time` or `title` a visitor learns when somebody goes out, so both are a choice.
+  Home Assistant sends the state of every entity to every logged-in browser, the title among a calendar's attributes: `time` keeps a title off the screen, not out of the browser.
+- **X12 A title is a stranger's text,** because anybody can send an invitation.
+  The wall card folds it, cuts it at 60 characters and shows it as text.
+  No own card shows a place, a description or a link, and no template and no message gets a title.
+- **X13 No calendar of this kind steers the home.** `apply` refuses a calendar that `holiday.calendar` (H1) or `days_off.public_holidays` in `heating.yaml` names too: an invitation would otherwise change the temperatures.
+  The files are checked together.
+- **X14 The next one only.** A calendar's state knows one appointment, the current or the next, so an all-day one can hide a later one on the wall.
+  The chip says the earliest appointment with a time that starts later today, of all calendars, else that there is one all day, and is otherwise absent; it never says "nothing today".
+  A running appointment with a time shows no chip.
+- **X15 No reminder.** The phones do that.
+- **X16 Old news is marked.** If a calendar is unavailable, unknown or missing, the start view's card says so, and never "no appointments".
 
-### 24.3 The shopping list: configuration and entities
+### 24.3 The shopping list and the appointments: configuration and entities
 
 **The file** is `cave/household.yaml` in the state directory, applied as `cave/.applied/household.yaml` (sections 4.2 and 4.5), optional, version 1, validated by `./cave apply`, with each error named by its field, and checked again by the update's pre-check and by `cave restore`.
 Any other key is refused.
@@ -5090,10 +5117,20 @@ Any other key is refused.
 | Key | Meaning |
 |---|---|
 | `version` | `1`. |
-| `shopping` | Required: the `todo` entity of the list, such as `todo.shopping_list`. |
-| `shopping_on_wall` | Optional, default `true`: the chip on the wall and in the neon look. |
+| `shopping` | The `todo` entity of the list, such as `todo.shopping_list`. Required where `calendars` is not given. |
+| `shopping_on_wall` | Optional, default `true`: the chip on the wall and in the neon look. Refused without `shopping`. |
+| `calendars` | Optional: 1 to 6 `calendar` entities, each once, none that `heating.yaml` names (X13). |
+| `appointments_on_wall` | Optional, default `none`: `none`, `time` or `title`. Refused without `calendars`. |
 
-**The entities.** The system makes none. It reads the state of `shopping`, the number of open entries; the entries are in no attribute.
+**The entities.** The system makes none.
+It reads the state of `shopping`, the number of open entries; the entries are in no attribute.
+Of each calendar the wall card reads the state and the attributes `message`, `all_day`, `start_time` and `end_time`.
+
+**The page and the card.** The page `/cave-heating/appointments` is a subview with Home Assistant's `calendar` card as a list of the week; the start view has a card that opens it.
+
+**The automation.** With `calendars` the generator writes `cave/.automations/household.yaml` with one automation, `cave_household_calendars`: every hour from 06:00 to 22:00, 17 times a day, `homeassistant.update_entity` for the calendars, and never because of a start or a reload.
+A remote calendar is otherwise read once a day.
+Without `calendars` there is no such file.
 
 **Texts.**
 
@@ -5103,3 +5140,7 @@ Any other key is refused.
 | 5 to buy | 5 offen |
 | Nothing to buy | Nichts offen |
 | List not reachable. Look under Settings, Devices & services. | Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+| Appointments | Termine |
+| Next at 15:00 | Nächster um 15:00 Uhr |
+| Next today, all day | Heute, ganztägig |
+| Calendar not reachable. Look under Settings, Devices & services. | Kalender nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |

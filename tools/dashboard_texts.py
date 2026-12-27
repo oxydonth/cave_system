@@ -409,8 +409,18 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     ),
     "extras_household_name": _("Shopping list and appointments", "Einkaufsliste und Termine"),
     "extras_household_what": _(
-        "The file for the shopping list on the dashboards.",
-        "Die Datei für die Einkaufsliste auf den Übersichten.",
+        "The file for the shopping list and the appointments.",
+        "Die Datei für die Einkaufsliste und die Termine.",
+    ),
+    "extras_appointments_name": _("Appointments", "Termine"),
+    "extras_appointments_what": _(
+        "Shows the next 7 days of named calendars, on a page of their own.",
+        "Zeigt die nächsten 7 Tage benannter Kalender auf einer eigenen Seite.",
+    ),
+    "extras_appointments_wall_name": _("Appointments on the wall", "Termine an der Wand"),
+    "extras_appointments_wall_what": _(
+        "The next one of today on the wall: its time, or time and title.",
+        "Der nächste von heute an der Wand: die Uhrzeit, oder Uhrzeit und Titel.",
     ),
     "extras_shopping_name": _("Shopping list", "Einkaufsliste"),
     "extras_shopping_what": _(
@@ -998,6 +1008,12 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "List not reachable. Look under Settings, Devices & services.",
         "Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach.",
     ),
+    # --- the appointments ---
+    "appointments": _("Appointments", "Termine"),
+    "appointments_unreachable": _(
+        "Calendar not reachable. Look under Settings, Devices & services.",
+        "Kalender nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach.",
+    ),
     "parcels": _("Parcels", "Pakete"),
     "parcel_ready": _("ready for pickup", "abholbereit"),
     "parcel_not_delivered": _("could not be delivered", "nicht zugestellt"),
@@ -1583,6 +1599,8 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "List not reachable. Look under Settings, Devices & services.",
         "Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach.",
     ),
+    "wall_apptAt": _("Next at %s", "Nächster um %s Uhr"),
+    "wall_apptAllDay": _("Next today, all day", "Heute, ganztägig"),
     "wall_storm": _("Storm", "Sturm"),
     "wall_thunderstorm": _("Thunderstorm", "Gewitter"),
     "wall_rain": _("Heavy rain", "Starkregen"),

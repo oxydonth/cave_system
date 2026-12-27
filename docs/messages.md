@@ -1098,7 +1098,11 @@ table, then this page.
 | Battery types | Batterietypen |
 | Names each battery's type, so the forecast says what to buy. | Nennt den Typ jeder Batterie, damit die Vorschau sagt, was zu kaufen ist. |
 | Shopping list and appointments | Einkaufsliste und Termine |
-| The file for the shopping list on the dashboards. | Die Datei für die Einkaufsliste auf den Übersichten. |
+| The file for the shopping list and the appointments. | Die Datei für die Einkaufsliste und die Termine. |
+| Appointments | Termine |
+| Shows the next 7 days of named calendars, on a page of their own. | Zeigt die nächsten 7 Tage benannter Kalender auf einer eigenen Seite. |
+| Appointments on the wall | Termine an der Wand |
+| The next one of today on the wall: its time, or time and title. | Der nächste von heute an der Wand: die Uhrzeit, oder Uhrzeit und Titel. |
 | Shopping list | Einkaufsliste |
 | Shows how much is on the list, with a page that opens it. | Zeigt, wie viel auf der Liste steht, mit einer Seite, die sie öffnet. |
 | Shopping list on the wall | Einkaufsliste an der Wand |
@@ -1347,6 +1351,8 @@ table, then this page.
 | {count} to buy | {count} offen |
 | Nothing to buy | Nichts offen |
 | List not reachable. Look under Settings, Devices & services. | Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+| Appointments | Termine |
+| Calendar not reachable. Look under Settings, Devices & services. | Kalender nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
 | Parcels | Pakete |
 | ready for pickup | abholbereit |
 | could not be delivered | nicht zugestellt |
@@ -1640,6 +1646,8 @@ table, then this page.
 | to buy | offen |
 | Nothing to buy | Nichts offen |
 | List not reachable. Look under Settings, Devices & services. | Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+| Next at %s | Nächster um %s Uhr |
+| Next today, all day | Heute, ganztägig |
 | Storm | Sturm |
 | Thunderstorm | Gewitter |
 | Heavy rain | Starkregen |

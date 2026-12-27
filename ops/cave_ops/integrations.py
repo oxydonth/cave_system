@@ -20,7 +20,7 @@ and reloads. A reader looks ``ROWS`` up when it runs, never when it is imported.
 
 Not in the table: ``heating.yaml``, which is not optional and which every other file is judged
 against, and what only one command does for one row (``apply``'s and ``demo``'s radio set-up
-for the costs, the lamps', cameras' and TV's automations).
+for the costs, the lamps', cameras', TV's and household's automations).
 """
 
 from __future__ import annotations
@@ -289,11 +289,13 @@ HOUSEHOLD = Integration(
     applied=lambda paths: paths.household_applied,
     # The demo has no to-do list, so there is no such file: the demo goes without one.
     demo_source=Path("sim") / "demo" / "household.yaml",
-    validate=_validator("household", with_heating=False),
+    # Against heating.yaml: a calendar that steers the home is refused (concept 24, X13).
+    validate=_validator("household", with_heating=True),
     validation_result=_result("household"),
     store_applied=_store("household"),
-    stay="the shopping list stays",
+    stay="the shopping list and appointments stay",
     generator_flag="--household",
+    also_untouched=", the calendars' automation",
 )
 PLAN = Integration(
     key="plan",

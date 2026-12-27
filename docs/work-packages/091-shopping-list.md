@@ -1,6 +1,6 @@
 # WP91 — A shared shopping list and the day's appointments
 
-**State:** partly built. Step 0 (the guide) and step 1 are built; step 2 follows in a pull request of its own.
+**State:** built. Steps 0 to 2; the appointments are off until `household.yaml` names a calendar.
 
 **Depends on:** 58, 70, 79
 

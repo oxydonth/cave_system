@@ -133,6 +133,8 @@ TECHNICAL = frozenset(
         "theme_mode",
         "option",
         "kind",
+        "initial_view",
+        "show",
         "color",
         "id",
         "path",

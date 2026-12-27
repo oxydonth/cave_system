@@ -50,6 +50,8 @@ class Row:
     """Another file and a path in it that set the row up too."""
     wanted: object = None
     """The value that counts as set up; ``None``: anything but nothing, ``false`` or empty."""
+    off_value: str = ""
+    """A value that counts as not set up, such as ``none``."""
     switch: str | None = None
     """Its own switch, whose state the page shows."""
     off: str = "switched_off"
@@ -208,7 +210,11 @@ ROWS: Final[tuple[Row, ...]] = (
     _file("plan", _HEATING_GUIDE),
     _file("household", _SHOPPING_GUIDE),
     _in_file("shopping", "household", "shopping", _SHOPPING_GUIDE),
-    _in_file("shopping_wall", "household", "shopping_on_wall", _SHOPPING_GUIDE, default_on=True),
+    _in_file("shopping_wall", "household", "shopping_on_wall", _SHOPPING_GUIDE,
+             needs=("shopping",), default_on=True),
+    _in_file("appointments", "household", "calendars", _SHOPPING_GUIDE),
+    _in_file("appointments_wall", "household", "appointments_on_wall", _SHOPPING_GUIDE,
+             needs=("appointments",), off_value="none"),
     # --- about persons: never a state ---------------------------------------------------------
     _person("recipients", "recipients", _HEATING_GUIDE),
     _person("pollen", "pollen", "docs/weather-warnings.md", file="dwd"),
@@ -292,6 +298,11 @@ NEEDS: Final[Mapping[str, tuple[str, Callable[[Files], bool]]]] = {
         lambda files: files.get("lamps", {}).get("good_night") is not None,
     ),
     "welcome": ("`welcome`", lambda files: files.get("tv", {}).get("welcome") is not None),
+    "shopping": ("`shopping`", lambda files: bool(files.get("household", {}).get("shopping"))),
+    "appointments": (
+        "`calendars`",
+        lambda files: bool(files.get("household", {}).get("calendars")),
+    ),
 }  # fmt: skip
 """Per need, how the page names it (empty: a sentence of the text table, ``extras_need_<need>``)
 and whether it is met. The names are those of the validators' own messages."""
@@ -337,7 +348,7 @@ def places(row: Row, files: Files) -> list[Mapping[str, Any]]:
 def _counts(row: Row, value: Any) -> bool:
     if row.wanted is not None:
         return value is row.wanted
-    return value not in (None, False) and value != [] and value != ""
+    return value not in (None, False) and value not in ([], "", row.off_value)
 
 
 def configured(row: Row, files: Files) -> bool:
@@ -433,6 +444,8 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
         **_no(_FORMAT, "version"),
         "shopping": "shopping",
         "shopping_on_wall": "shopping_wall",
+        "calendars": "appointments",
+        "appointments_on_wall": "appointments_wall",
     },
     "household.Household": "read from KEYS",
     "cave_heating._TOP_KEYS": {

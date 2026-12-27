@@ -153,7 +153,7 @@ def test_the_validator_names_the_field(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str, field: str
 ) -> None:
     path = written(tmp_path, text)
-    assert household_file.main([str(path)]) == 1
+    assert household_file.main([str(path), "--heating", str(HEATING)]) == 1
     error = capsys.readouterr().err
     assert f'"{field}"' in error
     with pytest.raises(DashboardError):
@@ -162,11 +162,11 @@ def test_the_validator_names_the_field(
 
 @pytest.mark.parametrize("text", ["", "- a\n", "version: [\n"])
 def test_an_unreadable_file_is_refused(tmp_path: Path, text: str) -> None:
-    assert household_file.main([str(written(tmp_path, text))]) == 1
+    assert household_file.main([str(written(tmp_path, text)), "--heating", str(HEATING)]) == 1
 
 
 def test_the_validator_accepts_the_file(capsys: pytest.CaptureFixture[str]) -> None:
-    assert household_file.main([str(HOUSEHOLD)]) == 0
+    assert household_file.main([str(HOUSEHOLD), "--heating", str(HEATING)]) == 0
     assert "is valid" in capsys.readouterr().out
     assert household_file.main([]) == 2
 

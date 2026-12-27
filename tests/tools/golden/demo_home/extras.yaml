@@ -248,7 +248,7 @@ views:
         `cave/plan.yaml` · Guide: `docs/dashboard-and-notifications.md`
 
         **Shopping list and appointments** · Not set up
-        The file for the shopping list on the dashboards.
+        The file for the shopping list and the appointments.
         `cave/household.yaml` · Guide: `docs/shopping-list.md`
   - type: grid
     cards:
