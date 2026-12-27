@@ -1588,6 +1588,8 @@ CameraState = tuple[str, tuple[tuple[str, str], ...]]
 CAMERA_STATES: tuple[CameraState, ...] = (
     # A camera off the network is not reachable whatever its switch still says.
     ("not_reachable", (("network", "not_home"),)),
+    # Set to watch, but its movements cannot arrive (rule C11): at once, without the 15 minutes.
+    ("reports_nothing", (("detection", "on"), ("motion", "unavailable"))),
     ("watching", (("detection", "on"),)),
     ("paused", (("detection", "off"), ("pause", "on"))),
     ("not_watching", (("detection", "off"),)),
@@ -1598,6 +1600,7 @@ camera and its state. The camera's card and its button on the floor plan are bot
 table; the wall card has the rule in its own code, and a test compares the two."""
 CAMERA_WORDS = {
     "not_reachable": "camera_not_reachable",
+    "reports_nothing": "camera_reports_nothing",
     "watching": "camera_watching",
     "paused": "camera_paused_state",
     "not_watching": "camera_not_watching",
@@ -1610,6 +1613,7 @@ def camera_states(camera: camera_file.Camera) -> list[CameraState]:
     entities = {
         "network": camera.network,
         "detection": camera.detection,
+        "motion": camera.motion,
         "pause": camera_file.PAUSE,
     }
     return [
@@ -1635,9 +1639,9 @@ def _camera_words(camera: camera_file.Camera) -> str:
 
 
 def _away_or_watching(camera: camera_file.Camera) -> tuple[tuple[str, str], ...]:
-    """When the start view, the wall and the neon look show a camera: while one of these holds.
-    Nobody is home, or its detection is on although somebody is, so that a camera that could not
-    be switched off is not hidden (rules C3 and C8)."""
+    """When the start view shows a camera: while one of these holds. Nobody is home, or its
+    detection is on although somebody is, so that a camera that could not be switched off is not
+    hidden (rules C3 and C8)."""
     return ((OCCUPIED, "off"), (camera.detection, "on"))
 
 
@@ -5921,11 +5925,10 @@ def wall_card(home: Home, files: Loaded) -> Card:
         ],
     }
     if cameras is not None and cameras.cameras:
-        # Shown only while the occupancy sensor is off; a tap opens the live view, nothing else.
-        found["occupied"] = OCCUPIED
+        # Always shown; a tap opens the live view, nothing else.
         found["camera_pause"] = camera_file.PAUSE
         found["cameras"] = [
-            {"name": camera.name, "detection": camera.detection}
+            {"name": camera.name, "detection": camera.detection, "motion": camera.motion}
             | ({"live": camera.live} if camera.live else {})
             | ({"network": camera.network} if camera.network else {})
             for camera in cameras.cameras
@@ -5985,7 +5988,7 @@ def wall_dashboard(home: Home, files: Loaded | None = None, look: Look = WALL) -
     views: list[dict[str, Any]] = [{"title": _t(look.title), "path": look.path, "type": "panel"}]
     if look.plan_card and plan is not None and not plan.outdated and card["type"] == look.card:
         floors = _contained(
-            lambda loaded: plan_card(plan, home, loaded, on_wall=True) | {"type": look.plan_card},
+            lambda loaded: plan_card(plan, home, loaded) | {"type": look.plan_card},
             files,
             "plan",
         )
@@ -6027,10 +6030,9 @@ def _numbers(values: Sequence[float]) -> list[int | float]:
     return [_plain(value) for value in values]
 
 
-def plan_camera(camera: camera_file.Camera, at: plan_file.Point, on_wall: bool) -> Card:
+def plan_camera(camera: camera_file.Camera, at: plan_file.Point) -> Card:
     """A camera's button on the floor plan: what it can be, in words and with the conditions of
-    the camera's card, and what a tap opens (nothing without ``live``, as on that card). On the
-    neon look, a wall's screen, it is there only while the wall card shows the camera."""
+    the camera's card, and what a tap opens (nothing without ``live``, as on that card)."""
     found: Card = {"name": camera.name, "at": _numbers(at)}
     if camera.live is not None:
         found["live"] = camera.live
@@ -6039,14 +6041,12 @@ def plan_camera(camera: camera_file.Camera, at: plan_file.Point, on_wall: bool) 
         | ({"when": [list(one) for one in when]} if when else {})
         for kind, when in camera_states(camera)
     ]
-    if on_wall:
-        found["shown_while"] = [list(one) for one in _away_or_watching(camera)]
     return found
 
 
-def plan_card(plan: plan_file.Plan, home: Home, files: Loaded, on_wall: bool = False) -> Card:
+def plan_card(plan: plan_file.Plan, home: Home, files: Loaded) -> Card:
     """The plan card's configuration: the file's geometry with every entity derived from the ids
-    it names. ``on_wall`` for the neon look's plan (``plan_camera``)."""
+    it names."""
     lamps, laundry, cameras, tv = files.lamps, files.laundry, files.cameras, files.tv
     heated = {room.id: room for room in home.rooms}
     watched = {room.id: room for room in home.watched_rooms}
@@ -6114,7 +6114,7 @@ def plan_card(plan: plan_file.Plan, home: Home, files: Loaded, on_wall: bool = F
             }
         if floor.cameras and seen:
             entry["cameras"] = [
-                plan_camera(seen[item.id], item.at, on_wall) for item in floor.cameras
+                plan_camera(seen[item.id], item.at) for item in floor.cameras
             ]
         if floor.labels:
             entry["labels"] = [

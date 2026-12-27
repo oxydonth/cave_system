@@ -1436,6 +1436,7 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     "no_source": _("no source", "keine Quelle"),
     # --- the cameras' cards ---
     "camera_watching": _("watching", "beobachtet"),
+    "camera_reports_nothing": _("reports nothing", "meldet nichts"),
     "camera_paused_state": _("paused", "pausiert"),
     "camera_not_watching": _("not watching", "beobachtet nicht"),
     "camera_not_reachable": _("not reachable", "nicht erreichbar"),

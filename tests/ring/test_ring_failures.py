@@ -147,8 +147,9 @@ async def test_the_subscription_of_the_pushes_is_renewed_twice_a_day(ring: Ring)
 async def test_after_a_failed_start_of_the_push_receiver_a_reload_is_needed(
     ring: Ring, answer: str
 ) -> None:
-    """docs/cameras.md, "The limits", says to look at the motion entity and to reload. If this test
-    fails because the integration tries again by itself, take that out of the guide."""
+    """docs/cameras.md, "The limits": the motion entity stays unavailable until the integration is
+    loaded anew, the card says so and rule C11 tells it. If this test fails because the integration
+    tries again by itself, take that out of the guide."""
     cloud = ring.cloud
     if answer == "no registration":
         ring.google.registers = False
@@ -165,8 +166,11 @@ async def test_after_a_failed_start_of_the_push_receiver_a_reload_is_needed(
     assert ring.google.logins == 0
     assert ring.state(MOTION) == "unavailable"
     assert ring.state(DETECTION) == "on"
-    assert card(ring.hass) == "**Hall**: watching"
-    assert ring.sent == []
+    assert card(ring.hass) == "**Hall**: reports nothing"
+    assert ring.messages() == [
+        "Hall cannot report movements at the moment. In Home Assistant, reload the camera's "
+        "integration (Settings, Devices & services)."
+    ] * len(RECIPIENTS)
 
     await ring.hass.config_entries.async_reload(ring.entry.entry_id)
     await ring.connected()

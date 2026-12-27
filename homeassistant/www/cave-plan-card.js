@@ -68,7 +68,7 @@ button.r{pointer-events:auto}
 @container (max-width:520px){.r.up .v{justify-content:flex-start}.r.down .v{justify-content:flex-end}}   /* clear of a machine in the room */
 @media (max-width:600px){.sw.pill{padding:0 10px;gap:5px;font-size:12px}.sw.pill ha-icon{--mdc-icon-size:20px}}
 .tvl{position:absolute;transform:translate(-50%,max(24px,3cqw));font-size:clamp(10px,1.7cqw,13px);white-space:nowrap;color:var(--ink2);background:rgba(20,16,38,.85);padding:0 .35em;border-radius:.4em;pointer-events:none}.tvl[hidden]{display:none}@container (max-width:520px){.tvl{display:none}}   /* no room for the word: the struck icon and a tap say it */
-.sw[hidden]{display:none}.cam.na{opacity:1;border:2px dashed #ff9ea6}   /* a camera: watching filled with an eye, paused with a pause sign, lost struck out and dashed */
+.sw[hidden]{display:none}.cam.na{opacity:1;border:2px dashed #ff9ea6}   /* a camera: watching filled with an eye, paused with a pause sign; lost or reporting nothing struck out and dashed, with the word */
 .cam i{position:absolute;right:-9px;bottom:-9px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#f4f1fa;border:2px solid #14102a}.cam i ha-icon,.cam.on i ha-icon{--mdc-icon-size:14px;color:#14102a}
 .dev{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:4px;min-width:44px;font-size:clamp(11px,2cqw,15px);line-height:1.2;color:var(--ink2);white-space:nowrap;text-align:center}
 .dev i{width:max(48px,7cqw);height:max(48px,7cqw);border-radius:50%;display:grid;place-items:center;background:rgba(20,16,38,.75);border:1px solid rgba(255,255,255,.22)}.dev ha-icon{--mdc-icon-size:max(28px,4cqw)}
@@ -198,11 +198,11 @@ class CavePlanCard extends HTMLElement {
     c.floors.forEach((f, i) => (f.cameras || []).forEach((k, j) => {
       const id = `${i}-${j}`, holds = ([entity, state]) => this._st(entity)?.state === state, b = this.$(`[data-cam="${id}"]`), word = this.$(`[data-caml="${id}"]`);
       const is = (k.states || []).find(s => (s.when || []).every(holds)) || {state: "not_reachable", word: this._t("unreachable")};
-      const shown = !k.shown_while || k.shown_while.some(holds), lost = is.state === "not_reachable", said = `${k.name}: ${is.word}`;
+      const lost = ["not_reachable", "reports_nothing"].includes(is.state), said = `${k.name}: ${is.word}`;
       const sign = is.state === "watching" ? "mdi:eye" : is.state === "paused" ? "mdi:pause" : "";
-      b.hidden = !shown; b.classList.toggle("on", is.state === "watching"); b.classList.toggle("na", lost); b.setAttribute("aria-label", said); b.title = said;
+      b.classList.toggle("on", is.state === "watching"); b.classList.toggle("na", lost); b.setAttribute("aria-label", said); b.title = said;
       this._put("cam" + id, b, `<ha-icon icon="${lost ? "mdi:cctv-off" : "mdi:cctv"}"></ha-icon>${sign ? `<i><ha-icon icon="${sign}"></ha-icon></i>` : ""}`);
-      word.hidden = !shown || !lost; this._put("caml" + id, word, esc(is.word));
+      word.hidden = !lost; this._put("caml" + id, word, esc(is.word));
     }));
     for (const x of this.$$("[data-glow]")) x.setAttribute("opacity", this._st(x.dataset.glow)?.state === "on" ? 1 : 0);
   }

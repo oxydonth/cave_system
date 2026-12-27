@@ -242,13 +242,8 @@ def heating_plan_card(home: str) -> dict[str, Any]:
 
 
 def on_the_wall(plan_card: dict[str, Any]) -> dict[str, Any]:
-    """The Plan tab's card as the neon look has it: with the tabs, and each camera only while the
-    wall card shows it (nobody is home, or it still watches)."""
-    card = copy.deepcopy(plan_card) | {"type": "custom:cave-neon-plan-card", "tabs": TABS}
-    for camera in (one for floor in card["floors"] for one in floor.get("cameras", [])):
-        (watching,) = [s for s in camera["states"] if s["state"] == "watching"]
-        camera["shown_while"] = [["binary_sensor.cave_home_occupied", "off"], *watching["when"]]
-    return card
+    """The Plan tab's card as the neon look has it: with the tabs."""
+    return copy.deepcopy(plan_card) | {"type": "custom:cave-neon-plan-card", "tabs": TABS}
 
 
 def expected_neon(wall: dict[str, Any], plan_card: dict[str, Any] | None) -> dict[str, Any]:
@@ -303,8 +298,8 @@ def test_every_golden_homes_two_wall_dashboards_differ_in_name_and_card_type_onl
 
 @pytest.mark.parametrize("home", PLAN_GOLDENS)
 def test_the_neon_plan_is_the_heating_dashboards_plan_card_with_tabs(home: str) -> None:
-    """The same geometry and the same entities to switch as on the Plan tab: only the type, the
-    tabs and when a camera shows differ (both keep `grid_options`)."""
+    """The same geometry and the same entities to switch as on the Plan tab: only the type and the
+    tabs differ (both keep `grid_options`)."""
     views = yaml.safe_load(rendered_wall(home, NEON))["views"]
     (card,) = views[1]["cards"]
     assert card == on_the_wall(heating_plan_card(home))

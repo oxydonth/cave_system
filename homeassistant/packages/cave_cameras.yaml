@@ -1,4 +1,4 @@
-# The indoor camera's helpers (concept section 20, work packages 74 and 112). "Camera paused": on means
+# The indoor camera's helpers (concept section 20, work packages 74, 112 and 116). "Camera paused": on means
 # no detection and no message, for a visitor who stays alone or a pet sitter. It has no `initial`,
 # so it is off the first time and keeps its state across restarts: the camera works after the
 # installation, and the nightly update does not end a pause. The automations that read it are made
@@ -15,5 +15,11 @@ input_boolean:
 input_text:
   cave_camera_told:
     name: Cameras told as not reachable
+    icon: mdi:cctv-off
+    max: 255
+  # Which cameras were told as unable to report movements (rule C11), a short key per camera. Written
+  # by each camera's automation for that rule.
+  cave_camera_silent_told:
+    name: Cameras told as reporting nothing
     icon: mdi:cctv-off
     max: 255

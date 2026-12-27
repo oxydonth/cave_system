@@ -536,6 +536,11 @@ def test_a_cameras_button_has_its_states_from_the_ids_the_files_name() -> None:
                 "word": "not reachable",
                 "when": [["device_tracker.door_camera", "not_home"]],
             },
+            {
+                "state": "reports_nothing",
+                "word": "reports nothing",
+                "when": [[detection, "on"], ["event.door_camera_motion", "unavailable"]],
+            },
             {"state": "watching", "word": "watching", "when": [[detection, "on"]]},
             {"state": "paused", "word": "paused", "when": [[detection, "off"], [PAUSE, "on"]]},
             {"state": "not_watching", "word": "not watching", "when": [[detection, "off"]]},
@@ -545,6 +550,7 @@ def test_a_cameras_button_has_its_states_from_the_ids_the_files_name() -> None:
     # Without `live` nothing to open, without `network` no tracker, as on the camera's own card.
     assert "live" not in cellar
     assert [state["state"] for state in cellar["states"]] == [
+        "reports_nothing",
         "watching",
         "paused",
         "not_watching",
@@ -552,9 +558,8 @@ def test_a_cameras_button_has_its_states_from_the_ids_the_files_name() -> None:
     ]
 
 
-def test_only_the_neon_looks_plan_hides_a_camera_while_somebody_is_home(tmp_path: Path) -> None:
-    """As the camera's cards: always on More, on the wall only while nobody is home or while it
-    still watches."""
+def test_every_look_of_the_plan_always_has_the_cameras(tmp_path: Path) -> None:
+    """The neon look too, a wall's screen: a camera is not hidden while somebody is home."""
     output = tmp_path / "heating.yaml"
     arguments = [str(HOME / "heating.yaml"), str(output)]
     for name in ("lamps", "laundry", "cameras", "plan"):
@@ -567,10 +572,15 @@ def test_only_the_neon_looks_plan_hides_a_camera_while_somebody_is_home(tmp_path
     tab = _cards(yaml.safe_load(output.read_text()))[0]
     alone = yaml.safe_load((tmp_path / "floor_plan.yaml").read_text())["views"][0]["cards"][0]
     neon = yaml.safe_load((tmp_path / "neon.yaml").read_text())["views"][1]["cards"][0]
-    assert [camera.get("shown_while") for camera in cameras(tab) + cameras(alone)] == [None] * 4
-    assert [camera["shown_while"] for camera in cameras(neon)] == [
-        [[OCCUPIED, "off"], ["switch.door_detection", "on"]],
-        [[OCCUPIED, "off"], ["switch.cellar_detection", "on"]],
+    assert cameras(neon) == cameras(tab) == cameras(alone)
+    assert "shown_while" not in str(cameras(neon))
+    assert [state["state"] for state in cameras(neon)[0]["states"]] == [
+        "not_reachable",
+        "reports_nothing",
+        "watching",
+        "paused",
+        "not_watching",
+        "not_reachable",
     ]
 
 
@@ -600,6 +610,7 @@ def test_the_buttons_words_are_those_of_the_file_language() -> None:
     (card,) = yaml.safe_load(text)["views"][0]["cards"]
 
     assert [state["word"] for state in card["floors"][1]["cameras"][0]["states"]] == [
+        "meldet nichts",
         "beobachtet",
         "pausiert",
         "beobachtet nicht",
