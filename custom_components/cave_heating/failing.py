@@ -49,7 +49,7 @@ WORDS: Final[dict[str, str]] = {
     "the window guess": "failing_window_guess",
     "the holiday mode": "failing_holiday",
     "the mould guard": "failing_mould",
-    "the question about a new device": "failing_new_device",
+    "the question about a new phone": "failing_new_phone",
     "the summer hints": "failing_summer_hints",
     "the airing reminder": "failing_airing",
     "the dry-air hint": "failing_dry_air",

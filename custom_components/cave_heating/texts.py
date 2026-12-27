@@ -636,7 +636,7 @@ TEXTS: Final = {
     ),
     "failing_holiday": both("Holiday", "Urlaub"),
     "failing_mould": both("Mould protection", "Schimmelschutz"),
-    "failing_new_device": both("Question about a new device", "Frage bei einem neuen Gerät"),
+    "failing_new_phone": both("Question about a new phone", "Frage bei einem neuen Handy"),
     "failing_summer_hints": both("Summer hints", "Sommerhinweise"),
     "failing_airing": both("Airing reminder", "Lüftungs-Erinnerung"),
     "failing_dry_air": both("Dry air", "Hinweis bei trockener Luft"),

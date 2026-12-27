@@ -229,7 +229,7 @@ table, then this page.
 | Window guess from a room sensor | Fenstervermutung per Raumsensor |
 | Holiday | Urlaub |
 | Mould protection | Schimmelschutz |
-| Question about a new device | Frage bei einem neuen Gerät |
+| Question about a new phone | Frage bei einem neuen Handy |
 | Summer hints | Sommerhinweise |
 | Airing reminder | Lüftungs-Erinnerung |
 | Dry air | Hinweis bei trockener Luft |
