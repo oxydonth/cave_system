@@ -51,8 +51,8 @@ apt_timers() {
 
 # The loop waits for the lock of the package lists, which DPkg::Lock::Timeout does not cover: at
 # most 30 turns of 10 s (the step is tried three times, so a quarter of an hour of waiting at
-# most, plus the updates' own time). Error-Mode=any makes a mirror that fails an error here, where apt would otherwise only
-# warn and upgrade by old lists.
+# most, plus the updates' own time). Error-Mode=any makes a mirror that fails an error here, where
+# apt would otherwise only warn and upgrade by old lists.
 update_the_system() {
   vm 'updated=
       for _ in $(seq 30); do
