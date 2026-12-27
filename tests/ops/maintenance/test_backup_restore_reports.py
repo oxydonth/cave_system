@@ -986,7 +986,8 @@ def test_write_atomic_gives_the_file_its_mode(tmp_path):
 # ---------------------------------------------------- restore: the logins of the backup's day
 OLD_LOGINS = (
     "It brought back the passwords and sign-ins of the backup's day: change again what you changed "
-    "since, and end a lost phone's sign-in again (docs/when-a-secret-leaks.md)."
+    "in Home Assistant or on the server since, enter again what you changed at the FRITZ!Box, a "
+    "device or a provider, and end a lost phone's sign-in again (docs/when-a-secret-leaks.md)."
 )
 
 

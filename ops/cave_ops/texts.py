@@ -850,10 +850,13 @@ _add(
 _add(
     "restore.old_logins",
     " It brought back the passwords and sign-ins of the backup's day: change again what you "
-    "changed since, and end a lost phone's sign-in again (docs/when-a-secret-leaks.md).",
-    " Damit gelten wieder die Passwörter und Anmeldungen vom Tag der Sicherung: Ändere "
-    "Passwörter, die du seitdem geändert hast, noch einmal, und beende die Anmeldung eines "
-    "verlorenen Handys erneut (docs/when-a-secret-leaks.md).",
+    "changed in Home Assistant or on the server since, enter again what you changed at the "
+    "FRITZ!Box, a device or a provider, and end a lost phone's sign-in again "
+    "(docs/when-a-secret-leaks.md).",
+    " Damit gelten wieder die Passwörter und Anmeldungen vom Tag der Sicherung: Passwörter, "
+    "die du seitdem in Home Assistant oder am Server geändert hast, ändere noch einmal. Die an "
+    "der FRITZ!Box, einem Gerät oder beim Anbieter geänderten gib neu ein. Beende die Anmeldung "
+    "eines verlorenen Handys erneut (docs/when-a-secret-leaks.md).",
 )
 _add(
     "restore.data_moved",
