@@ -266,6 +266,31 @@ class CaveWallCard extends HTMLElement {
     const tail = next ? `${this._t(next.carrier)} ${when}` : n ? this._t("onWay") : "";
     return [goChip("pk", this._c.parcels.path, "mdi:package-variant-closed", tail ? `${head} · ${tail}` : head)];
   }
+  // The shopping list's number (concept 24, X3): never an entry, and only a way to the list's page.
+  _shopping() {
+    if (!this._c.shopping) return [];
+    const n = num(this._st(this._c.shopping.entity)?.state);
+    const text = n === null ? this._t("shopLost") : n ? `${n} ${this._t("shopBuy")}` : this._t("shopNone");
+    return [goChip("shop", this._c.shopping.path, "mdi:cart", text)];
+  }
+  // The next appointment of today (concept 24.3, X11, X12, X14): its time, or with the title as
+  // text, folded and cut; else no chip. The entity holds only the current or next one, so it is
+  // never "nothing today".
+  _appointments() {
+    const a = this._c.appointments; if (!a) return [];
+    const today = day(0), at = `${today} ${new Date().toTimeString().slice(0, 5)}`; let next, allDay;
+    for (const id of a.entities) {
+      const s = this._st(id), x = s?.attributes; if (!x?.start_time || !this._live(s)) continue;
+      const start = String(x.start_time);  // "YYYY-MM-DD HH:MM:SS", as Home Assistant writes it
+      if (x.all_day) { if (start.slice(0, 10) <= today && today < String(x.end_time).slice(0, 10)) allDay ||= x; }
+      else if (start.startsWith(today) && start.slice(0, 16) > at && !(next && next.start_time < start)) next = x;
+    }
+    const x = next || allDay; if (!x) return [];
+    const when = next ? this._t("apptAt").replace("%s", String(x.start_time).slice(11, 16)) : this._t("apptAllDay");
+    const title = [...(a.show === "title" ? String(x.message || "").replace(/\s+/g, " ").trim() : "")];
+    const said = title.length > 60 ? `${title.slice(0, 59).join("")}…` : title.join("");
+    return [goChip("appt", a.path, "mdi:calendar", said ? `${when} · ${said}` : when)];
+  }
   // One chip while a collection is today or tomorrow, or no date is left (concept section 21.3): the bins' names.
   _bins() {
     const s = this._c.bins && this._st(this._c.bins.entity);
@@ -310,7 +335,7 @@ class CaveWallCard extends HTMLElement {
       const s = this._st(m.entity), v = s && MACHINE.includes(s.state), cls = !v ? "off" : {running: "run", done: "on", stopped: "warn", idle: "off"}[s.state];
       const word = v ? this._t(s.state) : this._t("unreachable");
       return `<button class="chip glass ${cls}" data-more="${esc(m.entity)}"><ha-icon icon="${esc(m.icon)}"></ha-icon>${esc(m.name)} ${esc(word)}${v && s.state === "running" && s.attributes.started ? ` · ${esc(this._since(s.attributes.started))}` : ""}</button>`; });
-    this._put(this.$(".people"), people.concat(machines, this._bins(), this._parcels()).join(""));
+    this._put(this.$(".people"), people.concat(machines, this._bins(), this._parcels(), this._shopping(), this._appointments()).join(""));
     const warn = (c.alerts || []).filter(a => ALERTS[a.kind] && (this._n(a.entity) || 0) > 0)
       .map(a => `<button class="chip glass warn" data-go="${esc(c.maintenance_path)}"><ha-icon icon="${ALERTS[a.kind]}"></ha-icon>${esc(this._t(a.kind))}</button>`).join("");
     const w = this._st(c.weather), weather = w && WEATHER[w.state] ? `<button class="chip glass wx" data-more="${esc(c.weather)}"><ha-icon icon="${WEATHER[w.state]}"></ha-icon>${esc(this._t(w.state))} ${esc(this._fmt(num(w.attributes.temperature)))} °C</button>` : "";

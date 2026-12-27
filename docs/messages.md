@@ -861,6 +861,7 @@ table, then this page.
 | bins validator | der Mülltonnendatei |
 | batteries validator | der Batteriedatei |
 | dwd validator | der Wetterwarnungsdatei |
+| household validator | der Haushaltsdatei |
 | plan validator | der Grundrissdatei |
 | CAVE_BACKUP_KEEP={value} in .env must be a whole number of at least 1 | CAVE_BACKUP_KEEP={value} in .env muss eine ganze Zahl ab 1 sein |
 | CAVE_BACKUP_KEEP_WEEKS={value} in .env must be a whole number of at least 0 | CAVE_BACKUP_KEEP_WEEKS={value} in .env muss eine ganze Zahl ab 0 sein |
@@ -1102,6 +1103,16 @@ table, then this page.
 | Says weeks ahead which battery to buy. | Sagt Wochen vorher, welche Batterie zu kaufen ist. |
 | Battery types | Batterietypen |
 | Names each battery's type, so the forecast says what to buy. | Nennt den Typ jeder Batterie, damit die Vorschau sagt, was zu kaufen ist. |
+| Shopping list and appointments | Einkaufsliste und Termine |
+| The file for the shopping list and the appointments. | Die Datei für die Einkaufsliste und die Termine. |
+| Appointments | Termine |
+| Shows the next 7 days of named calendars, on a page of their own. | Zeigt die nächsten 7 Tage benannter Kalender auf einer eigenen Seite. |
+| Appointments on the wall | Termine an der Wand |
+| The next one of today on the wall: its time, or time and title. | Der nächste von heute an der Wand: die Uhrzeit, oder Uhrzeit und Titel. |
+| Shopping list | Einkaufsliste |
+| Shows how much is on the list, with a page that opens it. | Zeigt, wie viel auf der Liste steht, mit einer Seite, die sie öffnet. |
+| Shopping list on the wall | Einkaufsliste an der Wand |
+| The number on the wall dashboard. A tap opens the list. | Die Anzahl auf der Wandübersicht. Ein Tipp öffnet die Liste. |
 | TV | Fernseher |
 | Shows the TV's state and lets you switch it off. | Zeigt den Zustand des Fernsehers und lässt ihn ausschalten. |
 | Messages on the TV | Meldungen am Fernseher |
@@ -1342,6 +1353,12 @@ table, then this page.
 | {task}: {count} of {every} hours since {day} | {task}: {count} von {every} Stunden seit {day} |
 | due now | jetzt fällig |
 | Is it done? The count begins at zero again. | Ist es erledigt? Die Zählung beginnt wieder bei null. |
+| Shopping list | Einkaufsliste |
+| {count} to buy | {count} offen |
+| Nothing to buy | Nichts offen |
+| List not reachable. Look under Settings, Devices & services. | Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+| Appointments | Termine |
+| Calendar not reachable. Look under Settings, Devices & services. | Kalender nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
 | Parcels | Pakete |
 | ready for pickup | abholbereit |
 | could not be delivered | nicht zugestellt |
@@ -1632,6 +1649,11 @@ table, then this page.
 | UPS | UPS |
 | Amazon | Amazon |
 | No bin dates left | Keine Abholtermine mehr |
+| to buy | offen |
+| Nothing to buy | Nichts offen |
+| List not reachable. Look under Settings, Devices & services. | Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+| Next at %s | Nächster um %s Uhr |
+| Next today, all day | Heute, ganztägig |
 | Storm | Sturm |
 | Thunderstorm | Gewitter |
 | Heavy rain | Starkregen |

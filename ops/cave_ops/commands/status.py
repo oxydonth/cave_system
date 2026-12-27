@@ -1,6 +1,7 @@
 """``cave status``: what is installed, whether it is healthy, how the last update and backup went,
 and whether ``heating.yaml``, and ``lamps.yaml``, ``laundry.yaml``, ``cameras.yaml``,
-``tv.yaml`` and ``plan.yaml`` in a home with lamps, laundry, cameras, a TV or a floor plan, has
+``tv.yaml``, ``household.yaml`` and ``plan.yaml`` in a home with lamps, laundry, cameras, a TV,
+a list or calendar, or a floor plan, has
 changes that were not applied.
 
 Read-only and without the lock, so it also answers while an update runs, and as the service user
