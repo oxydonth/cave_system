@@ -26,7 +26,6 @@ import argparse
 import datetime
 import json
 import os
-import sqlite3
 import tarfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +38,7 @@ from ..lock import LockBusy
 from ..notify import BACKUP_WAITS, can_wait, notify
 from ..texts import Text, join, msg, word
 from . import _archives, _places, _releases, _server
+from . import _update_button as button
 from ._common import require_initialised
 from ._update_state import load as load_update_record
 
@@ -170,9 +170,9 @@ def _alert(ctx: Context, headline: str) -> None:
 
 
 def _release(ctx: Context) -> tuple[str, str | None]:
-    described = _server.git(ctx, "describe", "--tags", "--always", "--dirty")
+    described = button.describe(ctx, _server.git, "--dirty")
     merged = _server.git(ctx, "tag", "--list", _releases.TAG_PATTERN, "--merged", "HEAD")
-    tag = _releases.newest(merged.stdout.split()) if merged.ok else None
+    tag = _releases.newest(merged.stdout.split(), _releases.day(ctx.wall())) if merged.ok else None
     return (described.stdout.strip() if described.ok else "unknown"), (tag.tag if tag else None)
 
 
@@ -210,6 +210,7 @@ def write_archive(ctx: Context, target: Path) -> dict[str, Any]:
             databases,
             unreadable,
             left_out,
+            ctx.runner,
         )
         manifest: dict[str, Any] = {
             "format": _archives.FORMAT,
@@ -349,7 +350,7 @@ class _Backup:
             archive = directory / name
             os.replace(partial, archive)
             partial = None
-        except (OSError, sqlite3.Error, tarfile.TarError, CaveError) as error:
+        except (OSError, tarfile.TarError, CaveError) as error:
             if partial is not None:
                 partial.unlink(missing_ok=True)
             if _places.full(error):

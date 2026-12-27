@@ -483,6 +483,14 @@ _add(
     "versucht es wieder.",
 )
 _add(
+    "update.held_long",
+    "every run for more than three days found a thermostat held, now {thermostats}, so this update "
+    "no longer waited for `cave device-check`; the room's target is sent once Home Assistant runs",
+    "Seit mehr als drei Tagen war bei jedem Lauf ein Thermostat angehalten, jetzt {thermostats}. "
+    "Deshalb hat dieses Update nicht mehr auf `cave device-check` gewartet. Sobald Home Assistant "
+    "läuft, bekommt das Thermostat die Solltemperatur des Raums",
+)
+_add(
     "update.export_failed",
     "Not updating to {release}: exporting it failed: {cause}.",
     "Kein Update auf {release}: Der Export ist fehlgeschlagen: {cause}.",
@@ -1410,9 +1418,11 @@ _add(
     "ist für Gruppe oder andere beschreibbar (Modus {mode})",
 )
 _add(
-    "error.sqlite_check",
-    "the copy of {source} failed SQLite's check: {verdict}",
-    "Die Kopie von {source} hat die Prüfung von SQLite nicht bestanden: {verdict}",
+    "error.not_confined",
+    "the databases can only be copied by a process without root and without the network, and that "
+    "one could not be started: {cause}",
+    "Die Datenbanken kopiert nur ein Prozess ohne Root-Rechte und ohne Netz, und der ließ sich "
+    "nicht starten: {cause}",
 )
 _add(
     "error.git_failed",

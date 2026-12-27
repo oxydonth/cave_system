@@ -76,6 +76,30 @@ checkout's, and once when they are the checkout's again. Not while an update run
 skipped then): the checkout moves first and the host's files stay where they were. It installs
 nothing. Without a memory that can be written, as for the others, the alert repeats.
 
+Each run that is not skipped also looks at whether this server follows the releases, which the
+update itself tells only through Home Assistant or not at all: it alerts once, at once, when a
+newer release has been waiting here for more than three days, whatever the reason (postponed,
+refused by a check, failed, the nightly timer not running), unless ``CAVE_AUTO_UPDATE`` is off,
+where waiting is the owner's choice; and once when nobody has been able to look for a release for
+more than three days (GitHub does not answer, the timers do not run), whatever
+``CAVE_AUTO_UPDATE`` says; and once each when that is over. It asks the checkout, whose tags the
+nightly update and the release check fetch, and the release file; it fetches nothing.
+
+A release waits from the first run that sees it here with automatic updates switched on
+(``Memory.releases_waiting``), not from the date in its tag: one that comes with the internet after
+days without, or is there when automatic updates are switched on, has its three days before it.
+Each has its own time, and the one that has waited longest counts, so that a new release every day
+does not hide that none is installed. One that the owner passed over is not waited for
+(``_update_state.passed_over``); one that failed is, although the update skips it: the server does
+not follow the releases until it installs a newer one. While ``CAVE_AUTO_UPDATE`` is off, what was
+alerted about a waiting release is forgotten too.
+
+A look is measured from the release file's ``checked``. Both are measured from no earlier than
+``Memory.release_watching``, which starts as ``Memory.os_watching`` does. Without a memory that can
+be written, what it held before and the release file alone decide, and the alert repeats, as for
+the others; since when a release waits that it does not hold is not known, and the watch says
+nothing about it.
+
 With ``CAVE_OFFSITE_TO`` set, each run that is not skipped also reads the record of ``cave
 offsite`` (``offsite.py``) and tells what that command cannot tell itself: once that it has not
 finished a run for three nights, and once that no test of the copy outside the home has succeeded
@@ -88,6 +112,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import functools
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -100,6 +125,7 @@ from ..records import ahead_of_clock, clear_stopped, stopped
 from . import _archives, _server
 from . import _host_files as host_files
 from . import _os_updates as os_updates
+from . import _update_button as button
 from . import _update_state as state
 from ._common import require_initialised
 
@@ -143,6 +169,11 @@ OFFSITE_NOT_RUN = 74 * 60 * 60
 run's own time."""
 OFFSITE_NOT_TESTED = 40 * 86400
 """The test is monthly and tried again the next night when it could not finish."""
+RELEASE_WAITS = 3 * 86400
+"""How long a newer release may wait here, or nobody look for one, before the watch alerts: the
+update runs every night, so three of them have not installed it."""
+GIT_TIMEOUT = 20.0
+"""Seconds for each question to the checkout: the unit ends the whole run after four minutes."""
 COMMAND = "watch"
 
 
@@ -257,6 +288,8 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         memory.watching = now
     if memory.os_watching is None or afresh:
         memory.os_watching = now
+    if memory.release_watching is None or afresh:
+        memory.release_watching = now
     memory.last = now
     # The one rule for a memory that cannot be written: what was loaded from it is not trusted for
     # staying silent. Whether it can be written is found out first, before any decision.
@@ -273,6 +306,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     _watch_space(ctx, memory, finding.health, now, unwritable, watched)
     _watch_os_updates(ctx, memory, finding.health, now, unwritable)
     _watch_host_files(ctx, memory, finding.health, now, unwritable)
+    _watch_releases(ctx, memory, finding.health, now, unwritable)
     _watch_offsite(ctx, memory, finding.health, now, unwritable, afresh)
     _drop_a_stale_record(ctx, finding, now)
     if finding.kind == "healthy":
@@ -595,6 +629,111 @@ def _watch_host_files(
         )
     except Exception as error:  # never at the expense of the stack's and the backups' watch
         ctx.warn(f"The host's files could not be compared: {error!r}.")
+
+
+def _watch_releases(
+    ctx: Context, memory: alert.Memory, health: Health, now: float, unwritable: str | None
+) -> None:
+    """Alert once that a newer release has waited for three days, and once that nobody has looked
+    for one for three days; and once each when that is over (see the module). Whatever goes wrong
+    is said and alerts nothing more; a checkout that Git cannot read keeps the release check from
+    finishing too, which the second alert tells."""
+    since = memory.release_watching if unwritable is None else None
+    try:
+        _look_for_releases(ctx, memory, health, now, unwritable, since)
+    except Exception as error:  # never at the expense of the stack's and the backups' watch
+        ctx.warn(f"When a release was last looked for could not be judged: {error!r}.")
+    try:
+        _waiting_release(ctx, memory, health, now, unwritable, since)
+    except Exception as error:
+        ctx.warn(f"Whether a newer release waits could not be found out: {error!r}.")
+
+
+def _waited(times: tuple[float | None, ...], now: float) -> bool:
+    """Whether the latest of ``times`` is more than ``RELEASE_WAITS`` ago; not when there is
+    none."""
+    known = [at for at in times if at is not None]
+    return bool(known) and now - max(known) > RELEASE_WAITS
+
+
+def _look_for_releases(
+    ctx: Context,
+    memory: alert.Memory,
+    health: Health,
+    now: float,
+    unwritable: str | None,
+    since: float | None,
+) -> None:
+    looked = button.last_checked_at(ctx.paths, now)
+    overdue = _waited((looked, since), now)
+    _condition(
+        ctx,
+        memory,
+        "release_check_alerted",
+        (
+            "no look for a new release for 3 days",
+            "This server has not been able to look for a new release for more than three days: "
+            "GitHub did not answer, or the timers do not run. A newer release would not be known "
+            "here.",
+        )
+        if overdue
+        else None,
+        lambda alerted: looked is not None and looked > alerted,
+        ("new releases are looked for again", "This server has looked for a new release again."),
+        health,
+        now,
+        unwritable,
+    )
+
+
+def _waiting_release(
+    ctx: Context,
+    memory: alert.Memory,
+    health: Health,
+    now: float,
+    unwritable: str | None,
+    since: float | None,
+) -> None:
+    git = functools.partial(_server.git, timeout=GIT_TIMEOUT)
+    installed = button.installed_release(ctx, git)
+    newer = button.newer_on_main(ctx, git, installed)
+    passed_over = state.passed_over(state.load(ctx))
+    waiting = [version for version in newer if version.tag not in passed_over]
+    if newer:
+        ctx.say(
+            f"Releases: {(waiting or newer)[0]} is newer than the installed "
+            f"{installed or 'checkout'}{'' if waiting else ', and passed over'}."
+        )
+    else:
+        ctx.say("Releases: no newer one is known here.")
+    if button.auto_updates_off(ctx.env):  # the owner installs, when it suits
+        memory.releases_waiting, memory.release_alerted = {}, None
+        return
+    seen = memory.releases_waiting
+    memory.releases_waiting = {version.tag: seen.get(version.tag, now) for version in waiting}
+    longest = min(memory.releases_waiting.values(), default=None)
+    overdue = longest is not None and _waited((longest, since), now)
+    _condition(
+        ctx,
+        memory,
+        "release_alerted",
+        (
+            "a newer release has waited for 3 days",
+            "A newer release has been waiting on this server for more than three days, and the "
+            "nightly update has not installed it: it was postponed, refused by a check or "
+            "failed, or it does not run. `./cave status` shows the last result.",
+        )
+        if overdue
+        else None,
+        lambda alerted: not waiting,
+        (
+            "no newer release waits any more",
+            "No release waits on this server to be installed.",
+        ),
+        health,
+        now,
+        unwritable,
+    )
 
 
 def _watch_offsite(

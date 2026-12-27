@@ -580,6 +580,11 @@ def button_state(ctx: Context) -> ButtonState:
 
 
 # ----------------------------------------------------------------------------- what is offered
+def auto_updates_off(env: dict[str, str]) -> bool:
+    """Whether ``CAVE_AUTO_UPDATE`` leaves installing a release to the owner."""
+    return env.get("CAVE_AUTO_UPDATE", "1").strip().lower() in ("0", "false", "no", "off")
+
+
 def git_lines(ctx: Context, git: Callable[..., Any], *args: str) -> list[str]:
     result = git(ctx, *args)
     if not result.ok:
@@ -590,6 +595,43 @@ def git_lines(ctx: Context, git: Callable[..., Any], *args: str) -> list[str]:
 MAIN = "refs/remotes/origin/main"
 
 
+def installed_release(
+    ctx: Context, git: Callable[..., Any], head: str = "HEAD"
+) -> _releases.Version | None:
+    """The release checked out at ``head``: the newest whose commit is in its history, leaving out
+    a tag dated ahead of the server's clock (``_releases.dated_ahead``), also one on that very
+    commit."""
+    merged = git_lines(ctx, git, "tag", "--list", _releases.TAG_PATTERN, "--merged", head)
+    return _releases.newest(merged, _releases.day(ctx.wall()))
+
+
+def tags_ahead(ctx: Context, git: Callable[..., Any]) -> list[str]:
+    """The release tags here that are dated ahead of the server's clock, oldest first."""
+    names = git_lines(ctx, git, "tag", "--list", _releases.TAG_PATTERN)
+    _good, ahead = _releases.split_ahead(names, _releases.day(ctx.wall()))
+    return [version.tag for version in ahead]
+
+
+def left_out(tags: Sequence[str]) -> str:
+    """What a run says of ``tags_ahead``: a sentence that names them."""
+    one = len(tags) == 1
+    return (
+        f"Leaving out {', '.join(tags)}: {'it is' if one else 'they are'} dated more than a day "
+        f"ahead of this server's clock, so {'it counts' if one else 'they count'} as no release."
+    )
+
+
+def describe(ctx: Context, git: Callable[..., Any], *options: str, timeout: float = 120.0) -> Any:
+    """``git describe --tags --always`` of the checkout, without the tags dated ahead: of two tags
+    on one commit Git may name either."""
+    try:
+        ahead = tags_ahead(ctx, git)
+    except CaveError:
+        ahead = []
+    exclude = [f"--exclude={tag}" for tag in ahead]
+    return git(ctx, "describe", "--tags", "--always", *options, *exclude, timeout=timeout)
+
+
 def newer_on_main(
     ctx: Context,
     git: Callable[..., Any],
@@ -597,8 +639,11 @@ def newer_on_main(
     ignored: Callable[[_releases.Version], None] | None = None,
 ) -> list[_releases.Version]:
     """The release tags newer than ``installed`` whose commit is on ``origin/main``, newest first
-    (concept section 9: only the pipeline creates release tags, and only on ``main``)."""
-    candidates = _releases.releases(git_lines(ctx, git, "tag", "--list", _releases.TAG_PATTERN))
+    (concept section 9: only the pipeline creates release tags, and only on ``main``), without
+    those dated ahead of the server's clock (``tags_ahead``)."""
+    candidates, _ahead = _releases.split_ahead(
+        git_lines(ctx, git, "tag", "--list", _releases.TAG_PATTERN), _releases.day(ctx.wall())
+    )
     found: list[_releases.Version] = []
     for version in reversed(candidates):
         if installed is not None and version <= installed:
@@ -692,9 +737,7 @@ def offer(
     when there is none. Raises ``CaveError`` when Git cannot say. With ``forecast``, also which
     services installing ``latest`` restarts (``restarts``); without, while a switch is in flight
     and the checkout may be half the new release's, that is left unknown."""
-    installed = _releases.newest(
-        git_lines(ctx, git, "tag", "--list", _releases.TAG_PATTERN, "--merged", head)
-    )
+    installed = installed_release(ctx, git, head)
     newer = newer_on_main(ctx, git, installed)
     chosen = _releases.installable(newer, failed)
     latest = chosen or installed
@@ -760,6 +803,15 @@ def last_checked(paths: Paths) -> str | None:
     current = read_status_file(paths, RELEASE_FILE) or {}
     checked = current.get("checked")
     return checked if isinstance(checked, str) else None
+
+
+def last_checked_at(paths: Paths, now: float) -> float | None:
+    """``last_checked`` in seconds since the epoch; ``None`` when there is none, or it is ahead of
+    ``now`` (``records.ahead_of_clock``)."""
+    moment = _when(last_checked(paths) or "")
+    if moment is None or records.ahead_of_clock(moment.timestamp(), now):
+        return None
+    return moment.timestamp()
 
 
 # ------------------------------------------------------------------------- taking a request

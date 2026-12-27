@@ -76,6 +76,7 @@ from ..errors import CaveError, worded
 from ..notify import notify
 from ..texts import Text, join, msg
 from . import _server
+from . import _update_button as button
 
 STAMP_FILE = "dashboard.json"
 """In ``CAVE_DATA/.cave``; ``_server.NOT_STATE`` names it: no snapshot or backup holds it."""
@@ -248,7 +249,7 @@ def reload_automations(ctx: Context) -> str | None:
 
 
 def _label(ctx: Context, commit: str) -> str:
-    described = _server.git(ctx, "describe", "--tags", "--always", timeout=GIT_TIMEOUT)
+    described = button.describe(ctx, _server.git, timeout=GIT_TIMEOUT)
     lines = described.stdout.strip().splitlines() if described.ok else []
     return lines[0].strip() if lines and lines[0].strip() else commit[:12]
 

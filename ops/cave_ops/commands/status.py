@@ -64,7 +64,6 @@ from . import _update_button as button
 from . import _update_state as state
 from ._common import require_initialised
 from .backup import settings
-from .update import auto_updates_off
 
 HELP = "Show the installed release, health, the last update and backup, unapplied heating.yaml"
 
@@ -172,7 +171,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         ctx,
         "Updates",
         "manual only (CAVE_AUTO_UPDATE=0)"
-        if auto_updates_off(ctx.env)
+        if button.auto_updates_off(ctx.env)
         else "nightly, automatic (CAVE_AUTO_UPDATE=1)",
     )
 
@@ -341,8 +340,9 @@ def _release(ctx: Context) -> bool:
     if not described.ok or merged is None or known is None:
         _line(ctx, "Release", f"unknown: {ctx.paths.root} is not a Git checkout")
         return False
-    installed = _releases.newest(merged)
-    newest = _releases.newest(known)
+    today = _releases.day(ctx.wall())
+    installed = _releases.newest(merged, today)
+    newest = _releases.newest(known, today)
     checked_out = described.stdout.strip()
     text = str(installed or "no release")
     if checked_out != text:
@@ -350,6 +350,9 @@ def _release(ctx: Context) -> bool:
     _line(ctx, "Release", text)
     if newest is not None and (installed is None or newest > installed):
         _line(ctx, "Newer", f"{newest} is available and not installed")
+    ahead = [version.tag for version in _releases.split_ahead(known, today)[1]]
+    if ahead:
+        _line(ctx, "Left out", f"{', '.join(ahead)}: dated ahead of the server's clock")
     return True
 
 

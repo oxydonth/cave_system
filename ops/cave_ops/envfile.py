@@ -177,9 +177,10 @@ VARIABLES: tuple[Variable, ...] = (
         "CAVE_ALERT_URL",
         "",
         "Optional: a URL that short alerts are posted to (ntfy's format) when the stack has been\n"
-        "down for 15 minutes, or an update, backup or restore needs you; also while Home\n"
-        "Assistant cannot tell you. For example a topic of an ntfy server on the home network.\n"
-        "Empty: nothing leaves the server. A token in it is never printed. See docs/operations.md.",
+        "down for 15 minutes, an update, backup or restore needs you, or the server no longer\n"
+        "follows the releases; also while Home Assistant cannot tell you. For example a topic of\n"
+        "an ntfy server on the home network. Empty: nothing leaves the server. A token in it is\n"
+        "never printed. See docs/operations.md.",
     ),
     Variable(
         "CAVE_SILENCE_URL",

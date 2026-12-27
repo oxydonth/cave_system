@@ -16,10 +16,10 @@ An archive ``cave-backup-YYYYMMDDTHHMMSSZ.tar.gz`` (mode 0600: it holds every se
     (``file``, ``link`` or ``null``).
 ``data/...``
     The state entries of ``CAVE_DATA`` (``_server.state_entries``) with their modes, times and
-    owners. Every SQLite database is copied with SQLite's online backup, which gives a
-    consistent copy while Home Assistant writes to it; its ``-wal``, ``-shm`` and ``-journal``
-    files are left out, because the copy already contains what they hold. Every other file is
-    copied as it is at that moment.
+    owners. Every SQLite database is copied as it is at one moment while Home Assistant writes to
+    it, by a process without root (``_databases``); its ``-wal``, ``-shm`` and ``-journal`` files
+    are left out, because the copy already contains what they hold. Every other file is copied as
+    it is at that moment.
 """
 
 from __future__ import annotations
@@ -32,11 +32,9 @@ import json
 import os
 import re
 import shutil
-import sqlite3
 import stat
 import tarfile
 import tempfile
-import urllib.parse
 import zlib
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
@@ -46,7 +44,9 @@ from typing import IO, Any, cast
 from .. import nofollow
 from ..errors import CaveError
 from ..records import ahead_of_clock
+from ..runner import Runner
 from ..texts import msg
+from . import _databases
 from ._server import safe_link_target, touches_reserved
 
 DEFAULT_DIR = "/var/backups/cave"
@@ -60,8 +60,6 @@ FORMAT = 1
 _NAME = re.compile(rf"^{PREFIX}(\d{{8}}T\d{{6}}Z)(?:-(\d+))?{re.escape(SUFFIX)}$")
 _SQLITE_HEADER = b"SQLite format 3\x00"
 SIDECARS = ("-wal", "-shm", "-journal")
-_SQLITE_FULL = 13
-_SQLITE_IOERR = 10
 
 
 def backup_dir(env: Mapping[str, str]) -> Path:
@@ -290,73 +288,6 @@ def is_sidecar(name: str, directory: int) -> bool:
     return False
 
 
-def _reader(source: Path) -> sqlite3.Connection:
-    uri = f"file:{urllib.parse.quote(str(source))}?mode=ro"
-    return sqlite3.connect(uri, uri=True, timeout=60, isolation_level=None)
-
-
-def _raise_if_full(error: sqlite3.Error, source: Path, target: Path) -> None:
-    """A copy that failed for want of room says nothing about the database: ``OSError``."""
-    code = getattr(error, "sqlite_errorcode", 0) & 0xFF
-    full = code == _SQLITE_FULL
-    if code == _SQLITE_IOERR:
-        full = shutil.disk_usage(target.parent).free < source.stat().st_size
-    if full:
-        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(target)) from error
-
-
-def _checked(source: Path, target: Path) -> None:
-    writer = sqlite3.connect(target)
-    try:
-        verdict = writer.execute("PRAGMA quick_check").fetchone()[0]
-    finally:
-        writer.close()
-    if verdict != "ok":
-        raise CaveError(msg("error.sqlite_check", source=source, verdict=verdict))
-
-
-def compact_copy(source: Path, target: Path) -> None:
-    """Copy a live SQLite database with ``VACUUM INTO``, without its free pages, and check the
-    copy. One statement under one read transaction: the database as it was at one moment."""
-    try:
-        reader = _reader(source)
-        try:
-            reader.execute("VACUUM INTO ?", (str(target),))
-        finally:
-            reader.close()
-        _checked(source, target)
-    except sqlite3.Error as error:
-        _raise_if_full(error, source, target)
-        raise
-
-
-def online_copy(source: Path, target: Path) -> None:
-    """Copy a live SQLite database with SQLite's online backup, and check the copy: for a
-    database that ``compact_copy`` cannot copy."""
-    try:
-        reader = _reader(source)
-        try:
-            writer = sqlite3.connect(target)
-            try:
-                reader.backup(writer)
-            finally:
-                writer.close()
-        finally:
-            reader.close()
-        _checked(source, target)
-    except sqlite3.Error as error:
-        _raise_if_full(error, source, target)
-        raise
-
-
-def _copy_database(source: Path, target: Path) -> None:
-    try:
-        compact_copy(source, target)
-    except (sqlite3.Error, CaveError):
-        target.unlink(missing_ok=True)
-        online_copy(source, target)
-
-
 # --------------------------------------------------------------------------------- writing
 def _info(name: str, info: os.stat_result, kind: bytes, size: int = 0) -> tarfile.TarInfo:
     entry = tarfile.TarInfo(name)
@@ -399,6 +330,7 @@ def add_tree(
     databases: list[str],
     unreadable: list[str],
     left_out: list[str],
+    runner: Runner,
 ) -> int:
     """Add every path of ``paths`` (below ``data``) as ``data/<relative>``; return the count.
 
@@ -406,7 +338,8 @@ def add_tree(
     (a log) cannot break the archive. A file that disappears meanwhile is left out. A SQLite
     database that cannot be copied consistently (a damaged one, such as the
     ``home-assistant_v2.db.corrupt.*`` Home Assistant keeps) is archived as it is and listed in
-    ``unreadable``, so that it cannot stop the backup of everything else. A symbolic link that is
+    ``unreadable``, so that it cannot stop the backup of everything else. ``runner`` starts the
+    process that copies a database (``_databases``). A symbolic link that is
     absolute or contains ``..`` is left out and listed in ``left_out``: ``restore`` refuses such
     links (``_server.safe_link_target``), and no service keeps one in its state.
 
@@ -425,7 +358,16 @@ def add_tree(
             continue
         try:
             if _add_entry(
-                archive, data, path, name, directory, spool, databases, unreadable, left_out
+                archive,
+                data,
+                path,
+                name,
+                directory,
+                spool,
+                databases,
+                unreadable,
+                left_out,
+                runner,
             ):
                 count += 1
         except FileNotFoundError:
@@ -445,6 +387,7 @@ def _add_entry(
     databases: list[str],
     unreadable: list[str],
     left_out: list[str],
+    runner: Runner,
 ) -> bool:
     """Add ``path``, ``path.name`` in the opened ``directory``, as ``name``; whether it was."""
     relative = name.removeprefix("data/")
@@ -481,9 +424,9 @@ def _add_entry(
             if _starts_as_sqlite(fd):
                 copy.unlink(missing_ok=True)
                 try:
-                    _copy_database(path, copy)
+                    _databases.copy(runner, path.name, directory, spool, copy)
                     databases.append(relative)
-                except (sqlite3.Error, CaveError):
+                except _databases.NotCopied:
                     copy.unlink(missing_ok=True)
                     _copy_from(fd, copy)
                     unreadable.append(relative)

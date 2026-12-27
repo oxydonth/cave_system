@@ -191,6 +191,21 @@ silent** (power or internet gone), only something outside it can: [the alarm of 
   updates](#the-servers-own-updates) says what is read and what to do. While the memory cannot be
   written, the files' times alone decide, and an alert that is due goes out at every run, saying
   so, with no all-clear.
+* `cave watch`, also at every run that is not skipped: once, at once, when the server **no longer
+  follows the releases**, which Home Assistant alone tells otherwise. Either a newer release has
+  been waiting on this server for more than three days, whatever the reason: a run postponed or
+  refused it, it failed, or the nightly timer does not run. The three days begin when the watch
+  first sees the release here, not at the date in its tag, so releases that come after days
+  without the internet have their three days; of several, the one that has waited longest counts.
+  A release whose interrupted update you ended with a restore is not waited for. Not with
+  `CAVE_AUTO_UPDATE=0`, where a release waits because you decided so; switched on again, the three
+  days begin then. Or nobody has been able to look for a release for more than three days, also
+  with `CAVE_AUTO_UPDATE=0`: GitHub does not answer, or neither the nightly update nor the release
+  check runs. And once each when that is over. Both are measured from no earlier than the watch's
+  first run with this release, or its first after a break of more than six hours. The watch asks
+  the checkout and the release file only; it fetches nothing. While the memory cannot be written,
+  what it held before and the release file decide, and an alert that is due goes out at every run,
+  saying so, with no all-clear.
 * `cave update`, `cave backup` and `cave restore`, at once, for each outcome whose message is a
   warning, in addition to the notification: an update rolled back (exit status 2) or left not
   healthy or not running (3); a backup that failed (also for a value in `.env` that cannot be
@@ -265,6 +280,9 @@ The title is `<server>: <what happened>`:
 | `the pending reboot was made`, `OS updates run again` | `cave watch` | Nothing. |
 | `installed units or scripts differ from the checkout's` | `cave watch`, at once | `sudo -u cave ./cave status` names them in its line `Host files`; `sudo /opt/cave/scripts/provision-host.sh` installs the checkout's. See [The host's files](#the-hosts-files). |
 | `the host's files are the checkout's again` | `cave watch` | Nothing. |
+| `a newer release has waited for 3 days` | `cave watch`, at once | `sudo -u cave ./cave status`: its lines `Last update` and `Last check` say why the last run did not install it; `systemctl status cave-update.timer` whether it runs at all. Remedy that, or `sudo ./cave update`. A release that failed is skipped until a newer one appears ([Withdrawing a bad release](#withdrawing-a-bad-release)). |
+| `no look for a new release for 3 days` | `cave watch`, at once | `journalctl -u cave-release-check.service` says why: no internet, GitHub does not answer; or `systemctl status cave-release-check.timer cave-update.timer` shows that they do not run (`sudo /opt/cave/scripts/provision-host.sh` installs them; a timer you disabled stays disabled). |
+| `no newer release waits any more`, `new releases are looked for again` | `cave watch` | Nothing. |
 | `update rolled back` | `cave update` | As for its notification: nothing urgent. |
 | `update failed, act now` | `cave update` | Read its notification (or `journalctl -t cave`): the rows "NOT healthy", "NOTHING IS RUNNING" and "the way back was not clean" above. |
 | `restored stack not started`, `restored stack not healthy` | `cave update` (a restore's owed start), `cave restore` | `sudo -u cave ./cave status`; the boot tries a start that is owed again. A restore whose stack is not healthy can be undone: `sudo ./cave restore --undo`. |
@@ -303,6 +321,9 @@ What `cave watch` prints (its journal is `journalctl -u cave-watch.service`), an
 | `Host files: the installed units and scripts are the checkout's (N compared)` / `Host files: N of M installed differ from the checkout's: …` | On Debian or Raspberry Pi OS run by systemd only: what `cave status` shows in its line `Host files` ([The host's files](#the-hosts-files)). Differences are alerted once, at once. | Nothing, or the provisioning. |
 | `Alert sent: installed units or scripts differ from the checkout's.` / `…: alerted already.` | Some installed units or scripts are not the checkout's: the alert went out now / earlier. | That alert open, until they are the checkout's (`Alert sent: the host's files are the checkout's again.`). |
 | `Alert sent: a reboot is pending for 3 days.`, `… OS updates are not switched on.`, `… no OS updates for 3 days.` / `…: alerted already.` | The operating system's updates are stuck: the alert went out now / earlier. | That alert open, until the machine has booted (`Alert sent: the pending reboot was made.`) or a run has finished (`Alert sent: OS updates run again.`). |
+| `Releases: v… is newer than the installed v….` / `Releases: no newer one is known here.` | What the fetched tags show. A release that waits is alerted only after three days. With `, and passed over` at its end: a restore ended its interrupted update, and it is not waited for. | Nothing. |
+| `Alert sent: a newer release has waited for 3 days.`, `… no look for a new release for 3 days.` / `…: alerted already.` | The server does not follow the releases: the alert went out now / earlier. | That alert open, until none waits (`Alert sent: no newer release waits any more.`) or somebody looked (`Alert sent: new releases are looked for again.`). |
+| `Whether a newer release waits could not be found out: ….` / `When a release was last looked for could not be judged: ….` | Git, or the release file, could not be read. | The rest of the run goes on. |
 
 ## The alarm of a silent home
 
@@ -393,7 +414,11 @@ share (concept section 4.5):
    moved there is moved here, a deleted (withdrawn) one is deleted here. It takes the newest
    release (`vYYYY.MM.DD.N`) **whose commit is on `main`**: only the pipeline creates release
    tags, and only for `main` ([When a release is made](#when-a-release-is-made)), so a matching
-   tag anywhere else (pushed by hand, on a branch) is ignored. Nothing happens if no release is
+   tag anywhere else (pushed by hand, on a branch) is ignored. So is a tag dated more than a day
+   ahead of the server's clock, also one on the installed commit: the date orders the releases,
+   and such a tag would stand above every release made until that day. The output names it
+   (`Leaving out v…: it is dated more than a day ahead of this server's clock …`), and `cave
+   status` has a line `Left out`. Nothing happens if no release is
    newer than the installed one. A release that failed before is skipped: the newest release
    between it and the installed one that has not failed is installed instead, and nothing
    happens if there is none (`--force` takes the newest, failed or not).
@@ -421,7 +446,11 @@ share (concept section 4.5):
    stops before anything is touched. One left by a power cut is removed by the next update.
    Last, it asks
    Home Assistant whether `cave device-check` holds a thermostat, and waits for the next run if
-   so; if Home Assistant cannot answer that one question, it goes ahead (it answered the health
+   so, for at most three days: a hold ends by itself after four hours at the latest, so one found
+   at every run for longer is not a check worth waiting for. The update then goes on, whoever
+   started it, and its message says so. For the thermostat that is safe: the restart of Home
+   Assistant ends the hold, and the controller sends the room's target; a check that really is
+   under way waits for Home Assistant and puts the target from before back itself. If Home Assistant cannot answer that one question, it goes ahead (it answered the health
    check with the same token a moment before, and refusing would stop updates for good). Last,
    it works out [what the switch restarts](#what-an-update-restarts) and says so in its output
    ("What the switch to … restarts: …"). If anything fails here, the system has not been
@@ -743,7 +772,8 @@ root's.
 ### Turning automatic updates off
 
 Set `CAVE_AUTO_UPDATE=0` in `/opt/cave/.env` (`sudo -u cave editor /opt/cave/.env`). The nightly
-run then does nothing; `sudo ./cave update` still updates by hand. The recovery of an interrupted
+run then does nothing; `sudo ./cave update` still updates by hand, and `cave watch` does not
+alert a release that waits. The recovery of an interrupted
 update always runs. To stop the timers entirely: `sudo systemctl disable --now cave-update.timer`
 (or `cave-backup.timer`). `sudo /opt/cave/scripts/provision-host.sh` leaves a timer that is
 installed and disabled as it is, and says so ([The host's files](#the-hosts-files)); switch it on
@@ -763,6 +793,9 @@ A release that must not reach the server, found before the nightly run:
   and set it back to **Active**. The next nightly run deletes the tag on the server too and does not install it
   (step 1 of [How an update works](#how-an-update-works)). The next release made the same day may reuse the deleted
   tag's name; the server follows the moved tag, unless it had already recorded that name as failed.
+- **A tag dated ahead** (a mistake in the date): the servers leave it out, and the pipeline's `release` job fails,
+  naming it, until it is deleted, because no release is made below it. Delete it the same way, then use "Re-run
+  failed jobs" on that run, or wait for the next push to `main`.
 - **On the server itself:** [turn automatic updates off](#turning-automatic-updates-off).
 
 ### The Install button in Home Assistant
@@ -1236,7 +1269,16 @@ SQLite's `VACUUM INTO`, which gives a consistent copy without the unused pages w
 Assistant writes (where that does not work, with SQLite's online backup), and the copy is checked
 before it goes into the archive. A database that cannot be read either way (a damaged one) is
 archived as it is and named in the notification, so that it cannot stop the
-backup of everything else. Other files are copied as they are at that moment. The database
+backup of everything else. The backup runs as root, but SQLite does not: root only copies the
+bytes of the database's files, while it holds the locks of a reader, and a process of its own
+makes and checks the copy, as the user `nobody`, without capabilities, without the network and
+with nothing but a new directory in `CAVE_BACKUP_DIR` for its whole file system. Home Assistant can
+write, stop and start meanwhile, also for the first time after a power cut: what it does to put its
+database right is left to it, and a copy it got in the way of is made anew. When that process
+cannot be started (`The backup failed: the databases can only be copied by a process without root
+…`), there is no backup, and root does not do it instead: `unshare`, `setpriv` and `timeout` of
+Debian's `util-linux` and `coreutils` are what it needs. It has 30 minutes for a database; one it
+has not finished then is archived as it is. Other files are copied as they are at that moment. The database
 holds the last 90 days of states, measured numbers for 30 days ([what the database holds](#what-the-database-holds)), the
 home's mode, the holiday mode and, where `presence` is configured, who was at home among them: every archive kept,
 and every copy in `CAVE_BACKUP_COPY_TO`, holds them too, so keep the archives where only you can
@@ -1275,7 +1317,8 @@ second place is compared with it; only then are old ones deleted there.
 
 Before writing, `cave backup` removes what a killed backup left (`.cave-backup-*.partial`,
 `.cave-backup-spool-*`) and looks at the free space. In `CAVE_BACKUP_DIR` it asks for the newest
-archive's size and a quarter, what the state has grown since, the largest database and 256 MB; at
+archive's size and a quarter, what the state has grown since, twice the largest database (its files
+and the copy made of them) and 256 MB; at
 the second place for the new archive's size and 256 MB. If that is not free, it deletes one
 archive at a time until it is: first what the rules above do not keep, then what they keep, the
 oldest first, then those written within the last 7 days, those dated ahead last. It never deletes
@@ -1547,7 +1590,11 @@ stack, and offers no undo.
   starts the stack too.
 * An archive taken with a newer release than the one checked out is refused, because an older
   Home Assistant may not read a newer database. Check out that release first
-  (`sudo -u cave git -C /opt/cave checkout --detach <release>`), or pass `--force`.
+  (`sudo -u cave git -C /opt/cave checkout --detach <release>`), or pass `--force`. A release
+  dated more than a day ahead of the server's clock counts as none here too
+  ([Withdrawing a bad release](#withdrawing-a-bad-release)): when the archive names one, the
+  restore says so with the date of the clock, does not compare, and goes on. When it is the clock
+  that is wrong (`timedatectl`), set it right first.
   `--force` also allows a target directory that is neither empty nor a state directory.
 
 ### A restore that cannot finish
