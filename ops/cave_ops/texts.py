@@ -854,9 +854,10 @@ _add(
     "FRITZ!Box, a device or a provider, and end a lost phone's sign-in again "
     "(docs/when-a-secret-leaks.md).",
     " Damit gelten wieder die Passwörter und Anmeldungen vom Tag der Sicherung: Passwörter, "
-    "die du seitdem in Home Assistant oder am Server geändert hast, ändere noch einmal. Die an "
-    "der FRITZ!Box, einem Gerät oder beim Anbieter geänderten gib neu ein. Beende die Anmeldung "
-    "eines verlorenen Handys erneut (docs/when-a-secret-leaks.md).",
+    "die du seitdem in Home Assistant oder am Server geändert hast, ändere noch einmal. "
+    "Passwörter, die du an der FRITZ!Box, an einem Gerät oder bei einem Anbieter geändert hast, "
+    "änderst du nicht noch einmal, sondern trägst sie hier wieder ein. Beende die Anmeldung eines "
+    "verlorenen Handys erneut (docs/when-a-secret-leaks.md).",
 )
 _add(
     "restore.data_moved",

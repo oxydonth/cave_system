@@ -14,8 +14,8 @@ GitHub.
 
 A signed-in phone can do all its login can do: heating, lamps, camera, garage door.
 
-**Not at home?** First lock or erase the phone with its maker's service; that works from anywhere. Then use a
-phone with the VPN, or ask somebody at home.
+**First lock or erase the phone with its maker's service.** That works from anywhere, and protects your
+e-mail and passwords too. *Not at home?* For the steps below use a phone with the VPN, or ask somebody at home.
 
 1. **[End its login in Home Assistant](#end-the-login-of-a-phone-or-tablet)**, at once. Do both of its
    parts.
@@ -26,6 +26,8 @@ Then do [the rest for a lost phone](#the-rest-for-a-lost-phone). [The sign-in co
 it?](#the-code-for-signing-in-was-on-the-lost-phone)
 
 ### A tablet or computer is lost or stolen
+
+**First lock or erase it with its maker's service**, if you set that up.
 
 1. **[End its login in Home Assistant](#end-the-login-of-a-phone-or-tablet)**. A browser has a sign-in
    too, also a tablet on the wall that only shows the dashboard.
@@ -41,8 +43,8 @@ Then see [the list for a phone](#the-rest-for-a-lost-phone).
 2. **A login of Home Assistant? End its sign-ins too.** A new password alone signs nobody out. See
    [after a new password](#after-a-new-password).
 3. **An administrator's login? Look for what was left behind.** Under **Settings** (**Einstellungen**),
-   **People** (**Personen**), tab **Users** (**Benutzer**), delete users you do not know. Under **Devices &
-   services** (**Geräte & Dienste**), **Mobile App**, delete entries you do not know. Both stay after a new
+   **People** (**Personen**), tab **Users** (**Benutzer**), delete users you do not know
+   (system users belong to Home Assistant). Under **Devices & services** (**Geräte & Dienste**), **Mobile App**, delete entries you do not know. Both stay after a new
    password.
 
 ### The server or its disk is gone
@@ -54,7 +56,8 @@ The disk holds backups and the server's secrets. **Do these now.** None needs th
 2. **[Sign the camera out](#every-secret-and-how-to-change-it), and change the mailbox's password**, if
    you have them.
 3. **Change the password of the garage door's Shelly**, on its page, at home: **Settings**, **Device
-   settings**, **Authentication**. Do this before step 5, which takes the Shelly off the Wi-Fi.
+   settings**, **Authentication**. The FRITZ!Box shows its address. Do this
+   before step 5, which takes the Shelly off the Wi-Fi.
 4. **Give the system's FRITZ!Box user a new password**: **System**, **FRITZ!Box Users**
    (**FRITZ!Box-Benutzer**).
 5. **[Change the Wi-Fi password](#every-secret-and-how-to-change-it)**, if the server was on Wi-Fi.
@@ -90,8 +93,10 @@ On another device, open `http://<server>:8123`. German names are in brackets (Ho
 
 1. Click your name at the bottom left, then **Security** (**Sicherheit**).
 2. In the list **Refresh tokens** (**Refresh-Token**), press **Delete all tokens** (**Alle Token
-   löschen**). It ends all sign-ins but this browser's; your other devices just sign in again. Do not pick single lines: a browser's line does not say **Android app** or **iOS app**, so
-   it is easy to miss.
+   löschen**). It ends all sign-ins but this browser's; your other devices just sign in again. Do not pick
+   single lines: a browser's line does not say **Android app** or **iOS app**, so it is easy to miss.
+   **Was the code app on the lost phone?** Stay signed in in this browser until you have
+   [set the code up anew](#the-code-for-signing-in-was-on-the-lost-phone).
 3. Look at **Long-lived access tokens** (**Langlebige Zugriffstoken**) below. Delete what you do not know.
    **Leave `cave-scripts`**: it is the server's own.
 
@@ -101,7 +106,8 @@ On another device, open `http://<server>:8123`. German names are in brackets (Ho
 2. Switch **Active** (**Aktiv**) off and **Save** (**Speichern**). Open the user again, switch it on, save.
 
 Do not use **Allow login** (**Anmeldung erlauben**) in the tab **People**: it deletes the user. The owner
-cannot be switched off: sign in as the owner.
+cannot be switched off: sign in as the owner. [The owner's code was on the lost
+phone?](#the-code-for-signing-in-was-on-the-lost-phone)
 
 **Part 2: the phone app's own entry.** Part 1 does **not** end it, not even with the login switched off.
 As an administrator:
@@ -303,9 +309,10 @@ Zigbee devices are missing there. The new Zigbee2MQTT token is in `.env`.
 
 ### The Wi-Fi password
 
-**Server on Wi-Fi?** It loses the network, and the heating is not controlled until it is back. Connect a
-cable first. Or, at its keyboard and screen, write the new password into `/etc/network/interfaces`
-([more](install.md#a-laptop)) after the FRITZ!Box has it, and restart the server.
+**Server on Wi-Fi?** It loses the network, and the heating is not controlled until it is back. You need
+its keyboard and screen: once the FRITZ!Box has the new password, write it into `/etc/network/interfaces`
+([more](install.md#a-laptop)) and restart the server. A cable alone may not work: a server installed over
+Wi-Fi is often not set up for one, and has another address there.
 
 ### The air conditioner's key
 
