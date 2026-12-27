@@ -1539,6 +1539,27 @@ _add(
     "it must be a file or a symbolic link",
     "es muss eine Datei oder ein symbolischer Link sein",
 )
+_add(
+    "archive.release_ahead",
+    "the archive was taken with {taken}, which the checkout does not have, and which is dated more "
+    "than a day ahead of this server's clock, {today}: an older release may not read newer state. "
+    "If the clock is wrong, set it right (`timedatectl`) and run the restore again. If the date in "
+    "the release's name is the mistake, pass --force. Nothing was changed.",
+    "Das Archiv wurde mit {taken} erstellt. Diese Version ist hier nicht installiert, und ihr "
+    "Datum liegt mehr als einen Tag vor der Uhr dieses Servers ({today}). Eine ältere Version "
+    "kann neuere Daten vielleicht nicht lesen. Wenn die Uhr falsch geht, stelle sie richtig "
+    "(`timedatectl`) und starte die Wiederherstellung noch einmal. Wenn das Datum im Namen der "
+    "Version falsch ist, nimm --force. Nichts wurde geändert.",
+)
+_add(
+    "archive.release_ahead_here",
+    "The archive was taken with {taken}, which is dated more than a day ahead of this server's "
+    "clock, {today}. The checkout has that release, so the restore goes on. If the clock is wrong, "
+    "set it right (`timedatectl`).",
+    "Das Archiv wurde mit {taken} erstellt, deren Datum mehr als einen Tag vor der Uhr dieses "
+    "Servers liegt ({today}). Diese Version ist hier vorhanden, also geht die Wiederherstellung "
+    "weiter. Wenn die Uhr falsch geht, stelle sie richtig (`timedatectl`).",
+)
 _add("archive.cave_directory", ".cave must be a directory", ".cave muss ein Verzeichnis sein")
 _add(
     "archive.own_records",

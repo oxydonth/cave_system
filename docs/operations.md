@@ -1592,9 +1592,11 @@ stack, and offers no undo.
   Home Assistant may not read a newer database. Check out that release first
   (`sudo -u cave git -C /opt/cave checkout --detach <release>`), or pass `--force`. A release
   dated more than a day ahead of the server's clock counts as none here too
-  ([Withdrawing a bad release](#withdrawing-a-bad-release)): when the archive names one, the
-  restore says so with the date of the clock, does not compare, and goes on. When it is the clock
-  that is wrong (`timedatectl`), set it right first.
+  ([Withdrawing a bad release](#withdrawing-a-bad-release)), so its date is not compared: an
+  archive taken with one is restored only when the checkout has that release, and is refused
+  otherwise. Both name the date of the clock. When the clock is wrong (`timedatectl`), set it
+  right and run the restore again; when the date in the release's name is the mistake, pass
+  `--force`.
   `--force` also allows a target directory that is neither empty nor a state directory.
 
 ### A restore that cannot finish
