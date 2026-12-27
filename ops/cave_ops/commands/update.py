@@ -554,8 +554,10 @@ def tell_about_button(
         ctx.warn(f"Whether the Install button was reported could not be recorded: {error}.")
 
 
-class _CheckTooLong(Exception):
-    """The release check's alarm: it ran for ``CHECK_LIMIT`` seconds."""
+class _CheckTooLong(BaseException):
+    """The release check's alarm: it ran for ``CHECK_LIMIT`` seconds. No ``Exception``, like
+    ``KeyboardInterrupt``: it can arrive anywhere, and what takes any error for an answer of its
+    own (``_update_button.button_state``) must not take this one. ``run_check`` alone catches it."""
 
 
 @contextmanager
