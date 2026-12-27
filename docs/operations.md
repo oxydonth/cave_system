@@ -1428,7 +1428,7 @@ login comes first, in a release of its own (step 1), and the client uses it in a
 **Backups**, or the welcome page of a new installation). That one cannot work here:
 `configuration.yaml` is mounted into the container from the checkout, so Home Assistant cannot
 replace it and stops with `Resource busy`, after it has already deleted part of the state. If it
-happened, put back the last backup of `cave` as described here:
+happened, put back the last backup of `cave` from before it happened, as described here:
 `cd /opt/cave && sudo ./cave restore /var/backups/cave/cave-backup-….tar.gz`.
 
 `sudo ./cave restore ARCHIVE` checks the whole archive first, then stops the stack, puts back

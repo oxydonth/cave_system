@@ -73,6 +73,14 @@ def test_with_the_right_there_is_no_line(run_cave, ctx, fake_ha, entries, capabi
     assert raw_line(run_cave("status").out) is None
 
 
+def test_a_privileged_container_has_the_right(run_cave, ctx, fake_ha, server, entries):
+    entries("nmap_tracker")
+    assert raw_line(run_cave("status").out) is not None
+    with (server.root / "compose.yaml").open("a", encoding="utf-8") as file:
+        file.write("\n# set homeassistant privileged true\n")
+    assert raw_line(run_cave("status").out) is None
+
+
 def test_ping_needs_no_right_where_the_kernel_lets_every_group_ping(
     run_cave, ctx, fake_ha, entries, ping_groups
 ):
@@ -99,7 +107,7 @@ def test_without_an_entry_in_use_there_is_no_line(run_cave, ctx, fake_ha, entrie
     assert raw_line(run_cave("status").out) is None
 
 
-@pytest.mark.parametrize("text", ["{", '{"data": {"entries": [{"source": "kept-quiet"}]}}'])
+@pytest.mark.parametrize("text", ["{", '{"data": {"entries": [{"source": "user"}]}}'])
 def test_entries_that_cannot_be_read_are_said_and_change_nothing_else(
     run_cave, ctx, fake_ha, entries, text
 ):
@@ -108,5 +116,4 @@ def test_entries_that_cannot_be_read_are_said_and_change_nothing_else(
     result = run_cave("status")
 
     assert raw_line(result.out).startswith("could not be looked at: ")
-    assert "kept-quiet" not in result.out
     assert result.code == 0

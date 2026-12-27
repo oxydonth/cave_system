@@ -326,7 +326,10 @@ def _raw_packets(ctx: Context) -> str | None:
         merged = ctx.compose("config", "--format", "json", timeout=DOCKER_TIMEOUT)
         if not merged.ok:
             return "could not be looked at: `docker compose config` failed"
-        added = json.loads(merged.stdout)["services"]["homeassistant"].get("cap_add") or []
+        service = json.loads(merged.stdout)["services"]["homeassistant"]
+        if service.get("privileged"):
+            return None
+        added = service.get("cap_add") or []
     except FileNotFoundError:
         return None  # Home Assistant has not run yet
     except Exception as error:  # the type only: an exception's text could quote the entry
