@@ -18,4 +18,5 @@
 - [ ] Tests assert behaviour; none of them can pass while the code is broken
 - [ ] No secrets, no commented-out code, no `TODO` without an explanation
 - [ ] New commands, variables and configuration keys are documented where a user would look
+- [ ] Reviewed: the verdict, with the commit that was read, is in a comment
 - [ ] Nothing outside this work package's paths changed, except its named shared files

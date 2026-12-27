@@ -4,7 +4,7 @@
 |---|---|
 | Work package | 52 ([work-packages.md](../work-packages/052-architecture-review.md#wp52--architecture-review)) |
 | Commit read | `9184ff86881efede60aa4b4e95204ec76ff7b711`, the `main` of 13 December 2026 |
-| State | Complete. Every line number below is one of that commit |
+| State | Complete. Every line number below is one of that commit. What became of each finding is in the [second review](architecture-2.md#the-first-reports-findings) of 27 December 2026 |
 
 This is a review of the whole system as it is built, at one commit. It changes nothing the system runs. It says
 where the architecture holds, where the code has moved away from the [concept](../concept.md), and what should
