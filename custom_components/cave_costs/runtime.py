@@ -1287,8 +1287,7 @@ class CostsRuntime:
         """Not sent again this month: ``_list_due`` lists it in Home Assistant."""
         self.memory.unsent[radiator] = [month, attempts, None]
         _LOGGER.warning(
-            "The request for %s is not sent to the phone again this month; Home Assistant "
-            "lists it",
+            "The request for %s is not sent to the phone again this month; Home Assistant lists it",
             radiator,
         )
 
