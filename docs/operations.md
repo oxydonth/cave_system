@@ -1425,6 +1425,13 @@ login comes first, in a release of its own (step 1), and the client uses it in a
 
 ## Restoring a backup
 
+**Restore only with `cave restore`, never with Home Assistant's own restore** (**Settings**, **System**,
+**Backups**, or the welcome page of a new installation). That one cannot work here:
+`configuration.yaml` is mounted into the container from the checkout, so Home Assistant cannot
+replace it and stops with `Resource busy`, after it has already deleted part of the state. If it
+happened, put back the last backup of `cave` from before it happened, as described here:
+`cd /opt/cave && sudo ./cave restore /var/backups/cave/cave-backup-….tar.gz`.
+
 `sudo ./cave restore ARCHIVE` checks the whole archive first, then stops the stack, puts back
 the state, `.env` and, if the archive holds one, `compose.override.yaml`, checks the applied copies
 with this release's validators, and starts the stack. The `.env` from before is copied to `.env.before-restore-<time>` (`-2`, `-3` … added for a second restore within the same second) and `.env` is then
@@ -2052,6 +2059,70 @@ the path unit and the recovery service are always enabled. The two timers of Deb
 **After a restore onto another state directory** the path unit names the old one, so it shows in
 `Host files` until the provisioning has run again ([Restoring](#restoring-a-backup)).
 
+## The containers' rights
+
+Every container drops all of Docker's default capabilities and adds back only those in the table,
+none may gain another (`no-new-privileges`), and the root file system is read-only except Home
+Assistant's:
+
+| Service | Capabilities | What needs them | Root file system |
+|---|---|---|---|
+| `homeassistant` | `DAC_OVERRIDE`, `CHOWN`, `FOWNER` | It runs as root in its container and reads and writes the state directory, which is the service user's; `./cave bootstrap` gives the script token to the service user (`CHOWN`) and corrects its mode (`FOWNER`); the recorder's new `-wal` and `-shm` files get the database's owner (`CHOWN`) | Writable: Home Assistant installs into it the Python packages of an integration that the image lacks |
+| `homeassistant` with `compose.bluetooth.yaml` | also `NET_ADMIN`, `NET_RAW` | [Bluetooth](bluetooth-sensors.md#3-bluetooth-for-home-assistant) | As above |
+| `mosquitto` | `CHOWN`, `DAC_OVERRIDE`, `SETUID`, `SETGID` | Its start only: it makes the access control list's copy and its state its own, then becomes its own user, who has none | Read-only; `/mosquitto` in memory |
+| `zigbee2mqtt` | `DAC_OVERRIDE` | It runs as root in its container and writes into the state directory | Read-only; `/tmp` in memory |
+| `wmbusmeters` | `DAC_OVERRIDE` | It reads the meter files, which are the service user's ([costs.md](costs.md)) | Read-only; `/tmp` in memory |
+| `sim` (the demo only) | None | | Read-only |
+
+`tests/server/test_compose_grants.py` holds the list with the reason of each and compares it with the
+Compose files. `tests/server/container_rights.py` compares what those ask for with what the kernel
+says of the running processes, and looks for refused operations in the logs: for Home Assistant and
+the broker in the pipeline's stack check, its demo and the server rehearsal, for the simulator and
+wmbusmeters in the demo only. Zigbee2MQTT has no coordinator in the pipeline and ends at its start,
+so only its log is looked at there, not its processes.
+
+An update from a release before this list makes the containers anew with these rights. **It needs
+nothing from you if Home Assistant has only what the guides of this repository set up**; otherwise
+read the next section before it. The files the containers write have the same owners and modes as
+before, so a rollback to the older release starts on them too. If a service does not become healthy
+with the new rights, the update is rolled back as after any other failure.
+
+### An integration you added that sends raw packets
+
+Until this list, Home Assistant's container had `NET_RAW` from Docker's defaults, also without
+Bluetooth; now it has it only with `compose.bluetooth.yaml`. Three integrations that no guide here
+sets up need it, and none of them writes an error into Home Assistant's log without it:
+
+| Integration | Without `NET_RAW` |
+|---|---|
+| Ping (ICMP) | Its connectivity sensor is off and its `device_tracker` says `not_home`, unless the server lets every group send pings: `cat /proc/sys/net/ipv4/ping_group_range` begins with `0`, as in `0 2147483647`. With `1 0`, the kernel's default, it does not |
+| Nmap Tracker | `nmap` ends with `Couldn't open a raw socket`; the scan finds nothing and the devices it knew become `not_home` |
+| Wake on LAN, as a switch in YAML with a `host` | It pings the host, as Ping does, so its state stays off; it still wakes the device. The button that the web interface adds pings nothing and needs nothing |
+
+**If one of these trackers stands under `presence:` in `heating.yaml`, the heating then takes that
+person to be away, although they are at home. The update still counts as healthy and is not rolled
+back.** So whoever added one of the three gives Home Assistant `NET_RAW` before the update; it changes
+nothing under the older release. `ls -l /opt/cave/compose.override.yaml` says how:
+
+* It is a link to `compose.bluetooth.yaml`: there is nothing to do, that file gives `NET_RAW` already.
+  Do not edit it through the link: it is a tracked file, and an update refuses a
+  [changed checkout](#local-changes).
+* It is a file of your own: add the `cap_add` line below to its `homeassistant` service.
+* There is none: create it (`sudo -u cave nano /opt/cave/compose.override.yaml`) with
+
+  ```yaml
+  services:
+    homeassistant:
+      cap_add: [NET_RAW]
+  ```
+
+Compose merges it into the list; `cd /opt/cave && sudo -u cave ./cave up` puts it into effect.
+After the update `cave status` shows a line `Raw packets` when Home Assistant has an entry of Ping
+or Nmap Tracker that cannot work as the container is; it does not see a switch written in YAML.
+
+Another right that an integration you added lacks usually shows in Home Assistant's log as
+`Operation not permitted`, and is given in the same way.
+
 ## The server's own updates
 
 `cave update` keeps the system's own code and images up to date; the operating system and Docker
@@ -2175,7 +2246,7 @@ long it took:
 | `runner` | The runner's CPUs, memory, disk and KVM. | KVM is there; without it the run stops. |
 | `machine` | The image is downloaded, verified and booted; the time zone in which it is midday ("The time of day", below); the owner's `apt-get full-upgrade` of [install.md](install.md#1-put-the-operating-system-on-the-machine). | Debian 13, Python 3.11 or newer, the zone set and 12 or 13 o'clock on the machine. |
 | `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included, while a process holds apt's locks for 30 seconds as Debian's daily apt run can), the clone, the second run from the checkout. | The first run met the locks held, said it waits and tries again, and succeeded once they were free; the service user, its directories and their modes, Docker's key, the three timers with a next run, the nightly backup and update further away than the longest rehearsal (else the run stops there), the recovery enabled, which unit runs as whom, the backup ordered after the recovery at boot, a third run changes nothing, Debian's own `50unattended-upgrades` unchanged by the three runs; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal; no BlueZ without `--bluetooth`, and with it (on a machine without an adapter) BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it, root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it; the backup timer disabled by hand, a run that leaves it disabled and says so, and the timer enabled again. |
-| `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, `Host files` saying the installed units and scripts are the checkout's, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD; `apply`'s record of the dashboard it made (the service user's, the release's commit, the file's checksum), so that nothing is owed; a home without `lamps.yaml` has no directory of generated automations and nothing recorded for them. The server's configuration, read only (work package 53): the sockets that listen equal `tests/server/listening.txt`; every path the provisioning and the commands create has the owner and mode of `tests/server/modes.txt`; no unit of cave is more exposed by `systemd-analyze security` than `tests/server/unit-exposure.txt` allows. The operating system's own updates ([The server's own updates](#the-servers-own-updates)): `unattended-upgrades` installed and both daily apt timers enabled, the drop-in root's with mode 644, both switches on as apt reads them, Debian's stable updates and Docker's repository among the origins a dry run of `unattended-upgrade` allows, the reboot at 05:00 also with users logged in; the watch's line says they are switched on, and nothing about them was alerted; `status` has the line. |
+| `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, `Host files` saying the installed units and scripts are the checkout's, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN, NET_RAW or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD; the running containers' processes with the rights of [The containers' rights](#the-containers-rights) and no refused operation in their logs; `apply`'s record of the dashboard it made (the service user's, the release's commit, the file's checksum), so that nothing is owed; a home without `lamps.yaml` has no directory of generated automations and nothing recorded for them. The server's configuration, read only (work package 53): the sockets that listen equal `tests/server/listening.txt`; every path the provisioning and the commands create has the owner and mode of `tests/server/modes.txt`; no unit of cave is more exposed by `systemd-analyze security` than `tests/server/unit-exposure.txt` allows. The operating system's own updates ([The server's own updates](#the-servers-own-updates)): `unattended-upgrades` installed and both daily apt timers enabled, the drop-in root's with mode 644, both switches on as apt reads them, Debian's stable updates and Docker's repository among the origins a dry run of `unattended-upgrade` allows, the reboot at 05:00 also with users logged in; the watch's line says they are switched on, and nothing about them was alerted; `status` has the line. |
 | `backup` | `cave-backup.service`, as its timer starts it. | The archive is root's, mode 600, holds neither `.cave/ops` nor the lock; `.cave` and the lock are the service user's afterwards; `apply` works; no alert. |
 | `update` | Three newer releases, each installed by `cave-update.service`: one that changes a document only, one that changes Home Assistant's configuration only, one that changes the broker's image and the dashboard generator. | What the release file says each restarts (`[]`, `["homeassistant"]`, both); for the first, `Nothing was restarted`, Home Assistant and the broker in the same containers, no snapshot; for the second, `Only homeassistant restarted`, a new Home Assistant container beside the same broker, a snapshot of Home Assistant's state alone; `restarted` in the record each time; how long Home Assistant was away, from the journal. For the third, `Installed …`, the recovery after it found nothing, the new image runs and the previous one is kept, the snapshot, a clean checkout without root's files, the dashboard made by the new release's generator (its own first line, the journal line, the record naming the release and still the service user's), still no directory of generated automations and no reload of them (a home without `lamps.yaml`), `apply` works, no alert. |
 | `update-broken` | First the release below refused before the switch, its applied `heating.yaml` set aside for the run, with the live area registry one minor version older, which Home Assistant's check would migrate on the live state (issue #168). An image of the broker pulled by its digest only; a release whose broker never becomes healthy; `sudo ./cave update`, and a file written into the state once the switch has begun. | For the refusal: exit status 1 after Home Assistant's check ran on a copy of the state, the stored files that check reads byte for byte as before, the copy gone. The digest-only image listed with the tag `<none>`; exit status 2, `Rolled back`, the file written during the switch gone (the snapshot was put back), its image and the digest-only one removed and the others kept, `Failed` in `status`, the alert `update rolled back` with only its fixed words, the next run skips it. |
@@ -2186,7 +2257,7 @@ long it took:
 | `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the parts before, in order; after all of them, `docker image ls --digests` with one line per repository and tag and the digest last, images named by tag and pinned by digest side by side, and the alert URL's token in no journal. |
 | `watch` | On a machine of its own, right after `install`: Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held, by a release check or another command), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no alert from the installation before. |
 | `offsite` | The backup outside the home with Debian 13's `age` and `rclone` as `provision-host.sh --offsite` installs them; the provider is a folder of the machine through rclone's local backend ([offsite.md](offsite.md); work package 75). | No alert since `down-up`; nothing of it without `--offsite`; the user and the directories' owners and modes; a key made on a terminal and confirmed; the unit's run uploads, reads back and tests; the upload user can read neither the archive, `.env` nor the key; the journal lacks the key; a changed byte fails the test with one alert and the all-clear follows; a fresh checkout without `.env` fetches the archive byte for byte with the imported key, and it restores onto a new state directory. |
-| `from-release` | Last: the newest release published on GitHub (not a draft or pre-release) that is an ancestor of the commit under test, served by the machine's stand-in for GitHub as a repository of its own; the home of the parts before stopped with its timers; that release cloned into `/opt/cave-published` with its state in `/var/lib/cave-published`, `init`, the pull, `up`, `bootstrap`; the commit under test published on top of it and installed by `sudo ./cave update` (work package 62). | The checkout is the published release, whose `init` made every client's broker login; `Installed …` with the stack healthy, `status` naming the new release and a healthy stack; the password file with every login and no other; after the update the broker has Home Assistant and the health check each under its own login (since the two containers last started, so also after an update that restarts neither); the access control list in force (Home Assistant's login reads a topic of its own, the health check's does not); a clean checkout without root's files. |
+| `from-release` | Last: the newest release published on GitHub (not a draft or pre-release) that is an ancestor of the commit under test, served by the machine's stand-in for GitHub as a repository of its own; the home of the parts before stopped with its timers; that release cloned into `/opt/cave-published` with its state in `/var/lib/cave-published`, `init`, the pull, `up`, `bootstrap`; the commit under test published on top of it and installed by `sudo ./cave update` (work package 62). | The checkout is the published release, whose `init` made every client's broker login; `Installed …` with the stack healthy, `status` naming the new release and a healthy stack; the containers with their rights and no refused operation in their logs, on the state the published release wrote; the password file with every login and no other; after the update the broker has Home Assistant and the health check each under its own login (since the two containers last started, so also after an update that restarts neither); the access control list in force (Home Assistant's login reads a topic of its own, the health check's does not); a clean checkout without root's files. |
 
 **How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
 for it ([When a release is made](#when-a-release-is-made)); once a week; on every pull request that
