@@ -171,10 +171,11 @@ OTHER_ENDS: Final = ("fernseher", "kamera", "laptop", "notebook", "tv")
 MAKERS: Final = frozenset({"apple", "google", "samsung", "xiaomi"})
 _WORD: Final = re.compile(r"[^\W\d_]+|\d+")
 # Samsung's model numbers, as in "SM-A546B": the letter after "SM-" says what it is.
-_SAMSUNG: Final = re.compile(r"(?<![^\W_])sm[-_ ]?([a-z])\d{3}")
+# The mark between is needed: "SMA3012345678" is a solar inverter.
+_SAMSUNG: Final = re.compile(r"(?<![^\W_])sm[-_ ]([a-z])\d{3}")
 SAMSUNG_PHONES: Final = frozenset("afgmns")
-# Tablets (P, T, X) and watches (R).
-SAMSUNG_OTHERS: Final = frozenset("prtx")
+# Tablets (P, T, X) and watches (L, R).
+SAMSUNG_OTHERS: Final = frozenset("lprtx")
 # A router's own name for a client that gave none: "PC-" and its address.
 _PLACEHOLDER: Final = re.compile(r"pc-[0-9a-f.:-]{6,}")
 # Names that tell a reader nothing: a UUID, or a hash, also behind "android-".
@@ -191,7 +192,7 @@ _ADDRESS: Final = re.compile(
     r"|(?<![a-z0-9])([0-9a-f]{1,4}::([0-9a-f]{1,4})?|::[0-9a-f]{1,4})(?![a-z0-9])"
 )
 # What could begin an HTML entity, which the phone app of Android reads.
-_ENTITY: Final = re.compile(r"&+(?=#|[^\W\d_])")
+_ENTITY: Final = re.compile(r"(?<!&)&+(?=#|[^\W\d_])")
 
 
 def _words(name: str) -> list[str]:

@@ -243,6 +243,8 @@ The limits; the switch still works by hand:
 - Nor is a phone with no telling name and no private address.
 - A thing with its maker's own address whose name holds a phone's word, such as a solar inverter, a desk telephone or a television box with "Huawei", "Phone" or "Android" in its name, can ask.
 
+When it asks:
+
 - It asks ten minutes after the phone joins, from 08:00 to 22:00, else the next morning; once a day at most, and once for several phones that come together. The message is removed when you switch guest mode on, or after a day.
 - It does not ask while guest mode is on, about a phone it asked about in the last 12 months, about what joins while Home Assistant starts or in the first hour after adding the router's integration, or when more than five devices come at once (a new or reset router).
 - Not every guest is asked about: not one who does not use the Wi-Fi, nor one whose phone the router still knows, nor one whose phone the box lists before it has given it an address, nor one who arrives while an earlier question stands (their phone is taken as part of it, and not asked about for 12 months). A phone of your own that the box had forgotten asks.

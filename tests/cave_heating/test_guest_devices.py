@@ -220,6 +220,8 @@ OWN, MAKERS = "02:00:00:aa:00:01", "00:00:5e:00:53:01"
         ("SM-X710", OWN, False),
         ("SM-P610", OWN, False),
         ("SM-R900", OWN, False),
+        ("SM-L300", OWN, False),
+        ("SMA3012345678", MAKERS, False),
         ("Galaxy-SM-T500", OWN, False),
         ("Prism-A1234", MAKERS, False),
         ("amazon-1a2b3c", OWN, False),
