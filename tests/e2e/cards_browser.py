@@ -21,6 +21,7 @@ from tools import plan as plan_file
 from tools import tv as tv_file
 from tools.render_dashboard import (
     NEON,
+    Loaded,
     parse_home,
     parse_laundry,
     plan_card,
@@ -116,11 +117,12 @@ def lamps(count: int = 3, good_night: bool = False) -> lamp_file.Lamps:
 
 def wall_config(count: int = 3, good_night: bool = False) -> dict[str, Any]:
     machines = parse_laundry(yaml.safe_load(LAUNDRY))
-    card = wall_card(
-        home(), lamps(count, good_night), machines, parcels=True, bins=True, warnings=True
+    files = Loaded(
+        lamps=lamps(count, good_night), laundry=machines, parcels=True, bins=True, warnings=True
     )
+    card = wall_card(home(), files)
     with speaking("de"):
-        german = wall_card(home(), parcels=True, bins=True, warnings=True)["words"]
+        german = wall_card(home(), Loaded(parcels=True, bins=True, warnings=True))["words"]
     return without_language(card | {"words": card["words"] + german})
 
 
@@ -150,7 +152,8 @@ def floor_plan(floors: int = 2) -> plan_file.Plan:
 
 
 def plan_config(floors: int = 2) -> dict[str, Any]:
-    card = plan_card(floor_plan(floors), home(), lamps(1), parse_laundry(yaml.safe_load(LAUNDRY)))
+    files = Loaded(lamps=lamps(1), laundry=parse_laundry(yaml.safe_load(LAUNDRY)))
+    card = plan_card(floor_plan(floors), home(), files)
     return without_language(card)
 
 
@@ -164,7 +167,8 @@ def tv_plan_config(floors: int = 2, at: list[int] | None = None) -> dict[str, An
     ground = replace(plan.floors[0], tv=tuple(at or TV_AT))
     plan = replace(plan, floors=(ground, *plan.floors[1:]))
     machines = parse_laundry(yaml.safe_load(LAUNDRY))
-    return without_language(plan_card(plan, home(), lamps(1), machines, TV))
+    files = Loaded(lamps=lamps(1), laundry=machines, tv=TV)
+    return without_language(plan_card(plan, home(), files))
 
 
 CAMERAS = camera_file.Cameras(
@@ -202,19 +206,22 @@ def camera_plan_config(name: str = "plan", language: str = "en") -> dict[str, An
     with speaking(language):
         if name == "neon-plan":
             return neon_dashboard(with_cameras(), CAMERAS)["views"][1]["cards"][0]
-        return plan_card(with_cameras(), home(), lamps(1), machines, cameras=CAMERAS)
+        return plan_card(
+            with_cameras(), home(), Loaded(lamps=lamps(1), laundry=machines, cameras=CAMERAS)
+        )
 
 
 def camera_wall_config() -> dict[str, Any]:
     """The wall card of the same home."""
-    return wall_card(home(), lamps(1), cameras=CAMERAS)
+    return wall_card(home(), Loaded(lamps=lamps(1), cameras=CAMERAS))
 
 
 def neon_dashboard(
     plan: plan_file.Plan, cameras: camera_file.Cameras | None = None
 ) -> dict[str, Any]:
     machines = parse_laundry(yaml.safe_load(LAUNDRY))
-    return wall_dashboard(home(), lamps(1), machines, cameras=cameras, look=NEON, plan=plan)
+    files = Loaded(lamps=lamps(1), laundry=machines, cameras=cameras, plan=plan)
+    return wall_dashboard(home(), files, NEON)
 
 
 def neon_views(floors: int = 2) -> dict[str, dict[str, Any]]:

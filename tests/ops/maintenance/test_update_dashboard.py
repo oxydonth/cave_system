@@ -198,17 +198,96 @@ def test_an_update_that_installs_nothing_makes_no_dashboard_even_one_owed(
     assert dashboard(server) == made_by(FIRST_GENERATOR)
 
 
-def test_what_a_successful_generator_says_is_passed_on(server, run_cave, journal):
+def test_what_a_successful_generator_says_is_passed_on_and_notified_once(
+    server, run_cave, journal, notifications
+):
     with_new_generator(server)
-    line = "render_dashboard: the page Extras could not be made: KeyError"
-    server.stack.said = f" Container cave-run Created\n{line}\n"
+    lines = [
+        "render_dashboard: the cards for garage.yaml could not be made: KeyError",
+        "render_dashboard: the page Extras could not be made: KeyError",
+    ]
+    server.stack.said = "\n".join([" Container cave-run Created", *lines, ""])
 
     result = run_cave("update")
 
     assert result.code == 0
-    assert line in result.err
-    assert f"cave update: {line}" in journal
+    for line in lines:
+        assert line in result.err
+        assert f"cave update: {line}" in journal
     assert "Container cave-run" not in result.err
+    [message] = dashboard_notifications(notifications)
+    assert f"made with {NEW}" in message
+    assert "what belongs to garage.yaml, Extras." in message
+    assert "KeyError" not in message
+    assert stamp(server)["commit"] == server.commit_of(NEW)
+
+    (server.data / "homeassistant/dashboards/heating.yaml").write_text("edited\n")
+    assert run_cave("update", "--recover").code == 0  # made again, the same part missing
+
+    assert len(server.stack.generated) == 2
+    assert len(dashboard_notifications(notifications)) == 1
+
+
+MISSING = "render_dashboard: the cards for tv.yaml could not be made: KeyError\n"
+
+
+@pytest.mark.parametrize(
+    ("runs", "said"),
+    [
+        (("missing", "failed", "failed"), ["was made", "was not regenerated"]),
+        (("failed", "missing", "missing"), ["was not regenerated", "was made"]),
+        (("failed", "whole", "failed"), ["was not regenerated", "was not regenerated"]),
+        (("missing", "whole", "missing"), ["was made", "was made"]),
+    ],
+)
+def test_a_notification_never_hides_that_it_got_worse_or_better(
+    server, run_cave, notifications, runs, said
+):
+    """All for one release: the notification that stands is the last run's."""
+    forget_stamp(server)
+    for run in runs:
+        server.stack.fail.clear()
+        server.stack.said = MISSING if run == "missing" else ""
+        if run == "failed":
+            server.stack.fail["dashboard"] = 1
+        (server.data / "homeassistant/dashboards/heating.yaml").write_text("edited\n")
+        assert run_cave("update", "--recover").code == 0
+
+    shown = dashboard_notifications(notifications)
+    assert len(shown) == len(said), shown
+    for message, words in zip(shown, said, strict=True):
+        assert message.startswith(f"The heating dashboard {words}")
+
+
+def test_a_page_that_could_not_be_written_is_no_fault_of_the_release(
+    server, run_cave, notifications
+):
+    forget_stamp(server)
+    line = "render_dashboard: cannot write extras.yaml: OSError"
+    server.stack.said = f"{line}\n"
+
+    result = run_cave("update", "--recover")
+
+    assert line in result.err
+    assert dashboard_notifications(notifications) == []
+    assert stamp(server)["commit"] == server.commit_of(FIRST)
+
+
+def test_a_missing_part_that_reached_only_the_journal_is_notified_by_the_next_run(
+    server, run_cave, fake_ha, notifications
+):
+    forget_stamp(server)
+    server.stack.said = "render_dashboard: the cards for tv.yaml could not be made: KeyError\n"
+    fake_ha.down = True
+    assert run_cave("update", "--recover").code == 0
+    fake_ha.down = False
+
+    assert run_cave("update", "--recover").code == 0
+    assert run_cave("update", "--recover").code == 0
+
+    assert len(dashboard_notifications(notifications)) == 1
+    assert server.stack.generated == [FIRST, FIRST]
+    assert stamp(server)["commit"] == server.commit_of(FIRST)
 
 
 # --------------------------------------------------------------------- a generator that fails

@@ -36,7 +36,9 @@ def content(data: dict[str, Any] = LAMPS, language: str = "en") -> str:
     home = render_dashboard.parse_home(HEATING)
     parsed = lamp_file.parse(data, lamp_file.heating_of(HEATING))
     with render_dashboard.speaking(language):
-        markdown = render_dashboard.good_night_cards(home, parsed)[-1]
+        night = parsed.stays_on is not None
+        windows = render_dashboard.windows_line_template(home) if night else ""
+        markdown = render_dashboard.good_night_cards(parsed, windows)[-1]
     assert markdown["type"] == "markdown"
     # Through the YAML that the generator writes, as Home Assistant reads it.
     return str(yaml.safe_load(yaml.safe_dump(markdown))["content"])

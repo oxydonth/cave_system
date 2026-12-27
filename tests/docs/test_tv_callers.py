@@ -48,6 +48,8 @@ SETS = {
     "custom_components/cave_heating/window_reminder.py": 2,
     "custom_components/cave_laundry/logic.py": 2,
     "custom_components/cave_laundry/runtime.py": 1,
+    # Not a caller: the generator's `Loaded(tv=...)`, the applied tv.yaml.
+    "tools/render_dashboard.py": 1,
 }
 NAMES = re.compile(r"cave_notify\b|NOTIFY_SCRIPT|script\.cave_notify(?!_)")
 SET = re.compile(r"""\btv=(?!False)\w|\["tv"\] = True|"tv": True\}|\btv: true$""", re.MULTILINE)
