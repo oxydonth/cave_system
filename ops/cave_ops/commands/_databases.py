@@ -16,10 +16,20 @@ locking" and "WAL-mode file format"):
   connection of one with a WAL does not fold that in and delete it;
 - with a WAL, a shared lock on the first read mark of the ``-shm`` file, so that the WAL is not
   started over. A checkpoint may still write pages of the WAL into the database while it is
-  copied; those pages are in the WAL, which is copied after it, and count from there.
+  copied; those pages are in the WAL, which is copied after it, and count from there. A WAL that
+  had been started over just before, and gets its new beginning while it is copied, shows it in
+  its header, which is compared at the end.
 
-Home Assistant goes on writing: into the WAL. A lock that is held, or a file that is not the one
-at its name any more when the copy is done, is tried again for ``PATIENCE`` seconds.
+And no other lock on the ``-shm`` file. The byte after the read marks (128) says that somebody has
+the database open: whoever opens it first finds it free, throws the ``-shm`` file away and makes
+it anew from the WAL, which is what puts a database right after a power cut. The backup reads no
+``-shm`` file, so it leaves that byte alone, and Home Assistant starting while the copy is made
+does what it does without a backup. It keeps the read mark that is held here at nothing, so the
+WAL is neither folded in nor started over until the copy is done.
+
+Home Assistant goes on writing: into the WAL. A lock that is held, a file that is not the one at
+its name any more when the copy is done, or a WAL that began anew, is tried again for ``PATIENCE``
+seconds.
 
 **Out of the cell** comes one new regular file, or a word (``ok``, ``full``, ``damaged``). A child
 that ends otherwise, killed or after ``TIMEOUT``, has not copied the database: ``NotCopied``, and
@@ -63,8 +73,8 @@ _BLOCK = 1 << 20
 
 # SQLite's lock bytes (os.h, os_unix.c, wal.c); part of its file format, so they do not change.
 _PENDING, _SHARED, _SHARED_SIZE = 0x40000000, 0x40000002, 510
-_SHM_READ_1, _SHM_ALIVE = 124, 128
-_READ_VERSION, _WAL = 19, b"\x02"
+_SHM_READ_1 = 124
+_READ_VERSION, _WAL, _WAL_HEADER = 19, b"\x02", 32
 TIMED_OUT = 124
 """The runner's exit status for a program it stopped after its time."""
 
@@ -138,8 +148,14 @@ def _is_at(name: str, directory: int, fd: int | None) -> bool:
     return (now.st_dev, now.st_ino) == (opened.st_dev, opened.st_ino)
 
 
+def _begins_with(copied: Path, header: bytes) -> bool:
+    with copied.open("rb") as file:
+        return file.read(_WAL_HEADER) == header
+
+
 def _once(name: str, directory: int, cell: Path) -> bool:
-    """One try of ``_live_copy``; ``False`` when a lock was held or a file was exchanged."""
+    """One try of ``_live_copy``; ``False`` when a lock was held, or a file was exchanged or the
+    WAL began anew meanwhile."""
     opened: list[int] = []
 
     def take(which: str) -> int | None:
@@ -156,15 +172,15 @@ def _once(name: str, directory: int, cell: Path) -> bool:
         before = os.fstat(database)
         wal = os.pread(database, 1, _READ_VERSION) == _WAL
         index = take(f"{name}-shm") if wal else None
-        if index is not None and not (
-            _share(index, _SHM_ALIVE, 1) and _share(index, _SHM_READ_1, 1)
-        ):
+        if index is not None and not _share(index, _SHM_READ_1, 1):
             return False
         _write(database, cell / "db")
         suffix = "-wal" if wal else "-journal"
         beside = take(f"{name}{suffix}")
         if beside is not None:
             _write(beside, cell / f"db{suffix}")
+            if wal and not _begins_with(cell / f"db{suffix}", os.pread(beside, _WAL_HEADER, 0)):
+                return False
         if not _is_at(name, directory, database):
             return False
         if wal and not _is_at(f"{name}-shm", directory, index):

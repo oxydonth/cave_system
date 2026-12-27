@@ -1268,7 +1268,9 @@ archived as it is and named in the notification, so that it cannot stop the
 backup of everything else. The backup runs as root, but SQLite does not: root only copies the
 bytes of the database's files, while it holds the locks of a reader, and a process of its own
 makes and checks the copy, as the user `nobody`, without capabilities, without the network and
-with nothing but a new directory in `CAVE_BACKUP_DIR` for its whole file system. When that process
+with nothing but a new directory in `CAVE_BACKUP_DIR` for its whole file system. Home Assistant can
+write, stop and start meanwhile, also for the first time after a power cut: what it does to put its
+database right is left to it, and a copy it got in the way of is made anew. When that process
 cannot be started (`The backup failed: the databases can only be copied by a process without root
 …`), there is no backup, and root does not do it instead: `unshare`, `setpriv` and `timeout` of
 Debian's `util-linux` and `coreutils` are what it needs. It has 30 minutes for a database; one it
