@@ -1547,7 +1547,9 @@ guard, the airing reminder and the sensor correction are built this way.
    A stored part is restored once, when it first exists, through the rule for stored state that
    cannot be read ([concept section 11](../../docs/concept.md)).
 2. Add it to `HeatingRuntime._features` in `runtime.py`. The order of the list is the order in
-   which the features are configured and stepped.
+   which the features are configured and stepped. One that reads what another says in the same
+   evaluation names that one in `after`, with the reason; `tests/cave_heating/test_features.py`
+   fails when the list does not respect it.
 3. Test it as `tests/cave_heating/test_features.py` tests a probe: that it takes part in every
    hook, and that its error in each stops nothing.
 4. Add its row to the table of the page "Extras" (`tools/features.py`), its name and sentence to
@@ -1617,7 +1619,8 @@ began that a day was a day off, so read the file before you share it.
 The state file keeps each room's mode, temperatures, boost and override (with the schedule state
 it was set under), whether its window pause is in effect, since when nobody has been home, and the
 presence entities' last readings, and for the summer mode the season and since when, the
-streaks, the last seven days, the running day's weighted sum and the time it had a value, who set
+streaks, the last seven days, the running day's weighted sum and the time it had a value (stored when
+it begins, every hour and when Home Assistant stops), who set
 the home mode and the hold, and for the insights the running day's counts, the last 21 days (14 are
 shown, the rest serve a summary sent late in its week) and
 the week last summarised, and for the window reminder its switch, each room's opening, the

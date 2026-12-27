@@ -93,6 +93,9 @@ class Feature[T]:
 
     #: How the log and the diagnostics name the feature ("the mould guard").
     name: str
+    #: The features (by ``name``) that come before this one in the controller's list, because this
+    #: one reads what they said in the same evaluation. The reason stands with each.
+    after: tuple[str, ...] = ()
     #: The log line of a hook that failed, with the feature and the hook in place of ``%s``.
     failure: str = "%s failed; it is tried again, the rest goes on"
     #: The key of the feature's part of the state file, None when it stores nothing.

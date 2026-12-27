@@ -269,6 +269,9 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
     feature added through the interface of ``features.py`` (work package 71)."""
 
     name = "the airing reminder"
+    # It reads the guard's present risks (section 5.14), and a morning hint sent now keeps it from
+    # judging the day (section 5.15, E7).
+    after = ("the mould guard", "the summer hints")
     key = AIRING_REMINDER
     host: HeatingRuntime
 
@@ -658,6 +661,9 @@ class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
     """The window-open reminder (concept section 5.10, W9), kept across a reload."""
 
     name = "the window-open reminder"
+    # The note puts off a reminder due in the same evaluation, so that one message goes and not two
+    # (work package 90, J9).
+    after = ("an optional message",)
     key = WINDOW_REMINDER
     host: HeatingRuntime
 
@@ -1071,6 +1077,8 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
     calendar (H1), whose answer the controller evaluates at once."""
 
     name = "the holiday mode"
+    # An arrival may end the holiday.
+    after = ("the warm-up on request",)
     key = HOLIDAY
     host: HeatingRuntime
 
@@ -1234,6 +1242,8 @@ class OnOurWayFeature(Feature[OnOurWay]):
     so that an arrival has ended the home's away and the holiday before the rooms are decided."""
 
     name = "the warm-up on request"
+    # The presence says who is home.
+    after = ("the presence",)
     key = ON_OUR_WAY
     host: HeatingRuntime
 
@@ -1297,6 +1307,8 @@ class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
     """
 
     name = "the insights"
+    # The pre-heat's step follows the rooms' decisions at once.
+    after = ("the pre-heat",)
     key = "insights"
     host: HeatingRuntime
 
@@ -1860,6 +1872,8 @@ class BookFeature(Feature[Book]):
     """
 
     name = "the book of days"
+    # It keeps what they say (section 5.8).
+    after = ("the mould guard", "the window guess")
     host: HeatingRuntime
 
     def __init__(
@@ -2173,6 +2187,8 @@ class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
     tells."""
 
     name = "the dry-air hint"
+    # It reads what both said in this evaluation (section 5.17, DA5, DA8).
+    after = ("the mould guard", "the airing reminder")
     key = DRY_AIR
     host: HeatingRuntime
 

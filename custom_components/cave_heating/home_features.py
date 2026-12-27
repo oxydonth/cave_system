@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.weather import WeatherEntityFeature
@@ -55,6 +55,11 @@ _TEMPERATURE_UNITS: Final[dict[object, Callable[[float], float]]] = {
 }
 
 
+# How often the outdoor temperature's running day is stored at least (S8); a crash loses at most
+# what was counted since.
+DAY_CHECKPOINT: Final = timedelta(hours=1)
+
+
 def _outdoor_celsius(source: str, state: State | None) -> float | None:
     """The outdoor temperature's source's temperature in °C, however old: a weather entity's
     attribute ``temperature``, a sensor's state; ``None`` while it is missing, unavailable, not
@@ -77,6 +82,9 @@ class PresenceFeature(Feature[None]):
     when nobody is home. It always exists; its two keys are in the state file's ``home``."""
 
     name = "the presence"
+    # The home's away is worked out under the mode the summer mode sets; and guest mode counts the
+    # residents from what stood before (G3 of section 5.19).
+    after = ("the summer mode", "guest mode")
     home_keys = ("nobody_home_since", "presence")
     host: HeatingRuntime
 
@@ -157,6 +165,8 @@ class SummerFeature(Feature[None]):
     """
 
     name = "the summer mode"
+    # It judges the outdoor temperature's days.
+    after = ("the outdoor temperature",)
     key = "summer"
     home_keys = ("set_by", "held", "held_season")
     host: HeatingRuntime
@@ -319,7 +329,8 @@ class SummerFeature(Feature[None]):
 class OutdoorFeature(Feature[None]):
     """The outdoor temperature (concept section 5.7, S1 and S8): the source's reading and its
     days, which the summer mode judges. It always exists and has days while the file names a
-    source. Its part of the state file is the running day, ``summer_day``.
+    source. Its part of the state file is the running day, ``summer_day``, taken at checkpoints:
+    what was counted moves on with every evaluation, and would have the file written at each.
     """
 
     name = "the outdoor temperature"
@@ -333,6 +344,9 @@ class OutdoorFeature(Feature[None]):
         self.days: DayMeans | None = None
         #: The running day as stored, kept until a valid file names a source.
         self.stored_day = stored_day
+        #: What the state file holds of the running day, and up to when it is counted there.
+        self._taken: Mapping[str, Any] | None = None
+        self._taken_at: datetime | None = None  # None: taken again at once
         # While the source has no temperature, it is asked to update every five minutes.
         self.retry = SourceRetry(host.hass, host.entry, self._to_ask)
 
@@ -352,6 +366,7 @@ class OutdoorFeature(Feature[None]):
         if old is None or old.clock.length != clock.length or old.clock.zone != clock.zone:
             stored = self.stored_day
             self.stored_day = None
+            self._taken_at = None
 
             def new() -> DayMeans:
                 return DayMeans(clock, coverage, now)
@@ -394,15 +409,31 @@ class OutdoorFeature(Feature[None]):
         return moments
 
     def store(self) -> Any:
-        if (days := self.days) is not None:
-            return self.host.part("the outdoor day", days.to_dict, "summer_day")
-        return self.stored_day
+        """The running day as counted up to its last checkpoint (S8): at least every
+        ``DAY_CHECKPOINT``, at once when a day begins, at a clean stop up to the stop."""
+        days = self.days
+        if days is None:
+            return self.stored_day
+
+        def running_day() -> Mapping[str, Any]:
+            at = self._taken_at
+            if (
+                self._taken is None
+                or at is None
+                or not days.day_start <= at <= days.last_advanced < at + DAY_CHECKPOINT
+            ):
+                self._taken = days.to_dict()
+                self._taken_at = days.last_advanced
+            return self._taken
+
+        return self.host.part("the outdoor day", running_day, "summer_day")
 
     def stopping(self, now: datetime) -> None:
         """Count the running day up to now: the time until the next start counts as without a
         value (S1, S8)."""
         if self.days is not None:
             self.days.stop(now)
+            self._taken_at = None
 
     def _read(self, now: datetime) -> tuple[float | None, datetime | None]:
         """The source's temperature in °C, or ``None``, and until when it is valid: its newest

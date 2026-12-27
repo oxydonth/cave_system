@@ -943,6 +943,23 @@ async def test_a_display_that_raises_costs_only_its_own_entity(
         assert len([r for r in caplog.records if f"{named} failed" in r.message]) == 1
 
 
+async def test_the_features_stand_in_the_order_they_declare(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    """A feature that reads what another one said in the same evaluation stands after it
+    (``Feature.after``); else it would act on it one evaluation later, an hour in a quiet home."""
+    await thermostats(home)
+    await home.start(every_feature())
+    names = [feature.name for feature in home.runtime()._features]
+    assert len(set(names)) == len(names)
+    declared = [
+        (first, feature.name) for feature in home.runtime()._features for first in feature.after
+    ]
+    assert {first for first, _then in declared} <= set(names), "a name nobody has holds nothing"
+    assert [pair for pair in declared if names.index(pair[0]) >= names.index(pair[1])] == []
+    assert ("the presence", "the warm-up on request") in declared
+
+
 async def test_a_listener_that_raises_leaves_the_others_told(
     hass: HomeAssistant, home: FakeHome
 ) -> None:

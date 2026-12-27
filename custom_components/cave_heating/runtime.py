@@ -551,44 +551,28 @@ class HeatingRuntime:
         self._radiator = RadiatorFeature(self, self._book, stored.get(RADIATOR_CHECK))
         self._correction = CorrectionFeature(self)
         self._failed_steps: set[Feature[Any]] = set()
+        # Their order is the order of every hook. A feature that needs another one's word first
+        # says so (``Feature.after``), and a test holds the list to it.
         self._features: list[Feature[Any]] = [
-            # The outdoor temperature's days are judged by the summer mode, and the mode that
-            # sets is what the presence's away is worked out under.
             self._outdoor,
             self._summer,
-            # Before the presence: it counts the residents from what stood before (G3).
             self._guest_mode,
             self._presence,
-            # After the presence, which says who is home; before the holiday, which an arrival may
-            # end.
             self._on_our_way,
-            # Only the schedules: what a room's says is read after the presence and before any room.
             self._days_off,
-            # Its place in this list does not matter (WP88): the pre-heat asks it when it judges.
             self._radiator,
-            # Before the insights: its step follows the rooms' decisions at once.
             self._preheat,
             self._insights,
-            # Before the window reminder: the note puts off a reminder due in the same
-            # evaluation, so that one message goes and not two (work package 90, J9).
             self._leaving,
             self._reminder,
             self._guess,
             self._holiday,
             self._mould,
-            # Only the question of guest mode's step 3; it reads the guest mode's reading only.
             self._new_devices,
-            # Before the airing reminder: a morning hint sent now keeps it from judging the day
-            # (concept section 5.15, E7).
             self._hints,
-            # After the mould guard: it reads the guard's present risks (concept section 5.14).
             self._airing,
-            # Directly after the airing reminder: it reads what the guard and "Airing" said in
-            # this evaluation (concept section 5.17, DA5, DA8).
             self._dry_air,
-            # After the mould guard and the guess: it keeps what they say (section 5.8).
             self._book,
-            # Only rooms' hooks: its place among the others matters to nothing.
             self._correction,
         ]
         self._mould_adders: list[Callable[[set[str]], None]] = []
