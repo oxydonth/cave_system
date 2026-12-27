@@ -2009,6 +2009,20 @@ def test_the_neon_card_keeps_focus_and_a_press_through_updates(browser: Browser)
     assert len(temperatures(card)) == 1
 
 
+@pytest.mark.parametrize("count", [1, 2, 3])
+@pytest.mark.parametrize("name", ["wall", "neon"])
+def test_a_camera_keeps_the_focus_through_updates(browser: Browser, name: str, count: int) -> None:
+    """Also the odd one that the neon look moves: it is moved once, not with every update."""
+    config = cards.full_config(name)
+    config["cameras"] = [config["cameras"][0] | {"name": f"Camera {n}"} for n in range(count)]
+    card = cards.open_card(browser, name, config)
+    card.js("() => { window.held = all('.acts [data-cam]').at(-1); held.focus(); }")
+    for degrees in ("22.1", "22.2"):
+        card.js("t => { S('sensor.living_temperature', t); push(); }", degrees)
+        card.wait(100)
+        assert card.js("card.shadowRoot.activeElement === held && held.isConnected")
+
+
 def test_nothing_watches_an_element_the_neon_frame_replaced(browser: Browser) -> None:
     card = three(
         browser,

@@ -99,7 +99,7 @@ customElements.whenDefined("cave-wall-card").then(() => {
   _acts() {
     super._acts();   // the settings are a tab here: an odd camera goes beside the mode tile, which saves a row
     const tiles = this.$$(".acts>[data-cam]"), mode = this.$(".acts>[data-mode],.acts>[data-go]:nth-last-child(2)");
-    if (tiles.length % 2 && mode) { const odd = tiles.at(-1); odd.dataset.pairs = ""; mode.before(odd); }
+    if (tiles.length % 2 && mode) { const odd = tiles.at(-1); odd.dataset.pairs = ""; if (odd.nextElementSibling !== mode) mode.before(odd); }  // moved again, it would lose the focus
   }
   _build() {
     super._build(); const c = this._c, e = s => String(s).replace(/[&<>"']/g, x => `&#${x.charCodeAt(0)};`); this._e = e;

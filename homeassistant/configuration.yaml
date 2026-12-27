@@ -225,7 +225,7 @@ lovelace:
       type: module
     - url: /local/cave/cave-plan-card.js?v=a6f25fb24882
       type: module
-    - url: /local/cave/cave-neon-card.js?v=889577bf4b58
+    - url: /local/cave/cave-neon-card.js?v=30736d413949
       type: module
     - url: /local/cave/cave-neon-plan-card.js?v=44de34133639
       type: module

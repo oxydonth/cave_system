@@ -34,4 +34,4 @@
 4. The entity is back: the message is taken off without another one.
 5. The card, the plan's button and the wall say "reports nothing" while the detection is on and the motion entity is `unavailable`.
 6. The wall and the neon look show the camera while somebody is home, and the wall still fits its screens.
-7. The floor plan and the neon look show the same: the same configuration apart from type and `tabs`, and every state of one is drawn in the other with the same words and names, unlike every other state there; the same for the wall card and the neon card.
+7. The floor plan and the neon look show the same: the same configuration apart from type and `tabs`, and every state of one is drawn in the other with the same words and names, unlike every other state there; the same for the wall card and the neon card, compared for the cameras, lamps, machines, people, rooms, the TV and the home mode (not for the weather's chips and "Everything off").
