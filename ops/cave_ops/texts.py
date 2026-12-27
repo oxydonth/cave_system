@@ -342,6 +342,16 @@ _add(
     "`cave update` wieder.",
 )
 
+_add(
+    "dashboard.incomplete",
+    "The heating dashboard was made with {label}, but a part of it is missing: what belongs to "
+    "{missing}. Everything else works as before, the heating too. This is a fault in this "
+    "version, not in your files; you do not need to change anything.",
+    "Das Heizungs-Dashboard wurde mit {label} erzeugt, aber ein Teil davon fehlt: was zu "
+    "{missing} gehört. Alles andere funktioniert wie bisher, auch die Heizung. Der Fehler "
+    "liegt an dieser Version, nicht an deinen Dateien; du musst nichts ändern.",
+)
+
 # ---------------------------------------------------------------------------------------- update
 _add(
     "update.not_updated_busy",

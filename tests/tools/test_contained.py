@@ -59,39 +59,47 @@ def _break(monkeypatch: pytest.MonkeyPatch, *helpers: str) -> None:
         monkeypatch.setattr(render_dashboard, helper, broken)
 
 
-@pytest.mark.parametrize(
-    ("file", "helper"),
-    [
-        ("costs", "_costs_view"),
-        ("garage", "garage_status"),
-        ("garage", "_garage_section"),
-        ("cooling", "cooling_status"),
-        ("cooling", "_cooling_section"),
-        ("lamps", "lamp_cards"),
-        ("lamps", "_lived_in_cards"),
-        ("laundry", "laundry_status"),
-        ("laundry", "_laundry_section"),
-        ("laundry", "laundry_entities"),
-        ("parcels", "parcels_status"),
-        ("parcels", "_parcels_view"),
-        ("cameras", "camera_card"),
-        ("bins", "bins_status"),
-        ("bins", "_bins_section"),
-        ("dwd", "warnings_status"),
-        ("dwd", "_warnings_section"),
-        ("dwd", "pollen_status"),
-        ("dwd", "_pollen_section"),
-        ("batteries", "battery_outlook_template"),
-        ("tv", "tv_cards"),
-        ("tv", "tv_room_cards"),
-        ("tv", "tv_welcome_cards"),
-        ("tv", "tv_wall"),
-        ("household", "shopping_status"),
-        ("household", "_shopping_view"),
-        ("household", "appointments_status"),
-        ("household", "_appointments_view"),
-    ],
-)
+CASES = [
+    ("costs", "_costs_view"),
+    ("garage", "garage_status"),
+    ("garage", "_garage_section"),
+    ("cooling", "cooling_status"),
+    ("cooling", "_cooling_section"),
+    ("lamps", "lamp_cards"),
+    ("lamps", "_lived_in_cards"),
+    ("laundry", "laundry_status"),
+    ("laundry", "_laundry_section"),
+    ("laundry", "laundry_entities"),
+    ("parcels", "parcels_status"),
+    ("parcels", "_parcels_view"),
+    ("cameras", "camera_card"),
+    ("bins", "bins_status"),
+    ("bins", "_bins_section"),
+    ("dwd", "warnings_status"),
+    ("dwd", "_warnings_section"),
+    ("dwd", "pollen_status"),
+    ("dwd", "_pollen_section"),
+    ("batteries", "battery_outlook_template"),
+    ("tv", "tv_cards"),
+    ("tv", "tv_room_cards"),
+    ("tv", "tv_welcome_cards"),
+    ("tv", "tv_wall"),
+    ("household", "shopping_status"),
+    ("household", "_shopping_view"),
+    ("household", "appointments_status"),
+    ("household", "_appointments_view"),
+]
+# What the wall card holds of a file; ``words`` follow from the other keys.
+ON_THE_WALL = {"laundry": {"machines"}, "tv": {"tv"}}
+
+
+def test_every_file_of_a_home_has_a_case() -> None:
+    # ``plan`` has tests of its own below.
+    files = {file for file, _ in CASES} | {"plan"}
+    assert files == set(FILES) == set(render_dashboard._OPTIONAL_FILES)
+
+
+@pytest.mark.parametrize(("file", "helper"), CASES)
 def test_one_files_error_leaves_out_its_cards_alone(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -136,8 +144,10 @@ def test_one_files_error_leaves_out_its_cards_alone(
             first, rest = card["cards"]
             assert first == _notice(file)
             # The card itself is the same but for what came of the file.
-            assert rest["rooms" if "rooms" in rest else "floors"]
-            assert rest.get("people") == was.get("people")
+            own = ON_THE_WALL.get(file, set()) | {"words"}
+            assert {k: v for k, v in rest.items() if k not in own} == {
+                k: v for k, v in was.items() if k not in own
+            }
             shown += 1
     assert shown
 
@@ -215,7 +225,48 @@ def test_a_plan_card_that_cannot_be_made_leaves_the_wall_its_rooms(
     assert capsys.readouterr().err == _line("plan")
 
 
-@pytest.mark.parametrize("helper", ["_banner", "_card_room", "_maintenance_view"])
+@pytest.mark.parametrize(
+    ("helpers", "file"),
+    [
+        (("warnings_status", "pollen_status", "_warnings_section", "_pollen_section"), "dwd"),
+        (("shopping_status", "appointments_status"), "household"),
+    ],
+)
+def test_one_notice_stands_for_a_files_neighbouring_cards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, helpers: tuple[str, ...], file: str
+) -> None:
+    _break(monkeypatch, *helpers)
+
+    assert _generate(tmp_path / "bad") == 0
+
+    cards = [yaml.safe_load(card) for card in _cards(_made(tmp_path / "bad")["heating.yaml"])]
+    views = [path for path, card in cards if card == _notice(file)]
+    assert views
+    assert len(views) == len(set(views))
+
+
+@pytest.mark.parametrize("error", [MemoryError, render_dashboard.DashboardError])
+@pytest.mark.parametrize("helper", ["garage_status", "_garage_section", "_costs_view", "tv_wall"])
+def test_a_refusal_or_a_lack_of_memory_is_not_contained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, helper: str, error: type[Exception]
+) -> None:
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise error("no")
+
+    monkeypatch.setattr(render_dashboard, helper, broken)
+
+    if error is MemoryError:
+        with pytest.raises(MemoryError):
+            _generate(tmp_path / "bad")
+    else:
+        assert _generate(tmp_path / "bad") == 1
+
+    assert [path.name for path in (tmp_path / "bad").iterdir() if path.suffix != ".in"] == []
+
+
+@pytest.mark.parametrize(
+    "helper", ["_banner", "_card_room", "_maintenance_view", "windows_line_template"]
+)
 def test_an_error_in_the_heatings_own_part_writes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, helper: str
 ) -> None:

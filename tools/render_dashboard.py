@@ -1808,7 +1808,7 @@ def windows_line_template(home: Home) -> str:
     )
 
 
-def good_night_cards(home: Home, lamps: lamp_file.Lamps | None) -> list[Card]:
+def good_night_cards(lamps: lamp_file.Lamps | None, windows: str) -> list[Card]:
     """ "Everything off", "Good night" (with ``good_night``) and the lines under them; nothing
     for a home without a lamp."""
     if lamps is None or not lamps.lamps:
@@ -1820,7 +1820,7 @@ def good_night_cards(home: Home, lamps: lamp_file.Lamps | None) -> list[Card]:
     ]
     text = lamps_line_template(lamps)
     if night:
-        text += "\n" + windows_line_template(home)  # a paragraph of its own
+        text += "\n" + windows  # a paragraph of its own
     # One set of helpers in front of both lines: a macro's `{%-` would eat the paragraph break.
     return [*cards, {"type": "markdown", "content": _with_helpers(text), "text_only": True}]
 
@@ -5456,11 +5456,17 @@ def _notice(file: str, error: Exception) -> Card:
     return {"type": "markdown", "content": _as_is(_t("cards_failed", file=f"{file}.yaml"))}
 
 
+# Not programming errors: a file that is refused and a lack of memory write nothing, as anywhere.
+_NOT_CONTAINED = (DashboardError, MemoryError)
+
+
 def _cards(file: str, make: Callable[[], list[Card]]) -> list[Card]:
     """The cards of one optional file, or the notice if making them fails: an error here holds
     back none of the others, and none of the heating's own."""
     try:
         return make()
+    except _NOT_CONTAINED:
+        raise
     except Exception as error:
         return [_notice(file, error)]
 
@@ -5469,6 +5475,8 @@ def _sections(file: str, make: Callable[[], list[dict[str, Any]]]) -> list[dict[
     """``_cards``, for whole sections."""
     try:
         return make()
+    except _NOT_CONTAINED:
+        raise
     except Exception as error:
         return [_section([_notice(file, error)])]
 
@@ -5479,6 +5487,8 @@ def _view(
     """``_cards``, for a view of its own: it stays at its address, so that no link breaks."""
     try:
         return make()
+    except _NOT_CONTAINED:
+        raise
     except Exception as error:
         view: dict[str, Any] = {"title": _t(title), "path": path, "type": "sections"}
         view |= {"sections": [_section([_notice(file, error)])]}
@@ -5500,10 +5510,14 @@ def _contained(
     contained."""
     try:
         return [make(files)]
+    except _NOT_CONTAINED:
+        raise
     except Exception:
         kept = Loaded()
         try:
             make(kept)
+        except _NOT_CONTAINED:
+            raise
         except Exception as error:
             if file is None:
                 raise
@@ -5513,6 +5527,8 @@ def _contained(
             trial = replace(kept, **{name: getattr(files, name)})
             try:
                 make(trial)
+            except _NOT_CONTAINED:
+                raise
             except Exception as error:
                 notices.append(_notice(_FILE_OF.get(name, name), error))
             else:
@@ -5583,6 +5599,15 @@ def _laundry_to_say(laundry: Laundry) -> list[Card]:
     return to_say
 
 
+def _household_to_say(household: household_file.Household) -> list[Card]:
+    to_say: list[Card] = []
+    if household.shopping is not None:
+        to_say.append(shopping_status(household.shopping))
+    if household.calendars:
+        to_say.append(appointments_status(household.calendars))
+    return to_say
+
+
 def _start_view(home: Home, files: Loaded) -> dict[str, Any]:
     """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
     every room on one line with its open window, the lamps, what has something to say now (the
@@ -5590,10 +5615,11 @@ def _start_view(home: Home, files: Loaded) -> dict[str, Any]:
     garage, cooling, laundry = files.garage, files.cooling, files.laundry
     lamps, cameras, tv, household = files.lamps, files.cameras, files.tv, files.household
     to_say: list[Card] = []
-    if files.warnings:
-        to_say += _cards("dwd", lambda: [warnings_status(home)])
-    if files.pollen:
-        to_say += _cards("dwd", lambda: [pollen_status()])
+    if files.warnings:  # ``pollen:`` is a part of the same file
+        to_say += _cards(
+            "dwd",
+            lambda: [warnings_status(home), *([pollen_status()] if files.pollen else [])],
+        )
     if garage is not None:
         to_say += _cards("garage", lambda: [garage_status(garage)])
     if cooling is not None:
@@ -5604,21 +5630,22 @@ def _start_view(home: Home, files: Loaded) -> dict[str, Any]:
         to_say += _cards("parcels", lambda: [parcels_status()])
     if files.bins:
         to_say += _cards("bins", lambda: [bins_status()])
-    if household is not None and (shopping := household.shopping) is not None:
-        to_say += _cards("household", lambda: [shopping_status(shopping)])
-    if household is not None and (calendars := household.calendars):
-        to_say += _cards("household", lambda: [appointments_status(calendars)])
+    if household is not None:
+        to_say += _cards("household", lambda: _household_to_say(household))
     more = _link(_t("title_more"), more_words(home, files), MORE_PATH)
     watching = _cards(
         "cameras", lambda: away_camera_cards(cameras.cameras if cameras is not None else ())
     )
     # Under the lamps' tiles the two buttons with their lines (B13, B14), and what the remote's
     # buttons do (B7).
+    # The open windows are the heating's line: made here, an error in it is not the lamps'.
+    night = lamps is not None and lamps.stays_on is not None
+    windows = windows_line_template(home) if night else ""
     lit = _cards(
         "lamps",
         lambda: [
             *lamp_cards(lamps.lamps if lamps is not None else ()),
-            *good_night_cards(home, lamps),
+            *good_night_cards(lamps, windows),
             *remote_cards(lamps),
         ],
     )
@@ -5659,8 +5686,17 @@ def _more_view(home: Home, files: Loaded) -> dict[str, Any]:
         "type": "sections",
         "sections": [
             _section(links),
-            *(_sections("dwd", lambda: [_warnings_section()]) if files.warnings else []),
-            *(_sections("dwd", lambda: [_pollen_section()]) if files.pollen else []),
+            *(
+                _sections(
+                    "dwd",
+                    lambda: [
+                        _warnings_section(),
+                        *([_pollen_section()] if files.pollen else []),
+                    ],
+                )
+                if files.warnings
+                else []
+            ),
             _home_section(home, lamps, tv),
             *_mould_sections(home),
             *([_section(week)] if week else []),
@@ -7074,9 +7110,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     language = cast(str, args.language)
     paths = {name: cast(Path | None, getattr(args, name)) for name in _OPTIONAL_FILES}
     try:
+        _SAID.set(set())  # a left-out file is said once a run
         # Everything is made before anything is written: a lamps.yaml the generator refuses
         # leaves both the dashboard and the automations as they were.
-        _SAID.set(set())
         text = render_file(source, language=language, **paths)
         files = automation_files(source, **paths) if args.automations is not None else None
         if str(args.output) == "-":

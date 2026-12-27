@@ -910,8 +910,10 @@ A programming error in the generator while it makes the cards of one optional fi
 the whole dashboard: "The cards for garage.yaml could not be made. Everything else is not
 affected." (with the file's name, in the dashboards' language) stands where those cards would be,
 and every other card is written. On the wall and the floor plan, whose one card draws several
-files, the notice stands above the card. The run succeeds, so that an update is not held to have
-failed; `apply` and the update show the line
+files, the notice stands above the card; on a touch device in landscape the card covers the whole
+screen and so the notice too. The run succeeds, so that an update is not held to have
+failed; the update also notifies it in Home Assistant, once per release, naming what is missing,
+and `apply` and the update show the line
 `render_dashboard: the cards for garage.yaml could not be made: KeyError`. It is a fault of the
 release, not of the file. An error in the heating's own part writes nothing, as before.
 
