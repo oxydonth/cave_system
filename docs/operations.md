@@ -2435,7 +2435,9 @@ and what the base's verdict says as well is counted ("main has too") and does no
 Only `main` counts as a base: a pull request into another branch is judged in full, since moving
 it to `main` later starts no new run. A finding is the base's only if the pull request adds
 nothing to it: CodeQL's rule at more places of a file than `main` has alerts there, or a known
-vulnerability in a package of an image that did not have it there, is the pull request's. A rule
+vulnerability in a package of an image that did not have it there, is the pull request's. The
+places are counted, not compared: where `main` has an alert that is not accepted, a pull request
+that removes one place of that rule and adds another in the same file passes. A rule
 that the accepted list names for a file is accepted at every place of that file, and a
 vulnerability named for an image in every package of it. `main`'s alerts are as old as its last
 daily run, so a finding fixed on `main` that day and brought back before the next run passes.
