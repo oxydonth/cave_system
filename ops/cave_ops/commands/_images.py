@@ -19,7 +19,8 @@ Each release pulls its images and nothing removes them, so after many releases t
 Nothing is removed unless the caller holds the lock (only ``update`` calls it, at the end of its
 run); no update is in flight; no restore is unfinished (its marker, half-way or start owed); the
 last update did not end ``broken`` (exit status 3: the owner may have to put the previous release
-back by hand, and needs its images offline); and the stack runs and is healthy. Without a record
+back by hand, and needs its images offline); and the stack runs with everything the heating needs
+(``Health.heating``). Without a record
 of the previous release (no update has installed one since this was added), or when an
 ``image:`` line cannot be read, nothing is removed either.
 """
@@ -103,7 +104,7 @@ def _why_not(ctx: Context, record: state.UpdateRecord) -> str | None:
         )
     if not record.previous:
         return "the previous release is not recorded yet (the next installed update records it)"
-    if not check_health(ctx).healthy:
+    if not check_health(ctx).heating:
         return "the stack is not running and healthy"
     return None
 

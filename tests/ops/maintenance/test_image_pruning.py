@@ -402,3 +402,18 @@ def test_the_recovery_removes_no_image(server, run_cave, store, killed):
 
     assert store.removed == []
     assert len(server.runner.fake.matching("docker", "image")) == asked
+
+
+def test_going_back_removes_no_image(server, run_cave, store):
+    """Neither the question nor the way back itself: the next update looks at the images."""
+    install(server, run_cave, RELEASES[0])
+    install(server, run_cave, RELEASES[1])
+    store.add("eclipse-mosquitto:1.6")
+    before, removed = set(store.store), list(store.removed)
+
+    assert run_cave("update", "--back").code == 0
+    assert run_cave("update", "--back", "--state", "keep").code == 0
+
+    assert server.stack.running == RELEASES[0]
+    assert set(store.store) == before
+    assert store.removed == removed

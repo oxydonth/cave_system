@@ -8,7 +8,8 @@ record as it was.
 
 It refuses while an update is interrupted or a restore stopped half-way, as ``apply`` does
 (``_update_state.maintenance_pending``): the stack would start on a state that is half switched or
-half restored. The way out it names finishes that and starts the stack itself.
+half restored. The way out it names finishes that and starts the stack itself. While an update only
+waits for a service that does not start, it runs, and starts the others by themselves.
 
 It also refuses a ``CAVE_MQTT_USER`` other than the login the broker's access control list gives
 Home Assistant's topics (``logins.home_assistant_user_problem``): the stack would start, and Home
@@ -19,12 +20,13 @@ from __future__ import annotations
 
 import argparse
 
-from .. import logins, radio
+from .. import logins, radio, starting
 from ..context import Context
 from ..errors import CaveError
-from ..health import wait_healthy
 from ..records import clear_stopped
+from ..runner import Result
 from . import _update_button as button
+from . import _update_state as state
 from ._common import require_initialised
 from ._update_state import refused_while_pending
 
@@ -59,7 +61,14 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     radio.prepare(ctx)
     # Always recreate: the code is bind-mounted, so Compose cannot see that a checkout changed
     # (concept section 4.2: "a changed checkout takes effect when the containers are recreated").
-    started = ctx.compose("up", "--detach", "--force-recreate", capture=False)
+    no_wait = args.no_wait
+    started, not_started = starting.up(ctx, capture=False)
+    if not started.ok and state.waited_for(ctx, state.load(ctx)):
+        # An update waits for a service that does not start: it must not keep the others down.
+        some, failed, aside = starting.each(ctx)
+        if some:
+            started, not_started = Result((), 0), {**failed, **aside}
+            no_wait = True
     if not started.ok:
         return started.returncode
     try:
@@ -71,9 +80,11 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
             "minutes."
         )
     button.report_directories(ctx)
-    if args.no_wait:
-        return 0
+    if no_wait:
+        for service, cause in not_started.items():
+            ctx.warn(f"{service} did not start: {cause}.")
+        return 1 if not_started else 0
     ctx.say("Waiting until healthy ...")
-    health = wait_healthy(ctx, timeout=args.timeout)
+    health = starting.wait(ctx, not_started, args.timeout)
     ctx.say(health.describe())
     return 0 if health.healthy else 1

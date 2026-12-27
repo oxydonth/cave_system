@@ -72,7 +72,7 @@ part() {
 # The parts, in the order of their scripts. The workflow runs them on two machines side by side:
 # the part "watch" on one of its own, every other part on the other. The setup parts make the
 # machine and install the system on it, so they run on both. verdict.py reads both lists.
-PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot unplugged power-cut update-button down-up watch offsite from-release"
+PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot unplugged power-cut update-button down-up watch repair offsite from-release"
 # shellcheck disable=SC2034 # read by verdict.py
 SETUP_PARTS="runner machine provision install"
 

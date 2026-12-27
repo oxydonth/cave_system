@@ -949,6 +949,7 @@ def test_up_makes_a_missing_directory_before_compose_would(run_cave, ctx, fake_r
     request_dir = ctx.paths.data / button.UPDATE_DIR / button.REQUEST
     request_dir.rmdir()
     made_before_compose = []
+    fake_runner.on(["docker", "compose", "config", "--services"], out="mosquitto\nhomeassistant\n")
     fake_runner.on(
         ["docker", "compose", "up"],
         side_effect=lambda call: made_before_compose.append(request_dir.is_dir()),

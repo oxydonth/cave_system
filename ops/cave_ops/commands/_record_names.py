@@ -67,9 +67,10 @@ def switch_problem(switch: dict[str, Any], place: str) -> str | None:
     for name in ("from_commit", "to_commit"):
         if not matches(COMMIT, switch.get(name)):
             return f"{place}.{name} is not a full commit hash"
-    snapshot = switch.get("snapshot")
-    if snapshot is not None and not matches(SNAPSHOT, snapshot):
-        return f"{place}.snapshot is not the name of a snapshot"
+    for name in ("snapshot", "put_back"):
+        snapshot = switch.get(name)
+        if snapshot is not None and not matches(SNAPSHOT, snapshot):
+            return f"{place}.{name} is not the name of a snapshot"
     return None
 
 
