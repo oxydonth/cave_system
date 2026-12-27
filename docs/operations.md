@@ -1408,6 +1408,19 @@ left mixed. The mark is a symbolic link, which needs no room on a full disk; whe
 be made, the release goes back like any that was cut off. An update cut off after its end was
 recorded is installed, and the next run makes the dashboard.
 
+**Rare cases that no run puts right by itself:**
+
+- The power fails while a snapshot is being put back, and the next try fails on the disk: the state
+  is then partly the old and partly the new release's, and `--back --state snapshot` can no longer
+  succeed. Both states are still in listed snapshots. Restore a backup
+  ([Restoring](#restoring-a-backup)).
+- Docker refuses to stop the stack and the run is killed right after that: the new release's
+  containers may still run while you are asked, and the message names the previous one. Look at
+  `sudo docker ps` before you decide; the next `cave up` starts the previous release on the state of
+  the new one.
+- Several cut-off updates in a row push the snapshot of the installed release out of the two that
+  are kept. `--state keep` and the backups remain.
+
 In the two rows that wait, the state is a running home's: backups are made, and `apply`, `up`,
 `restart` and `bootstrap` run, since no run puts anything back over a change by itself; `up` and
 `restart` leave out the service that cannot start, or start each by itself. In the others no backup
