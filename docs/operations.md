@@ -1169,6 +1169,27 @@ Report it with those lines, after taking out names of the home; the error is in 
 your files. Until a release fixes it, the feature can be left out of `heating.yaml`
 (`sudo -u cave ./cave apply`).
 
+### A calendar of the heating cannot be read
+
+Home Assistant shows the repair notice "A calendar of the heating cannot be read" (`calendar_unread`,
+concept section 5.4). The holiday calendar or the calendar of the public holidays has not answered for
+at least a day; the notice names it and says since about when. The heating goes on with what it last
+read from it: a holiday that was changed or deleted there since still acts as it was, and a new one
+is not seen. The holiday set on the dashboard and the switches for a day off work as before, the stack
+stays healthy, and no message goes to a phone.
+
+1. Open the calendar in Home Assistant. If it shows no entries or is unavailable, look at its
+   integration under Settings, Devices & services: a calendar kept at a provider needs the internet,
+   and a login that is still valid.
+2. If a holiday begins meanwhile that no longer applies, end it on the heating dashboard under "More".
+   One that is missing can be set there.
+3. To do without the calendar, take it out of `heating.yaml` and run `sudo -u cave ./cave apply`. What
+   was read from it is then forgotten.
+
+The notice goes away by itself with the next successful reading, at most a quarter of an hour after
+the calendar answers again. A restart of the server does not begin the day anew, unless the calendar
+has failed for less than an hour then.
+
 ### A device is blocked after wrong passwords
 
 With a limit set for wrong logins ([the checklist](hardware-acceptance.md#security)), Home Assistant

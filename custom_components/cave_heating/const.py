@@ -79,3 +79,7 @@ ISSUE_BOOK_WAITS: Final = "book_waits"
 
 # The one repair notice that names what of the heating keeps failing (section 11, ``failing.py``).
 ISSUE_FEATURE_FAILING: Final = "feature_failing"
+
+# The one repair notice that names each calendar that could not be read for a day (section 5.4,
+# ``unread.py``).
+ISSUE_CALENDAR_UNREAD: Final = "calendar_unread"

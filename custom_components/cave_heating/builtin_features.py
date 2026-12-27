@@ -1175,6 +1175,8 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
         """The holiday's own moments were chosen on the calendar and stay (H10)."""
         step.dues(self, "calendar_due")  # not read while Home Assistant starts
         step.ends(self, "retry")
+        if self.instance is not None:
+            self.instance.unread.clock_stepped(step)
 
     def step_failed(self, now: datetime) -> None:
         """Its moments may now lie in the past; the timer must not fire again at once."""
@@ -1203,8 +1205,9 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
     async def _read_calendar(self, calendar: str, now: datetime) -> None:
         """Ask the calendar for its events from ``wait_after_end`` ago to ``CALENDAR_AHEAD``
         ahead through ``calendar.get_events``. An answer that fails or takes more than
-        ``CALENDAR_TIMEOUT`` changes nothing: what was last read stands (H1, H10)."""
-        host = self.host
+        ``CALENDAR_TIMEOUT`` changes nothing: what was last read stands (H1, H10), and after a
+        day of them the owner is told (``unread.py``)."""
+        host, response = self.host, None
         try:
             block = host.config.holiday
             wait = block.wait_after_end if block is not None else timedelta(0)
@@ -1222,22 +1225,17 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
                 )
         except Exception as err:  # what was last read stands
             _LOGGER.info("The holiday calendar %s could not be read: %r", calendar, err)
-            self.asking = False
-            host.evaluate()  # the timer for the next read
-            return
         self.asking = False
         answer = response.get(calendar) if isinstance(response, Mapping) else None
         events = answer.get("events") if isinstance(answer, Mapping) else None
         current = self.instance
-        if (
-            not isinstance(events, list)
-            or current is None
-            or not host.running
-            or current.config.calendar != calendar
-        ):
-            return
-        current.read(calendar_spans(events, current.config.title, current.zone), dt_util.utcnow())
-        host.evaluate()
+        if current is not None and host.running and current.config.calendar == calendar:
+            now = dt_util.utcnow()
+            if isinstance(events, list):
+                current.read(calendar_spans(events, current.config.title, current.zone), now)
+            elif host.hass.states.get(calendar) is not None:  # a missing one has its own notice
+                current.unread.failed(now)
+        host.evaluate()  # also for the timer of the next read
 
 
 class OnOurWayFeature(Feature[OnOurWay]):

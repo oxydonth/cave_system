@@ -412,8 +412,9 @@ last reading was `on`, so that guest mode is still on. `missing_public_holidays`
 Home Assistant does not have the calendar of `days_off.public_holidays`: what was read from it still
 counts, later public holidays are ordinary weekdays. `calendar_of_workdays` says that this
 calendar is the Workday integration's, which lists the days that are worked and is not read. Neither ID
-names the calendar, because Home Assistant adds the IDs to a diagnostics download. `stored_state_unreadable` names every part
-of what the integration keeps in `.storage` that it could not read at a start (the state file
+names the calendar, because Home Assistant adds the IDs to a diagnostics download. `calendar_unread`
+is below. `stored_state_unreadable` names every part of what the integration keeps in `.storage`
+that it could not read at a start (the state file
 `cave_heating.state` as a whole, or one part of it such as a room, the insights or the pre-heat,
 the book of days or one of its days,
 the records of hidden thermostats, the link losses): each starts from its first-start value, the
@@ -433,6 +434,14 @@ counts once its tries have failed for that long, from the first to the last. It 
 fails and goes once all of it works again; a reload forgets what the file no longer has. While the
 presence is in it, somebody counts as home. It leaves the stack healthy. What to do:
 [docs/operations.md](../../docs/operations.md#a-part-of-the-heating-keeps-failing).
+
+`calendar_unread` names the holiday calendar, the calendar of the public holidays or both, when one
+could not be read for a day (`unread.py`, concept section 5.4), and since about when. The heating goes
+on with what it last read: a holiday changed or deleted there since acts as it was. The day counts
+from the first failed reading to the last; the state file keeps the first across a restart, once the
+readings have failed for an hour. While Home Assistant does not have the calendar, nothing counts. The
+notice goes with the next successful reading, sends no message and leaves the stack healthy. What to do:
+[docs/operations.md](../../docs/operations.md#a-calendar-of-the-heating-cannot-be-read).
 
 `clock_step` says that the server's clock was changed, or that the server slept, since the check a
 minute before (by more than five minutes): timers, the weekly schedules among them, may switch at
@@ -980,7 +989,8 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
   at the latest the lead before that midnight, in the evening of its last day: for the day of the return use a
   timed event that ends when you arrive, or set the end on the dashboard. The calendar is read at the start, after a
   reload, whenever its entity writes its state and every 15 minutes, 60 days ahead; a read that
-  fails changes nothing. When both are in effect, the dashboard's wins.
+  fails changes nothing, and after a day of them the notice `calendar_unread` says so. When both are
+  in effect, the dashboard's wins.
 - **The holiday** (H2). From its start every room is at `number.cave_holiday_temperature`, preset
   `away`, reason `holiday`, whatever presence, the schedule and the pre-heat say, also while
   someone is home and with the home mode `away`; not in a room with `follows_away: false`,
@@ -1127,7 +1137,8 @@ Sunday of their schedule helper on a public holiday from Monday to Friday and on
 - **Over midnight** a period belongs to the evening it began in, until 04:00 at most: a day off begins
   with what the evening before brings, and the Sunday evening's rest runs into the day after.
 - **What is not known is the ordinary weekday**: a calendar that never answered, a week that was never
-  read. What was read before stands while neither answers, also across a restart.
+  read. What was read before stands while neither answers, also across a restart; a calendar that
+  cannot be read for a day is told in the notice `calendar_unread`.
 - **The public holidays** are read from the calendar at the start, after a reload, when it changes and
   every 15 minutes, 60 days ahead. Only all-day events count.
 - **Rooms without a schedule helper** (an `input_boolean`, a `binary_sensor`, no schedule) have no
@@ -1652,8 +1663,8 @@ reminders sent and the next one's time, whether "Remind me in 15 min" or "Stop r
 pressed, each contact's last available state and whether the leaving message was sent, stored at
 the end of each day, every hour, on every change of the reminder and when Home Assistant stops,
 and for holiday mode the dashboard's switch and dates, its numbers and warm-up switch, the
-holidays last read from the calendar, those ended early, those whose warm-up was told and when a
-warm-up that has begun began, and while
+holidays last read from the calendar, since when it cannot be read (once that lasts an hour), those
+ended early, those whose warm-up was told and when a warm-up that has begun began, and while
 somebody is on the way home until when, the ends of the holidays in effect at the press and which
 presence entities arrive with their next "home", and for
 the airing reminder its switch, the date of its last judgement, the date of a day that waits and
