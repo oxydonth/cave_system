@@ -161,6 +161,7 @@ def _stream(
     finally:
         if timer is not None:
             timer.cancel()
+            timer.join()  # its thread goes on for a moment after cancel()
         if process.poll() is None:
             process.kill()
             process.wait()

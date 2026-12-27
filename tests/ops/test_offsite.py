@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import sys
 import tarfile
+import threading
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -786,6 +787,13 @@ def test_the_runner_streams_a_download_and_kills_the_program_when_the_sink_refus
         SubprocessRunner().run(["sh", "-c", "while :; do echo aaaaaaaaaaaaaaaa; done"], sink=refuse)
     assert SubprocessRunner().run(["sleep", "30"], sink=got.append, timeout=0.2).returncode == 124
     assert SubprocessRunner().run(["no-such-program-x"], sink=got.append).returncode == 127
+
+
+def test_a_streamed_program_leaves_no_thread_of_its_time_limit():
+    before = set(threading.enumerate())
+    for _ in range(20):
+        SubprocessRunner().run(["true"], sink=lambda _block: None, timeout=30)
+        assert set(threading.enumerate()) - before == set()
 
 
 # ------------------------------------------------------------------------------- monthly test
