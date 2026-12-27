@@ -397,6 +397,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   An integration reads only the applied copy of its own file; the dashboard generator reads the applied copies too.
   The demo has no mailbox and asks no weather service.
   `cave_costs` reads, besides its applied copy, only the room ids and names of the applied `heating.yaml` and the ids and names of the cooled rooms of the applied `cooling.yaml`; `cave_cooling` reads only the rooms and thermostats of the applied `heating.yaml`.
+  It refuses one whose `version` it does not know, rather than find no thermostat in it (rule C1).
   No integration reads the lamps', the cameras', the floor plan's or the TV's file (`cave_heating` never reads the lamps'); the dashboard generator reads only their applied copies.
   Of the lamps' it reads the remote's mappings (`remote`) too, and, of the applied `heating.yaml`, the rooms with their `follows_away`, the watched rooms, `presence` and `holiday` (section 18.4).
   The floor plan's is for the plan view of section 6, the TV's for what section 23.3 says.
@@ -3107,8 +3108,9 @@ The contact is a reading and stays as it is.
 
 **An entity ID that is taken** (an open point).
 A heating room whose id is `garage` makes `binary_sensor.cave_garage_problem` too, as a room whose id is `costs` makes `binary_sensor.cave_costs_problem` (section 15.9).
-Home Assistant then gives the entity that starts second the ID with `_2`, and the door's card and the notifications package show the other.
-No impulse depends on it, but nothing prevents such a room id yet (`cave_heating`'s validator could refuse `garage` and `costs`); `cave_garage` raises a repair notice when one of its entities did not get its ID.
+Home Assistant then gives the entity that starts second the ID with `_2`, and the door's card, which names the ID, shows the other.
+The notifications package tells problem sensors apart by their integration and reads both forms, so the room's "Heating problem" and the door's own notifications both come.
+No impulse depends on it. Such a room id stays allowed, since a home may already have it; `cave_garage` raises a repair notice when one of its entities did not get its ID.
 
 ## 14. Cooling
 

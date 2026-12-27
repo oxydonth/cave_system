@@ -126,7 +126,9 @@ template:
         # itself, as "Cooling" (concept section 14.3, C12). Nor are a laundry plug's
         # (binary_sensor.cave_laundry_<machine>_problem): cave_laundry notifies it itself, as
         # "Laundry" (concept section 17.3, L8). They are told apart by the integration that provides
-        # them, not by their name, which a heating room called cooling_... or laundry_... shares.
+        # them, not by their name, which a heating room called cooling_..., laundry_... or garage
+        # shares. A room called garage or costs has the entity ID of the door's or the costs'
+        # problem sensor, and the one that started second ends in _2: both are read.
         problem_minutes_default: 10
       # ---- The titles and texts, in both languages ----
       # One table for every title and text of this package (concept section 6), like the
@@ -675,11 +677,12 @@ template:
         {% set before = state_attr('sensor.cave_attention_problems', 'entries') %}
         {% set before = before if before is mapping else {} %}
         {% set ns = namespace(found={}) %}
+        {% set garage = integration_entities('cave_garage') %}
         {% set cooling = integration_entities('cave_cooling') %}
         {% set laundry = integration_entities('cave_laundry') %}
         {% for s in states.binary_sensor
-           | selectattr('entity_id', 'search', '^binary_sensor[.]cave_.+_problem$')
-           | rejectattr('entity_id', 'eq', 'binary_sensor.cave_garage_problem')
+           | selectattr('entity_id', 'search', '^binary_sensor[.]cave_.+_problem(_2)?$')
+           | rejectattr('entity_id', 'in', garage)
            | rejectattr('entity_id', 'in', cooling)
            | rejectattr('entity_id', 'in', laundry) %}
         {% if s.state == 'on'
