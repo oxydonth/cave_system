@@ -1195,6 +1195,17 @@ def test_a_stopped_opening_is_still_named_when_leaving() -> None:
     ]
 
 
+@pytest.mark.parametrize("button", [SNOOZE, STOP])
+def test_a_button_nobody_was_offered_yet_changes_nothing(button: str) -> None:
+    """The first reminder comes at its time, also when its button's action came before it."""
+    home = opened(Home())
+    home.to(10)
+    assert not home.press(button)
+    home.to(22)
+    assert home.minutes() == [20]
+    assert home.press(button)
+
+
 @pytest.mark.parametrize(
     "action",
     [

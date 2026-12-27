@@ -24,7 +24,7 @@ import yaml
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.trace.util import async_list_traces
 from homeassistant.config import merge_packages_config
-from homeassistant.core import Event, HomeAssistant, ServiceCall, State
+from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -1119,8 +1119,6 @@ async def test_no_log_and_no_trace_holds_the_video(
         expected_errors.append(r".*connection closed.*")
         house.play_fails = True
     caplog.set_level(logging.INFO)
-    events: list[Event] = []
-    house.hass.bus.async_listen("automation_triggered", events.append)
     await set_up(house)
 
     await house.arrive()

@@ -93,7 +93,7 @@ check "the stored files the check reads are byte for byte as before (issue #168)
 check "the copy the check ran on is gone" vm 'sudo test ! -e /var/lib/cave/.cave/ops/precheck'
 step "copy the helper that reports the point of the switch" vm_put "${SERVER_TESTS}/when.sh" when.sh
 step "pull an image of the broker's repository by its digest only" \
-  vm "sudo docker pull --quiet ${DIGEST_ONLY}"
+  retried vm "sudo docker pull --quiet ${DIGEST_ONLY}"
 check "docker image ls --digests lists it with the tag <none> and its digest (6.8)" \
   contains "^eclipse-mosquitto"$'\t'"<none>"$'\t'"${DIGEST_ONLY#*@}\$" \
   vm "sudo docker image ls --digests --format '{{.Repository}}\t{{.Tag}}\t{{.Digest}}'"

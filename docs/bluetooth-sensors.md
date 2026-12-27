@@ -195,8 +195,9 @@ Additional details for Container]: the host's D-Bus, mounted read-only, through 
 BlueZ; and the capabilities `NET_ADMIN` and `NET_RAW`, through which it reaches BlueZ's management
 interface. Without the two it works "in a degraded mode": no automatic recovery of an adapter that
 stops answering, missing raw advertising data, an error in the log and a repair "Bluetooth adapter
-requires additional permissions" [HA-BT; HA-CODE]. `NET_RAW` is one of Docker's default
-capabilities anyway, `NET_ADMIN` is not [DOCKER].
+requires additional permissions" [HA-BT; HA-CODE]. Without Bluetooth the container has neither:
+`compose.yaml` drops Docker's default capabilities [DOCKER], `NET_RAW` among them
+([operations.md](operations.md#the-containers-rights)).
 
 `compose.bluetooth.yaml` in the checkout holds exactly these three lines and nothing more. It is not
 part of `compose.yaml`, so a server without Bluetooth sensors, the pipeline and the demo give the
@@ -722,7 +723,7 @@ Tested in the pipeline, without a radio:
 - in the server rehearsal, on a real Debian 13 without an adapter: BlueZ installed by
   `--bluetooth`, `bluetoothd` taking `--experimental`, the drop-in loaded, the service enabled and
   not failed, a later run up to date; and Home Assistant's container from `compose.yaml` alone
-  without D-Bus and `NET_ADMIN`, and with `compose.bluetooth.yaml` reaching the server's system bus
+  without D-Bus, `NET_ADMIN` and `NET_RAW`, and with `compose.bluetooth.yaml` reaching the server's system bus
   and BlueZ on it, still without the capability to create device nodes.
 
 The remote is tested through Home Assistant's real Bluetooth and BTHome integrations with a

@@ -288,6 +288,9 @@ async def test_nothing_is_told_before_home_assistant_has_started(
     assert home.state(CARE) == "on"
     assert sent(notify) == []
     assert stored(hass_storage)["told"] is None
+    home.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)  # the event alone is no start
+    await home.hass.async_block_till_done()
+    assert sent(notify) == []
     home.hass.set_state(CoreState.running)
     home.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
     await home.hass.async_block_till_done()
@@ -396,6 +399,16 @@ async def test_a_persistent_notification_goes_at_done(
     assert ID in pn._async_get_or_create_notifications(home.hass)
     await press(home.hass)
     assert ID not in pn._async_get_or_create_notifications(home.hass)
+
+
+async def test_the_phones_button_does_nothing_before_the_message(
+    home: Home, hass_storage: dict[str, Any], notify: list[ServiceCall]
+) -> None:
+    seed(hass_storage, lines(29))
+    await home.start(cared())
+    assert sent(notify) == []
+    await phone(home.hass, f"CAVE_LAUNDRY_CARE:washing_machine|lint|{int(SINCE)}")
+    assert home.attribute(CARE, "count") == 29
 
 
 async def test_the_phones_button_acts_only_on_its_own_count(

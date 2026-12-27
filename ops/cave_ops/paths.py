@@ -121,6 +121,11 @@ class Paths:
         return self.ha_config / ".storage" / "cave_garage.arrival_opening"
 
     @property
+    def config_entries(self) -> Path:
+        """Home Assistant's list of its integrations' entries; it holds logins."""
+        return self.ha_config / ".storage" / "core.config_entries"
+
+    @property
     def cooling(self) -> Path:
         """``cave/cooling.yaml``: the cooled rooms, as edited; optional (concept 14.5)."""
         return self.ha_config / "cave" / "cooling.yaml"

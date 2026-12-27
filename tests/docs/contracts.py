@@ -63,9 +63,11 @@ of ``ops/cave_ops/integrations.py`` differ from its own tables, or a module of `
 
 * the ports of 4.1, the paths of 4.2 and 4.5, the keys of the JSON records of 4.5, and the keys
   of ``plan.yaml`` (no contract section has them);
-* the keys of the ``care`` entries of the laundry's machines and of the cooling's rooms (each
-  read by its ``care.py``, not by a schema module): the code's side is not read;
-* a key the code lost that the concept has only in a sentence;
+* a key the code lost that the concept has only in a sentence, or in a comment of a yaml block:
+  much of ``costs.yaml``, ``cooling.yaml`` and ``heating.yaml`` is written so (a renamed key is
+  noticed, being one the concept does not name);
+* the attributes of entities, which the dashboard's generator, the notification package and the
+  cards read by name;
 * an entity that exists only with a setting the run does not have, unless the concept names it
   (then it is reported as missing in the code);
 * a ``CAVE_`` name or a home file read in some other place than the ones above;

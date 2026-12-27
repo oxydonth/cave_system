@@ -233,7 +233,23 @@ def test_dependabot_proposes_every_tool_that_nothing_else_pins(repo_root):
     } - brought
 
     assert {"pytest-cov", "pytest-timeout", "ruff"} <= chosen
-    assert chosen == {name.lower() for name in allowed}
+    # Pinned exactly and by nobody else: the browser of the dashboard check.
+    assert chosen | {"playwright"} == {name.lower() for name in allowed}
+
+
+def test_every_workflow_installs_the_same_uv(repo_root):
+    """e2e.yml is a reusable workflow and cannot read ci.yml's UV_VERSION, so it is typed."""
+    written = {
+        (path.name, version)
+        for path in (repo_root / ".github" / "workflows").glob("*.yml")
+        for version in re.findall(
+            r'(?:UV_VERSION:|^\s+version:) "(\d+\.\d+\.\d+)"',
+            path.read_text(encoding="utf-8"),
+            flags=re.MULTILINE,
+        )
+    }
+    assert {"ci.yml", "e2e.yml", "security-scan.yml"} <= {name for name, _ in written}
+    assert len({version for _, version in written}) == 1, sorted(written)
 
 
 def test_the_repository_agrees_with_itself(repo_root):

@@ -17,7 +17,7 @@ import homeassistant.components
 import pytest
 from aiohttp import ClientError
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import (
@@ -279,6 +279,8 @@ async def test_what_waits_is_dropped_when_home_assistant_stops(
     """The stated limit: a restart loses the waiting repeats."""
     relay.outcomes = [DOWN]
     await notify(hass, "Storm", tag=TAG)
+    hass.bus.async_fire("homeassistant_stop")  # the event alone is no stop, and uses nothing up
+    hass.set_state(CoreState.stopping)
     hass.bus.async_fire("homeassistant_stop")
     await hass.async_block_till_done()
     await advance(hass, freezer, 60)
@@ -287,6 +289,22 @@ async def test_what_waits_is_dropped_when_home_assistant_stops(
         type(h).__module__ == cave_push.__name__
         for h in logging.getLogger(cave_push.PUSH_LOGGER).handlers
     )
+
+
+async def test_a_stop_event_while_home_assistant_runs_drops_nothing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, package: None, relay: Relay
+) -> None:
+    """The core's state says whether Home Assistant stops, not the event."""
+    relay.outcomes = [DOWN]
+    await notify(hass, "Storm", tag=TAG)
+    hass.bus.async_fire("homeassistant_stop")
+    await hass.async_block_till_done()
+    await advance(hass, freezer, 60)
+    assert relay.messages == ["Storm", "Storm"]
+    relay.outcomes = [DOWN]  # and a later one is still seen to fail
+    await notify(hass, "Bins", tag="cave_bins_collection")
+    await advance(hass, freezer, 60)
+    assert relay.messages == ["Storm", "Storm", "Bins", "Bins"]
 
 
 async def test_the_fallback_of_an_unconfirmed_local_push_is_repeated_too(

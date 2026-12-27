@@ -259,10 +259,8 @@ for each of the living room, the bedroom and the bathroom, and a bill for 2025, 
 invented. The heating dashboard has its **Costs** view ([costs.md](costs.md)). There are no
 readings until you enter some: choose a radiator in the view's form, type a value and record it;
 a second, higher reading of each radiator gives units and euros for this period, priced
-provisionally at the 2025 bill's price. The phone notification's answer can be tried without a
-phone by firing the event the app would send, in Developer tools, Events:
-`mobile_app_notification_action` with `{"action": "CAVE_COSTS_READING:living_window|2026-12",
-"reply_text": "123"}`.
+provisionally at the 2025 bill's price. The phone notification's answer cannot be tried without
+a phone: it counts only for a request that was sent to one.
 
 ### The heating insights
 

@@ -27,7 +27,14 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    CoreState,
+    Event,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import (
@@ -162,7 +169,6 @@ class GarageRuntime:
         self.config = config
         self._state_path = storage_path(hass, STATE_STORAGE_KEY)
         self._switch_path = storage_path(hass, SWITCH_STORAGE_KEY)
-        self._unsub_stop: CALLBACK_TYPE | None = None
         # One save at a time, each writing the state as it is when it writes (G2).
         self._save_lock = asyncio.Lock()
         self.logic = GarageLogic(
@@ -211,16 +217,13 @@ class GarageRuntime:
         self._unsubs.append(async_at_started(hass, self._on_started))
         # The problem sensor's messages are written in the setting's language.
         self._unsubs.append(async_track_state_change_event(hass, [SETTING], self._on_language))
-        self._unsub_stop = hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._on_stop)
+        self._unsubs.append(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._on_stop))
         self._changed()
 
     async def async_stop(self) -> None:
         """Stop following; what has to be kept is stored at every change already. An impulse's
         off that is still to come is sent first: the stop would cancel its timer (G7)."""
         await self._off_before_stopping()
-        if self._unsub_stop is not None:
-            self._unsub_stop()
-            self._unsub_stop = None
         self._stopped = True
         for unsub in self._unsubs:
             unsub()
@@ -245,15 +248,18 @@ class GarageRuntime:
     # --- what is heard ------------------------------------------------------------------------
 
     async def _on_stop(self, _event: Event[Any]) -> None:
-        self._unsub_stop = None
-        await self._off_before_stopping()
+        if self.hass.is_stopping:  # the event alone is no stop
+            await self._off_before_stopping()
 
     async def _off_before_stopping(self) -> None:
         if not self._stopped and self.logic.off_due:
             _LOGGER.info("Home Assistant or the integration stops within an impulse: its off now")
             await self._relay_off()
 
-    async def _on_started(self, _hass: HomeAssistant) -> None:
+    async def _on_started(self, hass: HomeAssistant) -> None:
+        if hass.state is not CoreState.running:  # the event alone is no start: wait for it (G6)
+            self._unsubs.append(async_at_started(hass, self._on_started))
+            return
         self._apply(self.logic.home_assistant_started(self._now()))
 
     @callback

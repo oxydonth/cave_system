@@ -163,11 +163,15 @@ print(f"dbus={bus} bluez={bluez} NET_ADMIN={bool(caps >> 12 & 1)} NET_RAW={bool(
 EOF
 }
 
-check "from compose.yaml alone, Home Assistant's container has no D-Bus, no NET_ADMIN and no MKNOD" \
-  contains '^dbus=False bluez=- NET_ADMIN=False NET_RAW=(True|False) MKNOD=False$' container_bluetooth
+check "from compose.yaml alone, Home Assistant's container has no D-Bus, no NET_ADMIN, no NET_RAW and no MKNOD" \
+  contains '^dbus=False bluez=- NET_ADMIN=False NET_RAW=False MKNOD=False$' container_bluetooth
 check "with compose.bluetooth.yaml it reaches the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW, still no MKNOD" \
   contains '^dbus=True bluez=True NET_ADMIN=True NET_RAW=True MKNOD=False$' \
   container_bluetooth -f compose.yaml -f compose.bluetooth.yaml
+# The containers as they run, after the first start and `cave bootstrap` (container_rights.py).
+step "copy container_rights.py" vm_put "${SERVER_TESTS}/container_rights.py" container_rights.py
+check "the running containers have the rights compose.yaml asks for, and were refused nothing" \
+  exits 0 vm 'sudo python3 container_rights.py cave-mosquitto-1 cave-homeassistant-1'
 # Work package 53: the server's configuration, read only, against lists in tests/server.
 # list_of FILE: the lines of a list, without comments and blank lines.
 list_of() {

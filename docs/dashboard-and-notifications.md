@@ -334,7 +334,8 @@ the tile's dialog shows `rooms`, the rooms that take part, `dry`, those that are
 To set a holiday, set its start and end, then switch "Holiday" on. Switching it on is refused,
 with a message saying why, without both dates, with the end not after the start, or with an end
 already past. It switches itself off when the holiday is over, and "End holiday" ends it, or one
-from the calendar, at once. `custom_components/cave_heating/README.md`, "Holiday mode", has every
+from the calendar, at once. Holidays from a calendar need one of their own, without invitations
+added by themselves. `custom_components/cave_heating/README.md`, "Holiday mode", has every
 rule. Without the key there is no card.
 
 **The lamps during a holiday.** Only while a lamp of `cave/lamps.yaml` has `lived_in`
@@ -512,9 +513,18 @@ and only while that entity exists.
 
 #### The wall tablet
 
-Open `http://<server>:8123/cave-wall` on the tablet, sign in, and set that address as the start page
-of the browser or of the app. Each user can also choose it as their default dashboard in their
-profile. Nothing else has to be registered on the tablet.
+1. **Give the tablet a login of its own**, before you sign in on it: **Settings**, **People**, a new
+   person with **Allow login**. Leave **Administrator** off, and switch **Can only log in from the
+   local network** on. A tablet on the wall is used by everybody in the room, also with the rights
+   of the login it has; its own can be ended without touching yours, and it is no person of
+   `details_for` ([parcels](parcels.md)).
+2. Open `http://<server>:8123/cave-wall` on the tablet, sign in with that login, and set the address
+   as the start page of the browser or of the app. Each user can also choose it as their default
+   dashboard in their profile. Nothing else has to be registered on the tablet.
+3. **Keep the tablet on this one page** with its own means: on Android **Pin app** (or a kiosk
+   browser), on an iPad **Guided Access**, with a code of its own.
+
+The tablet's login controls what the dashboards show, as every login does.
 
 #### The neon look
 
@@ -1102,8 +1112,13 @@ seconds.
 - A rate limit of the push service is not repeated.
 - **What waits is lost when Home Assistant restarts**, as at an update. The bell keeps what it
   always keeps.
-- Not repeated: other notify actions than the phone app's; the cost requests for one
-  allocator and their answers, which `cave_costs` sends itself; a push that the service accepted and the phone never received; and a push to an app
+- The cost requests for one allocator and their answers, which `cave_costs` sends itself (with
+  their text field), are repeated the same way. A request that could not leave at all (the app is
+  not there) is tried again after 30 minutes, 2 hours and 6 hours, not between 22:00 and 06:00;
+  one whose call failed in another way may have arrived and is not asked again. In both cases,
+  once no more is tried, the bell lists the allocators ("Heating costs: readings due").
+- Not repeated: other notify actions than the phone app's; a push that the service accepted and
+  the phone never received; and a push to an app
   connected to Home Assistant at home whose connection broke before it confirmed. In that last
   case the app's integration still tries the push service once, but its failure may go unnoticed,
   or be taken for that of another message sent just before, which is then sent a second time under
@@ -1127,7 +1142,7 @@ next morning. Empty the helper to switch it off; what waits is then sent one by 
 | Batteries soon; "Dry air"; care of a machine or the air conditioner; the allocators' readings being due | Device unavailable, heating problem, window open or left open, humidity, mould, airing |
 | The weekly summary, the pre-heat's messages, the radiator check of a room or of all rooms slower | "Nothing has warmed up" and "warm again"; heating season, summer mode; weather warnings, pollen |
 | The bin calendar running out, or with entries that fit no bin, while the first date named is two or more days away | Tomorrow's bins, the calendar ending today; laundry, garage door, cooling |
-| | The note of what is open or on when everybody has left; the holiday's warm-up |
+| | The note of what is open or on when everybody has left; the holiday's messages |
 | A plain success of the nightly `cave backup` and of an installed `cave update` | Every other result of `cave backup` and `cave update` (failed, not updated, rolled back, or with any warning or remark), restore, the copy outside the home |
 | | The costs' other messages; everything with `tv`; the alerts of `CAVE_ALERT_URL`, `cave watch` and the plug's script |
 
@@ -1184,6 +1199,24 @@ With `recipients` empty (the default) the message goes to **Notify service** lik
 notification. As soon as the list has an entry, **Notify service** is not used for this message:
 an action left out of the list does not get it.
 
+### What a locked phone shows
+
+A phone shows a message on its lock screen to anybody who sees it, unless you set it otherwise.
+The messages are written for that: none says that nobody is home, that somebody left, or until when
+a holiday lasts. Even so a message tells something of the home, by its text or by the moment it
+comes. So hide the texts on every phone that gets messages, best before the first one:
+
+- **Android:** the app's notifications follow the phone's setting for sensitive content, since their
+  visibility is `private` unless set otherwise. In the phone's settings for notifications, set the
+  lock screen to hide sensitive content
+  ([Companion app, basic notifications](https://companion.home-assistant.io/docs/notifications/notifications-basic/)).
+- **iPhone:** Settings, Notifications, Show Previews, "When Unlocked"
+  ([Apple's guide](https://support.apple.com/guide/iphone/change-notification-settings-iph7c3d96bab/ios)).
+
+To see that it works, lock the phone and run `script.cave_notify` from **Developer tools, Actions**
+with a `title` and a `message`: the phone says that there is a message, not what it says. A watch or
+a car that repeats the phone's messages has a setting of its own.
+
 ### Buttons on the phone
 
 When **Notify service** names the Home Assistant app's notify action (`notify.mobile_app_...`),
@@ -1201,7 +1234,7 @@ Nothing has to be set up: the buttons come with the app's notify action.
 | Heating costs: readings due (the one request, with a time for the daily summary) | **Enter the value** | Opens the costs view, whose form takes the readings |
 | Airing (the airing reminder, below) | **Open dashboard** | Opens the page of the first room it names, with its risk. It changes nothing |
 | Camera: a movement (below), for a camera with a `live` entity | **Open live picture** | Opens the heating dashboard's "More" (`/cave-heating/more`), where the camera's card opens the live view. It changes nothing |
-| Holiday (holiday mode, below) | **Open dashboard** | Opens the start view of the heating dashboard (`/cave-heating/rooms`), whose entry to "More" leads to the holiday card, which moves the end of a late return. It changes nothing |
+| Holiday (holiday mode, below) | **Open dashboard** | Opens the start view of the heating dashboard (`/cave-heating/rooms`), whose entry to "More" leads to the holiday card, which moves the end of a late return and ends a holiday. It changes nothing |
 
 No other notification carries a button, and no button switches the heating, the cooling or the
 garage door: a change of the summer mode is undone on the dashboard, and the garage door never
@@ -1296,6 +1329,13 @@ happens from then on. The same holds for a kind of notification that a new relea
 Texts are in English and name the room by its Home Assistant area where the entity has one. On the
 phone app, Low battery, Device unavailable and Heating problem carry the button **Open dashboard**
 ("Buttons on the phone", above).
+
+**Check not working.** Each of the five sensors is checked on its own. Should one of them fail
+(a fault in the package, or an entity whose attributes it cannot read), the other four go on, the
+failing one keeps what it last listed, and after about three minutes the UI shows "Check not
+working" with its name. It is not sent to the phone. The log (Settings, System, Logs) says why.
+Dismissed while the fault lasts, it comes back within a minute. Once the check works again,
+dismiss it for good.
 
 **The garage door** (only with `cave/garage.yaml`) notifies through the same script, with the
 title "Garage door", but from its integration `cave_garage` and at once, not through these
@@ -1495,12 +1535,16 @@ attribute `rooms` (the rooms of `heating.yaml` the reminder covers), so that a r
 twice; while the switch is unavailable, or without `window_reminder`, every room gets **Window
 left open** as before.
 
-**Holiday mode** (only with `holiday:` in `heating.yaml`) sends one notification per holiday
-through the same script, titled "Heating", with the id `cave_heating_holiday`, when the warm-up
-for the return begins (concept section 5.11; `custom_components/cave_heating/README.md`, "Holiday
+**Holiday mode** (only with `holiday:` in `heating.yaml`) sends a notification through the same
+script, titled "Heating", with the id `cave_heating_holiday`, when a holiday's warm-up for the
+return begins (concept section 5.11; `custom_components/cave_heating/README.md`, "Holiday
 mode"): "The warm-up has begun." When someone is home as it begins it says "The rooms follow their
-schedule again." A locked phone shows it to anybody, so it names no holiday and no time; the
-holiday's card shows them. It is not sent again for the same holiday, also not after a restart. On
+schedule again." When a holiday from the calendar begins while somebody is home, it says
+"Somebody is home, but the rooms are being kept cooler. If you do not want that, end
+it on the heating dashboard under "More"."; there, on the holiday's card, is the button "End
+holiday". One that begins in the night, as an all-day event does, is told at 08:00, if somebody is
+home then. A locked phone shows them to anybody, so they name no holiday and no time; the
+holiday's card shows them. Neither is sent again for the same holiday, also not after a restart. On
 the phone app it carries the button **Open dashboard** ("Buttons on the phone", above).
 
 **The mould guard** (only with `mould:` in `heating.yaml`) comes from `cave_heating` through the
@@ -1551,14 +1595,8 @@ stove, an iron or a tap, unless a plug in `also` tells.
 | `cave_heating_guest_question` | Only with `guest_mode.ask_new_devices`: ten minutes after a device joins the Wi-Fi that the router had not listed before, from 08:00 to 22:00, once a day at most; removed when guest mode goes on, or after a day ([guests](phone-and-remote.md#6-guests)) | `A new device is on the Wi-Fi. Is a guest staying?` |
 
 The text does not say that somebody left, but whoever knows this system can tell from the fact that
-the note came. So hide its text on a locked phone:
-
-- **Android:** the app's notifications follow the phone's setting for sensitive content, since their
-  visibility is `private` unless set otherwise. In the phone's settings for notifications, set the
-  lock screen to hide sensitive content
-  ([Companion app, basic notifications](https://companion.home-assistant.io/docs/notifications/notifications-basic/)).
-- **iPhone:** Settings, Notifications, Show Previews, "When Unlocked"
-  ([Apple's guide](https://support.apple.com/guide/iphone/change-notification-settings-iph7c3d96bab/ios)).
+the note came. So hide its text on a locked phone
+([what a locked phone shows](#what-a-locked-phone-shows)).
 
 It goes to `recipients`, or without them to the phone of the helper; the message is removed, from the
 interface and each phone, when somebody returns, the mode is taken back from `away`, nothing it named

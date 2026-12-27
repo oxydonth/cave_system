@@ -354,6 +354,8 @@ _TOP_KEYS: Final = {"version", "refresh", "machines", "recipients", "price_entit
 # price the cost integration publishes for its measured devices.
 OWN_PRICE_ENTITY: Final = "sensor.cave_costs_electricity_price"
 _PRICE_DOMAINS: Final = ("sensor", "number", "input_number")
+# The fields of an entry of `care`, the count's last (care.parse_care).
+_CARE_KEYS: Final = ("id", "task", "every_runs")
 _MACHINE_KEYS: Final = {
     "id",
     "name",
@@ -497,7 +499,7 @@ def _machine(err: _Collector, where: str, raw: object, refresh: timedelta) -> Ma
         )
     care: tuple[CareEntry, ...] = ()
     if "care" in raw:
-        care = parse_care(raw["care"], f"{where}.care", "every_runs", 2, 1000, err.add)
+        care = parse_care(raw["care"], f"{where}.care", _CARE_KEYS, 2, 1000, err.add)
     if (
         len(err.errors) > before
         or machine_id is None
