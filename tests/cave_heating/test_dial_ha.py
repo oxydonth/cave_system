@@ -669,6 +669,27 @@ async def test_a_turn_below_the_rooms_temperature_ends_the_warm_up(
     assert targets(trv)[-1] < dial
 
 
+async def test_a_warm_up_taken_up_again_at_the_dial_goes_on_after_a_restart(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """Turned down to end it, a restart, and turned back: the state file has to know the sensor's
+    report again, or the next restart ends the warm-up and the display falls."""
+    trv = await warming(home, freezer)
+    await turn(home, freezer, trv, 22.5)
+    await reading(home, freezer, 18.0)
+    assert attributes(home)["sensor_correction_state"] != "full"
+    await restart(hass, home, freezer)
+    for _ in range(6):  # until then no report is a turn (section 5.5)
+        await reading(home, freezer, 18.0)
+    await turn(home, freezer, trv, 26.0)
+    assert (room_target(home), attributes(home)["sensor_correction_state"]) == (21.0, "full")
+    trv.commands.clear()
+    await restart(hass, home, freezer)
+    assert (room_target(home), attributes(home)["sensor_correction_state"]) == (21.0, "full")
+    await reading(home, freezer, 18.1)
+    assert (trv.target_temperature, targets(trv)) == (26.0, [])
+
+
 async def test_a_warm_up_near_the_maximum_ends_and_the_display_stays(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:

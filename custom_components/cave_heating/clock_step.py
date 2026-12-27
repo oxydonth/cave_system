@@ -42,7 +42,9 @@ class ClockStep:
 
     def until[T: (datetime, datetime | None)](self, moment: T, lasts: timedelta) -> T:
         """An end that may be long over, of something that lasts ``lasts``: its beginning tells
-        whether it was set after the step, and then it stays."""
+        whether it was set after the step, and then it stays. One that began as long ago as the
+        step is large, to the minute, is taken for new: it is over late, but never lasts longer
+        from now than ``lasts``."""
         return moment if moment is None else self.start(moment - lasts) + lasts
 
     def start[T: (datetime, datetime | None)](self, moment: T) -> T:

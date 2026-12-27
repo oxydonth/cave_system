@@ -253,6 +253,7 @@ class Correction:
                 # A full target goes on, with what the display carries of it, until the room is
                 # there; what the correction itself has learnt stays.
                 full.runs, turn.level = True, carried
+                full.stored_report = full.reported  # as where one begins, for a restart
             elif abs(carried - usual) > _TOLERANCE:
                 turn.back = self.offset - carried
         if clamped:

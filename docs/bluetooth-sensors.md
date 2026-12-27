@@ -355,7 +355,9 @@ also from the lowest figure (for `OFF` see
 already warm enough for that, and the display soon falls by some degrees more, by itself: the
 warm-up is over. For example 26 °C shown for 21 °C in a room at 20 °C: turned to 25 °C, the room is
 wanted at 20 °C, and the display falls to 20 to 23 °C. That is right, do not correct it. Changed
-your mind? Turn it back to 26 °C, and the room is wanted at 21 °C again.
+your mind? Turn it back to 26 °C, and the room is wanted at 21 °C again. **Warmer than before
+begins above the old figure:** below 26 °C the room gets 21 °C at most, and 26.5 °C is 21.5 °C. The
+display also falls by itself when a warm-up ends without any turn, so read it before you turn.
 
 **To set a temperature as such, use the room's card on the dashboard.** Two things on the FRITZ!
 side set a fixed temperature, which the heating cannot tell from a turn, so in a room with
