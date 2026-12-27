@@ -1009,7 +1009,6 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Is it done? The count begins at zero again.",
         "Ist es erledigt? Die Zählung beginnt wieder bei null.",
     ),
-    # --- the parcels ---
     # --- the shopping list ---
     "shopping_list": _("Shopping list", "Einkaufsliste"),
     "shopping_to_buy": _("{count} to buy", "{count} offen"),
@@ -1024,6 +1023,7 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Calendar not reachable. Look under Settings, Devices & services.",
         "Kalender nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach.",
     ),
+    # --- the parcels ---
     "parcels": _("Parcels", "Pakete"),
     "parcel_ready": _("ready for pickup", "abholbereit"),
     "parcel_not_delivered": _("could not be delivered", "nicht zugestellt"),

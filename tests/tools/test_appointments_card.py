@@ -1,5 +1,5 @@
 """The day's appointments on the generated dashboards, and the automation that asks the calendars
-(concept sections 6 and 24.4).
+(concept sections 6 and 24.3).
 
 Golden files in ``tests/tools/golden_appointments/``. Rewrite them after a deliberate change with
 ``UPDATE_GOLDEN=1 uv run pytest tests/tools/test_appointments_card.py`` and review the diff. The
@@ -88,11 +88,27 @@ def test_the_tile_and_the_page() -> None:
             "type": "calendar",
             "entities": CALENDARS,
             "initial_view": "listWeek",
-            "grid_options": {"columns": "full"},
+            "grid_options": {"columns": "full", "rows": 12},
         }
     ]
     # No list was named: nothing of it.
     assert "todo" not in str(dashboard)
+
+
+def test_only_the_calendar_card_is_given_a_height() -> None:
+    dashboard = yaml.safe_load(render_file(HEATING, household=HOUSEHOLD))
+    other = next(
+        card
+        for shown in dashboard["views"]
+        for section in shown["sections"]
+        for card in section["cards"]
+        if card["type"] != "calendar" and "grid_options" in card
+    )
+    other["grid_options"] = {**other["grid_options"], "rows": 12}
+
+    (problem,) = check_dashboard(dashboard)
+
+    assert "grid option `rows` is not allowed" in problem
 
 
 def test_the_wall_is_given_only_the_entities_and_the_mode() -> None:

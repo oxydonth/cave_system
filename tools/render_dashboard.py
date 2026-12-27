@@ -214,12 +214,12 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     "custom:cave-neon-card": _WALL_OPTIONS | {"tabs"},
     "custom:cave-plan-card": _PLAN_OPTIONS,
     "custom:cave-neon-plan-card": _PLAN_OPTIONS | {"tabs"},
-    # https://www.home-assistant.io/dashboards/map/: Home Assistant's own map card beside the
-    # plan card, only with the options used here.
     # https://www.home-assistant.io/dashboards/todo-list/: the list's card, only with the entity.
     "todo-list": frozenset({"type", "entity", "grid_options"}),
     # https://www.home-assistant.io/dashboards/calendar/: as a list of the next 7 days.
     "calendar": frozenset({"type", "entities", "initial_view", "grid_options"}),
+    # https://www.home-assistant.io/dashboards/map/: Home Assistant's own map card beside the
+    # plan card, only with the options used here.
     "map": frozenset(
         {"type", "entities", "default_zoom", "hours_to_show", "theme_mode", "grid_options"}
     ),
@@ -230,6 +230,8 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
 # `columns: full`; read in the frontend of Home Assistant 2026.11.3, 20261028.8,
 # hui-card-layout-editor.ts, on 9 December 2026, and again in 20261125.5 of 2026.12.2).
 ALLOWED_GRID_OPTIONS = frozenset({"columns"})
+# The calendar card alone also gets a height (same source): at its own it shows about five entries.
+CALENDAR_GRID_OPTIONS = ALLOWED_GRID_OPTIONS | {"rows"}
 
 ALLOWED_CARD_TYPES = frozenset(ALLOWED_CARD_OPTIONS)
 
@@ -2942,7 +2944,7 @@ def _shopping_view(entity: str) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------
-# The day's appointments (concept section 24.4)
+# The day's appointments (concept section 24.3)
 # ---------------------------------------------------------------------------------------------
 
 # Only whether the calendars can be reached: no title, place or description (rules X12, X16).
@@ -2974,7 +2976,8 @@ def _appointments_view(calendars: Sequence[str]) -> dict[str, Any]:
         "type": "calendar",
         "entities": list(calendars),
         "initial_view": "listWeek",
-        "grid_options": {"columns": "full"},
+        # About five entries without it.
+        "grid_options": {"columns": "full", "rows": 12},
     }
     return {
         "title": _t("appointments"),
@@ -6228,7 +6231,8 @@ def _check_card(where: str, card: Any) -> list[str]:
     if not isinstance(grid, Mapping):
         problems.append(f"{where}.grid_options: expected a mapping")
     else:
-        problems.extend(_check_options("grid", f"{where}.grid_options", grid, ALLOWED_GRID_OPTIONS))
+        allowed_grid = CALENDAR_GRID_OPTIONS if card_type == "calendar" else ALLOWED_GRID_OPTIONS
+        problems.extend(_check_options("grid", f"{where}.grid_options", grid, allowed_grid))
     for index, badge in enumerate(card.get("badges", [])):
         here = f"{where}.badges[{index}]"
         allowed_badge = ALLOWED_BADGE_OPTIONS.get(badge.get("type", ""))

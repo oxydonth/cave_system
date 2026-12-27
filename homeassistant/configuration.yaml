@@ -132,6 +132,8 @@ recorder:
       - automation.cave_tv_on
     event_types:
       - cave_attention_check
+      # Home Assistant's older "Shopping list" integration: the event holds the entry's text.
+      - shopping_list_updated
       # The parcels' mailbox (concept section 19): the event holds sender and subject, and a
       # subject names what somebody ordered.
       - imap_content
@@ -218,7 +220,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=cba115ff562f
+    - url: /local/cave/cave-wall-card.js?v=44cc12c5bcd5
       type: module
     - url: /local/cave/cave-plan-card.js?v=6f0d7a098b0a
       type: module
@@ -282,8 +284,8 @@ lovelace:
 
 # The files the UI edits. Home Assistant does not create them, so `./cave init` does.
 automation: !include automations.yaml
-# The automations generated from the applied cave/lamps.yaml, cave/cameras.yaml and cave/tv.yaml
-# (concept sections 18.4, 20.4 and 23.3): written only
+# The automations generated from the applied cave/lamps.yaml, cave/cameras.yaml, cave/tv.yaml
+# and cave/household.yaml (concept sections 18.4, 20.4, 23.3 and 24.3): written only
 # by tools/render_dashboard.py, which `./cave apply` and `cave update` run, never by hand, and
 # read-only in the UI. A home without any of these files has no file there, or no directory at all, which
 # `!include_dir_merge_list` reads as an empty list: no automation.

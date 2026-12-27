@@ -273,7 +273,7 @@ class CaveWallCard extends HTMLElement {
     const text = n === null ? this._t("shopLost") : n ? `${n} ${this._t("shopBuy")}` : this._t("shopNone");
     return [goChip("shop", this._c.shopping.path, "mdi:cart", text)];
   }
-  // The next appointment of today (concept 24.4, X11, X12, X14): its time, or with the title as
+  // The next appointment of today (concept 24.3, X11, X12, X14): its time, or with the title as
   // text, folded and cut; else no chip. The entity holds only the current or next one, so it is
   // never "nothing today".
   _appointments() {

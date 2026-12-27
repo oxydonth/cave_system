@@ -7,7 +7,7 @@ Sections 1 to 5 need no setting of this system: try the list with them for a few
 ## 1. Create the list
 
 1. In Home Assistant: Settings > Devices & services > Add integration > **Local To-do**.
-2. Give it a name, such as "Shopping list". The entity is then `todo.shopping_list` (a German name such as "Einkaufsliste" gives `todo.einkaufsliste`).
+2. Give it a name, such as "Shopping list". Use **Local To-do**, not Home Assistant's older integration "Shopping list". The entity is then `todo.shopping_list` (a German name such as "Einkaufsliste" gives `todo.einkaufsliste`).
 
 ## 2. Use it
 
@@ -20,16 +20,16 @@ Sections 1 to 5 need no setting of this system: try the list with them for a few
 
 ## 3. The VPN in the shop
 
-Set up the VPN on both phones so that it switches itself on outside the home ([phone and remote](phone-and-remote.md#4-access-from-outside-the-fritzbox-vpn)). Then test in a shop: leave the home Wi-Fi, open the list, add an entry and watch it appear on the other phone. Without a connection the list cannot be relied on. If the VPN does not switch itself on by itself, a cloud list with an app of its own is the better choice, and nothing here needs building.
+Set up the VPN on both phones so that it switches itself on outside the home ([phone and remote](phone-and-remote.md#4-access-from-outside-the-fritzbox-vpn)). Then test in a shop: leave the home Wi-Fi, open the list, add an entry and watch it appear on the other phone. Without a connection the list cannot be relied on. If the VPN does not come on automatically, a cloud list with an app of its own is the better choice, and nothing here needs building.
 
 ## 4. Who can see it, and what is kept
 
 - **Everybody who has a login** can see, add, tick and delete everything on every list. Home Assistant has no rights per list. So put no surprise present there, and nothing about health.
-- **A note on an entry is shown as Markdown** by Home Assistant's list card, a name as plain text. Only somebody with a login can write one.
+- **A note on an entry is shown as Markdown** by Home Assistant's list card, a name as plain text. A picture written into a note is fetched by every device that opens the list, from the address in the note, so that address learns of it. Only somebody with a login can write a note.
 - **What is recorded:** not the list. The action that added, renamed or ticked an entry is recorded with its text, as every action of the home is, and kept for up to 90 days.
 - **Backups:** the list is in every backup, the encrypted one outside the home included, and an entry you delete stays in the older ones. A restore brings back the list of that day.
 - **Nobody is told** of an entry: there is no message.
-- **Nothing undoes a delete,** and a power cut while the list is saved can leave half a file, so that the list no longer loads. The way back for both is the last backup ([restoring a backup](operations.md#restoring-a-backup)); it restores the whole system of that day.
+- **Nothing undoes a delete,** and a power cut while the list is saved can leave half a file. The list then usually loads as **empty** ("Nothing to buy"), and the next entry overwrites what was left. **If the list is suddenly empty after a power cut, add nothing** and restore the backup. The way back for both is the last backup ([restoring a backup](operations.md#restoring-a-backup)); it restores the whole system of that day.
 
 ## 5. The trial
 

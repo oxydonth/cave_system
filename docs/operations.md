@@ -456,7 +456,7 @@ share (concept section 4.5):
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
    an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml`,
    `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`,
-   `bins.yaml`, `dwd.yaml` and `tv.yaml` where they exist), never an edit of `cave/heating.yaml`
+   `bins.yaml`, `dwd.yaml`, `tv.yaml` and `household.yaml` where they exist), never an edit of `cave/heating.yaml`
    that was not applied, and applies nothing. The same run makes the wall's, the neon look's, the
    floor plan's and the month's files beside it (`dashboards/wall.yaml`, `dashboards/neon.yaml`, `dashboards/floor_plan.yaml`,
    `dashboards/month.yaml`) and the page "Extras" (`dashboards/extras.yaml`). Each file is replaced in one step, and left untouched when it comes out
@@ -1441,8 +1441,8 @@ this server.
 **The applied copies are checked.** Once the state is in place, the restore runs the validators
 that `cave apply` and `cave update` run (concept section 4.5, "Validator") on the applied
 `heating.yaml` and, where they exist, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml`,
-`cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`, `bins.yaml`, `dwd.yaml` and `tv.yaml`,
-with the release checked out here. An archive taken with an older release may hold a copy that this
+`cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`, `bins.yaml`, `dwd.yaml`, `tv.yaml` and
+`household.yaml`, with the release checked out here. An archive taken with an older release may hold a copy that this
 release's validator rejects. The restore does not refuse it beforehand: before the state is in
 place, the validator could only run against the state and `.env` from before (on a new server there
 are none), and with the release checked out before an interrupted update is put back; and a

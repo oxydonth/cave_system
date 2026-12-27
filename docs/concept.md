@@ -2823,10 +2823,13 @@ flowchart LR
   Nothing new comes in: of an answer the server uses `sequence_id` for a comparison and `time` as a number within bounds.
 - **The shopping list** (section 24): Home Assistant has no rights per list, so every user can read, change and empty every list.
   The wall shows the number only; a visitor who taps it gets the list's page, unless `shopping_on_wall` is `false`.
+  The recorder keeps nothing of the list's state; the action that added or ticked an entry is recorded with its text, as every action is.
+  A picture in an entry's note is fetched by every device that opens the list, from the address in the note (X4).
 - **The appointments** (section 24): every user sees every appointment.
   The wall shows nothing of them unless `appointments_on_wall` says so, and a visitor who taps the chip gets the page.
-  An external calendar is a connection to its provider, and its address is a secret that is in every backup.
-  The recorder keeps nothing of the list's state; the action that added or ticked an entry is recorded with its text, as every action is.
+  A calendar at a provider is a connection to it: its provider learns the home's public IP address and when it is read, which with this system is every hour from 06:00 to 22:00 too.
+  Its secret address is a password, kept in Home Assistant and in every backup.
+  The recorder keeps nothing of a calendar.
 - **The indoor camera** (section 20) is the first device that can see and hear.
   Its pictures and sound are with its maker, not with the system: nothing is stored or sent by the system, and the recorder leaves out the camera entities.
   Who is a user of the dashboard can see the live picture at any time, also while somebody is home.
@@ -2847,7 +2850,7 @@ flowchart LR
 - Secrets are generated on the server and never committed: `.env` and the state directory are outside version control. On the development machine a hook scans commits and pushes for secrets.
 - Supply chain: pinned image versions, Actions pinned to commit hashes (enforced by the repository's Actions settings since 7 December 2026, which also allow only GitHub's own actions and the two third-party ones in use), workflow tokens with the minimum permissions.
   The server reads the public repository over HTTPS and holds no key for it; it installs only release tags whose commit is on `main`.
-- Apart from the air conditioner and, where a household set it up, the music on the TV (section 23.2, F12: the TV opens YouTube when somebody comes home, so Google learns when), no vendor cloud is involved, and device data stays in the home.
+- Apart from the air conditioner and, where a household set them up, the music on the TV (section 23.2, F12: the TV opens YouTube when somebody comes home, so Google learns when) and an external calendar or a cloud list (section 24), no vendor cloud is involved, and device data stays in the home.
   The air conditioner's key is fetched from Midea's cloud once when the unit is added, and the unit's own Wi-Fi module keeps its connection to Midea's cloud unless the owner blocks it (section 14).
 - Home Assistant's container can write one directory on the server besides its own state (section 4.6), the request directory, and what it writes there can at most start, once every five minutes, the update to the release the nightly run would install anyway.
   The server takes every request by renaming it out of the container's reach, opens nothing but a regular file, checks it strictly and runs nothing named in it; the container also drops the capability to create device nodes.
@@ -5154,10 +5157,12 @@ The system stores no appointment and opens no connection of its own.
   The wall card's closed list of actions (section 10) does not grow: the chip only navigates, under `/cave-heating`.
 - **X4 An entry is text.** The system's own cards and templates print the number only.
   The built-in card shows the entries, and a note there is Markdown; only somebody with a login can write one.
+  A picture written into a note is fetched by every device that opens the list, from the address in the note.
   Entries that come from outside are not taken: no automation listens to `mobile_app.share`, to a mail or to a message.
 - **X5 What stays on the server.** The recorder keeps nothing of the list's state. The text of an added entry stays in the record of its action, up to 90 days, as every action of the home does.
 - **X6 Backups.** The list is in every backup, the encrypted one outside the home included, and a deleted entry stays in the old ones. A restore brings back the list of that day.
 - **X7 Nothing depends on it.** No list, a renamed one or one that cannot be read: the card and the chip say so, and everything else goes on. The health check does not look at it.
+  A list file cut off half-way, as by a power cut while it is saved, is not recognised: it usually loads as an empty list.
 - **X8 No message.** Nobody's phone rings because of an entry.
 - **X9 External is a choice, with a price.** A local calendar sends and fetches nothing.
   An external one is read by Home Assistant's own integration: its provider sees the home's address and when it is read, and what is in the calendar comes into the home.

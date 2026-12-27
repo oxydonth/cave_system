@@ -383,6 +383,7 @@ views:
       initial_view: listWeek
       grid_options:
         columns: full
+        rows: 12
 - title: Office
   path: room-office
   subview: true

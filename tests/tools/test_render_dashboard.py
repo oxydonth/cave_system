@@ -124,7 +124,8 @@ BUILT_IN_VIEW_OPTIONS = {
     "max_columns",
 }
 # The size of a card in a section, as the card editor's Layout tab writes it.
-BUILT_IN_GRID_OPTIONS = {"columns"}
+# ``rows`` is the calendar card's alone.
+BUILT_IN_GRID_OPTIONS = {"columns", "rows"}
 OWN_NAME = {"type": "entity"}
 
 
@@ -741,7 +742,8 @@ def test_the_generators_allow_list_is_the_written_out_list() -> None:
     assert set(render_dashboard.ALLOWED_SPECIAL_ROW_OPTIONS) == BUILT_IN_SPECIAL_ROWS
     assert set(render_dashboard.ALLOWED_CONDITION_OPTIONS) == BUILT_IN_CONDITIONS
     assert render_dashboard.ALLOWED_VIEW_OPTIONS == BUILT_IN_VIEW_OPTIONS
-    assert render_dashboard.ALLOWED_GRID_OPTIONS == BUILT_IN_GRID_OPTIONS
+    assert render_dashboard.CALENDAR_GRID_OPTIONS == BUILT_IN_GRID_OPTIONS
+    assert frozenset({"columns"}) == render_dashboard.ALLOWED_GRID_OPTIONS
 
 
 def test_the_allow_list_is_not_wider_than_what_is_used() -> None:
