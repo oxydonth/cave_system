@@ -2678,6 +2678,7 @@ class HeatingRuntime:
             for button in message.buttons
         ]
         text = message.message
+        markdown = message.markdown
 
         async def send() -> None:
             # The day is written before anything is sent (A8, E14): a stop between the two
@@ -2697,6 +2698,7 @@ class HeatingRuntime:
                     tag=True,
                     notify_service=service,
                     later=later,
+                    ui_message=markdown,
                 )
 
         self.entry.async_create_task(self.hass, send(), f"{DOMAIN} {what}", eager_start=False)
@@ -2763,6 +2765,7 @@ class HeatingRuntime:
         notify_service: str | None = None,
         tv: bool = False,
         later: bool = False,
+        ui_message: str | None = None,
     ) -> None:
         """Through ``script.cave_notify``, or in the UI while that script does not exist (S9).
 
@@ -2775,6 +2778,8 @@ class HeatingRuntime:
         ``input_text.cave_notify_service`` (the script's field of that name, section 6).
         ``tv`` asks the script to show the copy on the TV too (section 23.2, F14). ``later`` says
         that the copy can wait for the daily summary (the script's field, section 6).
+        ``ui_message`` is what the notification in the UI, which is read as Markdown, says instead
+        of the message: it holds text from outside, escaped, which therefore stays out of the log.
         """
         notification_id = f"{DOMAIN}_{note.key}"
         logged = _logged(note.key)
@@ -2789,11 +2794,15 @@ class HeatingRuntime:
         actions = [
             {name: written(value, language) for name, value in action.items()} for action in actions
         ]
+        in_ui = None if ui_message is None else written(ui_message, language)
+        shown = data if in_ui is None else {**data, "message": in_ui}
 
         async def send() -> None:
             try:
                 if self.hass.services.has_service("script", NOTIFY_SCRIPT):
                     script_data = data if copy else {**data, "copy": False}
+                    if in_ui is not None:
+                        script_data = {**script_data, "ui_message": in_ui}
                     if actions:
                         script_data = {**script_data, "actions": [dict(a) for a in actions]}
                     if tag:
@@ -2810,10 +2819,12 @@ class HeatingRuntime:
                     return
             except Exception as err:  # a notification never stops the heating
                 _LOGGER.warning(
-                    "script.%s failed (%s); notifying in the UI only", NOTIFY_SCRIPT, err
+                    "script.%s failed (%s); notifying in the UI only",
+                    NOTIFY_SCRIPT,
+                    err if in_ui is None else type(err).__name__,
                 )
             try:
-                await self.hass.services.async_call("persistent_notification", "create", data)
+                await self.hass.services.async_call("persistent_notification", "create", shown)
             except Exception as err:  # logged; the heating goes on
                 _LOGGER.warning("The notification %s could not be shown: %s", logged, err)
 
