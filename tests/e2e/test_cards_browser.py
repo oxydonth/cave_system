@@ -806,6 +806,20 @@ def test_the_camera_is_on_the_wall_while_nobody_is_home_or_it_still_watches(
     quiet(card)
 
 
+def test_a_camera_off_the_network_is_not_reachable_on_the_wall(browser: Browser) -> None:
+    card = cards.open_card(browser, "wall", camera_config(network="device_tracker.hall"))
+    selector = "[data-more='camera.hall']"
+    for network, words in [("not_home", "Not reachable"), ("home", "watching")]:
+        card.js(
+            "n => { S('binary_sensor.cave_home_occupied', 'off'); "
+            "S('switch.hall_detection', 'on'); S('device_tracker.hall', n); push(); }",
+            network,
+        )
+        card.wait(100)
+        assert words in card.text(selector)
+    quiet(card)
+
+
 def test_a_live_picture_that_is_no_camera_is_refused(browser: Browser) -> None:
     card = cards.open_card(browser, "wall", None)
     refused = card.js(

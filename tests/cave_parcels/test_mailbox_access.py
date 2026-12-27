@@ -503,7 +503,12 @@ async def test_a_script_acts_for_who_started_it_and_an_automation_for_nobody(hom
         {"event": "example_done", "event_data": {"subject": "{{ mail.subject }}"}},
     ]
     done: list[str] = []
-    hass.bus.async_listen("example_done", lambda event: done.append(event.data["subject"]))
+
+    @callback
+    def note(event: Event) -> None:
+        done.append(event.data["subject"])
+
+    hass.bus.async_listen("example_done", note)
     assert await async_setup_component(hass, "script", {"script": {"read": {"sequence": steps}}})
     assert await async_setup_component(
         hass,

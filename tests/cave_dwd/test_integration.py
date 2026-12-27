@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import Context, CoreState, Event, HomeAssistant
+from homeassistant.core import Context, CoreState, Event, HomeAssistant, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -613,7 +613,9 @@ async def test_only_the_two_scripts_are_ever_called(home: Home) -> None:
 async def test_without_the_script_nothing_else_is_called(home: Home) -> None:
     await home.start(at(1, 8), stub=False)
     called: list[str] = []
-    home.hass.bus.async_listen("call_service", lambda event: called.append(event.data["domain"]))
+    home.hass.bus.async_listen(
+        "call_service", callback(lambda event: called.append(event.data["domain"]))
+    )
     await home.poll(storm(3, 9, 12))
     assert called == []
     assert home.state == "3"
