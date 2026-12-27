@@ -411,11 +411,11 @@ def test_killed_after_the_generator_wrote_before_it_was_recorded(server, run_cav
 def test_killed_after_the_health_check_before_the_install_was_recorded(
     server, run_cave, killed, monkeypatch
 ):
-    """The update is only done once it is recorded: the recovery rolls back, and the snapshot
-    brings back the dashboard from before; the new release's generator never ran."""
+    """The release was found healthy: the recovery records the install and makes the dashboard with
+    the new release's generator, as the update would have."""
     from cave_ops.commands import _update_state
 
-    with_new_generator(server)
+    generator = with_new_generator(server)
     real_prune = _update_state.prune_snapshots
 
     def power_cut(ctx, *args, **kwargs):  # conclude prunes right before it records the outcome
@@ -428,13 +428,15 @@ def test_killed_after_the_health_check_before_the_install_was_recorded(
         run_cave("update")
     monkeypatch.undo()
     assert server.record()["switch"]["phase"] == "switching"
+    server.stack.ops.clear()
 
     result = run_cave("update", "--recover")
 
-    assert result.code == update.ROLLED_BACK
-    assert server.checked_out() == FIRST
-    assert dashboard(server) == OLD_DASHBOARD
-    assert server.stack.generated == []
+    assert result.code == 0
+    assert server.record()["last_result"]["outcome"] == "installed"
+    assert server.checked_out() == NEW
+    assert dashboard(server) == made_by(generator)
+    assert server.stack.ops == [], "the recovery stopped and started nothing"
 
 
 @pytest.mark.parametrize("signal", [SystemExit(143), KeyboardInterrupt()], ids=["SIGTERM", "^C"])
