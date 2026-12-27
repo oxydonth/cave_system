@@ -52,6 +52,16 @@ TRACEBACK = f"""Traceback (most recent call last):
 AFTER = "2026-11-28 21:31:30.000+01:00 INFO (MainThread) [homeassistant.setup] Setting up todo"
 KNOWN = f"{MESSAGE}\n{TRACEBACK}"
 
+# What the container printed after the error on 23 December 2026 (run 51208748987): it restarted,
+# and Home Assistant's next log line came eleven minutes later.
+RESTART = """s6-rc: info: service legacy-services: stopping
+[00:46:10] INFO: Home Assistant Core finish process exit code 0
+[00:46:10] INFO: Home Assistant Core service shutdown
+s6-rc: info: service legacy-cont-init: stopping
+/package/admin/s6-overlay/libexec/preinit: info: container permissions: uid=0 (root)
+s6-rc-compile: warning: source /etc/s6-overlay/s6-rc.d is empty
+services-up: info: copying legacy longrun home-assistant (no readiness notification)"""
+
 OWN_FRAME = """Traceback (most recent call last):
   File "/config/custom_components/cave_heating/controller.py", line 10, in update
     rooms[room_id]
@@ -104,6 +114,18 @@ def test_twice_is_left_out_twice(run: Run) -> None:
     result = run(f"{BEFORE}\n{KNOWN}\n{AFTER}\n{KNOWN}")
     assert result.returncode == 0, result.stdout
     assert "not counted: 2" in result.stderr
+
+
+def test_the_known_error_right_before_a_restart_is_left_out(run: Run) -> None:
+    result = run(f"{BEFORE}\n{KNOWN}\n{RESTART}\n{AFTER}")
+    assert result.returncode == 0, result.stdout
+    assert "not counted: 1" in result.stderr
+
+
+def test_an_error_printed_after_a_restart_still_counts(run: Run) -> None:
+    result = run(f"{BEFORE}\n{KNOWN}\n{RESTART}\n{OWN_FRAME}\n{AFTER}")
+    assert result.returncode == 1, result.stdout
+    assert "Traceback" in result.stdout
 
 
 def test_a_clean_log_passes(run: Run) -> None:

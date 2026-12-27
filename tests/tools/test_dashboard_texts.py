@@ -52,6 +52,9 @@ def test_every_key_is_used(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     )
 
     made += extras_failed(LANGUAGE)
+    # The notice where a file's cards could not be made (test_contained.py).
+    with render_dashboard.speaking(LANGUAGE):
+        made += str(render_dashboard._notice("garage", KeyError()))
 
     # The number of a mark stands in the file as it is, whatever is escaped around it.
     assert [key for key, number in numbers.items() if number not in made] == []

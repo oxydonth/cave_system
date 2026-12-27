@@ -24,8 +24,11 @@ service user, who cannot write in ``.cave/ops``; written by root, it is given to
     The SHA-256 of the dashboard file it made or found right.
 ``notified``
     The commit for which a regeneration that failed was notified in Home Assistant, so that the
-    owner is told once per release however often the next runs try again. A notification that only
-    reached the journal (Home Assistant down) is not recorded, so the next failure tries again.
+    owner is told once per release however often the next runs try again; with `` incomplete``
+    after it, the one whose dashboard was made without a part. So a failure after a missing part is
+    notified too, and the other way round: the newer text replaces the older. A whole
+    dashboard clears it. A notification that only reached the journal (Home Assistant down) is
+    not recorded, so the next run tries again.
 ``automations``
     The SHA-256 of the applied ``lamps.yaml`` and the generated automations together
     (``lamps.automations_digest``) that Home Assistant was last told to load, by a reload of its
@@ -67,6 +70,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -308,7 +312,12 @@ def _refresh(ctx: Context, title: Text, release: str | None) -> str | None:
     for line in made.said:
         ctx.warn(line)
         ctx.journal(f"{title}: {line}")
-    before = load(ctx).automations
+    last = load(ctx)
+    # Not the line of a page that could not be written, which is the disk's fault.
+    missing = [line for line in made.said if "could not be made" in line]
+    mark = f"{commit} incomplete"
+    told = bool(missing) and (last.notified == mark or _missing(ctx, title, label, missing))
+    before = last.automations
     now = automations_now(ctx)
     note = None
     loaded = before
@@ -334,7 +343,9 @@ def _refresh(ctx: Context, title: Text, release: str | None) -> str | None:
             ctx.warn(said)
             ctx.journal(f"{title}: {said}")
     try:
-        stamp = Stamp(commit=commit, dashboard=digest(ctx), automations=loaded)
+        # A missing part that nobody was told of stays owed, so that the next run says it.
+        stamp = Stamp(commit=None if missing and not told else commit, dashboard=digest(ctx))
+        stamp.notified, stamp.automations = mark if told else None, loaded
         stamp.wall, stamp.floor_plan = wall_digest(ctx), floor_plan_digest(ctx)
         stamp.neon, stamp.month = neon_digest(ctx), month_digest(ctx)
         stamp.extras = extras_digest(ctx)
@@ -342,6 +353,16 @@ def _refresh(ctx: Context, title: Text, release: str | None) -> str | None:
     except OSError as error:
         ctx.warn(f"That could not be recorded ({error}); the next run makes it again.")
     return note
+
+
+def _missing(ctx: Context, title: Text, label: str, said: list[str]) -> bool:
+    """Notify that the generator succeeded but left a part out, naming what (its lines name the
+    file, or the page Extras). Whether that reached Home Assistant."""
+    found = (re.search(r"\w+\.yaml|Extras", line) for line in said)
+    missing = ", ".join(dict.fromkeys(match.group() for match in found if match))
+    message = msg("dashboard.incomplete", label=label, missing=missing or "?")
+    ctx.warn(message)
+    return notify(ctx, title, message, notification_id="cave_dashboard_failed").delivered
 
 
 def _failed(ctx: Context, title: Text, commit: str, label: str, reason: Text) -> str:
