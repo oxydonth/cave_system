@@ -571,6 +571,8 @@ set up, the problem sensor says so and everything else works.
 
 Without Home Assistant's MQTT integration the radio is a problem of its own; the check every five
 minutes subscribes once MQTT is set up, without a reload of the costs.
+A subscription that fails is a problem too: the log says why, and the same check tries again for
+what is not subscribed yet.
 
 ## Entities
 
