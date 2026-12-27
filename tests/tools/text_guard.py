@@ -138,6 +138,9 @@ TECHNICAL = frozenset(
         "color",
         "id",
         "path",
+        # Pairs of an entity and a state, of a camera on the floor plan.
+        "when",
+        "shown_while",
     }
 )
 # What the value of the key ``language`` may be: a language's code (the month card's).

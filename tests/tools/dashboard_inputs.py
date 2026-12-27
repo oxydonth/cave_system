@@ -27,7 +27,7 @@ FILES = (
     "tv", "batteries", "household",
 )  # fmt: skip
 WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "dwd", "tv", "household")
-PLAN_FILES = ("garage", "lamps", "laundry", "plan")
+PLAN_FILES = ("garage", "lamps", "laundry", "plan", "cameras")
 
 type Home = dict[str, Any]
 """The files of one home by name: ``heating`` and any of ``FILES``."""

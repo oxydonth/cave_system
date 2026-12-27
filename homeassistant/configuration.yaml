@@ -223,11 +223,11 @@ lovelace:
   resources:
     - url: /local/cave/cave-wall-card.js?v=44cc12c5bcd5
       type: module
-    - url: /local/cave/cave-plan-card.js?v=6f0d7a098b0a
+    - url: /local/cave/cave-plan-card.js?v=78c6b8dd35ee
       type: module
     - url: /local/cave/cave-neon-card.js?v=3798c7c5cce8
       type: module
-    - url: /local/cave/cave-neon-plan-card.js?v=d812bc26b08c
+    - url: /local/cave/cave-neon-plan-card.js?v=ccf1b255cc3e
       type: module
     - url: /local/cave/cave-month-card.js?v=5af67f063e60
       type: module
