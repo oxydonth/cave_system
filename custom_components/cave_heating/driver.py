@@ -562,8 +562,8 @@ class ThermostatDriver:
     def clock_stepped(self, step: ClockStep) -> None:
         """The clock was set back: nothing waits longer for it (section 5.4)."""
         step.ends(self, "deadline", "hold_until")
-        # A send waits while Home Assistant starts, and nothing looks at the exemption on time.
-        step.dues(self, "send_due", "exempt_until")
+        step.dues(self, "send_due")  # it waits while Home Assistant starts
+        self.exempt_until = step.until(self.exempt_until, self.timing.confirm_timeout)
         step.starts(self, "budget_streak_start", "budget_last_exhausted")
         self.budget = deque(sorted(step.start(sent) for sent in self.budget))
 

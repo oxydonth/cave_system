@@ -141,7 +141,8 @@ class FullWarmup:
     def clock_stepped(self, step: ClockStep) -> None:
         """The clock was set back: neither the pause nor the trust in the sensor lasts longer."""
         step.ends(self, "paused_until")
-        step.dues(self, "trusted_until")  # it stays when the sensor falls silent
+        # It stays when the sensor falls silent.
+        self.trusted_until = step.until(self.trusted_until, TRUST)
         step.starts(self, "reported", "stored_report")
         self.readings = sorted(
             ((step.start(at), reading) for at, reading in self.readings), key=lambda item: item[0]

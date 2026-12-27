@@ -1188,6 +1188,7 @@ Not moved is what a person chose on the calendar (a holiday, a schedule, the fir
 A clock set forward ends what is waited for early, never late, so nothing moves then; only a warm-up that somebody on the way asked for is reckoned anew at once (section 5.21, Z8).
 Two limits: a step of at most five minutes is not seen and lengthens a wait by as much; and what is set in the minute between the step and the check, and lasts at least as long as the step, ends early by the step.
 Early too comes what may be long due and was held back (a command during a start, a window reminder, the reading of a calendar): nothing tells one that is overdue from one set in that minute, and early is harmless where days late is not.
+Of what lasts a known time its beginning tells: the minutes in which no report of a thermostat that came back is a turn at its dial (5.5), and the half hour for which a report of the room sensor counts for a full target (5.13), are moved when they began before the step and keep their length when they began after it.
 It is no refusal of an applied copy and leaves the stack healthy (4.5).
 
 ### 5.5 How thermostats are driven

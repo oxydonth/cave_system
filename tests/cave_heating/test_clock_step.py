@@ -25,7 +25,7 @@ from custom_components.cave_heating.correction import SENSOR_GRACE, Correction, 
 from custom_components.cave_heating.driver import Feed, ThermostatDriver, Want
 from custom_components.cave_heating.dry_air import DryAir, DryAirConfig, RoomSpec
 from custom_components.cave_heating.failing import Failing
-from custom_components.cave_heating.full_warmup import PAUSE, FullWarmup
+from custom_components.cave_heating.full_warmup import PAUSE, TRUST, FullWarmup
 from custom_components.cave_heating.guest_devices import NewDevices
 from custom_components.cave_heating.guest_mode import GuestConfig, GuestMode
 from custom_components.cave_heating.leaving import Leaving, LeavingConfig, Note
@@ -559,6 +559,18 @@ def test_a_turn_counts_where_nothing_was_evaluated_since_the_exemption(ahead: ti
     assert driver.exempt_until is None
 
 
+@pytest.mark.parametrize("ahead", [8 * ONE, timedelta(days=3)], ids=["8min", "3d"])
+def test_a_thermostat_that_came_back_after_the_step_is_exempt_as_long_as_any(
+    ahead: timedelta,
+) -> None:
+    """After a power cut the clock is set right and the thermostats return in the same minute."""
+    exempt = Timing().confirm_timeout
+    for later, turned in ((ONE, None), (exempt - 32 * SEC, None), (exempt, 24.0)):
+        driver = driven(NOON - 30 * SEC)  # of the clock that is right again
+        driver.clock_stepped(step_at(NOON + ahead, ahead))
+        assert driver.on_report(report(24.0), NOON + later, adopt=True).hand_target == turned
+
+
 @ahead_or_right
 def test_a_reminder_that_was_held_back_comes_when_nothing_holds_it(ahead: timedelta) -> None:
     now = NOON + ahead
@@ -575,6 +587,10 @@ def test_a_silent_sensor_is_not_trusted_anew(ahead: timedelta) -> None:
     full = FullWarmup(trusted_until=NOON + ahead - 10 * ONE)
     full.clock_stepped(step_at(NOON + ahead, ahead))
     assert full.trusted_until == NOON - 10 * ONE
+    # One that reported after the step is trusted for as long as any.
+    full = FullWarmup(trusted_until=NOON - 30 * SEC + TRUST)
+    full.clock_stepped(step_at(NOON + ahead, ahead))
+    assert full.trusted_until == NOON - 30 * SEC + TRUST
 
 
 @ahead_or_right
@@ -1056,6 +1072,11 @@ def test_what_was_set_after_the_step_stays(ahead: timedelta) -> None:
     # What may be long over cannot be told from it: it comes early, never late.
     assert step.due(NOON + 2 * SEC) == NOON + 2 * SEC - ahead
     assert step.due(None) is None
+    # Unless it is known how long it lasts: then its beginning tells.
+    for begun in (NOON - 30 * SEC, NOON):
+        assert step.until(begun + HOUR, HOUR) == begun + HOUR
+    assert step.until(NOON + ahead - 2 * ONE, HOUR) == NOON - 2 * ONE
+    assert step.until(None, HOUR) is None
     assert step.end(None) is None
     assert step.start(None) is None
 
