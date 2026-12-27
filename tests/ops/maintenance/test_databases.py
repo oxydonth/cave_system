@@ -542,6 +542,35 @@ def test_what_the_child_ends_with(home, answer, problem):
     assert os.listdir(home / "work") == []
 
 
+def test_a_child_that_is_out_of_time_says_nothing_about_the_database(home, monkeypatch, tmp_path):
+    """With the real ``timeout``, as ``confined`` starts it, and a child that is not done."""
+    path = home / "config" / NAME
+    make(path)
+    text = _databases.CHILD.read_text()
+    slow = text.replace("\nmain(", "\nimport time\ncopy = check = lambda: time.sleep(60)\nmain(")
+    assert slow != text
+    child = tmp_path / "child.py"
+    child.write_text(slow)
+    monkeypatch.setattr(_databases, "CHILD", child)
+    monkeypatch.setattr(_databases, "TIMEOUT", 1.0)
+    walls = _databases.confined()
+    limit = walls[(at := walls.index("timeout")) : at + 3]
+    statuses = []
+
+    class Limited(SubprocessRunner):
+        def run(self, args, **options):
+            result = super().run([*limit, *args], **{**options, "timeout": 30.0})
+            statuses.append((result.returncode, result.stdout))
+            return result
+
+    with pytest.raises(_databases.NotCopied, match="stopped before it was done"):
+        copied(home, Limited())
+    with pytest.raises(_databases.NotCopied, match="stopped before it was done"):
+        _databases.is_whole(Limited(), path, home / "work")
+    assert [said for _, said in statuses] == ["confined\n"] * 2
+    assert {status for status, _ in statuses} <= {137, -signal.SIGKILL}
+
+
 def test_only_a_regular_file_with_one_name_is_taken_from_the_cell(home):
     make(home / "config" / NAME)
     (home / "secret").write_text("secret")
@@ -592,5 +621,11 @@ def test_a_whole_copy_passes_the_check_and_a_damaged_one_does_not(home):
     assert _databases.is_whole(runner, home / "whole", home / "work")
     assert not _databases.is_whole(runner, home / "damaged", home / "work")
     assert os.listdir(home / "work") == []
-    with pytest.raises(_databases.NotCopied):
-        _databases.is_whole(Answers(124), home / "whole", home / "work")
+    for answer in (
+        (124,),
+        (137, "confined\n"),
+        (-9, "confined\n"),
+        (1, "confined\n", "MemoryError"),
+    ):
+        with pytest.raises(_databases.NotCopied):
+            _databases.is_whole(Answers(*answer), home / "whole", home / "work")

@@ -32,8 +32,9 @@ its name any more when the copy is done, or a WAL that began anew, is tried agai
 seconds.
 
 **Out of the cell** comes one new regular file, or a word (``ok``, ``full``, ``damaged``). A child
-that ends otherwise, killed or after ``TIMEOUT``, has not copied the database: ``NotCopied``, and
-the backup archives the file as it is. One that did not say that it is confined has opened
+that ends without its word, killed or after ``TIMEOUT``, has said nothing about the database:
+``NotCopied``, and the backup archives the file as it is, the test of a backup calls it not
+checked. One that did not say that it is confined has opened
 nothing: ``NotConfined``, and there is no backup; it is never done with root instead.
 
 Where nothing runs as root (a development machine, the tests), the child runs as the user it is,
@@ -264,7 +265,9 @@ def _child(runner: Runner, cell: Path, task: str) -> str:
     if said[:1] != ["confined"]:
         lines = result.stderr.strip().splitlines() or [f"exit status {result.returncode}"]
         raise NotConfined(msg("error.not_confined", cause=lines[-1]))
-    return said[1] if len(said) > 1 else "damaged"
+    if len(said) < 2:  # killed, by ``timeout`` (status 137) or for want of memory
+        raise NotCopied(f"SQLite was stopped before it was done (status {result.returncode})")
+    return said[1]
 
 
 def copy(runner: Runner, name: str, directory: int, work: Path, target: Path) -> None:
