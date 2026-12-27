@@ -17,6 +17,10 @@ The hooks and where the controller calls them:
 * ``store()``: the feature's part of the state file, or None for nothing. ``store_home()``: its
   keys of the state file's ``home``, which ``home_keys`` names.
 * ``started(now)``: Home Assistant has finished starting.
+* ``hears()``: the entities whose states the feature is told (work package 113), and
+  ``heard(entity_id, state, now)``: one of them has a new state, before the evaluation it causes.
+  ``read(entity_id, state, now, at_start)``: its state as it is, after the feature was configured
+  at a start or on a reload. Each entity is guarded on its own.
 * ``read_home(now)``: an evaluation, first of all, before the home's away is worked out.
 * ``before_rooms(now, away)`` and ``after_rooms(now, away)``: an evaluation, before and after
   the rooms' decisions. ``step_failed(now)`` runs when one of them raised, ``step_ok(now)`` when
@@ -26,9 +30,10 @@ The hooks and where the controller calls them:
   ``room_decided(room, now, decision)``: what the room does, after its thermostats were sent.
   ``room_configured(room, previous, now)``: the room is made, at the start or on reload.
   ``room_target_offset(room, decision, sensor, now)``: what is added to the target sent to its
-  thermostats. ``room_hand_settled(room, until)``: a change at a thermostat became the room's
-  override. ``room_moments(room, now)``: as ``next_moments``, for one room. ``room_store(room)``:
-  the feature's keys of the room's entry of the state file, which ``room_keys`` names.
+  thermostats. ``room_hand_settled(room, until, turned)``: a change at a thermostat became the
+  room's override. ``room_moments(room, now)``: as ``next_moments``, for one room.
+  ``room_store(room)``: the feature's keys of the room's entry of the state file, which
+  ``room_keys`` names.
   Each is guarded for each room on its own (``HeatingRuntime.room_hook``).
 * ``stopping(now)``: the controller stops, or Home Assistant does.
 * ``sensors()`` and ``awaits_report()``: the sensors the feature reads in each evaluation (a change
@@ -42,8 +47,11 @@ A stored part that cannot be read is not the feature's business: ``restore`` is 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
+
+from .clock_step import ClockStep
 
 if TYPE_CHECKING:
     from homeassistant.core import State
@@ -81,12 +89,25 @@ class HasState(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class DialTurn:
+    """A turn at a thermostat's dial that has settled (concept section 5.5)."""
+
+    dial: float  # what it was turned to
+    meant: float  # the room's target it asks for, which may lie beyond the room's range
+    before: float  # the room's target until then
+    distance: float  # how much more than that target (or, beyond the range, ``meant``) it showed
+
+
 class Feature[T]:
     """One feature of the heating. A subclass sets ``name`` and ``key`` and overrides the hooks
     it needs; the others do nothing."""
 
     #: How the log and the diagnostics name the feature ("the mould guard").
     name: str
+    #: The features (by ``name``) that come before this one in the controller's list, because this
+    #: one reads what they said in the same evaluation. The reason stands with each.
+    after: tuple[str, ...] = ()
     #: The log line of a hook that failed, with the feature and the hook in place of ``%s``.
     failure: str = "%s failed; it is tried again, the rest goes on"
     #: The key of the feature's part of the state file, None when it stores nothing.
@@ -126,6 +147,19 @@ class Feature[T]:
         ``HeatingRuntime.fresh_reading``. Asked at every subscription, so after every reload."""
         return ()
 
+    def hears(self) -> Iterable[str]:
+        """The entities whose states the feature is told through ``heard`` and ``read``. A change
+        of one is a reason to evaluate. Asked at every subscription, so after every reload."""
+        return ()
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        """An entity of ``hears`` has a new state; None: Home Assistant does not have it."""
+
+    def read(self, entity_id: str, state: State | None, now: datetime, at_start: bool) -> None:
+        """An entity of ``hears`` as it is when the controller begins to listen, when Home
+        Assistant has finished starting, both ``at_start``, and after a reload."""
+        self.heard(entity_id, state, now)
+
     def awaits_report(self) -> bool:
         """Whether the feature waits for a sensor of ``sensors`` that is stale to report again,
         so that its report, though its value repeats, is a reason to evaluate."""
@@ -162,7 +196,7 @@ class Feature[T]:
         """After a room's decision: what is added to the target sent to its thermostats."""
         return 0.0
 
-    def room_hand_settled(self, room: RoomRuntime, until: datetime) -> None:
+    def room_hand_settled(self, room: RoomRuntime, until: datetime, turned: DialTurn) -> None:
         """A change at a thermostat of the room became its override, which ends at ``until``."""
 
     def room_preheat(
@@ -180,6 +214,13 @@ class Feature[T]:
 
     def step_ok(self, now: datetime) -> None:
         """This evaluation's hooks did not raise."""
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The server's clock was changed (concept section 5.4). A feature that waits for moments
+        it keeps in memory moves them (``ClockStep.end``, ``ClockStep.start``), or it waits longer
+        by as much as the clock was set back. Dates and moments a person chose stay, and so do
+        figures that count each time once (the insights, the book, the radiator check): they stand
+        still until the clock has passed what was counted."""
 
     def stopping(self, now: datetime) -> None:
         """The controller or Home Assistant stops."""

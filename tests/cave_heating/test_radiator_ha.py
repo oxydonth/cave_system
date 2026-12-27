@@ -303,7 +303,7 @@ async def test_a_failing_check_does_not_stop_the_heating(
     await home.advance(freezer, timedelta(minutes=2))
     assert home.state("climate.cave_den").attributes["temperature"] == 21.0
     assert home.state(RADIATOR).state == "unknown"
-    assert "the radiator check: its evaluation after the rooms" in home.runtime()._failing
+    assert "the radiator check: its evaluation after the rooms" in home.runtime()._failing.kinds
     assert home.runtime().radiator_quiet("den") is False
 
 

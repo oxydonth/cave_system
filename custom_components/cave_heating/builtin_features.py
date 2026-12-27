@@ -33,6 +33,7 @@ from homeassistant.util import dt as dt_util
 from .airing import SENT, Airing, AiringConfig, Candidate, Inputs, outdoor_dew_point
 from .book import ALARM, CONTACT_OPEN, MOULD_HIGH, OPENINGS, Book
 from .book import MEASURES as BOOK_MEASURES
+from .clock_step import ClockStep
 from .clock_watch import stepped
 from .const import (
     AIRING_REMINDER,
@@ -188,13 +189,8 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
         return guard
 
     def _no_airing(self, room_id: str) -> str | None:
-        """E16 of concept section 5.15: what "Mould risk" says in place of the advice to air. A
-        failure leaves the message as it was."""
-        try:
-            return self.host.airing_brings_damp(room_id)
-        except Exception:  # the guard's message must not be lost to the summer hints
-            _LOGGER.exception("Whether airing brings damp into room %s is not known", room_id)
-            return None
+        """E16 of concept section 5.15: what "Mould risk" says in place of the advice to air."""
+        return self.host.airing_brings_damp(room_id)
 
     def restore_into(self, instance: MouldGuard, stored: Mapping[str, Any], now: datetime) -> None:
         instance.restore(stored, now)
@@ -244,6 +240,11 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
         if self.instance is not None:
             self.instance.started(now)
 
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
+        self._awaited.clock_stepped(step)
+
     def after_rooms(self, now: datetime, away: bool) -> None:
         """A watched room's readings (M2), then the guard's notifications; nothing before Home
         Assistant has started (M8)."""
@@ -253,11 +254,8 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
         for room in host.watched.values():
             if room.id not in guard.rooms:
                 continue
-            try:
-                temperature = host.fresh_reading(room.temperature_sensor, now)
-            except Exception:  # the guard must not stop the heating
-                _LOGGER.exception("The mould guard failed for room %s", room.id)
-                continue
+            read = partial(host.fresh_reading, room.temperature_sensor, now)
+            temperature = host.hook(self, f"the temperature of room {room.id}", read, lambda: None)
             host.observe_mould(room.id, room.humidity_sensor, temperature, now)
         if host.started:
             awaited = self._awaited.holds(host.hass, now)
@@ -271,6 +269,9 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
     feature added through the interface of ``features.py`` (work package 71)."""
 
     name = "the airing reminder"
+    # It reads the guard's present risks (section 5.14), and a morning hint sent now keeps it from
+    # judging the day (section 5.15, E7).
+    after = ("the mould guard", "the summer hints")
     key = AIRING_REMINDER
     host: HeatingRuntime
 
@@ -328,6 +329,12 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
             return moments
         # A day left waiting by a failure is judged again once the retry is due (A2).
         return [*(None if m is None else max(m, retry) for m in moments), retry]
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
+        self._awaited.clock_stepped(step)
+        step.ends(self, "retry")
 
     def step_failed(self, now: datetime) -> None:
         """A day that waits is tried again after ``AIRING_RETRY`` (A2)."""
@@ -454,6 +461,10 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
         if leaving is None:
             return []
         return [leaving.next_deadline(now, self.host.away.nobody_home_since)]
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
 
     def after_rooms(self, now: datetime, away: bool) -> None:
         """Follow the departure, send the note when it is due and remove it (J1 to J15). Nothing
@@ -650,6 +661,9 @@ class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
     """The window-open reminder (concept section 5.10, W9), kept across a reload."""
 
     name = "the window-open reminder"
+    # The note puts off a reminder due in the same evaluation, so that one message goes and not two
+    # (work package 90, J9).
+    after = ("an optional message",)
     key = WINDOW_REMINDER
     host: HeatingRuntime
 
@@ -689,9 +703,40 @@ class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
             for message in instance.close():
                 self.host.send_reminder(message)
 
+    def hears(self) -> Iterable[str]:
+        """The window contacts and ``window_detection`` entities of its rooms."""
+        rooms = self.instance.rooms.values() if self.instance is not None else ()
+        return [entity for room in rooms for entity in (*room.contacts, *room.detection)]
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        """Nothing is told before Home Assistant has finished starting; the first reading then
+        is the start's (W9)."""
+        if self.instance is not None and self.host.started:
+            self.instance.observe(entity_id, contact_of(state.state if state else None), now)
+
+    def read(self, entity_id: str, state: State | None, now: datetime, at_start: bool) -> None:
+        """At the start (W9), or after a reload, when a source it did not read before begins an
+        opening at its state's last change."""
+        if self.instance is None or not self.host.started:
+            return
+        self.instance.observe(
+            entity_id,
+            contact_of(state.state if state else None),
+            now if at_start or state is None else min(state.last_changed, now),
+            at_start=at_start,
+        )
+
+    def started(self, now: datetime) -> None:
+        if self.instance is not None:
+            self.instance.started(now)
+
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         reminder = self.instance if self.host.started else None
         return [] if reminder is None else [reminder.next_deadline(now)]
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
 
     def after_rooms(self, now: datetime, away: bool) -> None:
         """Send the reminders that are due and that nothing holds back (W3 to W6). Nothing is
@@ -744,9 +789,34 @@ class GuessFeature(Feature[WindowGuess]):
         for message in guess.drain():
             self.host.send_reminder(message)
 
+    def sensors(self) -> Iterable[str]:
+        """The guessed rooms' sensors, judged as a room sensor is (W17)."""
+        return () if self.instance is None else sorted(self.instance.entities())
+
+    def hears(self) -> Iterable[str]:
+        return self.sensors()
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        """Each state with the time Home Assistant stamped it (W14). Nothing is told before Home
+        Assistant has finished starting; the readings then begin at the start (W20)."""
+        if self.instance is not None and self.host.started:
+            stamp = state.last_changed if state is not None else now
+            self.instance.observe(entity_id, state.state if state is not None else None, stamp)
+
+    def read(self, entity_id: str, state: State | None, now: datetime, at_start: bool) -> None:
+        """A room guessed for anew begins its readings now (W14a); for a room kept, its readings
+        go on."""
+        if self.instance is not None and self.host.started:
+            value = state.state if state is not None else None
+            self.instance.observe(entity_id, value, now, heard=False)
+
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         guess = self.instance if self.host.started else None
         return [] if guess is None else [guess.next_deadline(now)]
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
 
     def after_rooms(self, now: datetime, away: bool) -> None:
         """Evaluate the guess (W14a to W17) and send or remove its notifications (W16), with the
@@ -828,15 +898,30 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
         if orphan is not None:
             self.host.clear_hint(GUEST_KEY, orphan)
 
+    def hears(self) -> Iterable[str]:
+        return () if self.instance is None else (self.instance.config.entity,)
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        if self.instance is not None:
+            self.instance.hear(state.state if state else None, now)
+
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         guest = self.instance if self.host.started else None
         return [] if guest is None else [guest.next_deadline(now)]
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
 
     def read_home(self, now: datetime) -> None:
         guest, host = self.instance, self.host
         if guest is None:
             return
-        guest.count(host.presence_home(now), host.away.nobody_home_since, now)
+        try:
+            guest.count(host.presence_home(now), host.away.nobody_home_since, now)
+        except Exception:  # fails warm: a room that follows the residents alone (G12) as well
+            guest.residents.update(True, now)
+            raise
         # G5: only a helper that says "on" now, not a kept reading, and not during the start.
         state = host.hass.states.get(guest.config.entity)
         if (
@@ -956,6 +1041,10 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
         devices = self.instance if self.host.started else None
         return [] if devices is None else [devices.next_deadline(now)]
 
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
+
     def after_rooms(self, now: datetime, away: bool) -> None:
         devices, host = self.instance, self.host
         if devices is None or not host.started:
@@ -990,6 +1079,8 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
     calendar (H1), whose answer the controller evaluates at once."""
 
     name = "the holiday mode"
+    # An arrival may end the holiday.
+    after = ("the warm-up on request",)
     key = HOLIDAY
     host: HeatingRuntime
 
@@ -1025,6 +1116,15 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
         self.calendar_due = now if holiday is not None and holiday.calendar is not None else None
         # A waiting holiday is not shown as in effect before the first evaluation (G6 of 5.19).
         self.read_home(now)
+
+    def hears(self) -> Iterable[str]:
+        block = self.host.config.holiday
+        return () if block is None or block.calendar is None else (block.calendar,)
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        """The calendar changed (an event began or ended, or the next one changed): it is read
+        again at once."""
+        self.calendar_due = now
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         """The holiday's next phase change and the calendar's next read."""
@@ -1070,6 +1170,11 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
         for note in holiday.step(now, home):
             host.notify(note, actions=HOLIDAY_BUTTONS)
         self.ask_calendar(now)
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The holiday's own moments were chosen on the calendar and stay (H10)."""
+        step.dues(self, "calendar_due")  # not read while Home Assistant starts
+        step.ends(self, "retry")
 
     def step_failed(self, now: datetime) -> None:
         """Its moments may now lie in the past; the timer must not fire again at once."""
@@ -1141,6 +1246,8 @@ class OnOurWayFeature(Feature[OnOurWay]):
     so that an arrival has ended the home's away and the holiday before the rooms are decided."""
 
     name = "the warm-up on request"
+    # The presence says who is home.
+    after = ("the presence",)
     key = ON_OUR_WAY
     host: HeatingRuntime
 
@@ -1186,6 +1293,10 @@ class OnOurWayFeature(Feature[OnOurWay]):
         if finished is not None and finished.end is End.ARRIVED:
             host.arrived(now, finished.holidays)
 
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
+
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         way = self.instance
         return [] if way is None else way.next_moments(self.host.config.away_delay)
@@ -1200,6 +1311,8 @@ class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
     """
 
     name = "the insights"
+    # The pre-heat's step follows the rooms' decisions at once.
+    after = ("the pre-heat",)
     key = "insights"
     host: HeatingRuntime
 
@@ -1343,6 +1456,11 @@ class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
         if note is not None:
             host.notify(note, later=True)
 
+    def clock_stepped(self, step: ClockStep) -> None:
+        """What was counted stands still until the clock has passed it (I8)."""
+        step.ends(self, "retry")
+        step.starts(self, "checkpoint")
+
     def step_failed(self, now: datetime) -> None:
         """Their moments may now lie in the past; the timer must not fire again at once."""
         self.retry = now + INSIGHTS_RETRY
@@ -1460,6 +1578,11 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
             moments = [None if m is None else max(m, self.retry) for m in moments]
             moments.append(self.retry)
         return moments
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
+        step.ends(self, "retry")
 
     def step_failed(self, now: datetime) -> None:
         self.retry = now + AIRING_RETRY
@@ -1723,6 +1846,9 @@ class _AwaitedWarnings:
             since = self.started if registered else None
         return since is not None and now < since + WARNINGS_AWAITED
 
+    def clock_stepped(self, step: ClockStep) -> None:
+        step.starts(self, "started", "unreadable")
+
     def moments(self) -> list[datetime]:
         """When a wait ends."""
         return [s + WARNINGS_AWAITED for s in (self.started, self.unreadable) if s is not None]
@@ -1750,6 +1876,8 @@ class BookFeature(Feature[Book]):
     """
 
     name = "the book of days"
+    # It keeps what they say (section 5.8).
+    after = ("the mould guard", "the window guess")
     host: HeatingRuntime
 
     def __init__(
@@ -2063,6 +2191,8 @@ class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
     tells."""
 
     name = "the dry-air hint"
+    # It reads what both said in this evaluation (section 5.17, DA5, DA8).
+    after = ("the mould guard", "the airing reminder")
     key = DRY_AIR
     host: HeatingRuntime
 
@@ -2146,6 +2276,11 @@ class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
             moments = [None if m is None else max(m, self.retry) for m in moments]
             moments.append(self.retry)
         return moments
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
+        step.ends(self, "retry")
 
     def step_failed(self, now: datetime) -> None:
         self.retry = now + AIRING_RETRY

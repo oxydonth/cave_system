@@ -926,9 +926,7 @@ async def test_the_diagnostics_redact_the_holidays_moments(
 # the sensor correction its state, its offset and its moments; and every moment and day in the
 # file.
 ACCEPTED = frozenset({"commands_last_hour", "shortfalls"})
-CORRECTION_ACCEPTED = frozenset(
-    {"state", "offset", "checked", "due", "last_report", "keep_until", "hand_until"}
-)
+CORRECTION_ACCEPTED = frozenset({"state", "offset", "checked", "due", "last_report", "keep_until"})
 
 
 def is_moment(value: Any) -> bool:

@@ -14,10 +14,11 @@ id, says that nobody is at home or since when (J12).
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, tzinfo
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .language import Joined
 from .texts import say
 from .window_reminder import Button, Message
@@ -214,6 +215,15 @@ class Leaving:
             self.pending = min(self.pending, now + SWITCHING_OFF)
         if self.note is not None and self.note.sent_at > now:
             self.note = Note(now, self.note.items, self.note.sent_to)
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back. All of it moves alike, and as the absence does, so that one
+        judged is not judged again."""
+        step.starts(self, "armed_from", "home_since")
+        step.ends(self, "pending")
+        self.reminded = {room_id: step.start(at) for room_id, at in self.reminded.items()}
+        if self.note is not None:
+            self.note = replace(self.note, sent_at=step.start(self.note.sent_at))
 
     def _remove(self) -> tuple[str, ...] | None:
         note, self.note = self.note, None

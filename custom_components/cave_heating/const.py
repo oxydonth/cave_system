@@ -76,3 +76,6 @@ SENSOR_CORRECTION: Final = "sensor_correction"
 # The repair notice while no day of the book is written for a clock that is earlier than
 # what was counted (concept section 5.8, Y3).
 ISSUE_BOOK_WAITS: Final = "book_waits"
+
+# The one repair notice that names what of the heating keeps failing (section 11, ``failing.py``).
+ISSUE_FEATURE_FAILING: Final = "feature_failing"
