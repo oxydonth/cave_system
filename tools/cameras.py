@@ -34,12 +34,12 @@ The file, version 1::
         network: device_tracker.hall_camera  # optional: told when off the network (rule C10)
         room: hall                 # optional: a room of `rooms` in heating.yaml
 
-The rules of concept section 20.3 become two automations for each camera: ``detection_automation``
-(C1 to C3) sets the detection switch and checks that it took, and ``motion_automation`` (C4, C5)
-tells a movement. Neither calls anything but the detection switch and ``script.cave_notify`` (C6).
-Every camera has a third, ``silent_automation`` (C11), and one with ``network`` a fourth,
-``offline_automation`` (C10). Both call only the message scripts and each keeps what it told in a
-text helper of its own.
+The rules of concept section 20.3 become three automations for each camera and a fourth for one
+with ``network``: ``detection_automation`` (C1 to C3) sets the detection switch and checks that it
+took, ``motion_automation`` (C4, C5) tells a movement, ``silent_automation`` (C11) tells that no
+movement can arrive and ``offline_automation`` (C10) that the camera is off the network. None calls
+anything of the camera but its detection switch (C6): beside it, ``script.cave_notify`` and, for
+C10 and C11, ``script.cave_notify_clear`` and a text helper of its own for each.
 Nothing here imports Home Assistant or ``cave_heating``, which never reads this file.
 """
 
