@@ -397,6 +397,17 @@ def test_a_command_without_an_answer_does_not_hurry_a_newer_one() -> None:
     assert driver.next_deadline(T0 + MIN) == T0 + 2 * SEC + 20 * MIN
 
 
+def test_an_answer_between_two_calls_without_one_makes_no_problem() -> None:
+    driver = started(target=21.0)
+    driver.on_no_answer(T0, send(driver, 22.0, T0))
+    send(driver, 23.0, T0 + MIN)
+    driver.on_answered()
+    driver.on_no_answer(T0 + 2 * MIN, send(driver, 24.0, T0 + 2 * MIN))
+    assert driver.problem(T0 + 2 * MIN) is None
+    driver.on_no_answer(T0 + 3 * MIN, send(driver, 25.0, T0 + 3 * MIN))
+    assert driver.problem(T0 + 3 * MIN) is Status.UNRESPONSIVE
+
+
 def test_the_queue_is_cleared_when_the_thermostat_returns() -> None:
     """Reading 5: the exemption window covers late reports after a return instead."""
     driver = started(target=21.0)

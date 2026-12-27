@@ -1216,8 +1216,10 @@ Timing names in `code font` are keys of the `timing:` block with the defaults gi
   It is not resent into; it is tried again every `retry_interval`, or sooner when its availability, mode or target changes.
   A change of a blocked thermostat's target or mode is never adopted as a hand change; it is the trigger to try again.
 - **Commands without an answer.** A call that ends without a connection, or without an answer in time, is no refusal, and it may have arrived all the same.
+  It is told from a refusal as far as the integration lets it be seen; an answer that is an error is a refusal.
   The command stays unconfirmed and is resent like any other, but after `confirm_timeout` for slow thermostats too, at most `resend_attempts` times; after that the thermostat is `unresponsive`.
-  An answer that is an error is a refusal.
+  Already the second call in a row without an answer turns the problem sensor on, while the thermostat is still `pending`; one alone does not.
+- **A problem stays until something is confirmed.** What turned the problem sensor on, a refusal or calls without an answer, keeps it on while the command is sent again, until the thermostat reports what is wanted, or becomes unavailable, which is a problem of its own, or is held.
 - **Changes made on the thermostat.** A report is a hand change only if all of this holds: the thermostat is in a heating mode; its reported target has changed compared with its previous report; and the new target is neither the wanted one, nor a queued target, nor the target it last confirmed.
   A report that removes entries from the queue is not a hand change, so a late report of an earlier command never counts.
   Hand changes are collected per room: `manual_settle` (45 seconds) after the last one, the target of the thermostat that changed last becomes the room's override, and the room's other thermostats are brought to it.

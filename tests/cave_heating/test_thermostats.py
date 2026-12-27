@@ -13,9 +13,10 @@ import pytest
 import requests
 from aiohttp import ClientConnectionError
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_state_change_event
 from probatio import MultipleInvalid
 
 from custom_components.cave_heating.const import DOMAIN
@@ -405,9 +406,17 @@ def _wrapped() -> HomeAssistantError:
         ConnectionResetError("reset"),
         requests.exceptions.ConnectionError("no connection"),
         requests.exceptions.ReadTimeout("no answer"),
+        requests.exceptions.ChunkedEncodingError("the answer broke off"),
         _wrapped(),
     ],
-    ids=["timeout", "reset", "requests-connection", "requests-timeout", "wrapped"],
+    ids=[
+        "timeout",
+        "reset",
+        "requests-connection",
+        "requests-timeout",
+        "requests-broken-off",
+        "wrapped",
+    ],
 )
 @pytest.mark.parametrize("integration", [FAKE, FRITZ])
 async def test_a_command_without_an_answer_is_resent_and_does_not_block(
@@ -437,6 +446,59 @@ async def test_a_command_without_an_answer_is_resent_and_does_not_block(
     await home.advance(freezer, 5 * MIN)
     assert trv.commands[2:] == [heat(22.0)]
     assert statuses(home) == {"climate.away": "ok"}
+    assert home.state(PROBLEM).state == "off"
+
+
+async def test_the_second_call_in_a_row_without_an_answer_is_a_problem_until_one_is_confirmed(
+    home: FakeHome, freezer: FrozenDateTimeFactory, caplog: pytest.LogCaptureFixture
+) -> None:
+    trv = await home.thermostat("climate.away", target=18.0)
+    trv.fail = TimeoutError()
+    await start(home, "climate.away")
+    await home.advance(freezer, 4 * MIN)
+    assert len(trv.commands) == 1
+    assert home.state(PROBLEM).state == "off", "one lost answer alone"
+    assert "climate.away: no answer to set_temperature: TimeoutError" in caplog.text
+    await home.advance(freezer, 2 * MIN)
+    assert len(trv.commands) == 2
+    assert statuses(home) == {"climate.away": "pending"}
+    assert home.state(PROBLEM).state == "on"
+    assert home.state(PROBLEM).attributes["messages"] == ["climate.away does not confirm commands"]
+    trv.fail = None
+    await home.advance(freezer, 5 * MIN)
+    assert statuses(home) == {"climate.away": "ok"}
+    assert home.state(PROBLEM).state == "off"
+
+
+async def test_a_refusal_stays_a_problem_while_the_retry_gets_no_answer(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await home.thermostat("climate.locked", target=18.0)
+    trv.refuse = "Key lock enabled"
+    await start(home, "climate.locked")
+    await home.advance(freezer, 3 * SEC)
+    assert statuses(home) == {"climate.locked": "blocked"}
+    seen: list[str] = []
+
+    @callback
+    def changed(event: Event[EventStateChangedData]) -> None:
+        state = event.data["new_state"]
+        assert state is not None
+        seen.append(state.state)
+
+    async_track_state_change_event(hass, PROBLEM, changed)
+    trv.refuse, trv.fail = None, TimeoutError()
+    await home.advance(freezer, 31 * MIN)
+    assert len(trv.commands) == 2
+    assert statuses(home) == {"climate.locked": "pending"}
+    assert home.state(PROBLEM).state == "on"
+    await home.advance(freezer, 5 * MIN)
+    assert len(trv.commands) == 3, "resent after 5 minutes, not after 30"
+    assert home.state(PROBLEM).state == "on"
+    assert "off" not in seen, "not for a moment either"
+    trv.fail = None
+    await home.advance(freezer, 5 * MIN)
+    assert statuses(home) == {"climate.locked": "ok"}
     assert home.state(PROBLEM).state == "off"
 
 

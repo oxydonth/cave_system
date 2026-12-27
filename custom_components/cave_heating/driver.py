@@ -180,6 +180,10 @@ class ThermostatDriver:
         # Whether the last command sent sets the mode (set_hvac_mode, or hvac_mode with a target).
         self.mode_sent = False
         self.last_command: Command | None = None
+        self.unanswered = 0  # calls in a row that got no answer
+        # The problem shown while commands are sent, until one is confirmed: refused, or a second
+        # call in a row without an answer. The phase, and so the status, stays as it is.
+        self.trouble: Status | None = None
         self.hold_until: datetime | None = None
         self.budget: deque[datetime] = deque()
         self.budget_exhausted = False  # a send is being held back by the budget
@@ -300,6 +304,8 @@ class ThermostatDriver:
         self.expected_mode = None
         self.mode_sent = False
         self.disagreeing = False
+        self.unanswered = 0
+        self.trouble = None
 
     def on_report(
         self,
@@ -426,6 +432,8 @@ class ThermostatDriver:
         self.disagreeing = False
         self.disagreed_since_retry = False
         self.error = None
+        self.unanswered = 0
+        self.trouble = None
 
     def _note_shown(self) -> None:
         """The thermostat shows what is wanted from it."""
@@ -542,10 +550,17 @@ class ThermostatDriver:
 
         Nobody refused it, and it may have arrived all the same: it stays unconfirmed, and is
         resent as any such command, after ``confirm_timeout`` for a slow thermostat too. A newer
-        command on its way keeps its own time.
+        command on its way keeps its own time. The second in a row is shown as a problem.
         """
         if command is self.last_command and self.phase is Phase.PENDING and self.deadline:
             self.deadline = min(self.deadline, now + self.timing.confirm_timeout)
+            self.unanswered += 1
+            if self.unanswered > 1:
+                self.trouble = Status.UNRESPONSIVE
+
+    def on_answered(self) -> None:
+        """A command's call was taken; whether the thermostat follows, its report says."""
+        self.unanswered = 0
 
     def on_refused(self, now: datetime, error: str, command: Command) -> bool:
         """Home Assistant rejected a command. True if that makes the thermostat blocked.
@@ -561,6 +576,8 @@ class ThermostatDriver:
         if self.phase is Phase.OK and self.matches():
             return False
         self.phase = Phase.BLOCKED
+        self.trouble = Status.BLOCKED
+        self.unanswered = 0
         self.attempts = 0
         self.deadline = now + self.timing.retry_interval
         self.send_due = None
@@ -608,6 +625,14 @@ class ThermostatDriver:
         if self.held(now):
             return Status.HELD
         return Status(self.phase.value)
+
+    def problem(self, now: datetime) -> Status | None:
+        """The status that needs attention, if any: also of a thermostat that is sent to again
+        after a refusal or without an answer, until it confirms."""
+        status = self.status(now)
+        if status in PROBLEM_STATUSES:
+            return status
+        return self.trouble if status in (Status.OK, Status.PENDING) else None
 
     def next_deadline(self, now: datetime) -> datetime | None:
         """When ``tick`` has something to do next."""
