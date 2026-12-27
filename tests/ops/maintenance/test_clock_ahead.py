@@ -278,14 +278,20 @@ def test_a_few_minutes_ahead_is_still_alerted(server, ctx, receiver, watch):
 
 def test_every_time_of_the_memory_is_judged(ctx):
     """Also a field a later release adds, as long as it is read like the others."""
-    # The two that are no times: a headline, and the names of archives.
-    names = [f.name for f in dataclasses.fields(alert.Memory) if f.name not in ("what", "ahead")]
+    # The two that are no times, a headline and the names of archives, and the one that holds a
+    # time for each release.
+    others = ("what", "ahead", "releases_waiting")
+    names = [f.name for f in dataclasses.fields(alert.Memory) if f.name not in others]
+    waiting = {"v2027.01.14.1": AHEAD, "v2027.01.13.1": START - 60.0}
     ctx.paths.watch_record.parent.mkdir(parents=True, exist_ok=True)
-    ctx.paths.watch_record.write_text(json.dumps(dict.fromkeys(names, AHEAD)))
+    ctx.paths.watch_record.write_text(
+        json.dumps({**dict.fromkeys(names, AHEAD), "releases_waiting": waiting})
+    )
 
     memory = alert.load_memory(ctx.paths, START)
 
     assert [getattr(memory, name) for name in names] == [None] * len(names)
+    assert memory.releases_waiting == {"v2027.01.13.1": START - 60.0}
 
 
 def test_a_missing_backup_after_one_alerted_while_the_clock_was_ahead_is_alerted(

@@ -34,6 +34,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,7 +46,7 @@ from cave_ops import logins
 from cave_ops.context import Context
 from cave_ops.envfile import load_env
 from cave_ops.paths import Paths
-from cave_ops.runner import CommandError, Result
+from cave_ops.runner import CommandError, Result, SubprocessRunner
 
 HOME_PASSWORDS = logins.HOME_VARIABLES[1:]
 
@@ -695,6 +696,11 @@ class ServerRunner:
         timeout: float | None = None,
     ) -> Result:
         argv = tuple(args)
+        if argv[:1] == (sys.executable,):  # the process that copies a database (``_databases``)
+            self.fake.calls.append(
+                RecordedCall(argv, cwd, capture, check, input_text, env, timeout)
+            )
+            return SubprocessRunner().run(argv, cwd=cwd, input_text=input_text, timeout=timeout)
         routed = (("docker", "compose"), ("docker", "image"), ("docker", "inspect"))
         if argv[:1] == ("git",) or argv[:2] in routed:
             self.fake.calls.append(

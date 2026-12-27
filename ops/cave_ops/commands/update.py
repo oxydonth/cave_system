@@ -156,6 +156,11 @@ enough ago.) Every other outcome counts, a failed fetch included, so that a requ
 a forged file fetches at most once every 5 minutes; one that changed nothing fetched once, for a
 release that had appeared, and ``judge_release`` refuses its release from then on without
 fetching."""
+HELD_AT_MOST = 3 * 86400.0
+"""How long held thermostats postpone the update. A hold lasts four hours at most (``HOLD_MAX`` of
+``device_check.py``), so one found at every look for days is not a check that is waited for."""
+HELD_BREAK = 30 * 3600.0
+"""Two looks further apart than this (a night without a run) do not make one postponement."""
 LOCK_POLL = 5.0
 REQUEST_RUN_WAIT = 2.0
 """Seconds a request run tries for ``request-run.lock``: ``--recover`` holds it for an instant."""
@@ -247,10 +252,6 @@ def could_not_run(result: Result, what: str) -> Text | None:
     if result.returncode == 1 and "Traceback" not in output:
         return None
     return COULD_NOT_RUN.get(result.returncode, msg("check.status", status=result.returncode))
-
-
-def auto_updates_off(env: dict[str, str]) -> bool:
-    return env.get("CAVE_AUTO_UPDATE", "1").strip().lower() in ("0", "false", "no", "off")
 
 
 @contextmanager
@@ -396,7 +397,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
             finally:
                 update.tell(None)
             tell_about_button(ctx, found, update.offered)
-        if not args.recover and not (args.auto and auto_updates_off(ctx.env)):
+        if not args.recover and not (args.auto and button.auto_updates_off(ctx.env)):
             _remove_old_images(ctx)
         return status
     finally:
@@ -579,7 +580,7 @@ def _check_releases(ctx: Context) -> int:
         offered,
         written=now,
         checked=button.iso(now) if fetched.ok else button.last_checked(ctx.paths),
-        auto_update=not auto_updates_off(ctx.env),
+        auto_update=not button.auto_updates_off(ctx.env),
         button=button.button_state(ctx),
         run=None,
     )
@@ -588,6 +589,9 @@ def _check_releases(ctx: Context) -> int:
     except OSError as error:
         ctx.warn(f"Release check: the release file could not be written: {error}.")
         return CHECK_FAILED
+    ahead = button.tags_ahead(ctx, _server.git)
+    if ahead:
+        ctx.say(f"Release check: {button.left_out(ahead)}")
     if not fetched.ok:
         return CHECK_FAILED
     if offered.latest != offered.installed:
@@ -837,11 +841,7 @@ def judge_release(ctx: Context, request: button.Request) -> None:
     record = state.load(ctx)
     head = record.switch.from_commit if record.switch is not None else "HEAD"
     try:
-        installed = _releases.newest(
-            button.git_lines(
-                ctx, _server.git, "tag", "--list", _releases.TAG_PATTERN, "--merged", head
-            )
-        )
+        installed = button.installed_release(ctx, _server.git, head)
         asked = _releases.parse_tag(release)
         if installed is not None and asked is not None and asked <= installed:
             raise button.Refused("its release is not newer than the installed one", **known)
@@ -973,7 +973,7 @@ class _Update:
                 self.offered,
                 written=now,
                 checked=self.checked,
-                auto_update=not auto_updates_off(ctx.env),
+                auto_update=not button.auto_updates_off(ctx.env),
                 button=self.button,
                 run=run,
             )
@@ -1025,7 +1025,7 @@ class _Update:
             self.refresh_dashboard()
             ctx.say("No interrupted update: nothing to recover.")
             return OK
-        if args.auto and auto_updates_off(ctx.env):
+        if args.auto and button.auto_updates_off(ctx.env):
             return self.no_op("Automatic updates are off (CAVE_AUTO_UPDATE=0); nothing was done.")
         self.clean_leftovers()
 
@@ -1050,9 +1050,11 @@ class _Update:
         self.checked = button.iso(ctx.wall())
         self.offered = None  # the fetch may have brought new releases
         try:
-            installed = _releases.newest(
-                self.git_lines("tag", "--list", _releases.TAG_PATTERN, "--merged", "HEAD")
-            )
+            ahead = button.tags_ahead(ctx, _server.git)
+            if ahead:
+                ctx.say(button.left_out(ahead))
+            merged = self.git_lines("tag", "--list", _releases.TAG_PATTERN, "--merged", "HEAD")
+            installed = _releases.newest(merged, _releases.day(ctx.wall()))
             newer = self.newer_on_main(installed)
         except CaveError as error:
             return self.not_updated(
@@ -1136,7 +1138,7 @@ class _Update:
         try:
             to_commit = self.git_value("rev-parse", "--verify", f"{tag}^{{commit}}")
             from_commit = self.git_value("rev-parse", "--verify", "HEAD")
-            from_label = self.git_value("describe", "--tags", "--always")
+            from_label = self.label()
         except CaveError as error:
             return self.not_updated(
                 tag, "refused", msg("update.no_tag", release=tag, cause=worded(error))
@@ -1207,13 +1209,36 @@ class _Update:
         # Last, right before the stack is stopped: `cave device-check` takes no lock, and stopping
         # Home Assistant under a running check would spoil it.
         held = self.held_thermostats()
-        if held:
+        if held and self.still_postponed():
             return self.not_updated(
                 tag,
                 "postponed",
                 msg("update.held", release=tag, thermostats=", ".join(held)),
             )
+        self.record.postponed = None
+        if held:
+            note = msg("update.held_long", thermostats=", ".join(held))
+            ctx.say(f"{note}.")
+            self.notes.append(note)
         return self.switch(tag, to_commit, from_commit, from_label)
+
+    def still_postponed(self) -> bool:
+        """A thermostat is held: whether the update still waits for it, at most ``HELD_AT_MOST``
+        from the first of the looks that all found one. Then it goes on. That is safe for the
+        thermostat: a hold lives in Home Assistant's memory, so the restart ends it and the
+        controller sends the room's target, and a check that is really at work waits for Home
+        Assistant and puts the target from before back itself (``device_check.py``)."""
+        now = self.ctx.wall()
+        before = self.record.postponed
+        since = now
+        if (
+            before is not None
+            and before["since"] <= before["last"]
+            and 0 <= now - before["last"] <= HELD_BREAK
+        ):
+            since = before["since"]
+        self.record.postponed = {"since": since, "last": now}
+        return now - since <= HELD_AT_MOST
 
     def held_thermostats(self) -> list[str]:
         """The thermostats that ``cave_heating`` shows as held: only ``cave device-check`` holds
@@ -1945,6 +1970,14 @@ class _Update:
         if not result.ok:
             raise CaveError(msg("error.git_failed", command=" ".join(args), cause=_tail(result)))
         return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+    def label(self) -> str:
+        """What the checkout is called in messages and in a snapshot's name (``git describe``)."""
+        described = button.describe(self.ctx, _server.git)
+        if not described.ok or not described.stdout.strip():
+            command = "describe --tags --always"
+            raise CaveError(msg("error.git_failed", command=command, cause=_tail(described)))
+        return str(described.stdout.strip())
 
     def git_value(self, *args: str) -> str:
         lines = self.git_lines(*args)

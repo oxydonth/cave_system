@@ -21,6 +21,7 @@ from cave_ops import cooling, costs, garage, heating, nofollow
 from cave_ops.commands import _archives, _server, _update_dashboard, status
 from cave_ops.errors import CaveError
 from cave_ops.ha import read_token, urllib_transport
+from cave_ops.runner import SubprocessRunner
 
 OUTSIDE = "outside-the-state-directory\n"
 VALID = "version: 1\nrooms: []\n"
@@ -316,7 +317,9 @@ def test_a_backup_does_not_read_through_a_directory_that_became_a_link(home, out
     target = tmp_path / "backup.tar"
 
     with tarfile.open(target, "w") as archive:
-        count = _archives.add_tree(archive, home.data, iter(listed), spool, [], [], [])
+        count = _archives.add_tree(
+            archive, home.data, iter(listed), spool, [], [], [], SubprocessRunner()
+        )
 
     with tarfile.open(target) as archive:
         names = archive.getnames()
@@ -334,7 +337,7 @@ def test_a_backup_archives_a_link_as_a_link(home, tmp_path):
     paths = _server.walk_entries(home.data, ["homeassistant"])
 
     with tarfile.open(target, "w") as archive:
-        _archives.add_tree(archive, home.data, paths, spool, [], [], [])
+        _archives.add_tree(archive, home.data, paths, spool, [], [], [], SubprocessRunner())
 
     with tarfile.open(target) as archive:
         alias = archive.getmember("data/homeassistant/alias")
@@ -365,7 +368,7 @@ def test_a_file_saved_anew_during_the_backup_is_archived_as_it_is_then(home, tmp
     target = tmp_path / "backup.tar"
 
     with tarfile.open(target, "w") as archive:
-        _archives.add_tree(archive, home.data, iter([saved]), spool, [], [], [])
+        _archives.add_tree(archive, home.data, iter([saved]), spool, [], [], [], SubprocessRunner())
 
     with tarfile.open(target) as archive:
         member = archive.getmember("data/homeassistant/.storage/core.config")
