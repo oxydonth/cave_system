@@ -120,6 +120,7 @@ jobs:
         # pulls in systemd, which does not run in a container; the server rehearsal runs the
         # script for real on x86-64.
         run: |
+          .github/actions/retry.sh docker pull --quiet "${DEBIAN_IMAGE}"
           docker run --rm --interactive --volume "${GITHUB_WORKSPACE}:/repo:ro" \
             --env DEBIAN_FRONTEND=noninteractive "${DEBIAN_IMAGE}" bash -euo pipefail -s <<'SCRIPT'
           test "$(uname -m)" = aarch64

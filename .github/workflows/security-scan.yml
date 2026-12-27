@@ -3,9 +3,10 @@ name: security scan
 # The security scan (work package 53; docs/operations.md, "The security scan"): the scans that ask
 # a vulnerability database, and CodeQL. Their answer changes without the repository changing, so
 # neither `ci-ok` nor the release waits for this workflow: a vulnerability published overnight
-# must not stop an unrelated pull request. A red run on a pull request is read before the merge;
-# a red weekly run is how the owner hears of a new finding. The checks that depend only on the
-# repository run in the pipeline's `lint` (zizmor) and `make versions` (the digest pins).
+# must not stop an unrelated pull request. A red run on a pull request is read before the merge: it
+# fails only for what the pull request brings, and counts what main has as well. A red daily run
+# is how the owner hears of a new finding on main. The checks that depend only on the repository
+# run in the pipeline's `lint` (zizmor) and `make versions` (the digest pins).
 #
 #   dependencies   pip-audit over every package uv.lock locks, and the digest pins of compose.yaml
 #                  against the registries (`make scan`)
@@ -14,14 +15,15 @@ name: security scan
 #   codeql         CodeQL for the Python code and the workflows; its findings go to the
 #                  repository's code scanning, and the log gives their count only
 #
-# Each job ends with the verdict against security/accepted.yaml (`python -m security.scan
-# verdict`). Scanners run through uv or as an image pinned in security/scanners.Dockerfile, never
-# as a third-party action, and with a token that can only read.
+# Each job ends with the verdict against security/accepted.yaml (security/scan.py). On a pull
+# request it asks what the base has too: the base is the first parent of the merge commit that is
+# checked out, hence `fetch-depth: 2`. Scanners run through uv or as an image pinned in
+# security/scanners.Dockerfile, never as a third-party action, and with a token that can only read.
 
 on:
   schedule:
-    # Mondays, early, before the week's Dependabot proposals are read.
-    - cron: "23 4 * * 1"
+    # Every day, early.
+    - cron: "23 4 * * *"
   workflow_dispatch:
   # `pull_request` only, never `pull_request_target`: a pull request runs with its own read-only
   # token and no secrets.
@@ -60,6 +62,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
@@ -85,6 +88,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       # As in ci.yml: not for a pull request from a fork, and a failed login leaves the pulls
       # anonymous. Grype itself never gets the token: it reads saved archives.
       - name: Log in to ghcr.io
@@ -104,40 +108,10 @@ jobs:
           cache-dependency-glob: uv.lock
           cache-python: true
       - run: make setup
-      - name: Pull Grype and the images, build the simulator image
-        run: |
-          grype="$(sed -nE 's/^FROM ([^ ]+) AS grype$/\1/p' security/scanners.Dockerfile)"
-          echo "grype=${grype}" >> "${GITHUB_ENV}"
-          .github/actions/retry.sh docker pull --quiet "${grype}"
-          uv run --locked python -c 'import yaml
-          for service in yaml.safe_load(open("compose.yaml"))["services"].values():
-              print(service["image"])' > "${RUNNER_TEMP}/images.txt"
-          while read -r image; do
-            .github/actions/retry.sh docker pull --quiet "${image}"
-          done < "${RUNNER_TEMP}/images.txt"
-          docker build --quiet --file sim/Dockerfile --tag cave-sim:local .
-          echo cave-sim:local >> "${RUNNER_TEMP}/images.txt"
-      # Each image is saved to an archive that Grype reads from a read-only mount: Grype gets
-      # neither Docker's socket nor a registry login. Its vulnerability database is downloaded
-      # once into a directory of its own.
+      # Grype and the images are pulled through .github/actions/retry.sh; a pull request that
+      # changes nothing the images are made of has its base's images and is not scanned.
       - name: Scan the images (Grype)
-        run: |
-          mkdir -p "${RUNNER_TEMP}/archives" "${RUNNER_TEMP}/results" "${RUNNER_TEMP}/grype-db"
-          args=()
-          while read -r image; do
-            where="${image%%@*}"
-            where="${where%:*}"
-            file="$(echo "${where}" | tr '/:' '__')"
-            docker save --output "${RUNNER_TEMP}/archives/${file}.tar" "${image}"
-            docker run --rm \
-              --volume "${RUNNER_TEMP}/archives:/archives:ro" \
-              --volume "${RUNNER_TEMP}/grype-db:/db" --env GRYPE_DB_CACHE_DIR=/db \
-              "${grype}" "docker-archive:/archives/${file}.tar" --output json --quiet \
-              > "${RUNNER_TEMP}/results/${file}.json"
-            rm "${RUNNER_TEMP}/archives/${file}.tar"
-            args+=(--grype "${where}=${RUNNER_TEMP}/results/${file}.json")
-          done < "${RUNNER_TEMP}/images.txt"
-          uv run --locked python -m security.scan verdict "${args[@]}"
+        run: uv run --locked python -m security.scan images
 
   codeql:
     name: codeql
@@ -158,6 +132,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       # Before anything installs a virtual environment into the checkout, which CodeQL would
       # read as the project's own code.
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
@@ -179,9 +154,12 @@ jobs:
           cache-python: true
       - run: make setup
         if: ${{ !cancelled() }}
-      # The count of findings only: what they are is in the repository's code scanning.
+      # The count of findings only: what they are is in the repository's code scanning. On a
+      # pull request the step reads main's alerts from there, with the job's token.
       - name: Verdict
         if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           args=()
           for sarif in "${RUNNER_TEMP}"/codeql/*.sarif; do

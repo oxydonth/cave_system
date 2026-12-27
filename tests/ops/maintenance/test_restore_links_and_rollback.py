@@ -1,5 +1,5 @@
-"""Reviewer's second-round tests for PR #10. Each asserts the correct behaviour; a failure is a
-defect. Not for merging."""
+"""``cave restore`` and the way back of an update: links in an archive, what a rollback deletes, and
+runs cut in the middle (second review of pull request #10)."""
 
 from __future__ import annotations
 
