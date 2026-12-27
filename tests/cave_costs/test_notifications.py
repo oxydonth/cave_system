@@ -521,10 +521,13 @@ async def test_a_reload_while_a_request_is_on_its_way_asks_nobody_twice(
     async_fire_time_changed(hass)
     await turns(entered.is_set)
     (entry,) = hass.config_entries.async_entries("cave_costs")
+    old = entry.runtime_data
     reload = hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))
     await turns(lambda: False)
     released.set()
     assert await reload
+    # The stopped costs asked no other radiator, which could take longer than a stop waits.
+    assert [r for r, month in old.memory.sent.items() if month == "2026-02"] == ["living_window"]
     await hass.async_block_till_done()
     await pass_a_day(hass, freezer, at(2026, 2, 1, 9, 5), hours=8)
 
@@ -532,19 +535,16 @@ async def test_a_reload_while_a_request_is_on_its_way_asks_nobody_twice(
 
 
 async def test_costs_that_have_stopped_save_nothing_over_the_next_ones(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant, hass_storage: dict[str, Any]
 ) -> None:
     await started(hass, "")
     (entry,) = hass.config_entries.async_entries("cave_costs")
     old = entry.runtime_data
     assert await hass.config_entries.async_reload(entry.entry_id)
     await call(hass, "record_reading", radiator="bathroom_towel", value=570)
+    assert "570" in str(hass_storage[old.store.key])
     await old._save()
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-
-    last = entry.runtime_data.ledger.to_json()
-    assert "570" in str(last)
+    assert "570" in str(hass_storage[old.store.key])
 
 
 async def test_later_pressed_while_the_request_is_on_its_way_is_kept(
