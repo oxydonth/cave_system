@@ -165,6 +165,17 @@ a phone only over the internet.
   on:** detection off and no messages, and it stays so across restarts until you switch it off.
 - A restart of Home Assistant or a reload of the automations in the minutes of a waiting movement
   loses that movement, and ends the quiet time.
+- **After a restart, an update or an outage, look at the motion entity.** When Home Assistant or the
+  Ring integration starts, the integration signs up once for the camera's movements. If that fails
+  at that moment, it may not try again: the motion entity stays **Unavailable**, and no movement is
+  told until the integration is loaded anew. You get no message about it. If the entity is
+  unavailable for more than a few minutes, open **Settings**, **Devices & services**, **Ring** and
+  choose **Reload** in its menu, or restart Home Assistant.
+- **The card says what the detection is set to, not whether movements arrive.** The full check is
+  the one in [part 7](#7-the-checklist): somebody moves in front of the camera while everybody is
+  away.
+- A movement is told only if it reaches Home Assistant soon after it happened. Keep the server's
+  clock right.
 
 ## 5. The dashboard
 
@@ -238,7 +249,26 @@ or did not, tells when someone was home. Put no time of day or date of that into
   afterwards the camera comes back by itself.
 - [ ] If you switch on Ring's end-to-end encryption: does the live picture still open? (**not
   confirmed**)
+- [ ] Restart Home Assistant: after a few minutes the motion entity is not **Unavailable**.
 - [ ] Sign Home Assistant out in Ring's app once, to see where that is, and log in again.
+
+## 8. What the tests cover
+
+The tests in `tests/ring/` run Home Assistant's own Ring integration with its real libraries, in the
+pinned version, and the automations made from a `cameras.yaml` like the one in part 3. Ring's servers
+and the push service are played on the test machine; no test reaches the internet.
+
+**Covered:** the three entity ids of part 2; a movement from the push to the messages, and none while
+somebody is home, while paused and in the quiet time; exactly what is asked of Ring when the
+detection is switched, and what happens when Ring refuses, does not answer or has ended the login;
+opening and closing the live picture; that FFmpeg is never started; and what comes back after an
+outage, with the limits above.
+
+**Only the real camera shows** whether Ring's servers and Google's still speak as the library expects
+(what is played was written from the library, not recorded from Ring), the login with the second
+factor, whether and how fast a movement is seen and arrives, the picture and sound themselves, and
+how a phone or the wall tablet shows them. So the checklist stays necessary, also after an update of
+Home Assistant that changes the integration.
 
 ## If something leaks
 
