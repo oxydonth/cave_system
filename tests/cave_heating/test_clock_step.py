@@ -452,10 +452,10 @@ async def test_the_calendars_are_read_and_the_checkpoints_kept_in_time(
     assert living.settings_due[LIVING] == now - ahead + 20 * ONE
     assert living.feeds.pop(LIVING).last_at == now - ahead - 20 * ONE
     del living.settings_due[LIVING]
-    controller._failing.failed("room bedroom", ValueError(), now - 5 * ONE)
+    controller._failing.failed("a part nobody asks", ValueError(), now - 5 * ONE)
     controller.clock_stepped(step)
     assert controller._failing.next_told() == [now - ahead + 5 * ONE]
-    controller._failing.works("room bedroom")
+    controller._failing.works("a part nobody asks")
 
 
 async def test_every_part_that_keeps_moments_is_told(
@@ -877,7 +877,10 @@ def test_the_failing_part_is_told_ten_minutes_after_it_began(ahead: timedelta) -
     failing.failed("the probe: its step", ValueError(), now - 4 * ONE)
     failing.clock_stepped(step_at(now, ahead))
     assert failing.next_told() == [NOON + 6 * ONE]
+    assert failing.lasting(NOON + HOUR) == [], "it was asked once"
+    failing.failed("the probe: its step", ValueError(), NOON + 5 * ONE)
     assert failing.lasting(NOON + 5 * ONE) == []
+    failing.failed("the probe: its step", ValueError(), NOON + 6 * ONE)
     assert failing.lasting(NOON + 6 * ONE) == ["the probe: its step"]
 
 
@@ -1050,11 +1053,11 @@ def test_what_was_set_after_the_step_stays(ahead: timedelta) -> None:
     step = step_at(NOON + ahead, ahead)
     for name, moment in (("start", NOON - 30 * SEC), ("start", NOON), ("end", NOON + 2 * SEC)):
         assert getattr(step, name)(moment) == moment
-    assert step.end(None) is None
-    assert step.start(None) is None
     # What may be long over cannot be told from it: it comes early, never late.
     assert step.due(NOON + 2 * SEC) == NOON + 2 * SEC - ahead
     assert step.due(None) is None
+    assert step.end(None) is None
+    assert step.start(None) is None
 
 
 @ahead_or_right

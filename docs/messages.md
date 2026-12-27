@@ -229,6 +229,7 @@ table, then this page.
 | Dry air | Hinweis bei trockener Luft |
 | Book of days | Tagebuch |
 | Room sensor correction | Fühler-Korrektur |
+| The thermostats' ranges | Die Bereiche der Thermostate |
 | What {entity} shows | Anzeige von {entity} |
 | Room {room} | Raum {room} |
 | Something else: {name} | Etwas anderes: {name} |

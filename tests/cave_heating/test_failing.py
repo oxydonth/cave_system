@@ -13,14 +13,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.cave_heating import home_features, runtime
+from custom_components.cave_heating.builtin_features import DryAirFeature
 from custom_components.cave_heating.const import DOMAIN, ISSUE_FEATURE_FAILING
-from custom_components.cave_heating.failing import FAILING_TOLD, WORDS, words
+from custom_components.cave_heating.failing import FAILING_TOLD, RANGES, WORDS, words
 from custom_components.cave_heating.guest_mode import GuestMode
 from custom_components.cave_heating.holiday import Holiday
 from custom_components.cave_heating.language import ENGLISH, GERMAN, SETTING
 from custom_components.cave_heating.mould import MouldGuard
+from custom_components.cave_heating.room_features import CorrectionFeature
 from tests.cave_heating.fakes import FakeHome
-from tests.cave_heating.test_stored_state_ha import every_feature, thermostats
+from tests.cave_heating.test_stored_state_ha import BED, LIVING, every_feature, thermostats
 
 PERSON: Final = "person.a"
 HELPER: Final = "input_boolean.guests"
@@ -148,6 +150,109 @@ async def test_two_failing_parts_stand_in_one_notice_in_the_language_chosen(
     assert notice(hass) is None, "nothing is left of a heating that does not run"
 
 
+async def test_what_fails_once_when_something_happens_is_not_told(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A turn at a thermostat that a feature could not take: nobody turns again, so nothing says
+    that it still fails. It is logged and in the diagnostics, and told once the next turns failed
+    too, until one works."""
+    settled = Switchable(monkeypatch, CorrectionFeature, "room_hand_settled")
+    living = await home.thermostat(LIVING, target=21.0)
+    await home.thermostat(BED, target=21.0)
+    await home.start(every_feature())
+    await home.advance(freezer, timedelta(minutes=30))
+    settled.broken = True
+
+    async def turn(target: float) -> None:
+        living.turn_dial(target)
+        await home.advance(freezer, timedelta(minutes=2))
+
+    await turn(19.0)
+    assert settled.asked == 1
+    await home.advance(freezer, timedelta(hours=8))
+    assert notice(hass) is None
+    name = "the sensor correction: the change at a thermostat of room living_room"
+    assert home.runtime().diagnostics()["failing"] == {name: "RuntimeError"}
+    assert caplog.text.count(f"{name} failed") == 1
+    await turn(20.0)
+    assert notice(hass) == "- Room sensor correction"
+    settled.broken = False
+    await turn(19.0)
+    assert notice(hass) is None
+
+
+async def test_a_feature_that_was_not_set_up_is_told_although_nothing_asks_it_again(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It stays away until the file is applied again, a room's part of it too."""
+    whole = Switchable(monkeypatch, DryAirFeature, "configure")
+    part = Switchable(monkeypatch, CorrectionFeature, "room_configured")
+    whole.broken = part.broken = True
+    await thermostats(home)
+    await home.start(every_feature())
+    asked = whole.asked, part.asked
+    await home.advance(freezer, FAILING_TOLD - timedelta(minutes=1))
+    assert notice(hass) is None
+    await home.advance(freezer, timedelta(minutes=2))
+    assert notice(hass) == "- Dry air\n- Room sensor correction"
+    assert (whole.asked, part.asked) == asked
+    whole.broken = part.broken = False
+    await home.reload(every_feature())
+    assert notice(hass) is None
+
+
+async def test_a_room_and_the_ranges_that_fail_are_logged_once_and_told(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The room's problem sensor says it at once, and the other room is driven."""
+    evaluate = runtime.HeatingRuntime._evaluate_room
+    broken = {"bedroom"}
+
+    def failing(self: Any, room: Any, *args: Any) -> None:
+        if room.config.id in broken:
+            raise RuntimeError("a room nothing foresaw")
+        evaluate(self, room, *args)
+
+    await thermostats(home)
+    await home.start(every_feature())
+    await home.advance(freezer, timedelta(minutes=5))
+    ranges = Switchable(monkeypatch, runtime.HeatingRuntime, "_update_limits")
+    ranges.broken = True
+    monkeypatch.setattr(runtime.HeatingRuntime, "_evaluate_room", failing)
+    for _ in range(12):
+        home.runtime().evaluate()
+        await home.advance(freezer, timedelta(minutes=1))
+    assert ranges.asked >= 12
+    assert caplog.text.count("Evaluating room bedroom failed") == 1
+    assert caplog.text.count("Working out what the thermostats accept failed") == 1
+    rooms = home.runtime().rooms
+    assert rooms["bedroom"].error == "a room nothing foresaw"
+    assert rooms["living_room"].error is None
+    assert home.state("binary_sensor.cave_bedroom_problem").state == "on"
+    said = f"- Room {rooms['bedroom'].config.name}\n- The thermostats' ranges"
+    assert notice(hass) == said
+    broken.clear()
+    ranges.broken = False
+    home.runtime().evaluate()
+    assert rooms["bedroom"].error is None
+    assert home.state("binary_sensor.cave_bedroom_problem").state == "off"
+    assert notice(hass) is None
+    broken.add("bedroom")
+    home.runtime().evaluate()
+    assert caplog.text.count("Evaluating room bedroom failed") == 2, "a new streak"
+
+
 async def test_a_reload_forgets_what_nothing_asks_any_more(
     hass: HomeAssistant,
     home: FakeHome,
@@ -227,7 +332,7 @@ async def test_every_feature_has_its_words_in_both_languages(
     await thermostats(home)
     await home.start(every_feature())
     controller = home.runtime()
-    names = {feature.name for feature in controller._features}
+    names = {feature.name for feature in controller._features} | {RANGES}
     assert names == set(WORDS), "a feature without words is told by its name in the code"
     for name in names:
         said = [words(f"{name}: its start", language, str) for language in (ENGLISH, GERMAN)]

@@ -22,10 +22,11 @@
 
 - One repair notice for all, with a constant id. Rejected: one for each feature, a flood when one cause breaks several; a notification on the phone, since the notice stands until it is over.
 - Ten minutes. Rejected: at once, which tells of one odd reading that is gone at the next.
+- What is asked only on an occasion and failed once is not told; it counts from the first failed try to the last. Rejected: counting from the first try to now, with which one turn at a dial that a feature could not take stood in the notice for days; a list of those hooks, which the next new hook would be missing from.
 - The notice does not make the update's health check fail. Rejected for now: the owner decides whether a feature that fails should take a release back.
 - The kept moments move with the clock. Rejected: counting with the monotonic clock everywhere, which changes every rule and cannot be stored; bounding each moment at each evaluation, which cuts a hold or a boost only to its longest length; a reload of the integration after a step, which loses what is not stored (the confirmations, the hour's commands).
-- A clock set forward moves nothing. What is waited for ends early, never late, and a server that slept looks the same: its hours have passed.
 - An end that can stay overdue always moves (a command held back during a start, the minutes in which no report is a turn, a window reminder, the reading of a calendar, the trust in a silent sensor). Rejected: the rule of the other ends, which takes one that was over before the step for one set after it, so that a turn at the dial was undone for days.
+- A clock set forward moves nothing. What is waited for ends early, never late, and a server that slept looks the same: its hours have passed.
 - Figures that count each time once (the insights, the outdoor day) stand still until the clock has passed them. Rejected: moving them, which counts an hour twice.
 - `Feature.after` names the other feature by its name. Rejected: sorting the list by it at the start, an order nobody can read in the code.
 - A turn is counted from the correction in the target the thermostat last reported back. Rejected: from the correction wanted at the moment of the turn, which is wrong while a command is on its way; from the last command sent, which the person never saw if it was late or refused.

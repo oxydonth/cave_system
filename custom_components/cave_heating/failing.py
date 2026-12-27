@@ -3,6 +3,10 @@
 The controller calls every feature through a guard (``runtime.py``, ``_guarded``): one that raises
 stops nothing else. What fails so is logged once and named here until it works again. After
 ``FAILING_TOLD`` one repair notice names it, so that a feature does not stay away unnoticed.
+
+Most hooks are asked at every evaluation, some only when something happens (a turn at a
+thermostat, the changed clock, a start). Such a one that failed once does not fail for as long as
+nobody asks again: what counts is how long its tries have failed, from the first to the last.
 """
 
 from __future__ import annotations
@@ -17,6 +21,12 @@ from .texts import text
 # How long something has to fail before it is told: long enough for one bad reading that is gone
 # at the next one, and for a start.
 FAILING_TOLD: Final = timedelta(minutes=10)
+
+# Hooks whose failure lasts until they are asked again: what is not set up stays away, and of an
+# entity's state that could not be taken (its name follows) nothing newer is known.
+SET_UP: Final = "its configuration"
+HEARS: Final = "what it hears of "
+RANGES: Final = "what the thermostats accept"
 
 # A feature by its name in the code (``Feature.name``), and the words the owner knows it by.
 WORDS: Final[dict[str, str]] = {
@@ -41,6 +51,7 @@ WORDS: Final[dict[str, str]] = {
     "the dry-air hint": "failing_dry_air",
     "the book of days": "failing_book",
     "the sensor correction": "failing_correction",
+    RANGES: "failing_ranges",
 }
 
 
@@ -50,20 +61,20 @@ class Failing:
     def __init__(self) -> None:
         """Nothing fails."""
         self.kinds: dict[str, str] = {}  # with the kind of error, for the diagnostics
-        self._since: dict[str, datetime] = {}
+        self._tries: dict[str, tuple[datetime, datetime]] = {}  # the first and the last
 
     def failed(self, name: str, err: Exception, now: datetime) -> bool:
         """It failed; whether that is new."""
         new = name not in self.kinds
         self.kinds[name] = type(err).__name__
-        self._since.setdefault(name, now)
+        self._tries[name] = self._tries.get(name, (now, now))[0], now
         return new
 
     def works(self, name: str) -> None:
         """It works, or nothing asks for it any more."""
         if self.kinds:
             self.kinds.pop(name, None)
-            self._since.pop(name, None)
+            self._tries.pop(name, None)
 
     def forget(self, gone: Callable[[str], bool]) -> None:
         """Nothing asks any more for the names that ``gone`` says."""
@@ -72,15 +83,23 @@ class Failing:
 
     def clock_stepped(self, step: ClockStep) -> None:
         """The clock was set back: it is told no later for it."""
-        self._since = {name: step.start(since) for name, since in self._since.items()}
+        self._tries = {
+            name: (step.start(first), step.start(last))
+            for name, (first, last) in self._tries.items()
+        }
 
     def lasting(self, now: datetime) -> list[str]:
         """What has failed for ``FAILING_TOLD``."""
-        return [name for name, since in self._since.items() if now >= since + FAILING_TOLD]
+        found = []
+        for name, (first, last) in self._tries.items():
+            until = now if f": {SET_UP}" in name or f": {HEARS}" in name else last
+            if until >= first + FAILING_TOLD:
+                found.append(name)
+        return found
 
     def next_told(self) -> list[datetime]:
-        """When each will have failed for that long."""
-        return [since + FAILING_TOLD for since in self._since.values()]
+        """When each will have failed for that long, if it still does."""
+        return [first + FAILING_TOLD for first, _last in self._tries.values()]
 
 
 def words(name: str, language: str, room_name: Callable[[str], str]) -> str:

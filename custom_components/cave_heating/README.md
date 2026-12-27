@@ -428,9 +428,10 @@ file held it; never written as null), and the timer runs for everything else.
 
 `feature_failing` names what has been failing for ten minutes (`failing.py`, concept section 11):
 one notice, whatever fails, with a feature by the name the dashboard has for it, an entity whose
-display fails, or a room. It changes with what fails and goes once all of it works again; a
-reload forgets what the file no longer has. While the presence is in it, somebody counts as home.
-It leaves the stack healthy. What to do:
+display fails, a room, or the thermostats' ranges. A hook that is asked only when something happens
+counts once its tries have failed for that long, from the first to the last. It changes with what
+fails and goes once all of it works again; a reload forgets what the file no longer has. While the
+presence is in it, somebody counts as home. It leaves the stack healthy. What to do:
 [docs/operations.md](../../docs/operations.md#a-part-of-the-heating-keeps-failing).
 
 `clock_step` says that the server's clock was changed, or that the server slept, since the check a
@@ -1569,14 +1570,15 @@ guard, the airing reminder and the sensor correction are built this way.
 
 The controller calls every hook through one guarded helper, `HeatingRuntime.hook`, and a room's
 hooks through `HeatingRuntime.room_hook`, so that an error in one room leaves the feature's other
-rooms as they are. A hook that raises is logged once until it works again, shown under `failing`
-in the diagnostics as `<feature>: <hook>` (`<feature>: <hook> of room <room>`), and replaced by
-its first-start value: for the next moments a retry after five minutes (so the timer comes back to
-the feature), for the state file the part or keys as written last (or as the file held them at the
+rooms as they are. A hook that raises is logged once until it works again, shown under `failing` in
+the diagnostics as `<feature>: <hook>` (`<feature>: <hook> of room <room>`), and replaced by its
+first-start value: for the next moments a retry after five minutes (so the timer comes back to the
+feature), for the state file the part or keys as written last (or as the file held them at the
 start), for `room_preheat` the plain schedule, for `room_target_offset` nothing added, for the
 others nothing. The timer, the state file, the other features and the start of the integration go
-on. A feature for which "nothing" would mean a colder room says so itself, as the presence does.
-A hook that fails for ten minutes is told in the repair notice `feature_failing`: a new feature
+on. A feature for which "nothing" would mean a colder room says so itself, as the presence does. A
+hook that fails at each try for ten minutes is told in the repair notice `feature_failing`, also one
+that could not take its configuration or an entity's state and is not asked again. A new feature
 gets its words in `failing.py` (`WORDS`) and `texts.py`, or `tests/cave_heating/test_failing.py`
 fails.
 

@@ -115,7 +115,7 @@ from .driver import (
 )
 from .dry_air import KEY as DRY_KEY
 from .dry_air import DryAir
-from .failing import Failing, told
+from .failing import HEARS, RANGES, SET_UP, Failing, told
 from .features import DialTurn, Feature, OptionalFeature
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_mode import KEY as GUEST_KEY
@@ -304,8 +304,6 @@ def _none() -> None:
     """The first-start value of a hook that returns nothing."""
 
 
-# How what a feature could not be told is named, before the entity (``_unnamed``).
-HEARS: Final = "what it hears of "
 # After a part failed to say when it is due next, it is asked again this much later; the timer is
 # armed for everything else all the same (issue #166).
 MOMENT_RETRY: Final = timedelta(minutes=5)
@@ -785,7 +783,7 @@ class HeatingRuntime:
         """``call()`` of one part of the controller's shared paths (the next timer, the state
         file); when it fails, ``fallback()``, so that one part's error leaves the others as they
         are. Logged once until it works again, shown in the diagnostics, and told by a repair
-        notice once it has failed for ``FAILING_TOLD``."""
+        notice once it has failed for ``FAILING_TOLD`` (``failing.py``)."""
         try:
             result = call()
         except Exception as err:  # one part must not stop the timer or the state file
@@ -806,7 +804,7 @@ class HeatingRuntime:
 
     def _configure_features(self, config: HeatingConfig, now: datetime) -> None:
         for feature in self._features:
-            self.hook(feature, "its configuration", partial(feature.configure, config, now), _none)
+            self.hook(feature, SET_UP, partial(feature.configure, config, now), _none)
 
     def _start_features(self, now: datetime) -> None:
         """Home Assistant has finished starting."""
@@ -1028,7 +1026,7 @@ class HeatingRuntime:
         now = dt_util.utcnow()
         for feature in self._features:
             call = partial(feature.room_configured, room, previous, now)
-            self.room_hook(feature, room, "its room", call, _none)
+            self.room_hook(feature, room, SET_UP, call, _none)
         for trv in room_config.trvs:
             if trv.external_temperature:
                 old_feed = previous.feeds.get(trv.entity) if previous else None
@@ -1088,10 +1086,7 @@ class HeatingRuntime:
             state = self.hass.states.get(entity_id)
             if (report := self._report(entity_id, state)) is not None and state is not None:
                 self._learn_range(entity_id, state, report)
-        try:
-            self._update_limits()
-        except Exception:  # as in ``_evaluate_once``: the ranges must not stop the setup (#133)
-            _LOGGER.exception("Working out what the thermostats accept failed; the last stands")
+        self._follow_limits()
         self._log_file_differences()
 
         added = [room for room_id, room in rooms.items() if room_id not in old_rooms]
@@ -1859,6 +1854,10 @@ class HeatingRuntime:
             )
         return combined
 
+    def _follow_limits(self) -> None:
+        """The ranges stop neither the set-up (issue #133) nor the rooms; the last ones stand."""
+        self._guarded(RANGES, self._update_limits, _none, "Working out %s failed; the last stands")
+
     def _update_limits(self) -> None:
         """Each room's range from its thermostats' last reports, and the home's from the rooms;
         then every stored setting brought into its range.
@@ -2080,28 +2079,27 @@ class HeatingRuntime:
         return replace(decision, target=room.limits.fit(decision.target))
 
     def _evaluate_once(self, now: datetime) -> None:
-        try:
-            self._update_limits()
-        except Exception:  # the ranges must not stop the rooms; the last ones stand
-            _LOGGER.exception("Working out what the thermostats accept failed; the last stands")
+        self._follow_limits()
         self._read_home(now)
         away = self._is_away(now)
         self._step_features(now, away, rooms_decided=False)
-        for room in self.rooms.values():
-            try:
-                # A room with follows_away: false is never away (row 5), so neither its decision,
-                # its pre-heat nor its hand actions see the home's away (section 5.3). One with
-                # guest_mode: false is away with its residents too (G12).
-                room_away = (away and room.config.follows_away) or self._residents_set_back(
-                    room, now
-                )
-                self._evaluate_room(room, now, room_away)
-            except Exception as err:  # one room must not stop the others
-                _LOGGER.exception("Evaluating room %s failed", room.config.id)
-                room.error = str(err) or type(err).__name__
-            else:
-                room.error = None
+        for room_id, room in self.rooms.items():  # one room must not stop the others
+            follow = partial(self._follow_room, room, now, away)
+            self._guarded(f"room {room_id}", follow, _none, "Evaluating %s failed")
         self._step_features(now, away, rooms_decided=True)
+
+    def _follow_room(self, room: RoomRuntime, now: datetime, away: bool) -> None:
+        """One room's evaluation; what it fails with is shown by the room's problem sensor."""
+        try:
+            # A room with follows_away: false is never away (row 5), so neither its decision,
+            # its pre-heat nor its hand actions see the home's away (section 5.3). One with
+            # guest_mode: false is away with its residents too (G12).
+            room_away = (away and room.config.follows_away) or self._residents_set_back(room, now)
+            self._evaluate_room(room, now, room_away)
+        except Exception as err:
+            room.error = str(err) or type(err).__name__
+            raise
+        room.error = None
 
     def _evaluate_room(self, room: RoomRuntime, now: datetime, away: bool) -> None:
         room.state.on_presence(away)

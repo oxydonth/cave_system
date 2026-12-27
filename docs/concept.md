@@ -2950,6 +2950,9 @@ While `cave_heating` runs, each feature's hooks (configure, the readings it is t
 What is shown is guarded alike, each entity on its own (work package 113): an entity whose display fails keeps what it showed, one that shows a feature's judgement of a room is unavailable or unknown, and every other entity shows what was decided.
 So an error in a feature that only sends messages neither ends the set-up nor freezes what the home shows.
 What has failed for ten minutes without working once in between is told to the owner by one repair notice, `feature_failing` (work package 113), which names every such part in the words of the dashboard and in the setting's language (4.5); it changes with what fails, goes with the evaluation in which everything works again, and pushes no message.
+A room whose own evaluation fails is named too, beside its problem sensor, and so are the thermostats' ranges.
+What is asked only when something happens (a turn at a thermostat, the changed clock, a start) and failed once is logged and not told, because nothing says that it still fails: it is named once its tries have failed for ten minutes from the first to the last.
+Two such failures last by themselves and are named after ten minutes: a feature that could not take its configuration, and a state of an entity that a feature could not take, until the next one.
 An optional message is not named closer than that (section 5.18, J12).
 The presence is the one feature whose first-start value would be cold, so while it fails somebody counts as home (section 5.4).
 The notice is no refusal of an applied copy and leaves the stack healthy (4.5), so a new release that brings such an error is not rolled back.

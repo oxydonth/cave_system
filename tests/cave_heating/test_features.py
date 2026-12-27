@@ -540,7 +540,7 @@ class RoomStateProbe(RoomProbe):
 
 
 STATE_HOOKS: Final = {
-    "room_configured": "its room",
+    "room_configured": "its configuration",
     "room_moments": "the next moment",
     "room_store": "its part of the state file",
     "room_target_offset": "what it adds to the target",
@@ -620,7 +620,7 @@ async def test_a_sensor_correction_that_cannot_be_made_keeps_what_the_file_held(
     assert controller.rooms["living_room"].correction is None
     assert controller.rooms["living_room"].error is None
     assert controller.diagnostics()["failing"] == {
-        "the sensor correction: its room of room living_room": "RuntimeError"
+        "the sensor correction: its configuration of room living_room": "RuntimeError"
     }
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert hass_storage[STORAGE_KEY]["data"]["rooms"]["living_room"]["sensor_correction"] == held

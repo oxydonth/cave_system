@@ -627,6 +627,7 @@ TEXTS: Final = {
     "failing_dry_air": both("Dry air", "Hinweis bei trockener Luft"),
     "failing_book": both("Book of days", "Tagebuch"),
     "failing_correction": both("Room sensor correction", "Fühler-Korrektur"),
+    "failing_ranges": both("The thermostats' ranges", "Die Bereiche der Thermostate"),
     "failing_display": both("What {entity} shows", "Anzeige von {entity}"),
     "failing_room": both("Room {room}", "Raum {room}"),
     "failing_other": both("Something else: {name}", "Etwas anderes: {name}"),
