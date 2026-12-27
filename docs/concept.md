@@ -324,6 +324,7 @@ Each command is its own module, so work packages add commands without touching e
   While another command holds the lock it leaves them to the next run and says so.
   A failure is a warning, never a reason not to update.
   Installs the newest release with rollback, restarting only the services that run something the release changes (section 9); shows what is installed, whether it is healthy, and whether `heating.yaml`, and the lamps', the laundry's, the parcels', the cameras', the bins', the TV's, the plan's, the weather warnings' and the battery forecast's file where there is one, has changes that were not applied, and, on Debian or Raspberry Pi OS run by systemd, whether the installed units and host scripts are the checkout's (named when they differ; `status` installs nothing).
+  `update --back [--state keep|snapshot]` goes back to the release before the installed one, after saying what that means for the state (section 9).
   Before the switch, `update` validates the applied copies with the new release, the lamps', the laundry's, the parcels' and the floor plan's among them.
   Once an install is recorded, `update` regenerates the dashboard and the lamps' automations from the applied copies with that release's generator, as `apply` does (both in the language of the message setting, 4.5), applying nothing; it has Home Assistant reload its automations only when the generated ones differ from what it was last told to load, and reloads nothing else.
   A dashboard or automations that are not the ones the checked-out release makes, or automations Home Assistant was not told to load (a regeneration or a reload cut off, failed or refused, a restore), are made again, and loaded, by `update --recover` and by a run that installs nothing.
@@ -2762,6 +2763,13 @@ flowchart LR
      If even that is not healthy, it leaves the previous release running and says so.
      A previous release that was not healthy before the update either runs again as it did (exit status 2): that is where the server was.
      The release is then recorded as failed over one that is not healthy, and while that is so, only a release newer than it is tried, not those before it; once the installed release is healthy, the record goes and the release gets one more try.
+
+  `cave update --back` is the owner's way back from an installed release that turned out not to work: to the release the last update came from, with its kept images.
+  Before anything changes it says what the two choices about the state mean, and without `--state` it stops there.
+  `--state keep` keeps today's state, once the older release has validated it as step 1 does; `--state snapshot` puts back the snapshot the update took.
+  It is a switch as above, of the whole stack, with a snapshot of today's state and the same way back if the older release is not healthy.
+  Then the releases it left behind count as failed, so that no run brings them back, and there is no second step back.
+  It refuses, changing nothing, when no older release is recorded, its images cannot be had, or the chosen snapshot is not there whole.
 
   Every outcome is reported as a notification.
   A release that failed is remembered and not tried again until a newer one appears or `cave update --force` is run.

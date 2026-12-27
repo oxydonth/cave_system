@@ -156,6 +156,45 @@ def test_a_release_that_changes_only_home_assistant_restarts_only_it(
     )
 
 
+def test_going_back_restarts_everything_and_puts_back_what_the_snapshot_holds(server, run_cave):
+    """The snapshot of an update that restarted Home Assistant alone holds its state alone."""
+    server.release(NEW, HOME_ASSISTANT)
+    assert run_cave("update").code == 0
+    ids = container_ids(server)
+    broker = server.data / "mosquitto" / "data" / "since-the-update"
+    broker.parent.mkdir(parents=True, exist_ok=True)
+    broker.write_text("kept\n")
+    learnt = server.data / "homeassistant" / "since-the-update"
+    learnt.write_text("gone\n")
+
+    result = run_cave("update", "--back", "--state", "snapshot")
+
+    assert result.code == 0, result.err
+    assert "puts back the state of homeassistant from before the update" in result.out
+    assert server.stack.running == server.checked_out() == OLD
+    assert server.schema() == OLD
+    assert not learnt.exists()
+    assert broker.read_text() == "kept\n"
+    now = container_ids(server)
+    assert all(now[service] != ids[service] for service in ("mosquitto", "homeassistant"))
+
+
+def test_the_snapshot_of_an_earlier_update_is_not_offered_for_going_back(server, run_cave):
+    """The last update restarted nothing and took none; the newest here is the one before's."""
+    server.release(NEW, HOME_ASSISTANT)
+    assert run_cave("update").code == 0
+    server.release("v2026.11.16.1", NOTHING)
+    assert run_cave("update").code == 0
+    assert snapshots(server) == [SNAPSHOT]
+
+    result = run_cave("update", "--back", "--state", "snapshot")
+
+    assert result.code == 1
+    assert "There is no whole snapshot of the state from before the update to" in result.out
+    assert server.checked_out() == "v2026.11.16.1"
+    assert snapshots(server) == [SNAPSHOT]
+
+
 def test_a_release_that_may_repair_the_stack_restarts_all_of_it(server, run_cave):
     """What does not run well is not known, so also for one that changes nothing a service runs."""
     ids = container_ids(server)

@@ -759,6 +759,22 @@ table, then this page.
 | an earlier attempt could not finish the way back | Ein früherer Versuch konnte den Rückweg nicht abschließen |
 | it was interrupted (killed or a power cut) before the snapshot was complete | Es gab einen Abbruch oder Stromausfall, bevor die Kopie der Daten fertig war |
 | it was interrupted (killed or a power cut) during the switch | Es gab einen Abbruch oder Stromausfall während des Wechsels |
+| the state from before the update could not be put back: {cause} | Der Stand von vor dem Update ließ sich nicht zurückspielen: {cause} |
+| Not going back: {cause}. Nothing was changed. See {operations}, 'The installed release does not work'. | Kein Schritt zurück: {cause}. Nichts wurde geändert. Siehe {operations}, 'The installed release does not work'. |
+| no update is recorded that installed the release checked out here, so the release before it is not known | Es ist kein Update vermerkt, das die ausgecheckte Version installiert hat, die Version davor ist also unbekannt |
+| the release recorded as the one before, {release}, is not older than the one checked out here | Die als vorige vermerkte Version {release} ist nicht älter als die ausgecheckte |
+| what runs cannot be found out ({problems}) | Es ist nicht zu ermitteln, was läuft ({problems}) |
+| there is no whole snapshot of the state from before the update to {before}; `sudo ./cave update --back --state keep` goes back with today's state | Es gibt keine vollständige Kopie der Daten von vor dem Update auf {before}; `sudo ./cave update --back --state keep` geht mit den heutigen Daten zurück |
+| Not going back to {release}. The check before the switch said: {said} A way back is not tried again by itself. | Kein Schritt zurück auf {release}. Die Prüfung vor dem Wechsel sagt: {said} Ein Schritt zurück wird nicht von selbst wiederholt. |
+| Went back from {before} to {release}. {state} {skipped} skipped until a newer release appears or `sudo ./cave update --force` is run. | Von {before} auf {release} zurückgegangen. {state} Übersprungen wird jetzt {skipped}, bis eine neuere Version erscheint oder `sudo ./cave update --force` ausgeführt wird. |
+| {releases} is | {releases} |
+| {releases} are | {releases} |
+| The state was kept; the snapshot {snapshot} holds it as it was before the switch. | Die Daten blieben, wie sie waren; der Snapshot {snapshot} enthält sie von vor dem Wechsel. |
+| The state from before the update to {before} was put back; the snapshot {snapshot} holds the state of until now. | Der Stand von vor dem Update auf {before} wurde zurückgespielt; der Snapshot {snapshot} enthält den bis eben. |
+| Going back to {release} failed: {reason}. | Der Schritt zurück auf {release} ist fehlgeschlagen: {reason}. |
+| {head} {before} runs again, with the state it had. | {head} {before} läuft wieder, mit den Daten von vorher. |
+| {head} {before} runs again as it did, not healthy: {problems}. See {operations}, 'The installed release does not work'. | {head} {before} läuft wieder wie zuvor, nicht in Ordnung: {problems}. Siehe {operations}, 'The installed release does not work'. |
+| the owner went back to {release} | Zurückgegangen auf {release} |
 | Update to {release} stopped before the switch: {reason}. | Update auf {release} vor dem Wechsel gestoppt: {reason}. |
 | {head} Nothing was changed: the previous release {previous} is running again and healthy. The next run tries again. | {head} Nichts wurde geändert: Die vorige Version {previous} läuft wieder einwandfrei. Der nächste Lauf versucht es erneut. |
 | Update to {release} failed: {reason}. | Update auf {release} fehlgeschlagen: {reason}. |

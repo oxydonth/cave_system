@@ -246,7 +246,7 @@ def test_a_request_accepted_before_the_newer_one_failed_installs_nothing(server,
 
 
 def _arguments():
-    return argparse.Namespace(auto=False, recover=False, force=False, timeout=900.0)
+    return argparse.Namespace(auto=False, recover=False, back=False, force=False, timeout=900.0)
 
 
 # ------------------------------------------------------------------ what no release can change

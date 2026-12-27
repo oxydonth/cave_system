@@ -693,6 +693,96 @@ _add(
 )
 
 _add(
+    "reason.put_back_failed",
+    "the state from before the update could not be put back: {cause}",
+    "Der Stand von vor dem Update ließ sich nicht zurückspielen: {cause}",
+)
+_add(
+    "back.none",
+    "Not going back: {cause}. Nothing was changed. See {operations}, 'The installed release does "
+    "not work'.",
+    "Kein Schritt zurück: {cause}. Nichts wurde geändert. Siehe {operations}, 'The installed "
+    "release does not work'.",
+)
+_add(
+    "back.no_record",
+    "no update is recorded that installed the release checked out here, so the release before it "
+    "is not known",
+    "Es ist kein Update vermerkt, das die ausgecheckte Version installiert hat, die Version davor "
+    "ist also unbekannt",
+)
+_add(
+    "back.not_older",
+    "the release recorded as the one before, {release}, is not older than the one checked out here",
+    "Die als vorige vermerkte Version {release} ist nicht älter als die ausgecheckte",
+)
+_add(
+    "back.no_docker",
+    "what runs cannot be found out ({problems})",
+    "Es ist nicht zu ermitteln, was läuft ({problems})",
+)
+_add(
+    "back.no_snapshot",
+    "there is no whole snapshot of the state from before the update to {before}; `sudo ./cave "
+    "update --back --state keep` goes back with today's state",
+    "Es gibt keine vollständige Kopie der Daten von vor dem Update auf {before}; `sudo ./cave "
+    "update --back --state keep` geht mit den heutigen Daten zurück",
+)
+_add(
+    "back.refused",
+    "Not going back to {release}. The check before the switch said: {said} A way back is not "
+    "tried again by itself.",
+    "Kein Schritt zurück auf {release}. Die Prüfung vor dem Wechsel sagt: {said} Ein Schritt "
+    "zurück wird nicht von selbst wiederholt.",
+)
+_add(
+    "back.done",
+    "Went back from {before} to {release}. {state} {skipped} skipped until a newer release "
+    "appears or `sudo ./cave update --force` is run.",
+    "Von {before} auf {release} zurückgegangen. {state} Übersprungen wird jetzt {skipped}, bis "
+    "eine neuere Version erscheint oder `sudo ./cave update --force` ausgeführt wird.",
+)
+_add(
+    "back.one_skipped",
+    "{releases} is",
+    "{releases}",
+)
+_add(
+    "back.more_skipped",
+    "{releases} are",
+    "{releases}",
+)
+_add(
+    "back.kept",
+    "The state was kept; the snapshot {snapshot} holds it as it was before the switch.",
+    "Die Daten blieben, wie sie waren; der Snapshot {snapshot} enthält sie von vor dem Wechsel.",
+)
+_add(
+    "back.put_back",
+    "The state from before the update to {before} was put back; the snapshot {snapshot} holds the "
+    "state of until now.",
+    "Der Stand von vor dem Update auf {before} wurde zurückgespielt; der Snapshot {snapshot} "
+    "enthält den bis eben.",
+)
+_add(
+    "back.failed_head",
+    "Going back to {release} failed: {reason}.",
+    "Der Schritt zurück auf {release} ist fehlgeschlagen: {reason}.",
+)
+_add(
+    "back.undone",
+    "{head} {before} runs again, with the state it had.",
+    "{head} {before} läuft wieder, mit den Daten von vorher.",
+)
+_add(
+    "back.undone_unwell",
+    "{head} {before} runs again as it did, not healthy: {problems}. See {operations}, 'The "
+    "installed release does not work'.",
+    "{head} {before} läuft wieder wie zuvor, nicht in Ordnung: {problems}. Siehe {operations}, "
+    "'The installed release does not work'.",
+)
+_add("reason.went_back", "the owner went back to {release}", "Zurückgegangen auf {release}")
+_add(
     "stopped.head",
     "Update to {release} stopped before the switch: {reason}.",
     "Update auf {release} vor dem Wechsel gestoppt: {reason}.",

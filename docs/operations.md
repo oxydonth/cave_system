@@ -47,6 +47,9 @@ Find the start of the message in the left column.
 | `Installed v… over v…, which was not healthy; the heating runs again.` | The installed release was not healthy, and the newer one repaired it. | Fine. The snapshot named is of the state from before. | Nothing, or read the note about what is still not in order. |
 | `Installed v… (was v…); the heating runs. … Note: not in order, but the heating does not need it: …` | The new release runs. A part the heating does not need (an optional file refused, its integration not loaded, the allocators' radio) is not in order, and was not before either. | The heating runs; the part named does not. | See [The running stack is not healthy](#the-running-stack-is-not-healthy) for the part. |
 | `Update to v… failed: …. The release before it, v…, was not healthy either and runs again as it did: …` | The installed release was not healthy, and the newer one did not repair it. | As before the update: still not healthy. The newer release, and those before it, are not tried again while that is so. | See [The installed release does not work](#the-installed-release-does-not-work). |
+| `Went back from v… to v…. …` | You went back with `sudo ./cave update --back --state …`; the message says which state runs. | The older release runs, healthy. The one you left is skipped until a newer one appears. | Nothing. |
+| `Not going back: …` / `Not going back to v…. The check before the switch said: …` | The way back is not possible, for the reason named. | Unchanged. | See [The installed release does not work](#the-installed-release-does-not-work). |
+| `Going back to v… failed: …. v… runs again, with the state it had.` | The older release did not become healthy, or the way back was cut off. | The release from before the attempt runs, as it did. The way back is not tried again by itself. | See [The installed release does not work](#the-installed-release-does-not-work). |
 | `Not updating to v…: the checkout … has local changes` | Someone edited files in `/opt/cave`. | Unchanged. | See [Local changes](#local-changes). |
 | `Not updating to v…: the snapshot needs about … MiB` | Not enough disk space for the safety copy, measured after the new images were pulled. | Unchanged. | Free space on the disk that holds `/var/lib/cave`: old files in `/var/backups/cave`, `/var/lib/cave/.cave/ops/before-restore-*` left by a restore that finished (never while `status` shows an unfinished restore: the directory named in `/var/lib/cave/.cave/ops/restore.json` is then the only copy of the state from before), images: the update removes the images of this system's repositories that no kept release needs by itself ([Old images](#old-images)), so `sudo docker image ls` should show at most two or three versions of each of them; images of other repositories are yours to remove. The next night tries again. |
 | `Not updating to v…: pulling its images failed`, `Could not fetch releases` or `Could not list the releases` | No internet, GitHub or the image registry unreachable (the pull is tried up to three times, 10 and 30 seconds apart, but only once when the registry does not have an image the release names or the hour for the pull is used up; the log shows each try), or Git could not read the checkout. | Unchanged. | Nothing; the next night tries again. If it repeats for days, check the internet connection, and whether the service user can fetch (`sudo -u cave -H git -C /opt/cave fetch`). |
@@ -665,6 +668,7 @@ Per outcome of the update run (the exit status in brackets):
 | Not updated: the running stack is not healthy, and a release cannot change that (1); or not repaired by a newer release (2) | No (not healthy) | All |
 | Not updated: a restore is unfinished (1) | No | All |
 | Not updated: another command holds the lock (1) | No (it never ran) | All |
+| `--back`, whatever its end | No; the next run of another kind decides | All |
 | Stopped before the switch, running again unchanged (1) | Yes | The running release's (the switch's starting point); the previous |
 | Rolled back (2) | Yes; the failed release's images go | The running release's (the switch's starting point); the previous |
 | Not healthy, nothing running, or the way back not clean (3) | No, and not on the nights after either, until an update ends otherwise; even then the last switch's starting point is kept, which is the release to put back by hand | All |
@@ -718,6 +722,7 @@ reported.
 | `sudo -u cave ./cave watch` | What `cave-watch.timer` runs every five minutes: alerts through `CAVE_ALERT_URL` ([Alerts](#alerts-without-home-assistant)), also when the server's own operating-system updates are stuck, and once when installed units or scripts differ from the checkout's. Does nothing while it is unset. |
 | `sudo ./cave update` | Installs the newest release now, as described above. |
 | `sudo ./cave update --force` | The same, also for a release that failed before. |
+| `sudo ./cave update --back [--state keep\|snapshot]` | Goes back to the release before the installed one, with today's state or the one from before the update. Without `--state` it only says what each means and changes nothing. See [The installed release does not work](#the-installed-release-does-not-work). |
 | `sudo ./cave update --recover` | Only finishes an interrupted update, or a way back that could not finish, after putting the Install button's directories right and ending a request from Home Assistant that a kill or a power cut cut off (`interrupted`). Runs at every boot and after every nightly update and every request from Home Assistant; waits for a backup that holds the lock, but ends at once when there is nothing to finish. |
 | `sudo -u cave ./cave update --check` | The release check: fetches the release tags and tells Home Assistant what an update would install. Installs nothing. What `cave-release-check.timer` runs every 15 minutes, day and night ([The Install button](#the-install-button-in-home-assistant)). |
 | `cave update --request` | Only for `cave-update-request.service`: carries out the request Home Assistant left. |
@@ -1147,6 +1152,32 @@ repair it.
   a release newer than the failed one is tried. Once the installed release is healthy again, the
   failed one gets one more try, because its failure said little about it. `sudo ./cave update
   --force` tries the newest at once.
+* **Or go back to the release before it**, when there is no newer one or you do not want to wait:
+
+  1. `sudo ./cave update --back` says which release that is and what the two choices below mean,
+     and changes nothing.
+  2. `sudo ./cave update --back --state keep` goes back with today's state: history, settings and
+     learnt values stay. The older release checks the configuration first, as an update does, and
+     nothing changes when it cannot read what the newer one has written. Take this one first.
+  3. `sudo ./cave update --back --state snapshot` puts back the state from before the update
+     instead, from the snapshot the update took. What was recorded, learnt or changed since then
+     is gone from the running system. When the update restarted Home Assistant alone, the snapshot
+     holds its state alone, and the broker's stays; the first step names what it holds.
+
+  Either way the whole stack stops for a few minutes, a snapshot of today's state is taken first
+  and kept, and when the older release does not become healthy, the installed one runs again with
+  the state it had. If that failed with `--state snapshot`, the snapshot from before the update is
+  used up, and only `--state keep` and a backup are left.
+
+  Afterwards the release you left, and any between the two, is skipped: neither the nightly update
+  nor the Install button brings it back; a release newer than it is installed as always. `cave
+  status` lists it under `Failed`. One step back is possible, not two. `cave status` may say
+  afterwards that installed units differ from the checkout's: [The host's files](#the-hosts-files).
+
+  It is refused, with the reason, when it is not known which release the installed one came from,
+  when that release's images are gone and cannot be downloaded, or, with `--state snapshot`, when
+  the snapshot is no longer there or whole (the two newest are kept; `cave restore` puts back a
+  backup). `sudo ./cave update --back` works also when the stack was stopped, and starts it.
 * **A fault outside the release** (the network, the thermostats' box, a full disk, a token) is
   repaired by no release: [The running stack is not healthy](#the-running-stack-is-not-healthy).
 

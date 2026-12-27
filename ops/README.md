@@ -188,6 +188,9 @@ end, as every run that holds the lock does; a failed write is a warning and chan
 A request run holds `CAVE_DATA/.cave/ops/request-run.lock` (an `flock`) for its whole life, so
 that `--recover` can tell a request a kill or a power cut left under way, which it ends as
 `interrupted`, from one that waits for the lock.
+A third, `--back`, is the owner's: it goes through the same `check_release`, `switch` and
+`roll_back`, with `Switch.back` set, and `--state` says whether today's state stays or
+`Switch.put_back`, the snapshot from before the installed release, is put back.
 
 ## Recipes
 

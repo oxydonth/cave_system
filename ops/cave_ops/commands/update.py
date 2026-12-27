@@ -68,6 +68,18 @@ Two modes serve Home Assistant:
     holds ``request-run.lock`` for its whole life; ``--recover`` ends as ``interrupted`` a last
     request still under way while no run holds that lock.
 
+One mode is the owner's:
+
+``--back``
+    Go back to the release the installed one came from, as the record says (``previous``), with
+    its images, which ``_images`` keeps. Without ``--state`` it only says what it would do and
+    what the choice about the state means, and changes nothing. With ``--state keep`` today's
+    state stays, once the older release has checked it as an update's would be; with ``--state
+    snapshot`` the state from before the update is put back, from the snapshot of it. It is a
+    switch like an update's: the whole stack stops, a snapshot of today's state is taken, and
+    when the older release is not healthy, everything is put back. Afterwards the release it came
+    from, and those between, are recorded as failed, so that no nightly run brings them back.
+
 docs/operations.md explains every outcome to the owner. Exit status: 0 installed or nothing to
 do; 1 not updated, the previous release runs as before; 2 the release failed and was rolled
 back, the previous release runs healthy (or as it did, if it was not before); 3 the previous
@@ -130,7 +142,7 @@ WARNINGS = {
     ),
     "not-repaired": (
         "an update did not repair the stack",
-        "The installed release was not healthy. A newer one was tried, was not healthy either, and "
+        "The installed release was not healthy. Another one was tried, was not healthy either, and "
         "was rolled back: the stack is as it was before, not healthy.",
     ),
     "broken": (
@@ -231,6 +243,18 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="take the request Home Assistant left and carry it out "
         "(cave-update-request.service, as root)",
+    )
+    modes.add_argument(
+        "--back",
+        action="store_true",
+        help="go back to the release before the installed one; without --state only say what that "
+        "means and change nothing",
+    )
+    parser.add_argument(
+        "--state",
+        choices=("keep", "snapshot"),
+        help="with --back: keep today's state, or put back the snapshot of the state from before "
+        "the installed release",
     )
     parser.add_argument(
         "--timeout",
@@ -361,6 +385,10 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
     if args.force and (args.check or args.request):
         raise CaveError("--force goes with neither --check nor --request. Nothing was changed.")
+    if args.force and args.back:
+        raise CaveError("--force does not go with --back. Nothing was changed.")
+    if args.state is not None and not args.back:
+        raise CaveError("--state goes with --back only. Nothing was changed.")
     ensure_broker_logins(ctx)
     if args.check:
         return run_check(ctx)
@@ -412,7 +440,8 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
             finally:
                 update.tell(None)
             tell_about_button(ctx, found, update.offered)
-        if not args.recover and not (args.auto and button.auto_updates_off(ctx.env)):
+        # After a way back, and before one that was only asked about, every image stays.
+        if not (args.recover or args.back or (args.auto and button.auto_updates_off(ctx.env))):
             _remove_old_images(ctx)
         return status
     finally:
@@ -964,8 +993,14 @@ class _Update:
         """The services an install restarted, for the record (``last_result``)."""
         self.before = Health(True)
         """The stack before anything was touched; ``Health.heating`` is false for a repair."""
+        self.back: str | None = None
+        """What a way back does about the state (``--state``); ``None`` for an update."""
+        self.put_back: str | None = None
+        """The snapshot it puts back, with ``--state snapshot``."""
         self.after = Health(True)
         """The stack when the switch had ended well."""
+        self.skipped: list[str] = []
+        """The releases that a way back leaves behind: skipped from now on."""
 
     def tell(self, stage: str | None) -> None:
         """Write the release file: this run at ``stage``, or with ``None`` its end. While an update
@@ -1048,6 +1083,9 @@ class _Update:
             self.refresh_dashboard()
             ctx.say("No interrupted update: nothing to recover.")
             return OK
+        if args.back:
+            self.clean_leftovers()
+            return self.go_back(args.state)
         if args.auto and button.auto_updates_off(ctx.env):
             return self.no_op("Automatic updates are off (CAVE_AUTO_UPDATE=0); nothing was done.")
         self.clean_leftovers()
@@ -1207,6 +1245,121 @@ class _Update:
                 return self.not_updated(tag, "refused", msg(key, release=tag, reason=message))
             ctx.warn(f"Warning: {message}.")
 
+        refused = self.not_movable(tag)
+        if refused is not None:
+            return refused
+
+        work = _server.ops_dir(ctx) / "tmp"
+        try:
+            failure = self.check_release(tag, to_commit, work, from_commit)
+        finally:
+            _server.remove(work)
+        if failure is not None:
+            return failure
+        # Last, right before the stack is stopped: `cave device-check` takes no lock, and stopping
+        # Home Assistant under a running check would spoil it.
+        held = self.held_thermostats()
+        if held and self.still_postponed():
+            return self.not_updated(
+                tag,
+                "postponed",
+                msg("update.held", release=tag, thermostats=", ".join(held)),
+            )
+        self.record.postponed = None
+        if held:
+            note = msg("update.held_long", thermostats=", ".join(held))
+            ctx.say(f"{note}.")
+            self.notes.append(note)
+        return self.switch(tag, to_commit, from_commit, from_label)
+
+    def go_back(self, choice: str | None) -> int:
+        """``cave update --back``: say what going back to the release before the installed one
+        means, and with a ``choice`` about the state do it (see the module)."""
+        ctx = self.ctx
+        previous = self.record.previous or {}
+        commit = previous.get("commit")
+        if commit is None:
+            return self.no_way_back(msg("back.no_record"))
+        tag = previous.get("release") or commit[:12]
+        try:
+            from_commit = self.git_value("rev-parse", "--verify", "HEAD")
+            from_label = self.label()
+            installed = button.installed_release(ctx, _server.git)
+            known = [
+                version.tag
+                for version in button.newer_on_main(
+                    ctx, _server.git, button.installed_release(ctx, _server.git, commit)
+                )
+                if installed is not None and version <= installed
+            ]
+        except CaveError as error:
+            return self.no_way_back(worded(error))
+        older = _server.git(ctx, "merge-base", "--is-ancestor", commit, from_commit)
+        if commit == from_commit or not older.ok:
+            return self.no_way_back(msg("back.not_older", release=tag))
+        snapshot = state.snapshot_before(ctx, tag, from_label)
+        self.describe_way_back(tag, from_label, snapshot)
+        if choice is None:
+            ctx.say("Nothing was changed. Choose one of the two, or stay on this release.")
+            return OK
+        if choice == "snapshot" and snapshot is None:
+            return self.no_way_back(msg("back.no_snapshot", before=from_label))
+        self.before = check_health(ctx)
+        if self.before.running is None:
+            problems = join(self.before.problems, "; ")
+            return self.no_way_back(msg("back.no_docker", problems=problems))
+        self.back, self.put_back = choice, snapshot if choice == "snapshot" else None
+        self.tell("preparing")
+        refused = self.not_movable(tag)
+        if refused is not None:
+            return refused
+        work = _server.ops_dir(ctx) / "tmp"
+        try:
+            failure = self.check_release(tag, commit, work, from_commit)
+        finally:
+            _server.remove(work)
+        if failure is not None:
+            return failure
+        self.skipped = known or [from_label]
+        return self.switch(tag, commit, from_commit, from_label)
+
+    def describe_way_back(self, tag: str, from_label: str, snapshot: str | None) -> None:
+        """What going back does and what each choice about the state means, before anything."""
+        ctx = self.ctx
+        ctx.say(
+            f"{from_label} is installed; the update came from {tag}. Going back stops the whole "
+            f"stack for a few minutes and starts it with {tag}. {from_label} and the releases "
+            "between them are then skipped until a newer one appears."
+        )
+        ctx.say(
+            "  sudo ./cave update --back --state keep\n"
+            f"      keeps today's state: history, settings and learnt values stay. {tag} checks "
+            f"it first, and is not started when it cannot read what {from_label} has written."
+        )
+        if snapshot is None:
+            ctx.say(
+                f"  There is no whole snapshot of the state from before the update to {from_label},"
+                " so --state snapshot is not possible (`cave restore` puts back a backup)."
+            )
+            return
+        created, held = state.snapshot_said(ctx, snapshot)
+        what = "the state" if held is None else f"the state of {', '.join(held)}"
+        ctx.say(
+            "  sudo ./cave update --back --state snapshot\n"
+            f"      puts back {what} from before the update ({snapshot}, {created}): what was "
+            "recorded, learnt or changed since then is gone from the running system."
+        )
+        ctx.say("Either way a snapshot of today's state is taken first and kept.")
+
+    def no_way_back(self, cause: Text | str) -> int:
+        return self.conclude(
+            None, "refused", NOT_UPDATED, msg("back.none", cause=cause, operations=OPERATIONS)
+        )
+
+    def not_movable(self, tag: str) -> int | None:
+        """The state cannot be put back by renaming, or the checkout is not as it was released:
+        refused, for an update and a way back alike."""
+        ctx = self.ctx
         elsewhere = _server.entries_elsewhere(ctx)
         if elsewhere:
             return self.not_updated(
@@ -1235,29 +1388,7 @@ class _Update:
                     operations=OPERATIONS,
                 ),
             )
-
-        work = _server.ops_dir(ctx) / "tmp"
-        try:
-            failure = self.check_release(tag, to_commit, work, from_commit)
-        finally:
-            _server.remove(work)
-        if failure is not None:
-            return failure
-        # Last, right before the stack is stopped: `cave device-check` takes no lock, and stopping
-        # Home Assistant under a running check would spoil it.
-        held = self.held_thermostats()
-        if held and self.still_postponed():
-            return self.not_updated(
-                tag,
-                "postponed",
-                msg("update.held", release=tag, thermostats=", ".join(held)),
-            )
-        self.record.postponed = None
-        if held:
-            note = msg("update.held_long", thermostats=", ".join(held))
-            ctx.say(f"{note}.")
-            self.notes.append(note)
-        return self.switch(tag, to_commit, from_commit, from_label)
+        return None
 
     def settled_health(self) -> Health:
         """The running stack; one that something is wrong with gets ``SETTLE`` seconds first,
@@ -1385,9 +1516,11 @@ class _Update:
                 "check-failed",
                 msg("update.compose_config", release=tag, cause=_tail(configured)),
             )
-        ctx.say(f"Pulling the images of {tag} ...")
-        pulled = pull(release_ctx, f"the images of {tag}", budget=PULL_TIMEOUT)
-        if not pulled.ok:
+        pulled = None
+        if self.back is None or not planning.images_here(release_ctx, release_dir):
+            ctx.say(f"Pulling the images of {tag} ...")
+            pulled = pull(release_ctx, f"the images of {tag}", budget=PULL_TIMEOUT)
+        if pulled is not None and not pulled.ok:
             return self.not_updated(
                 tag,
                 "pull-failed",
@@ -1415,6 +1548,25 @@ class _Update:
                 ),
             )
 
+        if self.back != "snapshot":  # the state from before ran with that very release
+            failure = self.check_state(tag, release_ctx)
+            if failure is not None:
+                return failure
+        self.plan = planning.plan(ctx, release_ctx, release_dir, installed, commit)
+        why = None
+        if self.back is not None:
+            why = "a way back restarts everything"
+        elif not self.before.heating:
+            why = "the stack that runs is not healthy"
+        if why is not None:
+            self.plan = planning.whole(self.plan.services, why)
+        ctx.say(f"What the switch to {tag} restarts: {self.plan.describe()}")
+        return None
+
+    def check_state(self, tag: str, release_ctx: Context) -> int | None:
+        """The release's Home Assistant and validators on the configuration and the applied files
+        that are here; ``None`` when all passed."""
+        ctx = self.ctx
         ctx.say(f"Checking the Home Assistant configuration with {tag}, on a copy of the state ...")
         try:
             checked = self.check_config(release_ctx)
@@ -1456,11 +1608,6 @@ class _Update:
                     row.validator,
                     messages,
                 )
-        self.plan = planning.plan(ctx, release_ctx, release_dir, installed, commit)
-        if not self.before.heating:
-            why = "the stack that runs is not healthy"
-            self.plan = planning.whole(self.plan.services, why)
-        ctx.say(f"What the switch to {tag} restarts: {self.plan.describe()}")
         return None
 
     def check_config(self, release_ctx: Context) -> Result:
@@ -1537,6 +1684,8 @@ class _Update:
             restarts=restarts,
             unwell=self.before.parts,
             repairs=not self.before.heating,
+            back=self.back is not None,
+            put_back=self.put_back,
         )
         record.switch = switch
         record.last_switch = {"release": from_label, "commit": from_commit}
@@ -1554,6 +1703,8 @@ class _Update:
                 return self.restart_previous(reason)
             return self.roll_back(reason)
 
+        if switch.back:
+            return self.went_back(switch)
         record.failed.pop(tag, None)
         record.previous = {"release": from_label, "commit": from_commit}
         if switch.repairs:
@@ -1580,6 +1731,38 @@ class _Update:
         status = self.conclude(tag, "installed", OK, told)
         # Only now that the install is recorded: a rollback, which puts back the snapshot with
         # the dashboard from before, can no longer follow.
+        self.refresh_dashboard(tag)
+        return status
+
+    def went_back(self, switch: state.Switch) -> int:
+        """The older release runs, healthy: the ones left behind are skipped from now on, and the
+        release before the older one is not known."""
+        record, tag = self.record, switch.to_release
+        reason = msg("reason.went_back", release=tag)
+        for left in self.skipped:
+            record.failed[left] = {"time": state.now(), "reason": reason}
+        record.previous = None
+        if switch.put_back is None:
+            what = msg("back.kept", snapshot=switch.snapshot)
+        else:
+            what = msg("back.put_back", before=switch.from_label, snapshot=switch.snapshot)
+            put_back = switch.put_back
+            self.cleanup = lambda: state.discard_after_restore(self.ctx, put_back)
+        self.note_unwell(self.after)
+        listed = ", ".join(self.skipped)
+        key = "back.one_skipped" if len(self.skipped) == 1 else "back.more_skipped"
+        status = self.conclude(
+            tag,
+            "went-back",
+            OK,
+            msg(
+                "back.done",
+                before=switch.from_label,
+                release=tag,
+                state=what,
+                skipped=msg(key, releases=listed),
+            ),
+        )
         self.refresh_dashboard(tag)
         return status
 
@@ -1625,6 +1808,12 @@ class _Update:
             switch.snapshot = name
             switch.phase = state.SWITCHING
             state.save(ctx, self.record)
+            if switch.put_back is not None:
+                ctx.say(f"Putting back the snapshot {switch.put_back} ...")
+                try:
+                    state.restore_snapshot(ctx, switch.put_back)
+                except (OSError, ValueError, KeyError, CaveError) as error:
+                    return msg("reason.put_back_failed", cause=worded(error))
 
         ctx.say(f"Checking out {tag} ...")
         self.remove_stale_git_locks()
@@ -1633,6 +1822,7 @@ class _Update:
             return msg("reason.checkout_failed", release=tag, cause=_tail(checked_out))
         if restarts is None or restarts:
             ctx.say(f"Starting {tag} ...")
+            clear_stopped(ctx.paths, ctx.wall())  # a way back starts a stack stopped on purpose
             radio.prepare(ctx)
             which = [] if restarts is None else ["--no-deps", *restarts]
             started = ctx.compose("up", "--detach", "--force-recreate", *which, timeout=UP_TIMEOUT)
@@ -1687,17 +1877,16 @@ class _Update:
             ctx.warn(f"The partial snapshot could not be removed: {error}")
         problems = self.check_out_previous()
         started, health = self.start()
-        head = msg("stopped.head", release=switch.to_release, reason=reason)
+        head = self.head("stopped.head", reason)
         if started and not self.blocking(health) and not problems:
             self.note_unwell(health)
-            return self.conclude(
-                switch.to_release,
-                "not-updated",
-                NOT_UPDATED,
-                msg("stopped.unchanged", head=head, previous=switch.from_label),
-            )
+            said = msg("stopped.unchanged", head=head, previous=switch.from_label)
+            if switch.back:
+                said = msg("back.undone", head=head, before=switch.from_label)
+            return self.conclude(switch.to_release, "not-updated", NOT_UPDATED, said)
         if self.as_before(started, health, problems):
-            self.note_failed(switch.to_release, reason)
+            if not switch.back:
+                self.note_failed(switch.to_release, reason)
             return self.conclude(
                 switch.to_release,
                 "not-updated",
@@ -1716,7 +1905,7 @@ class _Update:
         self.tell("rolling-back")
         ctx.warn(f"Update to {switch.to_release} failed: {reason}. Rolling back.")
         switch.phase = state.ROLLING_BACK
-        if switch.to_release not in record.failed:
+        if switch.to_release not in record.failed and not switch.back:
             self.note_failed(switch.to_release, reason)
         self.save_quietly()
 
@@ -1770,7 +1959,7 @@ class _Update:
                 self.save_quietly()
         if switch.restored and switch.snapshot is not None:
             # Removed only once the outcome is recorded (see conclude).
-            self.cleanup = lambda name=switch.snapshot: state.discard_after_restore(ctx, name)
+            self.cleanup = lambda: self.used_up(switch)
         problems += self.check_out_previous()
         started, health = self.start()
         # Keep the update in flight, so that the next run (boot, ExecStopPost, the next night,
@@ -1780,7 +1969,7 @@ class _Update:
         retry = (not started and not switch.repairs) or (
             switch.snapshot is not None and not switch.restored
         )
-        head = msg("failed.head", release=switch.to_release, reason=reason)
+        head = self.head("failed.head", reason)
         if started and not self.blocking(health) and not problems:
             self.note_unwell(health)
             if switch.snapshot is None:
@@ -1793,7 +1982,9 @@ class _Update:
                 switch.to_release,
                 "rolled-back",
                 ROLLED_BACK,
-                msg("rollback.done", head=head, what=what, release=switch.to_release),
+                msg("back.undone", head=head, before=switch.from_label)
+                if switch.back
+                else msg("rollback.done", head=head, what=what, release=switch.to_release),
             )
         if self.as_before(started, health, problems):
             return self.conclude(
@@ -1809,8 +2000,30 @@ class _Update:
         it did: not healthy."""
         return self._switch().repairs and started and not health.stopped and not problems
 
+    def head(self, key: str, reason: Text) -> Text:
+        """How the message about a switch that failed begins: ``key``, or a way back's own."""
+        switch = self._switch()
+        if switch.back:
+            key = "back.failed_head"
+        return msg(key, release=switch.to_release, reason=reason)
+
+    def used_up(self, switch: state.Switch) -> None:
+        """After the way back is recorded: remove what it set aside and the snapshot it put back,
+        and one from before the update that a failed ``--back`` had taken entries from."""
+        for name in (switch.snapshot, switch.put_back):
+            if name is not None and (name == switch.snapshot or not state.is_whole(self.ctx, name)):
+                state.discard_after_restore(self.ctx, name)
+
     def not_repaired(self, head: Text, health: Health) -> Text:
         switch = self._switch()
+        if switch.back:
+            return msg(
+                "back.undone_unwell",
+                head=head,
+                before=switch.from_label,
+                problems=join(health.problems, "; "),
+                operations=OPERATIONS,
+            )
         return msg(
             "rollback.as_before",
             head=head,
@@ -1869,13 +2082,12 @@ class _Update:
         self.note_unwell(health)
         switch.restored = True
         if switch.snapshot is not None:
-            self.cleanup = lambda name=switch.snapshot: state.discard_after_restore(ctx, name)
-        return self.conclude(
-            switch.to_release,
-            "rolled-back",
-            ROLLED_BACK,
-            msg("rollback.earlier", release=switch.to_release, previous=switch.from_label),
-        )
+            self.cleanup = lambda: self.used_up(switch)
+        said = msg("rollback.earlier", release=switch.to_release, previous=switch.from_label)
+        if switch.back:
+            begins = self.head("failed.head", msg("reason.earlier_way_back"))
+            said = msg("back.undone", head=begins, before=switch.from_label)
+        return self.conclude(switch.to_release, "rolled-back", ROLLED_BACK, said)
 
     def finish_owed_start(self, what: str) -> int:
         """A restore or ``--undo`` put the state in place but was cut off before it started the
@@ -2076,7 +2288,9 @@ class _Update:
     def not_updated(
         self, tag: str | None, outcome: str, message: Text, remember: bool = False
     ) -> int:
-        if remember and tag is not None:
+        if self.back is not None:
+            message = msg("back.refused", release=tag, said=message)
+        elif remember and tag is not None:
             self.note_failed(tag, message)
         return self.conclude(tag, outcome, NOT_UPDATED, message)
 

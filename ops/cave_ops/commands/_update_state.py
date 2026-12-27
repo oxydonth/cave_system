@@ -88,6 +88,11 @@ class Switch:
     repairs: bool = False
     """The release it started from was not healthy: the way back ends where it was, which is no
     more than that."""
+    back: bool = False
+    """``cave update --back``: ``to_release`` is the release from before the installed one."""
+    put_back: str | None = None
+    """With ``back``: the snapshot of the state from before the installed release that the switch
+    puts back, after ``snapshot`` was taken of today's."""
 
 
 @dataclass
@@ -364,6 +369,41 @@ def take_snapshot(ctx: Context, label: str, entries: list[str] | None = None) ->
         _server.remove(partial)
         raise
     return name
+
+
+def snapshot_before(ctx: Context, from_label: str, release: str) -> str | None:
+    """The newest snapshot that the update from ``from_label`` to ``release`` took, if it still
+    holds every entry it copied; else ``None``."""
+    for name in reversed(snapshots(ctx)):
+        source = snapshots_dir(ctx) / name
+        try:
+            manifest = json.loads((source / "snapshot.json").read_text(encoding="utf-8"))
+            if manifest.get("label") == f"{from_label}-to-{release}":
+                return name if is_whole(ctx, name) else None
+        except (OSError, ValueError, AttributeError):
+            continue
+    return None
+
+
+def is_whole(ctx: Context, name: str) -> bool:
+    """Whether snapshot ``name`` still holds every entry it copied, and copied any."""
+    source = snapshot_path(ctx, name)
+    if source is None:
+        return False
+    try:
+        _entries, copied = read_manifest(source)
+        _require_own_data(source)
+    except (OSError, ValueError, CaveError):
+        return False
+    return bool(copied) and all(os.path.lexists(source / "data" / entry) for entry in copied)
+
+
+def snapshot_said(ctx: Context, name: str) -> tuple[str, list[str] | None]:
+    """When snapshot ``name`` was made, and the entries it holds (``None``: all there were)."""
+    source = snapshots_dir(ctx) / name
+    created = json.loads((source / "snapshot.json").read_text(encoding="utf-8")).get("created")
+    entries, copied = read_manifest(source)
+    return str(created or "?"), None if set(copied) == set(entries) else copied
 
 
 def restore_snapshot(ctx: Context, name: str) -> None:
