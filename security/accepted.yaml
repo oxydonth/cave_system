@@ -209,7 +209,7 @@ accepted:
       configuration leaves it out (homeassistant/configuration.yaml, without default_config, the one
       integration that depends on it; tests/ops/test_tracked_files.py); in Home Assistant 2026.12.3
       no integration this system loads depends on go2rtc or starts it (searched in the image on 16
-      December 2026; 2026.12.3 changes no integration's dependencies and has the same go2rtc
+      December 2026; 2026.12.3 changes no manifest's `dependencies` and has the same go2rtc
       1.10.0), also not the camera's: ring depends on ffmpeg alone, camera on http and web_rtc (their
       manifests, read on 22 December 2026), and the live picture of a Ring camera goes over WebRTC
       between the browser and Ring. The system's own code runs no Go. Removed once Home Assistant's
