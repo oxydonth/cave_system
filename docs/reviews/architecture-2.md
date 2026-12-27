@@ -4,7 +4,7 @@
 |---|---|
 | Commit read | `cce5e646`, the `main` of 27 December 2026. Every line number below is one of that commit |
 | Compared with | The [first review](architecture.md), read at `9184ff86` (13 December 2026); 143 commits lie between the two |
-| States | As of `@SHA@` (#@N@), later on the same day |
+| States | As of `56426242` (#364), later on the same day |
 
 About fifty work packages were merged in the two weeks after the first review. This one asks what they did to the
 architecture, which findings of the first are done, and what should change before more is built. It judges what
@@ -245,7 +245,7 @@ times. `CLAUDE.md` does not mention the report, so an implementer does not know 
 the states of this one.
 
 **D4 — The concept grew by 77 percent in two weeks** (medium, a work package; F11.1).
-*Evidence.* `git show <commit>:docs/concept.md | wc -c`: 481,215 at the first review, 852,019 at the commit, @SIZE@ now.
+*Evidence.* `git show <commit>:docs/concept.md | wc -c`: 481,215 at the first review, 852,019 at the commit, 910,625 now.
 The sections under **Reads:** add up to 237 kB for WP107, 332 for WP111, 643 for WP103. The rules of a room's features name
 each other, so each new one changes the others' sections. About an eighth of the file tells how something came to be.
 *Cost.* Every package on the heating pays it twice, implementer and reviewer, and the more there is to read, the
