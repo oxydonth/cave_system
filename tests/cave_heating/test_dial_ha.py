@@ -7,7 +7,9 @@ The living room is wanted at 21 °C. Its thermostat takes 8 to 28 °C, as a FRIT
 
 from __future__ import annotations
 
-from datetime import timedelta
+import json
+import random
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -15,6 +17,8 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 
 from custom_components.cave_heating.const import DOMAIN
+from custom_components.cave_heating.correction import Correction
+from custom_components.cave_heating.limits import Limits
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 from tests.cave_heating.test_correction_ha import (
     LIVING,
@@ -269,30 +273,172 @@ async def test_the_room_target_stays_within_what_the_thermostat_takes(
     assert room_target(home) == 8.0
     assert (trv.target_temperature, targets(trv)) == (10.0, [])
     await turn(home, freezer, trv, 13.0)
-    assert room_target(home) == 11.0, "of the 10 °C, 2 K were the correction"
+    assert room_target(home) == 8.0, "5 K less than the 13 °C shown"
+    await turn(home, freezer, trv, 14.0)
+    assert room_target(home) == 9.0
 
 
-@pytest.mark.parametrize(("dial", "wanted"), [(28.0, 28.0), (30.0, 28.0), (8.0, 8.0)])
-async def test_a_dial_turned_all_the_way_counts_as_it_stands(
-    hass: HomeAssistant,
+THERE_AND_BACK = [
+    [(8.0, 8.0), (26.0, 21.0)],
+    [(10.0, 8.0), (26.0, 21.0)],
+    [(8.0, 8.0), (12.0, 8.0), (14.0, 9.0), (8.0, 8.0), (28.0, 23.0), (26.0, 21.0)],
+    [(28.0, 23.0), (27.5, 22.5), (28.0, 23.0), (26.0, 21.0)],
+    [(25.0, 20.0), (23.0, 18.0), (25.0, 20.0), (26.0, 21.0)],
+]
+BELOW = [
+    [(28.0, 28.0), (19.0, 21.0)],
+    [(8.0, 10.0), (27.0, 28.0), (25.0, 27.0), (19.0, 21.0)],
+]
+
+
+@pytest.mark.parametrize("settled", [False, True])
+@pytest.mark.parametrize(
+    ("offset", "full", "turns"),
+    [(5.0, full, turns) for turns in THERE_AND_BACK for full in (False, True)]
+    + [(-2.0, False, turns) for turns in BELOW],
+)
+async def test_there_and_back_is_where_it_was(
     home: FakeHome,
     freezer: FrozenDateTimeFactory,
-    dial: float,
-    wanted: float,
+    offset: float,
+    turns: list[tuple[float, float]],
+    full: bool,
+    settled: bool,
 ) -> None:
-    """A FRITZ! thermostat's "on" is reported as 30 °C, above its maximum."""
+    """Neither the lowest nor the highest figure is special: 8 °C and 28 °C count as any."""
+    if full:
+        trv = await warming(home, freezer)
+    else:
+        trv = await corrected(home, freezer, offset)
+    shown = trv.target_temperature
+    for dial, wanted in turns:
+        if settled:
+            await turn(home, freezer, trv, dial)
+            if not full:  # there the display falls once the room is warm enough
+                assert (room_target(home), trv.target_temperature) == (wanted, dial)
+        else:
+            trv.turn_dial(dial)
+            await home.advance(freezer, 2 * SEC)
+    await home.advance(freezer, MIN)
+    assert (room_target(home), trv.target_temperature) == (21.0, shown)
+    assert targets(trv) == [] or (full and settled)
+
+
+async def test_click_by_click_to_both_ends_and_back(
+    home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
     trv = await corrected(home, freezer)
-    await turn(home, freezer, trv, dial)
-    assert room_target(home) == wanted
-    assert attributes(home)["sensor_correction"] == 0.0
-    assert attributes(home)["sensor_correction_state"] == "hand"
-    await steps(home, freezer, 3)
-    assert trv.target_temperature == wanted
-    # A turn from there counts from there, and the correction begins again.
-    await turn(home, freezer, trv, 20.0)
+    dial = 26.0
+    for end in (28.0, 8.0, 26.0):
+        while dial != end:
+            dial += 0.5 if end > dial else -0.5
+            trv.turn_dial(dial)
+            await home.advance(freezer, SEC)
+        await home.advance(freezer, 50 * SEC)
+        assert room_target(home) == max(dial - 5.0, 8.0)
+    assert targets(trv) == []
+
+
+@pytest.mark.parametrize("full", [False, True])
+@pytest.mark.parametrize("down", [8.0, 10.0])
+async def test_a_restart_between_there_and_back(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, down: float, full: bool
+) -> None:
+    trv = await (warming if full else corrected)(home, freezer)
+    await turn(home, freezer, trv, down)
+    await restart(hass, home, freezer)
+    await home.advance(freezer, 6 * MIN)  # until then no report is a turn (section 5.5)
+    assert (room_target(home), trv.target_temperature) == (8.0, down)
+    await turn(home, freezer, trv, 26.0)
+    assert (room_target(home), trv.target_temperature) == (21.0, 26.0)
+
+
+async def test_a_room_at_the_maximum_as_the_warm_up_leaves_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """22 °C and 6 K are 28 °C, the highest figure: half a degree down and up again."""
+    trv = await begin(home, freezer, sensor_correction_max=6.0)
+    await steps(home, freezer, 1)
+    await set_app(hass, 22.0)
+    await correct(home, freezer, 6.0)
+    assert trv.target_temperature == 28.0
+    for dial, wanted in ((27.5, 21.5), (28.0, 22.0)):
+        await turn(home, freezer, trv, dial)
+        assert (room_target(home), trv.target_temperature) == (wanted, dial)
+
+
+@pytest.mark.parametrize("back", [25.0, 26.0])
+async def test_a_turn_down_that_ends_the_warm_up_can_be_taken_back(
+    home: FakeHome, freezer: FrozenDateTimeFactory, back: float
+) -> None:
+    """The display falls with the full target, and the old figure is not 26 °C for the room."""
+    trv = await warming(home, freezer)
+    await reading(home, freezer, 20.0)
+    await turn(home, freezer, trv, 25.0)
+    await home.advance(freezer, 5 * SEC)
     assert room_target(home) == 20.0
-    await steps(home, freezer, 2)
-    assert targets(trv)[-1] == 21.0
+    assert trv.target_temperature is not None
+    assert trv.target_temperature < 25.0
+    await turn(home, freezer, trv, back)
+    assert (room_target(home), trv.target_temperature) == (21.0, back)
+
+
+@pytest.mark.parametrize("seed", range(12))
+@pytest.mark.parametrize("full", [False, True])
+def test_any_turns_that_end_at_the_first_figure_end_at_the_first_target(
+    seed: int, full: bool
+) -> None:
+    """Any order of figures from 8 to 28 °C, with a state file read in between; and never a room
+    target beyond what the thermostat takes."""
+    limits, now = Limits(8.0, 28.0, 0.5), datetime(2027, 1, 4, 10, tzinfo=UTC)
+    rng = random.Random(seed)
+    correction = Correction(5.0, timedelta(minutes=15))
+    correction.set_full_warmup(full, ("sensor", "trv"))
+    first = target = float(rng.randint(18, 24))
+    correction.offset = rng.randint(2 if full else -10, 10) / 2
+    correction.checked = now
+    if correction.full is not None:
+        correction.full.held = 1.0
+
+    def update(until: datetime | None) -> float:
+        return correction.update(
+            now,
+            temperature=first - 1.0,
+            target=target,
+            override_until=until,
+            hold=None,
+            limits=limits,
+            warms=True if until is None else None,
+        )
+
+    shown = start = first + update(None)
+    for count in range(1, 60):
+        dial = start if count % 5 == 0 else rng.randint(16, 56) / 2
+        if dial == shown:
+            continue
+        until = now + timedelta(hours=6, seconds=count)
+        distance = shown - target + correction.hidden
+        meant = correction.meant(dial, distance, target)
+        before, target = target, limits.fit(meant)
+        correction.turned(
+            until,
+            dial=dial,
+            meant=meant,
+            target=target,
+            before=before,
+            distance=distance,
+            limits=limits,
+        )
+        shown = target + update(until)
+        assert 8.0 <= target <= 28.0
+        if dial == start:
+            assert target == first
+        elif not full:
+            assert (shown, target) == (dial, limits.fit(dial - (start - first)))
+        stored = json.loads(json.dumps(correction.to_dict()))
+        correction = Correction(5.0, timedelta(minutes=15))
+        correction.set_full_warmup(full, ("sensor", "trv"))
+        correction.restore(stored, now, timedelta(hours=3))
 
 
 async def test_the_correction_goes_on_after_a_turn_and_is_never_read_as_another(
@@ -358,8 +504,10 @@ async def test_a_boost_an_away_home_and_an_open_window(
     )
     await home.advance(freezer, 5 * SEC)
     assert (room_target(home), trv.target_temperature) == (16.0, 18.0)
-    await turn(home, freezer, trv, 20.0)
-    assert room_target(home) == 18.0
+    await correct(home, freezer, 1.0)
+    trv.commands.clear()
+    await turn(home, freezer, trv, 19.0)
+    assert (room_target(home), trv.target_temperature, targets(trv)) == (18.0, 19.0, [])
     home.set(window, "on")
     await home.advance(freezer, 5 * MIN)
     assert trv.hvac_mode == "off"

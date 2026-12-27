@@ -116,7 +116,7 @@ from .driver import (
 from .dry_air import KEY as DRY_KEY
 from .dry_air import DryAir
 from .failing import Failing, told
-from .features import Feature, OptionalFeature
+from .features import DialTurn, Feature, OptionalFeature
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestMode
@@ -872,9 +872,9 @@ class HeatingRuntime:
             for feature in self._features
         )
 
-    def _room_hand_settled(self, room: RoomRuntime, until: datetime, carried: float | None) -> None:
+    def _room_hand_settled(self, room: RoomRuntime, until: datetime, turned: DialTurn) -> None:
         for feature in self._features:
-            call = partial(feature.room_hand_settled, room, until, carried)
+            call = partial(feature.room_hand_settled, room, until, turned)
             self.room_hook(feature, room, "the change at a thermostat", call, _none)
 
     def _step_features(self, now: datetime, away: bool, *, rooms_decided: bool) -> None:
@@ -2127,7 +2127,7 @@ class HeatingRuntime:
         want = Want(
             heat=decision.heating,
             target=decision.target + room.correction_applied,
-            plain=decision.target,
+            plain=decision.target - (room.correction.hidden if room.correction else 0.0),
         )
         # Nothing is sent while hand changes settle, nor while Home Assistant is still starting
         # and the room's other inputs may not be known yet.
@@ -2826,7 +2826,7 @@ class HeatingRuntime:
 
         The thermostat shows the room's target and its sensor correction in one figure (5.13), so
         the correction is taken off again: turned from 26 to 24 °C, where 21 °C and 5 K were
-        sent, the room is wanted at 19 °C. A dial at the end of its range counts as it stands.
+        sent, the room is wanted at 19 °C.
 
         Nothing is adopted while the radiators are off, from a held thermostat, or from one
         that is back at what is wanted from it.
@@ -2839,26 +2839,26 @@ class HeatingRuntime:
             target = settle.target
             if report is not None and report.mode == report.heat_mode and report.target is not None:
                 target = report.target
-            at_an_end = driver.at_an_end(target)
-            wanted = target if at_an_end else round(target - settle.carried, 3)
+            wanted = round(target - settle.carried, 3)
+            if room.correction is not None:
+                wanted = room.correction.meant(target, settle.carried, decision.target)
             if (
                 report is None
                 or not driver.matches()
                 # The correction moved meanwhile, and what is wanted now happens to be shown.
-                or not (at_an_end or same(wanted, driver.plain_target()))
+                or not same(wanted, driver.plain_target())
             ):
-                shown, target = target, room.limits.fit(wanted)
+                turned = DialTurn(target, wanted, decision.target, settle.carried)
                 room.state.set_override(
                     now,
                     room.config.override_max,
                     away=away,
-                    target=target,
+                    target=room.limits.fit(wanted),
                     schedule=room.schedule.last,
                 )
                 hand = room.state.hand
                 if isinstance(hand, Override):
-                    carried = None if at_an_end else round(shown - target, 3)
-                    self._room_hand_settled(room, hand.until, carried)
+                    self._room_hand_settled(room, hand.until, turned)
         for item in room.drivers:
             item.reconcile(now)
 

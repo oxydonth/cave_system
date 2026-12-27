@@ -172,7 +172,10 @@ Home Assistant set. In the thermostat's profile under **Smart Home**, **Devices 
    timetable without any change.
 2. If the box insists on a timetable, give the comfort and the setback temperature the same value.
    That does not guarantee anything: whether a switch to either temperature still overwrites the
-   target is not settled by AVM's manual.
+   target is not settled by AVM's manual. **Not in a room with `sensor_correction: true`:** there
+   the timetable has to be empty, because a temperature the box sets counts as a turn at the dial,
+   from what the thermostat showed: 21 °C from the box can become 16 °C for the room. If the box
+   does not let you empty it, leave `sensor_correction` out of that room.
 3. Look in the profile for a period during which the box turns the heating off ("Heizung aus"), and
    for a holiday setting (Urlaubsschaltung). AVM's manual says (page 13) that during a holiday
    setting the thermostat cannot be operated by hand, and the concept expects the box to refuse
@@ -734,7 +737,8 @@ Zigbee thermostats.
 
 In a room with `sensor_correction: true` the thermostat shows more (or less) than the room's
 temperature on the dashboard. There the turn counts from what it showed: two degrees down on the
-dial are two degrees less in the room
+dial are two degrees less in the room, and the figure from before is the temperature from before.
+Do not use the comfort and setback buttons of the FRITZ! app there
 ([bluetooth-sensors.md, part 6](bluetooth-sensors.md#6-set-the-fritz-thermostats-offset-with-the-sensor)).
 
 ## 6. Check each thermostat

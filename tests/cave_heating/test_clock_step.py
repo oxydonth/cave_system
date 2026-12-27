@@ -146,7 +146,7 @@ async def test_a_boost_lasts_as_long_as_it_was_asked_for(
 
 
 @ahead_or_right
-async def test_a_temperature_set_by_hand_lasts_as_long_and_the_correction_gives_way_to_it(
+async def test_a_turned_dial_lasts_as_long_and_what_it_stands_for_with_it(
     hass: HomeAssistant, home: FakeHome, clocks: Clocks, ahead: timedelta
 ) -> None:
     home.set("sensor.living", "20.0")
@@ -159,7 +159,15 @@ async def test_a_temperature_set_by_hand_lasts_as_long_and_the_correction_gives_
         override_max="02:00:00",
     )
     await home.advance(clocks.freezer, 20 * ONE)
-    living.turn_dial(30.0)  # all the way up: the correction gives way
+    home.set("sensor.living", "20.1")
+    await home.advance(clocks.freezer, ONE)
+    found = home.runtime().rooms["living"].correction
+    assert found is not None
+    found.offset = 2.0
+    home.runtime().evaluate()
+    await home.advance(clocks.freezer, ONE)
+    assert living.target_temperature == 23.0
+    living.turn_dial(5.0)  # the lowest: 2 K below what the room takes
     await home.advance(clocks.freezer, 10 * ONE)
     assert home.state(ROOM).attributes["reason"] == "override"
     await set_right(clocks, ahead)
@@ -167,7 +175,7 @@ async def test_a_temperature_set_by_hand_lasts_as_long_and_the_correction_gives_
         await home.advance(clocks.freezer, minutes * ONE)
         assert home.state(ROOM).attributes["reason"] == reason
         if reason == "override":
-            assert home.state(ROOM).attributes["sensor_correction_state"] == "hand"
+            assert (living.target_temperature, found.hidden) == (5.0, 2.0)
 
 
 @ahead_or_right
@@ -682,7 +690,9 @@ def test_the_full_target_waits_and_trusts_no_longer(ahead: timedelta) -> None:
 
 
 @ahead_or_right
-def test_the_correction_keeps_giving_way_and_its_grace_ends_in_time(ahead: timedelta) -> None:
+def test_the_correction_keeps_what_the_dial_means_and_its_grace_ends_in_time(
+    ahead: timedelta,
+) -> None:
     now = NOON + ahead
     found = Correction(3.0, 15 * ONE)
 
@@ -707,10 +717,19 @@ def test_the_correction_keeps_giving_way_and_its_grace_ends_in_time(ahead: timed
     assert NOON < kept < NOON + HOUR
     assert update(kept - SEC, None) == 2.0
     assert update(kept, None) == 0.0
-    found.give_way(now + HOUR)
+    found.offset = 2.0
+    found.turned(
+        now + HOUR,
+        dial=5.0,
+        meant=3.0,
+        target=5.0,
+        before=21.0,
+        distance=2.0,
+        limits=DEFAULT_LIMITS,
+    )
     found.clock_stepped(step_at(now, ahead))
-    assert update(NOON, 20.0, NOON + HOUR) == 0.0
-    assert found.state == "hand"
+    update(NOON, 20.0, NOON + HOUR)
+    assert found.hidden == 2.0
 
 
 @ahead_or_right

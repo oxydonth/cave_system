@@ -944,9 +944,19 @@ thermostat that reads up to 2 K above the room; how a real one answers is what t
   target is two degrees lower than before (not the dial's value), and the thermostat keeps what you
   set. Do the same in the FRITZ! app. In the quarter of an hour after it the display changes by half
   a degree at most, and the room's target does not.
-- [ ] **The dial all the way.** Turn it to the highest figure (28 °C): the room's target becomes 28 °C
-  and `sensor_correction_state` `hand`. After **Resume schedule** the correction starts again from 0
-  (with `full_warmup: true` from the value that last held the room).
+- [ ] **There and back.** Turn it to the lowest figure (8 °C, not `OFF`), wait two minutes, and back
+  to what it showed: the room's target is what it was. The same with the highest (28 °C, not `ON`).
+- [ ] **A turn right after a change.** What the thermostat shows is known only from the box's reports
+  (point 1.1). Set the room two degrees higher in Home Assistant, and within a minute, before the
+  number on the valve has followed, turn the valve up by one degree. Note the valve's number before
+  and after, when the thermostat in Home Assistant reported the new target, and the room's target
+  two minutes later. Expected is the room's old target and one degree. If the box reports before the
+  valve has the target, the room's target is instead lower than before: write down both numbers and
+  the minutes, for a rule is needed then.
+- [ ] **A turn down in a full warm-up,** for a room that also has `full_warmup: true`. While
+  `sensor_correction_state` shows `full` and the room is within a degree of its target, turn the dial
+  down by one degree: the room's target falls by one, and minutes later the display by some degrees
+  more. Turn it back to the first figure: the room's target is what it was at first.
 - [ ] **The sensor gone.** Take the sensor's battery out: once it is unavailable,
   `sensor_correction_state` is `holding` for up to 30 minutes after its last reading, then the
   thermostat is sent the room's own target, and `sensor_correction_state` is `no_sensor`.
@@ -970,8 +980,10 @@ thermostat that reads up to 2 K above the room; how a real one answers is what t
   it closes the valve, and only a larger `sensor_correction_max` opens it further.
 - Result: hours to within 0.3 K ______ ; above the target on the way ______ K ; targets received
   in the day ______ ; correction at rest ______ K ; display shows ______ ; dial two degrees
-  down: target from ______ to ______ ; dial all the way: `hand`: yes / no ; sensor gone: room's
-  target sent: yes / no ; morning overshoot ______ K ; slow
+  down: target from ______ to ______ ; there and back: same target: yes / no ; right after a change:
+  valve ______ to ______ , target from ______ to ______ , box reported after ______ min, valve
+  followed after ______ min ; down in a full warm-up: display falls to ______ , back: same target:
+  yes / no ; sensor gone: room's target sent: yes / no ; morning overshoot ______ K ; slow
   hunting: yes / no ; settled away at ______ K above the away temperature ; with the full target: minutes to
   0.2 K below ______ (without ______ ), above the target ______ K, targets received ______ .
 - **Do with it.** A room that does not reach its target with `sensor_correction` at 3.0 needs a

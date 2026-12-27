@@ -102,6 +102,7 @@ def state() -> dict[str, Any]:
                     "holding": None,
                     "offset": 1.0,
                     "before_setback": 2.0,
+                    "turn": {"until": "2030-01-08T06:00:00+00:00", "first": [16.0, 1.0]},
                     "full_warmup": {
                         "held": 2.5,
                         "lowered": True,
@@ -140,6 +141,7 @@ LEFT_OUT: list[tuple[str | int, ...]] = [
     ("rooms", LIVING, "sensor_correction", "holding"),
     ("rooms", LIVING, "sensor_correction", "before_setback"),
     ("rooms", LIVING, "sensor_correction", "last_target"),
+    ("rooms", LIVING, "sensor_correction", "turn"),
     *[
         ("rooms", LIVING, "sensor_correction", "full_warmup", key)
         for key in ("lowered", "full_report", "paused_until")

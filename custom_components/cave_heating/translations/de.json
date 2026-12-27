@@ -108,7 +108,6 @@
               "holding": "Gehalten",
               "no_sensor": "Kein Raumsensor",
               "full": "Volles Ziel",
-              "hand": "Am Thermostat eingestellt",
               "failed": "Fehlgeschlagen"
             }
           }

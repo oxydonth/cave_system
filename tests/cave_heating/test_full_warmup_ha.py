@@ -76,7 +76,7 @@ async def test_a_room_with_the_correction_alone_has_nothing_of_it(
     assert targets(trv) == [21.5, 22.0, 22.5, 23.0]
     assert home.runtime().rooms["living_room"].correction.full is None
     stored = home.runtime()._serialize()["rooms"]["living_room"]["sensor_correction"]
-    assert set(stored) == {"offset", "hand_until", "checked", "before_setback"}
+    assert set(stored) == {"offset", "checked", "before_setback"}
 
 
 async def test_a_room_sensor_that_falls_silent_ends_it_by_itself(
@@ -94,7 +94,7 @@ async def test_a_room_sensor_that_falls_silent_ends_it_by_itself(
     assert attributes(home)["sensor_correction_state"] != "full"
 
 
-async def test_a_dial_turned_all_the_way_ends_it_and_the_target_sent_is_no_turn(
+async def test_a_turned_dial_moves_the_target_and_the_target_sent_is_no_turn(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
     trv = await full(home, freezer)
@@ -104,8 +104,8 @@ async def test_a_dial_turned_all_the_way_ends_it_and_the_target_sent_is_no_turn(
     await home.advance(freezer, 2 * MIN)
     await steps(home, freezer, 2)
     assert attributes(home)["reason"] == "override"
-    assert attributes(home)["temperature"] == 28.0
-    assert attributes(home)["sensor_correction_state"] == "hand"
+    assert attributes(home)["temperature"] == 25.0
+    assert attributes(home)["sensor_correction_state"] == "full"
     assert targets(trv) == [24.0]
 
 

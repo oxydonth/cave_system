@@ -345,9 +345,23 @@ So **turn the dial by what you want to change, not to what you want to have**: t
 makes the room two degrees cooler. For example, the room is wanted at 21 °C and the thermostat
 shows 26 °C. Turned to 24 °C, the room's target becomes 19 °C; turned to 27 °C, 22 °C. The display stays
 where you turned it and moves later by half a degree now and then, as the correction does; that is
-no second change. To set a temperature as such, use the room's card on the dashboard. A dial turned
-all the way, to the highest or the lowest figure, is taken as it stands, without the correction
-(for `OFF` see [pairing.md](pairing.md#a-room-is-switched-off-in-the-dashboard-not-at-a-fritz-dial)).
+no second change. You can always turn back: the figure from before is the temperature from before,
+also from the lowest figure (for `OFF` see
+[pairing.md](pairing.md#a-room-is-switched-off-in-the-dashboard-not-at-a-fritz-dial)).
+
+**One exception, with `full_warmup`** (below): while a room warms up, the display can be up to
+`sensor_correction_max` higher than the room will get. Turn it down by a little when the room is
+already warm enough for that, and the display soon falls by some degrees more, by itself: the
+warm-up is over. For example 26 °C shown for 21 °C in a room at 20 °C: turned to 25 °C, the room is
+wanted at 20 °C, and the display falls to 20 to 23 °C. That is right, do not correct it. Changed
+your mind? Turn it back to 26 °C, and the room is wanted at 21 °C again.
+
+**To set a temperature as such, use the room's card on the dashboard.** Two things on the FRITZ!
+side set a fixed temperature, which the heating cannot tell from a turn, so in a room with
+`sensor_correction` 21 °C set there can become 16 °C: **do not use the comfort and setback buttons
+of the FRITZ! app**, and **empty the thermostat's timetable in the FRITZ!Box**
+([pairing.md](pairing.md#give-it-a-timetable-that-changes-nothing)).
+
 Without the sensor's readings the correction is zero, and the thermostat regulates on its own
 reading as before.
 

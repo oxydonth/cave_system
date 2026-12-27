@@ -87,8 +87,9 @@ class Want:
 
     heat: bool
     target: float  # with the room's sensor correction
-    # The room's target without the correction, None for one without. Not compared: a thermostat
-    # is sent something only when ``target`` changes.
+    # The room's target without the correction, None for one without; beyond the room's range
+    # after a dial that asked for less or more than that. Not compared: a thermostat is sent
+    # something only when ``target`` changes.
     plain: float | None = field(default=None, compare=False)
 
 
@@ -218,25 +219,17 @@ class ThermostatDriver:
         return None if report.has_off else report.min_temp
 
     def plain_target(self) -> float | None:
-        """The target the thermostat would show without the room's sensor correction."""
+        """The room's target that the wanted one stands for, in the thermostat's step."""
         want, report = self.want, self.report
         if want is None or report is None or not want.heat or want.plain is None:
             return self.wanted_target()
-        return round_target(want.plain, report.step, report.min_temp, report.max_temp)
+        return round_target(want.plain, report.step, -math.inf, math.inf)
 
     def correction(self) -> float:
         """How much of the wanted target is the correction, as the thermostat shows it: less at
         the end of its range, where the target was clamped."""
         wanted, plain = self.wanted_target(), self.plain_target()
         return 0.0 if wanted is None or plain is None else round(wanted - plain, 3)
-
-    def at_an_end(self, target: float) -> bool:
-        """Whether a dial at ``target`` is turned all the way down or up: the "off" and "on" of a
-        FRITZ! thermostat, which mean the same with a correction as without."""
-        report = self.report
-        return report is not None and not (
-            report.min_temp + _TOLERANCE < target < report.max_temp - _TOLERANCE
-        )
 
     def matches(self, report: Report | None = None) -> bool:
         """Whether the thermostat reports what is wanted."""

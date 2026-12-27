@@ -30,7 +30,7 @@ The hooks and where the controller calls them:
   ``room_decided(room, now, decision)``: what the room does, after its thermostats were sent.
   ``room_configured(room, previous, now)``: the room is made, at the start or on reload.
   ``room_target_offset(room, decision, sensor, now)``: what is added to the target sent to its
-  thermostats. ``room_hand_settled(room, until, carried)``: a change at a thermostat became the
+  thermostats. ``room_hand_settled(room, until, turned)``: a change at a thermostat became the
   room's override. ``room_moments(room, now)``: as ``next_moments``, for one room.
   ``room_store(room)``: the feature's keys of the room's entry of the state file, which
   ``room_keys`` names.
@@ -47,6 +47,7 @@ A stored part that cannot be read is not the feature's business: ``restore`` is 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -86,6 +87,16 @@ class HasState(Protocol):
     def to_dict(self) -> Any:
         """Its part of the state file."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class DialTurn:
+    """A turn at a thermostat's dial that has settled (concept section 5.5)."""
+
+    dial: float  # what it was turned to
+    meant: float  # the room's target it asks for, which may lie beyond the room's range
+    before: float  # the room's target until then
+    distance: float  # how much more than that target (or, beyond the range, ``meant``) it showed
 
 
 class Feature[T]:
@@ -185,10 +196,8 @@ class Feature[T]:
         """After a room's decision: what is added to the target sent to its thermostats."""
         return 0.0
 
-    def room_hand_settled(self, room: RoomRuntime, until: datetime, carried: float | None) -> None:
-        """A change at a thermostat of the room became its override, which ends at ``until``.
-        ``carried`` is what the thermostat shows beyond the override's target now (the sensor
-        correction), None with a dial turned all the way down or up."""
+    def room_hand_settled(self, room: RoomRuntime, until: datetime, turned: DialTurn) -> None:
+        """A change at a thermostat of the room became its override, which ends at ``until``."""
 
     def room_preheat(
         self, room: RoomRuntime, now: datetime, held_back: bool, schedule: State | None
