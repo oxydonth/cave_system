@@ -209,6 +209,117 @@ def test_the_automations_only_switch_the_detection_and_notify(tmp_path: Path) ->
     ]
 
 
+TRACKER = "device_tracker.hall_camera"
+
+
+def test_only_a_camera_with_network_has_the_third_automation(tmp_path: Path) -> None:
+    attic = {
+        "id": "attic",
+        "name": "Attic",
+        "motion": "event.attic_motion",
+        "detection": "switch.attic_detection",
+    }
+    files = write(tmp_path, cameras=source(cameras=[{**CAMERA, "network": TRACKER}, attic]))
+    text = automation_files(files["heating"], None, cameras=files["cameras"])["cameras.yaml"]
+    found = {automation["id"]: automation for automation in yaml.safe_load(text)}
+
+    assert sorted(found) == [
+        "cave_camera_detection_attic",
+        "cave_camera_detection_hall_camera",
+        "cave_camera_motion_attic",
+        "cave_camera_motion_hall_camera",
+        "cave_camera_offline_hall_camera",
+    ]
+    offline = found["cave_camera_offline_hall_camera"]
+    steps = [step for step in walk(offline["actions"]) if "action" in step]
+    assert {step["action"] for step in steps} == {
+        "input_text.set_value",
+        "script.cave_notify",
+        "script.cave_notify_clear",
+    }
+    assert {
+        step["target"]["entity_id"] for step in steps if step["action"].startswith("input_text")
+    } == {"input_text.cave_camera_told"}
+
+
+def test_without_the_key_the_automations_are_as_before(tmp_path: Path) -> None:
+    files = write(tmp_path)
+    text = automation_files(files["heating"], None, cameras=files["cameras"])["cameras.yaml"]
+
+    assert "offline" not in text
+    assert "device_tracker" not in text
+    assert "cave_camera_told" not in text
+
+
+@pytest.mark.parametrize(
+    ("data", "said"),
+    [
+        (camera_with(network="switch.x"), 'field "network"'),
+        (camera_with(network="x"), 'field "network"'),
+        (camera_with(network="device_tracker.cave_phone"), "the system itself"),
+        (
+            {
+                "version": 1,
+                "cameras": [
+                    {**CAMERA, "network": TRACKER},
+                    {
+                        **CAMERA,
+                        "id": "other",
+                        "motion": "event.o",
+                        "detection": "switch.o",
+                        "live": "camera.o",
+                        "network": TRACKER,
+                    },
+                ],
+            },
+            "already camera",
+        ),
+        (
+            {
+                "version": 1,
+                "cameras": [
+                    {
+                        "id": f"camera_number_{number}",
+                        "name": "A",
+                        "motion": f"event.m{number}",
+                        "detection": f"switch.d{number}",
+                        "network": f"device_tracker.t{number}",
+                    }
+                    for number in range(15)
+                ],
+            },
+            "use shorter ids",
+        ),
+    ],
+)
+def test_each_problem_of_network_is_named(data: object, said: str) -> None:
+    assert said.lower() in errors(data).lower()
+
+
+def test_a_phone_that_tells_who_is_home_is_no_cameras_tracker(tmp_path: Path) -> None:
+    files = write(tmp_path, cameras=camera_with(network="device_tracker.phone"))
+
+    with pytest.raises(cameras.CamerasError) as raised:
+        cameras.load(files["cameras"], files["heating"])
+
+    assert 'field "network": "device_tracker.phone" is named in heating.yaml' in " ".join(
+        raised.value.errors
+    )
+
+
+def test_the_card_and_the_wall_get_the_tracker_only_with_the_key(tmp_path: Path) -> None:
+    files = write(tmp_path, cameras=camera_with(network=TRACKER))
+    [card] = camera_cards(views(files)["more"])
+    wall = yaml.safe_load(render_wall_file(files["heating"], cameras=files["cameras"]))
+
+    assert TRACKER in card["content"]
+    assert wall["views"][0]["cards"][0]["cameras"][0]["network"] == TRACKER
+    plain = write(tmp_path)
+    [before] = camera_cards(views(plain)["more"])
+    assert "device_tracker" not in before["content"]
+    assert "network" not in render_wall_file(plain["heating"], cameras=plain["cameras"])
+
+
 def test_the_message_never_says_that_nobody_is_home() -> None:
     for sentences in cameras.TEXTS.values():
         for sentence in sentences.values():

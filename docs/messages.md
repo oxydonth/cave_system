@@ -942,6 +942,7 @@ table, then this page.
 | %(name)s saw a movement at %(time)s. | %(name)s: Bewegung um %(time)s Uhr. |
 | %(name)s: its motion detection could not be set. Look in the camera maker's app. | %(name)s: Die Bewegungserkennung ließ sich nicht einstellen. Sieh in der App des Kameraherstellers nach. |
 | Open live picture | Live-Bild öffnen |
+| %(name)s is not reachable. Check its power and Wi-Fi. | %(name)s ist nicht erreichbar. Prüfe Strom und WLAN. |
 
 ## The TV (on its screen)
 
@@ -1086,6 +1087,8 @@ table, then this page.
 | An indoor camera that watches only after leaving. | Eine Innenkamera, die erst nach dem Gehen wacht. |
 | Live picture | Live-Bild |
 | Shows the camera's live picture on the dashboard. | Zeigt das Live-Bild der Kamera auf dem Dashboard. |
+| Camera not reachable | Kamera nicht erreichbar |
+| Tells when the camera has no power or Wi-Fi. | Meldet, wenn die Kamera ohne Strom oder WLAN ist. |
 | Bin days | Müllabfuhr |
 | Says which bin goes out, from the city's calendar. | Sagt aus dem Kalender der Stadt, welche Tonne raus muss. |
 | Fetching the calendar | Kalender abholen |

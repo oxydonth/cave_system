@@ -4392,6 +4392,7 @@ Added on 22 December 2026 by the owner's decisions of that day, built by work pa
 It follows the parcels (section 19) so that no section number before it changes.
 
 While nobody is home, a movement in front of an indoor camera is told on the phones of the household; while somebody is home, the camera's motion detection is off.
+In a home that names the camera's network tracker, a camera that is off the network while nobody is home is told too (C10, work package 112).
 The live picture is one tap away on the dashboard.
 
 ### 20.1 Hardware and path
@@ -4414,6 +4415,8 @@ Any camera with such entities fits, not Ring's alone. Ring's libraries are not l
 
 That the camera's service reported a movement, and whether the detection switch says on or off.
 The switch shows a new state before Ring has confirmed it, and Ring's library can leave a change out without an error; so it is read again later (C3).
+The integration does not say whether the camera is online: the entities of an unplugged camera keep their last state, and they become `unavailable` only when Ring's cloud cannot be asked.
+The router's integration does say it, for a camera it lists: its `device_tracker` is `home` while the camera is connected and `not_home` otherwise, which needs no internet (C10).
 **It is no alarm system:** without power, internet or the maker's servers it sees nothing and says nothing.
 The guide and the dashboard say so, and nothing else in the system relies on it.
 
@@ -4434,7 +4437,7 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
   Two limits follow: after everybody left, also with "Leaving now", the detection begins only after the away delay; and a phone unavailable for longer than its grace time counts as home, so the detection goes off while the home may be empty.
   The other direction is the worse one: the camera also watches a person who is at home while their phone is off or off the Wi-Fi (the router reports it `not_home`, so after the away delay the home counts as empty), and a visitor or child whose phone is not in `presence`; the movement is then told on the phone of whoever is out.
   "Camera paused" is the way for visitors, sitters and people without a listed phone.
-  The dashboard therefore always says "watching", "not watching" or "paused" ("not reachable" while the switch says nothing), never only the camera's name.
+  The dashboard therefore always says "watching", "not watching" or "paused" ("not reachable" while the switch says nothing, or while the camera's `network` tracker is `not_home`), never only the camera's name.
 - **C4 A movement is told** when the home is empty at that moment (sensor `off`, not paused) and still is after `wait_for_arrival`: whoever comes home passes the camera before the phone is recognised.
   If somebody was recognised meanwhile, or the helper was switched on, nothing is sent.
   A movement within `quiet_for` of the last message sends nothing.
@@ -4449,11 +4452,20 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
 - **C7 It decides nothing.** A movement never counts as somebody being home, neither for the heating nor for the garage door or the lamps: the validator refuses a camera whose entity those files name.
 - **C8 What stays private.** Every user of the dashboard can see the live picture, also while somebody is home, since Home Assistant has no rights per entity: the guide says so and recommends the camera's own cover while at home.
   The recorder leaves out the domain `camera` (a recording's address is among the attributes; the entity ids are the owner's, so none is listed).
-  The motion event, the detection switch and the integration's "last activity" are presence data as in B8: they stay on the server, in the recorder, the logbook, the traces and the backups, and nothing of them goes into the repository.
+  The motion event, the detection switch, the integration's "last activity" and the helper of what was told (C10) are presence data as in B8: they stay on the server, in the recorder, the logbook, the traces and the backups, and nothing of them goes into the repository.
   No picture is ever sent with a message or stored by the system.
 - **C9 FFmpeg is never run.** `ffmpeg_bin` in `homeassistant/configuration.yaml` names `/bin/false`, so an integration that asks Home Assistant for FFmpeg gets a command that ends at once.
   FFmpeg would read what the camera maker's servers answer, as root in the container, for still pictures that nothing here shows.
   Added on 27 December 2026; the live picture is not touched, and recordings are watched in the maker's app.
+- **C10 A camera that is off the network is told.** Only for a camera with `network`, its `device_tracker`.
+  Once a minute the system looks, and tells the camera's recipients when the home is empty (sensor `off`), "Camera paused" is off and the tracker has been `not_home` for 15 minutes without a break, counted from its last change.
+  So a short drop of the Wi-Fi says nothing, a camera that was unplugged before everybody left is told once the home counts as empty, and after a restart of Home Assistant the 15 minutes start again.
+  `unknown`, `unavailable` and a tracker that is not there say nothing, so a restart of the router or of its integration says nothing unless the camera stays `not_home` for the whole time after it.
+  It is told once: the helper "Cameras told as not reachable" remembers it across restarts and reloads.
+  It is told again when the camera was back (`home`) in between and is lost again, and when somebody was home in between and it is still missing after everybody left.
+  The message says which camera, that it is not reachable and to check power and Wi-Fi, in the message language, under a tag of its own; like C5 it does not say that nobody is home.
+  When the tracker is `home` again, the message is taken off the phones (`script.cave_notify_clear`), without a second message.
+  It is no alarm system here either: the message goes by the phones' push service, so with the home's internet down it arrives only later or not at all, and a camera that is connected but cannot reach its maker's servers is not noticed.
 
 ### 20.4 Configuration and entities
 
@@ -4465,18 +4477,19 @@ It needs `presence` in `heating.yaml`.
 | Key | Meaning |
 |---|---|
 | `version` | `1`, required. |
-| `cameras` | Required; a list, which may be empty. Per camera: `id` (a lower-case ASCII slug, unique), `name`, `motion` (an `event` entity), `motion_type` (its event type, default `motion`), `detection` (the `switch` of the motion detection), `live` (a `camera` entity, optional) and `room` (optional: a room of `rooms` in `heating.yaml`). No entity of the system's own (`<domain>.cave_...`), none named by two cameras, and none named anywhere in the other files. |
+| `cameras` | Required; a list, which may be empty. Per camera: `id` (a lower-case ASCII slug, unique), `name`, `motion` (an `event` entity), `motion_type` (its event type, default `motion`), `detection` (the `switch` of the motion detection), `live` (a `camera` entity, optional), `network` (the camera's own `device_tracker`, optional, C10) and `room` (optional: a room of `rooms` in `heating.yaml`). No entity of the system's own (`<domain>.cave_...`), none named by two cameras, and none named anywhere in the other files, so no phone of `presence`. The ids of the cameras with `network` have to fit the helper together (255 characters, two more per id than its length). |
 | `wait_for_arrival` | Optional, whole minutes from 0 to 10, default 2 (C4). |
 | `quiet_for` | Optional, whole minutes from 1 to 120, default 10: the least time between two messages of one camera (C4). |
 | `recipients` | Optional, as the airing reminder's (5.14): notify actions that each get the messages; without, the helper's phone. |
 
 **The entities.** The helper `input_boolean.cave_camera_pause`, "Camera paused" (package `homeassistant/packages/cave_cameras.yaml`, in every installation): on means no detection and no message.
 Without `initial`, so it is off the first time and keeps its state across restarts.
+The helper `input_text.cave_camera_told`, "Cameras told as not reachable" (same package, in every installation, written only by the automations of C10): the ids of the cameras told, each `<id>` while the household is still away and `<id>~` once somebody was home again; without `initial` too.
 Everything else is the camera's integration's.
 
-**The automations**, generated by `./cave apply` into `cave/.automations/cameras.yaml` beside the lamps' (18.4), two per camera: `cave_camera_detection_<id>` (C1 to C3, mode `restart`) and `cave_camera_motion_<id>` (C4, C5, mode `single`, triggered by `event.received`).
+**The automations**, generated by `./cave apply` into `cave/.automations/cameras.yaml` beside the lamps' (18.4), two per camera: `cave_camera_detection_<id>` (C1 to C3, mode `restart`) and `cave_camera_motion_<id>` (C4, C5, mode `single`, triggered by `event.received`), and for a camera with `network` a third, `cave_camera_offline_<id>` (C10, mode `single`, triggered once a minute).
 No integration of its own: the rules are few and hold no state but what Home Assistant keeps.
-The messages' tags are `cave_camera_motion_<id>` and `cave_camera_detection_<id>`.
+The messages' tags are `cave_camera_motion_<id>`, `cave_camera_detection_<id>` and `cave_camera_offline_<id>`.
 
 **The dashboard:** a card per camera on "More" and on its room's page, with what the detection does and, with `live`, a tap to Home Assistant's live view, and a tile for the pause; on the start view and the wall dashboard only while nobody is home, and also while somebody is home as long as the detection is `on` (a camera that could not be switched off is not hidden).
 No card requests a picture, still or live, before the tap, and the live picture is never opened by itself.

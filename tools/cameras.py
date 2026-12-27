@@ -1,5 +1,5 @@
 """The indoor camera's file ``cave/cameras.yaml`` (concept section 20.4): its validator, and the
-automations of rules C1 to C7 that the dashboard generator makes from its applied copy.
+automations of rules C1 to C10 that the dashboard generator makes from its applied copy.
 
 Usage as the validator, inside the Home Assistant container (where PyYAML is installed), as
 ``./cave apply``, the update's check of a new release and ``cave restore`` run it::
@@ -31,11 +31,14 @@ The file, version 1::
         motion_type: motion        # optional, default motion
         detection: switch.hall_camera_motion_detection
         live: camera.hall_camera_live_view   # optional
+        network: device_tracker.hall_camera  # optional: told when off the network (rule C10)
         room: hall                 # optional: a room of `rooms` in heating.yaml
 
 The rules of concept section 20.3 become two automations per camera: ``detection_automation``
 (C1 to C3) sets the detection switch and checks that it took, and ``motion_automation`` (C4, C5)
 tells a movement. Neither calls anything but the detection switch and ``script.cave_notify`` (C6).
+A camera with ``network`` has a third, ``offline_automation`` (C10), which calls only the message
+scripts and keeps what it told in a text helper.
 Nothing here imports Home Assistant or ``cave_heating``, which never reads this file.
 """
 
@@ -66,8 +69,15 @@ CAMERA_ID: Final = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 NOTIFY_ACTION: Final = re.compile(r"^notify\.[a-z0-9_]+$")
 EVENT_TYPE: Final = re.compile(r"^[a-z0-9_]+$")
 TOP_KEYS: Final = frozenset({"version", "wait_for_arrival", "quiet_for", "recipients", "cameras"})
-CAMERA_KEYS: Final = frozenset({"id", "name", "motion", "motion_type", "detection", "live", "room"})
-ENTITY_FIELDS: Final = (("motion", "event"), ("detection", "switch"), ("live", "camera"))
+CAMERA_KEYS: Final = frozenset(
+    {"id", "name", "motion", "motion_type", "detection", "live", "room", "network"}
+)
+ENTITY_FIELDS: Final = (
+    ("motion", "event"),
+    ("detection", "switch"),
+    ("live", "camera"),
+    ("network", "device_tracker"),
+)
 """Each entity key of a camera and the domain it must have."""
 DEFAULT_WAIT: Final = 2
 WAIT_RANGE: Final = (0, 10)
@@ -79,6 +89,14 @@ DEFAULT_MOTION_TYPE: Final = "motion"
 OCCUPIED: Final = "binary_sensor.cave_home_occupied"
 PAUSE: Final = "input_boolean.cave_camera_pause"
 """The helper "Camera paused" of packages/cave_cameras.yaml."""
+TOLD: Final = "input_text.cave_camera_told"
+"""The helper of packages/cave_cameras.yaml that holds the ids of the cameras whose absence from the
+network was told (rule C10): ``<id>`` for this absence of the household, ``<id>~`` once somebody was
+home again and the message may still be on the phones."""
+TOLD_LENGTH: Final = 255
+"""The most a text helper holds."""
+OFFLINE_MINUTES: Final = 15
+"""How long a camera has to be off the network without a break before it is told (rule C10)."""
 MESSAGE_LANGUAGE: Final = "input_select.cave_message_language"
 
 CHECK_SECONDS: Final = 90
@@ -89,6 +107,7 @@ TRIES: Final = 4
 
 DETECTION_ID_PREFIX: Final = "cave_camera_detection_"
 MOTION_ID_PREFIX: Final = "cave_camera_motion_"
+OFFLINE_ID_PREFIX: Final = "cave_camera_offline_"
 MADE: Final = "Made from cave/cameras.yaml."
 AUTOMATIONS_FILE: Final = "cameras.yaml"
 """The file in the directory of generated automations that holds the cameras' automations."""
@@ -126,6 +145,10 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         ),
     },
     "open_live": {"en": "Open live picture", "de": "Live-Bild öffnen"},
+    "offline": {
+        "en": "%(name)s is not reachable. Check its power and Wi-Fi.",
+        "de": "%(name)s ist nicht erreichbar. Prüfe Strom und WLAN.",
+    },
 }
 
 
@@ -159,10 +182,12 @@ class Camera:
     motion_type: str = DEFAULT_MOTION_TYPE
     live: str | None = None
     room: str | None = None
+    network: str | None = None
 
     @property
     def entities(self) -> tuple[str, ...]:
-        return tuple(e for e in (self.motion, self.detection, self.live) if e is not None)
+        named = (self.motion, self.detection, self.live, self.network)
+        return tuple(e for e in named if e is not None)
 
 
 @dataclass(frozen=True)
@@ -296,7 +321,7 @@ def _camera(
         add("motion_type", f"must be an event type such as motion, but is {_describe(motion_type)}")
     for field, domain in ENTITY_FIELDS:
         value = raw.get(field)
-        if value is None and field == "live":
+        if value is None and field in ("live", "network"):
             continue
         if not isinstance(value, str) or not lamp_file.ENTITY_ID.fullmatch(value):
             add(field, f"must be an entity ID of the domain {domain}, but is {_describe(value)}")
@@ -327,6 +352,7 @@ def _camera(
         motion_type=str(motion_type),
         live=raw.get("live"),
         room=room,
+        network=raw.get("network"),
     )
 
 
@@ -389,6 +415,14 @@ def parse(
                     f'{where}: "{entity}" is already camera "{entities[entity]}"\'s entity'
                 )
             entities.setdefault(entity, camera.id)
+    # Each id may stand in the helper with its "~", after a comma.
+    told = sum(len(camera.id) + 2 for _, camera in cameras if camera.network) - 1
+    if told > TOLD_LENGTH:
+        errors.append(
+            f'field "cameras": the ids of the cameras with "network" are together {told} '
+            f"characters with their separators, more than the {TOLD_LENGTH} the helper that "
+            "remembers what was told can hold; use shorter ids"
+        )
     if errors:
         raise CamerasError(errors)
     return Cameras(
@@ -459,6 +493,17 @@ def _notify(cameras: Cameras, data: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [
         {
             "action": "script.cave_notify",
+            "data": {**data, **({"notify_service": service} if service else {})},
+        }
+        for service in cameras.recipients or (None,)
+    ]
+
+
+def _clear(cameras: Cameras, data: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A call of ``script.cave_notify_clear`` for each recipient, or one for the helper's phone."""
+    return [
+        {
+            "action": "script.cave_notify_clear",
             "data": {**data, **({"notify_service": service} if service else {})},
         }
         for service in cameras.recipients or (None,)
@@ -671,17 +716,107 @@ def motion_automation(
     }
 
 
-def automations(cameras: Cameras, lamps: Sequence[str] = ()) -> list[dict[str, Any]]:
-    """Two automations per camera, in the order of the file, with stable ids. ``lamps`` are the
-    entities of the applied lamps with ``lived_in`` (rule B21)."""
-    return [
-        automation
-        for camera in cameras.cameras
-        for automation in (
-            detection_automation(camera, cameras),
-            motion_automation(camera, cameras, lamps),
-        )
+def offline_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
+    """Rule C10 for one camera with ``network``.
+
+    A look once a minute, not a ``for`` of a trigger: that would be lost with a restart or a reload,
+    and would not fire for a camera that was unplugged before the home became empty. The waiting
+    time is read from the tracker's ``last_changed``, so any other state in between starts it again.
+    What was told is kept in a helper, which outlives a restart.
+    """
+    network = str(camera.network)
+    tracker = f"states['{network}']"
+    tag = f"{OFFLINE_ID_PREFIX}{camera.id}"
+    mine, earlier = camera.id, f"{camera.id}~"
+    # Only entries of cameras that are still there are kept, so that the helper never overflows.
+    entries = [
+        entry
+        for other in cameras.cameras
+        if other.network is not None
+        for entry in (other.id, f"{other.id}~")
     ]
+    told = f"states('{TOLD}').split(',')"
+    step = (
+        f"{{% set told = {told} %}}\n"
+        f"{{% if is_state('{network}', 'home') and ('{mine}' in told or '{earlier}' in told) %}}"
+        "back\n"
+        f"{{% elif is_state('{OCCUPIED}', 'on') and '{mine}' in told %}}arrived\n"
+        f"{{% elif is_state('{OCCUPIED}', 'off') and is_state('{PAUSE}', 'off')\n"
+        f"  and '{mine}' not in told and is_state('{network}', 'not_home')\n"
+        f"  and as_timestamp(now()) - as_timestamp({tracker}.last_changed) "
+        f">= {OFFLINE_MINUTES * 60} %}}tell\n"
+        "{% else %}none{% endif %}"
+    )
+
+    def remember(entry: str | None) -> dict[str, Any]:
+        keep = f"{told} | select('in', {entries!r}) | reject('in', ['{mine}', '{earlier}']) | list"
+        added = f" + ['{entry}']" if entry else ""
+        return {
+            "action": "input_text.set_value",
+            "target": {"entity_id": TOLD},
+            "data": {"value": f"{{{{ ({keep}{added}) | join(',') }}}}"},
+        }
+
+    def when(name: str) -> dict[str, Any]:
+        return {"condition": "template", "value_template": f"{{{{ step == '{name}' }}}}"}
+
+    return {
+        "id": tag,
+        "alias": f"Cave: {camera.name} tells that it is not reachable",
+        "description": (
+            f"C10: told once when the home is empty and the camera has been off the network for "
+            f"{OFFLINE_MINUTES} minutes. {MADE}"
+        ),
+        "mode": "single",
+        "max_exceeded": "silent",
+        "triggers": [{"trigger": "time_pattern", "minutes": "/1"}],
+        "variables": {"step": step},
+        "conditions": [{"condition": "template", "value_template": "{{ step != 'none' }}"}],
+        "actions": [
+            {
+                "choose": [
+                    {
+                        "alias": "It is back: the message goes, silently",
+                        "conditions": [when("back")],
+                        "sequence": [
+                            remember(None),
+                            *_clear(cameras, {"notification_id": tag, "tag": tag}),
+                        ],
+                    },
+                    {
+                        "alias": "Somebody is home: tell again after the next leaving",
+                        "conditions": [when("arrived")],
+                        "sequence": [remember(earlier)],
+                    },
+                ],
+                "default": [
+                    remember(mine),
+                    *_notify(
+                        cameras,
+                        {
+                            "title": message_template("title", camera),
+                            "message": message_template("offline", camera),
+                            "notification_id": tag,
+                            "tag": tag,
+                        },
+                    ),
+                ],
+            }
+        ],
+    }
+
+
+def automations(cameras: Cameras, lamps: Sequence[str] = ()) -> list[dict[str, Any]]:
+    """Two automations per camera, a third for one with ``network``, in the order of the file,
+    with stable ids. ``lamps`` are the entities of the applied lamps with ``lived_in`` (rule B21).
+    """
+    found: list[dict[str, Any]] = []
+    for camera in cameras.cameras:
+        found.append(detection_automation(camera, cameras))
+        found.append(motion_automation(camera, cameras, lamps))
+        if camera.network is not None:
+            found.append(offline_automation(camera, cameras))
+    return found
 
 
 def render_automations(items: Sequence[Mapping[str, Any]]) -> str:

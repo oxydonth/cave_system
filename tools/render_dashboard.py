@@ -1567,7 +1567,7 @@ def remote_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
 # camera is a markdown card that does; a tap opens Home Assistant's own live view. Nothing here
 # names a picture: no card asks for one before the tap.
 CAMERA_LINE = """\
-**{{ @NAME@ }}**: {% if is_state(@SWITCH@, 'on') -%}
+**{{ @NAME@ }}**: {% @GONE@if is_state(@SWITCH@, 'on') -%}
 @camera_watching@
 {%- elif is_state(@SWITCH@, 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
 @camera_paused_state@
@@ -1582,8 +1582,15 @@ CAMERA_LINE = """\
 def camera_card(camera: camera_file.Camera) -> Card:
     """One camera: its name, whether its detection is watching, and, with ``live``, a tap to Home
     Assistant's own view of the live picture."""
+    # With ``network``, a camera off the network is not reachable whatever its switch still says.
+    gone = (
+        ""
+        if camera.network is None
+        else f"if is_state({json.dumps(camera.network)}, 'not_home') -%}}\n"
+        "@camera_not_reachable@\n{%- el"
+    )
     content = _fill(
-        CAMERA_LINE,
+        CAMERA_LINE.replace("@GONE@", gone),
         NAME=json.dumps(markdown_text(camera.name), ensure_ascii=False),
         SWITCH=json.dumps(camera.detection),
     )
@@ -5613,6 +5620,7 @@ def wall_card(
         found["cameras"] = [
             {"name": camera.name, "detection": camera.detection}
             | ({"live": camera.live} if camera.live else {})
+            | ({"network": camera.network} if camera.network else {})
             for camera in cameras.cameras
         ]
     if home.rooms:

@@ -7,8 +7,11 @@ is optional: a home without `cave/cameras.yaml` has nothing of it, no card and n
 the system behaves as it does is in [concept section 20](concept.md#20-the-indoor-camera).
 
 **It is no alarm system.** Without power, without internet, or while the camera maker's servers or
-Google's push service are not working, it sees nothing and says nothing, and nothing tells you so.
-Do not rely on it for anyone's safety or for your insurance.
+Google's push service are not working, it sees nothing and says nothing. A camera without power or
+Wi-Fi is told while nobody is home if you name its network tracker
+([part 3](#the-cameras-network-tracker)); nothing tells you about the other cases, and without the
+home's internet that message arrives only later or not at all. Do not rely on it for anyone's safety
+or for your insurance.
 
 The guide is written for a Ring Indoor Camera (2nd generation). Another camera fits if Home
 Assistant gives it a motion event entity and a switch for its motion detection. Nothing here has
@@ -55,6 +58,7 @@ cameras:
     motion: event.hall_motion
     detection: switch.hall_motion_detection
     live: camera.hall_live_view
+    network: device_tracker.hall_camera
     room: living_room
 wait_for_arrival: 2
 quiet_for: 10
@@ -73,6 +77,7 @@ recipients:
 | `motion_type` | no | The event type that means motion, default `motion` |
 | `detection` | yes, per camera | The `switch` of the motion detection |
 | `live` | no | The `camera` entity of the live picture; without it there is no tap to a picture and no button in the message |
+| `network` | no | The camera's own `device_tracker` of the router; with it, a camera that is off the network while nobody is home is told ([below](#the-cameras-network-tracker)) |
 | `room` | no | The `id` of a room of `rooms` in `heating.yaml`: the card is also on that room's page |
 | `wait_for_arrival` | no | Whole minutes from 0 to 10, default 2: how long a movement waits for somebody to be recognised as home before it is told |
 | `quiet_for` | no | Whole minutes from 1 to 120, default 10: the least time between two messages of one camera |
@@ -87,7 +92,26 @@ sudo -u cave ./cave apply
 ```
 
 `apply` validates the file, adds the camera's card to the dashboard, writes two automations per
-camera and has Home Assistant reload. An error names the camera and the field, and nothing changes.
+camera (three with `network`) and has Home Assistant reload. An error names the camera and the field, and nothing changes.
+
+### The camera's network tracker
+
+The camera's own integration does not say whether the camera is there: unplugged, its entities keep
+their last state. A router does. With the FRITZ!Box integration (**FRITZ!Box Tools**, as for
+[presence](hardware-acceptance.md#4-presence-through-the-fritzbox)) each device in the network has a
+`device_tracker`:
+
+1. In the FRITZ!Box's list of network devices, find the camera (by its name or MAC address, which
+   Ring's app shows under the device's health or settings).
+2. In Home Assistant: **Settings**, **Devices & services**, **Entities**, show disabled entities
+   too, and find the `device_tracker` of that device. A new one is often disabled: enable it.
+3. Check it: with the camera plugged in it says **Home**; unplug it, and after a few minutes it says
+   **Away**. Plug it in again.
+4. Put it as `network` into `cameras.yaml`, then `./cave apply`.
+
+It has to be the camera's tracker, not a phone's: the validator refuses one that `presence` in
+`heating.yaml` names. The tracker is local, so it works without internet; the message itself reaches
+a phone only over the internet.
 
 ## 4. What it does
 
@@ -102,6 +126,13 @@ camera and has Home Assistant reload. An error names the camera and the field, a
   message naming the camera. Look in Ring's app. After that last try nothing more is attempted until
   the next change of presence or of Camera paused, a start, a reload of the automations or the
   switch coming back.
+- **With `network`, a camera that is off the network is told:** "Hall is not reachable. Check its
+  power and Wi-Fi." It is sent when nobody is home, **Camera paused** is off and the router has had
+  the camera as away for 15 minutes without a break, also if it was unplugged before you left. A
+  short drop of the Wi-Fi, a restart of the router or of Home Assistant says nothing. It comes once;
+  again only after the camera was back, or after somebody was home and it is still missing when the
+  home is empty again. When the camera is back, the message disappears from the phones, silently.
+  A camera that is on the Wi-Fi but cannot reach Ring is not noticed.
 - **It only looks:** no siren, no lamp, no recording, and it never opens the live picture itself.
   A movement never counts as somebody being home.
 - **A lamp of the lived-in look** ([lamps.md](lamps.md#8-a-lived-in-look-during-a-holiday)) can
@@ -133,7 +164,8 @@ camera and has Home Assistant reload. An error names the camera and the field, a
 ## 5. The dashboard
 
 Each camera has a card on **More**, and on its room's page, saying what the detection does:
-**watching**, **not watching**, **paused**, or **not reachable** while the switch says nothing. A tap
+**watching**, **not watching**, **paused**, or **not reachable** while the switch says nothing or the
+camera's network tracker says it is away. A tap
 opens the live picture; nothing asks the camera for a picture before that. The start view and the
 [wall dashboard](dashboard-and-notifications.md#the-wall-dashboard) show the camera only while
 nobody is home, and also while somebody is home as long as its detection is on, so that a camera that
@@ -170,6 +202,9 @@ or did not, tells when someone was home. Put no time of day or date of that into
 - [ ] Leave, wait for the away delay, and see in Ring's app that detection is on.
 - [ ] Have someone move in front of it while everybody is away (a guest who is not in `presence`):
   the message arrives on each phone, and how long it takes.
+- [ ] With `network`: with everybody away, have someone unplug the camera. After about 20 minutes
+  (and the router's own delay) the message arrives. Have it plugged in again: the message
+  disappears.
 - [ ] Come home: no message about yourself. If there is one, raise `wait_for_arrival`.
 - [ ] Within a minute of being recognised, Ring's app shows detection off.
 - [ ] The live picture opens in the browser, in the phone app and on the wall tablet.
