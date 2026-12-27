@@ -1393,17 +1393,17 @@ that ran before the update runs and nothing the heating needs is wrong:
 | The new release had passed its health check and is checked out (the mark `proven-healthy` beside the record names it), only its end is not recorded | Records it as installed and makes the dashboard. Stops nothing; what is wrong by now, or edited, stays and is told as after any install | Installed | The run |
 | Cut off during a switch that restarts nothing; all in order | Checks out the previous release. Stops nothing | Rolled back | The run |
 | Cut off before the health check had passed; the snapshot cannot be read, and the new release runs in order | Gives it the health check now. Stops nothing | Installed, with the reason | The run |
-| Any other cut-off after the snapshot, also one while rolling back | The full rollback: stop, put back the snapshot, remove Git's stale lock files, check out exactly the previous release, start, wait. The release is marked as failed; `--force` tries it again | Rolled back | The run |
 | The state and the release are back; the start was cut off | Starts what does not run, by itself | Rolled back | The run |
-| **Waits for a service:** as the row before, but a run has ended, and one service does not start | `--recover`: nothing, until its device is there again or another service is lost. Each night: one try, then a look for a newer release. Nothing after `cave down` | Once when it begins, once when it ends | The service that starts, or you take it out of `COMPOSE_PROFILES` |
+| Any other cut-off after the snapshot, also one while rolling back | The full rollback: stop, put back the snapshot, remove Git's stale lock files, check out exactly the previous release, start, wait. The release is marked as failed; `--force` tries it again | Rolled back | The run |
+| **Waits for a service:** the state and the release are back; a run has ended, and one service does not start | `--recover`: nothing, until its device is there again or another service is lost. Each night: one try, then a look for a newer release. Nothing after `cave down` | Once when it begins, once when it ends | The service that starts, or you take it out of `COMPOSE_PROFILES` |
 | The state and the release are back; a run has ended, and nothing runs | Starts the stack, at every run | Every time | The start |
 | **Waits for you:** a run has ended with all in order, but the snapshot not back | Nothing | Once when it begins, once when it ends | You: [Your decision](#your-decision) |
 | A run has ended with the snapshot not back, and not in order | The full rollback again, at every run; the state it replaces is kept as a snapshot | Every time | The rollback, or [you](#giving-up-on-a-way-back) |
 
 The full rollback removes a file the new release added only if its content is the release's own;
 anything else, such as a file of yours at that path, is left in place and named in the message. When
-putting the snapshot back fails half-way, what was moved goes back too, so that the state is always
-one whole. The mark is a symbolic link, which needs no room on a full disk; where not even that can
+putting the snapshot back fails half-way, what that run moved goes back too, so that the state is not
+left mixed. The mark is a symbolic link, which needs no room on a full disk; where not even that can
 be made, the release goes back like any that was cut off. An update cut off after its end was
 recorded is installed, and the next run makes the dashboard.
 
