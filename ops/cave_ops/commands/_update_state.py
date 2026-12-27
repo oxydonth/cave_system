@@ -51,6 +51,9 @@ SNAPSHOTS = _server.SNAPSHOTS_DIR
 KEEP_SNAPSHOTS = 2
 PARTIAL = ".partial"
 
+SUPERSEDED = "superseded by a restore"
+"""In the reason of a release in ``UpdateRecord.failed`` whose update a restore ended."""
+
 # The phases of an update in flight. See docs/operations.md, "Interrupted updates".
 BEFORE_SWITCH = "before-switch"
 """Stopping the stack or taking the snapshot: the checkout and the state are as they were."""
@@ -135,6 +138,18 @@ def load(ctx: Context) -> UpdateRecord:
     )
 
 
+def passed_over(record: UpdateRecord) -> set[str]:
+    """The releases that this server leaves out by its owner's decision, by tag, which nobody
+    waits for (``cave watch``): those whose interrupted update a restore took the place of. The
+    others in ``failed`` are not among them: nobody decided that, and the server is behind as long
+    as nothing newer is installed. Another way to pass over a release adds its own here."""
+    return {
+        tag
+        for tag, failure in record.failed.items()
+        if isinstance(failure, dict) and SUPERSEDED in str(failure.get("reason", ""))
+    }
+
+
 def _postponed(raw: Any) -> dict[str, float] | None:
     """``UpdateRecord.postponed`` as it was written, or ``None``: without both times it says
     nothing."""
@@ -212,7 +227,7 @@ def complete_undo(ctx: Context) -> bool:
         if record.switch is None:
             record.switch = _switch(superseded)
             failure = record.failed.get(record.switch.to_release, {})
-            if "superseded by a restore" in str(failure.get("reason", "")):
+            if SUPERSEDED in str(failure.get("reason", "")):
                 del record.failed[record.switch.to_release]  # its way back records its own
             save(ctx, record)
     marker.unlink(missing_ok=True)

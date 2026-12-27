@@ -193,15 +193,19 @@ silent** (power or internet gone), only something outside it can: [the alarm of 
   so, with no all-clear.
 * `cave watch`, also at every run that is not skipped: once, at once, when the server **no longer
   follows the releases**, which Home Assistant alone tells otherwise. Either a newer release has
-  been waiting for more than three days, whatever the reason: a run postponed or refused it, it
-  failed, or the nightly timer does not run. Not with `CAVE_AUTO_UPDATE=0`, where it waits because
-  you decided so. Or nobody has been able to look for a release for more than three days, also
+  been waiting on this server for more than three days, whatever the reason: a run postponed or
+  refused it, it failed, or the nightly timer does not run. The three days begin when the watch
+  first sees the release here, not at the date in its tag, so releases that come after days
+  without the internet have their three days; of several, the one that has waited longest counts.
+  A release whose interrupted update you ended with a restore is not waited for. Not with
+  `CAVE_AUTO_UPDATE=0`, where a release waits because you decided so; switched on again, the three
+  days begin then. Or nobody has been able to look for a release for more than three days, also
   with `CAVE_AUTO_UPDATE=0`: GitHub does not answer, or neither the nightly update nor the release
-  check runs. And once each when that is over. A release is measured from the end (UTC) of the day
-  in its tag, and both from no earlier than the watch's first run with this release, or its first
-  after a break of more than six hours. The watch asks the checkout and the release file only; it
-  fetches nothing. While the memory cannot be written, those times alone decide, and an alert that
-  is due goes out at every run, saying so, with no all-clear.
+  check runs. And once each when that is over. Both are measured from no earlier than the watch's
+  first run with this release, or its first after a break of more than six hours. The watch asks
+  the checkout and the release file only; it fetches nothing. While the memory cannot be written,
+  what it held before and the release file decide, and an alert that is due goes out at every run,
+  saying so, with no all-clear.
 * `cave update`, `cave backup` and `cave restore`, at once, for each outcome whose message is a
   warning, in addition to the notification: an update rolled back (exit status 2) or left not
   healthy or not running (3); a backup that failed (also for a value in `.env` that cannot be
@@ -317,7 +321,7 @@ What `cave watch` prints (its journal is `journalctl -u cave-watch.service`), an
 | `Host files: the installed units and scripts are the checkout's (N compared)` / `Host files: N of M installed differ from the checkout's: …` | On Debian or Raspberry Pi OS run by systemd only: what `cave status` shows in its line `Host files` ([The host's files](#the-hosts-files)). Differences are alerted once, at once. | Nothing, or the provisioning. |
 | `Alert sent: installed units or scripts differ from the checkout's.` / `…: alerted already.` | Some installed units or scripts are not the checkout's: the alert went out now / earlier. | That alert open, until they are the checkout's (`Alert sent: the host's files are the checkout's again.`). |
 | `Alert sent: a reboot is pending for 3 days.`, `… OS updates are not switched on.`, `… no OS updates for 3 days.` / `…: alerted already.` | The operating system's updates are stuck: the alert went out now / earlier. | That alert open, until the machine has booted (`Alert sent: the pending reboot was made.`) or a run has finished (`Alert sent: OS updates run again.`). |
-| `Releases: v… is newer than the installed v….` / `Releases: no newer one is known here.` | What the fetched tags show. A release that waits is alerted only after three days. | Nothing. |
+| `Releases: v… is newer than the installed v….` / `Releases: no newer one is known here.` | What the fetched tags show. A release that waits is alerted only after three days. With `, and passed over` at its end: a restore ended its interrupted update, and it is not waited for. | Nothing. |
 | `Alert sent: a newer release has waited for 3 days.`, `… no look for a new release for 3 days.` / `…: alerted already.` | The server does not follow the releases: the alert went out now / earlier. | That alert open, until none waits (`Alert sent: no newer release waits any more.`) or somebody looked (`Alert sent: new releases are looked for again.`). |
 | `Whether a newer release waits could not be found out: ….` / `When a release was last looked for could not be judged: ….` | Git, or the release file, could not be read. | The rest of the run goes on. |
 

@@ -53,7 +53,7 @@ from ..paths import Paths, default_data_dir
 from ..records import Stopped, clear_stopped, note_stopped, stopped
 from ..texts import Text, english_only, join, msg, when
 from . import _archives, _releases, _server
-from ._update_state import BEFORE_SWITCH, Switch, complete_undo, now
+from ._update_state import BEFORE_SWITCH, SUPERSEDED, Switch, complete_undo, now
 from ._update_state import load as load_update_record
 from ._update_state import save as save_update_record
 
@@ -465,7 +465,7 @@ def _restore(
             record = load_update_record(ctx)
             record.failed.setdefault(
                 switch.to_release,
-                {"time": now(), "reason": "interrupted, then superseded by a restore"},
+                {"time": now(), "reason": f"interrupted, then {SUPERSEDED}"},
             )
             record.switch = None
             save_update_record(ctx, record)

@@ -14,11 +14,13 @@ import shutil
 
 import pytest
 
+from .conftest import git
 from .test_watch import START, headlines
 
 OLD = "v2026.11.14.1"
 NEW = "v2027.01.14.1"
-"""A release of the day before the watch's first run: it was made by midnight, 8 hours before."""
+"""A release of the day before the watch's first run."""
+LONG_AGO = "v2026.12.20.1"
 NEWER = "v2027.01.19.1"
 DAY = 24
 PROBLEM = "binary_sensor.cave_bad_problem"
@@ -118,15 +120,64 @@ def test_a_release_the_update_does_not_take_is_alerted(server, receiver, days, a
     assert told(receiver) == [WAITS]
 
 
-def test_a_release_is_measured_from_the_end_of_its_own_day(server, receiver, days):
-    """The watch has looked for days when the release appears: it gets its three days."""
+@pytest.mark.parametrize("tag", [NEWER, LONG_AGO], ids=["made that day", "made weeks before"])
+def test_a_release_is_measured_from_when_it_is_known_here(server, receiver, days, at, tag):
+    """The watch has looked for days when the release comes, as after days without the internet:
+    it has its three days before it, whatever date is in its tag."""
     days(0, 4 * DAY)
-    server.release(NEWER)  # of 19 January, which ends 16 hours after the hour 96
+    server.release(tag)
 
-    days(4 * DAY + 4, 4 * DAY + 16 + 3 * DAY)
+    days(4 * DAY + 4, 7 * DAY + 4)
     assert told(receiver) == []
-    days(4 * DAY + 20 + 3 * DAY, 4 * DAY + 24 + 3 * DAY)
+    days(7 * DAY + 8, 7 * DAY + 12)
 
+    assert told(receiver) == [WAITS]
+
+
+def test_a_release_every_day_does_not_hide_that_none_is_installed(server, receiver, days):
+    """The newest is never a day old; the one that has waited longest counts, and each has its
+    own time."""
+    for day in range(4):
+        assert told(receiver) == []
+        server.release(f"v2027.01.{15 + day}.1")
+        days(day * DAY, day * DAY + 20)
+
+    assert told(receiver) == [WAITS]
+
+
+def test_the_time_of_a_release_that_was_withdrawn_does_not_pass_to_the_next(
+    server, receiver, days, at
+):
+    server.release(NEW)
+    days(0, 2 * DAY)
+    server.release("v2027.01.16.1")
+    git("tag", "-d", NEW, cwd=server.origin)
+
+    days(2 * DAY + 4, 5 * DAY + 4)
+    assert told(receiver) == []
+    days(5 * DAY + 8, 5 * DAY + 8)
+
+    assert told(receiver) == [WAITS]
+
+
+@pytest.mark.parametrize("passed_over", [True, False])
+def test_a_release_the_owner_passed_over_is_not_waited_for(server, receiver, days, at, passed_over):
+    """A restore ended its interrupted update; any other failure is not the owner's decision."""
+    server.release(NEW)
+    assert at(0, "update", "--check").code == 0
+    path = server.data / ".cave" / "ops" / "update.json"
+    reason = "interrupted, then superseded by a restore" if passed_over else "it was not healthy"
+    record = json.loads(path.read_text()) if path.exists() else {}
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({**record, "failed": {NEW: {"time": "then", "reason": reason}}}))
+
+    result = days(4, 4 * DAY)
+
+    assert told(receiver) == ([] if passed_over else [WAITS])
+    said = f"Releases: {NEW} is newer than the installed {OLD}"
+    assert said + (", and passed over." if passed_over else ".") in result.out
+    server.release(NEWER)  # it is not passed over
+    days(4 * DAY + 4, 8 * DAY)
     assert told(receiver) == [WAITS]
 
 
@@ -151,6 +202,28 @@ def test_with_automatic_updates_off_a_waiting_release_is_the_owner_s_choice(
 
     assert told(receiver) == []
     assert f"Releases: {NEW} is newer" in result.out
+
+
+def test_switched_on_again_automatic_updates_have_three_days_for_what_is_there(
+    server, receiver, days, ctx
+):
+    ctx.env["CAVE_AUTO_UPDATE"] = "0"
+    server.release(LONG_AGO)
+    days(0, 5 * DAY)
+
+    ctx.env["CAVE_AUTO_UPDATE"] = "1"
+    days(5 * DAY + 4, 8 * DAY + 4)
+    assert told(receiver) == []
+    days(8 * DAY + 8, 8 * DAY + 8)
+    assert told(receiver) == [WAITS]
+
+    ctx.env["CAVE_AUTO_UPDATE"] = "0"  # for a day: what was alerted and the days are forgotten
+    days(8 * DAY + 12, 9 * DAY)
+    ctx.env["CAVE_AUTO_UPDATE"] = "1"
+    days(9 * DAY + 4, 12 * DAY + 4)
+    assert told(receiver) == [WAITS]
+    days(12 * DAY + 8, 12 * DAY + 12)
+    assert told(receiver) == [WAITS, WAITS]
 
 
 def test_a_release_dated_ahead_does_not_count_as_waiting(server, receiver, days):
@@ -206,11 +279,11 @@ def test_a_look_dated_ahead_of_the_clock_is_none(server, receiver, days, at):
     assert told(receiver) == [NO_LOOK]
 
 
-def test_without_a_memory_the_times_alone_decide_and_the_alerts_repeat(
+def test_a_memory_that_cannot_be_written_any_more_decides_and_the_alerts_repeat(
     server, receiver, days, at, monkeypatch
 ):
     server.release(NEW)
-    assert at(0, "update", "--check").code == 0
+    days(0, 0)  # the memory holds since when it waits
 
     def full(*args, **kwargs):
         raise OSError(28, "No space left on device")
@@ -225,6 +298,38 @@ def test_without_a_memory_the_times_alone_decide_and_the_alerts_repeat(
     assert at(4 * DAY + 1, "update").code == 0
     assert at(4 * DAY + 1, "watch").code == 1
     assert told(receiver) == [NO_LOOK, WAITS, NO_LOOK, WAITS], "an all-clear without a memory"
+
+
+def test_without_a_memory_nobody_knows_since_when_a_release_waits(
+    server, receiver, at, monkeypatch
+):
+    server.release(LONG_AGO)
+    assert at(0, "update", "--check").code == 0
+
+    def full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("cave_ops.alert.save_memory", full)
+    for hour in (0, 2 * DAY, 4 * DAY):
+        assert at(hour, "watch").code == 1
+
+    assert told(receiver) == [NO_LOOK]
+
+
+@pytest.mark.parametrize("written", [[1], {NEW: "x"}, {NEW: START + 9e9}, {NEW: None}])
+def test_a_remembered_time_that_says_nothing_counts_from_now(server, receiver, days, at, written):
+    server.release(NEW)
+    days(0, 0)
+    path = server.data / ".cave" / "watch.json"
+    memory = json.loads(path.read_text())
+    assert memory["releases_waiting"] == {NEW: pytest.approx(START, abs=60)}
+    path.write_text(json.dumps({**memory, "releases_waiting": written}))
+
+    days(4, 3 * DAY + 4)
+    assert told(receiver) == []
+    days(3 * DAY + 8, 3 * DAY + 8)
+
+    assert told(receiver) == [WAITS]
 
 
 def test_a_checkout_git_cannot_read_ends_nothing_else_of_the_watch(server, receiver, at):
