@@ -4,7 +4,9 @@ that links to the form. Both are taken back as the readings come in."""
 
 from __future__ import annotations
 
-from datetime import datetime
+import asyncio
+from collections.abc import Callable
+from datetime import datetime, timedelta
 from fractions import Fraction
 from typing import Any
 
@@ -12,11 +14,14 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import persistent_notification as pn
 from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed, async_mock_service
 
 from custom_components.cave_costs.const import POSTPONE
 from custom_components.cave_costs.language import SETTING
 from custom_components.cave_costs.runtime import CostsRuntime, Memory, _memory, parse_reply
+from custom_components.cave_push import SEND_SCHEMA
 from tests.cave_costs.rig import call, start_costs
 from tests.cave_costs.synthetic import at, config_data
 from tools.render_dashboard import markdown_text
@@ -521,3 +526,354 @@ async def test_the_costs_call_no_service_but_the_notify_action_and_notifications
     await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", "1400")
     await answer(hass, "CAVE_COSTS_READING:bedroom_wall|2026-02", "1")
     assert {domain for domain, _service in calls} == {"cave_costs", "notify"}
+
+
+RADIATORS = ["cave_costs_bathroom_towel", "cave_costs_bedroom_wall", "cave_costs_living_window"]
+
+
+class Phone:
+    """``notify.mobile_app_pixel``: records the local time of every call, and fails for the tags
+    in ``broken`` with ``error``, after the message has "arrived" for all the caller can tell."""
+
+    def __init__(self, hass: HomeAssistant, service: str = "mobile_app_pixel") -> None:
+        self.calls: list[tuple[str, datetime]] = []
+        self.broken: set[str] = set()
+        self.error: Exception = ServiceNotFound("notify", service)
+        hass.services.async_register("notify", service, self._send)
+
+    async def _send(self, call: ServiceCall) -> None:
+        tag = call.data["data"]["tag"]
+        self.calls.append((tag, dt_util.now()))
+        if tag in self.broken:
+            raise self.error
+
+    def times(self, tag: str) -> list[tuple[int, int, int]]:
+        return [(when.day, when.hour, when.minute) for sent, when in self.calls if sent == tag]
+
+
+async def turns(until: Callable[[], bool]) -> None:
+    """Turns of the event loop, not time, which the frozen clock holds still."""
+    for _ in range(100):
+        if until():
+            return
+        await asyncio.sleep(0)
+
+
+async def pass_a_day(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, start: datetime, hours: int = 24
+) -> None:
+    for step in range(hours * 12 + 1):
+        await move_to(hass, freezer, start + step * timedelta(minutes=5))
+
+
+async def test_a_vanished_phone_is_tried_four_times_and_then_listed_in_the_ui(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, caplog: pytest.LogCaptureFixture
+) -> None:
+    phone = Phone(hass)
+    await started(hass, "notify.mobile_app_pixel")
+    phone.calls.clear()
+    phone.broken = set(RADIATORS)
+    caplog.clear()
+    await pass_a_day(hass, freezer, at(2026, 2, 1, 9, 0), hours=5)
+    assert REMINDER not in shown(hass)  # still being tried
+    # A reload keeps the count.
+    (entry,) = hass.config_entries.async_entries("cave_costs")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await pass_a_day(hass, freezer, at(2026, 2, 1, 14, 0))
+
+    for tag in RADIATORS:
+        assert phone.times(tag) == [(1, 9, 0), (1, 9, 30), (1, 11, 30), (1, 17, 30)], tag
+    listed = shown(hass)[REMINDER]
+    assert all(f"- {name}" in listed for name in ("Wohnzimmer Fenster", "Schlafzimmer", "Bad"))
+    failures = [r for r in caplog.records if r.getMessage().startswith("Sending the reading")]
+    assert len(failures) == 12
+    assert sum(bool(r.exc_info) for r in failures) == 3  # the first of each radiator
+    # A restart empties the notifications: shown again. A reading takes its radiator off.
+    pn.async_dismiss(hass, REMINDER)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await move_to(hass, freezer, at(2026, 2, 2, 15, 0))
+    assert REMINDER in shown(hass)
+    await call(hass, "record_reading", radiator="bathroom_towel", value=570)
+    assert "- Bad" not in shown(hass)[REMINDER]
+
+
+async def test_no_request_is_tried_again_at_night(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    phone = Phone(hass)
+    await started(hass, "notify.mobile_app_pixel", reminder={"day": 1, "time": "21:00"})
+    phone.calls.clear()
+    phone.broken = set(RADIATORS)
+    await pass_a_day(hass, freezer, at(2026, 2, 1, 21, 0))
+
+    assert phone.times(RADIATORS[0]) == [(1, 21, 0), (1, 21, 30), (2, 6, 0), (2, 12, 0)]
+
+
+async def test_a_request_that_may_have_arrived_is_not_asked_twice_and_is_listed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    phone = Phone(hass)
+    await started(hass, "notify.mobile_app_pixel")
+    phone.calls.clear()
+    phone.broken = {"cave_costs_bedroom_wall"}
+    phone.error = HomeAssistantError("timed out")
+    await pass_a_day(hass, freezer, at(2026, 2, 1, 9, 0))
+
+    assert sorted(tag for tag, _when in phone.calls) == RADIATORS  # one each, the whole day
+    listed = shown(hass)[REMINDER]
+    assert "- Schlafzimmer" in listed
+    assert "Wohnzimmer" not in listed
+
+
+@pytest.mark.parametrize(
+    ("error", "counts"),
+    [
+        (ServiceNotFound("notify", "mobile_app_pixel"), False),
+        (HomeAssistantError("timed out"), True),
+    ],
+)
+async def test_an_answer_counts_unless_the_request_certainly_did_not_leave(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, error: Exception, counts: bool
+) -> None:
+    phone = Phone(hass)
+    await started(hass, "notify.mobile_app_pixel")
+    phone.broken = {"cave_costs_bedroom_wall"}
+    phone.error = error
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 0))
+    before = readings(hass)
+    await answer(hass, "CAVE_COSTS_READING:bedroom_wall|2026-02", "860")
+    assert (readings(hass) != before) is counts
+    if not counts:
+        phone.broken = set()
+        await move_to(hass, freezer, at(2026, 2, 1, 9, 30))  # tried again, and sent
+        await answer(hass, "CAVE_COSTS_READING:bedroom_wall|2026-02", "860")
+        assert readings(hass) != before
+
+
+async def test_a_request_that_was_answered_later_and_then_fails_was_still_asked(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The first notification is still on the phone when the one after "Later" does not leave."""
+    phone = Phone(hass)
+    await started(hass, "notify.mobile_app_pixel")
+    phone.calls.clear()
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 0))
+    await answer(hass, "CAVE_COSTS_LATER:bedroom_wall|2026-02", None)
+    phone.broken = {"cave_costs_bedroom_wall"}
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 0) + POSTPONE)
+    assert len(phone.times("cave_costs_bedroom_wall")) == 2
+    before = readings(hass)
+    await answer(hass, "CAVE_COSTS_READING:bedroom_wall|2026-02", "860")
+    assert readings(hass) != before
+
+
+async def test_a_request_that_failed_and_then_went_is_not_listed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    phone = Phone(hass)
+    await started(hass, "notify.mobile_app_pixel")
+    phone.calls.clear()
+    phone.broken = {"cave_costs_bedroom_wall"}
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 0))
+    phone.broken = set()
+    await pass_a_day(hass, freezer, at(2026, 2, 1, 9, 5))
+
+    assert phone.times("cave_costs_bedroom_wall") == [(1, 9, 0), (1, 9, 30)]
+    assert len(phone.calls) == 4
+    assert REMINDER not in shown(hass)
+
+
+async def test_what_cave_push_took_is_not_sent_again_on_top(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """It raises what it did not expect to the caller too, and repeats the message itself."""
+    pushed: list[ServiceCall] = []
+
+    async def push(call: ServiceCall) -> None:
+        pushed.append(call)
+        raise RuntimeError("an answer that cannot be read")
+
+    hass.services.async_register("cave_push", "send", push)
+    hass.states.async_set("cave_push.ready", "on", {"later": True})
+    await started(hass, "notify.mobile_app_pixel")
+    pushed.clear()
+    await pass_a_day(hass, freezer, at(2026, 2, 1, 9, 0))
+
+    assert len(pushed) == 3
+    assert REMINDER not in shown(hass)
+
+
+async def test_a_target_that_cave_push_refuses_is_listed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    async def push(call: ServiceCall) -> None:
+        raise AssertionError("refused before it is called")
+
+    hass.services.async_register("cave_push", "send", push, schema=SEND_SCHEMA)
+    hass.states.async_set("cave_push.ready", "on", {"later": True})
+    await started(hass, "notify.mobile_app_pixel-8")
+    await pass_a_day(hass, freezer, at(2026, 2, 1, 9, 0))
+
+    listed = shown(hass)[REMINDER]
+    assert all(f"- {name}" in listed for name in ("Wohnzimmer Fenster", "Schlafzimmer", "Bad"))
+
+
+async def test_a_reload_while_a_request_is_on_its_way_asks_nobody_twice(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    sent: list[str] = []
+    entered, released = asyncio.Event(), asyncio.Event()
+
+    async def send(call: ServiceCall) -> None:
+        sent.append(call.data["data"]["tag"])
+        if len(sent) == 1:
+            entered.set()
+            await released.wait()
+
+    await started(hass, "notify.mobile_app_pixel")
+    hass.services.async_register("notify", "mobile_app_pixel", send)
+    freezer.move_to(at(2026, 2, 1, 9, 0))
+    async_fire_time_changed(hass)
+    await turns(entered.is_set)
+    (entry,) = hass.config_entries.async_entries("cave_costs")
+    old = entry.runtime_data
+    reload = hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))
+    await turns(lambda: False)
+    released.set()
+    assert await reload
+    # The stopped costs asked no other radiator, which could take longer than a stop waits.
+    assert [r for r, month in old.memory.sent.items() if month == "2026-02"] == ["living_window"]
+    await hass.async_block_till_done()
+    await pass_a_day(hass, freezer, at(2026, 2, 1, 9, 5), hours=8)
+
+    assert sorted(sent) == RADIATORS
+
+
+@pytest.mark.parametrize("answered", ["value", "later"])
+async def test_an_answer_during_a_reload_is_kept(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, answered: str
+) -> None:
+    """The request has reached the phone while the send still waits, and the costs are reloaded."""
+    sent: list[str] = []
+    entered, released = asyncio.Event(), asyncio.Event()
+
+    async def send(call: ServiceCall) -> None:
+        if call.data["message"] == "clear_notification":
+            return
+        sent.append(call.data["data"]["tag"])
+        if len(sent) == 1:
+            entered.set()
+            await released.wait()
+
+    await started(hass, "notify.mobile_app_pixel")
+    hass.services.async_register("notify", "mobile_app_pixel", send)
+    freezer.move_to(at(2026, 2, 1, 9, 0))
+    async_fire_time_changed(hass)
+    await turns(entered.is_set)
+    (entry,) = hass.config_entries.async_entries("cave_costs")
+    reload = hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))
+    await turns(lambda: False)
+    action = "CAVE_COSTS_READING" if answered == "value" else "CAVE_COSTS_LATER"
+    data = {"action": f"{action}:living_window|2026-02", "reply_text": "1400"}
+    hass.bus.async_fire("mobile_app_notification_action", data)
+    await turns(lambda: False)
+    released.set()
+    assert await reload
+    await hass.async_block_till_done()
+
+    kept = entry.runtime_data
+    if answered == "value":
+        assert "1400" in str(kept.ledger.to_json())
+    else:
+        assert "living_window" in kept.memory.postponed
+    # A reading starts a check of its own; no radiator is asked twice by it either.
+    assert sorted(sent) == RADIATORS
+
+
+async def test_after_a_reload_an_answer_is_heard_once(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    phone = async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 0))
+    (entry,) = hass.config_entries.async_entries("cave_costs")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    phone.clear()
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", "no number")
+    assert [call.data["data"]["tag"] for call in phone] == ["cave_costs_living_window"]
+
+
+async def test_costs_that_have_stopped_save_nothing_over_the_next_ones(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    await started(hass, "")
+    (entry,) = hass.config_entries.async_entries("cave_costs")
+    old = entry.runtime_data
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await call(hass, "record_reading", radiator="bathroom_towel", value=570)
+    assert "570" in str(hass_storage[old.store.key])
+    await old._save()
+    assert "570" in str(hass_storage[old.store.key])
+
+
+async def test_later_pressed_while_the_request_is_on_its_way_is_kept(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    sent: list[str] = []
+    entered, released = asyncio.Event(), asyncio.Event()
+    slow = False
+
+    async def send(call: ServiceCall) -> None:
+        sent.append(call.data["data"]["tag"])
+        if slow and sent[-1] == "cave_costs_living_window":
+            entered.set()
+            await released.wait()
+
+    hass.services.async_register("notify", "mobile_app_pixel", send)
+    await started(hass, "notify.mobile_app_pixel")
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 0))
+    await answer(hass, "CAVE_COSTS_LATER:living_window|2026-02", None)
+    sent.clear()
+    slow = True
+    freezer.move_to(at(2026, 2, 1, 9, 0) + POSTPONE)
+    async_fire_time_changed(hass)
+    await turns(entered.is_set)
+    hass.bus.async_fire(
+        "mobile_app_notification_action", {"action": "CAVE_COSTS_LATER:living_window|2026-02"}
+    )
+    await turns(lambda: False)  # the press is handled while the request is still out
+    slow = False
+    released.set()
+    await hass.async_block_till_done()
+    assert sent == ["cave_costs_living_window"]
+
+    again = at(2026, 2, 1, 9, 0) + POSTPONE + POSTPONE
+    await move_to(hass, freezer, again - timedelta(minutes=5))
+    assert len(sent) == 1
+    await move_to(hass, freezer, again)
+    assert len(sent) == 2
+    # Handed over, the postponement is gone: not at every check from then on.
+    await move_to(hass, freezer, again + timedelta(minutes=5))
+    assert len(sent) == 2
+
+
+async def test_requests_go_through_cave_push_with_their_text_field(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    direct = async_mock_service(hass, "notify", "mobile_app_pixel")
+    pushed = async_mock_service(hass, "cave_push", "send")
+    hass.states.async_set("cave_push.ready", "on", {"later": True})
+    await started(hass, "notify.mobile_app_pixel")
+    pushed.clear()
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+
+    assert direct == []
+    assert [call.data["action"] for call in pushed] == ["notify.mobile_app_pixel"] * 3
+    sent = pushed[0].data["data"]
+    assert sent["title"]
+    assert sent["message"]
+    assert sent["data"]["tag"] == "cave_costs_living_window"
+    assert sent["data"]["actions"][0]["behavior"] == "textInput"

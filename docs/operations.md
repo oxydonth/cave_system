@@ -19,6 +19,9 @@ sudo -u cave ./cave status
 It shows the installed release, whether the stack is healthy, the last update's result, failed
 releases, the last backup, and whether `heating.yaml` has changes that were not applied.
 
+A lost phone, a password that somebody knows, a stolen server or a backup in the wrong hands:
+[when-a-secret-leaks.md](when-a-secret-leaks.md).
+
 ## A notification arrived: what now?
 
 Find the start of the message in the left column.

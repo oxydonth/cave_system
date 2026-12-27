@@ -981,3 +981,34 @@ def test_write_atomic_gives_the_file_its_mode(tmp_path):
 
     assert stat.S_IMODE(target.stat().st_mode) == 0o644
     assert target.read_bytes() == b"{}\n"
+
+
+# ---------------------------------------------------- restore: the logins of the backup's day
+OLD_LOGINS = (
+    "It brought back the passwords and sign-ins of the backup's day: change again what you changed "
+    "in Home Assistant or on the server since, enter again what you changed at the FRITZ!Box, a "
+    "device or a provider, and end a lost phone's sign-in again (docs/when-a-secret-leaks.md)."
+)
+
+
+@pytest.mark.parametrize("options", [(), ("--no-start",)])
+def test_a_restore_says_that_the_old_logins_are_back(server, run_cave, backups, options):
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+
+    result = run_cave("restore", str(archive), *options)
+
+    assert result.code == 0, result.err
+    assert result.out.count(OLD_LOGINS) == 1
+
+
+def test_an_undo_does_not_say_that_the_old_logins_are_back(server, run_cave, backups):
+    """It puts back the state from before the restore, with the logins that are in use."""
+    _, _, restored = unhealthy_restore(server, run_cave, backups)
+    assert OLD_LOGINS in restored.err
+    server.stack.unhealthy.discard(FIRST)
+
+    undone = run_cave("restore", "--undo")
+
+    assert undone.code == 0, undone.err
+    assert "sign-ins" not in undone.out + undone.err
