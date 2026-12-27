@@ -69,7 +69,8 @@ def choose(
     stand_in = tmp_path / "bin" / "gh"
     stand_in.parent.mkdir(exist_ok=True)
     stand_in.write_text(
-        f'#!/bin/sh\nprintf \'%s\\n\' "$@" > "{tmp_path}/args"\ncat "{tmp_path}/pages.json"\nexit {gh_status}\n'
+        f'#!/bin/sh\nprintf \'%s\\n\' "$@" > "{tmp_path}/args"\n'
+        f'cat "{tmp_path}/pages.json"\nexit {gh_status}\n'
     )
     stand_in.chmod(0o755)
     facts = tmp_path / "run" / "facts"
