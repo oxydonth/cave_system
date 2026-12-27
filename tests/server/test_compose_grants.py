@@ -22,7 +22,8 @@ CAPABILITIES: dict[tuple[str, str], dict[str, str]] = {
     ("compose.yaml", "homeassistant"): {
         "DAC_OVERRIDE": "root in the container writes into the service user's state directory and "
         "reads its files of mode 0600 (the applied costs, the token)",
-        "CHOWN": "`cave bootstrap` gives the script token to the service user",
+        "CHOWN": "`cave bootstrap` gives the script token to the service user, and SQLite gives "
+        "the recorder's new -wal and -shm the database's owner",
         "FOWNER": "`cave bootstrap` corrects the mode of a token file that is the service user's",
     },
     ("compose.yaml", "mosquitto"): {

@@ -1421,6 +1421,13 @@ login comes first, in a release of its own (step 1), and the client uses it in a
 
 ## Restoring a backup
 
+**Restore only with `cave restore`, never with Home Assistant's own restore** (**Settings**, **System**,
+**Backups**, or the welcome page of a new installation). That one cannot work here:
+`configuration.yaml` is mounted into the container from the checkout, so Home Assistant cannot
+replace it and stops with `Resource busy`, after it has already deleted part of the state. If it
+happened, put back the last backup of `cave` as described here:
+`cd /opt/cave && sudo ./cave restore /var/backups/cave/cave-backup-….tar.gz`.
+
 `sudo ./cave restore ARCHIVE` checks the whole archive first, then stops the stack, puts back
 the state, `.env` and, if the archive holds one, `compose.override.yaml`, checks the applied copies
 with this release's validators, and starts the stack. The `.env` from before is copied to `.env.before-restore-<time>` (`-2`, `-3` … added for a second restore within the same second) and `.env` is then
@@ -2056,32 +2063,61 @@ Assistant's:
 
 | Service | Capabilities | What needs them | Root file system |
 |---|---|---|---|
-| `homeassistant` | `DAC_OVERRIDE`, `CHOWN`, `FOWNER` | It runs as root in its container and reads and writes the state directory, which is the service user's; `./cave bootstrap` gives the script token to the service user and corrects its mode | Writable: Home Assistant installs into it the Python packages of an integration that the image lacks |
+| `homeassistant` | `DAC_OVERRIDE`, `CHOWN`, `FOWNER` | It runs as root in its container and reads and writes the state directory, which is the service user's; `./cave bootstrap` gives the script token to the service user (`CHOWN`) and corrects its mode (`FOWNER`); the recorder's new `-wal` and `-shm` files get the database's owner (`CHOWN`) | Writable: Home Assistant installs into it the Python packages of an integration that the image lacks |
 | `homeassistant` with `compose.bluetooth.yaml` | also `NET_ADMIN`, `NET_RAW` | [Bluetooth](bluetooth-sensors.md#3-bluetooth-for-home-assistant) | As above |
 | `mosquitto` | `CHOWN`, `DAC_OVERRIDE`, `SETUID`, `SETGID` | Its start only: it makes the access control list's copy and its state its own, then becomes its own user, who has none | Read-only; `/mosquitto` in memory |
 | `zigbee2mqtt` | `DAC_OVERRIDE` | It runs as root in its container and writes into the state directory | Read-only; `/tmp` in memory |
 | `wmbusmeters` | `DAC_OVERRIDE` | It reads the meter files, which are the service user's ([costs.md](costs.md)) | Read-only; `/tmp` in memory |
 | `sim` (the demo only) | None | | Read-only |
 
-`tests/server/test_compose_grants.py` holds the list with the reason of each. The pipeline and the
-server rehearsal compare it with what the kernel says of the running processes, and look for
-refused operations in the logs (`tests/server/container_rights.py`).
+`tests/server/test_compose_grants.py` holds the list with the reason of each and compares it with the
+Compose files. `tests/server/container_rights.py` compares what those ask for with what the kernel
+says of the running processes, and looks for refused operations in the logs: for Home Assistant and
+the broker in the pipeline's stack check, its demo and the server rehearsal, for the simulator and
+wmbusmeters in the demo only. Zigbee2MQTT has no coordinator in the pipeline and ends at its start,
+so only its log is looked at there, not its processes.
 
-An update from a release before this list makes the containers anew with these rights and needs
-nothing from you; the files they write have the same owners and modes as before, so a rollback to
-the older release starts on them too. If a service does not become healthy with them, the update is
-rolled back as after any other failure.
+An update from a release before this list makes the containers anew with these rights. **It needs
+nothing from you if Home Assistant has only what the guides of this repository set up**; otherwise
+read the next section before it. The files the containers write have the same owners and modes as
+before, so a rollback to the older release starts on them too. If a service does not become healthy
+with the new rights, the update is rolled back as after any other failure.
 
-If an integration you added needs more, its error in Home Assistant's log says `Operation not
-permitted`. One that listens to raw network packets needs `NET_RAW`, for example. Give it in
-`/opt/cave/compose.override.yaml`, which Compose merges into the list, then run
-`sudo -u cave ./cave up`:
+### An integration you added that sends raw packets
 
-```yaml
-services:
-  homeassistant:
-    cap_add: [NET_RAW]
-```
+Until this list, Home Assistant's container had `NET_RAW` from Docker's defaults, also without
+Bluetooth; now it has it only with `compose.bluetooth.yaml`. Three integrations that no guide here
+sets up need it, and none of them writes an error into Home Assistant's log without it:
+
+| Integration | Without `NET_RAW` |
+|---|---|
+| Ping (ICMP) | Its connectivity sensor is off and its `device_tracker` says `not_home`, unless the server lets every group send pings: `cat /proc/sys/net/ipv4/ping_group_range` begins with `0`, as in `0 2147483647`. With `1 0`, the kernel's default, it does not |
+| Nmap Tracker | `nmap` ends with `Couldn't open a raw socket`; the scan finds nothing and the devices it knew become `not_home` |
+| Wake on LAN, as a switch in YAML with a `host` | It pings the host, as Ping does, so its state stays off; it still wakes the device. The button that the web interface adds pings nothing and needs nothing |
+
+**If one of these trackers stands under `presence:` in `heating.yaml`, the heating then takes that
+person to be away, although they are at home. The update still counts as healthy and is not rolled
+back.** So whoever added one of the three gives Home Assistant `NET_RAW` before the update; it changes
+nothing under the older release. `ls -l /opt/cave/compose.override.yaml` says how:
+
+* It is a link to `compose.bluetooth.yaml`: there is nothing to do, that file gives `NET_RAW` already.
+  Do not edit it through the link: it is a tracked file, and an update refuses a
+  [changed checkout](#local-changes).
+* It is a file of your own: add the `cap_add` line below to its `homeassistant` service.
+* There is none: create it (`sudo -u cave nano /opt/cave/compose.override.yaml`) with
+
+  ```yaml
+  services:
+    homeassistant:
+      cap_add: [NET_RAW]
+  ```
+
+Compose merges it into the list; `cd /opt/cave && sudo -u cave ./cave up` puts it into effect.
+After the update `cave status` shows a line `Raw packets` when Home Assistant has an entry of Ping
+or Nmap Tracker that cannot work as the container is; it does not see a switch written in YAML.
+
+Another right that an integration you added lacks usually shows in Home Assistant's log as
+`Operation not permitted`, and is given in the same way.
 
 ## The server's own updates
 

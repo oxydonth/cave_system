@@ -76,10 +76,15 @@ services:
     # Home Assistant runs as root in its container, but the state is the service user's and holds
     # files and directories only their owner may open: DAC_OVERRIDE reads and writes them. CHOWN
     # and FOWNER are for `./cave bootstrap`, which runs in a container of this service, gives the
-    # script token to the service user and corrects its mode (tools/bootstrap.py). Nothing here
-    # opens a raw socket (compose.bluetooth.yaml adds NET_RAW where Bluetooth is) or a port below
-    # 1024, becomes another user or makes a device node: none is needed, also not in the request
-    # directory, where the server opens nothing but a regular file anyway (concept section 4.6).
+    # script token to the service user and corrects its mode (tools/bootstrap.py). CHOWN is also
+    # for the recorder: SQLite gives the new `-wal` and `-shm` beside the database its owner.
+    # NET_RAW, one of Docker's default capabilities, goes with the rest: nothing the guides set
+    # up opens a raw socket, except Bluetooth, for which compose.bluetooth.yaml adds it. The
+    # integrations Ping and Nmap Tracker need it, and then report `not_home` without an error; who
+    # added one gives it back in compose.override.yaml (docs/operations.md says how). Nothing
+    # opens a port below 1024, becomes another user or makes a device node either, also not in the
+    # request directory, where the server opens nothing but a regular file anyway (concept section
+    # 4.6).
     # The root file system stays writable: Home Assistant installs into it the Python packages of
     # an integration that the image lacks.
     cap_drop: [ALL]

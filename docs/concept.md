@@ -331,6 +331,7 @@ Each command is its own module, so work packages add commands without touching e
   A failed regeneration is notified once per release and changes no outcome; a reload that Home Assistant does not take is said in the journal and tried again by the next run.
   `update --check`, the release check, fetches the release tags and writes the release file without installing or stopping anything, as the service user; `update --request`, the request service, carries out a request from Home Assistant, an install of exactly the release it showed or a check (4.6).
   `status` also shows the newest available release, whether the Install button is set up, and the last request, and, when an entry of the FRITZ! integrations in Home Assistant has another address than `CAVE_FRITZ_HOST`, both addresses; a name and the number it resolves to are the same one.
+  When Home Assistant has an entry of an integration that sends raw packets (Ping, Nmap Tracker) and its container has no `NET_RAW`, a line `Raw packets` says so (section 10).
 - **`backup`, `restore`.** Archives and restores the state, `.env` and the local `compose.override.yaml`; `backup` keeps the archives by the rules of section 11, makes room for the new one and records what it saw (4.2).
   A restore completes the broker's logins as `update` does, under the lock it holds, so that a backup from before them ends with every login.
 - **`offsite`.** Run by a timer at 04:15, only where set up (section 11, `docs/offsite.md`): encrypts the newest finished backup with `age` for the owner's key, uploads it with `rclone` as the user `cave-offsite` under a temporary name, reads it back, compares its checksum, renames it, then deletes what the retention does not keep; once a month and with `--check` it downloads the newest file and unpacks and checks it in a private directory.
@@ -2857,8 +2858,9 @@ flowchart LR
   Only administrators can press Install, which Home Assistant enforces itself; a check for a new release, which changes nothing, is open to every user, at most once a minute.
 - Every container drops all capabilities and adds back only those its start or its work needs, and no process in one can gain another (`no-new-privileges`).
   Home Assistant keeps `DAC_OVERRIDE`, `CHOWN` and `FOWNER`, the broker `CHOWN`, `DAC_OVERRIDE`, `SETUID` and `SETGID` until it has become its own user, who has none, and Zigbee2MQTT and wmbusmeters `DAC_OVERRIDE`.
+  Without Bluetooth none has `NET_RAW`, one of Docker's defaults: nothing the guides set up needs it, but Ping and Nmap Tracker, which an owner may add, report `not_home` without it, and `cave status` says so.
   Their root file systems are read-only, except Home Assistant's, which installs into it the Python packages of an integration that its image lacks.
-  `docs/operations.md` ("The containers' rights") gives the reason of each, and a test holds the list.
+  `docs/operations.md` ("The containers' rights") gives the reason of each and says how to add one for an integration of one's own, and a test holds the list.
 - Home Assistant's container gets no Bluetooth unless the owner links `compose.bluetooth.yaml` as `compose.override.yaml` for Bluetooth room sensors (section 11).
   It then reaches the host's system bus as root and has `NET_ADMIN` on the host's network, which Home Assistant's documentation asks for; such a container counts as root on the server, so this is a choice for the owner, made in the guide (`docs/bluetooth-sensors.md`) and not by any default.
   An ESP32 as a Bluetooth proxy needs none of it.

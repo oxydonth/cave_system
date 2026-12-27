@@ -34,6 +34,10 @@ With ``CAVE_FRITZ_HOST`` set, the line ``FRITZ!Box`` appears when an entry of th
 integrations in Home Assistant has another address than ``.env``, and names both; it does not
 change the exit status. A name and the number it resolves to are the same address.
 
+The line ``Raw packets`` appears when Home Assistant has an entry of an integration that sends raw
+network packets and its container, as Compose merges it, has no ``NET_RAW``: such a tracker says
+``not_home`` without an error. It does not change the exit status either.
+
 The line ``Host files`` says whether the units of ``scripts/systemd/`` and the scripts of
 ``scripts/host/`` that ``scripts/provision-host.sh`` installed are the checkout's, and names those
 that differ (``_host_files.py``); an update changes the checkout and nothing on the host. It does
@@ -54,7 +58,7 @@ from urllib.parse import urlsplit
 from .. import alert, integrations, nofollow, offsite, retention, silence
 from ..context import Context
 from ..errors import CaveError
-from ..health import check_health
+from ..health import DOCKER_TIMEOUT, check_health
 from ..lock import held_by
 from ..records import ahead_of_clock, stopped
 from . import _archives, _places, _releases, _server
@@ -196,6 +200,9 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     box = _fritz(ctx)
     if box is not None:
         _line(ctx, "FRITZ!Box", box)
+    raw = _raw_packets(ctx)
+    if raw is not None:
+        _line(ctx, "Raw packets", raw)
     _line(ctx, "OS updates", _os_updates(ctx))
     files = _host_files(ctx)
     if files is not None:
@@ -282,6 +289,54 @@ def _fritz(ctx: Context) -> str | None:
         f"{uses} in Home Assistant, and .env says CAVE_FRITZ_HOST={wanted}.{hint} Set the "
         "right one there: Settings, Devices & services, the integration, the entry's menu, "
         "Reconfigure"
+    )
+
+
+# The integrations with an entry that send raw packets. Wake on LAN is not among them: its entry
+# is a button that pings nothing; only its switch in YAML does.
+_RAW = {"ping": "Ping (ICMP)", "nmap_tracker": "Nmap Tracker"}
+PING_GROUPS = Path("/proc/sys/net/ipv4/ping_group_range")
+
+
+def _root_may_ping() -> bool:
+    """Whether the kernel lets root's group send pings without ``NET_RAW``. Home Assistant is on the
+    host's network, so the host's setting is its container's."""
+    try:
+        lowest, highest = map(int, PING_GROUPS.read_text(encoding="ascii").split())
+    except (OSError, ValueError):
+        return False
+    return lowest <= 0 <= highest
+
+
+def _raw_packets(ctx: Context) -> str | None:
+    """The line about integrations that need ``NET_RAW`` in a container without it; ``None`` when
+    there is none. Whatever goes wrong in looking is said there and changes nothing else."""
+    try:
+        stored = json.loads(nofollow.read_bytes(ctx.paths.config_entries, ctx.paths.data))
+        used = {
+            entry["domain"]
+            for entry in stored["data"]["entries"]
+            if entry.get("source") != "ignore" and not entry.get("disabled_by")
+        }
+        if _root_may_ping():
+            used.discard("ping")
+        names = [name for domain, name in _RAW.items() if domain in used]
+        if not names:
+            return None
+        merged = ctx.compose("config", "--format", "json", timeout=DOCKER_TIMEOUT)
+        if not merged.ok:
+            return "could not be looked at: `docker compose config` failed"
+        added = json.loads(merged.stdout)["services"]["homeassistant"].get("cap_add") or []
+    except FileNotFoundError:
+        return None  # Home Assistant has not run yet
+    except Exception as error:  # the type only: an exception's text could quote the entry
+        return f"could not be looked at: {type(error).__name__}"
+    if {"NET_RAW", "CAP_NET_RAW", "ALL"} & {str(name).upper() for name in added}:
+        return None
+    return (
+        f"Home Assistant uses {' and '.join(names)}, but its container has no NET_RAW: what it "
+        "tracks can show as away although it is there. docs/operations.md, \"The containers' "
+        'rights", says how to give it'
     )
 
 
