@@ -196,6 +196,8 @@ ROWS: Final[tuple[Row, ...]] = (
     _file("cameras", "docs/cameras.md"),
     _in_file("camera_live", "cameras", "cameras: live", "docs/cameras.md",
              path=("cameras", "*", "live")),
+    _in_file("camera_offline", "cameras", "cameras: network", "docs/cameras.md",
+             path=("cameras", "*", "network")),
     _file("bins", "docs/bins.md", runs="sensor.cave_bins"),
     _in_file("bins_form", "bins", "form", "docs/bins.md"),
     _file("dwd", "docs/weather-warnings.md", runs="sensor.cave_weather_warnings"),
@@ -701,6 +703,7 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
     "cameras.CAMERA_KEYS": {
         **_no(_NAMING, "id name motion motion_type detection room"),
         "live": "camera_live",
+        "network": "camera_offline",
     },
     "cameras.Camera": "read from CAMERA_KEYS",
     "cameras.Cameras": "read from TOP_KEYS",
@@ -755,7 +758,7 @@ HELPERS: Final[Mapping[str, str]] = {
         "input_button.cave_everything_off input_button.cave_good_night input_button.cave_tv_off "
         "input_button.cave_tv_on",
     ),
-    **_no("what the system itself keeps", "input_text.cave_tv_parcels"),
+    **_no("what the system itself keeps", "input_text.cave_camera_told input_text.cave_tv_parcels"),
 }
 
 VARIABLES: Final[Mapping[str, str]] = {

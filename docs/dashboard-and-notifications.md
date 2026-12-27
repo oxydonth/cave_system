@@ -121,7 +121,8 @@ unavailable and switches nothing. A home without `lamps.yaml` has neither the he
 
 **The cameras' cards.** Only with `cave/cameras.yaml` (concept section 20,
 [cameras.md](cameras.md)): on "More", the heading "Cameras" with a card per camera saying
-"watching", "not watching", "paused" or "not reachable", the tile "Camera paused" and the sentence
+"watching", "not watching", "paused" or "not reachable" (also while the camera's `network` tracker
+says it is away), the tile "Camera paused" and the sentence
 that it is no alarm system; on the page of the room a camera names, the same; on the start view,
 each camera's card while nobody is home, and also while somebody is home as long as its detection
 is on. A tap on a card opens the live view of the camera's
@@ -1310,7 +1311,9 @@ second push. The Shelly's device can also appear under **Device unavailable** af
 **Camera** (only with `cave/cameras.yaml`, concept section 20.3): while nobody is home, "Hall saw a
 movement at 14:30.", once somebody has had `wait_for_arrival` to be recognised and has not been, at
 most one per `quiet_for` and camera (C4, C5); and, when a camera's motion detection could not be
-switched, one message naming it (C3). Title "Camera", tags `cave_camera_motion_<id>` and
+switched, one message naming it (C3); and, with `network`, one
+when the camera is off the network while nobody is home, taken off again silently when it is back
+(C10, tag `cave_camera_offline_<id>`). Title "Camera", tags `cave_camera_motion_<id>` and
 `cave_camera_detection_<id>`, to the helper's phone or to each of the file's `recipients`. No
 message says whether anybody is home ([cameras.md](cameras.md#4-what-it-does)).
 

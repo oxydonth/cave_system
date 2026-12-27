@@ -382,8 +382,9 @@ class CaveWallCard extends HTMLElement {
       out.push(`<button class="act glass ${on ? "lit" : ""} ${spans[i] === 2 ? "small" : ""}" style="grid-column:span ${spans[i]}" data-lamp="${esc(l.entity)}" aria-pressed="${!!on}"><i><ha-icon icon="mdi:floor-lamp"></ha-icon></i><span>${esc(l.name)}<small>${esc(on ? this._t("on") : s && s.state === "off" ? this._t("off") : this._t("unreachable"))}</small></span></button>`); });
     const act = (attr, icon, label, small) => out.push(`<button class="act glass" style="grid-column:span 3" ${attr}><i><ha-icon icon="${icon}"></ha-icon></i><span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</span></button>`);
     const empty = this._st(c.occupied)?.state === "off", paused = this._st(c.camera_pause)?.state === "on";
-    (c.cameras || []).forEach(k => { const s = this._st(k.detection)?.state;
-      if (!empty && s !== "on") return;  // while somebody is home only a camera that still watches; nothing is loaded before a tap
+    (c.cameras || []).forEach(k => { let s = this._st(k.detection)?.state;
+      if (!empty && s !== "on") return;  // at home only if still watching; no load before a tap
+      if (this._st(k.network)?.state === "not_home") s = "";
       act(k.live ? `data-more="${esc(k.live)}"` : "", "mdi:cctv", k.name, this._t(s === "on" ? "watching" : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); }); if (c.tv) out.push("<cave-tv-card></cave-tv-card>");
     if (c.home_mode) {
       const go = `data-go="${esc(c.settings_path)}"`;

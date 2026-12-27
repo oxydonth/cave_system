@@ -150,6 +150,7 @@ def _everything(golden: dict[str, Home]) -> Home:
                 "motion": "event.study_camera_motion",
                 "detection": "switch.study_camera_motion_detection",
                 "live": "camera.study_camera_live_view",
+                "network": "device_tracker.study_camera",
                 "room": "study",
             }
         ],

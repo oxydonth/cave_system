@@ -387,6 +387,11 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Shows the camera's live picture on the dashboard.",
         "Zeigt das Live-Bild der Kamera auf dem Dashboard.",
     ),
+    "extras_camera_offline_name": _("Camera not reachable", "Kamera nicht erreichbar"),
+    "extras_camera_offline_what": _(
+        "After leaving, tells when the camera has no power or Wi-Fi.",
+        "Meldet nach dem Gehen, wenn die Kamera ohne Strom oder WLAN ist.",
+    ),
     "extras_bins_name": _("Bin days", "Müllabfuhr"),
     "extras_bins_what": _(
         "Says which bin goes out, from the city's calendar.",
