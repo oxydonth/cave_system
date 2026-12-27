@@ -131,6 +131,9 @@ class RoomConfig:
     # temperature_sensor, by at most sensor_correction_max either way.
     sensor_correction: bool = False
     sensor_correction_max: float = 3.0
+    # Concept section 5.13: true sends a room far below its target the target plus
+    # sensor_correction_max at once, and begins a warm-up with the correction that last held it.
+    full_warmup: bool = False
     # Concept section 5.1 and 5.3, row 5: false keeps the room on its schedule while the home is
     # away; the away temperature never applies to it.
     follows_away: bool = True
@@ -607,6 +610,7 @@ _ROOM_KEYS: Final = _ROOM_DEFAULT_KEYS | {
     "mould",
     "sensor_correction",
     "sensor_correction_max",
+    "full_warmup",
     "follows_away",
     "guest_mode",
     "damp_in_summer",
@@ -1744,14 +1748,15 @@ def _room_damp(err: _Collector, data: Mapping[str, Any], optional: dict[str, Any
 
 
 # Concept section 5.13: what sensor_correction_max may be, in K.
-_CORRECTION_MAX_RANGE: Final = (0.5, 5.0)
+_CORRECTION_MAX_RANGE: Final = (0.5, 6.0)
 
 
 def _room_correction(
     err: _Collector, data: Mapping[str, Any], raw_trvs: object, optional: dict[str, Any]
 ) -> None:
-    """A room's ``sensor_correction`` and ``sensor_correction_max`` (section 5.13): true needs a
-    room sensor and thermostats that take no external temperature."""
+    """A room's ``sensor_correction``, ``full_warmup`` and ``sensor_correction_max`` (section 5.13):
+    ``sensor_correction: true`` needs a room sensor and thermostats that take no external
+    temperature, the others need it."""
     on = data.get("sensor_correction", False)
     if not isinstance(on, bool):
         err.add("sensor_correction", f"must be true or false, but is {_describe(on)}")
@@ -1772,6 +1777,14 @@ def _room_correction(
                     f"trvs[{index}] has external_temperature: that thermostat regulates on the "
                     "room sensor already",
                 )
+    if "full_warmup" in data:
+        full = data["full_warmup"]
+        if not isinstance(full, bool):
+            err.add("full_warmup", f"must be true or false, but is {_describe(full)}")
+        elif full and not on:
+            err.add("full_warmup", "true needs sensor_correction: true")
+        else:
+            optional["full_warmup"] = full
     if "sensor_correction_max" not in data:
         return
     raw = data["sensor_correction_max"]

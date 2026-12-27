@@ -80,4 +80,4 @@
 
 **Changed on 27 December 2026:** FFmpeg is never run (concept section 20.3, C9), so there is no still picture, also with a subscription.
 
-**Open questions for the owner:** none before the build. A Ring subscription is his choice at any time; it brings the still picture through FFmpeg, which the security scan's new reason therefore covers from the start.
+**Open questions for the owner:** none before the build. A Ring subscription is his choice at any time.

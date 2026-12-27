@@ -862,7 +862,7 @@ async def test_the_diagnostics_redact_the_holidays_moments(
 # file.
 ACCEPTED = frozenset({"commands_last_hour", "shortfalls"})
 CORRECTION_ACCEPTED = frozenset(
-    {"state", "offset", "applied", "checked", "due", "last_report", "keep_until", "hand_until"}
+    {"state", "offset", "checked", "due", "last_report", "keep_until", "hand_until"}
 )
 
 
@@ -902,8 +902,9 @@ def comparable(data: Any, accepted: frozenset[str] = ACCEPTED) -> Any:
     return "<accepted>" if is_moment(data) else data
 
 
+@pytest.mark.parametrize("full_warmup", [False, True])
 async def test_the_diagnostics_leave_out_the_homes_mode_and_the_rooms_reasons(
-    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, full_warmup: bool
 ) -> None:
     """Someone home, nobody home, the holiday, its warm-up and the home mode away set by hand
     give the same download, but for the correction's state and offset, the
@@ -919,6 +920,7 @@ async def test_the_diagnostics_leave_out_the_homes_mode_and_the_rooms_reasons(
             LIVING,
             temperature_sensor=sensor,
             sensor_correction=True,
+            full_warmup=full_warmup,
             schedule=schedule,
         ),
         room("bedroom", BEDROOM),
@@ -932,6 +934,7 @@ async def test_the_diagnostics_leave_out_the_homes_mode_and_the_rooms_reasons(
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     downloads: dict[str, dict[str, Any]] = {}
     reasons: dict[str, str] = {}
+    full_target: dict[str, bool] = {}
 
     async def wait(period: timedelta) -> None:
         """``period`` in steps of 10 minutes, the room sensor reporting at each."""
@@ -943,6 +946,7 @@ async def test_the_diagnostics_leave_out_the_homes_mode_and_the_rooms_reasons(
         await wait(timedelta(minutes=10))
         downloads[name] = await async_get_config_entry_diagnostics(hass, entry)
         reasons[name] = why(home)[2]
+        full_target[name] = home.runtime().rooms["living_room"].correction.full_target
 
     await wait(timedelta(minutes=30))
     home.set(schedule, "on")  # eco to comfort: a warm-up of the schedule
@@ -979,6 +983,10 @@ async def test_the_diagnostics_leave_out_the_homes_mode_and_the_rooms_reasons(
         "away_by_hand": "away",
     }
     assert home.runtime().diagnostics()["home"]["mode"] == "away"
+    # The full target ran at home and in the warm-up, so that the comparison sees it.
+    assert full_target == dict.fromkeys(reasons, False) | (
+        {"home": full_warmup, "warmup": full_warmup}
+    )
     shown = {name: json.dumps(comparable(data), sort_keys=True) for name, data in downloads.items()}
     assert shown["away"] == shown["home"]
     assert shown["holiday"] == shown["home"]
@@ -994,7 +1002,8 @@ async def test_the_diagnostics_leave_out_the_homes_mode_and_the_rooms_reasons(
         assert comparable(came_home) == comparable(schedule_warmup)
     living = downloads["home"]["rooms"]["living_room"]
     assert living["decision"]["preset"] == living["decision"]["reason"] == "**REDACTED**"
-    assert living["sensor_correction"]["holding"] == "**REDACTED**"
+    for key in ("holding", "applied"):
+        assert living["sensor_correction"][key] == "**REDACTED**", key
     assert downloads["home"]["home"]["mode"] == "**REDACTED**"
     assert downloads["home"]["home"]["nobody_home_since"] == "**REDACTED**"
     assert downloads["home"]["holiday"]["start"] == "**REDACTED**"

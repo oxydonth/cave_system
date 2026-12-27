@@ -402,6 +402,8 @@ box cannot use, such as a Bluetooth thermometer ([bluetooth-sensors.md](bluetoot
 `sensor_correction: true` in the room's entry lets the heating correct the target it sends the
 thermostat instead, with the box's offset left at 0 (concept section 5.13,
 [`cave_heating`'s README](../custom_components/cave_heating/README.md#the-room-sensor-correction)).
+`full_warmup: true` beside it warms such a room up faster
+([there too](../custom_components/cave_heating/README.md#warm-up-at-full-power)).
 
 #### The window pause without a window contact
 

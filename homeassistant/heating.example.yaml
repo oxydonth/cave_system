@@ -42,4 +42,16 @@ defaults:
 #     windows:
 #       - binary_sensor.wohnzimmer_fenster_contact
 #     schedule: schedule.living_room_heating
+#
+# A thermostat that takes no room temperature, such as a FRITZ!Smart Thermo 302, beside a room
+# sensor:
+#
+#   - id: bedroom
+#     name: Schlafzimmer
+#     trvs:
+#       - entity: climate.schlafzimmer_heizung
+#     temperature_sensor: sensor.schlafzimmer_temperature
+#     sensor_correction: true              # corrects the target sent until the sensor shows it
+#     full_warmup: true                    # warms a cold room up at full power, not in steps
+#     schedule: schedule.bedroom_heating
 rooms: []

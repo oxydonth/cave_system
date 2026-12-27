@@ -55,10 +55,19 @@ def test_every_key() -> None:
     assert config.rooms[0].sensor_correction is True
     assert config.rooms[0].sensor_correction_max == 2.0
     assert config.timing.sensor_correction_interval == timedelta(minutes=5)
-    for bound in (0.5, 5):
+    for bound in (0.5, 5, 6):
         room = _room(temperature_sensor=SENSOR, sensor_correction=True, sensor_correction_max=bound)
         assert parse(_config(room)).rooms[0].sensor_correction_max == bound
     assert parse(_config(_room(sensor_correction=False))).rooms[0].sensor_correction is False
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_full_target_is_off_unless_the_room_asks_for_it(on: bool) -> None:
+    room = _room(temperature_sensor=SENSOR, sensor_correction=True)
+    assert parse(_config(room)).rooms[0].full_warmup is False
+    assert parse(_config(room | {"full_warmup": on})).rooms[0].full_warmup is on
+    # Written out as off it is allowed without the correction, which it does not need then.
+    assert parse(_config(_room(full_warmup=False))).rooms[0].full_warmup is False
 
 
 def test_true_needs_a_room_sensor() -> None:
@@ -97,18 +106,27 @@ def test_true_is_refused_for_a_thermostat_with_an_input() -> None:
         ),
         (
             {"sensor_correction": True, "sensor_correction_max": 0.4},
-            '"sensor_correction_max": must be a temperature difference from 0.5 to 5 K, but is '
+            '"sensor_correction_max": must be a temperature difference from 0.5 to 6 K, but is '
             "0.4.",
         ),
         (
-            {"sensor_correction": True, "sensor_correction_max": 5.5},
-            '"sensor_correction_max": must be a temperature difference from 0.5 to 5 K, but is '
-            "5.5.",
+            {"sensor_correction": True, "sensor_correction_max": 6.5},
+            '"sensor_correction_max": must be a temperature difference from 0.5 to 6 K, but is '
+            "6.5.",
         ),
         (
             {"sensor_correction": True, "sensor_correction_max": "3"},
-            '"sensor_correction_max": must be a temperature difference from 0.5 to 5 K, but is '
+            '"sensor_correction_max": must be a temperature difference from 0.5 to 6 K, but is '
             '"3".',
+        ),
+        (
+            {"sensor_correction": True, "full_warmup": "yes"},
+            '"full_warmup": must be true or false, but is "yes".',
+        ),
+        ({"full_warmup": True}, '"full_warmup": true needs sensor_correction: true.'),
+        (
+            {"sensor_correction": False, "full_warmup": True},
+            '"full_warmup": true needs sensor_correction: true.',
         ),
     ],
 )

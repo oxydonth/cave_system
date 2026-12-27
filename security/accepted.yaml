@@ -41,7 +41,7 @@ accepted:
       crash), not code execution (CVSS medium, not known to be exploited). A home may have an
       indoor camera (concept section 20): the integration ring, its libraries ring-doorbell and
       firebase-messaging, ha-ffmpeg and Home Assistant's camera component import no PIL and call
-      no ImageMath (a still picture comes from FFmpeg as JPEG, and Home Assistant scales one with
+      no ImageMath (this system makes no still picture, and Home Assistant would scale one with
       TurboJPEG), no Python code of the image outside PIL itself names ImageMath (searched in the
       image on 22 December 2026), stream and go2rtc stay out of the configuration
       (homeassistant/configuration.yaml), and the system's own code imports no PIL and calls no
