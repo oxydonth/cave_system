@@ -2410,13 +2410,13 @@ another command, `compose.yaml` or the Home Assistant configuration, is tested b
 and the pipeline, and the watch with it on the next push to `main`.
 
 **How long it takes**: about 30 to 36 minutes in all, the time of the watch's machine; a pull
-request that skips the watch about 23 to 29, the time of the other. (From the parts' times in
+request that skips the watch about 22 to 28, the time of the other. (From the parts' times in
 December 2026, when one machine ran them all in 49 to 56 minutes.) The setup takes 4 to 5 minutes
 on each machine, depending on how fast the runner installs QEMU. The part `watch` takes 25 to 30:
 the alert 15 to 20 minutes after the stop, one more run to see that no second alert follows, the
 all-clear within five minutes. On the other machine the part `update-button` takes about 7 (three
 updates, two of them rolled back, and Install's 60 seconds without the path unit), `restore` 3,
-`update`, `unplugged` (an estimate: it has not run yet) and `power-cut` 2 each, `update-broken` and `from-release` 1 to 2 each, and the rest about
+`update` and `power-cut` 2 each, `update-broken` and `from-release` 1 to 2 each, and the rest about
 one or less. Each machine's job stops after 90 minutes.
 
 **The time of day**: the machine's nightly timers fire at 02:30 (the backup, plus up to 10
@@ -2470,7 +2470,9 @@ is removed.
 * A router that answers nothing: the part `unplugged` refuses at once, so it does not show what a
   time-out on every connection would do, nor what a real router answers to names. The release
   server of the rehearsal is in the machine, so a release check that cannot reach GitHub is not
-  shown either. [Hardware acceptance](hardware-acceptance.md#610-the-internet-unplugged) has it
+  shown either. And the rehearsal's home has no integration that asks the internet, so a start
+  that waits for one is not shown: it has no weather location (no test asks Met.no), no DWD
+  warnings, no mailbox, no push to a phone and no FRITZ!Box. [Hardware acceptance](hardware-acceptance.md#610-the-internet-unplugged) has it
   once on the real home.
 * Waiting that shows nothing is left out. The part `update-button` shows the server's 5 minutes
   between installs refusing an install that comes too soon; before its next two installs it moves
