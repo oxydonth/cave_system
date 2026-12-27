@@ -103,11 +103,15 @@ def test_a_home_without_costs_has_nothing_to_check(server, run_cave):
 def test_with_costs_applied_a_stack_without_cave_costs_is_not_healthy(
     server, run_cave, notifications
 ):
-    """Concept section 4.5, "Healthy": while costs are configured, cave_costs must be set up."""
+    """Concept section 4.5, "Two levels": while costs are configured, a missing cave_costs is not
+    healthy, which an update names; missing before it, it does not hold a release back."""
     applied = server.data / "homeassistant" / "cave" / ".applied" / "costs.yaml"
     applied.write_text(COSTS)
     server.release(NEW)
 
-    assert run_cave("update").code == 1
-    assert "Home Assistant has not set up cave_costs" in notifications()[0]
-    assert server.stack.ops == []
+    assert run_cave("status").code == 1
+    assert run_cave("update").code == 0
+    [message] = notifications()
+    assert f"Installed {NEW}" in message
+    assert "not in order, but the heating does not need it: " in message
+    assert "Home Assistant has not set up cave_costs" in message

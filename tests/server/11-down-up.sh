@@ -49,7 +49,7 @@ check "the service user can apply once the holder has ended" exits 0 cave apply
 # Every alert of the rehearsal so far, in order: those of update, restore and backup, from the parts
 # update-broken, restore, power-cut and update-button: a reworded or an added alert of those
 # commands fails this check. The part watch, on a machine of its own, checks its own two; the next
-# part here, offsite, that nothing came in between (the count remembered below).
+# part here, repair, that nothing came in between (the count remembered below).
 check "every alert of the rehearsal so far, in order" \
   equals "$(printf '%s\n' \
     "cave-server: update rolled back (token: true)" \

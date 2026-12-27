@@ -373,6 +373,13 @@ _add(
     "veraltet.)",
 )
 _add(
+    "update.no_record",
+    "The update record could not be written ({cause}), and without it an update that is cut off "
+    "could not be finished. Nothing was changed.",
+    "Das Update-Protokoll ließ sich nicht schreiben ({cause}), und ohne es ließe sich ein "
+    "abgebrochenes Update nicht abschließen. Nichts wurde geändert.",
+)
+_add(
     "update.restore_unfinished",
     "Not updating: a restore of {archive} was interrupted, and the state may be half "
     "restored. {way_out} Nothing was changed.",
@@ -435,15 +442,22 @@ _add(
     "Version {chosen}. Nichts wurde geändert. Home Assistant bietet jetzt {chosen} an: Öffne den "
     "Eintrag noch einmal, lies die Versionshinweise und tippe auf Installieren.",
 )
+_add(
+    "request.waits",
+    "Not updated: Home Assistant asked for {target}, but {failed}, which is newer, failed while "
+    "the installed release was not healthy. Until that one is healthy, only a release newer than "
+    "{failed} is installed. Nothing was changed.",
+    "Nicht aktualisiert: Home Assistant wollte {target}. Die neuere Version {failed} ist aber "
+    "fehlgeschlagen, während die installierte nicht in Ordnung war. Bis sie wieder in Ordnung ist, "
+    "wird nur eine Version installiert, die neuer ist als {failed}. Nichts wurde geändert.",
+)
 _add("update.no_tag", "Not updating to {release}: {cause}", "Kein Update auf {release}: {cause}")
 _add(
     "update.stack_unhealthy",
-    "Not updating to {release}: the running stack is {state}. An unhealthy stack is left alone, "
-    "because a rollback could only return to it. Nothing was changed. See {operations}, 'The "
-    "running stack is not healthy'.",
-    "Kein Update auf {release}: Das laufende System ist {state}. Solange etwas nicht in Ordnung "
-    "ist, wird nicht aktualisiert, denn bei einem Fehler ginge es nur in diesen Zustand zurück. "
-    "Nichts wurde geändert. Siehe {operations}, 'The running stack is not healthy'.",
+    "Not updating to {release}: the running stack is {state}. A newer release cannot change "
+    "that. Nothing was changed. See {operations}, 'The running stack is not healthy'.",
+    "Kein Update auf {release}: Das laufende System ist {state}. Daran kann eine neuere Version "
+    "nichts ändern. Nichts wurde geändert. Siehe {operations}, 'The running stack is not healthy'.",
 )
 _add(
     "update.no_token",
@@ -467,6 +481,17 @@ _add(
     "./cave update` by hand to update anyway.",
     "Kein Update auf {release} aus Home Assistant: {reason}. Nichts wurde geändert. Wenn du "
     "trotzdem aktualisieren willst, führe `sudo ./cave update` aus.",
+)
+_add(
+    "update.no_device",
+    "Not updating to {release}: {service} needs the device {device}, which the server does not "
+    "have now. No release starts {service} without it. Nothing was changed. Connect it, correct "
+    "its name, or take the service out of COMPOSE_PROFILES or compose.override.yaml. See "
+    "{operations}, 'The running stack is not healthy'.",
+    "Kein Update auf {release}: {service} braucht das Gerät {device}, das der Server gerade nicht "
+    "hat. Ohne das Gerät startet {service} mit keiner Version. Nichts wurde geändert. Schließe es "
+    "an, korrigiere den Namen oder nimm den Dienst aus COMPOSE_PROFILES oder "
+    "compose.override.yaml. Siehe {operations}, 'The running stack is not healthy'.",
 )
 _add(
     "update.elsewhere",
@@ -608,6 +633,32 @@ _add(
     "{release} installiert (vorher {before}); alles läuft.",
 )
 _add(
+    "installed.head_heating",
+    "Installed {release} (was {before}); the heating runs.",
+    "{release} installiert (vorher {before}); die Heizung läuft.",
+)
+_add(
+    "installed.head_repaired",
+    "Installed {release} over {before}, which was not healthy; the heating runs again.",
+    "{release} installiert. {before} davor war nicht in Ordnung, jetzt läuft die Heizung wieder.",
+)
+_add(
+    "update.unwell",
+    "not in order, but the heating does not need it: {problems}",
+    "Nicht in Ordnung, aber für die Heizung nicht nötig: {problems}",
+)
+_add(
+    "update.not_started",
+    "{service} did not start ({cause}); the heating runs without it",
+    "{service} ist nicht gestartet ({cause}); die Heizung läuft ohne",
+)
+_add(
+    "update.optional_refused",
+    "it does not accept the applied {name}, which the heating does not need: {cause}",
+    "Die angewendete Datei {name} wird nicht akzeptiert, für die Heizung ist sie nicht nötig: "
+    "{cause}",
+)
+_add(
     "installed.snapshot",
     "{head} The snapshot of the state from before the update is kept as {snapshot}.",
     "{head} Die Daten von vor dem Update bleiben als {snapshot} erhalten.",
@@ -660,6 +711,11 @@ _add(
     "Das Update wurde unterbrochen ({cause})",
 )
 _add(
+    "reason.no_record",
+    "the update record could not be written ({cause})",
+    "Das Update-Protokoll ließ sich nicht schreiben ({cause})",
+)
+_add(
     "reason.earlier_start",
     "an earlier attempt could not start the previous release",
     "Ein früherer Versuch konnte die vorige Version nicht starten",
@@ -680,6 +736,124 @@ _add(
     "Es gab einen Abbruch oder Stromausfall während des Wechsels",
 )
 
+_add(
+    "reason.put_back_failed",
+    "the state from before the update could not be put back: {cause}",
+    "Der Stand von vor dem Update ließ sich nicht zurückspielen: {cause}",
+)
+_add(
+    "back.none",
+    "Not going back: {cause}. Nothing was changed. See {operations}, 'The installed release does "
+    "not work'.",
+    "Kein Schritt zurück: {cause}. Nichts wurde geändert. Siehe {operations}, 'The installed "
+    "release does not work'.",
+)
+_add(
+    "back.no_record",
+    "no update is recorded that installed the release checked out here, so the release before it "
+    "is not known",
+    "Es ist kein Update vermerkt, das die ausgecheckte Version installiert hat, die Version davor "
+    "ist also unbekannt",
+)
+_add(
+    "back.not_older",
+    "the release recorded as the one before, {release}, is not older than the one checked out here",
+    "Die als vorige vermerkte Version {release} ist nicht älter als die ausgecheckte",
+)
+_add(
+    "back.no_docker",
+    "what runs cannot be found out ({problems})",
+    "Es ist nicht zu ermitteln, was läuft ({problems})",
+)
+_add(
+    "back.no_snapshot",
+    "there is no whole snapshot of the state from before the update to {before}; `sudo ./cave "
+    "update --back --state keep` goes back with today's state",
+    "Es gibt keine vollständige Kopie der Daten von vor dem Update auf {before}; `sudo ./cave "
+    "update --back --state keep` geht mit den heutigen Daten zurück",
+)
+_add(
+    "back.recorder_newer",
+    "{release} would record no history: the database has the schema {found} of a newer Home "
+    "Assistant, and {release} reads up to {known}. {advice}",
+    "{release} würde keinen Verlauf aufzeichnen: Die Datenbank hat das Schema {found} eines "
+    "neueren Home Assistant, und {release} liest nur bis {known}. {advice}",
+)
+_add(
+    "back.advice_snapshot",
+    "`sudo ./cave update --back --state snapshot` goes back with the state from before the update.",
+    "`sudo ./cave update --back --state snapshot` geht mit den Daten von vor dem Update zurück.",
+)
+_add(
+    "back.advice_backup",
+    "There is no snapshot from before the update; `sudo ./cave restore` puts back a backup.",
+    "Es gibt keinen Snapshot von vor dem Update; `sudo ./cave restore` spielt eine Sicherung "
+    "zurück.",
+)
+_add(
+    "back.recorder_unknown",
+    "Whether its Home Assistant reads the database as it is now could not be found out: {cause}.",
+    "Ob ihr Home Assistant die Datenbank lesen kann, ließ sich nicht feststellen: {cause}.",
+)
+_add(
+    "back.recorder_unread",
+    "the database cannot be read ({cause}), so Home Assistant may start a new one",
+    "Die Datenbank ist nicht lesbar ({cause}), Home Assistant fängt vielleicht eine neue an",
+)
+_add(
+    "back.refused",
+    "Not going back to {release}. The check before the switch said: {said} A way back is not "
+    "tried again by itself.",
+    "Kein Schritt zurück auf {release}. Die Prüfung vor dem Wechsel sagt: {said} Ein Schritt "
+    "zurück wird nicht von selbst wiederholt.",
+)
+_add(
+    "back.done",
+    "Went back from {before} to {release}. {state} {skipped} skipped until a newer release "
+    "appears or `sudo ./cave update --force` is run.",
+    "Von {before} auf {release} zurückgegangen. {state} Übersprungen wird jetzt {skipped}, bis "
+    "eine neuere Version erscheint oder `sudo ./cave update --force` ausgeführt wird.",
+)
+_add(
+    "back.one_skipped",
+    "{releases} is",
+    "{releases}",
+)
+_add(
+    "back.more_skipped",
+    "{releases} are",
+    "{releases}",
+)
+_add(
+    "back.kept",
+    "The state was kept; the snapshot {snapshot} holds it as it was before the switch.",
+    "Die Daten blieben, wie sie waren; der Snapshot {snapshot} enthält sie von vor dem Wechsel.",
+)
+_add(
+    "back.put_back",
+    "The state from before the update to {before} was put back; the snapshot {snapshot} holds the "
+    "state of until now.",
+    "Der Stand von vor dem Update auf {before} wurde zurückgespielt; der Snapshot {snapshot} "
+    "enthält den bis eben.",
+)
+_add(
+    "back.failed_head",
+    "Going back to {release} failed: {reason}.",
+    "Der Schritt zurück auf {release} ist fehlgeschlagen: {reason}.",
+)
+_add(
+    "back.undone",
+    "{head} {before} runs again, with the state it had.",
+    "{head} {before} läuft wieder, mit den Daten von vorher.",
+)
+_add(
+    "back.undone_unwell",
+    "{head} {before} runs again as it did, not healthy: {problems}. See {operations}, 'The "
+    "installed release does not work'.",
+    "{head} {before} läuft wieder wie zuvor, nicht in Ordnung: {problems}. Siehe {operations}, "
+    "'The installed release does not work'.",
+)
+_add("reason.went_back", "the owner went back to {release}", "Zurückgegangen auf {release}")
 _add(
     "stopped.head",
     "Update to {release} stopped before the switch: {reason}.",
@@ -719,6 +893,17 @@ _add(
     "erscheint oder `sudo ./cave update --force` ausgeführt wird.",
 )
 _add(
+    "rollback.as_before",
+    "{head} The release before it, {previous}, was not healthy either and runs again as it did: "
+    "{problems}. {release} is not tried again until {previous} is healthy, a newer release appears "
+    "or `sudo ./cave update --force` is run. See {operations}, 'The installed release does not "
+    "work'.",
+    "{head} Die Version davor, {previous}, war auch nicht in Ordnung und läuft wieder wie zuvor: "
+    "{problems}. {release} wird erst wieder versucht, wenn {previous} in Ordnung ist, eine neuere "
+    "Version erscheint oder `sudo ./cave update --force` ausgeführt wird. Siehe {operations}, "
+    "'The installed release does not work'.",
+)
+_add(
     "rollback.not_put_back",
     "the containers could not be stopped ({cause}), so the snapshot {snapshot} was NOT put back: "
     "something might still be writing the state",
@@ -743,16 +928,6 @@ _add(
     "left behind",
     "Der Snapshot {snapshot} ließ sich nicht zurückspielen ({cause}); die Daten sind teils so, "
     "wie {release} sie hinterlassen hat",
-)
-_add(
-    "rollback.earlier",
-    "Update to {release} failed earlier and was rolled back: the previous release {previous} "
-    "with the state from before the update runs healthy. That could not be recorded then (a "
-    "full disk?); it is now. Nothing was stopped.",
-    "Das Update auf {release} war früher fehlgeschlagen und wurde zurückgesetzt: Die vorige "
-    "Version {previous} läuft mit dem Stand von vor dem Update einwandfrei. Das ließ sich "
-    "damals nicht vermerken (Platte voll?), jetzt ist es nachgetragen. Nichts wurde "
-    "angehalten.",
 )
 _add(
     "way_back.left",
@@ -803,11 +978,60 @@ _add(
     "sauber: {problems}. Siehe {operations}, 'The way back was not clean'.",
 )
 _add(
+    "broken.asks",
+    " What runs stays, and backups go on, until you decide. `sudo ./cave update --back --state "
+    "keep` keeps today's state and ends the update. `sudo ./cave update --back --state snapshot` "
+    "stops the stack and puts back the state from before ({snapshot}); today's is then kept as a "
+    "snapshot.",
+    " Was läuft, bleibt, und Sicherungen laufen weiter, bis du entscheidest. `sudo ./cave update "
+    "--back --state keep` behält den heutigen Stand und beendet das Update. `sudo ./cave update "
+    "--back --state snapshot` stoppt alles und spielt den Stand von davor zurück ({snapshot}); der "
+    "heutige bleibt dann als Snapshot erhalten.",
+)
+_add(
+    "way_back.kept",
+    "Today's state stays, and the update to {release} is ended. The snapshot {snapshot} is kept "
+    "like any other.",
+    "Der heutige Stand bleibt, und das Update auf {release} ist beendet. Der Snapshot {snapshot} "
+    "bleibt wie jeder andere erhalten.",
+)
+_add(
+    "way_back.refused",
+    "The snapshot {snapshot} cannot be put back ({cause}). Nothing was changed.",
+    "Der Snapshot {snapshot} lässt sich nicht zurückspielen ({cause}). Es wurde nichts geändert.",
+)
+_add(
+    "way_back.replaced_kept",
+    "the state that this replaced is kept as the snapshot {snapshot}",
+    "Der dabei ersetzte Stand bleibt als Snapshot {snapshot} erhalten",
+)
+_add(
+    "way_back.impossible",
+    "the update had been cut off, and its snapshot {snapshot} cannot be put back ({cause}); the "
+    "release passed the health check now",
+    "Das Update war unterbrochen, und sein Snapshot {snapshot} lässt sich nicht zurückspielen "
+    "({cause}); die Version hat die Prüfung jetzt bestanden",
+)
+_add(
+    "reason.owner",
+    "you asked for the state from before",
+    "Du wolltest den Stand von davor",
+)
+_add(
     "broken.retry",
     " The way back is tried again at the next start of the server, after the next update run, "
     "or now with `sudo ./cave update --recover`; until then no backup is made.",
     " Der Rückweg wird beim nächsten Serverstart, nach dem nächsten Update-Lauf oder sofort "
     "mit `sudo ./cave update --recover` erneut versucht; bis dahin gibt es keine Sicherung.",
+)
+_add(
+    "broken.retry_start",
+    " The state and the release are back; what is left is to start {services}. Every nightly "
+    "update tries that again and leaves the rest running, and so does `sudo ./cave update` now. "
+    "Backups go on.",
+    " Der Stand und die Version sind zurück, es fehlt nur der Start von {services}. Jedes "
+    "nächtliche Update versucht ihn erneut und lässt den Rest laufen, `sudo ./cave update` auch "
+    "sofort. Sicherungen laufen weiter.",
 )
 
 # -------------------------------------------------- a start that a restore still owed (update)

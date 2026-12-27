@@ -175,13 +175,13 @@ def test_a_right_dashboard_is_not_made_again(server, run_cave):
 def test_an_update_that_installs_nothing_makes_no_dashboard_even_one_owed(
     server, run_cave, failure
 ):
-    """Refused, a check failed, the download failed, or rolled back: the run's own end does not
+    """Not repaired, a check failed, the download failed, or rolled back: the run's own end does not
     regenerate, not even a dashboard that is owed; the recovery after it does, with the release
     that runs."""
     forget_stamp(server)
     with_new_generator(server)
     if failure == "unhealthy":
-        server.stack.unhealthy.add(FIRST)
+        server.stack.unhealthy.update({FIRST, NEW})
     elif failure == "up":
         server.stack.fail_up.add(NEW)
     else:
@@ -490,11 +490,11 @@ def test_killed_after_the_generator_wrote_before_it_was_recorded(server, run_cav
 def test_killed_after_the_health_check_before_the_install_was_recorded(
     server, run_cave, killed, monkeypatch
 ):
-    """The update is only done once it is recorded: the recovery rolls back, and the snapshot
-    brings back the dashboard from before; the new release's generator never ran."""
+    """The release was found healthy: the recovery records the install and makes the dashboard with
+    the new release's generator, as the update would have."""
     from cave_ops.commands import _update_state
 
-    with_new_generator(server)
+    generator = with_new_generator(server)
     real_prune = _update_state.prune_snapshots
 
     def power_cut(ctx, *args, **kwargs):  # conclude prunes right before it records the outcome
@@ -507,13 +507,15 @@ def test_killed_after_the_health_check_before_the_install_was_recorded(
         run_cave("update")
     monkeypatch.undo()
     assert server.record()["switch"]["phase"] == "switching"
+    server.stack.ops.clear()
 
     result = run_cave("update", "--recover")
 
-    assert result.code == update.ROLLED_BACK
-    assert server.checked_out() == FIRST
-    assert dashboard(server) == OLD_DASHBOARD
-    assert server.stack.generated == []
+    assert result.code == 0
+    assert server.record()["last_result"]["outcome"] == "installed"
+    assert server.checked_out() == NEW
+    assert dashboard(server) == made_by(generator)
+    assert server.stack.ops == [], "the recovery stopped and started nothing"
 
 
 @pytest.mark.parametrize("signal", [SystemExit(143), KeyboardInterrupt()], ids=["SIGTERM", "^C"])

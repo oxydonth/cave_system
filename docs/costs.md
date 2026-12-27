@@ -459,9 +459,9 @@ from the server's own interference. You see within 15 minutes whether every allo
 
 **While `radio` is in `COMPOSE_PROFILES`, the receiver is part of the stack.** Unplugged, or with
 an RTL-SDR stick under another device number, wmbusmeters does not start or keeps restarting, so
-the stack is not healthy: `./cave status` says so, the watch sends its alert after 15 minutes,
-and the nightly update does not install a release onto a stack that is not healthy (and rolls one
-back that does not become healthy). Plug it in again (with the new number in `.env`), or take
+the stack is not healthy: `./cave status` says so, and the watch sends its alert after 15 minutes.
+The heating does not need it: Home Assistant and the broker start without it, and the nightly
+update goes on and names it in its message. Plug it in again (with the new number in `.env`), or take
 `radio` out of `COMPOSE_PROFILES`, then `sudo -u cave ./cave up`.
 
 ### The first telegrams: encrypted or not

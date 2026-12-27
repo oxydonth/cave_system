@@ -47,7 +47,16 @@ Find the start of the message in the left column.
 | `Not updating to v… now: \`cave device-check\` holds …` | A device check held a thermostat when the update was about to stop the stack, which would have spoiled the check. Asked right before the switch, after every other check passed. | Unchanged. Not remembered as failed. | Nothing; the next run tries again. Run `cave device-check` by day. A check that was killed leaves its hold until the hold ends by itself (at most four hours). |
 | `Not updating to v… automatically: there is no script token yet` (journal only: without the token the notification cannot reach Home Assistant either) | Nightly updates start only once `./cave bootstrap` has created the script token; see [Without the script token](#without-the-script-token). | Unchanged. | Run `./cave bootstrap`. |
 | `Not updating to v…: cannot read the script token` / `… is not a single line of printable characters` | The script token file is unreadable or damaged. | Unchanged. | Remove `/var/lib/cave/homeassistant/.cave/token` and run `./cave bootstrap` again. |
-| `Not updating to v…: the running stack is not healthy` | The update found the running system unhealthy before it touched anything, and left it alone. | As before the update, still unhealthy. | See [The running stack is not healthy](#the-running-stack-is-not-healthy). |
+| `Not updating to v…: the running stack is … A newer release cannot change that.` | The stack is not healthy in a way that no release changes: it was stopped on purpose (`down`, `--no-start`), Docker does not say what runs, or the applied `heating.yaml` is gone. | As before the update. | See [The running stack is not healthy](#the-running-stack-is-not-healthy). |
+| `Not updating to v…: … needs the device …, which the server does not have now` | A service that the heating needs (Zigbee2MQTT with a stick) has a device that is unplugged or has another name. No release starts it without the device, so nothing was stopped for one. | Unchanged. Not remembered as failed. | Plug it in, correct its name in `.env` or `compose.override.yaml`, or take the service out of `COMPOSE_PROFILES`; then `sudo -u cave ./cave up`. |
+| `… Note: wmbusmeters did not start (…); the heating runs without it` | The allocators' receiver is unplugged or has another device number. It holds no update and no way back: its service is started last and by itself. | The heating runs, the allocators are not read. | [Which receiver](costs.md#which-receiver). |
+| `… Note: it does not accept the applied …, which the heating does not need: …` | The new release does not accept an optional file. It was installed all the same, because the installed release was not healthy, or did not accept the file either. | The heating runs; what the file configures does not. | Fix the named field in the file, then `sudo -u cave ./cave apply`. |
+| `Installed v… over v…, which was not healthy; the heating runs again.` | The installed release was not healthy, and the newer one repaired it. | Fine. The snapshot named is of the state from before. | Nothing, or read the note about what is still not in order. |
+| `Installed v… (was v…); the heating runs. … Note: not in order, but the heating does not need it: …` | The new release runs. A part the heating does not need (an optional file refused, its integration not loaded, the allocators' radio) is not in order, and was not before either. | The heating runs; the part named does not. | See [The running stack is not healthy](#the-running-stack-is-not-healthy) for the part. |
+| `Update to v… failed: …. The release before it, v…, was not healthy either and runs again as it did: …` | The installed release was not healthy, and the newer one did not repair it. | As before the update: still not healthy. The newer release, and those before it, are not tried again while that is so. | See [The installed release does not work](#the-installed-release-does-not-work). |
+| `Went back from v… to v…. …` | You went back with `sudo ./cave update --back --state …`; the message says which state runs. | The older release runs, healthy. The one you left is skipped until a newer one appears. | Nothing. |
+| `Not going back: …` / `Not going back to v…. The check before the switch said: …` | The way back is not possible, for the reason named. | Unchanged. | See [The installed release does not work](#the-installed-release-does-not-work). |
+| `Going back to v… failed: …. v… runs again, with the state it had.` | The older release did not become healthy, or the way back was cut off. | The release from before the attempt runs, as it did. The way back is not tried again by itself. | See [The installed release does not work](#the-installed-release-does-not-work). |
 | `Not updating to v…: the checkout … has local changes` | Someone edited files in `/opt/cave`. | Unchanged. | See [Local changes](#local-changes). |
 | `Not updating to v…: the snapshot needs about … MiB` | Not enough disk space for the safety copy, measured after the new images were pulled. | Unchanged. | Free space on the disk that holds `/var/lib/cave`: old files in `/var/backups/cave`, `/var/lib/cave/.cave/ops/before-restore-*` left by a restore that finished (never while `status` shows an unfinished restore: the directory named in `/var/lib/cave/.cave/ops/restore.json` is then the only copy of the state from before), images: the update removes the images of this system's repositories that no kept release needs by itself ([Old images](#old-images)), so `sudo docker image ls` should show at most two or three versions of each of them; images of other repositories are yours to remove. The next night tries again. |
 | `Not updating to v…: pulling its images failed`, `Could not fetch releases` or `Could not list the releases` | No internet, GitHub or the image registry unreachable (the pull is tried up to three times, 10 and 30 seconds apart, but only once when the registry does not have an image the release names or the hour for the pull is used up; the log shows each try), or Git could not read the checkout. | Unchanged. | Nothing; the next night tries again. If it repeats for days, check the internet connection, and whether the service user can fetch (`sudo -u cave -H git -C /opt/cave fetch`). |
@@ -75,7 +84,8 @@ Find the start of the message in the left column.
 | `… The previous release v… was started and left running, but it is NOT healthy` | The new release failed, and after putting everything back the previous release does not become healthy either. | The previous release runs, unhealthy. | See [The rollback is not healthy](#the-rollback-is-not-healthy). |
 | `… NOTHING IS RUNNING` | Not even the previous release could be started. Home Assistant does not control the heating. | Stack stopped. Thermostats keep their last setpoint and their frost protection. | Act now: see [Nothing is running](#nothing-is-running). |
 | `… running and healthy, but the way back was not clean` | Rolled back, but a step of the way back failed (named in the message). | The previous release runs, healthy, but see the message. | See [The way back was not clean](#the-way-back-was-not-clean). |
-| `… The way back is tried again at the next start of the server …` | The way back could not finish (the snapshot is not back, or nothing runs). The update stays recorded as in flight. | As the message says; no backups until it is finished. | It repeats by itself at the next boot, after the next nightly run, or now with `sudo ./cave update --recover` once the cause (often Docker, or a full disk) is fixed. |
+| `… The way back is tried again at the next start of the server …` | The way back could not finish (the snapshot is not back, or a service that ran before does not run). The update stays recorded as in flight. | As the message says; no backups until it is finished. | It repeats by itself at the next boot, after the next nightly run, or now with `sudo ./cave update --recover` once the cause (often Docker, or a full disk) is fixed. |
+| `… What runs stays, and backups go on, until you decide …` | An update did not go through, and the state from before it could not be put back (the message says why). | The release from before runs, in order, on the state the new one left. No run puts the snapshot back by itself any more, because what runs learns from now on. Backups are made; nothing is installed. | Decide: [Your decision](#your-decision). |
 | `An update from … was interrupted` / `it was interrupted (killed or a power cut)` | The server lost power or the update was killed during an update. The next run (at boot) finished it. | As the rest of the message says. | See [Interrupted updates](#interrupted-updates). |
 | `Not updated: … is running` / `No backup was made: … is running` | Update, backup and restore never run at the same time; one was still busy. | Unchanged. | Nothing; the next night runs again. |
 | `The backup failed: there is not enough room in the backup directory …` / `… the disk of the backup directory … filled up …` | No new archive. What was needed and what is free is named. Nothing is deleted when deleting everything that may go would not be enough. The alert is `no room for the backup`. | No fresh backup. The older archives are there, but for those the message says were deleted to make room. | Free space on that disk (`sudo du -sh /var/backups/cave /var/lib/cave`), or set `CAVE_BACKUP_DIR` to a larger one, then `sudo ./cave backup`. |
@@ -101,12 +111,11 @@ Find the start of the message in the left column.
 | `The restore failed while unpacking: … The stack was not started again (--no-start)` | A restore with `--no-start` could not unpack its archive; nothing was restored. If a restore before it had put its state in place without starting it, that state is still complete, and the message says so. | Stack stopped on purpose ([Stopped on purpose](#stopped-on-purpose)); nothing refuses because of it, the boot starts nothing. | `sudo -u cave ./cave up` when you want it to run. |
 | `The restore failed while unpacking: … The update to v… is still interrupted; with --no-start its way back, which starts the stack, was not run` | A restore with `--no-start` could not unpack its archive while an update was interrupted. | Stack stopped; the update still in flight. | `sudo ./cave update --recover` finishes the update's way back and starts the stack; the next start of the server does it too. |
 | `The restore failed while unpacking: … The state is still half restored from the earlier attempt, so the stack was NOT started` | A repeat of a restore that stopped half-way failed before it moved anything. | Stack stopped; the state half restored; the marker stays. | See [A restore that cannot finish](#a-restore-that-cannot-finish). |
-| `Not applied: …` (`cave apply`) / `cave: not bootstrapping: …` / `Not started: …` (`cave up`) / `Not restarted: …` (`cave restart`) | An update is interrupted or a restore stopped half-way; a change made now would be undone or land in a half-restored state, and a stack started now would run on a state that is half switched or half restored. | Nothing was changed. | Finish that first (`sudo ./cave update --recover`, or see [A restore that cannot finish](#a-restore-that-cannot-finish)), then run it again. |
+| `Not applied: …` (`cave apply`) / `cave: not bootstrapping: …` / `Not started: …` (`cave up`) / `Not restarted: …` (`cave restart`) | An update is interrupted or a restore stopped half-way; a change made now would be undone or land in a half-restored state, and a stack started now would run on a state that is half switched or half restored. Not while an update only waits, for a service or for you: then the commands run. | Nothing was changed. | Finish that first (`sudo ./cave update --recover`, or see [A restore that cannot finish](#a-restore-that-cannot-finish)), then run it again. |
 | `…/.cave/ops… is a symbolic link` / `… is not a directory` / `… belongs to uid …` / `… can be written by its group or others …`; `… uses it only as a directory of its own` (`cave update`, `cave backup`, `cave restore`) | The commands' own directory `/var/lib/cave/.cave/ops`, its `snapshots` or `discard`, or a snapshot's `data`, is not a directory of root's that only root can write. | Nothing was changed; the command did not run. | Find out how it came to be so. Put it right (`sudo chown root:root …`, `sudo chmod go-w …`, or replace a link by the directory it points to), then run the command again. |
 | `cannot take the lock …/.cave/lock …` | `.cave` belongs to root (left by an earlier version) and the lock file is missing. | Nothing was changed. | The next root command that takes the lock (the nightly backup, or `sudo ./cave backup`) gives it back to the service user. |
 | `The restore failed while unpacking: …` | A restore could not unpack the archive; nothing was restored. | The stack runs again unchanged (or the message says it could not be started). If an update was interrupted, its way back was finished instead (`… was finished instead`), so the release and the state belong together; its own notification says how that went. If an earlier restore had not been started yet, the stack was started on that restore's state (`… started on the state of the restore before this one`). | Read the reason (often a full disk). |
 | `Not updating: a restore of … was interrupted` / `No backup was made: a restore of … was interrupted` | A restore was cut off while moving the state into place. Update and backup wait for it. | The stack is stopped; the state may be half restored. | Run the same `sudo ./cave restore …` again; if it stops at the same place again, restore another archive. See [A restore that cannot finish](#a-restore-that-cannot-finish). |
-| `Update to v… failed earlier and was rolled back … That could not be recorded then` | An earlier way back had finished, but the disk was full when it wanted to record that. | The previous release runs, healthy; nothing was stopped. | Free space on the disk. |
 | `… Note: left in place, because they are not the new release's files: …` | After a rollback, files in `/opt/cave` that the new release would have added, but whose content is not the release's, were kept: they are yours. | As the rest of the message says. | Look at the named files; move them out of `/opt/cave` if they are in the way of the next release. |
 | `… Note: removed, because they are v…'s own files, byte for byte (Git gives them back with v…): …` | After an interrupted checkout, files the new release adds were in `/opt/cave` with exactly the release's content, so they were removed with the rest of the release. A file of yours with the same content is among them. | As the rest of the message says. | Nothing; if you had put such a file there on purpose, `sudo -u cave git -C /opt/cave show v…:<path>` gives its content back. |
 | `cave update: removed … image(s) that no release here needs any more: …` (journal and output) | After the update, old images of this system were removed ([Old images](#old-images)). | Fine. | Nothing. |
@@ -116,6 +125,8 @@ Find the start of the message in the left column.
 | `Not updating to v…: … is on another file system than the rest of the state` | Something is mounted at an entry of `/var/lib/cave` (for example a separate disk at `homeassistant`). Snapshots are put back by renaming, which cannot cross file systems. | Unchanged. | Keep all of `/var/lib/cave` on one file system: mount the disk at `/var/lib/cave` itself instead. |
 | `… The copy to CAVE_BACKUP_COPY_TO=… FAILED` | The backup was written locally, but the second location was not reachable (not mounted?). | Local backup fine. | Mount the second location, or fix `CAVE_BACKUP_COPY_TO` in `.env`. |
 | `Second place: …: this user may not read it: …` (`cave status`) | `CAVE_BACKUP_COPY_TO`, or a directory above it, is closed to the user who runs the command, for example a directory only root can read. | It says nothing about the copies themselves. | Run `sudo ./cave status`. |
+| `… what is left is to start …. Every nightly update tries that again …` | An update did not go through, the state and the release from before it are back, and one service that ran before did not start again; often its device is gone. | Everything else runs, backups are made, and `apply`, `up`, `restart` and `bootstrap` work. This is told once, when it begins, and its end once. | Connect the device: the next `sudo ./cave update --recover` starts the service, and touches nothing else. After another cause is fixed, `sudo ./cave update`, or the next night. Or take the service out of `COMPOSE_PROFILES` in `.env`. |
+| `Not updating to v…: The update record could not be written …` | The disk is full, most likely. An update that could not be recorded could not be finished after a power cut either. | Unchanged. | Look at `df -h /var/lib/cave` and make room; the next night tries again. |
 | `No backup was made: the update to v… was interrupted` | An update was interrupted; the state may be incomplete, so it is not archived. | See [Interrupted updates](#interrupted-updates). | `sudo ./cave update --recover`. |
 
 When Home Assistant itself is down, a notification cannot reach it. Every message is also written
@@ -161,7 +172,7 @@ silent** (power or internet gone), only something outside it can: [the alarm of 
   few seconds off its mark; a third run more than two and a half minutes late, after a suspend or
   a step of the clock, alerts then, up to 2.5 minutes early, and still says 15 minutes), and once
   when the stack is **healthy again**. An incident is the stack
-  not healthy or stopped, an update that was interrupted (its way back has not finished), or a
+  not healthy or stopped, an update that was interrupted or whose end could not be recorded, or a
   restore that stopped half-way. While another command holds the lock (an update, a backup, a
   restore, `apply`, `bootstrap`, `check`, the release check), it says nothing and skips the run;
   the count of an incident it saw before goes on, so an alert due at a skipped run comes at the
@@ -201,8 +212,9 @@ silent** (power or internet gone), only something outside it can: [the alarm of 
   refused it, it failed, or the nightly timer does not run. The three days begin when the watch
   first sees the release here, not at the date in its tag, so releases that come after days
   without the internet have their three days; of several, the one that has waited longest counts.
-  A release whose interrupted update you ended with a restore is not waited for. A stack you stopped
-  yourself installs nothing, so after three days this alert comes then too. Not with
+  A release whose interrupted update you ended with a restore is not waited for, nor one that you
+  left with `cave update --back`. A stack you stopped yourself installs nothing, so after three days
+  this alert comes then too. Not with
   `CAVE_AUTO_UPDATE=0`, where a release waits because you decided so; switched on again, the three
   days begin then. Or nobody has been able to look for a release for more than three days, also
   with `CAVE_AUTO_UPDATE=0`: GitHub does not answer, or neither the nightly update nor the release
@@ -224,7 +236,10 @@ silent** (power or internet gone), only something outside it can: [the alarm of 
 An alert of a command about the stack (an update left it not healthy or not running; a restore
 stopped half-way, or its stack was not started or is not healthy) that is delivered while the
 stack is not healthy counts as that incident's alert: `cave watch` does not send another for it,
-and sends the all-clear once the stack is healthy. An alert about something else, such as a
+and sends the all-clear once the stack is healthy. An update that waits, for a service to start or
+for [your decision](#your-decision), is an incident of its own: alerted once when that begins (by
+the update, or by the watch if that alert did not arrive) and once when it ends. A stack that is
+not healthy meanwhile, apart from that service, is alerted like any other. An alert about something else, such as a
 backup that was not made, does not: the watch still reports the stack. What the watch has sent is
 in `/var/lib/cave/.cave/watch.json`; an alert that could not be delivered is tried again at its
 next run. A send takes at most 10 seconds, whatever the receiver does, and never changes a
@@ -272,6 +287,8 @@ The title is `<server>: <what happened>`:
 | The alert's title ends with | From | What to do |
 |---|---|---|
 | `the stack is stopped`, `the stack is not healthy`, `Docker does not answer` | `cave watch`, after 15 minutes | `sudo -u cave ./cave status`; see [Nothing is running](#nothing-is-running) or [The running stack is not healthy](#the-running-stack-is-not-healthy). |
+| `a service did not start again after an update`, `an update waits for your decision` | `cave watch`, when the update's own alert did not arrive | See [Interrupted updates](#interrupted-updates), the rows that wait. |
+| `the update does not wait any more` | `cave watch` | Nothing. |
 | `an update was interrupted` | `cave watch`, after 15 minutes | See [Interrupted updates](#interrupted-updates). |
 | `offsite upload waiting`, `offsite test failed`, `offsite upload works again`, `offsite test passes again`, `offsite cannot write its record`, `offsite backup time differs from its name` | `cave offsite`, at once | [What you are told](offsite.md#what-you-are-told). |
 | `the backup outside the home does not run`, `no test of the backup outside the home for 40 days`, and their all-clears | `cave watch` | [What you are told](offsite.md#what-you-are-told). |
@@ -289,6 +306,7 @@ The title is `<server>: <what happened>`:
 | `no look for a new release for 3 days` | `cave watch`, at once | `journalctl -u cave-release-check.service` says why: no internet, GitHub does not answer; or `systemctl status cave-release-check.timer cave-update.timer` shows that they do not run (`sudo /opt/cave/scripts/provision-host.sh` installs them; a timer you disabled stays disabled). |
 | `no newer release waits any more`, `new releases are looked for again` | `cave watch` | Nothing. |
 | `update rolled back` | `cave update` | As for its notification: nothing urgent. |
+| `an update did not repair the stack` | `cave update` | [The installed release does not work](#the-installed-release-does-not-work). |
 | `update failed, act now` | `cave update` | Read its notification (or `journalctl -t cave`): the rows "NOT healthy", "NOTHING IS RUNNING" and "the way back was not clean" above. |
 | `restored stack not started`, `restored stack not healthy` | `cave update` (a restore's owed start), `cave restore` | `sudo -u cave ./cave status`; the boot tries a start that is owed again. A restore whose stack is not healthy can be undone: `sudo ./cave restore --undo`. |
 | `restored copy rejected` | `cave restore` | The row of `This release's validator REJECTS` above. |
@@ -428,7 +446,15 @@ share (concept section 4.5):
    newer than the installed one. A release that failed before is skipped: the newest release
    between it and the installed one that has not failed is installed instead, and nothing
    happens if there is none (`--force` takes the newest, failed or not).
-2. **Before anything is touched:** the running stack must be healthy; the checkout must have no
+2. **Before anything is touched:** the running stack is looked at. An installed release that is not
+   healthy (after two more minutes, in case it is only starting) does not hold a newer one back,
+   which may be what repairs it: see [The installed release does not
+   work](#the-installed-release-does-not-work). What no release can change does: Docker does not
+   say what runs, the stack was stopped on purpose, the applied `heating.yaml` is gone, or the
+   device of a service the heating needs is not there (looked up after the export, below). A part
+   the heating does not need that is not in order (an optional file such as `bins.yaml` or
+   `dwd.yaml` refused by its integration, the allocators' radio) does not hold a release back
+   either; the message names it. The checkout must have no
    local changes; the script token must exist (for the nightly run, see below). The new release
    is exported to a temporary directory (`/var/lib/cave/.cave/ops/tmp`); its Compose file must
    accept this server's `.env` and `compose.override.yaml`; its container images are pulled
@@ -436,7 +462,9 @@ share (concept section 4.5):
    try in the log; not when the registry does not have an image the release names; all tries
    together within the hour a single pull had); then there must be room on the disk for the snapshot (measured after the pull, which usually
    fills the same disk); then the new release's Home Assistant checks the configuration and the
-   new release's validators check the applied copy of every configuration file, both in the new image. Home
+   new release's validators check the applied copy of every configuration file, both in the new
+   image. An optional file it does not accept refuses the release as well, except when the
+   installed release is not healthy, or did not accept that file either; then the message tells it. Home
    Assistant's check runs on a copy of `/var/lib/cave/homeassistant`, made for it in
    `/var/lib/cave/.cave/ops/precheck` and removed when the check is over, whatever its outcome:
    the check reads the stored registries, and a newer Home Assistant writes a stored file it reads
@@ -473,7 +501,14 @@ share (concept section 4.5):
      not sure: stop the stack, copy the state (`/var/lib/cave`) into a snapshot while nothing
      writes to it, check out the release, start it.
 
+   What the heating needs is started first and by itself, then the allocators' receiver
+   (`wmbusmeters`): Docker starts nothing more once one container does not start, and an unplugged
+   receiver must not keep Home Assistant down. One that does not start is told and decides nothing.
+
    Either way it waits up to 15 minutes until the stack is healthy, asking every 2 seconds.
+   Healthy means here: everything the heating needs, and every other part that was in order before
+   the update. So a release that refuses an optional file the previous one took is rolled back, and
+   one that refuses a file the previous one refused too is not.
 4. **If the switch fails:** stop the whole stack (a second try after 10 seconds), put back the
    snapshot, if one was taken, and the previous release, start the whole stack and wait until it
    is healthy. A service that kept running had run the previous release's content all along, so
@@ -481,11 +516,17 @@ share (concept section 4.5):
    there is no snapshot to put back and none is needed, since no state was copied or changed by
    the switch. The snapshot is put back by
    renaming its files into place, which needs no free disk space and uses the snapshot up. If
+   the stack does not start as a whole (a second try after 10 seconds), each service is started by
+   itself, so that none stays down because of another. If
    even the previous release is not healthy, it is left running and the message says so. In
    every case the last thing the update does is start the stack; Ctrl-C and `systemctl stop` are
    ignored during the way back, because interrupting it would leave the stack stopped. If the
-   way back could not finish (the snapshot is not back, or nothing runs), the update stays
-   recorded as in flight and the way back is tried again by the next run.
+   way back could not finish (the snapshot is not back, or a service that ran before the update
+   does not run), the update stays recorded as in flight and a later run goes on with it. What
+   runs then is left alone: once the state and the release are back, only what does not run is
+   started, by itself. Before the stack is stopped or started on the way back, Docker gets up to
+   10 minutes to answer, in case it is starting again. [What runs after an update that did not go
+   through](#what-runs-after-an-update-that-did-not-go-through) lists every case.
 5. **After an install,** once it is recorded: the new release's dashboard generator makes the
    heating dashboard (`/var/lib/cave/homeassistant/dashboards/heating.yaml`) from the applied
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
@@ -542,23 +583,57 @@ skipped until a newer release appears or `sudo ./cave update --force` is run. A 
 and a check that could not run at all (Docker failed, it timed out, the validator is missing), is
 not remembered: the next night tries again.
 
-At most two snapshots are kept in `/var/lib/cave/.cave/ops/snapshots/`, each named after the
-releases it was taken between: after a successful update its snapshot stays, after a rollback it
-has been used up. A snapshot of a switch that restarted some services holds only their part of
-the state, and an update that restarted nothing takes none, so the two kept may be from older
-updates. Its `snapshot.json` lists under `entries` every state entry there was when it was taken
-and under `copied` those it holds in its `data/` (all of them for the whole stack; a snapshot
-from before this format has no `copied` and holds all its `entries`). Putting it back puts back
-what `data/` holds and sets aside every entry that is not among `entries`, one the new release
-made; an entry it did not copy, of a service that kept running, stays as it is. A release from
-before this format reads `entries` the same way, so it too puts back such a snapshot without
-touching the state of the services that kept running. The update record
+At most two snapshots are kept in `/var/lib/cave/.cave/ops/snapshots/`, the newest, each named
+after the releases it was taken between: after a successful update its snapshot stays. After a
+rollback it has been used up: it is removed and does not count, so the two from before stay. Where
+[a later run](#interrupted-updates) put the state back, the state it replaced counts as one, named
+`…-until-back-to-…`. While an update runs there is a third, and the free space it asks for before
+the switch is what is free beside the two. A snapshot of a switch that restarted some services
+holds only their part of the state, and an update that restarted nothing takes none, so the two
+kept may be from older updates. Its `snapshot.json` lists under `entries` every state entry there
+was when it was taken and under `copied` those it holds in its `data/` (all of them for the whole
+stack; a snapshot from before this format has no `copied` and holds all its `entries`). Putting it
+back puts back what `data/` holds and sets aside every entry that is not among `entries`, one the
+new release made; an entry it did not copy, of a service that kept running, stays as it is. A
+release from before this format reads `entries` the same way, so it too puts back such a snapshot
+without touching the state of the services that kept running. The update record
 (`/var/lib/cave/.cave/ops/update.json`) holds the last result, the failed releases and, while an
-update runs, what it is doing; the last result of an install names under `restarted` the
-services it restarted (`[]` for none; left out when the whole stack restarted because not even
-its services could be listed). The output of `cave update`, the update service's journal
-and the notification of the install say which way it went: "Nothing was restarted …", "Only
-homeassistant restarted, the other services kept running …", or the snapshot of the whole state.
+update runs, what it is doing; the last result of an install names under `restarted` the services
+it restarted (`[]` for none; left out when the whole stack restarted because not even its services
+could be listed). The output of `cave update`, the update service's journal and the notification
+of the install say which way it went: "Nothing was restarted …", "Only homeassistant restarted,
+the other services kept running …", or the snapshot of the whole state.
+
+### What runs after an update that did not go through
+
+After an update that did not install its release, no service is down that ran before it, but one
+that cannot start any more. "All" are the services that ran before; the installed release is
+checked out in every row, with the state it had, and the exit status in brackets is for one that
+was not healthy before.
+
+| What fails | What runs then | Exit status | Tried again |
+|---|---|---|---|
+| A check before the switch, also a device that is not there | All; nothing was stopped | 1 | The next run, unless the release itself was refused |
+| The stack does not stop | All, started again | 1 | The next run; over an installed release that is not healthy, only a newer release |
+| The snapshot (a full disk) | All, started again | 1 | As above |
+| The checkout of the new release | All, after the way back | 2 | Only a newer release |
+| The new release does not start | All, after the way back | 2 | Only a newer release |
+| The new release is not healthy | All, after the way back | 2 | Only a newer release |
+| A kill or a power cut before the snapshot is complete | All, once `--recover` has run (at boot, or after the unit) | 1 | The next run; over an installed release that is not healthy, only a newer release |
+| A kill or a power cut after it | All, once `--recover` has run | 2 | Only a newer release |
+| One service does not start again on the way back (its device has gone meanwhile), or exits after every start | All but that one, each started by itself | 3 | That service alone, once every night, and by `--recover` once its device is there again; the others are not touched. The nightly run also tries a newer release. Backups are made |
+| The broker is not healthy any more | All; Home Assistant is started without waiting for it | 3 (2) | Only a newer release; see [The rollback is not healthy](#the-rollback-is-not-healthy) |
+| Docker is away on the way back (it starts again) | All, once it answers within 10 minutes | 2 | Only a newer release |
+| Docker stays away, or starts nothing | Nothing | 3 | The start, at every run: at once after the unit, at boot, every night, which also tries a newer release |
+| The allocators' receiver does not start, or exits after every start | All others | of the row it happens in | It fails no update and is not waited for; the message names it |
+| The first write of the update's record (a full disk) | All; nothing was stopped | 1 | The next run |
+| The second write of the record (the disk fills up while the snapshot is made) | All, started again; nothing had changed | 1 | `--recover` finds everything running and touches nothing, however often it runs; once there is room it records the end. Then the next run |
+| The last write of the record, after the new release has become healthy | All, on the new release | 0 | `--recover` records the release as installed once there is room; it stops nothing and takes nothing back |
+| The snapshot cannot be put back | All, on the state the new release left | 3 | By no run while that is in order: you decide ([Your decision](#your-decision)). Backups are made |
+
+`cave update --back` ends in the same way, with the release it was to leave.
+
+What each later run then does is one table: [Interrupted updates](#interrupted-updates).
 
 ### What an update restarts
 
@@ -658,9 +733,10 @@ Per outcome of the update run (the exit status in brackets):
 | Up to date, or the newest release failed before and is skipped (0) | Yes, unless the last update ended with exit status 3 | The running release's; the previous; the last switch's starting point |
 | Automatic updates off, `--auto` (0) | No | All |
 | Not updated before anything was touched: no release list, a check failed or could not run, the download failed, local changes, no token, no room for the snapshot, `device-check` holds a thermostat (1) | Yes, if the stack is healthy; the new release's downloaded images go and are downloaded again next time | The running release's; the previous; the last switch's starting point |
-| Not updated: the running stack is not healthy (1) | No (not healthy) | All |
+| Not updated: the running stack is not healthy, and a release cannot change that (1); or not repaired by a newer release (2) | No (not healthy) | All |
 | Not updated: a restore is unfinished (1) | No | All |
 | Not updated: another command holds the lock (1) | No (it never ran) | All |
+| `--back`, whatever its end | No; the next run of another kind decides | All |
 | Stopped before the switch, running again unchanged (1) | Yes | The running release's (the switch's starting point); the previous |
 | Rolled back (2) | Yes; the failed release's images go | The running release's (the switch's starting point); the previous |
 | Not healthy, nothing running, or the way back not clean (3) | No, and not on the nights after either, until an update ends otherwise; even then the last switch's starting point is kept, which is the release to put back by hand | All |
@@ -690,7 +766,7 @@ the result.
 Every push to `main` runs the pipeline (`.github/workflows/ci.yml`), and in the same run
 [the server rehearsal](#the-server-rehearsal) and [the ARM64 run](#the-arm64-run). Its last job,
 `release`, creates the tag and the GitHub Release only when all three passed on that commit:
-`ci-ok`, the rehearsal (about 35 minutes, the longest of them) and the ARM64 run. A commit on
+`ci-ok`, the rehearsal (about 40 minutes, the longest of them) and the ARM64 run. A commit on
 which one of them failed or was cancelled is not released, and your server keeps what it has.
 The next commit whose run passes is released, and with it everything merged before it. To release
 the commit of a red run after all (when, say, the rehearsal failed for a reason outside the code,
@@ -699,7 +775,7 @@ its `release` job runs and releases the commit, unless a newer release already c
 failure outside the code that stays (the pinned Debian image no longer offered, a change of the
 runners) is not cured by running again: it is fixed in a pull request, and until then GitHub shows
 the red runs on `main` and your server keeps the release it has. A release is therefore made
-about 40 minutes after its merge, and your server installs it at the next nightly
+about 45 minutes after its merge, and your server installs it at the next nightly
 update, or sooner with [the Install button](#the-install-button-in-home-assistant). The owner
 decided this on 7 December 2026; it holds from the merge of pull request #114 on. The releases
 made before that merge followed `ci-ok` alone, while the rehearsal and the ARM64 run only
@@ -714,7 +790,8 @@ reported.
 | `sudo -u cave ./cave watch` | What `cave-watch.timer` runs every five minutes: alerts through `CAVE_ALERT_URL` ([Alerts](#alerts-without-home-assistant)), also when the server's own operating-system updates are stuck, and once when installed units or scripts differ from the checkout's. Does nothing while it is unset. |
 | `sudo ./cave update` | Installs the newest release now, as described above. |
 | `sudo ./cave update --force` | The same, also for a release that failed before. |
-| `sudo ./cave update --recover` | Only finishes an interrupted update, or a way back that could not finish, after putting the Install button's directories right and ending a request from Home Assistant that a kill or a power cut cut off (`interrupted`). Runs at every boot and after every nightly update and every request from Home Assistant; waits for a backup that holds the lock, but ends at once when there is nothing to finish. |
+| `sudo ./cave update --back [--state keep\|snapshot]` | Goes back to the release before the installed one, with today's state or the one from before the update. Without `--state` it only says what each means and changes nothing. See [The installed release does not work](#the-installed-release-does-not-work). While an update waits for you, it is [your decision](#your-decision) about that update instead. |
+| `sudo ./cave update --recover` | Only finishes an interrupted update, or a way back that could not finish, after putting the Install button's directories right and ending a request from Home Assistant that a kill or a power cut cut off (`interrupted`). A service that did not start again after an update is started only when something about it has changed (its device is there again); the nightly update tries it in any case. Runs at every boot and after every nightly update and every request from Home Assistant; waits for a backup that holds the lock, but ends at once when there is nothing to finish. |
 | `sudo -u cave ./cave update --check` | The release check: fetches the release tags and tells Home Assistant what an update would install. Installs nothing. What `cave-release-check.timer` runs every 15 minutes, day and night ([The Install button](#the-install-button-in-home-assistant)). |
 | `cave update --request` | Only for `cave-update-request.service`: carries out the request Home Assistant left. |
 | `sudo ./cave update --timeout SECONDS` | How long a started release may take to become healthy (default 900). |
@@ -723,8 +800,9 @@ reported.
 | `sudo ./cave restore --undo [--data DIR] [--no-start]` | Puts back the state from before a restore that stopped half-way, or that put its state in place but did not start the stack; see [A restore that cannot finish](#a-restore-that-cannot-finish). |
 
 `update` exits with 0 (installed, or nothing to do), 1 (not updated, the previous release runs as
-before), 2 (the release failed and was rolled back; the previous release runs, healthy) or 3 (the
-previous release is not back healthy, or nothing runs: act now).
+before), 2 (the release failed and was rolled back; the previous release runs, healthy, or as it
+did before the update if it was not) or 3 (the previous release is not back healthy, or nothing
+runs: act now).
 
 ### One file system
 
@@ -791,7 +869,7 @@ A release that must not reach the server, found before the nightly run:
 
 - **The usual way:** revert the change in a pull request and merge it. Its release is newer, so the server installs
   that one and never the bad one, provided the release is published before the nightly run (03:30): it appears only
-  after the whole pipeline on `main`, the server rehearsal included, about 40 minutes after the merge
+  after the whole pipeline on `main`, the server rehearsal included, about 45 minutes after the merge
   ([When a release is made](#when-a-release-is-made)). If that is not sure, also turn automatic updates off (below).
 - **When there is no time for that:** delete the bad release and its tag. The ruleset `release tags` keeps a `v*`
   tag from being deleted or moved, so on GitHub open **Settings**, **Rules**, **Rulesets**, `release tags`, set
@@ -840,7 +918,7 @@ so. Close the dialog and open it again to read the offer's own.
 right and runs one release check. Like the lock and `.cave/ops`, the two directories are in no
 snapshot and no backup.
 
-**The release check, every 15 minutes.** A release is made about 40 minutes after its pull request
+**The release check, every 15 minutes.** A release is made about 45 minutes after its pull request
 is merged, at any hour ([When a release is made](#when-a-release-is-made)); the check offers it in
 Home Assistant within the next 15 minutes, so that the entry offers the newest release whenever
 someone looks. It is timed away from everything else: the watch runs at the full five minutes, the
@@ -1094,10 +1172,19 @@ set it up again afterwards.
 
 ### The running stack is not healthy
 
-The update did nothing, because a rollback could only return to this unhealthy state. Find out
-why: `sudo -u cave ./cave status`, `sudo -u cave ./cave ps`, `sudo -u cave ./cave logs --tail 100
-homeassistant`. Often `sudo -u cave ./cave up` fixes it. Once it is healthy, the next night
-updates as usual.
+Find out why: `sudo -u cave ./cave status`, `sudo -u cave ./cave ps`, `sudo -u cave ./cave logs --tail 100
+homeassistant`. Often `sudo -u cave ./cave up` fixes it. If the release itself is the
+cause, see [The installed release does not work](#the-installed-release-does-not-work).
+
+An update looks at two levels. What the heating needs: the containers, Home Assistant, and
+`cave_heating` with its applied file. And the rest: each optional file with its integration, and
+the allocators' radio. `status` and the watch call the stack not healthy for either; for an update
+only the first level decides, and of the second what was in order before it. A receiver whose
+service does not start at all never decides.
+
+`cave up` and a restore start the same way as an update: what the heating needs first, then the
+receiver by itself. `./cave up` ends with exit status 1 when that one does not start, and the rest
+runs.
 
 `Home Assistant's config entry of cave_heating is setup_error, not loaded` (or `cave_costs`,
 `cave_garage`, `cave_cooling`, or another state than `setup_error`) means that Home Assistant runs
@@ -1148,6 +1235,56 @@ runs is noticed at its next start; until then the heating keeps its rooms, and a
 with ``Not updating to v…: /var/lib/cave/homeassistant/cave/.applied/heating.yaml does not exist.
 Run `sudo -u cave ./cave apply`. Nothing was changed.``
 
+### The installed release does not work
+
+A release was healthy when it was installed and is not any more: a fault that shows at the next
+restart, on a date or with a stored value; or the notification says that a newer release did not
+repair it.
+
+* **A newer release repairs it, by itself.** The next night, or Install in Home Assistant, or
+  `sudo ./cave update`, installs a newer release over one that is not healthy, with the same checks,
+  the same snapshot and the same way back as always; the whole stack restarts. If the new release is
+  not healthy either, everything is put back as it was before (`an update did not repair the
+  stack`), and it is not tried again every night: while the installed release is not healthy, only
+  a release newer than the failed one is tried. Once the installed release is healthy again, the
+  failed one gets one more try, because its failure said little about it: the next night, or by
+  Install, which offers it again, also with automatic updates off. `sudo ./cave update
+  --force` tries the newest at once.
+* **Or go back to the release before it**, when there is no newer one or you do not want to wait:
+
+  1. `sudo ./cave update --back` says which release that is and what the two choices below mean,
+     and changes nothing.
+  2. `sudo ./cave update --back --state keep` goes back with today's state: history, settings and
+     learnt values stay. The older release checks the configuration first, as an update does, and
+     nothing changes when it cannot read what the newer one has written. That includes the
+     recorder's database: a newer Home Assistant may have raised its schema, and an older one then
+     runs, looks healthy and records nothing. So the number of the schema is compared (on a copy,
+     by a process without root), and a newer one is refused with the advice to take `--state
+     snapshot`. Take this one first.
+  3. `sudo ./cave update --back --state snapshot` puts back the state from before the update
+     instead, from the snapshot the update took. What was recorded, learnt or changed since then
+     is gone from the running system. When the update restarted Home Assistant alone, the snapshot
+     holds its state alone, and the broker's stays; the first step names what it holds.
+
+  Either way the whole stack stops for a few minutes, a snapshot of today's state is taken first
+  and kept, and when the older release does not become healthy, the installed one runs again with
+  the state it had. If that failed with `--state snapshot`, the snapshot from before the update is
+  used up, and only `--state keep` and a backup are left.
+
+  Afterwards the release you left, and any between the two, is skipped: neither the nightly update
+  nor the Install button brings it back; a release newer than it is installed as always. `cave
+  status` lists it under `Failed`. One step back is possible, not two. `cave status` may say
+  afterwards that installed units differ from the checkout's: [The host's files](#the-hosts-files).
+
+  It is refused, with the reason, when it is not known which release the installed one came from,
+  when that release's images are gone and cannot be downloaded, or, with `--state snapshot`, when
+  the snapshot is no longer there or whole (the two newest are kept; `cave restore` puts back a
+  backup). `sudo ./cave update --back` works also when the stack was stopped, and starts it. A
+  withdrawn release whose tag is gone can be left like any other: the snapshot is found by the
+  commits it was taken between.
+* **A fault outside the release** (the network, the thermostats' box, a full disk, a token) is
+  repaired by no release: [The running stack is not healthy](#the-running-stack-is-not-healthy).
+
 ### Local changes
 
 `/opt/cave` must stay exactly as released, because an update replaces it. See what was changed
@@ -1170,10 +1307,16 @@ the snapshot was NOT put back, the state is the one the failed release left behi
 may be migrated); the way back is then tried again by itself, see the row "The way back is tried
 again" above. Then:
 
-1. `sudo ./cave update --recover` and watch what it says: the update is still recorded as in
-   flight, so it tries the way back again, which starts the stack (`cave up` refuses until the
-   update is finished). `sudo systemctl status docker` if Docker itself is the problem; a reboot
-   often helps (`sudo reboot`; the recovery runs at boot).
+1. `sudo ./cave update --recover` and watch what it says. When something ran before the update,
+   the update is still recorded as in flight, also when it was to repair a release that was not
+   healthy: this tries the way back again, which starts the stack (`cave up` refuses until the
+   update is finished). When it says `nothing to recover`, nothing ran before the update either:
+   `sudo -u cave ./cave up`. `sudo systemctl status docker` if Docker itself is the problem; a
+   reboot often helps (`sudo reboot`; the recovery runs at boot).
+
+   When the installed release does not start at all, another one may: `sudo ./cave update` tries
+   the way back once more and then a newer release, as every night does, and `sudo ./cave update
+   --back` goes to the one before.
 2. `sudo -u cave ./cave status` and `sudo -u cave ./cave logs --tail 200`.
 3. If the state is damaged, put back the last backup: [Restoring](#restoring-a-backup).
 
@@ -1181,12 +1324,11 @@ again" above. Then:
 
 The message names what failed:
 
-* **"the containers could not be stopped … the snapshot was NOT put back"**: the previous release
-  runs on the state that the failed release left behind (Home Assistant may have migrated its
-  database). The way back is tried again by itself (next boot, next night, or
-  `sudo ./cave update --recover`).
-* **"the snapshot … could not be put back"**: the same. Putting it back only renames files, so
-  this is rare; the message names the error.
+* **"the containers could not be stopped … the snapshot was NOT put back"**, **"the snapshot … could
+  not be put back"**: the previous release runs on the state that the failed release left behind
+  (Home Assistant may have migrated its database). Putting it back only renames files, so this is
+  rare; the message names the error. When all is in order all the same, you decide
+  ([Your decision](#your-decision)); otherwise every run tries it again.
 * **"the previous release … could not be checked out"**: whatever is checked out was started.
   `sudo -u cave git -C /opt/cave status` shows what. If Git complains about `index.lock`, remove
   `/opt/cave/.git/index.lock` (no other Git may be running); then
@@ -1217,11 +1359,28 @@ sudo -u cave ./cave up
 sudo systemctl start cave-update.timer               # delete $B once everything works
 ```
 
+### Your decision
+
+The previous release runs in order on the state the failed release left behind, and learns: no run
+replaces that state by itself, also not once the snapshot can be put back. Backups go on, because
+what runs is a whole home, and `apply`, `up`, `restart` and `bootstrap` work. Nothing is installed
+or looked for until you have chosen (after three days `cave watch` says that as well), and nothing
+is repaired by itself either: a service that stops meanwhile is alerted, and `sudo -u cave ./cave
+up` starts it. `sudo ./cave update --back` says the same:
+
+* `sudo ./cave update --back --state keep` keeps today's state and ends the update. Nothing is
+  stopped. This is right when the home works. The snapshot stays like that of any update.
+* `sudo ./cave update --back --state snapshot` stops the stack and puts the state from before the
+  update back. What it replaces is kept as a snapshot, which the message names; without room to begin
+  one, nothing is stopped and the command says why. When the old state cannot be put back,
+  today's stays and you are asked again.
+
 ### Giving up on a way back
 
-If the way back keeps failing for a reason that will not go away, no backup is made until it is
-finished. To give up deliberately, put the state right by hand (above), then forget the update
-in flight with the `python3` line in that recipe; it keeps the record of failed releases.
+When a service that is waited for will not come back, take it out of `COMPOSE_PROFILES`, and
+`sudo ./cave update --recover` ends the wait. When a way back that every run repeats keeps
+failing, put the state right by hand (above), then forget the update in flight with the `python3`
+line in that recipe; it keeps the record of failed releases.
 
 ### Interrupted updates
 
@@ -1229,20 +1388,48 @@ If the server loses power, or the update is killed, the update record says how f
 next run finishes the job: `cave-recover.service` at boot, the update service itself when it
 stops for any reason, or any later `cave update`. `sudo ./cave update --recover` does it by hand.
 
-| Interrupted | What the next run finds | What it does |
-|---|---|---|
-| Before stopping the stack | No update in flight (only a temporary export, removed) | Nothing special; a normal update. |
-| While stopping, or while copying the snapshot | Stack, or the services the switch restarts, stopped or stopping; a snapshot `….partial`; checkout and state unchanged | Removes the partial snapshot, starts the previous release (the whole stack), waits for healthy. The release is not marked as failed. |
-| A switch that restarts nothing: during the checkout or the health check | The stack running; the record saying "switching"; no snapshot | The way back without a snapshot: stop, check out exactly the previous release (as below), start, wait. The release is marked as failed. |
-| After the snapshot: during the checkout, before or after starting the new release (or the services it restarts) | Stack, or those services, stopped or running the new release; the checkout possibly half changed, with Git's lock file left behind; a complete snapshot | The full rollback: stop, put back the snapshot, remove Git's stale lock files, check out exactly the previous release (a file the new release added is removed only if its content is the release's own; anything else, such as a file of yours at that path, is left in place and named in the message), start, wait. The release is marked as failed (an update that died during the switch is suspect); `--force` tries it again. |
-| In the instant after the new release became healthy, before the result was recorded | The new release running, the record still saying "switching" | Rolls back, as above. Conservative: an update is only done once it is recorded. The snapshot brings back the dashboard from before; the new release's generator had not run. |
-| After the result was recorded, before or while the dashboard was made (step 5) | The new release running and recorded as installed; the dashboard file the old one or the new one, never half of one (it is replaced in one step) | Makes the dashboard with the new release's generator, without stopping anything; a file that is right already is left untouched. A `systemctl stop` or Ctrl-C there ends only that step, and the run ends as installed. |
-| While rolling back (also half-way through putting the snapshot back) | State possibly half replaced | Rolls back again: entries the snapshot still holds are moved into place, those already moved stay. Safe to repeat until it completes. |
-| A way back that could not finish | The update still recorded as in flight | Tries the way back again. |
+Every state an update in flight can be in, the first that fits; "in order" means that every service
+that ran before the update runs and nothing the heating needs is wrong:
 
-A backup does not run while an update is interrupted, so that a half-switched state is never
-archived, and `cave up` and `cave restart` refuse, as `apply` does (`Not started: …`,
-`Not restarted: …`): `sudo ./cave update --recover` finishes the update and starts the stack.
+| What the next run finds | What it does | What is told | Who ends it |
+|---|---|---|---|
+| Cut off before the snapshot was complete; all is still in order | Records the end. Stops nothing, however often it runs while the disk is full | Not updated | The run |
+| Cut off there, the stack or some services stopped | Removes the partial snapshot, starts the previous release, waits for healthy. The release is not marked as failed | Not updated | The run |
+| The new release had passed its health check and is checked out (the mark `proven-healthy` beside the record names it), only its end is not recorded | Records it as installed and makes the dashboard. Stops nothing; what is wrong by now, or edited, stays and is told as after any install | Installed | The run |
+| Cut off during a switch that restarts nothing; all in order | Checks out the previous release. Stops nothing | Rolled back | The run |
+| Cut off before the health check had passed; the snapshot cannot be read, and the new release runs in order | Gives it the health check now. Stops nothing | Installed, with the reason | The run |
+| The state and the release are back; the start was cut off | Starts what does not run, by itself | Rolled back | The run |
+| **Waits for you:** the previous release is checked out and all is in order, but the snapshot is not back (a run has ended so, also when a full disk kept that from the record) | Stops nothing | Once when it begins (each time while the disk is full), once when it ends | You: [Your decision](#your-decision) |
+| Any other cut-off after the snapshot, also one while rolling back | The full rollback: stop, put back the snapshot, remove Git's stale lock files, check out exactly the previous release, start, wait. The state it replaces is kept as a snapshot if there is room. The release is marked as failed; `--force` tries it again | Rolled back | The run |
+| **Waits for a service:** the state and the release are back; a run has ended, and one service does not start | `--recover`: nothing, until its device is there again or another service is lost. Each night: one try, then a look for a newer release. Nothing after `cave down` | Once when it begins, once when it ends | The service that starts, or you take it out of `COMPOSE_PROFILES` |
+| The state and the release are back; a run has ended, and nothing runs | Starts the stack, at every run | Every time | The start |
+| A run has ended with the snapshot not back, and not in order | The full rollback again, at every run; when the snapshot cannot be read, or there is no room to keep today's state first, only what does not run is started | Every time | The rollback, or [you](#giving-up-on-a-way-back) |
+
+The full rollback removes a file the new release added only if its content is the release's own;
+anything else, such as a file of yours at that path, is left in place and named in the message. When
+putting the snapshot back fails half-way, what that run moved goes back too, so that the state is not
+left mixed. The mark is a symbolic link, which needs no room on a full disk; where not even that can
+be made, the release goes back like any that was cut off. An update cut off after its end was
+recorded is installed, and the next run makes the dashboard.
+
+**Rare cases that no run puts right by itself:**
+
+- The power fails while a snapshot is being put back, and the next try fails on the disk: the state
+  is then partly the old and partly the new release's, and `--back --state snapshot` can no longer
+  succeed. Both states are still in listed snapshots. Restore a backup
+  ([Restoring](#restoring-a-backup)).
+- Docker refuses to stop the stack and the run is killed right after that: the new release's
+  containers may still run while you are asked, and the message names the previous one. Look at
+  `sudo docker ps` before you decide; the next `cave up` starts the previous release on the state of
+  the new one.
+- Several cut-off updates in a row push the snapshot of the installed release out of the two that
+  are kept. `--state keep` and the backups remain.
+
+In the two rows that wait, the state is a running home's: backups are made, and `apply`, `up`,
+`restart` and `bootstrap` run, since no run puts anything back over a change by itself; `up` and
+`restart` leave out the service that cannot start, or start each by itself. In the others no backup
+is made, so that a half-switched state is never archived, and these commands refuse (`Not
+started: …`): `sudo ./cave update --recover` finishes the update and starts the stack.
 A restore, on the other hand, supersedes an interrupted update: see
 [Restoring](#restoring-a-backup). The lock is released by the operating system when its holder dies, so a lock file left
 behind blocks nothing.
@@ -2311,7 +2498,7 @@ real time, on one, every other part on the other. The first four parts, `runner`
 `provision` and `install`, set the machine up and run on both. The other parts share one machine
 because each stands on what the ones before it left: `restore` restores the state an update made,
 `reboot`, `unplugged` and `power-cut` follow on the restored directory, `down-up` lists every alert so far, and
-`offsite` and `from-release` start from that home. The job `server rehearsal` judges both machines
+`repair`, `offsite` and `from-release` start from that home. The job `server rehearsal` judges both machines
 together (`tests/server/verdict.py`) and is the one check to look at. It is red when a job failed,
 was cancelled or was skipped without a reason that holds, and when a part ran in no job or a
 setup part not on both machines, even if every job is green.
@@ -2327,15 +2514,16 @@ long it took:
 | `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, `Host files` saying the installed units and scripts are the checkout's, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN, NET_RAW or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD; the running containers' processes with the rights of [The containers' rights](#the-containers-rights) and no refused operation in their logs; `apply`'s record of the dashboard it made (the service user's, the release's commit, the file's checksum), so that nothing is owed; a home without `lamps.yaml` has no directory of generated automations and nothing recorded for them. The server's configuration, read only (work package 53): the sockets that listen equal `tests/server/listening.txt`; every path the provisioning and the commands create has the owner and mode of `tests/server/modes.txt`; no unit of cave is more exposed by `systemd-analyze security` than `tests/server/unit-exposure.txt` allows. The operating system's own updates ([The server's own updates](#the-servers-own-updates)): `unattended-upgrades` installed and both daily apt timers enabled, the drop-in root's with mode 644, both switches on as apt reads them, Debian's stable updates and Docker's repository among the origins a dry run of `unattended-upgrade` allows, the reboot at 05:00 also with users logged in; the watch's line says they are switched on, and nothing about them was alerted; `status` has the line. |
 | `backup` | `cave-backup.service`, as its timer starts it. | The archive is root's, mode 600, holds neither `.cave/ops` nor the lock; `.cave` and the lock are the service user's afterwards; `apply` works; no alert. |
 | `update` | Three newer releases, each installed by `cave-update.service`: one that changes a document only, one that changes Home Assistant's configuration only, one that changes the broker's image and the dashboard generator. | What the release file says each restarts (`[]`, `["homeassistant"]`, both); for the first, `Nothing was restarted`, Home Assistant and the broker in the same containers, no snapshot; for the second, `Only homeassistant restarted`, a new Home Assistant container beside the same broker, a snapshot of Home Assistant's state alone; `restarted` in the record each time; how long Home Assistant was away, from the journal. For the third, `Installed …`, the recovery after it found nothing, the new image runs and the previous one is kept, the snapshot, a clean checkout without root's files, the dashboard made by the new release's generator (its own first line, the journal line, the record naming the release and still the service user's), still no directory of generated automations and no reload of them (a home without `lamps.yaml`), `apply` works, no alert. |
-| `update-broken` | First the release below refused before the switch, its applied `heating.yaml` set aside for the run, with the live area registry one minor version older, which Home Assistant's check would migrate on the live state (issue #168). An image of the broker pulled by its digest only; a release whose broker never becomes healthy; `sudo ./cave update`, and a file written into the state once the switch has begun. | For the refusal: exit status 1 after Home Assistant's check ran on a copy of the state, the stored files that check reads byte for byte as before, the copy gone. The digest-only image listed with the tag `<none>`; exit status 2, `Rolled back`, the file written during the switch gone (the snapshot was put back), its image and the digest-only one removed and the others kept, `Failed` in `status`, the alert `update rolled back` with only its fixed words, the next run skips it. |
+| `update-broken` | First the release below refused before the switch, its applied `heating.yaml` set aside for the run, with the live area registry one minor version older, which Home Assistant's check would migrate on the live state (issue #168). An image of the broker pulled by its digest only; a release whose broker never becomes healthy; `sudo ./cave update`, and a file written into the state once the switch has begun. | For the refusal: exit status 1 after Home Assistant's check ran on a copy of the state, the stored files that check reads byte for byte as before, the copy gone. The digest-only image listed with the tag `<none>`; exit status 2, `Rolled back`, the file written during the switch gone (the snapshot was put back), its image and the digest-only one removed and the others kept, `Failed` in `status`, the alert `update rolled back` with only its fixed words, the next run skips it; the used-up snapshot gone and those of the two installed updates kept. |
 | `restore` | A backup by hand, a file and a line of `.env` written after it, and the backup restored onto the same directory; a restore that stops half-way (an entry made immutable), then `--undo`; a restore killed after it put the state and `.env` in place, then `--undo`; a restore onto a new directory with `--data`. | What was written after the backup is gone, the `.env` from before kept; no owner or mode changed and no path lost (the commands' own working files, `.cave/ops`, and the Install button's directories, `.cave/update`, which no backup holds, left aside); `status`, `update`, `apply` and `backup` refuse while half-way, with their exit status; the undo brings back what was there before, the `.env` it puts back is the service user's; the alerts `restore stopped half-way`, `no backup: …` and the watch's `healthy again`; the new directory's owners equal the old one's, and the stack runs from it. |
 | `reboot` | `sudo reboot`. | The stack is back by itself, the recovery ran after Docker and exited 0, the previous boot's journal is kept, the timers' next runs (02:30 and 03:30 plus their delays), Docker waited for a nameserver before it started, the battery guard ran and exited 0, no reboot pending any more and the watch's line on the operating system's updates saying so, the drop-in of unattended-upgrades still there, no alert. |
 | `unplugged` | Requirement R1 ([concept](concept.md)) when it counts most, a restart during an outage: the machine refuses everything it and its containers send beyond private, link-local and multicast addresses, and every DNS question that leaves it, in IPv4 and IPv6 (`tests/server/unplug.sh`, a unit that runs before Docker), then `sudo systemctl reboot` as in `reboot`. The block is in the machine; the runner keeps its contact with GitHub. A stand-in thermostat for the room, discovered over the broker as a Zigbee one is. | Before the block the internet is reached from the machine, from Home Assistant's container and from a container on the stack's network, and after the reboot each is refused (`tests/server/probe_outside.py`); the stack is healthy again, at most two minutes later than after the reboot with the internet; Home Assistant answers, no set-up of it ran into its time-out, the watch finds the stack healthy; a target set on the room's thermostat as the dashboard sets it is the room's target, the thermostat's, and the command on the broker; no alert. Then traffic is let out and the stand-in removed, also when the part fails. |
-| `power-cut` | The machine killed hard twice during the nightly update: while it stops the stack, and while it starts the new release, after a file was written into the state and flushed to the disk. | For each phase what [Interrupted updates](#interrupted-updates) says: the previous release again and not marked failed, or the full rollback (the file written during the switch gone, the new release's file removed, the release marked failed); a clean checkout; `Running now` in `status` during the update; one alert, none for the power cut itself. |
+| `power-cut` | The machine killed hard twice during the nightly update: while it stops the stack, and while it starts the new release, after a file was written into the state and flushed to the disk. | For each phase what [Interrupted updates](#interrupted-updates) says: the previous release again and not marked failed, or the full rollback (the file written during the switch gone, the new release's file removed, the release marked failed, the state it replaced kept as the only snapshot, with that file in it, and named); a clean checkout; `Running now` in `status` during the update; one alert, none for the power cut itself. |
 | `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases (the first changes nothing a service runs, the last changes Home Assistant's configuration only): the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch; the release check's hourly timer of an earlier release put back. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the release notes headed by the offered and the installed release, each change after the release that brought it, the failed releases in between included; the release check's timer every 15 minutes, the earlier one counted as `ready` and renewed by the nightly unit to the release's own file, its next run within 16 minutes; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`, the dialog having said beforehand that it should not restart Home Assistant, `Nothing was restarted` and Home Assistant in the same container; what the release file says the other two restart; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
 | `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the parts before, in order; after all of them, `docker image ls --digests` with one line per repository and tag and the digest last, images named by tag and pinned by digest side by side, and the alert URL's token in no journal. |
 | `watch` | On a machine of its own, right after `install`: Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held, by a release check or another command), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no alert from the installation before. |
-| `offsite` | The backup outside the home with Debian 13's `age` and `rclone` as `provision-host.sh --offsite` installs them; the provider is a folder of the machine through rclone's local backend ([offsite.md](offsite.md); work package 75). | No alert since `down-up`; nothing of it without `--offsite`; the user and the directories' owners and modes; a key made on a terminal and confirmed; the unit's run uploads, reads back and tests; the upload user can read neither the archive, `.env` nor the key; the journal lacks the key; a changed byte fails the test with one alert and the all-clear follows; a fresh checkout without `.env` fetches the archive byte for byte with the imported key, and it restores onto a new state directory. |
+| `repair` | An installed release that stops working later ([The installed release does not work](#the-installed-release-does-not-work)): four more releases, two with a heating that does not start while a file is in Home Assistant's directory. That file is written and Home Assistant restarted; `sudo ./cave update --back`, then, with the number of the database's schema raised, `--state keep`, then `--state snapshot`; the next nightly update; the second such release and its fault; the third release, whose broker is never healthy, by hand, with the allocators' receiver in the stack and not plugged in; the fourth release by the nightly update. | Without a choice `--back` names both releases and the snapshot and changes nothing; with it the release from before runs healthy with the state from before (the file gone), today's state is in a snapshot, the checkout is clean, and the nightly update skips the release that was left and the two between. `--state keep` refuses the database with the newer schema and stops nothing. After the third release Home Assistant and the broker run again as they did, not healthy, the receiver's service is named, no way back is left to finish, and `an update did not repair the stack` is the only alert since `down-up`. The fourth release is installed over the stack that is not healthy, which is healthy afterwards, with today's state. |
+| `offsite` | The backup outside the home with Debian 13's `age` and `rclone` as `provision-host.sh --offsite` installs them; the provider is a folder of the machine through rclone's local backend ([offsite.md](offsite.md); work package 75). | No alert since `repair`; nothing of it without `--offsite`; the user and the directories' owners and modes; a key made on a terminal and confirmed; the unit's run uploads, reads back and tests; the upload user can read neither the archive, `.env` nor the key; the journal lacks the key; a changed byte fails the test with one alert and the all-clear follows; a fresh checkout without `.env` fetches the archive byte for byte with the imported key, and it restores onto a new state directory. |
 | `from-release` | Last: the newest release published on GitHub (not a draft or pre-release) that is an ancestor of the commit under test, served by the machine's stand-in for GitHub as a repository of its own; the home of the parts before stopped with its timers; that release cloned into `/opt/cave-published` with its state in `/var/lib/cave-published`, `init`, the pull, `up`, `bootstrap`; the commit under test published on top of it and installed by `sudo ./cave update` (work package 62). | The checkout is the published release, whose `init` made every client's broker login; `Installed …` with the stack healthy, `status` naming the new release and a healthy stack; the containers with their rights and no refused operation in their logs, on the state the published release wrote; the password file with every login and no other; after the update the broker has Home Assistant and the health check each under its own login (since the two containers last started, so also after an update that restarts neither); the access control list in force (Home Assistant's login reads a topic of its own, the health check's does not); a clean checkout without root's files. |
 
 **How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
@@ -2410,15 +2598,17 @@ workflow. A change elsewhere, to
 another command, `compose.yaml` or the Home Assistant configuration, is tested by the other parts
 and the pipeline, and the watch with it on the next push to `main`.
 
-**How long it takes**: about 30 to 36 minutes in all, the time of the watch's machine; a pull
-request that skips the watch about 22 to 28, the time of the other. (From the parts' times in
-December 2026, when one machine ran them all in 49 to 56 minutes.) The setup takes 4 to 5 minutes
-on each machine, depending on how fast the runner installs QEMU. The part `watch` takes 25 to 30:
-the alert 15 to 20 minutes after the stop, one more run to see that no second alert follows, the
-all-clear within five minutes. On the other machine the part `update-button` takes about 7 (three
-updates, two of them rolled back, and Install's 60 seconds without the path unit), `restore` 3,
-`update` and `power-cut` 2 each, `update-broken` and `from-release` 1 to 2 each, and the rest about
-one or less. Each machine's job stops after 90 minutes.
+**How long it takes**: about 35 to 41 minutes, the time of the machine that runs every part but
+the watch, also on a pull request that skips the watch; the watch's machine takes about 30 to 36.
+(From the parts' times in December 2026, when one machine ran them all in 49 to 56 minutes, before
+the part `repair`.) The setup takes 4 to 5 minutes on each machine, depending on how fast the
+runner installs QEMU. The part `watch` takes 25 to 30: the alert 15 to 20 minutes after the stop,
+one more run to see that no second alert follows, the all-clear within five minutes. On the other
+machine the part `repair` takes about 13 (12 minutes 58 on 27 December 2026; 8 of them the release
+that does not repair the stack, 3 the one that does), `update-button` about 7 (three updates, two
+of them rolled back, and Install's 60 seconds without the path unit), `restore` 3, `update` and
+`power-cut` 2 each, `update-broken` and `from-release` 1 to 2 each, and the rest about one or
+less. Each machine's job stops after 90 minutes.
 
 **The time of day**: the machine's nightly timers fire at 02:30 (the backup, plus up to 10
 minutes) and 03:30 (the update, plus up to 15) in its local time. A run at those hours met the

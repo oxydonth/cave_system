@@ -123,20 +123,22 @@ def test_only_the_last_two_snapshots_are_kept(server, run_cave):
     ]
 
 
+def test_a_rollback_keeps_the_snapshots_of_the_last_two_installs(server, run_cave):
+    """The one it used up does not count as one of the two."""
+    for tag in (NEW, NEWER):
+        server.release(tag)
+        assert run_cave("update").code == 0
+    kept = sorted(p.name for p in (server.data / ".cave/ops/snapshots").iterdir())
+    server.release("v2026.11.17.1")
+    server.stack.unhealthy.add("v2026.11.17.1")
+
+    assert run_cave("update").code == 2
+
+    assert len(kept) == 2
+    assert sorted(p.name for p in (server.data / ".cave/ops/snapshots").iterdir()) == kept
+
+
 # --------------------------------------------------------------------- before anything is touched
-def test_an_unhealthy_stack_is_left_alone(server, run_cave, notifications):
-    server.release(NEW)
-    server.stack.unhealthy.add("v2026.11.14.1")
-
-    result = run_cave("update")
-
-    assert result.code == 1
-    assert server.stack.ops == []
-    assert server.checked_out() == "v2026.11.14.1"
-    assert "the running stack is not healthy" in notifications()[0]
-    assert NEW not in server.record()["failed"]
-
-
 MISSING_HEATING = (
     "cave_heating has no applied file cave/.applied/heating.yaml, so the heating runs no room: "
     "run `sudo -u cave ./cave apply`, or restore the file from a backup"
@@ -145,8 +147,9 @@ MISSING_HEATING = (
 
 def test_a_stack_whose_heating_has_no_applied_copy_is_left_alone(server, run_cave, notifications):
     """The owner's decision of 14 December 2026: Home Assistant started without the applied
-    heating copy, so the heating runs no room. The update leaves it alone and says why, before
-    its own check of the copy; the release stays to be installed once the copy is back."""
+    heating copy, so the heating runs no room, which no release changes. The update leaves it alone
+    and says why, before its own check of the copy; the release stays to be installed once the copy
+    is back."""
     server.release(NEW)
     (server.data / "homeassistant/cave/.applied/heating.yaml").unlink()
     server.stack.start("v2026.11.14.1")  # Home Assistant started again since
@@ -390,6 +393,7 @@ def test_a_release_whose_heating_refuses_the_applied_copy_is_rolled_back(
     but without rooms, because it refuses the applied heating.yaml."""
     server.release(NEW)
     server.stack.refusing[NEW] = {("cave_heating", "applied_file_invalid")}
+    server.stack.disagreeing.add(NEW)
 
     result = run_cave("update")
 
@@ -500,8 +504,8 @@ def test_when_nothing_can_be_started_it_says_so(server, run_cave, journal):
     # Home Assistant is down, so only the journal and the record have it.
     assert any("NOTHING IS RUNNING" in line for line in journal)
     assert "NOTHING IS RUNNING" in server.record()["last_result"]["message"]
-    # One retry of the start, then it gave up.
-    assert server.stack.names()[-3:] == ["down", "up", "up"]
+    # One retry of the start, then each service by itself, then it gave up.
+    assert server.stack.names()[-5:] == ["down", "up", "up", "up", "up"]
 
 
 def test_a_stack_that_cannot_be_stopped_is_started_again_unchanged(server, run_cave, notifications):
