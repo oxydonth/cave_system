@@ -18,7 +18,7 @@
 - a calendar server that fails or returns 10 MB, and what a backup and a log hold of the address;
 - the list through `cave backup` and `cave restore`, and a list file cut off in the middle.
 
-The reviewer tried the first four by hand on 27 December 2026 in the pinned image without a network, and all were fine. Backup and restore of the list, the phones and the VPN belong to the owner's trial. A list file cut off in the middle usually loads as empty, which X7 does not recognise.
+The reviewer tried the first four by hand on 27 December 2026 in the pinned image without a network, except the backup. Names stayed text, the database and the log held neither a title nor the address, and a calendar of 11 MB took about two seconds. One thing showed: a picture in an entry's note is asked for by the browser, which X4 and the guide now say. The address is in Home Assistant's `.storage`, which a backup copies. Backup and restore of the list, the phones and the VPN belong to the owner's trial. A list file cut off in the middle usually loads as empty, which X7 does not recognise.
 
 **In an existing home,** the first nightly clean-up after the update removes the recorded history of every calendar and to-do list (`cave_history.yaml` purges both domains).
 
