@@ -1536,9 +1536,11 @@ _add(
     "ist für Gruppe oder andere beschreibbar (Modus {mode})",
 )
 _add(
-    "error.sqlite_check",
-    "the copy of {source} failed SQLite's check: {verdict}",
-    "Die Kopie von {source} hat die Prüfung von SQLite nicht bestanden: {verdict}",
+    "error.not_confined",
+    "the databases can only be copied by a process without root and without the network, and that "
+    "one could not be started: {cause}",
+    "Die Datenbanken kopiert nur ein Prozess ohne Root-Rechte und ohne Netz, und der ließ sich "
+    "nicht starten: {cause}",
 )
 _add(
     "error.git_failed",

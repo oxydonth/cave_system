@@ -554,8 +554,9 @@ def test_a_disk_that_fills_while_writing_leaves_no_partial_and_deletes_nothing(
     assert headlines(receiver) == ["no room for the backup"]
 
 
+@pytest.mark.parametrize("leave", [400 * KIB, 3 * MIB], ids=["its files", "the copy of them"])
 def test_a_database_that_does_not_fit_is_not_archived_as_it_is(
-    server, run_cave, disk, ctx, monkeypatch, receiver
+    server, run_cave, disk, ctx, monkeypatch, receiver, leave
 ):
     """The data is in the -wal file: the file itself would fit, and copying it would make an
     archive without the data."""
@@ -568,7 +569,7 @@ def test_a_database_that_does_not_fit_is_not_archived_as_it_is(
     con.execute("CREATE TABLE t (x BLOB)")
     con.execute("INSERT INTO t VALUES (?)", (os.urandom(2 * MIB),))
     con.commit()
-    intruder(monkeypatch, disk, 400 * KIB)
+    intruder(monkeypatch, disk, leave)
     try:
         result = run_cave("backup")
     finally:
@@ -1091,36 +1092,6 @@ def test_an_archive_replaced_under_its_name_is_read_again(ctx, tmp_path, now, fi
     good = _places.find_good(tmp_path, place, now)
 
     assert good == {newest.name if first else older.name}
-
-
-# -------------------------------------------------------------------------- the compact copy
-def test_the_compact_copy_of_a_database_that_lost_rows_is_smaller(tmp_path):
-    source = tmp_path / "db"
-    make_database(source)
-    con = sqlite3.connect(source)
-    con.execute("DELETE FROM states WHERE n % 5 < 2")
-    con.commit()
-    con.close()
-
-    _archives.compact_copy(source, tmp_path / "compact")
-    _archives.online_copy(source, tmp_path / "online")
-
-    assert (tmp_path / "compact").stat().st_size < 0.8 * (tmp_path / "online").stat().st_size
-
-
-def test_a_database_vacuum_cannot_copy_is_copied_as_before(
-    server, run_cave, backups, ctx, monkeypatch, notifications
-):
-    make_database(ctx.paths.data / DB)
-
-    def refused(source, target):
-        raise sqlite3.OperationalError("no such module")
-
-    monkeypatch.setattr(_archives, "compact_copy", refused)
-
-    assert run_cave("backup").code == 0
-
-    assert "could not be read" not in notifications()[-1]
 
 
 @pytest.mark.parametrize(

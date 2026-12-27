@@ -142,7 +142,9 @@ or a snapshot's `data` is a link, not the running user's or writable by group or
 `commands/_archives.py` (backup archives, the compact copy
 of a SQLite database, the checkout's `compose.override.yaml` in them, reading an archive through
 (`inspect`), the verified copy, and the newest archive and its age, which `status` shows and
-`cave watch` alerts on after two nights), `commands/_places.py` (the backup directory and the
+`cave watch` alerts on after two nights), `commands/_databases.py` (a live database copied into a cell and
+copied, or checked, there by `commands/_database_child.py`, a program of its own without root: the
+only place where SQLite opens a file), `commands/_places.py` (the backup directory and the
 second place: every deletion of an archive is there, `rotate` and `make_room`, by
 `retention.py`'s rules) and
 `commands/_os_updates.py` (the server's own operating-system updates: `look(ctx)` reads below

@@ -14,9 +14,7 @@ import dataclasses
 import datetime
 import hashlib
 import os
-import sqlite3
 import tarfile
-import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,9 +40,9 @@ from ..offsite import (
     UNDECRYPTABLE,
 )
 from ..paths import Paths
+from . import _databases, _server
 from . import _offsite_keys as keys
 from . import _offsite_provider as provider
-from . import _server
 from .restore import _Archive, run_validators
 
 MARGIN = 256 * 1024 * 1024
@@ -166,9 +164,10 @@ def check_archive(name: str, path: Path, any_time: bool = False) -> str:
     return both_times(name, archive.manifest)
 
 
-def _database_problem(data: Path, archive: _Archive) -> str | None:
-    """SQLite's integrity check on every database the manifest lists as copied; Home Assistant's
-    own has to be among them. One the backup named as unreadable is not checked."""
+def _database_problem(ctx: Context, data: Path, archive: _Archive, work: Path) -> str | None:
+    """SQLite's integrity check, by a process without root (``_databases``), on every database the
+    manifest lists as copied; Home Assistant's own has to be among them. One the
+    backup named as unreadable is not checked."""
     listed = archive.manifest.get("databases")
     if not isinstance(listed, list) or HA_DATABASE not in listed:
         return NO_HA_DATABASE
@@ -177,16 +176,7 @@ def _database_problem(data: Path, archive: _Archive) -> str | None:
         # Only a name that is a file of the archive: the manifest names no other path.
         if not isinstance(name, str) or name not in members:
             return NO_HA_DATABASE if name == HA_DATABASE else BAD_DATABASE
-        uri = f"file:{urllib.parse.quote(str(data / name))}?mode=ro&immutable=1"
-        try:
-            database = sqlite3.connect(uri, uri=True)
-            try:
-                verdict = database.execute("PRAGMA integrity_check").fetchone()[0]
-            finally:
-                database.close()
-        except sqlite3.Error:
-            return BAD_DATABASE
-        if verdict != "ok":
+        if not _databases.is_whole(ctx.runner, data / name, work):
             return BAD_DATABASE
     return None
 
@@ -289,7 +279,11 @@ def _test(
     if not made_at_its_name(name, archive.manifest):
         return Outcome(FAILED, STALE, name)
     done = Outcome(PASSED, None, name, sha256, archive.size)
-    problem = _database_problem(data, archive)
+    try:
+        problem = _database_problem(ctx, data, archive, work)
+    except (_databases.NotCopied, _databases.NotConfined) as error:
+        ctx.warn(f"The databases in the backup could not be checked: {error}")
+        return dataclasses.replace(done, outcome=UNFINISHED, reason=NOT_CHECKED)
     if problem is not None:
         return dataclasses.replace(done, outcome=FAILED, reason=problem)
     unreadable = archive.manifest.get("unreadable_databases")

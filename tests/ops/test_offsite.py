@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import sqlite3
+import sys
 import tarfile
 import warnings
 from collections.abc import Callable
@@ -109,6 +110,8 @@ class Tools:
             argv = argv[argv.index("--") + 1 :]
         if self.dead:
             raise Killed
+        if argv[0] == sys.executable:  # the process that checks a database (``_databases``)
+            return SubprocessRunner().run(argv, cwd=cwd, input_text=input_text, timeout=timeout)
         if argv[0] == "age-keygen":
             return self._keygen(argv)
         if argv[0] == "age":

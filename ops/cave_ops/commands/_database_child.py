@@ -1,0 +1,119 @@
+"""What copies and checks a database file: a program of its own, started by ``_databases``.
+
+    python3 -I -S -B - copy|check UID ROOM  < _database_child.py
+
+It gets this text on its standard input, imports what it needs, and before it opens anything it
+gives up what it does not need (``UID`` other than ``-``): the directory it was started in becomes
+its whole file system, and it goes on as the user and group ``UID``, without capabilities. The
+network, the other processes and new privileges its parent has taken from it before it started
+(``_databases.confined``). Then it says ``confined`` on its standard output, works on the files
+there, and says one word more:
+
+``copy``
+    ``db`` (with its ``db-wal`` or ``db-journal``) as the database it is at that moment into
+    ``copy``: with ``VACUUM INTO``, without the free pages, else with SQLite's online backup; and
+    ``PRAGMA quick_check`` on the result. ``ok``; ``full`` when there was no room for it;
+    ``damaged`` when neither way gave a whole copy.
+``check``
+    ``PRAGMA integrity_check`` on ``db``, which nothing writes: ``ok`` or ``damaged``.
+
+``ROOM`` is the most bytes a file it writes may have. Standard library only, and nothing is
+imported from this repository: its files are out of reach by then.
+"""
+
+import os
+import resource
+import sqlite3
+import sys
+
+FULL, IOERR = 13, 10
+MEMORY = 1 << 30
+
+
+def confine(uid: int) -> None:
+    os.chroot(".")
+    os.chdir("/")
+    os.setgroups([])
+    os.setgid(uid)
+    os.setuid(uid)
+    if {os.getuid(), os.geteuid(), os.getgid(), os.getegid()} != {uid} or os.getgroups():
+        raise OSError("still another user")
+    try:
+        os.setuid(0)
+    except PermissionError:
+        pass
+    else:
+        raise OSError("the way back to root is open")
+    resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
+    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+
+
+def compact() -> None:
+    reader = sqlite3.connect("db", isolation_level=None)
+    try:
+        reader.execute("VACUUM INTO 'copy'")
+    finally:
+        reader.close()
+
+
+def online() -> None:
+    reader = sqlite3.connect("db", isolation_level=None)
+    try:
+        writer = sqlite3.connect("copy")
+        try:
+            reader.backup(writer)
+        finally:
+            writer.close()
+    finally:
+        reader.close()
+
+
+def verdict(uri: str, check: str) -> str:
+    database = sqlite3.connect(uri, uri=True)
+    try:
+        return "ok" if database.execute(check).fetchone()[0] == "ok" else "damaged"
+    finally:
+        database.close()
+
+
+def full(error: sqlite3.Error) -> bool:
+    """Whether what failed was the room: it says nothing about the database then."""
+    code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+    if code != IOERR:
+        return code == FULL
+    disk = os.statvfs(".")
+    return disk.f_bavail * disk.f_frsize < os.stat("db").st_size
+
+
+def copy() -> str:
+    for make in (compact, online):
+        for name in ("copy", "copy-wal", "copy-shm", "copy-journal"):
+            if os.path.lexists(name):
+                os.unlink(name)
+        try:
+            make()
+            if verdict("file:copy", "PRAGMA quick_check") == "ok":
+                return "ok"
+        except sqlite3.Error as error:
+            if full(error):
+                return "full"
+    return "damaged"
+
+
+def check() -> str:
+    try:
+        return verdict("file:db?mode=ro&immutable=1", "PRAGMA integrity_check")
+    except sqlite3.Error:
+        return "damaged"
+
+
+def main(task: str, uid: str, room: int) -> None:
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (room, room))
+    if uid != "-":
+        confine(int(uid))
+    print("confined", flush=True)
+    print(copy() if task == "copy" else check(), flush=True)
+
+
+main(sys.argv[1], sys.argv[2], int(sys.argv[3]))
