@@ -186,6 +186,8 @@ class Message:
     copy: bool = True  # False: in the UI only, nothing pushed (W7)
     buttons: tuple[Button, ...] = ()  # W12; only the phone app shows them
     tv: bool = False  # also shown on the TV while it is on (section 23.2, F14)
+    # What the notification in the UI says where it differs, escaped for Markdown (G13).
+    markdown: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
