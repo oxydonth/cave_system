@@ -70,8 +70,7 @@ async def test_defaults_are_in_one_block_at_the_top_of_the_file() -> None:
 
     assert next(iter(package)) == "template"
     variables = package["template"][0]["variables"]
-    defaults = {key: value for key, value in variables.items() if key.endswith("_default")}
-    assert defaults == {
+    assert variables["defaults"] == {
         "battery_below_default": 20,
         "battery_clear_default": 30,
         "unavailable_minutes_default": 60,
@@ -80,7 +79,10 @@ async def test_defaults_are_in_one_block_at_the_top_of_the_file() -> None:
         "humidity_clear_default": 65,
         "problem_minutes_default": 10,
     }
-    assert list(variables)[:7] == list(defaults)
+    assert next(iter(variables)) == "defaults"
+    # The other blocks use these very values, none a list of its own.
+    for block in package["template"]:
+        assert block["variables"]["defaults"] == variables["defaults"]
 
 
 async def test_the_helper_and_the_script_exist_and_the_helper_starts_unset(

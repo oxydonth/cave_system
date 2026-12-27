@@ -24,6 +24,8 @@ table, then this page.
 | High humidity | Hohe Luftfeuchte |
 | Heating problem | Heizungsproblem |
 | Open dashboard | Dashboard öffnen |
+| Check not working | Prüfung gestört |
+| The check behind "%(title)s" no longer runs, so nothing new is told there. The log says why. | Die Prüfung für „%(title)s“ läuft nicht mehr, dort wird nichts Neues gemeldet. Das Protokoll nennt den Grund. |
 | %(name)s is at %(number)s %(unit)s | %(name)s: nur noch %(number)s %(unit)s |
 | %(name)s reports a low battery | %(name)s meldet eine schwache Batterie |
 | %(name)s has been unavailable for more than %(minutes)s minutes | %(name)s ist seit mehr als %(minutes)s Min. nicht erreichbar |

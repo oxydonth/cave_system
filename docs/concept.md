@@ -2670,6 +2670,7 @@ The attention sensors hold what the notifications found, one entry per thing to 
 
 `automation.cave_notify_about_what_needs_attention` is the package's automation that starts their check every minute and sends the notifications.
 While it is off the sensors keep what they last found, so the banner reads them only while it is on.
+Each sensor is computed on its own (a template block of its own): one that fails keeps what it listed, the other four go on, and the automation says in the UI, not to the phone, that this check has stopped, once the sensor was last written 150 seconds before the newest of the five.
 
 ## 7. Phone apps and remote access
 

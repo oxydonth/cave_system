@@ -1290,6 +1290,12 @@ Texts are in English and name the room by its Home Assistant area where the enti
 phone app, Low battery, Device unavailable and Heating problem carry the button **Open dashboard**
 ("Buttons on the phone", above).
 
+**Check not working.** Each of the five sensors is checked on its own. Should one of them fail
+(a fault in the package, or an entity whose attributes it cannot read), the other four go on, the
+failing one keeps what it last listed, and after about three minutes the UI shows "Check not
+working" with its name. It is not sent to the phone. The log (Settings, System, Logs) says why.
+Once the check works again, dismiss the notification.
+
 **The garage door** (only with `cave/garage.yaml`) notifies through the same script, with the
 title "Garage door", but from its integration `cave_garage` and at once, not through these
 sensors (concept section 13.3, rule G8): the door opened by the arrival rule; an arrival for
