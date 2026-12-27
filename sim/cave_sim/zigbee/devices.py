@@ -297,7 +297,7 @@ class Thermostat(ZigbeeDevice):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.opening = 0.0
-        self.radiator = RadiatorBias(self.clock.now())
+        self.radiator = RadiatorBias(self.clock.now(), self.room.radiator_bias)
         self._written_setpoint: float | None = None
         self.state.setdefault("occupied_heating_setpoint", 20.0)
         self.state.setdefault("running_state", "idle")

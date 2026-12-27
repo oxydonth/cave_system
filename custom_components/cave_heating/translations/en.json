@@ -107,6 +107,7 @@
               "active": "Active",
               "holding": "Holding",
               "no_sensor": "No room sensor",
+              "full": "Full target",
               "hand": "Set at the thermostat",
               "failed": "Failed"
             }

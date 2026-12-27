@@ -214,6 +214,8 @@ class RoomSetup:
     acts: bool
     # The temperature sensor and the thermostats: a change forgets what the room learnt (P11).
     identity: tuple[str, ...]
+    # The room has ``full_warmup: true`` (section 5.13): its warm-ups are faster than without (P7).
+    full_warmup: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,6 +248,7 @@ class Observation:
     home_mode: str
     outdoor: float | None
     schedule_on: bool
+    full: bool = False  # the thermostats are sent the full target (section 5.13)
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,6 +374,7 @@ class Warmup:
     reached: datetime | None = None
     result: str | None = None
     tracking: bool = True  # still recording steps, so that a changed reach level judges it again
+    full: bool = False  # the full target was sent in it (section 5.13)
 
     def minutes_to(self, threshold: float) -> float | None:
         """Minutes from its start until it first reached ``threshold``, or ``None``."""
@@ -409,7 +413,7 @@ class Warmup:
 
     def to_dict(self) -> dict[str, Any]:
         """For the state file."""
-        return {
+        stored: dict[str, Any] = {
             "start": self.start.isoformat(),
             "comfort_start": _iso(self.comfort_start),
             "t0": self.t0,
@@ -431,6 +435,9 @@ class Warmup:
             "result": self.result,
             "tracking": self.tracking,
         }
+        if self.full:
+            stored["full"] = True
+        return stored
 
     @classmethod
     def from_dict(cls, data: object) -> Warmup | None:
@@ -492,6 +499,7 @@ class Warmup:
             reached=near("reached"),
             result=result if isinstance(result, str) else None,
             tracking=data.get("tracking") is True,
+            full=data.get("full") is True,
         )
 
 
@@ -802,17 +810,38 @@ class Preheat:
             return Model(None, None, None, 0, frozenset())
         threshold = self.threshold(room, comfort)
         dead = self._dead()
-        key = (room.revision, round(threshold, 6), dead, self.config.min_samples, now.date())
+        key = (
+            room.revision,
+            round(threshold, 6),
+            dead,
+            self.config.min_samples,
+            now.date(),
+            room.setup.full_warmup,
+        )
         if room.cache is not None and room.cache[0] == key:
             return room.cache[1]
-        model = self._model(room, now, threshold, dead)
+        model = self._model(room.samples, room.setup.basis, now, threshold, dead)
+        if not room.setup.full_warmup and any(sample.full for sample in room.samples):
+            # The full target was switched off again: what it made faster would start the room
+            # too late, once enough warm-ups without it are known.
+            slower = [sample for sample in room.samples if not sample.full]
+            without = self._model(slower, room.setup.basis, now, threshold, dead)
+            if without.rate is not None:
+                model = without
         room.cache = (key, model)
         return model
 
-    def _model(self, room: RoomPreheat, now: datetime, threshold: float, dead: float) -> Model:
+    def _model(
+        self,
+        samples: Sequence[Warmup],
+        basis: Basis,
+        now: datetime,
+        threshold: float,
+        dead: float,
+    ) -> Model:
         rated: list[tuple[int, float]] = []
-        for sample in room.samples:
-            if sample.basis is not room.setup.basis or now - sample.start > SAMPLE_AGE:
+        for sample in samples:
+            if sample.basis is not basis or now - sample.start > SAMPLE_AGE:
                 continue
             rate = sample.rate(threshold, dead)
             if rate is not None and RATE_MIN <= rate <= RATE_MAX:
@@ -1418,6 +1447,7 @@ class Preheat:
             warmup.flags.add(Result.THERMOSTAT)
         if observation.confirmed:
             warmup.confirmed = now
+        warmup.full = observation.full
         room.running = warmup
 
     def _step(
@@ -1436,6 +1466,8 @@ class Preheat:
             warmup.flags.add(Result.TEMPERATURE)
         if observation.home_mode != AUTO:
             warmup.flags.add(Result.HOME_MODE)
+        if observation.full:
+            warmup.full = True
         if observation.reason not in _RUNS_IN:
             warmup.flags.add(Result.REASON)
             self._end(room, warmup, now, reached=False)

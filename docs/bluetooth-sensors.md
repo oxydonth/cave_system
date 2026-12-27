@@ -343,6 +343,11 @@ thermostat's display shows the corrected one. A target set at the thermostat's d
 correction waits until that override has ended. Without the sensor's readings the correction is
 zero, and the thermostat regulates on its own reading as before.
 
+`full_warmup: true` beside it warms a cold room up at once with the most the correction may add,
+instead of in steps ([`cave_heating`'s README](../custom_components/cave_heating/README.md#warm-up-at-full-power)).
+It remembers the correction that held the room. If you change the offset in the FRITZ!Box later,
+that value is wrong until the room has been at comfort for some hours.
+
 ## 7. Wi-Fi and Bluetooth on one card
 
 The Intel Wireless-AC 3165 is a "1x1" card, one stream, for Wi-Fi on 2.4 and 5 GHz, with

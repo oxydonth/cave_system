@@ -921,6 +921,44 @@ def test_p4_a_changed_dead_time_changes_every_rate() -> None:
     assert home.preheat.model(learner, at(0, 5), COMFORT).rate == pytest.approx(expected, abs=0.01)
 
 
+def faster(preheat: Preheat, on: bool, slow: int, fast: int) -> Any:
+    """The model of a room with ``slow`` warm-ups of 60 minutes a kelvin and ``fast`` later ones
+    of 20 in which the full target was sent; ``on``: the room's ``full_warmup`` now."""
+    setup = RoomSetup("Living", Basis.ROOM_SENSOR, True, ("a",), full_warmup=on)
+    preheat.configure(PreheatConfig(), {"living": setup})
+    room = preheat.rooms["living"]
+    if not room.samples:
+        for index in range(slow + fast):
+            sample = made(at(index, 7), 60.0 if index < slow else 20.0)
+            sample.full = index >= slow
+            room.samples.append(sample)
+    return preheat.model(room, at(slow + fast, 12), COMFORT)
+
+
+def test_p7_the_full_target_switched_off_again_counts_only_warm_ups_without_it() -> None:
+    """Work package 108: those with it are faster, and would start the room too late. With it on
+    all count, the slower ones too: that starts it too early at first, never too late."""
+    preheat = Preheat(PreheatConfig(), ZONE)
+    assert faster(preheat, True, 8, 9).rate < 60.0
+    # The same warm-ups, right after the key was taken away: nothing of the old model is kept.
+    assert faster(preheat, False, 8, 9).rate == pytest.approx(60.0)
+
+
+def test_p7_until_enough_warm_ups_without_the_full_target_are_known_all_count() -> None:
+    model = faster(Preheat(PreheatConfig(), ZONE), False, 7, 8)
+    assert model.rate is not None
+    assert model.rate < 60.0
+
+
+def test_p11_a_warm_up_keeps_whether_the_full_target_was_sent() -> None:
+    warmup = made(at(0, 7), 30.0)
+    assert "full" not in warmup.to_dict()  # the file of a home without it stays as it was
+    warmup.full = True
+    restored = Warmup.from_dict(json.loads(json.dumps(warmup.to_dict())))
+    assert restored is not None
+    assert restored.full
+
+
 def test_p4_the_outdoor_mean_needs_three_quarters_of_the_warm_up() -> None:
     home = Home(toys={"living": Toy(t0=18.0)})
     home.morning(0, each=lambda _n, _r: Minute(outdoor=-4.0))

@@ -182,6 +182,11 @@ views:
         Braucht zuerst: ein Raum mit Temperatursensor, dessen Thermostat keine Außenmessung nimmt
         `cave/heating.yaml`, `rooms: sensor_correction` · Anleitung: `docs/dashboard-and-notifications.md`
 
+        **Mit voller Kraft aufheizen** · Nicht eingerichtet
+        Öffnet die Heizkörper eines kalten Raums sofort statt in Schritten.
+        Braucht zuerst: `rooms: sensor_correction`
+        `cave/heating.yaml`, `rooms: full_warmup` · Anleitung: `docs/dashboard-and-notifications.md`
+
         **Räume, in die Lüften Feuchte bringt** · Nicht eingerichtet
         Warnt vor dem Lüften, wenn die Sommerluft sie feuchter machen würde.
         Braucht zuerst: `summer_hints`, `outdoor_humidity`, ein Raum mit Temperatur- und Feuchtesensor

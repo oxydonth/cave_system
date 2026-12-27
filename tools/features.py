@@ -153,6 +153,8 @@ ROWS: Final[tuple[Row, ...]] = (
     _heating("sensor_correction", "rooms: sensor_correction", _HEATING_GUIDE,
              needs=("correctable_room",), path=("rooms", "*", "sensor_correction"),
              wanted=True),
+    _heating("full_warmup", "rooms: full_warmup", _HEATING_GUIDE,
+             needs=("sensor_correction",), path=("rooms", "*", "full_warmup"), wanted=True),
     _heating("damp_in_summer", "rooms: damp_in_summer", _HEATING_GUIDE,
              needs=("summer_hints", "outdoor_humidity", "room_sensors"),
              path=("*rooms", "*", "damp_in_summer"), wanted=True),
@@ -281,6 +283,10 @@ NEEDS: Final[Mapping[str, tuple[str, Callable[[Files], bool]]]] = {
         lambda files: any(_block(n)(files) for n in ("insights", "preheat", "window_reminder")),
     ),
     "correctable_room": ("", _correctable),
+    "sensor_correction": (
+        "`rooms: sensor_correction`",
+        lambda files: any(room.get("sensor_correction") is True for room in _rooms(files)),
+    ),
     "room_sensors": (
         "",
         lambda files: any(
@@ -473,7 +479,10 @@ KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
         **_no(_EACH, "preheat window_reminder mould"),
         **{
             key: key
-            for key in ("window_detection", "sensor_correction", "follows_away", "damp_in_summer")
+            for key in (
+                "window_detection", "sensor_correction", "full_warmup", "follows_away",
+                "damp_in_summer",
+            )
         },
         "guest_mode": "guest_rooms",
     },

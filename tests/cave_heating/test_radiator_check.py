@@ -4,6 +4,7 @@ the pure module beside the pre-heat's own classes. Every room and figure is inve
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -86,12 +87,13 @@ class Home:
         trv: tuple[float, float] | None = None,
         rise_in_hour: float | None = None,
         finish: bool = True,
+        full: bool = False,
     ) -> Warmup:
         """A warm-up of ``room`` that reaches +1.0 K ``minutes`` after its confirmation
         (``None``: never), recorded as the pre-heat would and seen by the check."""
         start = self.at(day, hour)
         basis = self.setups[room].basis
-        warmup = Warmup(start, start, t0, comfort, basis, False, False)
+        warmup = Warmup(start, start, t0, comfort, basis, False, False, full=full)
         if confirmed:
             warmup.confirmed = start
         learner = self.preheat.rooms[room]
@@ -251,6 +253,30 @@ def test_another_basis_is_not_like() -> None:
     }
     home.warmup(8, 90)
     assert home.lines()[-1].verdict == ""
+
+
+@pytest.mark.parametrize("before", [False, True])
+def test_a_warm_up_with_the_full_target_is_not_like_one_without_it(before: bool) -> None:
+    """Work package 108: switched on or off, the room is compared with nothing until there are
+    enough warm-ups of the new kind; until then the check says nothing of it."""
+    home = Home("den")
+    for day in range(8):
+        home.warmup(day, 60, full=before)
+    home.warmup(8, 120, full=not before)
+    assert home.lines()[-1].verdict == ""
+    for day in range(9, 16):
+        home.warmup(day, 60, full=not before)
+    home.warmup(16, 120, full=not before)
+    assert home.lines()[-1].verdict == "s"
+
+
+def test_a_line_keeps_whether_the_full_target_was_sent_and_reads_the_older_form() -> None:
+    line = Line(1_800_000_000, "r", 17.5, 1.0, 60, False, 1.2, None, "n", 1.0, 0)
+    assert len(line.pack().split(",")) == 11  # as the release before wrote it
+    assert Line.unpack(line.pack()) == line
+    marked = replace(line, full=True)
+    assert Line.unpack(marked.pack()) == marked
+    assert not Line.unpack(line.pack()).full
 
 
 def test_a_warm_up_without_an_outdoor_mean_is_neither_judged_nor_compared() -> None:

@@ -148,10 +148,13 @@ Assistant's Ring integration can also send sound to the camera (two-way audio), 
 feature of Home Assistant that is off by default: with it on, a user of the dashboard could speak
 into your home.
 
-The live view asks for a still picture as its poster, once or twice. Without a subscription that request fails
-without anything to see; with one, Home Assistant makes each with FFmpeg from Ring's last recording
-([security/accepted.yaml](../security/accepted.yaml) says what that means for the known FFmpeg
-findings).
+**No still pictures and no recordings in Home Assistant.** They would need the video program FFmpeg,
+which would read Ring's recordings on your server; the system never lets Home Assistant run it
+([concept section 20](concept.md#20-the-indoor-camera), rule C9). So a card with the camera's still
+picture stays empty, also with a Ring subscription and during its trial. The live picture works
+without it, and recordings are in Ring's app. The same holds for any other camera you add to Home
+Assistant whose integration makes its pictures with this program. One that uses Home Assistant's
+`stream`, such as Generic Camera, is not stopped by it: this system has not looked at such cameras.
 
 ## 6. Taking it out
 
