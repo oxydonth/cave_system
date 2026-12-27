@@ -5,7 +5,7 @@ its weather entity unavailable until the next one succeeds, so a connection erro
 cost the outdoor temperature about an hour. While the source has no temperature, this asks Home
 Assistant to update it every ``INTERVAL`` through the action ``homeassistant.update_entity``,
 which for an entity of a data update coordinator, as Met.no's is, refreshes the coordinator
-(``CoordinatorEntity.async_update``, read in Home Assistant 2026.12.2). What reaches Met.no is
+(``CoordinatorEntity.async_update``, read in Home Assistant 2026.12.3). What reaches Met.no is
 still limited by ``PyMetno`` 0.14, which after a failure asks again no earlier than a delay that
 starts at a minute and doubles with every failure up to about an hour; a request before then
 fails at once without asking anything.

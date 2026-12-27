@@ -220,7 +220,7 @@ line 6): use the IDs you see in part 4.
 **A repair notice.** If Home Assistant shows "Open Wi-Fi access point on …", the plug's access
 point is still on and open [HA-CF]: do part 2.1, line 4.
 
-Leave the entry's option **Bluetooth scanner mode** at **Disabled**, its default [HA-CF]. A plug as
+Leave the entry's option **Bluetooth scanning mode** at **Disabled**, its default [HA-CF]. A plug as
 a Bluetooth proxy for the server is a later option
 ([concept 18.5](concept.md#185-what-the-owner-still-decides-and-what-the-hardware-shows)).
 
@@ -690,4 +690,4 @@ what was seen on the owner's two plugs that day.
 | API-AUTH | Shelly API, [Authentication](https://shelly-api-docs.shelly.cloud/gen2/General/Authentication) | The user name `admin`, what stays unprotected |
 | API-MATTER | Shelly API, [Matter](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Matter) | `enable` |
 | HA-SHELLY | Home Assistant, [Shelly integration](https://www.home-assistant.io/integrations/shelly/); the page shows the current release (2026.12, the pinned one) | Discovery, local without a cloud, entity names after the device's name and a channel's, a relay as a light with the consumption type set to light |
-| HA-CF | Home Assistant 2026.12.2, `homeassistant/components/shelly`, as `uv.lock` installs it ([on GitHub](https://github.com/home-assistant/core/tree/2026.12.2/homeassistant/components/shelly)) | `config_flow.py` and `strings.json` (the device list with "Enter address manually", the password only with `admin` filled in for generation 2 and later, provisioning over Bluetooth only while control over Bluetooth is on, the option "Bluetooth scanner mode" disabled by default); `repairs.py` (the repair for an open access point); `utils.py` (`is_rpc_channel_type_light`) |
+| HA-CF | Home Assistant 2026.12.3, `homeassistant/components/shelly`, as `uv.lock` installs it ([on GitHub](https://github.com/home-assistant/core/tree/2026.12.3/homeassistant/components/shelly)) | `config_flow.py` and `strings.json` (the device list with "Enter address manually", the password only with `admin` filled in for generation 2 and later, provisioning over Bluetooth only while control over Bluetooth is on, the option "Bluetooth scanning mode" disabled by default); `repairs.py` (the repair for an open access point); `utils.py` (`is_rpc_channel_type_light`) |
