@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -175,3 +176,40 @@ remove_the_published_install
     assert said.read_text().splitlines() == [*stopped, f"rm -rf {home} {data}"]
     assert not home.exists()
     assert not data.exists()
+
+
+def test_the_forge_replaces_published_git_also_with_an_older_release(tmp_path, repository):
+    """forge.sh for real, its directories moved here; ``runuser``, ``systemctl`` and the question
+    whether the daemon answers are stand-ins."""
+    forge = tmp_path / "forge"
+    script = tmp_path / "forge.sh"
+    text = (SERVER / "forge.sh").read_text()
+    for there, here in (
+        ("FORGE=/srv/forge", f"FORGE='{forge}'"),
+        ("/etc/systemd/system/forge.service", f"{tmp_path}/forge.service"),
+    ):
+        assert there in text
+        text = text.replace(there, here)
+    script.write_text(text)
+    forge.mkdir()
+    git(tmp_path, "clone", "--quiet", "--bare", str(repository), str(forge / "staging.git"))
+    stand_ins = tmp_path / "bin"
+    stand_ins.mkdir()
+    real_git = shutil.which("git")
+    for name, body in (
+        ("runuser", 'shift 3\nexec "$@"'),
+        ("systemctl", "exit 0"),
+        ("git", f'[ "$1" = ls-remote ] && exit 0\nexec "{real_git}" "$@"'),
+    ):
+        (stand_ins / name).write_text(f"#!/bin/sh\n{body}\n")
+        (stand_ins / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{stand_ins}{os.pathsep}{os.environ['PATH']}"}
+
+    for tag in ("v4", "v1"):  # the newest release first, then an older one, as the parts do
+        subprocess.run(
+            ["bash", str(script), "published", tag, tag], env=env, check=True, capture_output=True
+        )
+
+        published = forge / "published.git"
+        assert git(published, "rev-parse", "main") == git(repository, "rev-parse", tag)
+        assert git(published, "tag", "--list") == tag
