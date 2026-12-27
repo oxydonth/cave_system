@@ -43,6 +43,7 @@ from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError
 from ..ha import HAClient, HAError, HAUnreachable
+from ..signals import handled
 from ._common import require_initialised
 
 HELP = "Check a real, paired thermostat through Home Assistant, holding it meanwhile"
@@ -397,25 +398,14 @@ def _own_entity(entity: str) -> str:
 @contextlib.contextmanager
 def _signals_interrupt() -> Iterator[None]:
     """SIGTERM and SIGHUP (a dropped SSH session) interrupt the check like Ctrl-C, so the
-    clean-up runs; the previous handlers are back afterwards."""
+    clean-up runs: its result is a table on the terminal, so without one it has no reason to go
+    on, unlike the commands that change the home (``signals.py``)."""
 
     def interrupt(signum: int, _frame: Any) -> None:
         raise KeyboardInterrupt(signal.Signals(signum).name)
 
-    previous: dict[int, Any] = {}
-    for name in ("SIGTERM", "SIGHUP"):
-        number = getattr(signal, name, None)
-        if number is None:
-            continue
-        try:
-            previous[number] = signal.signal(number, interrupt)
-        except ValueError:  # not the main thread: leave the signals alone
-            continue
-    try:
+    with handled((signal.SIGTERM, signal.SIGHUP), interrupt):
         yield
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
 
 
 def run(ctx: Context, args: argparse.Namespace) -> int:

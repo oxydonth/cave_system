@@ -100,6 +100,7 @@ from ..errors import CaveError
 from ..ha import HAError, HAUnreachable
 from ..heating import store_applied, validate_bytes
 from ..lock import LockBusy
+from ..signals import outlives_the_terminal
 from ._common import require_initialised
 from ._update_dashboard import UNREADABLE, automations_now, load, made_by_apply, unreadable_note
 from ._update_state import refused_while_pending
@@ -227,6 +228,7 @@ class _Progress:
     """The applied copies this run has replaced or removed."""
 
 
+@outlives_the_terminal()
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
     progress = _Progress()
