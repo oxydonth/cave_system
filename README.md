@@ -75,6 +75,9 @@ dashboard, with the open windows before a storm, and, if you like, the pollen fo
 is on and, if you like, a lamp that goes off while a film plays. And [the server is silent](docs/server-silent.md): a script on a lamp's plug sends a message when the
 server is off or hangs, which the server cannot tell itself.
 
+**A phone is lost, or somebody knows a password?** [When a secret leaks](docs/when-a-secret-leaks.md) says
+what to do first, and how every secret of the system is changed.
+
 Optional, after step 3: [a backup outside the home](docs/offsite.md), the newest backup encrypted on
 storage elsewhere, tested once a month.
 
