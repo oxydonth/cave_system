@@ -116,6 +116,30 @@ async def test_a_camera_off_the_network_is_told_once_after_15_minutes(house: Hou
     assert house.cleared == []
 
 
+@pytest.mark.parametrize("helper", [None, "unavailable"])
+async def test_without_its_memory_nothing_is_told(house: House, helper: str | None) -> None:
+    """Renamed, disabled or not loaded yet: else it would come every minute."""
+    await start(house)
+    if helper is None:
+        house.hass.states.async_remove(TOLD)
+    else:
+        house.hass.states.async_set(TOLD, helper)
+    await house.network("not_home")
+    await house.minutes(40)
+
+    assert house.sent == []
+
+
+async def test_an_attribute_of_the_tracker_does_not_start_the_wait_again(house: House) -> None:
+    await start(house)
+    await house.network("not_home")
+    await house.minutes(10)
+    house.hass.states.async_set(TRACKER, "not_home", {"ip": "192.0.2.7"})
+    await house.minutes(6)
+
+    assert house.messages() == [ENGLISH]
+
+
 async def test_the_waiting_time_is_15_minutes() -> None:
     assert cameras.OFFLINE_MINUTES == 15
 

@@ -93,6 +93,9 @@ TOLD: Final = "input_text.cave_camera_told"
 """The helper of packages/cave_cameras.yaml that holds the ids of the cameras whose absence from the
 network was told (rule C10): ``<id>`` for this absence of the household, ``<id>~`` once somebody was
 home again and the message may still be on the phones."""
+NOT_AN_ID: Final = ("unknown", "unavailable")
+"""Ids a camera with ``network`` cannot have: the helper's state would be taken for them, or them
+for its state."""
 TOLD_LENGTH: Final = 255
 """The most a text helper holds."""
 OFFLINE_MINUTES: Final = 15
@@ -316,6 +319,8 @@ def _camera(
     name = raw.get("name")
     if not isinstance(name, str) or not name.strip():
         add("name", f"must be a non-empty text, but is {_describe(name)}")
+    if raw.get("network") is not None and camera_id in NOT_AN_ID:
+        add("id", f'"{camera_id}" cannot be the id of a camera with "network"')
     motion_type = raw.get("motion_type", DEFAULT_MOTION_TYPE)
     if not isinstance(motion_type, str) or not EVENT_TYPE.fullmatch(motion_type):
         add("motion_type", f"must be an event type such as motion, but is {_describe(motion_type)}")
@@ -742,6 +747,8 @@ def offline_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
         "back\n"
         f"{{% elif is_state('{OCCUPIED}', 'on') and '{mine}' in told %}}arrived\n"
         f"{{% elif is_state('{OCCUPIED}', 'off') and is_state('{PAUSE}', 'off')\n"
+        # Without its memory, a message would come again every minute.
+        f"  and states['{TOLD}'] is not none and not is_state('{TOLD}', 'unavailable')\n"
         f"  and '{mine}' not in told and is_state('{network}', 'not_home')\n"
         f"  and as_timestamp(now()) - as_timestamp({tracker}.last_changed) "
         f">= {OFFLINE_MINUTES * 60} %}}tell\n"

@@ -1090,7 +1090,7 @@ table, then this page.
 | Live picture | Live-Bild |
 | Shows the camera's live picture on the dashboard. | Zeigt das Live-Bild der Kamera auf dem Dashboard. |
 | Camera not reachable | Kamera nicht erreichbar |
-| Tells when the camera has no power or Wi-Fi. | Meldet, wenn die Kamera ohne Strom oder WLAN ist. |
+| After leaving, tells when the camera has no power or Wi-Fi. | Meldet nach dem Gehen, wenn die Kamera ohne Strom oder WLAN ist. |
 | Bin days | Müllabfuhr |
 | Says which bin goes out, from the city's calendar. | Sagt aus dem Kalender der Stadt, welche Tonne raus muss. |
 | Fetching the calendar | Kalender abholen |

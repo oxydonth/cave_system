@@ -296,6 +296,13 @@ def test_each_problem_of_network_is_named(data: object, said: str) -> None:
     assert said.lower() in errors(data).lower()
 
 
+@pytest.mark.parametrize("camera_id", ["unknown", "unavailable"])
+def test_a_camera_with_network_is_not_named_like_a_state(camera_id: str) -> None:
+    """The helper that remembers what was told reads so while it holds nothing."""
+    assert f'"{camera_id}" cannot be the id' in errors(camera_with(id=camera_id, network=TRACKER))
+    assert parsed(camera_with(id=camera_id)).cameras[0].id == camera_id
+
+
 def test_a_phone_that_tells_who_is_home_is_no_cameras_tracker(tmp_path: Path) -> None:
     files = write(tmp_path, cameras=camera_with(network="device_tracker.phone"))
 

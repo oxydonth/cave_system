@@ -71,7 +71,7 @@ recipients:
 |---|---|---|
 | `version` | yes | `1` |
 | `cameras` | yes | The list of cameras, which may be empty |
-| `id` | yes, per camera | A lower-case ASCII slug, unique in the file |
+| `id` | yes, per camera | A lower-case ASCII slug, unique in the file; with `network` not `unknown` or `unavailable` |
 | `name` | yes, per camera | Shown on the dashboard and in the messages |
 | `motion` | yes, per camera | The camera's motion `event` entity |
 | `motion_type` | no | The event type that means motion, default `motion` |
@@ -129,10 +129,13 @@ a phone only over the internet.
 - **With `network`, a camera that is off the network is told:** "Hall is not reachable. Check its
   power and Wi-Fi." It is sent when nobody is home, **Camera paused** is off and the router has had
   the camera as away for 15 minutes without a break, also if it was unplugged before you left. A
-  short drop of the Wi-Fi, a restart of the router or of Home Assistant says nothing. It comes once;
-  again only after the camera was back, or after somebody was home and it is still missing when the
+  short drop of the Wi-Fi, a restart of the router or of Home Assistant says nothing. It comes once,
+  which means it was handed to the notification script: a push to the phone app that fails is
+  repeated for about an hour, but not after a restart of Home Assistant. It comes again only after the camera was back, or after somebody was home and it is still missing when the
   home is empty again. When the camera is back, the message disappears from the phones, silently.
   A camera that is on the Wi-Fi but cannot reach Ring is not noticed.
+  For an unplugged camera you can also get "its motion detection could not be set"; if that one is
+  still there after the camera is back, look at the dashboard to see whether it is watching.
 - **It only looks:** no siren, no lamp, no recording, and it never opens the live picture itself.
   A movement never counts as somebody being home.
 - **A lamp of the lived-in look** ([lamps.md](lamps.md#8-a-lived-in-look-during-a-holiday)) can

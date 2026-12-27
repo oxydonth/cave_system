@@ -22,7 +22,7 @@
 
 **Acceptance** (rule C10, concept section 20.3)
 
-1. Without the key, the generated automations and dashboards are the same as before.
+1. Without the key, the generated automations and dashboards are the same as before, but for one new row on the page Extras in a home that has `cameras.yaml`: "Camera not reachable · Not set up". A home without the file does not list it (FE8).
 2. Empty home, not paused, `not_home` for 15 minutes: one message per recipient in the message language, that does not say that nobody is home.
 3. Nothing for a drop shorter than that, `unknown`, `unavailable`, a missing tracker, a router restart, somebody home or paused.
 4. A restart or a reload neither sends it twice nor loses it.

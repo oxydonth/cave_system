@@ -4501,7 +4501,8 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
   Once a minute the system looks, and tells the camera's recipients when the home is empty (sensor `off`), "Camera paused" is off and the tracker has been `not_home` for 15 minutes without a break, counted from its last change.
   So a short drop of the Wi-Fi says nothing, a camera that was unplugged before everybody left is told once the home counts as empty, and after a restart of Home Assistant the 15 minutes start again.
   `unknown`, `unavailable` and a tracker that is not there say nothing, so a restart of the router or of its integration says nothing unless the camera stays `not_home` for the whole time after it.
-  It is told once: the helper "Cameras told as not reachable" remembers it across restarts and reloads.
+  It is told once: the helper "Cameras told as not reachable" remembers it across restarts and reloads, and while that helper is missing or `unavailable` nothing is told.
+  Told means handed over to the notification script: a push to the phone app that fails is repeated for about an hour (`cave_push`), not beyond a restart of Home Assistant.
   It is told again when the camera was back (`home`) in between and is lost again, and when somebody was home in between and it is still missing after everybody left.
   The message says which camera, that it is not reachable and to check power and Wi-Fi, in the message language, under a tag of its own; like C5 it does not say that nobody is home.
   When the tracker is `home` again, the message is taken off the phones (`script.cave_notify_clear`), without a second message.
@@ -4517,7 +4518,7 @@ It needs `presence` in `heating.yaml`.
 | Key | Meaning |
 |---|---|
 | `version` | `1`, required. |
-| `cameras` | Required; a list, which may be empty. Per camera: `id` (a lower-case ASCII slug, unique), `name`, `motion` (an `event` entity), `motion_type` (its event type, default `motion`), `detection` (the `switch` of the motion detection), `live` (a `camera` entity, optional), `network` (the camera's own `device_tracker`, optional, C10) and `room` (optional: a room of `rooms` in `heating.yaml`). No entity of the system's own (`<domain>.cave_...`), none named by two cameras, and none named anywhere in the other files, so no phone of `presence`. The ids of the cameras with `network` have to fit the helper together (255 characters, two more per id than its length). |
+| `cameras` | Required; a list, which may be empty. Per camera: `id` (a lower-case ASCII slug, unique), `name`, `motion` (an `event` entity), `motion_type` (its event type, default `motion`), `detection` (the `switch` of the motion detection), `live` (a `camera` entity, optional), `network` (the camera's own `device_tracker`, optional, C10) and `room` (optional: a room of `rooms` in `heating.yaml`). No entity of the system's own (`<domain>.cave_...`), none named by two cameras, and none named anywhere in the other files, so no phone of `presence`. The ids of the cameras with `network` have to fit the helper together (255 characters, two more per id than its length), and none of them is `unknown` or `unavailable`. |
 | `wait_for_arrival` | Optional, whole minutes from 0 to 10, default 2 (C4). |
 | `quiet_for` | Optional, whole minutes from 1 to 120, default 10: the least time between two messages of one camera (C4). |
 | `recipients` | Optional, as the airing reminder's (5.14): notify actions that each get the messages; without, the helper's phone. |

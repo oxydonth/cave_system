@@ -389,8 +389,8 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
     ),
     "extras_camera_offline_name": _("Camera not reachable", "Kamera nicht erreichbar"),
     "extras_camera_offline_what": _(
-        "Tells when the camera has no power or Wi-Fi.",
-        "Meldet, wenn die Kamera ohne Strom oder WLAN ist.",
+        "After leaving, tells when the camera has no power or Wi-Fi.",
+        "Meldet nach dem Gehen, wenn die Kamera ohne Strom oder WLAN ist.",
     ),
     "extras_bins_name": _("Bin days", "Müllabfuhr"),
     "extras_bins_what": _(
