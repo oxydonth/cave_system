@@ -74,7 +74,8 @@ TABLE = {
 
 
 def test_the_copies_of_language_py_are_the_same() -> None:
-    copies = {name: (COMPONENTS / name / "language.py").read_bytes() for name in INTEGRATIONS}
+    copies = {path.parent.name: path.read_bytes() for path in COMPONENTS.glob("*/language.py")}
+    assert set(INTEGRATIONS) <= set(copies), "a copy the other tests count on is gone"
     assert len(set(copies.values())) == 1, sorted(copies)
 
 
