@@ -1074,8 +1074,8 @@ def test_a_user_who_is_not_an_administrator_may_check_but_not_install(
 
 
 def test_home_assistant_cannot_make_a_device_node(home: Home) -> None:
-    """``cap_drop: [MKNOD]``: the container that writes into the request directory cannot make
-    a device node there or anywhere."""
+    """``cap_drop: [ALL]`` without MKNOD: the container that writes into the request directory
+    cannot make a device node there or anywhere."""
     done = subprocess.run(
         [
             "docker",

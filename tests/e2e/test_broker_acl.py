@@ -143,6 +143,20 @@ def _compose_service() -> dict[str, object]:
     return service
 
 
+def _rights(service: dict[str, object]) -> list[str]:
+    """``docker create`` options for the rights compose.yaml gives the broker's container."""
+    options = ["--read-only"] if service["read_only"] else []
+    for key, flag in (
+        ("cap_drop", "--cap-drop"),
+        ("cap_add", "--cap-add"),
+        ("security_opt", "--security-opt"),
+        ("tmpfs", "--tmpfs"),
+    ):
+        for value in service[key]:  # type: ignore[attr-defined]
+            options += [flag, str(value)]
+    return options
+
+
 def _start(work: Path, acl: str) -> Broker:
     service = _compose_service()
     entrypoint = list(service["entrypoint"])  # type: ignore[call-overload]
@@ -170,6 +184,7 @@ def _start(work: Path, acl: str) -> Broker:
             "127.0.0.1::1883",
             "--volume",
             f"{config}:/mosquitto/config:ro",
+            *_rights(service),
             "--entrypoint",
             entrypoint[0],
             str(service["image"]),

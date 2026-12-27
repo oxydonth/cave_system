@@ -158,6 +158,9 @@ check "it says: Installed the commit under test (was the published release); hea
 check "cave status names the commit under test's release" \
   contains "^Release: +$(recall from-release-tag)\$" in_published status
 check "cave status says the stack is healthy" contains '^Stack: +healthy$' in_published status
+step "copy container_rights.py" vm_put "${SERVER_TESTS}/container_rights.py" container_rights.py
+check "on the published release's state, the containers have the rights compose.yaml asks for, and were refused nothing" \
+  exits 0 vm 'sudo python3 container_rights.py cave-mosquitto-1 cave-homeassistant-1'
 check "Home Assistant serves the cards of the commit under test, at the listed addresses" \
   wait_until 180 5 the_cards_are_served "${DIR}"
 check "the password file still holds every client's login, and no other" \
