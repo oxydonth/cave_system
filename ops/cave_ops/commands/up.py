@@ -25,6 +25,7 @@ from ..context import Context
 from ..errors import CaveError
 from ..records import clear_stopped
 from ..runner import Result
+from ..signals import outlives_the_terminal
 from . import _update_button as button
 from . import _update_state as state
 from ._common import require_initialised
@@ -46,6 +47,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+@outlives_the_terminal()
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
     if refused_while_pending(ctx, "Not started"):
