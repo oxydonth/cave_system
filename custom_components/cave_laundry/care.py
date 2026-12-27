@@ -42,10 +42,12 @@ def _describe(value: object) -> str:
 
 
 def parse_care(
-    raw: object, path: str, key: str, least: int, most: int, add: Add
+    raw: object, path: str, keys: tuple[str, str, str], least: int, most: int, add: Add
 ) -> tuple[CareEntry, ...]:
-    """The entries of ``care``. ``key`` is ``every_runs`` or ``every_hours``, and ``add`` takes
-    each problem with its field below ``path``. Returns what is valid."""
+    """The entries of ``care``. ``keys`` are the fields of one, ``id``, ``task`` and then
+    ``every_runs`` or ``every_hours``; ``add`` takes each problem with its field below ``path``.
+    Returns what is valid."""
+    key = keys[-1]
     if not isinstance(raw, list) or not 1 <= len(raw) <= MOST:
         add(path, f"must be a list of 1 to {MOST} entries, but is {_describe(raw)}")
         return ()
@@ -58,10 +60,10 @@ def parse_care(
             continue
         ok = True
         for name in item:
-            if name not in ("id", "task", key):
+            if name not in keys:
                 add(
                     f"{where}.{name}",
-                    f"is not a known field; the known fields are: id, task, {key}",
+                    f"is not a known field; the known fields are: {', '.join(keys)}",
                 )
                 ok = False
         entry_id = item.get("id")

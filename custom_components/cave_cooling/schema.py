@@ -424,6 +424,8 @@ def _unknown_keys(err: _Collector, prefix: str, data: Mapping[str, Any], known: 
 
 
 _TOP_KEYS: Final = {"version", "rooms", "timing"}
+# The fields of an entry of `care`, the count's last (care.parse_care).
+_CARE_KEYS: Final = ("id", "task", "every_hours")
 _ROOM_KEYS: Final = {
     "id",
     "name",
@@ -544,7 +546,7 @@ def _room(
         care: tuple[CareEntry, ...] = ()
         if "care" in value:
             before = len(err.errors)
-            care = parse_care(value["care"], "care", "every_hours", 10, 10000, err.add)
+            care = parse_care(value["care"], "care", _CARE_KEYS, 10, 10000, err.add)
             ok = ok and len(err.errors) == before
         if not ok or room_id is None or name is None or unit is None:
             return None
