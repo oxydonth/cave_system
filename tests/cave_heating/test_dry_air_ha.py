@@ -9,7 +9,7 @@ the message goes on day 3, Thursday 10 December, at 08:00. All figures are inven
 from __future__ import annotations
 
 import random
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -625,6 +625,40 @@ async def test_the_running_day_is_counted_up_to_the_stop(
     assert await hass.config_entries.async_unload(entry.entry_id)
     rooms = hass_storage[STORAGE_KEY]["data"]["dry_air"]["rooms"]
     assert rooms["room_a"]["day"]["covered"] == 3 * 3600
+
+
+async def test_the_running_days_are_stored_every_hour_not_at_every_report(
+    house: House, freezer: FrozenDateTimeFactory
+) -> None:
+    """The state file is written when what it holds changes: a report a minute for three hours is
+    no change. What a power cut loses of a room's day is less than an hour, and nothing of the
+    days that ended."""
+    await started(house)
+    await house.to(0, 12)
+    controller = house.home.runtime()
+    stored: list[dict[str, Any]] = [controller._saved]
+    for minute in range(180):
+        house.humidity["a"] = 30.0 + minute % 2
+        house.report()
+        await house.home.settle()
+        await house.home.advance(freezer, MIN)
+        if controller._saved["dry_air"] != stored[-1]["dry_air"]:
+            stored.append(controller._saved)
+        for name in ROOMS:
+            day = stored[-1]["dry_air"]["rooms"][f"room_{name}"]["day"]
+            kept = datetime.fromisoformat(day["at"])
+            assert FakeHome.now() - kept <= HOUR
+            assert day["covered"] == (kept - START).total_seconds()
+    assert len(stored) == 1 + 3, "after each hour"
+    await house.to(2, 23, 30)
+    house.report()
+    await house.home.settle()
+    await house.home.advance(freezer, 30 * MIN)  # 00:00, no report
+    room_b = controller._saved["dry_air"]["rooms"]["room_b"]
+    assert list(room_b["days"].values()) == [30.0, 30.0, 30.0]
+    assert room_b["dry"] is True
+    begun = {"day_start": (START + 3 * DAY).astimezone(UTC).isoformat(), "covered": 0.0}
+    assert begun.items() <= room_b["day"].items()
 
 
 async def test_a_readings_turning_stale_is_a_moment_to_evaluate(house: House) -> None:
