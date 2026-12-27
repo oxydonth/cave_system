@@ -80,12 +80,16 @@ find_the_published_release() {
   echo "the release to update from: ${chosen} (${chosen_commit})${why}"
   remember published-tag "${chosen}"
   remember published-commit "${chosen_commit}"
-  record note "updated from ${chosen}${why}" NOTE 0
+  record note "to update from ${chosen}${why}" NOTE 0
 }
 
 # What an earlier update from a published release left on this machine: its stack stopped, its
 # checkout and its state directory removed. forge.sh replaces published.git itself.
 remove_the_published_install() {
+  # What it recorded and how it stood, for the job's artifact: collect.sh sees only the next one.
+  mkdir -p "${REHEARSAL_DIR}/logs"
+  vm "sudo cat ${DATA}/.cave/ops/update.json; cd ${DIR} && sudo -u cave ./cave status" \
+    > "${REHEARSAL_DIR}/logs/from-release.txt" 2>&1 || true
   vm "if [ -e ${DIR}/.env ]; then cd ${DIR} && sudo -u cave ./cave down || exit 1; fi
       cd / && sudo rm -rf ${DIR} ${DATA}"
 }

@@ -82,7 +82,8 @@ PARTS_IN_ORDER="runner machine provision install backup update update-broken res
 # shellcheck disable=SC2034 # read by verdict.py
 SETUP_PARTS="runner machine provision install"
 # The parts that run only when asked for: REHEARSAL_OLDER is "true" in the weekly run and in a run
-# on demand with the input `older` (server-rehearsal.yml). verdict.py reads this list.
+# on demand with the input `older` or with such a part as the input `parts` (server-rehearsal.yml).
+# verdict.py reads this list.
 ON_DEMAND_PARTS="from-older-release"
 
 # selected NAME: whether REHEARSAL_PARTS ("all", or the last part to run) includes the part.

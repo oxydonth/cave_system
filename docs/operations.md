@@ -1743,19 +1743,32 @@ A server on `v2026.12.21.3` or older cannot install a release that gives each cl
 says so every night: `Not updating to v…: its Compose file does not accept this server's .env and
 compose.override.yaml: … required variable CAVE_MQTT_… is missing a value`. The stack keeps running as
 it is. The advice in that message, `./cave init`, does not help: the installed release's `init` does not
-know these variables. Check out the first release with the logins and update from there:
+know these variables. Check out the first release with the logins and update from there.
+These steps were read from the code and not rehearsed.
 
 ```sh
 cd /opt/cave
+sudo -u cave git describe --tags                   # note it: the release you have now
 sudo -u cave git checkout --detach v2026.12.21.4   # the refused update has fetched the tags
+sudo -u cave docker compose pull                   # that release's images, while the stack runs
 sudo ./cave update
 sudo -u cave ./cave up                             # once the update says Installed
 ```
 
 `update`, run as root from that release, first writes the three passwords into `.env` and their lines into
-the broker's password file, and then updates to the newest release as any update does, with its checks and
-its way back, which now leads to `v2026.12.21.4`. `up` recreates every container, so that none still runs
-what the old release started.
+the broker's password file, and then updates to the newest release with its checks and its way back, which
+now leads to `v2026.12.21.4`. It pulls only the newest release's images, so without the `pull` a way back
+would download `v2026.12.21.4`'s with the stack stopped. `up` recreates every container, so that none still
+runs what the old release started.
+
+When the update does not say `Installed`:
+
+- A message that begins `Not updating`, `Not updated` or `Could not`: no container was touched, and the old
+  release's containers run beside `v2026.12.21.4`'s files, which they would start with after the next
+  reboot. Go back with `sudo -u cave git checkout --detach <the release you noted>`, then see to the cause
+  ([A notification arrived](#a-notification-arrived-what-now)).
+- A message that begins `Update to` (`… stopped before the switch`, `… failed … Rolled back`): what runs
+  now is `v2026.12.21.4`. Leave it checked out.
 
 ## Restoring a backup
 
@@ -2609,9 +2622,9 @@ changes `ops/`, `cave`, `scripts/`, what an update carries to a server (`compose
 (`custom_components/cave_update/`) or the rehearsal itself; and on demand:
 
 ```sh
-gh workflow run server-rehearsal.yml                       # every part
+gh workflow run server-rehearsal.yml                       # every part but from-older-release
 gh workflow run server-rehearsal.yml -f parts=restore      # the parts up to restore
-gh workflow run server-rehearsal.yml -f older=true         # with from-older-release
+gh workflow run server-rehearsal.yml -f older=true         # every part, from-older-release too
 gh run watch                                               # follow it
 ```
 
@@ -2695,7 +2708,9 @@ that does not repair the stack, 3 the one that does; measured before its first u
 connection on purpose, which adds no install, only seconds), `update-button` about 7 (three updates, two
 of them rolled back, and Install's 60 seconds without the path unit), `restore` 3, `update` and
 `power-cut` 2 each, `update-broken` and `from-release` 1 to 2 each, and the rest about one or
-less. Each machine's job stops after 90 minutes.
+less. The weekly run and a run with `older` take longer by the part `from-older-release`; how long
+is not measured yet (it does what `from-release` does, and pulls another set of images). Each
+machine's job stops after 90 minutes.
 
 **The time of day**: the machine's nightly timers fire at 02:30 (the backup, plus up to 10
 minutes) and 03:30 (the update, plus up to 15) in its local time. A run at those hours met the

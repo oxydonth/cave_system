@@ -60,7 +60,7 @@ def release(tag: str, days_old: float, **more: bool) -> dict:
 
 
 def choose(
-    tmp_path: Path, repository: Path, ask: str, *pages: list[dict]
+    tmp_path: Path, repository: Path, ask: str, *pages: list[dict], gh_status: int = 0
 ) -> tuple[int, str | None, list[str]]:
     """Run the choice with a ``gh`` that answers with these pages, as ``gh api --paginate`` prints
     them (one array after the other). Returns the exit status, the tag chosen and ``gh``'s
@@ -69,7 +69,7 @@ def choose(
     stand_in = tmp_path / "bin" / "gh"
     stand_in.parent.mkdir(exist_ok=True)
     stand_in.write_text(
-        f'#!/bin/sh\nprintf \'%s\\n\' "$@" > "{tmp_path}/args"\ncat "{tmp_path}/pages.json"\n'
+        f'#!/bin/sh\nprintf \'%s\\n\' "$@" > "{tmp_path}/args"\ncat "{tmp_path}/pages.json"\nexit {gh_status}\n'
     )
     stand_in.chmod(0o755)
     facts = tmp_path / "run" / "facts"
@@ -131,7 +131,7 @@ def test_the_newest_release_at_least_that_old_is_chosen_over_all_pages(tmp_path,
     assert "--paginate" in args
     assert "repos/owner/name/releases?per_page=100" in args
     # The bound did not decide, and the summary does not say it did.
-    assert note(tmp_path) == "- : updated from v2"
+    assert note(tmp_path) == "- : to update from v2"
 
 
 def test_without_an_age_it_is_the_newest_release(tmp_path, repository):
@@ -150,7 +150,7 @@ def test_the_bound_is_taken_while_it_is_younger_than_that(tmp_path, repository, 
 
     assert choose(tmp_path, repository, "30 v3", releases)[:2] == (0, "v3")
     assert note(tmp_path).startswith(
-        "- : updated from v3; the bound decided: no release from v3 on was published 30 days ago"
+        "- : to update from v3; the bound decided: no release from v3 on was published 30 days ago"
     )
     assert "oldest-release.sh" in note(tmp_path)
     assert "the bound decided" in (tmp_path / "said").read_text()
@@ -204,6 +204,14 @@ def test_only_an_ancestor_other_than_the_commit_under_test_is_chosen(tmp_path, r
     assert choose(tmp_path, repository, "30 v1", releases)[:2] == (0, "v1")
 
 
+def test_a_list_cut_short_by_a_failing_gh_chooses_nothing(tmp_path, repository):
+    # One page arrived before the failure; what it names is not the answer to the question.
+    status, tag, _ = choose(tmp_path, repository, "", [release("v1", 90)], gh_status=1)
+
+    assert status != 0
+    assert tag is None
+
+
 def test_without_any_such_release_the_choice_fails(tmp_path, repository):
     status, tag, _ = choose(tmp_path, repository, "", [release("aside", 40)])
 
@@ -243,8 +251,10 @@ remove_the_published_install
         capture_output=True,
     )
 
+    recorded = [f"cat {data}/.cave/ops/update.json", "-u cave ./cave status"]
     stopped = ["-u cave ./cave down"] if installed else []
-    assert said.read_text().splitlines() == [*stopped, f"rm -rf {home} {data}"]
+    assert said.read_text().splitlines() == [*recorded, *stopped, f"rm -rf {home} {data}"]
+    assert (tmp_path / "run" / "logs" / "from-release.txt").is_file()
     assert not home.exists()
     assert not data.exists()
 

@@ -155,6 +155,12 @@ def test_a_run_that_asked_for_the_older_release_may_not_skip_it(event, older):
     ]
 
 
+def test_naming_the_part_on_demand_as_the_last_part_asks_for_it():
+    assert judge(older_skipped(), wanted=OLDER, event="workflow_dispatch").problems == [
+        f"the part {OLDER} on the machine main: SKIPPED"
+    ]
+
+
 def test_a_part_that_is_not_on_demand_may_not_be_skipped():
     needs = good()
     parts = needs["main"]["outputs"]["parts"]
@@ -184,7 +190,8 @@ def test_only_the_weekly_run_and_the_input_older_ask_for_the_older_release():
     asked = triggers["workflow_dispatch"]["inputs"]["older"]
 
     assert workflow["env"] == {
-        "REHEARSAL_OLDER": "${{ github.event_name == 'schedule' || inputs.older == true }}"
+        "REHEARSAL_OLDER": "${{ github.event_name == 'schedule' || inputs.older == true"
+        f" || inputs.parts == '{OLDER}' }}}}"
     }
     assert (asked["type"], asked["default"]) == ("boolean", False)
     assert "schedule" in triggers

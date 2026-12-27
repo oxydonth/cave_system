@@ -40,7 +40,7 @@ name: Server rehearsal
 #
 # The part "from-older-release", an update from a release about 30 days old (never one before the
 # oldest that can update directly, tests/server/oldest-release.sh), runs only in the
-# weekly run and in a run on demand with `older`: it costs runner time, and a release waits for the
+# weekly run and in a run on demand with `older` or with that part as `parts`: it costs runner time, and a release waits for the
 # run of its push. Every other run records it as skipped, and the summary of `server rehearsal`
 # says so and why.
 
@@ -95,7 +95,9 @@ permissions:
 env:
   # Whether the part "from-older-release" runs (tests/server/lib.sh, verdict.py). A push to main
   # and a pull request have no input `older`.
-  REHEARSAL_OLDER: ${{ github.event_name == 'schedule' || inputs.older == true }}
+  REHEARSAL_OLDER: >-
+    ${{ github.event_name == 'schedule' || inputs.older == true
+    || inputs.parts == 'from-older-release' }}
 
 jobs:
   scope:
@@ -149,7 +151,7 @@ jobs:
   main:
     name: every part but the watch
     runs-on: ubuntu-24.04
-    # About 35 to 41 minutes (docs/operations.md). The limit is the same for both machines:
+    # About 35 to 41 minutes, longer with the part from-older-release (docs/operations.md). The limit is the same for both machines:
     # REHEARSAL_LONGEST in tests/server/lib.sh, which keeps the nightly timers away from the run.
     timeout-minutes: 90
     permissions:

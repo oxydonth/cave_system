@@ -9,7 +9,8 @@ job named `server rehearsal` runs this over their results. It passes only when
   request changes nothing it tests (scope.py);
 - every part of PARTS_IN_ORDER in lib.sh passed: a setup part on every machine that ran, any other
   on exactly one. A part of ON_DEMAND_PARTS may have been skipped instead, unless the run asked
-  for it (the event ``schedule``, or ``REHEARSAL_OLDER`` "true"). So a part that no job runs, or
+  for it (the event ``schedule``, ``REHEARSAL_OLDER`` "true", or the input ``parts`` naming such a
+  part). So a part that no job runs, or
   that two run, fails the run, also when every job is green. A part after the last one the input
   `parts` names may be missing.
 
@@ -72,7 +73,7 @@ def judge(
     on_demand: Sequence[str] = (),
     older: bool = False,
 ) -> Verdict:
-    asked = older or event == "schedule"
+    asked = older or event == "schedule" or wanted in on_demand
     not_asked: list[str] = []
     problems: list[str] = []
     results = {job: str(needs.get(job, {}).get("result", "missing")) for job in (SCOPE, *MACHINES)}
