@@ -72,7 +72,7 @@ part() {
 # The parts, in the order of their scripts. The workflow runs them on two machines side by side:
 # the part "watch" on one of its own, every other part on the other. The setup parts make the
 # machine and install the system on it, so they run on both. verdict.py reads both lists.
-PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot power-cut update-button down-up watch repair offsite from-release"
+PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot unplugged power-cut update-button down-up watch repair offsite from-release"
 # shellcheck disable=SC2034 # read by verdict.py
 SETUP_PARTS="runner machine provision install"
 
@@ -463,6 +463,39 @@ last_alert_body() {
 # token_in_the_journal: how many lines of the machine's whole journal hold the alert URL's token.
 token_in_the_journal() {
   vm "sudo journalctl --no-pager | grep -c -F '$(recall alert-token)' || true"
+}
+
+boot_id() {
+  vm 'cat /proc/sys/kernel/random/boot_id'
+}
+
+# reboot_the_machine: `sudo reboot` in the machine; done when its boot ID has changed.
+reboot_the_machine() {
+  local before
+  before=$(boot_id) && [ -n "${before}" ] || return 1
+  vm 'sudo systemctl reboot'
+  wait_until 300 3 new_boot "${before}"
+}
+
+# new_boot OLD_BOOT_ID: the machine answers, with another boot ID.
+new_boot() {
+  local now
+  now=$(vm 'cat /proc/sys/kernel/random/boot_id' 2> /dev/null) && [ -n "${now}" ] &&
+    [ "${now}" != "$1" ]
+}
+
+healthy() {
+  vm 'cd /opt/cave && sudo -u cave ./cave status > /dev/null'
+}
+
+# no_setup_timed_out: Home Assistant moved on without waiting for nothing until a time-out, of its
+# start's stages or of one integration's or platform's set-up. The lines about slow set-ups and the
+# errors of this start are printed for whoever reads the log.
+no_setup_timed_out() {
+  local log timed_out='Setup timed out|is taking longer than'
+  log=$(vm "sudo cat $(state_dir)/homeassistant/home-assistant.log") || return 1
+  grep -E "${timed_out}|Waiting for integrations|is taking over| ERROR " <<< "${log}" | head -n 60
+  grep -q 'Home Assistant initialized' <<< "${log}" && ! grep -qE "${timed_out}" <<< "${log}"
 }
 
 # remember NAME VALUE / recall NAME: facts that a later part needs.

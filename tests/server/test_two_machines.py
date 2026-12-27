@@ -213,7 +213,7 @@ def test_the_input_may_leave_out_the_parts_after_the_one_it_names():
     needs["main"]["outputs"]["parts"] = " ".join(
         [
             passed(*ORDER[: ORDER.index("restore") + 1]),
-            passed("reboot", "power-cut", "update-button", outcome="LEFT-OUT"),
+            passed("reboot", "unplugged", "power-cut", "update-button", outcome="LEFT-OUT"),
         ]
     )
 

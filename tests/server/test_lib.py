@@ -425,3 +425,31 @@ def test_a_watch_that_is_skipped_until_the_deadline_fails(tmp_path):
 
     assert done.returncode == 1
     assert "every run was skipped" in done.stdout
+
+
+# The part unplugged: what Home Assistant writes when it stops waiting.
+@pytest.mark.parametrize(
+    ("line", "status"),
+    [
+        ("INFO (MainThread) [homeassistant.setup] Setup of domain met took 0.00 seconds", 0),
+        ("WARNING [homeassistant.bootstrap] Setup timed out for stage 2 waiting on {}", 1),
+        ("ERROR [homeassistant.setup] Setup of 'met' is taking longer than 300 seconds.", 1),
+        (
+            "ERROR [homeassistant.components.weather] Setup of platform met is taking longer "
+            "than 60 seconds.",
+            1,
+        ),
+    ],
+)
+def test_a_start_that_ran_into_a_time_out_is_found_in_the_log(tmp_path, line, status):
+    log = tmp_path / "home-assistant.log"
+    log.write_text(f"{line}\nINFO Home Assistant initialized in 9s\n")
+    done = subprocess.run(
+        ["bash", "-c", f". '{LIB}'\nvm() {{ cat '{log}'; }}\nno_setup_timed_out"],
+        env={**os.environ, "REHEARSAL_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.returncode == status, done.stdout

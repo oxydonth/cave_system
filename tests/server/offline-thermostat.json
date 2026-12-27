@@ -1,0 +1,13 @@
+{
+  "unique_id": "rehearsal_office_thermostat",
+  "default_entity_id": "climate.office_thermostat",
+  "device": {"identifiers": ["rehearsal_office_thermostat"], "name": "Office thermostat"},
+  "modes": ["off", "heat"],
+  "min_temp": 5,
+  "max_temp": 30,
+  "temp_step": 0.5,
+  "mode_command_topic": "zigbee2mqtt/office_thermostat/set/mode",
+  "temperature_command_topic": "zigbee2mqtt/office_thermostat/set/temperature",
+  "current_temperature_topic": "zigbee2mqtt/office_thermostat/current",
+  "retain": true
+}
