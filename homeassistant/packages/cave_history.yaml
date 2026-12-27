@@ -41,6 +41,8 @@ automation cave_history:
           domains:
             - camera
             - device_tracker
+            - todo
+            - calendar
             - media_player
             - remote
             - notify

@@ -1,12 +1,14 @@
 # WP91 — A shared shopping list and the day's appointments
 
-**State:** planned, waits for the owner's go-ahead. A guide that works without any code, and two steps, each one pull request.
+**State:** partly built. Step 0 (the guide) and step 1 are built; step 2 follows in a pull request of its own.
 
-**Depends on:** 58, 70, 79; the owner's trial of the list
+**Depends on:** 58, 70, 79
 
 **Reads:** 4.2, 4.4, 4.5, 5.11, 6, 10, 11, 21, 23.2
 
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of what a visitor at the wall can see and do, and of every place an entry's text can end up. **Why this level:** Home Assistant has the list; what is left is what a visitor at the wall can see and do, and where an entry's text ends up
+
+**Decided by the owner on 27 December 2026:** build the whole package without waiting for the trial of step 0. The plan's recommendations answer the open questions 1 to 4: a local list, visitors may open it from the wall, nothing from a phone's "Share" is put on it. The appointments (step 2) are built off by default, with nothing on the wall until the file says so. The trial and the steps on the phones remain the owner's to do.
 
 **Is it worth it?** In three parts:
 

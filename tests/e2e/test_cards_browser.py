@@ -18,7 +18,9 @@ from playwright.sync_api import Browser, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 from tests.e2e import cards_browser as cards
+from tools import household as household_file
 from tools import render_dashboard
+from tools.render_dashboard import NEON, speaking, wall_card
 
 PHONE, TABLET, DESKTOP = (390, 844), (820, 1180), (1440, 900)
 SIZES = [PHONE, TABLET, DESKTOP, (360, 640), (915, 412), (1280, 800), (1024, 640)]
@@ -2812,3 +2814,74 @@ def test_every_text_in_a_room_of_every_warmth_is_readable(
         card.js(AT, temperature)
         card.wait(400)
         assert faint(card, ".p", 10) == []
+
+
+# --- The shopping list's chip (concept section 24, rule X3) ------------------------------------
+
+SHOPPING_LIST = "todo.shopping_list"
+
+
+def shopping_wall_config(language: str = "en") -> dict[str, Any]:
+    with speaking(language):
+        return wall_card(cards.home(), household=household_file.Household(shopping=SHOPPING_LIST))
+
+
+def open_shopping_wall(
+    browser: Browser, state: str | None, language: str = "en", **options: Any
+) -> Any:
+    card = cards.open_card(browser, "wall", shopping_wall_config(language), **options)
+    if state is not None:
+        card.js(
+            "([e, s, n]) => { S(e, s, {friendly_name: n}); push(); }",
+            [SHOPPING_LIST, state, MARKUP],
+        )
+    return card
+
+
+@pytest.mark.parametrize("size", [PHONE, TABLET])
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [
+        ("0", "Nothing to buy"),
+        ("1", "1 to buy"),
+        ("5", "5 to buy"),
+        ("unavailable", "List not reachable."),
+        ("unknown", "List not reachable."),
+        (None, "List not reachable."),
+    ],
+)
+def test_the_shopping_chip_says_the_number(
+    browser: Browser, size: tuple[int, int], state: str | None, said: str
+) -> None:
+    card = open_shopping_wall(browser, state, size=size)
+
+    chip = card.page.locator("cave-wall-card .chip.shop")
+
+    assert chip.inner_text().startswith(said)
+    box = chip.bounding_box()
+    assert box is not None
+    assert box["height"] >= 43.5  # a finger's size
+    assert card.js("window.pwned") is None
+
+
+def test_a_tap_on_the_shopping_chip_opens_the_page_and_calls_nothing(browser: Browser) -> None:
+    card = open_shopping_wall(browser, "3")
+
+    card.page.locator("cave-wall-card .chip.shop").click()
+
+    assert card.js("location.pathname") == "/cave-heating/shopping"
+    assert card.calls() == []
+
+
+def test_the_shopping_chip_in_german_and_in_the_neon_look(browser: Browser) -> None:
+    with speaking("de"):
+        neon = shopping_wall_config("de") | {"type": NEON.card}
+    card = cards.open_card(browser, "neon", neon, size=(1280, 800))
+    card.js("e => { S(e, '5'); push(); }", SHOPPING_LIST)
+
+    chip = card.page.locator("cave-neon-card .chip.shop")
+
+    assert chip.inner_text() == "5 offen"
+    box = chip.bounding_box()
+    assert box is not None
+    assert box["height"] >= 43.5

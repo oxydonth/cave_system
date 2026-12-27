@@ -2,7 +2,8 @@
 
 Beside ``heating.yaml`` a home may have ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
 ``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml``, ``bins.yaml``,
-``dwd.yaml``, ``batteries.yaml``, ``tv.yaml`` and ``plan.yaml``. Each is one row of ``ROWS``:
+``dwd.yaml``, ``batteries.yaml``, ``tv.yaml``, ``household.yaml`` and ``plan.yaml``. Each is one
+row of ``ROWS``:
 the file a person edits, its applied copy, the validator that judges both, what that validator
 reads beside the file, and, for the eight that are Home Assistant integrations, the component
 and the repair issues by which it says that it refused its applied copy. The health check,
@@ -280,6 +281,20 @@ TV = Integration(
     generator_flag="--tv",
     also_untouched=", the TV's automations",
 )
+HOUSEHOLD = Integration(
+    key="household",
+    name="household.yaml",
+    component=None,
+    edited=lambda paths: paths.household,
+    applied=lambda paths: paths.household_applied,
+    # The demo has no to-do list, so there is no such file: the demo goes without one.
+    demo_source=Path("sim") / "demo" / "household.yaml",
+    validate=_validator("household", with_heating=False),
+    validation_result=_result("household"),
+    store_applied=_store("household"),
+    stay="the shopping list stays",
+    generator_flag="--household",
+)
 PLAN = Integration(
     key="plan",
     name="plan.yaml",
@@ -341,6 +356,7 @@ ROWS: tuple[Integration, ...] = (
     DWD,
     BATTERIES,
     TV,
+    HOUSEHOLD,
     PLAN,
 )
 

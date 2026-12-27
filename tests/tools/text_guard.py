@@ -74,6 +74,7 @@ DOMAINS = (
     "automation",
     "binary_sensor",
     "button",
+    "calendar",
     "camera",
     "climate",
     "cover",
@@ -95,6 +96,7 @@ DOMAINS = (
     "select",
     "sensor",
     "switch",
+    "todo",
     "weather",
     "zone",
 )

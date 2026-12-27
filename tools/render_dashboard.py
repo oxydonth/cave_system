@@ -14,6 +14,7 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--dwd /config/cave/.applied/dwd.yaml] \\
         [--batteries /config/cave/.applied/batteries.yaml] \\
         [--tv /config/cave/.applied/tv.yaml] \\
+        [--household /config/cave/.applied/household.yaml] \\
         [--plan /config/cave/.applied/plan.yaml] [--language en]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6), laid out for a phone by
@@ -24,8 +25,8 @@ tiles with ``--lamps`` and under them, with a remote, what each of its buttons d
 garage door (``--garage``), each cooled room (``--cooling``), each machine (``--laundry``) and
 the parcels (``--parcels``), the next bin day (``--bins``) and the official weather warnings
 (``--dwd``, concept section 22) only while they have something to
-say, and one entry to "More". The
-"More" view (``more``) has the rest,
+say, the number of entries of the shopping list (``--household``, concept section 24), and one
+entry to "More". The "More" view (``more``) has the rest,
 each section as it was: the ways to maintenance and to the insights, the home's settings (the away
 temperature, the outdoor temperature while ``outdoor_temperature`` is configured, the season while
 ``summer`` is, the switches of the window-open reminder and the pre-heat, the holiday's card), the
@@ -105,6 +106,7 @@ if __package__:
     from tools import cameras as camera_file
     from tools import dashboard_texts as texts
     from tools import features
+    from tools import household as household_file
     from tools import lamps as lamp_file
     from tools import plan as plan_file
     from tools import tv as tv_file
@@ -113,6 +115,7 @@ else:
     import cameras as camera_file  # type: ignore[import-not-found, no-redef]
     import dashboard_texts as texts  # type: ignore[import-not-found, no-redef]
     import features  # type: ignore[import-not-found, no-redef]
+    import household as household_file  # type: ignore[import-not-found, no-redef]
     import lamps as lamp_file  # type: ignore[import-not-found, no-redef]
     import plan as plan_file  # type: ignore[import-not-found, no-redef]
     import tv as tv_file  # type: ignore[import-not-found, no-redef]
@@ -122,7 +125,7 @@ SUPPORTED_VERSION = 1
 # The options of the generator that take an applied optional file.
 _OPTIONAL_FILES = (
     "costs", "garage", "cooling", "lamps", "laundry", "parcels", "cameras", "bins", "dwd",
-    "batteries", "tv", "plan",
+    "batteries", "tv", "household", "plan",
 )  # fmt: skip
 
 # A file that is not English says so after its header, and ``cave`` reads it back
@@ -159,7 +162,7 @@ _WALL_OPTIONS = frozenset(
     {"type", "language", "rooms", "people", "machines", "weather", "outdoor_temperature"}
     | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
     | {"maintenance_path", "everything_off", "good_night", "parcels"}
-    | {"cameras", "occupied", "camera_pause", "bins", "warnings", "words", "tv"}
+    | {"cameras", "occupied", "camera_pause", "bins", "warnings", "words", "tv", "shopping"}
 )
 
 ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
@@ -212,6 +215,8 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     "custom:cave-neon-plan-card": _PLAN_OPTIONS | {"tabs"},
     # https://www.home-assistant.io/dashboards/map/: Home Assistant's own map card beside the
     # plan card, only with the options used here.
+    # https://www.home-assistant.io/dashboards/todo-list/: the list's card, only with the entity.
+    "todo-list": frozenset({"type", "entity", "grid_options"}),
     "map": frozenset(
         {"type", "entities", "default_zoom", "hours_to_show", "theme_mode", "grid_options"}
     ),
@@ -1283,6 +1288,7 @@ PLAN_PATH = "plan"
 MAINTENANCE_PATH = "maintenance"
 INSIGHTS_PATH = "insights"
 PARCELS_PATH = "parcels"
+SHOPPING_PATH = "shopping"
 OCCUPIED = "binary_sensor.cave_home_occupied"
 HOME_MODE = "select.cave_home_mode"
 ON_OUR_WAY = "switch.cave_on_our_way"
@@ -2871,6 +2877,66 @@ def _parcels_view(details: bool) -> dict[str, Any]:
         "type": "sections",
         "sections": [_section(cards)],
     }
+
+
+# ---------------------------------------------------------------------------------------------
+# The shopping list (concept section 24)
+# ---------------------------------------------------------------------------------------------
+
+# The number of open entries, or that the list cannot be reached; never an entry (rule X4).
+_SHOPPING_SUMMARY = """\
+**@shopping_list@**
+
+{% set n = states('@ENTITY@') | int(-1) -%}
+{%- if n > 0 %}@TO_BUY@
+{%- elif n == 0 %}@shopping_nothing@
+{%- else %}@~shopping_unreachable@
+{%- endif %}
+"""
+
+
+def shopping_template(entity: str) -> str:
+    return _fill(
+        _SHOPPING_SUMMARY,
+        ENTITY=entity,
+        TO_BUY=_raw("shopping_to_buy", count="{{ cave_number(n) }}"),
+    )
+
+
+def shopping_status(household: household_file.Household) -> Card:
+    """The start view's tile: always there, and it opens the list's page."""
+    return {
+        "type": "markdown",
+        "content": shopping_template(household.shopping),
+        "tap_action": _navigate(SHOPPING_PATH),
+    }
+
+
+def _shopping_view(household: household_file.Household) -> dict[str, Any]:
+    """The list's page, a subview without a ``back_path``, as the parcels'. The card is Home
+    Assistant's own, so an entry is shown by the frontend, never by the system (rule X4)."""
+    card = {
+        "type": "todo-list",
+        "entity": household.shopping,
+        "grid_options": {"columns": "full"},
+    }
+    return {
+        "title": _t("shopping_list"),
+        "path": SHOPPING_PATH,
+        "icon": "mdi:cart",
+        "subview": True,
+        "type": "sections",
+        "sections": [_section([card])],
+    }
+
+
+def load_household(path: Path) -> household_file.Household:
+    """Read and validate a ``household.yaml`` with the validator's own rules
+    (``tools/household.py``). A problem is one line."""
+    try:
+        return household_file.load(path)
+    except household_file.HouseholdError as err:
+        raise DashboardError(" ".join(err.errors)) from None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -5294,6 +5360,7 @@ def _start_view(
     warnings: bool = False,
     tv: tv_file.Tv | None = None,
     pollen: bool = False,
+    household: household_file.Household | None = None,
 ) -> dict[str, Any]:
     """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
     every room on one line with its open window, the lamps, what has something to say now (the
@@ -5323,6 +5390,8 @@ def _start_view(
         to_say.append(parcels_status())
     if bins:
         to_say.append(bins_status())
+    if household is not None:
+        to_say.append(shopping_status(household))
     more = _link(
         _t("title_more"),
         more_words(home, garage, cooling, laundry, parcels, cameras, bins, warnings, pollen),
@@ -5536,6 +5605,7 @@ WALL_WORDS: dict[str, tuple[str, ...]] = {
         "tvOn", "tvOff", "tvLost", "tvDown", "tvPlay", "tvPause", "tvUp", "tvStop", "tvFailed",
     ),
     "tv_switch": ("tvStart", "tvStarting"),
+    "shopping": ("shopBuy", "shopNone", "shopLost"),
 }  # fmt: skip
 
 
@@ -5561,6 +5631,7 @@ def wall_card(
     bins: bool = False,
     warnings: bool = False,
     tv: tv_file.Tv | None = None,
+    household: household_file.Household | None = None,
 ) -> Card:
     """The wall card's configuration: the rooms in the file's order, then the watched ones."""
     rooms: list[Card] = []
@@ -5629,6 +5700,12 @@ def wall_card(
         found["parcels"] = {"entity": PARCELS, "path": f"{DASHBOARD_URL}/{PARCELS_PATH}"}
     if bins:
         found["bins"] = {"entity": BINS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
+    if household is not None and household.shopping_on_wall:
+        # A number and a way to the list's page; the card calls nothing for it (rule X3).
+        found["shopping"] = {
+            "entity": household.shopping,
+            "path": f"{DASHBOARD_URL}/{SHOPPING_PATH}",
+        }
     if tv is not None:
         found["tv"] = tv_wall(tv)
     if warnings:
@@ -5654,12 +5731,13 @@ def wall_dashboard(
     look: Look = WALL,
     plan: plan_file.Plan | None = None,
     tv: tv_file.Tv | None = None,
+    household: household_file.Household | None = None,
 ) -> dict[str, Any]:
     """The wall dashboard, or the same in another ``look``: one card that fills the screen, or a
     note in a home without rooms. A ``look`` with a plan card gets a second view for a ``plan``
     of the current version, and both cards the tabs between the two."""
     if home.rooms or home.watched_rooms:
-        card = wall_card(home, lamps, laundry, parcels, cameras, bins, warnings, tv) | {
+        card = wall_card(home, lamps, laundry, parcels, cameras, bins, warnings, tv, household) | {
             "type": look.card
         }
     else:
@@ -5910,6 +5988,7 @@ def build_dashboard(
     parcel_details: bool = False,
     pollen: bool = False,
     batteries: bool = False,
+    household: household_file.Household | None = None,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
@@ -5927,7 +6006,18 @@ def build_dashboard(
     """
     views: list[dict[str, Any]] = [
         _start_view(
-            home, garage, cooling, lamps, laundry, parcels, cameras, bins, warnings, tv, pollen
+            home,
+            garage,
+            cooling,
+            lamps,
+            laundry,
+            parcels,
+            cameras,
+            bins,
+            warnings,
+            tv,
+            pollen,
+            household,
         )
     ]
     if costs is not None:
@@ -5944,6 +6034,8 @@ def build_dashboard(
         views.append(_subview_of_more(_insights_view(home)))
     if parcels:
         views.append(_parcels_view(parcel_details))
+    if household is not None:
+        views.append(_shopping_view(household))
     views.extend(
         _room_view(
             room,
@@ -6250,6 +6342,7 @@ def render_file(
     language: str = texts.ENGLISH,
     tv: Path | None = None,
     batteries: Path | None = None,
+    household: Path | None = None,
 ) -> str:
     """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
     ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``, a ``cameras.yaml``) and return the
@@ -6269,6 +6362,7 @@ def render_file(
     warned = load_dwd(dwd) if dwd is not None else False
     forecast = load_pollen(dwd) if dwd is not None else False
     lasting = load_batteries(batteries) if batteries is not None else False
+    shared = load_household(household) if household is not None else None
     with speaking(language):
         dashboard = build_dashboard(
             home,
@@ -6286,6 +6380,7 @@ def render_file(
             named,
             forecast,
             lasting,
+            shared,
         )
         return render(dashboard)
 
@@ -6303,6 +6398,7 @@ def render_wall_file(
     look: Look = WALL,
     plan: Path | None = None,
     tv: Path | None = None,
+    household: Path | None = None,
 ) -> str:
     """The text of ``dashboards/wall.yaml``, or of the ``look``'s file, for the same files;
     only a ``look`` with a plan card reads ``plan``."""
@@ -6316,9 +6412,10 @@ def render_wall_file(
     # Read for every look: a place on the plan gives the TV "Switch on" on the wall too.
     placed = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
     screen = load_tv(tv, source, placed, lamps) if tv is not None else None
+    shared = load_household(household) if household is not None else None
     with speaking(language):
         dashboard = wall_dashboard(
-            home, lit, machines, mail, seen, days, warned, look, placed, screen
+            home, lit, machines, mail, seen, days, warned, look, placed, screen, shared
         )
         return render(dashboard, WALL_HEADER)
 
@@ -6791,6 +6888,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "concept section 23",
     )
     parser.add_argument(
+        "--household",
+        type=Path,
+        help="the applied household.yaml: adds the shopping list (concept section 24)",
+    )
+    parser.add_argument(
         "--plan",
         type=Path,
         help="the applied plan.yaml: adds the plan view, the floor plan card",
@@ -6831,6 +6933,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             language,
             cast(Path | None, args.tv),
             cast(Path | None, args.batteries),
+            cast(Path | None, args.household),
         )
         files = (
             automation_files(
@@ -6863,6 +6966,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     look,
                     cast(Path | None, args.plan),
                     cast(Path | None, args.tv),
+                    cast(Path | None, args.household),
                 )
                 for look in (WALL, NEON)
             }

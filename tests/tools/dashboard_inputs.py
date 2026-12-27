@@ -24,9 +24,9 @@ TOOLS = Path(__file__).parent
 # Each file of a home, by the argument of the generator that takes it.
 FILES = (
     "costs", "garage", "cooling", "lamps", "laundry", "plan", "parcels", "cameras", "bins", "dwd",
-    "tv", "batteries",
+    "tv", "batteries", "household",
 )  # fmt: skip
-WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "dwd", "tv")
+WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "dwd", "tv", "household")
 PLAN_FILES = ("garage", "lamps", "laundry", "plan")
 
 type Home = dict[str, Any]
@@ -49,6 +49,7 @@ def _golden() -> dict[str, Home]:
         "golden_bins",
         "golden_dry_air",
         "golden_hints",
+        "golden_household",
         "golden_parcels",
         "golden_tv",
     )

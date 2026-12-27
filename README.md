@@ -68,6 +68,7 @@ the dryer is done, from the power its smart plug measures, which nothing ever sw
 own checklist; a home without a laundry configuration has none of it.
 Optional, after step 6: [parcels](docs/parcels.md), the dashboard shows which parcels are on their
 way, from the carriers' e-mails; a home without a parcels configuration has none of it. And
+[a shopping list](docs/shopping-list.md): one list for both, on the phones and, if you like, the dashboards. And
 [bin days](docs/bins.md): a message the evening before a collection, from the city's calendar file. And
 [weather warnings](docs/weather-warnings.md): the German weather service's warnings on the phone and the
 dashboard, with the open windows before a storm, and, if you like, the pollen forecast;

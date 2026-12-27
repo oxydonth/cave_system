@@ -266,6 +266,13 @@ class CaveWallCard extends HTMLElement {
     const tail = next ? `${this._t(next.carrier)} ${when}` : n ? this._t("onWay") : "";
     return [goChip("pk", this._c.parcels.path, "mdi:package-variant-closed", tail ? `${head} · ${tail}` : head)];
   }
+  // The shopping list's number (concept 24, X3): never an entry, and only a way to the list's page.
+  _shopping() {
+    if (!this._c.shopping) return [];
+    const n = num(this._st(this._c.shopping.entity)?.state);
+    const text = n === null ? this._t("shopLost") : n ? `${n} ${this._t("shopBuy")}` : this._t("shopNone");
+    return [goChip("shop", this._c.shopping.path, "mdi:cart", text)];
+  }
   // One chip while a collection is today or tomorrow, or no date is left (concept section 21.3): the bins' names.
   _bins() {
     const s = this._c.bins && this._st(this._c.bins.entity);
@@ -310,7 +317,7 @@ class CaveWallCard extends HTMLElement {
       const s = this._st(m.entity), v = s && MACHINE.includes(s.state), cls = !v ? "off" : {running: "run", done: "on", stopped: "warn", idle: "off"}[s.state];
       const word = v ? this._t(s.state) : this._t("unreachable");
       return `<button class="chip glass ${cls}" data-more="${esc(m.entity)}"><ha-icon icon="${esc(m.icon)}"></ha-icon>${esc(m.name)} ${esc(word)}${v && s.state === "running" && s.attributes.started ? ` · ${esc(this._since(s.attributes.started))}` : ""}</button>`; });
-    this._put(this.$(".people"), people.concat(machines, this._bins(), this._parcels()).join(""));
+    this._put(this.$(".people"), people.concat(machines, this._bins(), this._parcels(), this._shopping()).join(""));
     const warn = (c.alerts || []).filter(a => ALERTS[a.kind] && (this._n(a.entity) || 0) > 0)
       .map(a => `<button class="chip glass warn" data-go="${esc(c.maintenance_path)}"><ha-icon icon="${ALERTS[a.kind]}"></ha-icon>${esc(this._t(a.kind))}</button>`).join("");
     const w = this._st(c.weather), weather = w && WEATHER[w.state] ? `<button class="chip glass wx" data-more="${esc(c.weather)}"><ha-icon icon="${WEATHER[w.state]}"></ha-icon>${esc(this._t(w.state))} ${esc(this._fmt(num(w.attributes.temperature)))} °C</button>` : "";

@@ -1195,7 +1195,7 @@ with its reason; `homeassistant/packages/cave_history.yaml` thins it.
 | Measured numbers: every sensor with a state class, and the mould risk sensors | 30 days |
 | Every other recorded state, the events and the logbook, `climate.cave_<room>` among them | 90 days |
 | Hourly long-term statistics | for good |
-| Cameras, trackers (`device_tracker`), media players, remotes, `notify` entities (only the time of their last message), radio quality, the router's throughput, "Last seen" sensors | not recorded |
+| Cameras, trackers (`device_tracker`), media players, remotes, `notify` entities (only the time of their last message), to-do lists and calendars, radio quality, the router's throughput, "Last seen" sensors | not recorded |
 
 The automation "Cave: thin the history" runs at 04:05 every night, before Home Assistant's own
 purge. A night missed is made up the next. After the server's clock was put back, both wait until
@@ -1758,6 +1758,14 @@ Only in a home with `cave/tv.yaml` ([tv.md](tv.md)).
 - **Going back to a release from before the TV goes off on leaving:** it refuses a `tv.yaml`
   with `off_when_leaving` in the same way.
 - **A home without a TV:** nothing of it is validated, written or generated.
+
+## The shopping list during updates, backups and restores
+
+Only in a home with `cave/household.yaml` ([shopping-list.md](shopping-list.md)).
+
+- **What the backup contains.** The list itself (Home Assistant's own file in `.storage`), `cave/household.yaml` and its applied copy.
+- **A refused update** says `it does not accept the applied household.yaml`: fix the named field in `/var/lib/cave/homeassistant/cave/household.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
+- **A release without it** leaves `household.yaml` unread.
 
 ## The garage door during updates, backups and restores
 

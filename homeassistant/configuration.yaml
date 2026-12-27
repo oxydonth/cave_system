@@ -72,6 +72,10 @@ recorder:
     domains:
       - camera
       - device_tracker
+      # The shopping list and the calendars (concept section 24, rule X5): their state is the
+      # number of entries, and a calendar's attributes name the appointment.
+      - todo
+      - calendar
       # What somebody watches is nobody's business (concept section 23.2, rule F5). These two
       # domains are left out in every home, also without a tv.yaml.
       - media_player
@@ -208,7 +212,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=2b99efe3f7d9
+    - url: /local/cave/cave-wall-card.js?v=f27335519fc8
       type: module
     - url: /local/cave/cave-plan-card.js?v=6f0d7a098b0a
       type: module

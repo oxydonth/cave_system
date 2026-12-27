@@ -91,6 +91,7 @@ def _elsewhere(row_id: str, setting: str, guide: str) -> Row:
 
 _HEATING_GUIDE: Final = "docs/dashboard-and-notifications.md"
 _OPERATIONS: Final = "docs/operations.md"
+_SHOPPING_GUIDE: Final = "docs/shopping-list.md"
 
 ROWS: Final[tuple[Row, ...]] = (
     # --- heating.yaml -----------------------------------------------------------------------
@@ -205,6 +206,9 @@ ROWS: Final[tuple[Row, ...]] = (
     _in_file("tv_film_lamp", "tv", "film_lamp", "docs/tv.md", needs=("lamp",)),
     _in_file("tv_off_leaving", "tv", "off_when_leaving", "docs/tv.md"),
     _file("plan", _HEATING_GUIDE),
+    _file("household", _SHOPPING_GUIDE),
+    _in_file("shopping", "household", "shopping", _SHOPPING_GUIDE),
+    _in_file("shopping_wall", "household", "shopping_on_wall", _SHOPPING_GUIDE, default_on=True),
     # --- about persons: never a state ---------------------------------------------------------
     _person("recipients", "recipients", _HEATING_GUIDE),
     _person("pollen", "pollen", "docs/weather-warnings.md", file="dwd"),
@@ -425,6 +429,12 @@ _PEOPLE: Final = "recipients"
 
 KEY_SETS: Final[Mapping[str, str | Mapping[str, str]]] = {
     # --- cave_heating -------------------------------------------------------------------------
+    "household.KEYS": {
+        **_no(_FORMAT, "version"),
+        "shopping": "shopping",
+        "shopping_on_wall": "shopping_wall",
+    },
+    "household.Household": "read from KEYS",
     "cave_heating._TOP_KEYS": {
         **_no(_FORMAT, "version"),
         **_no(_THRESHOLD, "away_delay away_temperature defaults timing"),

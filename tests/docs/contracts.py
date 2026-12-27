@@ -109,6 +109,7 @@ FILES = {
     "21.3": "bins.yaml",
     "22.5": "dwd.yaml",
     "23.3": "tv.yaml",
+    "24.3": "household.yaml",
 }
 # The one home file with keys that no contract section has.
 NOT_A_CONTRACT = ("plan.yaml",)
@@ -135,6 +136,7 @@ TOOL_FILES = {
     "tools/cameras.py": "cameras.yaml",
     "tools/lamps.py": "lamps.yaml",
     "tools/tv.py": "tv.yaml",
+    "tools/household.py": "household.yaml",
 }
 # Sets of keys of another file than the module's own: tools/lamps.py reads the garage's relay
 # and contact from garage.yaml.

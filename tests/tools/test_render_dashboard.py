@@ -81,6 +81,7 @@ REPO = Path(__file__).parents[2]
 # the generator by mistake must fail this test, not silently extend both lists.
 BUILT_IN_CARDS = {
     "entities",
+    "todo-list",
     "heading",
     "history-graph",
     "markdown",
@@ -688,6 +689,10 @@ def _all_used_types() -> set[tuple[str, str]]:
     # The TV's cards are pinned in golden_tv/ (test_tv.py), beside the golden homes.
     tv = GOLDEN.parent / "golden_tv"
     used.update(_walk_types(yaml.safe_load(render_file(tv / "heating.yaml", tv=tv / "tv.yaml"))))
+    # The shopping list's card is pinned in golden_household/ (test_shopping_card.py).
+    home_dir = GOLDEN.parent / "golden_household"
+    listed = render_file(home_dir / "heating.yaml", household=home_dir / "household.yaml")
+    used.update(_walk_types(yaml.safe_load(listed)))
     # The card of what is in the parcels needs ``details_for``, which no golden home has.
     parcels = GOLDEN.parent / "golden_parcels"
     with tempfile.TemporaryDirectory() as folder:
