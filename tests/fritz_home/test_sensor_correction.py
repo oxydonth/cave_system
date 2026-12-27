@@ -17,6 +17,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
 
+import pytest
 import yaml
 from homeassistant.util import dt as dt_util
 
@@ -37,11 +38,13 @@ LIVING_SENSOR: Final = "wohnzimmer"  # the 440's control-API ID
 TOLERANCE: Final = 0.3  # K: the acceptance of work package 13
 
 
-def no_box_offset(tmp_path: Path) -> Path:
+def no_box_offset(tmp_path: Path, **living: float) -> Path:
     """The home with sensors, but the living room's thermostat not linked to the 440 and with
-    no bias of its own besides the radiator's warmth."""
+    no bias of its own besides the radiator's warmth; ``living`` are fields of the living room."""
     raw = description(HOME_WITH_SENSORS)
     for room in raw["rooms"]:
+        if room["id"] == LIVING.id:
+            room.update(living)
         for device in room["devices"]:
             if device["name"] == "Wohnzimmer Heizung":
                 device.pop("external_sensor", None)
@@ -223,4 +226,42 @@ async def test_a_turned_dial_wins_and_the_room_sensor_gone_drops_it(
     assert home.state(LIVING.climate).attributes["sensor_correction_state"] == "no_sensor"
     await home.advance(1 * HOUR)
     assert targets(home) == [COMFORT]
+    assert home.problem_of(LIVING) == ("off", [])
+
+
+@pytest.mark.parametrize("full", [True, False])
+async def test_a_room_whose_thermostat_reads_high_warms_up_with_the_full_target(
+    home: FritzHome, tmp_path: Path, full: bool
+) -> None:
+    """Work package 108, through the real integration: beside a radiator that makes its
+    thermostat read up to 7 K too much, a room that has cooled down is sent 26 °C at once, and
+    then what the correction found; it is within half a kelvin of its target an hour earlier than
+    without the key. The first eight hours, in which the correction learns, are the same with it
+    and without it."""
+    config = living_heating(sensor_correction=True, sensor_correction_max=5, full_warmup=full)
+    warm = {"radiator_bias": 7.0, "heating_per_hour": 4.0}
+    await home.start_home(home=no_box_offset(tmp_path, **warm), config=config)
+    await home.settle()
+    await readings(home, 8)
+    assert targets(home) == [21.0, 21.5, 22.0, 22.5, 23.0, 23.5, 24.0, 24.5, 25.0, 24.5, 24.0]
+    await home.home_mode("away")
+    await readings(home, 12)
+    home.mark_sent()
+    await home.home_mode("auto")
+    await home.settle()
+    state = home.state(LIVING.climate).attributes["sensor_correction_state"]
+    assert state == ("full" if full else "active")
+    assert home.at(LIVING) == (COMFORT, "comfort", "comfort")
+    seen = await readings(home, 6)
+    warm_after = 10 * next(i for i, value in enumerate(seen, 1) if value >= COMFORT - 0.5)
+    sent = targets(home)
+    if full:
+        assert warm_after <= 130
+        assert sent == [26.0, 24.0, 24.5]
+        assert max(seen) <= COMFORT + TOLERANCE
+    else:
+        assert warm_after >= 190
+        assert sent == [24.0, 24.5, 25.0, 24.5]
+    assert abs(seen[-1] - COMFORT) <= TOLERANCE + 0.05
+    assert home.state(LIVING.climate).attributes["override_until"] is None
     assert home.problem_of(LIVING) == ("off", [])

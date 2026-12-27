@@ -235,6 +235,11 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Heats by the room sensor, not by the thermostat's own.",
         "Heizt nach dem Raumsensor statt nach dem Fühler am Thermostat.",
     ),
+    "extras_full_warmup_name": _("Warm up at full power", "Mit voller Kraft aufheizen"),
+    "extras_full_warmup_what": _(
+        "Opens the radiators of a cold room at once instead of step by step.",
+        "Öffnet die Heizkörper eines kalten Raums sofort statt in Schritten.",
+    ),
     "extras_damp_in_summer_name": _(
         "Rooms where airing brings damp",
         "Räume, in die Lüften Feuchte bringt",

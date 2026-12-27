@@ -180,6 +180,11 @@ views:
         Needs first: a room with a temperature sensor whose thermostat takes no outside temperature
         `cave/heating.yaml`, `rooms: sensor_correction` · Guide: `docs/dashboard-and-notifications.md`
 
+        **Warm up at full power** · Not set up
+        Opens the radiators of a cold room at once instead of step by step.
+        Needs first: `rooms: sensor_correction`
+        `cave/heating.yaml`, `rooms: full_warmup` · Guide: `docs/dashboard-and-notifications.md`
+
         **Rooms where airing brings damp** · Not set up
         Warns against airing them when the summer air would dampen them.
         Needs first: `summer_hints`, `outdoor_humidity`, a room with a temperature and a humidity sensor
