@@ -8,25 +8,6 @@
 . "$(dirname "$0")/lib.sh"
 part reboot
 
-boot_id() {
-  vm 'cat /proc/sys/kernel/random/boot_id'
-}
-
-reboot_the_machine() {
-  vm 'sudo systemctl reboot'
-  wait_until 300 3 new_boot
-}
-
-new_boot() {
-  local now
-  now=$(vm 'cat /proc/sys/kernel/random/boot_id' 2> /dev/null) && [ -n "${now}" ] &&
-    [ "${now}" != "${boot}" ]
-}
-
-healthy() {
-  vm 'cd /opt/cave && sudo -u cave ./cave status > /dev/null'
-}
-
 # "<monotonic microseconds> <monotonic microseconds>": when Docker became active, and when the
 # recovery started.
 docker_then_recovery() {
@@ -64,10 +45,12 @@ guard_ran_since_the_boot() {
 }
 
 alerts_before=$(alert_count)
-boot=$(boot_id)
+restarted=${SECONDS}
 step "sudo reboot" reboot_the_machine
 check "the stack is healthy again by itself (cave status exits 0 within ten minutes)" \
   wait_until 600 10 healthy
+# The part unplugged reboots without the internet and compares.
+remember reboot-healthy-seconds $((SECONDS - restarted))
 check "Home Assistant and the broker run" \
   equals "cave-homeassistant-1 cave-mosquitto-1" vm "sudo docker ps --format '{{.Names}}' | sort | xargs"
 check "the recovery unit ran and exited 0" equals "success 0" unit_outcome cave-recover.service

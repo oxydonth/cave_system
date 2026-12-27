@@ -465,6 +465,29 @@ token_in_the_journal() {
   vm "sudo journalctl --no-pager | grep -c -F '$(recall alert-token)' || true"
 }
 
+boot_id() {
+  vm 'cat /proc/sys/kernel/random/boot_id'
+}
+
+# reboot_the_machine: `sudo reboot` in the machine; done when its boot ID has changed.
+reboot_the_machine() {
+  local before
+  before=$(boot_id) && [ -n "${before}" ] || return 1
+  vm 'sudo systemctl reboot'
+  wait_until 300 3 new_boot "${before}"
+}
+
+# new_boot OLD_BOOT_ID: the machine answers, with another boot ID.
+new_boot() {
+  local now
+  now=$(vm 'cat /proc/sys/kernel/random/boot_id' 2> /dev/null) && [ -n "${now}" ] &&
+    [ "${now}" != "$1" ]
+}
+
+healthy() {
+  vm 'cd /opt/cave && sudo -u cave ./cave status > /dev/null'
+}
+
 # remember NAME VALUE / recall NAME: facts that a later part needs.
 remember() {
   printf '%s' "$2" > "${FACTS}/$1"
