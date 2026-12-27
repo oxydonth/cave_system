@@ -26,7 +26,6 @@ import argparse
 import datetime
 import json
 import os
-import sqlite3
 import tarfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -211,6 +210,7 @@ def write_archive(ctx: Context, target: Path) -> dict[str, Any]:
             databases,
             unreadable,
             left_out,
+            ctx.runner,
         )
         manifest: dict[str, Any] = {
             "format": _archives.FORMAT,
@@ -350,7 +350,7 @@ class _Backup:
             archive = directory / name
             os.replace(partial, archive)
             partial = None
-        except (OSError, sqlite3.Error, tarfile.TarError, CaveError) as error:
+        except (OSError, tarfile.TarError, CaveError) as error:
             if partial is not None:
                 partial.unlink(missing_ok=True)
             if _places.full(error):

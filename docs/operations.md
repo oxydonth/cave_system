@@ -1265,7 +1265,14 @@ SQLite's `VACUUM INTO`, which gives a consistent copy without the unused pages w
 Assistant writes (where that does not work, with SQLite's online backup), and the copy is checked
 before it goes into the archive. A database that cannot be read either way (a damaged one) is
 archived as it is and named in the notification, so that it cannot stop the
-backup of everything else. Other files are copied as they are at that moment. The database
+backup of everything else. The backup runs as root, but SQLite does not: root only copies the
+bytes of the database's files, while it holds the locks of a reader, and a process of its own
+makes and checks the copy, as the user `nobody`, without capabilities, without the network and
+with nothing but a new directory in `CAVE_BACKUP_DIR` for its whole file system. When that process
+cannot be started (`The backup failed: the databases can only be copied by a process without root
+…`), there is no backup, and root does not do it instead: `unshare`, `setpriv` and `timeout` of
+Debian's `util-linux` and `coreutils` are what it needs. It has 30 minutes for a database; one it
+has not finished then is archived as it is. Other files are copied as they are at that moment. The database
 holds the last 90 days of states, measured numbers for 30 days ([what the database holds](#what-the-database-holds)), the
 home's mode, the holiday mode and, where `presence` is configured, who was at home among them: every archive kept,
 and every copy in `CAVE_BACKUP_COPY_TO`, holds them too, so keep the archives where only you can
@@ -1304,7 +1311,8 @@ second place is compared with it; only then are old ones deleted there.
 
 Before writing, `cave backup` removes what a killed backup left (`.cave-backup-*.partial`,
 `.cave-backup-spool-*`) and looks at the free space. In `CAVE_BACKUP_DIR` it asks for the newest
-archive's size and a quarter, what the state has grown since, the largest database and 256 MB; at
+archive's size and a quarter, what the state has grown since, twice the largest database (its files
+and the copy made of them) and 256 MB; at
 the second place for the new archive's size and 256 MB. If that is not free, it deletes one
 archive at a time until it is: first what the rules above do not keep, then what they keep, the
 oldest first, then those written within the last 7 days, those dated ahead last. It never deletes

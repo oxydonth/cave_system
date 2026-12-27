@@ -2774,6 +2774,9 @@ flowchart LR
   That hides it and is no lock: `lovelace/config` answers any user who asks for the address, and `lovelace/dashboards/list` gives every user its title.
   So it holds nothing private: which parts are set up, and room names, which the other dashboards show too; nothing about a person, and no value of a file, a helper or `.env`.
   It switches nothing.
+- **Databases are opened without root.** `cave backup`, and the monthly test of the backup outside the home, run as root and read what the containers own, but SQLite opens such a file only in a process of its own.
+  It runs as `nobody`, without capabilities, new privileges, the network or a sight of other processes, and its whole file system is one new directory with the database's bytes, which root copied there through descriptors opened without following a link, holding a reader's locks.
+  One new regular file comes back from it, or a word; where it cannot be shut in, there is no copy and the backup says so.
 - **The release's own dashboard cards** (work packages 70, 84, 85 and 86) are JavaScript that runs in the browser with the user's session.
   They are reviewed code of the repository, served from the release, without a dependency and without a connection of their own.
   What they may call is closed, per file, each only on an entity of their own generated configuration:
@@ -2892,7 +2895,7 @@ Bluetooth is set up only when asked (`provision-host.sh --bluetooth`, work packa
 Once set up, every run keeps it as the release has it; none removes it.
 
 **Backup:** `cave backup` runs nightly.
-It archives `CAVE_DATA` and `.env` without stopping anything, with a consistent and compact copy of each database (`VACUUM INTO`, else the database's own online backup), and can copy the archive to a second location such as storage attached to the FRITZ!Box.
+It archives `CAVE_DATA` and `.env` without stopping anything, with a consistent and compact copy of each database (`VACUUM INTO`, else the database's own online backup; made by a process without root, section 10), and can copy the archive to a second location such as storage attached to the FRITZ!Box.
 `cave restore` is the documented way back, including onto a new server.
 
 **Rolling backups** (work package 78), at each of the two places for itself:

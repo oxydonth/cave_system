@@ -32,6 +32,14 @@ check "the archive holds neither the commands' own records nor the lock" \
 check "the archive has its manifest, .env and Home Assistant's storage" \
   equals "data/homeassistant/.storage/core.config_entries env manifest.json" \
   vm "sudo tar -tzf /var/backups/cave/$(recall archive-1) | grep -E '^(manifest\.json|env|data/homeassistant/\.storage/core\.config_entries)\$' | sort | xargs"
+# Root starts SQLite only shut in, and makes no backup when it cannot (ops/cave_ops/commands/
+# _databases.py): that the archive has a whole copy proves that it worked here, with Debian's
+# unshare, setpriv and timeout, on the database Home Assistant was writing.
+check "Home Assistant's database was copied whole, by the process without root" \
+  equals '["homeassistant/home-assistant_v2.db"] []' \
+  vm "sudo tar -xzOf /var/backups/cave/$(recall archive-1) manifest.json | python3 -c 'import json, sys; m = json.load(sys.stdin); print(json.dumps(m[\"databases\"]), m[\"unreadable_databases\"])'"
+check "and nothing of its work is left in the backup directory" \
+  equals "" vm "sudo find /var/backups/cave -mindepth 1 -name '.*'"
 check ".cave and its lock are the service user's after root's backup (hardware-acceptance 6.2)" \
   equals "cave cave" vm "sudo stat -c '%U' /var/lib/cave/.cave /var/lib/cave/.cave/lock | xargs"
 check "the service user can apply after root has run (it takes the lock)" exits 0 cave apply

@@ -32,7 +32,7 @@ It is off until you set it up, and nothing leaves the server while `CAVE_OFFSITE
   the next backup is uploaded as usual.
 * Once a month, and after the first upload, the newest file is downloaded, decrypted and unpacked
   into a private directory, with the checks of `cave restore`: the archive's contents, Home
-  Assistant's database (SQLite's integrity check), and this release's validators on the applied
+  Assistant's database (SQLite's integrity check, in a process without root as at the backup), and this release's validators on the applied
   configuration. The running system is not touched.
 
 `sudo ./cave offsite` does the night's run by hand, `sudo ./cave offsite --check` tests the newest
