@@ -723,6 +723,30 @@ def test_notify_falls_back_to_a_persistent_notification(ctx, fake_ha, write_toke
     assert journal == ["Backup: failed"]
 
 
+def test_a_failed_script_call_is_shown_in_the_ui_and_counts_as_not_delivered(
+    ctx, fake_ha, write_token, journal
+):
+    write_token()
+    fake_ha.services["script"] = ["cave_notify"]
+    transport = ctx.transport
+
+    def script_fails(method, url, headers, body, timeout):
+        if url.endswith("/api/services/script/cave_notify"):
+            return 500, b'{"message": "the script broke"}'
+        return transport(method, url, headers, body, timeout)
+
+    ctx.transport = script_fails
+
+    result = notify(ctx, "Backup", "failed", later=True)
+
+    assert not result.delivered
+    assert "the script broke" in (result.error or "")
+    assert fake_ha.service_calls == [
+        ("persistent_notification", "create", {"title": "Backup", "message": "failed"})
+    ]
+    assert any("script.cave_notify failed" in line for line in journal)
+
+
 def test_notify_always_writes_the_journal_even_without_home_assistant(
     ctx, fake_ha, write_token, journal
 ):

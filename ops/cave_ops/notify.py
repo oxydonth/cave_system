@@ -1,7 +1,9 @@
 """Notifications from scripts (concept section 4.5).
 
 A call to ``script.cave_notify`` over Home Assistant's REST API; if that script does not exist
-yet, ``persistent_notification.create``. Always also a line in the system journal.
+yet, ``persistent_notification.create``. Always also a line in the system journal. A call of the
+script that fails is shown in the UI by ``persistent_notification.create`` too, and counts as not
+delivered, so that a caller that tries again does.
 
 ``script.cave_notify`` is called with the fields ``title`` and ``message``; the script of the
 notifications package must accept exactly these. Both are sent in the household's language
@@ -86,7 +88,12 @@ def notify(ctx: Context, title: Text, message: Text, *, later: bool = False) -> 
         data = {"title": _written(title, language), "message": _written(message, language)}
         if script:
             sent = {**data, "later": True} if later else data
-            client.call_service(SCRIPT_DOMAIN, SCRIPT_SERVICE, sent)
+            try:
+                client.call_service(SCRIPT_DOMAIN, SCRIPT_SERVICE, sent)
+            except CaveError as error:
+                ctx.journal(f"{SCRIPT_DOMAIN}.{SCRIPT_SERVICE} failed: {error}")
+                client.call_service("persistent_notification", "create", data)
+                return Notification(None, f"{error}; shown in the Home Assistant UI only")
             return Notification("script")
         client.call_service("persistent_notification", "create", data)
         return Notification("persistent_notification")
