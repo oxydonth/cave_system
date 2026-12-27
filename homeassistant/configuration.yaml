@@ -27,6 +27,12 @@ mobile_app:
 zeroconf:
 # The FRITZ!Box is found by SSDP.
 ssdp:
+# FFmpeg is never run (concept section 20, rule C9): the integrations that ask Home Assistant
+# where it lies, the camera's among them, get a command that ends at once and does nothing. They
+# would hand FFmpeg recordings from a camera maker's servers, and nothing here needs that: the
+# live picture goes between the browser and the maker.
+ffmpeg:
+  ffmpeg_bin: /bin/false
 # Left out of `default_config` on purpose, each for a reason:
 #   homeassistant_alerts  fetches https://alerts.home-assistant.io/alerts.json every 3 hours
 #   cloud                 Nabu Casa's cloud service; this system has no vendor cloud (concept 10)

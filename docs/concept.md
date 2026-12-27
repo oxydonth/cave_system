@@ -4405,7 +4405,7 @@ What the integration gives, read in its source at the version of the pinned Home
 - a switch for the camera's motion detection, a setting at Ring, not in Home Assistant;
 - a camera entity for the live picture over WebRTC, between the browser and Ring, without `stream` or `go2rtc`, which stay out; to set the connection up, each device that shows it also asks Home Assistant's default STUN server (`stun.home-assistant.io`);
 - a second camera entity for the last recording, off by default and only with a Ring subscription;
-- FFmpeg in both camera entities: with a subscription a still picture or an MJPEG stream is made by FFmpeg from Ring's last recording, also for the live entity; without a subscription a still picture is an error;
+- FFmpeg in both camera entities: with a subscription a still picture or an MJPEG stream would be made by FFmpeg from Ring's last recording, also for the live entity; this system does not run FFmpeg (C9), so there is none, as without a subscription;
 - a siren, where the model has one, which nothing here uses.
 
 Any camera with such entities fits, not Ring's alone. Ring's libraries are not locked in `uv.lock`: no test loads the integration, so `make versions` has nothing of them to check.
@@ -4451,6 +4451,9 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
   The recorder leaves out the domain `camera` (a recording's address is among the attributes; the entity ids are the owner's, so none is listed).
   The motion event, the detection switch and the integration's "last activity" are presence data as in B8: they stay on the server, in the recorder, the logbook, the traces and the backups, and nothing of them goes into the repository.
   No picture is ever sent with a message or stored by the system.
+- **C9 FFmpeg is never run.** `ffmpeg_bin` in `homeassistant/configuration.yaml` names `/bin/false`, so an integration that asks Home Assistant for FFmpeg gets a command that ends at once.
+  FFmpeg would read what the camera maker's servers answer, as root in the container, for still pictures that nothing here shows.
+  Added on 27 December 2026; the live picture is not touched, and recordings are watched in the maker's app.
 
 ### 20.4 Configuration and entities
 
@@ -4477,7 +4480,7 @@ The messages' tags are `cave_camera_motion_<id>` and `cave_camera_detection_<id>
 
 **The dashboard:** a card per camera on "More" and on its room's page, with what the detection does and, with `live`, a tap to Home Assistant's live view, and a tile for the pause; on the start view and the wall dashboard only while nobody is home, and also while somebody is home as long as the detection is `on` (a camera that could not be switched off is not hidden).
 No card requests a picture, still or live, before the tap, and the live picture is never opened by itself.
-The live view also requests a still picture as its poster, once or twice (seen with a made-up camera in the pinned frontend): without a Ring subscription such a request fails without a visible error, with one it runs FFmpeg.
+The live view also requests a still picture as its poster, once or twice (seen with a made-up camera in the pinned frontend): such a request fails without a visible error, with and without a Ring subscription (C9).
 
 ### 20.5 What the owner still decides, and what the hardware shows
 
