@@ -166,6 +166,8 @@ def _stream(
             process.wait()
         if process.stdout is not None:
             process.stdout.close()
+        if timer is not None:
+            timer.join()  # its thread goes on for a moment after cancel()
     if expired.is_set():
         return Result(argv, 124, "", f"{argv[0]}: timed out after {timeout} seconds\n")
     return Result(argv, status)
