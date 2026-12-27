@@ -325,6 +325,8 @@ class CostsRuntime:
         self._radio_subscribing = False
         self._radio_topics: set[str] = set()
         self._radio_shown: list[str] = []
+        # Set by ``async_stop``: an attempt to subscribe still in flight subscribes nothing.
+        self._stopped = False
         self.cooling: CoolingCosts | None = None
         self.devices: DeviceCosts | None = None
 
@@ -530,12 +532,16 @@ class CostsRuntime:
                 self.hass, self._async_subscribe_radio(), f"{DOMAIN} radio subscription"
             )
 
+    def _has_stopped(self) -> bool:
+        """``async_stop`` has begun. A call, so that it is asked anew after every ``await``."""
+        return self._stopped
+
     async def _async_subscribe_radio(self) -> None:
         """Subscribe to wmbusmeters' telegrams and problems through Home Assistant's MQTT. Without
         it, or when a subscription fails, a problem, and another attempt when MQTT's client connects
         (``_on_mqtt_connection``) and at every check of the reminders (``_async_tick``), so that
         MQTT set up later needs no reload of the costs."""
-        if self._radio_subscribing:
+        if self._radio_subscribing or self._has_stopped():
             return
         self._radio_subscribing = True
         try:
@@ -545,15 +551,6 @@ class CostsRuntime:
 
     async def _async_subscribe_radio_once(self) -> None:
         assert self.radio is not None  # noqa: S101  (checked by the callers)
-        if "mqtt" not in self.hass.config.components or not (
-            await mqtt.async_wait_for_mqtt_client(self.hass)
-        ):
-            self._radio_problem = say("mqtt_missing")
-            self.refresh()
-            return
-        self._radio_problem = None
-        if not self._radio_topics:
-            self.radio.listening_since = dt_util.utcnow()
 
         @callback
         def on_message(message: Any) -> None:
@@ -564,11 +561,25 @@ class CostsRuntime:
             )
 
         try:
+            available = "mqtt" in self.hass.config.components and (
+                await mqtt.async_wait_for_mqtt_client(self.hass)
+            )
+            if self._has_stopped():
+                return
+            if not available:
+                self._radio_problem = say("mqtt_missing")
+                self.refresh()
+                return
+            self._radio_problem = None
+            if not self._radio_topics:
+                self.radio.listening_since = dt_util.utcnow()
             for topic in (radio.TELEGRAM_TOPIC, radio.PROBLEM_TOPIC):
                 if topic not in self._radio_topics:  # a retry: only what is missing
-                    self._unsubscribe.append(
-                        await mqtt.async_subscribe(self.hass, topic, on_message)
-                    )
+                    unsubscribe = await mqtt.async_subscribe(self.hass, topic, on_message)
+                    if self._has_stopped():  # stopped meanwhile: nothing else would take it back
+                        unsubscribe()
+                        return
+                    self._unsubscribe.append(unsubscribe)
                     self._radio_topics.add(topic)
         except Exception:  # logged, shown as a problem and tried again; never raised to a caller
             _LOGGER.exception("Subscribing to the allocators' telegrams failed")
@@ -636,6 +647,7 @@ class CostsRuntime:
         self._add_finer(radiator, serial, now, decision.telegram.current)
 
     async def async_stop(self) -> None:
+        self._stopped = True
         if self._unsubscribe_started is not None:
             self._unsubscribe_started()
             self._unsubscribe_started = None
@@ -1087,9 +1099,11 @@ class CostsRuntime:
 
     async def _async_tick(self, _now: datetime | None = None) -> None:
         """Send what is due, take back what is answered; one check at a time."""
-        async with self._tick_lock:
-            await self._async_check_reminders()
-        await self._async_check_radio()
+        try:
+            async with self._tick_lock:
+                await self._async_check_reminders()
+        finally:  # reminders that fail do not keep the radio from being tried again
+            await self._async_check_radio()
 
     async def _async_check_radio(self) -> None:
         """The radio's problems that come with time alone (an allocator unheard, or sending the
