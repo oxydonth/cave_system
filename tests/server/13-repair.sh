@@ -121,10 +121,10 @@ step "its fault shows at a restart of Home Assistant" the_fault_shows
 step "publish release 9b" publish 9b
 step "the allocators' receiver in the stack, not plugged in" \
   vm "sudo -u cave sed -i 's|^COMPOSE_PROFILES=.*|COMPOSE_PROFILES=radio|; s|^CAVE_WMBUS_RECEIVER=.*|CAVE_WMBUS_RECEIVER=im871a|; s|^CAVE_WMBUS_DEVICE=.*|CAVE_WMBUS_DEVICE=/dev/serial/by-id/not-there|' /opt/cave/.env"
-# The heating of release 9 does not become healthy: three minutes are enough for Home Assistant's
+# The heating of release 9 does not become healthy: five minutes are enough for Home Assistant's
 # container to pass its own health check, without which it does not run again as it did.
 check "sudo ./cave update, by hand, exits 2" exits 2 vm \
-  'cd /opt/cave && sudo ./cave update --timeout 180 > ~/not-repaired.log 2>&1; status=$?; cat ~/not-repaired.log; exit $status'
+  'cd /opt/cave && sudo ./cave update --timeout 300 > ~/not-repaired.log 2>&1; status=$?; cat ~/not-repaired.log; exit $status'
 check "it says that release 9 runs again as it did" \
   contains "The release before it, $(recall tag9), was not healthy either and runs again as it did" \
   vm 'cat ~/not-repaired.log'
