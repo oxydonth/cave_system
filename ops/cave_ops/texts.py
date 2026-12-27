@@ -920,16 +920,6 @@ _add(
     "wie {release} sie hinterlassen hat",
 )
 _add(
-    "rollback.earlier",
-    "Update to {release} failed earlier and was rolled back: the previous release {previous} "
-    "with the state from before the update runs healthy. That could not be recorded then (a "
-    "full disk?); it is now. Nothing was stopped.",
-    "Das Update auf {release} war früher fehlgeschlagen und wurde zurückgesetzt: Die vorige "
-    "Version {previous} läuft mit dem Stand von vor dem Update einwandfrei. Das ließ sich "
-    "damals nicht vermerken (Platte voll?), jetzt ist es nachgetragen. Nichts wurde "
-    "angehalten.",
-)
-_add(
     "way_back.left",
     "left in place, because they are not the new release's files: {files}",
     "Nicht entfernt, weil es keine Dateien der neuen Version sind: {files}",
@@ -1001,9 +991,9 @@ _add(
     "Der Snapshot {snapshot} lässt sich nicht zurückspielen ({cause}). Es wurde nichts geändert.",
 )
 _add(
-    "way_back.today_kept",
-    "today's state was kept as the snapshot {snapshot}",
-    "Der heutige Stand bleibt als Snapshot {snapshot} erhalten",
+    "way_back.replaced_kept",
+    "the state that this replaced is kept as the snapshot {snapshot}",
+    "Der dabei ersetzte Stand bleibt als Snapshot {snapshot} erhalten",
 )
 _add(
     "way_back.impossible",

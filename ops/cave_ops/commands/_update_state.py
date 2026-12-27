@@ -21,18 +21,20 @@ restoring one never turns back this record:
     is written as ``<name>.partial`` and renamed when complete and on disk, so a directory
     without the suffix is always whole. The last ``KEEP_SNAPSHOTS`` are kept.
 ``discard/``
-    Where the current state entries go while a snapshot is put back; removed afterwards.
+    Where the current state entries go while the run that switched puts its snapshot back; removed
+    afterwards. A later run moves them into a snapshot of their own (``make_aside``).
 
 A snapshot is put back by renaming, not by copying, so a rollback needs no free space: the
-current entries are moved to ``discard/`` and the snapshot's entries into their place, one entry
-at a time, each step repeatable after an interruption. The snapshot is used up by that;
-``Switch.restored`` records that it was put back.
+current entries are moved away and the snapshot's entries into their place, one entry at a time,
+each step repeatable after an interruption. The snapshot is used up by that; ``Switch.restored``
+records that it was put back.
 """
 
 from __future__ import annotations
 
 import contextlib
 import datetime
+import errno
 import json
 import os
 import re
@@ -184,15 +186,22 @@ def passed_over(record: UpdateRecord) -> set[str]:
     }
 
 
+def ended(record: UpdateRecord) -> bool:
+    """A run of the way back in flight has ended, as far as the record says."""
+    switch, last = record.switch, record.last_result or {}
+    return switch is not None and (last.get("outcome"), last.get("release")) == (
+        BROKEN,
+        switch.to_release,
+    )
+
+
 def only_the_start_is_left(ctx: Context, record: UpdateRecord) -> bool:
     """The way back in flight has put back the state and the release from before, whole, and what
     is left of it is to start something. Only the record of a run that ended says so, never that
     of one that was cut off. A tracked file edited while some services are waited for is the
     owner's: that way back had checked out the release whole."""
-    switch, last = record.switch, record.last_result or {}
-    if switch is None or last.get("outcome") != BROKEN:
-        return False
-    if last.get("release") != switch.to_release:
+    switch = record.switch
+    if switch is None or not ended(record):
         return False
     needs_none = switch.restarts is not None and not switch.restarts
     if not (switch.phase == BEFORE_SWITCH or switch.restored or needs_none):
@@ -447,6 +456,10 @@ def cannot_put_back(ctx: Context, name: str) -> str | None:
     return None
 
 
+ASIDE = "until-back-to-"
+"""Begins the label of a snapshot that ``make_aside`` made."""
+
+
 def _next_name(ctx: Context, label: str) -> str:
     existing = [int(name[:4]) for name in snapshots(ctx)]
     safe_label = re.sub(r"[^A-Za-z0-9._-]+", "_", label)[:80].rstrip(".")
@@ -458,12 +471,14 @@ def take_snapshot(
     label: str,
     entries: list[str] | None = None,
     commits: tuple[str, str] | None = None,
+    copy: bool = True,
 ) -> str:
     """Copy the state entries, with every service that writes them stopped, into a new snapshot;
     return its name. ``entries``: only those that exist of them (a switch that restarts some
     services), and when none of them exists, ``OSError``: a snapshot that holds nothing would be
     taken for one that holds the state; ``None``: all of them. ``commits`` are those the switch
-    goes from and to, for ``snapshot_before``.
+    goes from and to, for ``snapshot_before``. Without ``copy`` it only lists the ``entries``,
+    which ``restore_snapshot`` then moves into it (``make_aside``).
 
     The copy is written as ``<name>.partial``, flushed to disk and only then renamed. On any
     failure the partial copy is removed and the error raised. The name is ``NNNN-<label>``, the
@@ -488,7 +503,7 @@ def take_snapshot(
         )
     try:
         (partial / "data").mkdir(parents=True, mode=0o700)
-        for entry in copied:
+        for entry in copied if copy else ():
             target = partial / "data" / entry
             target.parent.mkdir(parents=True, exist_ok=True)
             _server.copy_entry(ctx.paths.data / entry, target)
@@ -546,33 +561,40 @@ def snapshot_said(ctx: Context, name: str) -> tuple[str, list[str] | None]:
     return str(created or "?"), None if set(copied) == set(entries) else copied
 
 
-def keep_aside(ctx: Context, label: str) -> str | None:
-    """Make a snapshot of what ``restore_snapshot`` has set aside in ``discard/``, by renaming (it
-    needs no room), and return its name; ``None`` when nothing is there."""
-    discard = _server.ops_dir(ctx) / _server.DISCARD_DIR
-    entries = _server.state_entries(discard)
-    if not entries:
-        return None
-    name = _next_name(ctx, label)
-    kept = snapshots_dir(ctx) / name
-    kept.mkdir(mode=0o700, exist_ok=True)
-    os.rename(discard, kept / "data")
-    manifest = {"entries": entries, "copied": entries, "label": label, "created": now()}
-    (kept / "snapshot.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    _server.sync()
-    return name
+def aside_of(ctx: Context, name: str) -> str | None:
+    """The snapshot that holds what putting back snapshot ``name`` replaced, if it was kept."""
+    label = _next_name(ctx, ASIDE + name)[5:]
+    return next(
+        (n for n in snapshots(ctx) if n[5:] == label and not snapshot_put_back(ctx, n)), None
+    )
 
 
-def restore_snapshot(ctx: Context, name: str) -> None:
+def make_aside(ctx: Context, name: str) -> str | None:
+    """Before anything is stopped: the snapshot that is to take what putting back ``name`` replaces
+    (``restore_snapshot``), so far only a list of it; or the one that a put-back cut off half-way
+    had begun to fill. ``None``: there is nothing to replace. Raises as ``take_snapshot`` does."""
+    entries, copied = read_manifest(snapshots_dir(ctx) / name)
+    replaced = [
+        entry
+        for entry in _server.state_entries(ctx.paths.data)
+        if entry not in entries
+        or (entry in copied and os.path.lexists(snapshots_dir(ctx) / name / "data" / entry))
+    ]
+    return aside_of(ctx, name) or (
+        take_snapshot(ctx, ASIDE + name, replaced, copy=False) if replaced else None
+    )
+
+
+def restore_snapshot(ctx: Context, name: str, aside: str | None = None) -> None:
     """Put the state entries of snapshot ``name`` back in place of the current ones, by renaming.
 
-    Needs no free space. Entry by entry: the current one goes to ``discard/``, the snapshot's
-    takes its place. An entry the snapshot no longer holds was put back by an earlier, interrupted
-    run and stays. Entries that only the new release created (not among ``entries``) go to
-    ``discard/`` too; an entry that was there and not copied (a service that kept running wrote
-    it) stays as it is. So this can be repeated after an interruption until it completes; when a
-    step fails, those before it are taken back, so that the state stays one whole. The stack must
-    be stopped.
+    Needs no free space. Entry by entry: the current one goes to ``discard/``, or into the
+    snapshot ``aside`` that ``make_aside`` made to keep it, and the snapshot's takes its place. An
+    entry the snapshot no longer holds was put back by an earlier, interrupted run and stays.
+    Entries that only the new release created (not among ``entries``) go to the same place; an
+    entry that was there and not copied (a service that kept running wrote it) stays as it is. So
+    this can be repeated after an interruption until it completes; when a step fails, those before
+    it are taken back, so that the state stays one whole. The stack must be stopped.
     """
     source = snapshot_path(ctx, name)
     if source is None:
@@ -583,7 +605,10 @@ def restore_snapshot(ctx: Context, name: str) -> None:
     _require_own_data(source)
     _server.require_own_ops(ctx)
     discard = _server.require_own_directory(
-        _server.ops_dir(ctx) / _server.DISCARD_DIR, create=0o700
+        snapshots_dir(ctx) / aside / "data"
+        if aside is not None
+        else _server.ops_dir(ctx) / _server.DISCARD_DIR,
+        create=0o700,
     )
     data = ctx.paths.data
     moved: list[tuple[Path, Path]] = []
@@ -594,7 +619,10 @@ def restore_snapshot(ctx: Context, name: str) -> None:
         moved.append((old, new))
 
     def set_aside(entry: str) -> None:
-        _server.remove(discard / entry)
+        if aside is None:
+            _server.remove(discard / entry)
+        elif os.path.lexists(discard / entry):
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(discard / entry))
         move(data / entry, discard / entry)
 
     try:
@@ -697,9 +725,12 @@ def discard_after_restore(ctx: Context, name: str) -> None:
 
 
 def prune_snapshots(ctx: Context, keep: int = KEEP_SNAPSHOTS) -> list[str]:
-    """Remove all but the newest ``keep`` complete snapshots; return the removed names."""
+    """Remove the used-up snapshots (``snapshot_put_back``; one that is gone counts as used up)
+    and, of the others, all but the newest ``keep``; return the removed names."""
     names = snapshots(ctx)
-    removed = names[:-keep] if keep > 0 else names
+    spent = [name for name in names if snapshot_put_back(ctx, name)]
+    left = [name for name in names if name not in spent]
+    removed = spent + (left[:-keep] if keep > 0 else left)
     for name in removed:
         _server.remove(snapshots_dir(ctx) / name)
     return removed

@@ -1031,7 +1031,7 @@ def test_a_way_back_of_a_switch_that_restarted_nothing_is_recorded_without_a_sto
 
     assert result.code == update_command.ROLLED_BACK, result.err
     assert server.stack.ops == []
-    assert "Nothing was stopped" in notifications()[-1]
+    assert "Rolled back" in notifications()[-1]
     assert server.record()["switch"] is None
 
 
@@ -1044,7 +1044,6 @@ def test_a_way_back_whose_checkout_is_not_clean_runs_again(server, run_cave, kil
     assert result.code == update_command.ROLLED_BACK, result.err
     assert server.stack.ops == [("down", NEW), ("up", OLD)]  # RELEASE says NEW until checked out
     assert server.checked_out() == OLD
-    assert "Nothing was stopped" not in notifications()[-1]
     assert run_git_status(server) == ""
 
 

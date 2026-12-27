@@ -7,6 +7,7 @@ from __future__ import annotations
 import errno
 import os
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -61,7 +62,7 @@ def spoil(ctx):
 
 
 # ------------------------------------------------------------ a snapshot that cannot be put back
-def left_running(server, run_cave, ctx, monkeypatch, why="busy"):
+def left_running(server, run_cave, ctx, monkeypatch, why="busy", phase=state.ASKED):
     """A night whose way back could not put the snapshot back and left the release from before
     running, in order, on the state the new one had left. What makes it possible again."""
     server.release(NEW)
@@ -82,7 +83,7 @@ def left_running(server, run_cave, ctx, monkeypatch, why="busy"):
     server.stack.ops.clear()
     assert running(server) == sorted(SERVICES)
     assert server.checked_out() == OLD
-    assert state.load(ctx).switch.phase == state.ASKED
+    assert state.load(ctx).switch.phase == phase
 
     def again():
         monkeypatch.setattr(os, "rename", rename)
@@ -90,6 +91,166 @@ def left_running(server, run_cave, ctx, monkeypatch, why="busy"):
             manifest.write_text(text)
 
     return again
+
+
+@pytest.mark.parametrize("why", ["busy", "the manifest"])
+def test_a_question_that_a_full_disk_keeps_from_the_record_is_asked_all_the_same(
+    server, run_cave, ctx, monkeypatch, notifications, why
+):
+    """The record still says that the update was cut off while it switched."""
+    save = state.save
+    disk_full_from(3, monkeypatch)
+    again = left_running(server, run_cave, ctx, monkeypatch, why, phase=state.SWITCHING)
+    file, before = learnt(server), every_id(server)
+
+    for _boot_or_unit in range(2):
+        assert run_cave("update", "--recover").code == 3
+    again()
+    monkeypatch.setattr(state, "save", save)  # there is room again
+    told = len(notifications())
+    for command in ("--recover", "--recover", "--auto"):
+        assert run_cave("update", command).code == 3
+
+    assert server.stack.ops == []
+    assert every_id(server) == before
+    assert file.exists()
+    assert server.schema() == NEW
+    assert state.load(ctx).switch.phase == state.ASKED
+    assert len(notifications()) == told + 1
+    assert "--back --state keep" in notifications()[-1]
+
+
+def test_the_owner_answers_a_question_that_was_not_recorded(server, run_cave, ctx, monkeypatch):
+    with monkeypatch.context() as patch:
+        disk_full_from(3, patch)
+        left_running(server, run_cave, ctx, patch, phase=state.SWITCHING)
+    file = learnt(server)
+
+    assert run_cave("update", "--back", "--state", "keep").code == 0
+
+    assert server.stack.ops == []
+    assert file.exists()
+    assert server.record()["switch"] is None
+
+
+def full(ctx, patch, what):
+    """A disk without room for ``what`` a put-back makes before it stops anything."""
+    new = str(state.snapshots_dir(ctx))
+    if what == "the record":
+        disk_full_from(1, patch)
+        return
+    name = {"the directory": "mkdir", "the manifest": "write_text"}[what]
+    real = getattr(Path, name)
+
+    def no_room(path, *args, **kwargs):
+        if str(path).startswith(new) and state.PARTIAL in str(path):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(path, *args, **kwargs)
+
+    patch.setattr(Path, name, no_room)
+
+
+@pytest.mark.parametrize("what", ["the directory", "the manifest", "the record"])
+def test_without_room_to_keep_todays_state_the_owner_is_refused(
+    server, run_cave, ctx, monkeypatch, what
+):
+    left_running(server, run_cave, ctx, monkeypatch)()
+    file, before = learnt(server), every_id(server)
+
+    with monkeypatch.context() as patch:
+        full(ctx, patch, what)
+        result = run_cave("update", "--back", "--state", "snapshot")
+
+    assert result.code == 1
+    assert "Nothing was changed" in result.err
+    assert server.stack.ops == []
+    assert every_id(server) == before
+    assert file.exists()
+    assert state.load(ctx).switch.phase == state.ASKED
+    assert run_cave("update", "--back", "--state", "snapshot").code == 2, "with room it goes on"
+    assert server.schema() == OLD
+
+
+def not_in_order(server, run_cave, ctx):
+    """A run has ended with the snapshot not back and the release from before not healthy. Its
+    manifest and what it held."""
+    server.release(NEW)
+    server.stack.unhealthy.add(NEW)
+    kept = []
+
+    def night(release):
+        if release == NEW:
+            kept.append(spoil(ctx))
+            server.stack.unhealthy.add(OLD)
+
+    server.stack.before["down"] = night
+    assert run_cave("update", "--auto").code == 3
+    server.stack.before.clear()
+    server.stack.ops.clear()
+    assert state.load(ctx).switch.phase == state.ROLLING_BACK
+    return kept[0]
+
+
+@pytest.mark.parametrize("what", ["the directory", "the manifest", "the record"])
+def test_without_room_to_keep_todays_state_no_run_replaces_it(
+    server, run_cave, ctx, monkeypatch, what
+):
+    """Not in order, so the way back would go on by itself; what runs is left alone."""
+    manifest, whole = not_in_order(server, run_cave, ctx)
+    manifest.write_text(whole)
+    file, before = learnt(server), every_id(server)
+
+    with monkeypatch.context() as patch:
+        full(ctx, patch, what)
+        for _boot_or_unit in range(2):
+            assert run_cave("update", "--recover").code == 3
+
+    assert "down" not in server.stack.names()
+    assert every_id(server) == before
+    assert file.exists()
+
+
+def test_a_snapshot_that_cannot_be_read_stops_nothing_at_every_recovery(server, run_cave, ctx):
+    not_in_order(server, run_cave, ctx)
+    stop_one(server, "mosquitto")
+    server.stack.unhealthy.discard(OLD)
+    home_assistant = server.stack.containers["homeassistant"].id
+
+    assert run_cave("update", "--recover").code == 3
+
+    assert "down" not in server.stack.names()
+    assert server.stack.containers["homeassistant"].id == home_assistant
+    assert running(server) == sorted(SERVICES), "and what did not run is started"
+    assert state.load(ctx).switch.phase == state.ASKED
+
+
+def test_after_a_repair_that_cannot_go_back_the_owner_is_asked(server, run_cave, ctx):
+    """It runs as before the update, which was not healthy: that is no reason to stop it."""
+    server.stack.unhealthy.add(OLD)
+    server.release(NEW)
+    server.stack.unhealthy.add(NEW)
+    server.stack.before["down"] = lambda release: release == NEW and spoil(ctx)
+    assert run_cave("update", "--auto").code == 3
+    server.stack.before.clear()
+    server.stack.ops.clear()
+
+    assert run_cave("update", "--recover").code == 3
+
+    assert server.stack.ops == []
+    assert state.load(ctx).switch.phase == state.ASKED
+
+
+def test_a_stack_that_has_recovered_since_is_not_taken_back(server, run_cave, ctx):
+    manifest, whole = not_in_order(server, run_cave, ctx)
+    manifest.write_text(whole)
+    file = learnt(server)
+    server.stack.unhealthy.discard(OLD)
+
+    assert run_cave("update", "--recover").code == 3
+
+    assert server.stack.ops == []
+    assert file.exists()
+    assert state.load(ctx).switch.phase == state.ASKED
 
 
 @pytest.mark.parametrize("why", ["busy", "the manifest"])
@@ -173,41 +334,89 @@ def test_a_state_that_still_cannot_be_put_back_leaves_todays_in_place(
     assert state.load(ctx).switch.phase == state.ASKED
 
 
-def test_a_put_back_that_is_cut_off_is_finished_by_the_recovery(
-    server, run_cave, ctx, killed, monkeypatch
+def test_the_kept_state_does_not_push_out_the_snapshot_of_the_installed_release(
+    server, run_cave, ctx, monkeypatch
+):
+    """``--back`` needs that one."""
+    server.release("v2026.11.14.2")
+    assert run_cave("update", "--auto").code == 0
+    [needed] = state.snapshots(ctx)
+    server.release(NEW)
+    server.stack.unhealthy.add(NEW)
+    server.stack.before["down"] = lambda release: (
+        release == NEW and server.stack.fail.update({"down": 1})
+    )
+    assert run_cave("update", "--auto").code == 3
+    server.stack.before.clear()
+    server.stack.fail.clear()
+
+    assert run_cave("update", "--back", "--state", "snapshot").code == 2
+
+    assert needed in state.snapshots(ctx)
+    assert len(state.snapshots(ctx)) == 2
+
+
+@pytest.mark.parametrize("moment", ["at the start", "between two entries", "at the last entry"])
+def test_a_put_back_that_is_cut_off_is_finished_and_todays_state_is_kept(
+    server, run_cave, ctx, killed, monkeypatch, notifications, moment
 ):
     left_running(server, run_cave, ctx, monkeypatch)()
-    killed_at(server, run_cave, killed, "up", "--back", "--state", "snapshot")
+    learnt(server)
+    if moment == "at the start":
+        killed_at(server, run_cave, killed, "up", "--back", "--state", "snapshot")
+    else:
+        # What is there goes into the kept snapshot, the saved one takes its place, twice.
+        rename, seen = os.rename, []
+        cut = 1 if moment == "between two entries" else 3
+
+        def die(old, new, **kwargs):
+            if "/data/" in f"{old}{new}" and ".partial" not in str(old):
+                seen.append((str(old), str(new)))
+            if len(seen) > cut:
+                raise killed
+            rename(old, new, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "rename", die)
+            with pytest.raises(killed):
+                run_cave("update", "--back", "--state", "snapshot")
 
     assert run_cave("update", "--recover").code == 2
 
     assert server.schema() == OLD
     assert running(server) == sorted(SERVICES)
+    [kept] = state.snapshots(ctx)
+    assert (state.snapshots_dir(ctx) / kept / "data/homeassistant/learnt-since").exists()
+    assert state.is_whole(ctx, kept), "one snapshot, that lists all it holds"
+    assert kept in notifications()[-1]
+
+
+def test_what_is_kept_already_is_never_replaced(server, run_cave, ctx, monkeypatch):
+    """A put-back cut off half-way, and the stack started by hand since."""
+    left_running(server, run_cave, ctx, monkeypatch)()
+    [name] = state.snapshots(ctx)
+    kept = state.make_aside(ctx, name)
+    earlier = state.snapshots_dir(ctx) / kept / "data/homeassistant"
+    earlier.mkdir()
+    (earlier / "learnt-since").write_text("the week before\n")
+    file = learnt(server)
+
+    with pytest.raises(FileExistsError):
+        state.restore_snapshot(ctx, name, state.make_aside(ctx, name))
+
+    assert (earlier / "learnt-since").read_text() == "the week before\n"
+    assert file.exists()
+    assert server.schema() == NEW
 
 
 def test_a_stack_that_is_not_in_order_goes_back_by_itself_and_keeps_todays_state(
     server, run_cave, ctx
 ):
-    server.release(NEW)
-    server.stack.unhealthy.update({OLD, NEW})
-    server.stack.unhealthy.discard(OLD)
-    kept = []
-
-    def night(release):
-        if release == NEW:
-            kept.append(spoil(ctx))
-            server.stack.unhealthy.add(OLD)
-
-    server.stack.before["down"] = night
-    assert run_cave("update", "--auto").code == 3
-    server.stack.before.clear()
-    assert state.load(ctx).switch.phase == state.ROLLING_BACK
-    learnt(server)
-    server.stack.unhealthy.discard(OLD)
-    manifest, whole = kept[0]
+    manifest, whole = not_in_order(server, run_cave, ctx)
     manifest.write_text(whole)
+    learnt(server)
 
-    assert run_cave("update", "--recover").code == 2
+    assert run_cave("update", "--recover").code == 3
 
     assert server.schema() == OLD
     [name] = state.snapshots(ctx)
@@ -232,12 +441,15 @@ def test_while_the_owner_is_asked_the_home_is_a_home(
     assert server.checked_out() == OLD
 
 
+@pytest.mark.parametrize("before", ["healthy", "not healthy"])
 def test_a_new_release_that_cannot_go_back_gets_its_health_check(
-    server, run_cave, ctx, killed, notifications
+    server, run_cave, ctx, killed, notifications, before
 ):
     """Cut off once the new release ran and before its check had ended, and the snapshot cannot be
     read: the release from before would start on the new one's state. After a power cut the stack
     is still starting."""
+    if before == "not healthy":
+        server.stack.unhealthy.add(OLD)
     server.release(NEW)
     server.stack.starting[NEW] = 5
     killed_after_the_start(server, run_cave, killed)
@@ -382,7 +594,7 @@ def test_what_went_wrong_after_the_check_takes_nothing_back(
 
 def test_a_release_cut_off_before_its_check_had_ended_goes_back(server, run_cave, ctx, killed):
     """However healthy it looks when the recovery runs: nobody had found it so. What the way back
-    replaces, nobody has lived with: it is not kept."""
+    replaces is kept: how long it ran is not known."""
     server.release(NEW)
     killed_after_the_start(server, run_cave, killed)
 
@@ -390,7 +602,8 @@ def test_a_release_cut_off_before_its_check_had_ended_goes_back(server, run_cave
 
     assert server.checked_out() == OLD
     assert server.schema() == OLD
-    assert not [name for name in state.snapshots(ctx) if "until-back" in name]
+    [kept] = state.snapshots(ctx)
+    assert "until-back" in kept
 
 
 def test_the_proof_of_one_switch_is_none_for_the_next(server, run_cave, ctx, killed):
@@ -427,6 +640,7 @@ def test_a_mark_counts_only_for_the_release_checked_out(server, run_cave, monkey
         disk_full_from(3, patch)
         assert run_cave("update", "--auto").code == 0
     git("checkout", "--quiet", "--detach", OLD, cwd=server.root)
+    stop_one(server, "homeassistant")
 
     assert run_cave("update", "--recover").code == 2
 
@@ -441,6 +655,7 @@ def way_back_without_an_end(server, run_cave, ctx, killed):
     commit = state.load(ctx).switch.to_commit
     state.prove(ctx, commit)
     git("checkout", "--quiet", "--detach", OLD, cwd=server.root)
+    stop_one(server, "homeassistant")
     killed_at(server, run_cave, killed, "up", "--recover")
     return commit
 

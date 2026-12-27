@@ -318,7 +318,8 @@ def test_a_snapshot_cut_off_while_it_was_put_back_is_not_offered_again(
     assert run_cave("update", "--recover").code == 2
 
     assert {k: v for k, v in state_tree(bad.data).items() if "started-" not in k} == before
-    assert snapshots(bad) == [], "both were used up"
+    [kept] = snapshots(bad)
+    assert "until-back" in kept, "both were used up; what the way back replaced is kept"
     assert "There is no whole snapshot" in run_cave("update", "--back").out
     nothing_left_behind(bad)
 
