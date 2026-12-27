@@ -57,6 +57,12 @@ part() {
       "the input parts: ${REHEARSAL_PARTS}" >> "${RESULTS}"
     exit 0
   fi
+  if [[ " ${ON_DEMAND_PARTS} " == *" ${PART} "* && ${REHEARSAL_OLDER:-} != true ]]; then
+    echo "Part ${PART} is skipped: only the weekly run and a run on demand that asks for it run it."
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${PART}" part "(skipped)" "SKIPPED" 0 \
+      "only the weekly run and a run on demand with older=true run it" >> "${RESULTS}"
+    exit 0
+  fi
   echo "=== Part ${PART}"
   trap part_end EXIT
   local malformed
@@ -72,9 +78,12 @@ part() {
 # The parts, in the order of their scripts. The workflow runs them on two machines side by side:
 # the part "watch" on one of its own, every other part on the other. The setup parts make the
 # machine and install the system on it, so they run on both. verdict.py reads both lists.
-PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot unplugged power-cut update-button down-up watch repair offsite from-release"
+PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot unplugged power-cut update-button down-up watch repair offsite from-release from-older-release"
 # shellcheck disable=SC2034 # read by verdict.py
 SETUP_PARTS="runner machine provision install"
+# The parts that run only when asked for: REHEARSAL_OLDER is "true" in the weekly run and in a run
+# on demand with the input `older` (server-rehearsal.yml). verdict.py reads this list.
+ON_DEMAND_PARTS="from-older-release"
 
 # selected NAME: whether REHEARSAL_PARTS ("all", or the last part to run) includes the part.
 selected() {

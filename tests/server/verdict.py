@@ -8,14 +8,16 @@ job named `server rehearsal` runs this over their results. It passes only when
   only for a reason `scope` gave and that holds: the input `parts` leaves the watch out, or a pull
   request changes nothing it tests (scope.py);
 - every part of PARTS_IN_ORDER in lib.sh passed: a setup part on every machine that ran, any other
-  on exactly one. So a part that no job runs, or that two run, fails the run, also when every job
+  on exactly one. A part of ON_DEMAND_PARTS may have been skipped instead, unless the run asked
+  for it (the event ``schedule``, or ``REHEARSAL_OLDER`` "true"). So a part that no job runs, or that two run, fails the run, also when every job
   is green. A part after the last one the input `parts` names may be missing.
 
     NEEDS='{"scope": ..., "main": ..., "watch": ...}' python3 tests/server/verdict.py
 
 ``NEEDS`` is the workflow's ``toJSON(needs)``, with the output ``skip`` of ``scope`` and the output
 ``parts`` of each machine (summary.sh: "runner=PASS machine=PASS ..."); ``REHEARSAL_PARTS`` the
-input and ``EVENT`` the event's name. Writes a table into the job summary and the log. Standard
+input, ``REHEARSAL_OLDER`` whether the run asked for the parts on demand and ``EVENT`` the event's
+name. Writes a table into the job summary and the log. Standard
 library only: the runner's own Python runs it.
 """
 
@@ -35,6 +37,7 @@ SCOPE = "scope"
 MACHINES = ("main", "watch")
 WATCH = "watch"
 """Both the part that a run may skip and the job of its machine."""
+NOT_ASKED = "only the weekly run and a run on demand with older=true run it"
 
 
 def parts_named(variable: str, lib: Path = LIB) -> list[str]:
@@ -56,6 +59,7 @@ class Verdict:
     problems: list[str]
     rows: list[tuple[str, str]]
     skipped: str  # why the watch did not run, or nothing
+    not_asked: list[str]  # the parts on demand that the run did not ask for
 
 
 def judge(
@@ -64,7 +68,11 @@ def judge(
     event: str,
     order: Sequence[str],
     setup: Sequence[str],
+    on_demand: Sequence[str] = (),
+    older: bool = False,
 ) -> Verdict:
+    asked = older or event == "schedule"
+    not_asked: list[str] = []
     problems: list[str] = []
     results = {job: str(needs.get(job, {}).get("result", "missing")) for job in (SCOPE, *MACHINES)}
     reason = str(needs.get(SCOPE, {}).get("outputs", {}).get("skip", ""))
@@ -96,6 +104,10 @@ def judge(
         if part == WATCH and reason and not on:
             rows.append((part, "skipped"))
             continue
+        if part in on_demand and not asked and list(on.values()) == ["SKIPPED"]:
+            rows.append((part, "skipped"))
+            not_asked.append(part)
+            continue
         rows.append((part, shown or "ran in no job"))
         expected = set(outcomes) if part in setup else set(on)
         if not on:
@@ -109,19 +121,23 @@ def judge(
             for machine, outcome in on.items()
             if outcome != "PASS"
         ]
-    return Verdict(problems, rows, reason)
+    return Verdict(problems, rows, reason, not_asked)
 
 
 def render(verdict: Verdict) -> str:
     """The summary, as Markdown."""
+    skipped = [("watch", verdict.skipped)] if verdict.skipped else []
+    skipped += [(part, NOT_ASKED) for part in verdict.not_asked]
     if verdict.problems:
         title = "FAILED"
     else:
-        title = "passed" + (" (skipped: watch)" if verdict.skipped else "")
+        names = ", ".join(part for part, _ in skipped)
+        title = "passed" + (f" (skipped: {names})" if names else "")
     lines = [f"## Server rehearsal: {title}", "", "| Part | Outcome (machine) |", "|---|---|"]
     lines += [f"| {part} | {outcome} |" for part, outcome in verdict.rows]
-    if verdict.skipped:
-        lines += ["", "### Skipped", "", f"- watch: {verdict.skipped}"]
+    if skipped:
+        lines += ["", "### Skipped", ""]
+        lines += [f"- {part}: {reason}" for part, reason in skipped]
     if verdict.problems:
         lines += ["", "### Failed", ""]
         lines += [f"- {problem}" for problem in verdict.problems]
@@ -136,6 +152,8 @@ def main() -> int:
         os.environ["EVENT"],
         parts_named("PARTS_IN_ORDER"),
         parts_named("SETUP_PARTS"),
+        parts_named("ON_DEMAND_PARTS"),
+        os.environ.get("REHEARSAL_OLDER") == "true",
     )
     text = render(verdict)
     sys.stdout.write(text)
