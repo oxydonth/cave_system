@@ -96,6 +96,8 @@ NUMBERED: Final = frozenset({"mi", "xiaomi"})
 OTHER_WORDS: Final = frozenset(
     {
         "alexa",
+        "amazon",
+        "babyphone",
         "book",
         "bridge",
         "brother",
@@ -113,36 +115,38 @@ OTHER_WORDS: Final = frozenset(
         "epson",
         "esp",
         "espressif",
-        "fernseher",
+        "fire",
+        "fridge",
         "galaxybook",
         "hp",
         "hub",
         "imac",
         "ipad",
+        "inverter",
         "ipcam",
-        "kamera",
         "kindle",
         "kyocera",
-        "laptop",
         "lexmark",
         "mac",
         "macmini",
         "matebook",
         "matepad",
+        "mba",
         "mbp",
         "nas",
         "nintendo",
-        "notebook",
         "pad",
         "pc",
         "pixelbook",
         "playstation",
         "plug",
         "printer",
+        "quest",
         "raspberrypi",
         "repeater",
         "ricoh",
         "ring",
+        "router",
         "server",
         "sonos",
         "steckdose",
@@ -151,7 +155,7 @@ OTHER_WORDS: Final = frozenset(
         "tablet",
         "tasmota",
         "thinkpad",
-        "tv",
+        "vacuum",
         "watch",
         "webcam",
         "xbox",
@@ -161,19 +165,33 @@ OTHER_WORDS: Final = frozenset(
 # The beginning of a word that says "something else", where names run on: "MacBookAir",
 # "shellyplugsg3-...".
 OTHER_STARTS: Final = ("macbook", "shelly")
+# Its end: "Arbeitslaptop", "AppleTV". No phone's word ends so.
+OTHER_ENDS: Final = ("fernseher", "kamera", "laptop", "notebook", "tv")
 # Makers that, alone or beside a phone's word, leave a name as common as the word itself.
 MAKERS: Final = frozenset({"apple", "google", "samsung", "xiaomi"})
 _WORD: Final = re.compile(r"[^\W\d_]+|\d+")
-# Samsung's model numbers, as in "SM-A546B".
-_SAMSUNG: Final = re.compile(r"(?<![^\W_])sm[-_ ]?[afgs]\d{3}")
+# Samsung's model numbers, as in "SM-A546B": the letter after "SM-" says what it is.
+_SAMSUNG: Final = re.compile(r"(?<![^\W_])sm[-_ ]?([a-z])\d{3}")
+SAMSUNG_PHONES: Final = frozenset("afgmns")
+# Tablets (P, T, X) and watches (R).
+SAMSUNG_OTHERS: Final = frozenset("prtx")
 # A router's own name for a client that gave none: "PC-" and its address.
 _PLACEHOLDER: Final = re.compile(r"pc-[0-9a-f.:-]{6,}")
 # Names that tell a reader nothing: a UUID, or a hash, also behind "android-".
 _CODE: Final = re.compile(r"[0-9a-f]{8}(-?[0-9a-f]{4}){3}-?[0-9a-f]{12}|(android-)?[0-9a-f]{16,}")
 # A network or IP address anywhere in a name, which is never repeated.
 _ADDRESS: Final = re.compile(
-    r"(?<![0-9a-f])[0-9a-f]{2}([:_-]?[0-9a-f]{2}){5}(?![0-9a-f])|\d{1,3}([.-]\d{1,3}){3}"
+    # A network address: in pairs, or with dots in fours.
+    r"(?<![0-9a-f])[0-9a-f]{2}([:_-]?[0-9a-f]{2}){5}(?![0-9a-f])"
+    r"|(?<![0-9a-f])[0-9a-f]{4}(\.[0-9a-f]{4}){2}(?![0-9a-f])"
+    # IPv4.
+    r"|\d{1,3}([.-]\d{1,3}){3}"
+    # IPv6: in full, or shortened with "::" beside at least one group.
+    r"|(?<![a-z0-9])([0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![a-z0-9])"
+    r"|(?<![a-z0-9])([0-9a-f]{1,4}::([0-9a-f]{1,4})?|::[0-9a-f]{1,4})(?![a-z0-9])"
 )
+# What could begin an HTML entity, which the phone app of Android reads.
+_ENTITY: Final = re.compile(r"&+(?=#|[^\W\d_])")
 
 
 def _words(name: str) -> list[str]:
@@ -188,12 +206,16 @@ def says(name: str) -> bool | None:
     if _PLACEHOLDER.fullmatch(lower):
         return None
     words = _words(lower)
-    if any(word in OTHER_WORDS or word.startswith(OTHER_STARTS) for word in words):
+    models = set(_SAMSUNG.findall(lower))
+    if models & SAMSUNG_OTHERS or any(
+        word in OTHER_WORDS or word.startswith(OTHER_STARTS) or word.endswith(OTHER_ENDS)
+        for word in words
+    ):
         return False
     numbered = any(
         word in NUMBERED and after.isdigit() for word, after in itertools.pairwise(words)
     )
-    if numbered or _SAMSUNG.search(lower) or PHONE_WORDS.intersection(words):
+    if numbered or models & SAMSUNG_PHONES or PHONE_WORDS.intersection(words):
         return True
     return None
 
@@ -214,14 +236,14 @@ def is_phone(names: Iterable[str], address: str) -> bool:
 
 def shown_name(name: str) -> str | None:
     """G13: a name as the question repeats it, or None when it tells nothing. Its owner chose it:
-    one line, no control, format or direction characters, no angle brackets (the phone app of
-    Android reads HTML), at most ``NAME_LENGTH`` characters."""
+    one line, no control, format or direction characters, no angle brackets and no "&" that could
+    begin an entity (the phone app of Android reads HTML), at most ``NAME_LENGTH`` characters."""
     text = "".join(
         char
         for char in " ".join(name.split())
         if unicodedata.category(char)[0] != "C" and char not in "<>"
     )
-    text = " ".join(text.split())
+    text = _ENTITY.sub("", " ".join(text.split()))
     lower = text.casefold()
     if not text or _PLACEHOLDER.fullmatch(lower) or _CODE.fullmatch(lower):
         return None
@@ -276,12 +298,16 @@ def _others(hass: HomeAssistant) -> Iterable[tuple[dr.DeviceEntry, er.RegistryEn
 def _shows_again(hass: HomeAssistant, device: dr.DeviceEntry) -> bool:
     """G14: whether ``device`` is a phone that is known already, as when it took another address.
     A name of its own says so; one that many phones share only when the other of that name is
-    away now. A tracker that is disabled or unavailable says nothing."""
+    away now. A tracker that is disabled or unavailable says nothing. So does the address itself,
+    listed before by another router's integration: that integration's device has its tracker. Of
+    two that list a new phone at the same moment the first finds no tracker yet, so it asks."""
     names = _names(device)
     own = set(_addresses(device))
     for other, entry in _others(hass):
-        if other.id == device.id or own.intersection(_addresses(other)):
+        if other.id == device.id:
             continue
+        if own.intersection(_addresses(other)):
+            return True
         for key in names.keys() & _names(other).keys():
             if not _generic(names[key]):
                 return True

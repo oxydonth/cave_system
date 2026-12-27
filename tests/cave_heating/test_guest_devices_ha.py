@@ -785,7 +785,7 @@ async def test_the_boxs_own_names_tell_no_phone_from_another(
 
 @pytest.mark.parametrize(
     ("state", "asks"),
-    [("home", True), ("not_home", False), ("unavailable", True), (None, True)],
+    [("home", True), ("not_home", False), ("unavailable", True), ("unknown", True), (None, True)],
 )
 async def test_a_bare_name_is_the_same_phone_only_while_the_other_is_away(
     hass: HomeAssistant,
@@ -1009,3 +1009,83 @@ async def test_the_question_names_the_phone_in_german(
     assert asked(notes) == [
         "Neue Handys (Pixel-1, Pixel-2, Pixel-3 und 1 weitere) sind im WLAN. Bleibt ein Gast?"
     ]
+
+
+@pytest.mark.parametrize("name", ["Apple-iPhone", "Samsung-Galaxy", "Google-Pixel"])
+async def test_a_maker_beside_the_word_makes_no_name_of_its_own(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes, name: str
+) -> None:
+    router = Router(hass)
+    await router.lists(address(1), name)
+    await started(home, ask())
+    await router.lists(address(2), name)
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == [one(name)]
+
+
+async def test_names_without_a_letter_or_digit_tell_no_phone_from_another(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    router = Router(hass)
+    await router.lists(address(1), "---")
+    await started(home, ask())
+    await router.lists(address(2), "+++")
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == [one("+++")]
+
+
+async def test_a_device_that_an_integration_drives_is_no_known_phone(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """Its name is that integration's, such as a gadget called after a phone."""
+    other_tracker(
+        hass,
+        "unifi",
+        identifiers={("unifi", "x")},
+        connections={(dr.CONNECTION_NETWORK_MAC, address(1))},
+    )
+    router = await ready(hass, home)
+    await router.lists(address(2), NAME)
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == [one(NAME)]
+
+
+async def second_router(hass: HomeAssistant, mac: str, name: str) -> None:
+    """Another router integration lists a client: a device and a tracker of its own."""
+    entry = MockConfigEntry(domain="unifi", created_at=T0 - timedelta(days=30))
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        connections={(dr.CONNECTION_NETWORK_MAC, mac)},
+        name=name,
+    )
+    er.async_get(hass).async_get_or_create(
+        "device_tracker", "unifi", mac, config_entry=entry, device_id=device.id
+    )
+    await hass.async_block_till_done()
+
+
+async def test_two_integrations_that_list_a_new_phone_at_once_ask_once(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    router = await ready(hass, home)
+    await router.lists(ADDRESS, "Pixel-9a")
+    await second_router(hass, ADDRESS, "Pixel-9a")
+    devices = dr.async_get(hass).async_get_devices(
+        connections={(dr.CONNECTION_NETWORK_MAC, ADDRESS)}
+    )
+    assert len(devices) == 2
+    await home.advance(freezer, timedelta(days=2))
+    assert asked(notes) == [one("Pixel-9a")]
+
+
+async def test_an_address_another_integration_listed_before_is_not_asked_about(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """Also under another name, and with the other's tracker disabled."""
+    router = Router(hass)
+    await router.lists(ADDRESS, "PC-02-00-00-AA-BB-01")
+    await started(home, ask())
+    await second_router(hass, ADDRESS, "Pixel-9a")
+    await home.advance(freezer, HOUR)
+    assert asked(notes) == []

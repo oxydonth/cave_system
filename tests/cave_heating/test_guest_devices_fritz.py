@@ -280,3 +280,27 @@ async def test_a_phone_the_box_knows_with_another_address_is_not_asked_about_aga
     await home.advance(freezer, 11 * MIN)
     assert asked(notes) == []
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_box_and_a_repeater_that_list_a_new_phone_at_once_ask_once(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    box: Box,
+) -> None:
+    """Two entries of ``fritz``: a device for each, one tracker between them."""
+    await started(home, ask())
+    entries = [await fritz(hass), await fritz(hass)]
+    box.clients.append(CLIENT)
+    for entry in entries:
+        await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    devices = dr.async_get(hass).async_get_devices(
+        connections={(dr.CONNECTION_NETWORK_MAC, dr.format_mac(CLIENT))}
+    )
+    assert len(devices) == 2
+    await home.advance(freezer, timedelta(days=2))
+    assert asked(notes) == [one(NAME)]
+    for entry in entries:
+        await hass.config_entries.async_unload(entry.entry_id)

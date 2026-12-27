@@ -211,6 +211,34 @@ OWN, MAKERS = "02:00:00:aa:00:01", "00:00:5e:00:53:01"
         ("Xiaomi", MAKERS, False),
         ("Xiaomi-Vacuum-S10", MAKERS, False),
         ("mi-airpurifier", MAKERS, False),
+        # Samsung's model numbers: the letter says what it is.
+        ("SM-F731B", MAKERS, True),
+        ("SM-S918B", MAKERS, True),
+        ("SM-M546B", MAKERS, True),
+        ("SM-N986B", MAKERS, True),
+        ("SM-T870", OWN, False),
+        ("SM-X710", OWN, False),
+        ("SM-P610", OWN, False),
+        ("SM-R900", OWN, False),
+        ("Galaxy-SM-T500", OWN, False),
+        ("Prism-A1234", MAKERS, False),
+        ("amazon-1a2b3c", OWN, False),
+        ("Fire", OWN, False),
+        ("Quirins-MBA", OWN, False),
+        ("Quest-3", OWN, False),
+        ("Babyphone", OWN, False),
+        ("Motorola-Vacuum", OWN, False),
+        ("Android-Router", OWN, False),
+        ("Android-Fridge", OWN, False),
+        ("Huawei-Inverter", OWN, False),
+        # Words that end in another thing's.
+        ("Arbeitslaptop", OWN, False),
+        ("Firmennotebook", OWN, False),
+        ("Flurkamera", OWN, False),
+        ("Kellerfernseher", OWN, False),
+        ("AppleTV", OWN, False),
+        # A maker's own address: a phone's word wins there too.
+        ("HUAWEI-SUN2000", MAKERS, True),
         # Words inside words are not words.
         ("Camilla", OWN, True),
         ("Tabea", OWN, True),
@@ -239,8 +267,45 @@ def test_something_else_in_either_name_wins() -> None:
         "02-00-00-AA-00-01",
         "ESP-02000000aa01",
         "host 192.0.2.7",
+        "host 0200.0000.aa01",
+        "fe80::1ff:fe23:4567:890a",
+        "Pixel 2001:db8::1",
+        "2001:0db8:0:0:0:0:0:1",
+        "Pixel ::1",
+        "Pixel fe80::",
         "\u202e\x00",
     ],
 )
 def test_a_name_that_tells_nothing_or_holds_an_address_is_not_shown(name: str) -> None:
     assert shown_name(name) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Pixel-9a",
+        "SM-A546B",
+        "Galaxy S21: 5G",
+        "Std::Phone",
+        "Pixel Head::",
+        "Phone 12:30",
+        "Model 1234.5678",
+        "Quirin's Phone v1.2.3",
+        "Tom & Pixel",
+    ],
+)
+def test_an_ordinary_name_is_shown_as_it_is(name: str) -> None:
+    assert shown_name(name) == name
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("Phone &lt;b&gt;", "Phone lt;bgt;"),
+        ("Phone &#60;x", "Phone #60;x"),
+        ("Phone &&amp;", "Phone amp;"),
+        ("Phone &<amp;", "Phone amp;"),
+    ],
+)
+def test_no_html_entity_is_left_in_a_name(name: str, shown: str) -> None:
+    assert shown_name(name) == shown
