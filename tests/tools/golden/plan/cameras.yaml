@@ -3,10 +3,10 @@ cameras:
   - id: door_camera
     name: Door camera
     motion: event.door_camera_motion
-    detection: switch.door_camera_motion_detection
+    detection: switch.door_detection
     live: camera.door_camera_live_view
     network: device_tracker.door_camera
   - id: cellar_camera
     name: Cellar camera
     motion: event.cellar_camera_motion
-    detection: switch.cellar_camera_motion_detection
+    detection: switch.cellar_detection

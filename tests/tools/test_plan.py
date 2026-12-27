@@ -525,7 +525,7 @@ def test_a_cameras_button_has_its_states_from_the_ids_the_files_name() -> None:
     card = _cards(_render())[0]
     ((door,), (cellar,)) = (floor["cameras"] for floor in card["floors"])
 
-    detection = "switch.door_camera_motion_detection"
+    detection = "switch.door_detection"
     assert door == {
         "name": "Door camera",
         "at": [600, 60],
@@ -569,8 +569,8 @@ def test_only_the_neon_looks_plan_hides_a_camera_while_somebody_is_home(tmp_path
     neon = yaml.safe_load((tmp_path / "neon.yaml").read_text())["views"][1]["cards"][0]
     assert [camera.get("shown_while") for camera in cameras(tab) + cameras(alone)] == [None] * 4
     assert [camera["shown_while"] for camera in cameras(neon)] == [
-        [[OCCUPIED, "off"], ["switch.door_camera_motion_detection", "on"]],
-        [[OCCUPIED, "off"], ["switch.cellar_camera_motion_detection", "on"]],
+        [[OCCUPIED, "off"], ["switch.door_detection", "on"]],
+        [[OCCUPIED, "off"], ["switch.cellar_detection", "on"]],
     ]
 
 

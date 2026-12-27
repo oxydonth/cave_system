@@ -1673,7 +1673,7 @@ def camera_cards(cameras: Sequence[camera_file.Camera]) -> list[Card]:
         {"type": "heading", "heading": _t("cameras"), "icon": "mdi:cctv"},
         *(camera_card(camera) for camera in cameras),
         pause_tile(),
-        {"type": "markdown", "content": _as_is(_t("cameras_note")), "text_only": True},
+        {"type": "markdown", "content": _raw("cameras_note", wrap=True), "text_only": True},
     ]
 
 

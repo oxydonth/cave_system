@@ -72,11 +72,11 @@ views:
     camera_pause: input_boolean.cave_camera_pause
     cameras:
     - name: Door camera
-      detection: switch.door_camera_motion_detection
+      detection: switch.door_detection
       live: camera.door_camera_live_view
       network: device_tracker.door_camera
     - name: Cellar camera
-      detection: switch.cellar_camera_motion_detection
+      detection: switch.cellar_detection
     home_mode: select.cave_home_mode
     everything_off: input_button.cave_everything_off
     tabs:
@@ -188,26 +188,26 @@ views:
         - state: watching
           word: watching
           when:
-          - - switch.door_camera_motion_detection
+          - - switch.door_detection
             - 'on'
         - state: paused
           word: paused
           when:
-          - - switch.door_camera_motion_detection
+          - - switch.door_detection
             - 'off'
           - - input_boolean.cave_camera_pause
             - 'on'
         - state: not_watching
           word: not watching
           when:
-          - - switch.door_camera_motion_detection
+          - - switch.door_detection
             - 'off'
         - state: not_reachable
           word: not reachable
         shown_while:
         - - binary_sensor.cave_home_occupied
           - 'off'
-        - - switch.door_camera_motion_detection
+        - - switch.door_detection
           - 'on'
       labels:
       - at:
@@ -266,26 +266,26 @@ views:
         - state: watching
           word: watching
           when:
-          - - switch.cellar_camera_motion_detection
+          - - switch.cellar_detection
             - 'on'
         - state: paused
           word: paused
           when:
-          - - switch.cellar_camera_motion_detection
+          - - switch.cellar_detection
             - 'off'
           - - input_boolean.cave_camera_pause
             - 'on'
         - state: not_watching
           word: not watching
           when:
-          - - switch.cellar_camera_motion_detection
+          - - switch.cellar_detection
             - 'off'
         - state: not_reachable
           word: not reachable
         shown_while:
         - - binary_sensor.cave_home_occupied
           - 'off'
-        - - switch.cellar_camera_motion_detection
+        - - switch.cellar_detection
           - 'on'
     people:
     - entity: device_tracker.phone

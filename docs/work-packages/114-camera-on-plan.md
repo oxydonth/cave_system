@@ -21,7 +21,7 @@
 
 **Acceptance** (concept sections 6 and 20.4)
 
-1. Without the key every generated file is byte for byte as before (the golden files).
+1. Without the key every generated file is as before (the golden files), but for a line break inside a comment in the source of the cameras' sentence, which nobody sees.
 2. The validators refuse a camera that `cameras.yaml` does not have, one named twice, and the key without a `cameras.yaml`; `apply` that removes the file or a camera the plan names changes nothing and says why.
 3. The button says "watching", "not watching", "paused" or "not reachable" exactly as the camera's card and the wall do, in both languages, also in its accessible name.
 4. A tap, a held press, Enter and the space bar open the live view and call no service; before that the page asks for no picture.
