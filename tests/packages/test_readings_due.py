@@ -10,11 +10,13 @@ summary at 10:30.
 # The fixtures of test_daily_summary are imported, and each test names them as arguments.
 # ruff: noqa: F811
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 from homeassistant.components import persistent_notification
 from homeassistant.core import CoreState
+from homeassistant.util import dt as dt_util
 
 from custom_components.cave_costs.runtime import _SUMMARY_TIME
 from custom_components.cave_push.later import chosen_time
@@ -335,21 +337,93 @@ async def test_the_next_month_without_a_summary_retires_the_old_request(home: Ho
     assert ID not in home.notices()
 
 
-async def test_a_message_that_could_not_be_handed_over_is_tried_again(home: Home) -> None:
-    await begin(home)
+def break_the_script(home: Home) -> tuple[list[tuple[int, int, int]], Callable[[], None]]:
+    """``script.cave_notify`` fails from now on: when it was called, and what mends it."""
     script = home.hass.services.async_services()["script"]["cave_notify"]
     home.hass.services.async_remove("script", "cave_notify")
+    calls: list[tuple[int, int, int]] = []
 
     async def broken(call: Any) -> None:
+        now = dt_util.now()
+        calls.append((now.day, now.hour, now.minute))
         raise ValueError("no")
 
+    def mend() -> None:
+        home.hass.services.async_remove("script", "cave_notify")
+        home.hass.services.async_register("script", "cave_notify", script.job.target)
+
     home.hass.services.async_register("script", "cave_notify", broken)
+    return calls, mend
+
+
+async def test_a_message_that_could_not_be_handed_over_is_tried_again_later(home: Home) -> None:
+    await begin(home)
+    calls, mend = break_the_script(home)
     await home.at("09:05")
     assert home.relay.posts == []
-    home.hass.services.async_remove("script", "cave_notify")
-    home.hass.services.async_register("script", "cave_notify", script.job.target)
+    mend()
     await home.at("09:15")
+    assert home.waiting() == []  # not at every check
+    await home.at("09:35")
     assert home.waiting() == [TEXT]
+    assert calls == [(15, 9, 5)]
+
+
+async def test_a_script_that_keeps_failing_is_tried_four_times_and_then_listed(
+    home: Home, caplog: pytest.LogCaptureFixture
+) -> None:
+    await begin(home)
+    calls, mend = break_the_script(home)
+    await home.at("09:05")
+    await home.at("09:35")
+    assert ID not in home.notices()  # a try is still to come
+    await home.restart()
+    await reload(home)
+    await home.at("11:35")
+    await home.at("17:35")
+    await home.at("23:00")
+    await home.at("10:00", 2)
+    assert calls == [(15, 9, 5), (15, 9, 35), (15, 11, 35), (15, 17, 35)]
+    assert listed(home) == ["Wohnzimmer Fenster", "Schlafzimmer", "Bad"]
+    failed = [r for r in caplog.records if r.message.startswith("Sending the request for the")]
+    assert [bool(r.exc_info) for r in failed] == [True, False, False, False]
+    assert asked(home) == []
+
+    mend()  # given up for the month, so no month asks twice; the next one asks
+    await home.at("10:05", 2)
+    assert home.waiting() == []
+    await home.at("09:05", 32)
+    assert home.waiting() == [TEXT]
+
+
+async def test_the_one_request_that_is_out_stands_for_those_waiting_for_a_retry(
+    home: Home,
+) -> None:
+    await begin(home)
+    _calls, mend = break_the_script(home)
+    for clock in ("09:05", "09:35", "11:35"):
+        await home.at(clock)
+    mend()
+    await home.hass.async_add_executor_job(write_applied, home.hass, "costs.yaml", costs(4))
+    await home.at("12:00")
+    await reload(home)
+    assert len(listed(home)) == 4
+    await home.helper("")
+    await home.at("17:40")
+    await home.minutes(6)
+    assert [p["data"]["tag"] for p in asked(home) if p["data"]["tag"] != ID] == []
+
+
+async def test_no_retry_of_the_one_request_runs_at_night(home: Home) -> None:
+    await begin(home, costs(reminder={"day": 28, "time": "21:00"}))
+    calls, _mend = break_the_script(home)
+    await home.at("21:05", 14)  # the 28th: day 1 is the 15th
+    await home.at("21:40", 14)
+    await home.at("23:50", 14)
+    await home.at("05:55", 15)
+    assert calls == [(28, 21, 5), (28, 21, 40)]
+    await home.at("06:01", 15)
+    assert calls == [(28, 21, 5), (28, 21, 40), (29, 6, 1)]
 
 
 async def test_a_dismissed_request_counts_as_read(home: Home) -> None:

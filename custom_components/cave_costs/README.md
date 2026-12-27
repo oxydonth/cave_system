@@ -669,7 +669,9 @@ began is due.
   costs view; the persistent notification of that id lists the radiators not yet read. Both are
   removed, and the waiting copy with them, once all are read since the reminder day, or when a
   new month asks. No month asks twice; "Later" and typed values of older requests work as
-  above.
+  above. A call of the script that fails is tried again after 30 minutes, 2 hours and 6 hours,
+  the retries only between 06:00 and 22:00, and then the persistent notification lists the
+  radiators.
 - **Otherwise** (the helper empty, another notify action, or `readings.by: dashboard`): one
   persistent notification, `cave_costs_readings_due`, that lists the radiators due and links to
   the costs view; it shrinks as readings come in and is dismissed when they are all in. A
