@@ -2819,7 +2819,9 @@ flowchart LR
      Each nightly run tries that once, the recovery only when something has changed (another service lost, a missing device there again); until then backups are made as usual and `apply`, `bootstrap`, `up` and `restart` run, since the state is whole.
      The wait is told once when it begins and once when it ends, apart from the alerts about the stack.
      Once a run has ended with the stack in order but the snapshot not back, no run puts it back by itself, since what runs learns from then on: the owner is told once and decides, with `cave update --back --state keep` (today's state stays, the update ends) or `--state snapshot` (the snapshot is put back, and what it replaces is kept as one).
-     Until then backups are made and those commands run, as while a service is waited for, and nothing is installed.
+     Until then backups are made and those commands run, as while a service is waited for, and nothing is installed or repaired by itself.
+     What runs and what is on the disk decide that, not the record, which a full disk may have kept from saying it.
+     A later run than the one that switched keeps what it replaces as a snapshot, listed before anything is stopped; without room for that it does not put the old state back over the release from before.
      `docs/operations.md`, "Interrupted updates", has every state of an update in flight in one table.
      A release that has passed the health check of step 2 is installed, also when the record of that could not be written: a mark beside the record, `CAVE_DATA/.cave/ops/proven-healthy` (a symbolic link whose target is the commit), says so, and the next run records it; without the mark a run that was cut off goes back.
      Docker gets up to ten minutes to answer before the way back stops or starts anything.

@@ -115,7 +115,6 @@ Find the start of the message in the left column.
 | `cannot take the lock …/.cave/lock …` | `.cave` belongs to root (left by an earlier version) and the lock file is missing. | Nothing was changed. | The next root command that takes the lock (the nightly backup, or `sudo ./cave backup`) gives it back to the service user. |
 | `The restore failed while unpacking: …` | A restore could not unpack the archive; nothing was restored. | The stack runs again unchanged (or the message says it could not be started). If an update was interrupted, its way back was finished instead (`… was finished instead`), so the release and the state belong together; its own notification says how that went. If an earlier restore had not been started yet, the stack was started on that restore's state (`… started on the state of the restore before this one`). | Read the reason (often a full disk). |
 | `Not updating: a restore of … was interrupted` / `No backup was made: a restore of … was interrupted` | A restore was cut off while moving the state into place. Update and backup wait for it. | The stack is stopped; the state may be half restored. | Run the same `sudo ./cave restore …` again; if it stops at the same place again, restore another archive. See [A restore that cannot finish](#a-restore-that-cannot-finish). |
-| `Update to v… failed earlier and was rolled back … That could not be recorded then` | An earlier way back had finished, but the disk was full when it wanted to record that. | The previous release runs, healthy; nothing was stopped. | Free space on the disk. |
 | `… Note: left in place, because they are not the new release's files: …` | After a rollback, files in `/opt/cave` that the new release would have added, but whose content is not the release's, were kept: they are yours. | As the rest of the message says. | Look at the named files; move them out of `/opt/cave` if they are in the way of the next release. |
 | `… Note: removed, because they are v…'s own files, byte for byte (Git gives them back with v…): …` | After an interrupted checkout, files the new release adds were in `/opt/cave` with exactly the release's content, so they were removed with the rest of the release. A file of yours with the same content is among them. | As the rest of the message says. | Nothing; if you had put such a file there on purpose, `sudo -u cave git -C /opt/cave show v…:<path>` gives its content back. |
 | `cave update: removed … image(s) that no release here needs any more: …` (journal and output) | After the update, old images of this system were removed ([Old images](#old-images)). | Fine. | Nothing. |
@@ -1361,14 +1360,16 @@ sudo systemctl start cave-update.timer               # delete $B once everything
 The previous release runs in order on the state the failed release left behind, and learns: no run
 replaces that state by itself, also not once the snapshot can be put back. Backups go on, because
 what runs is a whole home, and `apply`, `up`, `restart` and `bootstrap` work. Nothing is installed
-or looked for until you have chosen (after three days `cave watch` says that as well). `sudo ./cave
-update --back` says the same:
+or looked for until you have chosen (after three days `cave watch` says that as well), and nothing
+is repaired by itself either: a service that stops meanwhile is alerted, and `sudo -u cave ./cave
+up` starts it. `sudo ./cave update --back` says the same:
 
 * `sudo ./cave update --back --state keep` keeps today's state and ends the update. Nothing is
   stopped. This is right when the home works. The snapshot stays like that of any update.
 * `sudo ./cave update --back --state snapshot` stops the stack and puts the state from before the
-  update back. What it replaces is kept as a snapshot, which the message names. When it cannot be
-  put back, today's state stays and you are asked again.
+  update back. What it replaces is kept as a snapshot, which the message names; without room to begin
+  one, nothing is stopped and the command says why. When the old state cannot be put back,
+  today's stays and you are asked again.
 
 ### Giving up on a way back
 
@@ -1394,11 +1395,11 @@ that ran before the update runs and nothing the heating needs is wrong:
 | Cut off during a switch that restarts nothing; all in order | Checks out the previous release. Stops nothing | Rolled back | The run |
 | Cut off before the health check had passed; the snapshot cannot be read, and the new release runs in order | Gives it the health check now. Stops nothing | Installed, with the reason | The run |
 | The state and the release are back; the start was cut off | Starts what does not run, by itself | Rolled back | The run |
-| Any other cut-off after the snapshot, also one while rolling back | The full rollback: stop, put back the snapshot, remove Git's stale lock files, check out exactly the previous release, start, wait. The release is marked as failed; `--force` tries it again | Rolled back | The run |
+| **Waits for you:** the previous release is checked out and all is in order, but the snapshot is not back (a run has ended so, also when a full disk kept that from the record) | Stops nothing | Once when it begins (each time while the disk is full), once when it ends | You: [Your decision](#your-decision) |
+| Any other cut-off after the snapshot, also one while rolling back | The full rollback: stop, put back the snapshot, remove Git's stale lock files, check out exactly the previous release, start, wait. The state it replaces is kept as a snapshot if there is room. The release is marked as failed; `--force` tries it again | Rolled back | The run |
 | **Waits for a service:** the state and the release are back; a run has ended, and one service does not start | `--recover`: nothing, until its device is there again or another service is lost. Each night: one try, then a look for a newer release. Nothing after `cave down` | Once when it begins, once when it ends | The service that starts, or you take it out of `COMPOSE_PROFILES` |
 | The state and the release are back; a run has ended, and nothing runs | Starts the stack, at every run | Every time | The start |
-| **Waits for you:** a run has ended with all in order, but the snapshot not back | Nothing | Once when it begins, once when it ends | You: [Your decision](#your-decision) |
-| A run has ended with the snapshot not back, and not in order | The full rollback again, at every run; the state it replaces is kept as a snapshot | Every time | The rollback, or [you](#giving-up-on-a-way-back) |
+| A run has ended with the snapshot not back, and not in order | The full rollback again, at every run; when the snapshot cannot be read, or there is no room to keep today's state first, only what does not run is started | Every time | The rollback, or [you](#giving-up-on-a-way-back) |
 
 The full rollback removes a file the new release added only if its content is the release's own;
 anything else, such as a file of yours at that path, is left in place and named in the message. When
