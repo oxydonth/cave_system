@@ -156,6 +156,18 @@ def test_a_release_that_changes_only_home_assistant_restarts_only_it(
     )
 
 
+def test_a_release_that_may_repair_the_stack_restarts_all_of_it(server, run_cave):
+    """What does not run well is not known, so also for one that changes nothing a service runs."""
+    ids = container_ids(server)
+    server.release(NEW, NOTHING)
+    server.stack.unhealthy.add(OLD)
+
+    assert run_cave("update").code == 0
+
+    now = container_ids(server)
+    assert all(now[service] != ids[service] for service in ("mosquitto", "homeassistant"))
+
+
 def test_a_change_to_the_broker_restarts_the_whole_stack(server, run_cave, notifications):
     """Home Assistant depends on the broker, so both restart: the whole stack, as before."""
     server.release(NEW, BROKER)

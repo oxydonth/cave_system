@@ -4,27 +4,34 @@ Concept section 9, in this order, holding the lock of section 4.5:
 
 1. Fetch the tags and find a release newer than the installed one, skipping one that failed
    before unless ``--force``.
-2. **Before anything is touched:** the running stack must be healthy; the checkout must have no
-   local changes; there must be room for the snapshot. The new release is exported into
-   ``CAVE_DATA/.cave/ops/tmp/release``, its images are pulled, and the Home Assistant
-   configuration, the applied ``heating.yaml`` and, in a home with costs, a garage door,
-   cooling, lamps, laundry, cameras, a TV or a floor plan, the applied ``costs.yaml``,
+2. **Before anything is touched:** Docker must say what runs, and the stack must not be stopped on
+   purpose; the checkout must have no local changes; there must be room for the snapshot. The new
+   release is exported into ``CAVE_DATA/.cave/ops/tmp/release``, its images are pulled, and the
+   Home Assistant configuration, the applied ``heating.yaml`` and, in a home with costs, a garage
+   door, cooling, lamps, laundry, cameras, a TV or a floor plan, the applied ``costs.yaml``,
    ``garage.yaml``, ``cooling.yaml``, ``lamps.yaml``, ``laundry.yaml``, ``cameras.yaml``,
-   ``tv.yaml`` and ``plan.yaml`` are validated by that
-   release in its image; Home Assistant's own check on a copy of the state, never on the live
-   ``/config`` (``_update_precheck``).
+   ``tv.yaml`` and ``plan.yaml`` are validated by that release in its image; Home Assistant's own
+   check on a copy of the state, never on the live ``/config`` (``_update_precheck``).
    A failure here costs no downtime. Last, ``_update_plan`` finds out, by content, which
    services run anything the release changes.
+   An installed release that is not healthy (``Health.heating``: something the heating needs is
+   wrong) does not hold a newer one back, which may be what repairs it: the whole stack is then
+   restarted, with the same checks, snapshot and way back.
 3. **The switch:** stop what has to restart, snapshot the state it writes, check out the
    release, start what was stopped, wait for healthy. What has to restart is the whole stack, as
    before work package 47, when every service or anything outside the services changes; some
    services, whose state entries alone the snapshot copies while the others keep running; or
    none, when no service runs anything the release changes: then nothing is stopped, no snapshot
    is taken (with the services writing, it could not be consistent, and nothing it would keep
-   is changed by the switch), and the switch is the checkout and a look at the health.
+   is changed by the switch), and the switch is the checkout and a look at the health. Healthy
+   enough is ``Health.blocking``: nothing the heating needs is wrong, and no other part is that
+   was in order before; what was not in order before may stay so, and the message tells it.
 4. **On failure:** stop the whole stack, put back the snapshot (if one was taken) and the
    previous release, start, wait for healthy. If even that is not healthy, the previous release
-   is left running and the message says so.
+   is left running and the message says so. After an attempt to repair, the stack ends as it was:
+   the release is remembered as failed over one that is not healthy (``_releases.OVER_UNHEALTHY``),
+   so that it and the ones before it are not tried every night, and is forgotten again once the
+   installed release is healthy.
 5. **After an install,** once it is recorded: the new release's generator makes the heating
    dashboard and the lamps', cameras' and TV's automations from the applied copies, and Home
    Assistant reloads its automations when those changed (``_update_dashboard``). That changes no
@@ -63,8 +70,8 @@ Two modes serve Home Assistant:
 
 docs/operations.md explains every outcome to the owner. Exit status: 0 installed or nothing to
 do; 1 not updated, the previous release runs as before; 2 the release failed and was rolled
-back, the previous release runs healthy; 3 the previous release could not be brought back
-healthy, or nothing runs: act now.
+back, the previous release runs healthy (or as it did, if it was not before); 3 the previous
+release could not be brought back healthy, or nothing runs: act now.
 """
 
 from __future__ import annotations
@@ -121,6 +128,11 @@ WARNINGS = {
         "A new release failed and was rolled back: the previous release runs again, with the "
         "state from before the update.",
     ),
+    "not-repaired": (
+        "an update did not repair the stack",
+        "The installed release was not healthy. A newer one was tried, was not healthy either, and "
+        "was rolled back: the stack is as it was before, not healthy.",
+    ),
     "broken": (
         "update failed, act now",
         "A new release failed, and the way back did not end with the previous release running "
@@ -172,6 +184,9 @@ PULL_TIMEOUT = 3600.0
 (``pull.pull``), as long as a single pull had before they were tried again."""
 DOWN_TIMEOUT = 300.0
 UP_TIMEOUT = 900.0
+SETTLE = 120.0
+"""How long a stack that is not healthy gets before a newer release is installed over it: a Home
+Assistant that has just started needs no repair."""
 HEALTH_POLL = 2.0
 """Seconds between two looks at the stack while a switch waits for it to become healthy: Home
 Assistant's own check probes every 5 seconds while it starts (compose.yaml)."""
@@ -854,9 +869,14 @@ def judge_release(ctx: Context, request: button.Request) -> None:
         ) from None
     if release not in listed:
         raise button.Refused("its release is not a release on main that is listed here", **known)
-    # The release itself has not failed, so there is a choice.
     chosen = _releases.installable(newer, record.failed)
-    if chosen is None or release != chosen.tag:
+    if chosen is None:
+        raise button.Refused(
+            "a newer release failed while the installed one was not healthy, so only one newer "
+            "than that is installed",
+            **known,
+        )
+    if release != chosen.tag:
         raise button.Refused("a newer release is offered now", **known)
 
 
@@ -942,6 +962,10 @@ class _Update:
         self.plan: planning.Plan | None = None
         self.restarted: list[str] | None = None
         """The services an install restarted, for the record (``last_result``)."""
+        self.before = Health(True)
+        """The stack before anything was touched; ``Health.heating`` is false for a repair."""
+        self.after = Health(True)
+        """The stack when the switch had ended well."""
 
     def tell(self, stage: str | None) -> None:
         """Write the release file: this run at ``stage``, or with ``None`` its end. While an update
@@ -1048,6 +1072,7 @@ class _Update:
             )
         self.checked = button.iso(ctx.wall())
         self.offered = None  # the fetch may have brought new releases
+        self.forget_repairs()
         try:
             ahead = button.tags_ahead(ctx, _server.git)
             if ahead:
@@ -1072,7 +1097,11 @@ class _Update:
         # The newest release that has not failed before: one that failed is skipped, but a release
         # between it and the installed one is still installed. --force takes the newest.
         chosen = _releases.installable(newer, record.failed, force=args.force)
-        skipped = [version for version in newer if chosen is None or version > chosen]
+        skipped = [
+            version
+            for version in newer
+            if version.tag in record.failed and (chosen is None or version > chosen)
+        ]
         said = "; ".join(
             f"{version} failed on {record.failed[version.tag].get('time')} "
             f"({record.failed[version.tag].get('reason')})"
@@ -1128,6 +1157,8 @@ class _Update:
             )
         if target not in listed:
             return msg("request.not_listed", target=target, installed=installed or msg("checkout"))
+        if chosen is None:
+            return msg("request.waits", target=target, failed=newer[0])
         return msg("request.newer", target=target, chosen=chosen)
 
     # ---------------------------------------------------------------- before anything is touched
@@ -1144,18 +1175,25 @@ class _Update:
             )
 
         ctx.say(f"Checking the running stack before updating {from_label} to {tag} ...")
-        health = check_health(ctx)
-        if not health.healthy:
-            return self.not_updated(
-                tag,
-                "refused",
-                msg(
-                    "update.stack_unhealthy",
-                    release=tag,
-                    state=health.describe(),
-                    operations=OPERATIONS,
-                ),
+        self.before = health = self.settled_health()
+        if not health.heating:
+            if self.beyond_repair(health):
+                return self.not_updated(
+                    tag,
+                    "refused",
+                    msg(
+                        "update.stack_unhealthy",
+                        release=tag,
+                        state=health.describe(),
+                        operations=OPERATIONS,
+                    ),
+                )
+            ctx.warn(
+                f"The installed release {from_label} is {health.describe()}. {tag} may repair it: "
+                "going on, with the way back to where it is now."
             )
+        elif health.parts:
+            ctx.say(f"Not in order, but not needed by the heating: {join(health.problems, '; ')}.")
         try:
             has_token = read_token(ctx.paths) is not None
         except CaveError as error:
@@ -1220,6 +1258,44 @@ class _Update:
             ctx.say(f"{note}.")
             self.notes.append(note)
         return self.switch(tag, to_commit, from_commit, from_label)
+
+    def settled_health(self) -> Health:
+        """The running stack; one that something is wrong with gets ``SETTLE`` seconds first,
+        unless nothing runs or Docker does not say what does."""
+        health = check_health(self.ctx)
+        if health.heating or not health.running:
+            return health
+        return wait_healthy(self.ctx, timeout=SETTLE, enough=lambda found: found.heating)
+
+    def beyond_repair(self, health: Health) -> bool:
+        """What no release can change: Docker does not say what runs; the stack was stopped on
+        purpose, and an update would start it; the applied heating copy is gone, without which no
+        release runs a room."""
+        return (
+            health.running is None
+            or (health.stopped and stopped(self.ctx.paths) is not None)
+            or not self.ctx.paths.heating_applied.is_file()
+        )
+
+    def forget_repairs(self) -> None:
+        """The installed release is healthy (again): what failed while it was not is worth another
+        try, once, like any release. Saved with the run's outcome."""
+        failed = self.record.failed
+        over = [tag for tag, why in failed.items() if why.get("over") == _releases.OVER_UNHEALTHY]
+        if over and check_health(self.ctx).heating:
+            for tag in over:
+                del failed[tag]
+            self.ctx.say(
+                f"The installed release is healthy again: {', '.join(sorted(over))} is no longer "
+                "skipped."
+            )
+
+    def note_failed(self, tag: str, reason: Text) -> None:
+        """Remember that ``tag`` failed: skipped from now on (``_releases.installable``)."""
+        failure = {"time": state.now(), "reason": reason}
+        if not self.before.heating or (self.record.switch and self.record.switch.repairs):
+            failure["over"] = _releases.OVER_UNHEALTHY
+        self.record.failed[tag] = failure
 
     def still_postponed(self) -> bool:
         """A thermostat is held: whether the update still waits for it, at most ``HELD_AT_MOST``
@@ -1381,6 +1457,9 @@ class _Update:
                     messages,
                 )
         self.plan = planning.plan(ctx, release_ctx, release_dir, installed, commit)
+        if not self.before.heating:
+            why = "the stack that runs is not healthy"
+            self.plan = planning.whole(self.plan.services, why)
         ctx.say(f"What the switch to {tag} restarts: {self.plan.describe()}")
         return None
 
@@ -1450,7 +1529,14 @@ class _Update:
         plan = self.plan
         restarts = None if plan is None or plan.whole else list(plan.restart)
         switch = state.Switch(
-            state.BEFORE_SWITCH, from_commit, from_label, tag, to_commit, restarts=restarts
+            state.BEFORE_SWITCH,
+            from_commit,
+            from_label,
+            tag,
+            to_commit,
+            restarts=restarts,
+            unwell=self.before.parts,
+            repairs=not self.before.heating,
         )
         record.switch = switch
         record.last_switch = {"release": from_label, "commit": from_commit}
@@ -1470,7 +1556,13 @@ class _Update:
 
         record.failed.pop(tag, None)
         record.previous = {"release": from_label, "commit": from_commit}
-        head = msg("installed.head", release=tag, before=from_label)
+        if switch.repairs:
+            head = msg("installed.head_repaired", release=tag, before=from_label)
+        elif self.after.healthy:
+            head = msg("installed.head", release=tag, before=from_label)
+        else:
+            head = msg("installed.head_heating", release=tag, before=from_label)
+        self.note_unwell(self.after)
         if switch.restarts is None:
             told = msg("installed.snapshot", head=head, snapshot=switch.snapshot)
         elif not switch.restarts:
@@ -1548,15 +1640,35 @@ class _Update:
                 return msg("reason.start_failed", release=tag, cause=_tail(started))
         self.tell("starting")
         ctx.say("Waiting until healthy ...")
-        health = wait_healthy(ctx, timeout=self.args.timeout, interval=HEALTH_POLL)
-        if not health.healthy:
+        health = wait_healthy(
+            ctx,
+            timeout=self.args.timeout,
+            interval=HEALTH_POLL,
+            enough=lambda found: not self.blocking(found),
+        )
+        blocking = self.blocking(health)
+        if blocking:
             return msg(
                 "reason.not_healthy",
                 release=tag,
                 seconds=self.args.timeout,
-                problems=join(health.problems, "; "),
+                problems=join(blocking, "; "),
             )
+        self.after = health
         return None
+
+    def blocking(self, health: Health) -> tuple[Text, ...]:
+        """What is wrong with the stack that the switch in flight may not end with, on the new
+        release or on the way back (``Health.blocking``). When the release from before was not
+        healthy, only what the heating needs counts: which of the other parts were in order is
+        not known then."""
+        switch = self._switch()
+        return health.blocking(None if switch.repairs else switch.unwell)
+
+    def note_unwell(self, health: Health) -> None:
+        """Tell what is not in order although the update ended well."""
+        if not health.healthy:
+            self.notes.append(msg("update.unwell", problems=join(health.problems, "; ")))
 
     # ------------------------------------------------------------------------- the way back
     def restart_previous(self, reason: Text) -> int:
@@ -1576,12 +1688,21 @@ class _Update:
         problems = self.check_out_previous()
         started, health = self.start()
         head = msg("stopped.head", release=switch.to_release, reason=reason)
-        if started and health.healthy and not problems:
+        if started and not self.blocking(health) and not problems:
+            self.note_unwell(health)
             return self.conclude(
                 switch.to_release,
                 "not-updated",
                 NOT_UPDATED,
                 msg("stopped.unchanged", head=head, previous=switch.from_label),
+            )
+        if self.as_before(started, health, problems):
+            self.note_failed(switch.to_release, reason)
+            return self.conclude(
+                switch.to_release,
+                "not-updated",
+                NOT_UPDATED,
+                self.not_repaired(head, health),
             )
         return self.broken(head, started, health, problems, retry=not started)
 
@@ -1596,7 +1717,7 @@ class _Update:
         ctx.warn(f"Update to {switch.to_release} failed: {reason}. Rolling back.")
         switch.phase = state.ROLLING_BACK
         if switch.to_release not in record.failed:
-            record.failed[switch.to_release] = {"time": state.now(), "reason": reason}
+            self.note_failed(switch.to_release, reason)
         self.save_quietly()
 
         problems: list[Text] = []
@@ -1654,10 +1775,14 @@ class _Update:
         started, health = self.start()
         # Keep the update in flight, so that the next run (boot, ExecStopPost, the next night,
         # `--recover`) tries the way back again, when the snapshot is still to be put back or
-        # nothing runs.
-        retry = not started or (switch.snapshot is not None and not switch.restored)
+        # nothing runs. After an attempt to repair, a release that does not start does not keep it
+        # in flight: that is where it was, and a newer release may be what starts.
+        retry = (not started and not switch.repairs) or (
+            switch.snapshot is not None and not switch.restored
+        )
         head = msg("failed.head", release=switch.to_release, reason=reason)
-        if started and health.healthy and not problems:
+        if started and not self.blocking(health) and not problems:
+            self.note_unwell(health)
             if switch.snapshot is None:
                 what = msg("rollback.no_snapshot", previous=switch.from_label)
             else:
@@ -1670,7 +1795,30 @@ class _Update:
                 ROLLED_BACK,
                 msg("rollback.done", head=head, what=what, release=switch.to_release),
             )
+        if self.as_before(started, health, problems):
+            return self.conclude(
+                switch.to_release,
+                "not-repaired",
+                ROLLED_BACK,
+                self.not_repaired(head, health),
+            )
         return self.broken(head, started, health, problems, retry=retry)
+
+    def as_before(self, started: bool, health: Health, problems: list[Text]) -> bool:
+        """The way back of an attempt to repair is complete, and the release from before runs as
+        it did: not healthy."""
+        return self._switch().repairs and started and not health.stopped and not problems
+
+    def not_repaired(self, head: Text, health: Health) -> Text:
+        switch = self._switch()
+        return msg(
+            "rollback.as_before",
+            head=head,
+            previous=switch.from_label,
+            problems=join(health.problems, "; "),
+            release=switch.to_release,
+            operations=OPERATIONS,
+        )
 
     def finish_interrupted(self) -> int:
         switch = self._switch()
@@ -1715,8 +1863,10 @@ class _Update:
         dirty = _server.git(ctx, "status", "--porcelain", "--untracked-files=no")
         if not dirty.ok or dirty.stdout.strip():
             return None
-        if not check_health(ctx).healthy:
+        health = check_health(ctx)
+        if self.blocking(health):
             return None
+        self.note_unwell(health)
         switch.restored = True
         if switch.snapshot is not None:
             self.cleanup = lambda name=switch.snapshot: state.discard_after_restore(ctx, name)
@@ -1927,7 +2077,7 @@ class _Update:
         self, tag: str | None, outcome: str, message: Text, remember: bool = False
     ) -> int:
         if remember and tag is not None:
-            self.record.failed[tag] = {"time": state.now(), "reason": message}
+            self.note_failed(tag, message)
         return self.conclude(tag, outcome, NOT_UPDATED, message)
 
     def no_op(self, message: str, make_dashboard: bool = False) -> int:

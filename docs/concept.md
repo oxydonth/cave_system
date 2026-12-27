@@ -356,6 +356,9 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   Home Assistant's `components` list is not enough: it names an integration once its `async_setup` has run, also when the set-up of its entry then failed.
   An update whose integration is listed but did not set up is therefore rolled back.
   Without the token, recovery mode cannot be told from normal operation.
+  **Two levels.** All of this is "healthy", for `status`, `watch`, `up`, `restart`, `bootstrap` and a restore.
+  An update decides by less: *what the heating needs*, which is all of it except the optional integrations (an entry that is not loaded, an applied copy refused) and the service `wmbusmeters`, which only reads for the costs.
+  A part the heating does not need is told like any other problem, and in an update it counts only when it was in order before (section 9).
 - **Notifications from scripts.** A call to `script.cave_notify` (section 6) over Home Assistant's REST API; if that script does not exist yet, `persistent_notification.create`.
   The script's fields are `title` and `message`, and, optional, `notification_id`, `copy`, `actions` (the buttons of section 6), `tag` (the phone app's tag, section 6) and `later` (the copy may wait for the daily summary, section 6); `script.cave_notify_clear`, with the optional fields `notification_id`, `tag` and `notify_service`, removes such a notification again (section 6); `cave` uses `title` and `message`, and `later: true` for two results only: a backup whose message is made of nothing but `backup.written` and, where they apply, `backup.pruned`, `backup.copied` and `backup.same_directory`, and an update that ended as installed with neither a note nor an unwritten record.
   Every other message of `cave`, and `persistent_notification.create`, is sent without it; a script that does not know the field ignores it.
@@ -611,11 +614,11 @@ The run:
 4. **An install waits for the lock**, at most 30 minutes, saying `waiting` and the holder in the last request; a request pressed during a backup is installed after it.
    If the lock is still held then, nothing is installed and the last request says which command held it.
 5. **An install updates as section 9 does**, whatever `CAVE_AUTO_UPDATE` says, to exactly the release in the request, and only if it is the release `cave update` would choose now.
-   A request for a release that is not newer than the installed one, that failed before, that is not a release on `main` among the tags the server has fetched, or that is older than the release an update would choose among them (`a newer release is offered now`) is refused when it is taken, as the last rule of step 2, before it waits for the lock: nothing is fetched or locked for it.
+   A request for a release that is not newer than the installed one, that failed before, that is not a release on `main` among the tags the server has fetched, or that is older than the release an update would choose among them (`a newer release is offered now`), or older than one that failed while the installed release was not healthy (section 9), is refused when it is taken, as the last rule of step 2, before it waits for the lock: nothing is fetched or locked for it.
    The last of these (work package 44) keeps a request repeated after it changed nothing, which no longer counts for the spacing, from fetching again: it fetches once for each release that appears.
    Once the lock is held and the tags are fetched, a newer release that has appeared since the button was shown means that nothing is installed (`not-updated`), and the release file then offers it.
    The request never forces, never installs an older release, a release that failed or anything that is not a release on `main`, and passes nothing of its content to any command: its `release` is only compared with the releases the server itself has listed.
-   Everything else is section 9 unchanged: an interrupted update is finished first and the request is then not installed; an unfinished restore, a stack that is not healthy, local changes, a thermostat held by `cave device-check` (for at most three days, section 9) or a check that fails stop it before anything is touched; a failed switch is rolled back and the release remembered as failed.
+   Everything else is section 9 unchanged: an interrupted update is finished first and the request is then not installed; an unfinished restore, a stack in a state that no release changes (section 9), local changes, a thermostat held by `cave device-check` (for at most three days, section 9) or a check that fails stop it before anything is touched; a failed switch is rolled back and the release remembered as failed.
 6. **Reports** every outcome of an install through the notification contract of section 4.5, also those that the nightly run writes to the journal only (up to date, skipped), because a person pressed the button and waits; and the alerts of section 4.5 as for every update.
    A check notifies nothing: its result is in the entry.
 
@@ -2740,12 +2743,15 @@ flowchart LR
   The date orders the releases, so a tag dated more than a day ahead is no release: the release job fails while there is one, naming it, and a server leaves it out by its own clock and names it.
 - **Deployment:** a systemd timer on the server runs `cave update` at night. Holding the lock, it fetches tags and looks for a newer release. Then, in this order:
   1. *Before anything is touched.*
-     It checks that the running stack is healthy and does not update an unhealthy one.
+     It looks at the running stack.
+     An installed release that is not healthy, in what the heating needs (4.5, "Two levels") and after two more minutes, does not hold a newer one back, which may be what repairs it: the update goes on as always, and the whole stack restarts.
+     It stops only at what no release changes: Docker does not say what runs, the stack was stopped on purpose, or the applied `heating.yaml` is missing.
      It exports the new release into a temporary directory, pulls the new images named there, and validates both the Home Assistant configuration and the applied `heating.yaml` with the new release in the new image.
      A failure here costs no downtime.
      Last, it asks whether a thermostat is held (section 5.5) and then waits for the next run, so that the switch does not stop Home Assistant under a `cave device-check`; when every run has found one held for more than three days, which no check lasts, it goes on and says so: the restart ends the hold and the controller sends the room's target.
   2. *The switch.*
-     It stops the services that run something the release changes, takes a snapshot of their state, which is consistent because nothing is writing it, checks out the release, starts those services, and waits for the stack to be healthy as defined in 4.5. A service runs its image, its Compose definition and the files of the checkout mounted into it (4.2); the update compares these by content (the image the running container was made from against the release's after the pull; Compose's resolved definition; Git's entries of the mounted paths; Compose's hash of the definition on the container against the checkout's now) and lets a service for which none differs keep running.
+     It stops the services that run something the release changes, takes a snapshot of their state, which is consistent because nothing is writing it, checks out the release, starts those services, and waits for the stack to be healthy as defined in 4.5: everything the heating needs, and every other part that was in order before; one that was not may stay so, and the message names it.
+     A service runs its image, its Compose definition and the files of the checkout mounted into it (4.2); the update compares these by content (the image the running container was made from against the release's after the pull; Compose's resolved definition; Git's entries of the mounted paths; Compose's hash of the definition on the container against the checkout's now) and lets a service for which none differs keep running.
      A service that depends on a restarted one, or shares a part of the state with one, restarts too.
      Paths are compared as the system reads them (`/var/lib/cave/` and `/var/lib//cave` are `/var/lib/cave`).
      When it is not sure (a service added or removed, a change outside the services in the Compose file, a construct the comparison does not follow, a container not as Compose made it, a service to restart that mounts what a snapshot of its part of the state would not hold, other than a read-only mount from outside the checkout and the state such as the host's D-Bus, anything it cannot find out), or when `CAVE_UPDATE_RESTART=all` is set (4.2), it stops and snapshots the whole stack, as every update did before work package 47 (10 December 2026).
@@ -2754,6 +2760,8 @@ flowchart LR
      It stops the whole stack, restores the snapshot, if one was taken, and the previous release, and starts that.
      A service that kept running ran the previous release's content all along, and its state is its own, current one; every other service's is the state from before the update.
      If even that is not healthy, it leaves the previous release running and says so.
+     A previous release that was not healthy before the update either runs again as it did (exit status 2): that is where the server was.
+     The release is then recorded as failed over one that is not healthy, and while that is so, only a release newer than it is tried, not those before it; once the installed release is healthy, the record goes and the release gets one more try.
 
   Every outcome is reported as a notification.
   A release that failed is remembered and not tried again until a newer one appears or `cave update --force` is run.

@@ -425,15 +425,22 @@ _add(
     "Version {chosen}. Nichts wurde geändert. Home Assistant bietet jetzt {chosen} an: Öffne den "
     "Eintrag noch einmal, lies die Versionshinweise und tippe auf Installieren.",
 )
+_add(
+    "request.waits",
+    "Not updated: Home Assistant asked for {target}, but {failed}, which is newer, failed while "
+    "the installed release was not healthy. Until that one is healthy, only a release newer than "
+    "{failed} is installed. Nothing was changed.",
+    "Nicht aktualisiert: Home Assistant wollte {target}. Die neuere Version {failed} ist aber "
+    "fehlgeschlagen, während die installierte nicht in Ordnung war. Bis sie wieder in Ordnung ist, "
+    "wird nur eine Version installiert, die neuer ist als {failed}. Nichts wurde geändert.",
+)
 _add("update.no_tag", "Not updating to {release}: {cause}", "Kein Update auf {release}: {cause}")
 _add(
     "update.stack_unhealthy",
-    "Not updating to {release}: the running stack is {state}. An unhealthy stack is left alone, "
-    "because a rollback could only return to it. Nothing was changed. See {operations}, 'The "
-    "running stack is not healthy'.",
-    "Kein Update auf {release}: Das laufende System ist {state}. Solange etwas nicht in Ordnung "
-    "ist, wird nicht aktualisiert, denn bei einem Fehler ginge es nur in diesen Zustand zurück. "
-    "Nichts wurde geändert. Siehe {operations}, 'The running stack is not healthy'.",
+    "Not updating to {release}: the running stack is {state}. A newer release cannot change "
+    "that. Nothing was changed. See {operations}, 'The running stack is not healthy'.",
+    "Kein Update auf {release}: Das laufende System ist {state}. Daran kann eine neuere Version "
+    "nichts ändern. Nichts wurde geändert. Siehe {operations}, 'The running stack is not healthy'.",
 )
 _add(
     "update.no_token",
@@ -598,6 +605,21 @@ _add(
     "{release} installiert (vorher {before}); alles läuft.",
 )
 _add(
+    "installed.head_heating",
+    "Installed {release} (was {before}); the heating runs.",
+    "{release} installiert (vorher {before}); die Heizung läuft.",
+)
+_add(
+    "installed.head_repaired",
+    "Installed {release} over {before}, which was not healthy; the heating runs again.",
+    "{release} installiert. {before} davor war nicht in Ordnung, jetzt läuft die Heizung wieder.",
+)
+_add(
+    "update.unwell",
+    "not in order, but the heating does not need it: {problems}",
+    "Nicht in Ordnung, aber für die Heizung nicht nötig: {problems}",
+)
+_add(
     "installed.snapshot",
     "{head} The snapshot of the state from before the update is kept as {snapshot}.",
     "{head} Die Daten von vor dem Update bleiben als {snapshot} erhalten.",
@@ -707,6 +729,17 @@ _add(
     "`sudo ./cave update --force` is run.",
     "{head} Zurückgesetzt: {what}. {release} wird übersprungen, bis eine neuere Version "
     "erscheint oder `sudo ./cave update --force` ausgeführt wird.",
+)
+_add(
+    "rollback.as_before",
+    "{head} The release before it, {previous}, was not healthy either and runs again as it did: "
+    "{problems}. {release} is not tried again until {previous} is healthy, a newer release appears "
+    "or `sudo ./cave update --force` is run. See {operations}, 'The installed release does not "
+    "work'.",
+    "{head} Die Version davor, {previous}, war auch nicht in Ordnung und läuft wieder wie zuvor: "
+    "{problems}. {release} wird erst wieder versucht, wenn {previous} in Ordnung ist, eine neuere "
+    "Version erscheint oder `sudo ./cave update --force` ausgeführt wird. Siehe {operations}, "
+    "'The installed release does not work'.",
 )
 _add(
     "rollback.not_put_back",

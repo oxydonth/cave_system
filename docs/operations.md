@@ -43,7 +43,10 @@ Find the start of the message in the left column.
 | `Not updating to v… now: \`cave device-check\` holds …` | A device check held a thermostat when the update was about to stop the stack, which would have spoiled the check. Asked right before the switch, after every other check passed. | Unchanged. Not remembered as failed. | Nothing; the next run tries again. Run `cave device-check` by day. A check that was killed leaves its hold until the hold ends by itself (at most four hours). |
 | `Not updating to v… automatically: there is no script token yet` (journal only: without the token the notification cannot reach Home Assistant either) | Nightly updates start only once `./cave bootstrap` has created the script token; see [Without the script token](#without-the-script-token). | Unchanged. | Run `./cave bootstrap`. |
 | `Not updating to v…: cannot read the script token` / `… is not a single line of printable characters` | The script token file is unreadable or damaged. | Unchanged. | Remove `/var/lib/cave/homeassistant/.cave/token` and run `./cave bootstrap` again. |
-| `Not updating to v…: the running stack is not healthy` | The update found the running system unhealthy before it touched anything, and left it alone. | As before the update, still unhealthy. | See [The running stack is not healthy](#the-running-stack-is-not-healthy). |
+| `Not updating to v…: the running stack is … A newer release cannot change that.` | The stack is not healthy in a way that no release changes: it was stopped on purpose (`down`, `--no-start`), Docker does not say what runs, or the applied `heating.yaml` is gone. | As before the update. | See [The running stack is not healthy](#the-running-stack-is-not-healthy). |
+| `Installed v… over v…, which was not healthy; the heating runs again.` | The installed release was not healthy, and the newer one repaired it. | Fine. The snapshot named is of the state from before. | Nothing, or read the note about what is still not in order. |
+| `Installed v… (was v…); the heating runs. … Note: not in order, but the heating does not need it: …` | The new release runs. A part the heating does not need (an optional file refused, its integration not loaded, the allocators' radio) is not in order, and was not before either. | The heating runs; the part named does not. | See [The running stack is not healthy](#the-running-stack-is-not-healthy) for the part. |
+| `Update to v… failed: …. The release before it, v…, was not healthy either and runs again as it did: …` | The installed release was not healthy, and the newer one did not repair it. | As before the update: still not healthy. The newer release, and those before it, are not tried again while that is so. | See [The installed release does not work](#the-installed-release-does-not-work). |
 | `Not updating to v…: the checkout … has local changes` | Someone edited files in `/opt/cave`. | Unchanged. | See [Local changes](#local-changes). |
 | `Not updating to v…: the snapshot needs about … MiB` | Not enough disk space for the safety copy, measured after the new images were pulled. | Unchanged. | Free space on the disk that holds `/var/lib/cave`: old files in `/var/backups/cave`, `/var/lib/cave/.cave/ops/before-restore-*` left by a restore that finished (never while `status` shows an unfinished restore: the directory named in `/var/lib/cave/.cave/ops/restore.json` is then the only copy of the state from before), images: the update removes the images of this system's repositories that no kept release needs by itself ([Old images](#old-images)), so `sudo docker image ls` should show at most two or three versions of each of them; images of other repositories are yours to remove. The next night tries again. |
 | `Not updating to v…: pulling its images failed`, `Could not fetch releases` or `Could not list the releases` | No internet, GitHub or the image registry unreachable (the pull is tried up to three times, 10 and 30 seconds apart, but only once when the registry does not have an image the release names or the hour for the pull is used up; the log shows each try), or Git could not read the checkout. | Unchanged. | Nothing; the next night tries again. If it repeats for days, check the internet connection, and whether the service user can fetch (`sudo -u cave -H git -C /opt/cave fetch`). |
@@ -280,6 +283,7 @@ The title is `<server>: <what happened>`:
 | `no look for a new release for 3 days` | `cave watch`, at once | `journalctl -u cave-release-check.service` says why: no internet, GitHub does not answer; or `systemctl status cave-release-check.timer cave-update.timer` shows that they do not run (`sudo /opt/cave/scripts/provision-host.sh` installs them; a timer you disabled stays disabled). |
 | `no newer release waits any more`, `new releases are looked for again` | `cave watch` | Nothing. |
 | `update rolled back` | `cave update` | As for its notification: nothing urgent. |
+| `an update did not repair the stack` | `cave update` | [The installed release does not work](#the-installed-release-does-not-work). |
 | `update failed, act now` | `cave update` | Read its notification (or `journalctl -t cave`): the rows "NOT healthy", "NOTHING IS RUNNING" and "the way back was not clean" above. |
 | `restored stack not started`, `restored stack not healthy` | `cave update` (a restore's owed start), `cave restore` | `sudo -u cave ./cave status`; the boot tries a start that is owed again. A restore whose stack is not healthy can be undone: `sudo ./cave restore --undo`. |
 | `restored copy rejected` | `cave restore` | The row of `This release's validator REJECTS` above. |
@@ -418,7 +422,14 @@ share (concept section 4.5):
    newer than the installed one. A release that failed before is skipped: the newest release
    between it and the installed one that has not failed is installed instead, and nothing
    happens if there is none (`--force` takes the newest, failed or not).
-2. **Before anything is touched:** the running stack must be healthy; the checkout must have no
+2. **Before anything is touched:** the running stack is looked at. An installed release that is not
+   healthy (after two more minutes, in case it is only starting) does not hold a newer one back,
+   which may be what repairs it: see [The installed release does not
+   work](#the-installed-release-does-not-work). What no release can change does: Docker does not
+   say what runs, the stack was stopped on purpose, or the applied `heating.yaml` is gone. A part
+   the heating does not need that is not in order (an optional file such as `bins.yaml` or
+   `dwd.yaml` refused by its integration, the allocators' radio) does not hold a release back
+   either; the message names it. The checkout must have no
    local changes; the script token must exist (for the nightly run, see below). The new release
    is exported to a temporary directory (`/var/lib/cave/.cave/ops/tmp`); its Compose file must
    accept this server's `.env` and `compose.override.yaml`; its container images are pulled
@@ -464,6 +475,9 @@ share (concept section 4.5):
      writes to it, check out the release, start it.
 
    Either way it waits up to 15 minutes until the stack is healthy, asking every 2 seconds.
+   Healthy means here: everything the heating needs, and every other part that was in order before
+   the update. So a release that refuses an optional file the previous one took is rolled back, and
+   one that refuses a file the previous one refused too is not.
 4. **If the switch fails:** stop the whole stack (a second try after 10 seconds), put back the
    snapshot, if one was taken, and the previous release, start the whole stack and wait until it
    is healthy. A service that kept running had run the previous release's content all along, so
@@ -648,7 +662,7 @@ Per outcome of the update run (the exit status in brackets):
 | Up to date, or the newest release failed before and is skipped (0) | Yes, unless the last update ended with exit status 3 | The running release's; the previous; the last switch's starting point |
 | Automatic updates off, `--auto` (0) | No | All |
 | Not updated before anything was touched: no release list, a check failed or could not run, the download failed, local changes, no token, no room for the snapshot, `device-check` holds a thermostat (1) | Yes, if the stack is healthy; the new release's downloaded images go and are downloaded again next time | The running release's; the previous; the last switch's starting point |
-| Not updated: the running stack is not healthy (1) | No (not healthy) | All |
+| Not updated: the running stack is not healthy, and a release cannot change that (1); or not repaired by a newer release (2) | No (not healthy) | All |
 | Not updated: a restore is unfinished (1) | No | All |
 | Not updated: another command holds the lock (1) | No (it never ran) | All |
 | Stopped before the switch, running again unchanged (1) | Yes | The running release's (the switch's starting point); the previous |
@@ -713,8 +727,9 @@ reported.
 | `sudo ./cave restore --undo [--data DIR] [--no-start]` | Puts back the state from before a restore that stopped half-way, or that put its state in place but did not start the stack; see [A restore that cannot finish](#a-restore-that-cannot-finish). |
 
 `update` exits with 0 (installed, or nothing to do), 1 (not updated, the previous release runs as
-before), 2 (the release failed and was rolled back; the previous release runs, healthy) or 3 (the
-previous release is not back healthy, or nothing runs: act now).
+before), 2 (the release failed and was rolled back; the previous release runs, healthy, or as it
+did before the update if it was not) or 3 (the previous release is not back healthy, or nothing
+runs: act now).
 
 ### One file system
 
@@ -1060,10 +1075,14 @@ set it up again afterwards.
 
 ### The running stack is not healthy
 
-The update did nothing, because a rollback could only return to this unhealthy state. Find out
-why: `sudo -u cave ./cave status`, `sudo -u cave ./cave ps`, `sudo -u cave ./cave logs --tail 100
-homeassistant`. Often `sudo -u cave ./cave up` fixes it. Once it is healthy, the next night
-updates as usual.
+Find out why: `sudo -u cave ./cave status`, `sudo -u cave ./cave ps`, `sudo -u cave ./cave logs --tail 100
+homeassistant`. Often `sudo -u cave ./cave up` fixes it. If the release itself is the
+cause, see [The installed release does not work](#the-installed-release-does-not-work).
+
+An update looks at two levels. What the heating needs: the containers, Home Assistant, and
+`cave_heating` with its applied file. And the rest: each optional file with its integration, and
+the allocators' radio. `status` and the watch call the stack not healthy for either; for an update
+only the first level decides, and of the second what was in order before it.
 
 `Home Assistant's config entry of cave_heating is setup_error, not loaded` (or `cave_costs`,
 `cave_garage`, `cave_cooling`, or another state than `setup_error`) means that Home Assistant runs
@@ -1113,6 +1132,23 @@ names it, and the watch alerts "the stack is not healthy". A copy removed while 
 runs is noticed at its next start; until then the heating keeps its rooms, and an update refuses
 with ``Not updating to v…: /var/lib/cave/homeassistant/cave/.applied/heating.yaml does not exist.
 Run `sudo -u cave ./cave apply`. Nothing was changed.``
+
+### The installed release does not work
+
+A release was healthy when it was installed and is not any more: a fault that shows at the next
+restart, on a date or with a stored value; or the notification says that a newer release did not
+repair it.
+
+* **A newer release repairs it, by itself.** The next night, or Install in Home Assistant, or
+  `sudo ./cave update`, installs a newer release over one that is not healthy, with the same checks,
+  the same snapshot and the same way back as always; the whole stack restarts. If the new release is
+  not healthy either, everything is put back as it was before (`an update did not repair the
+  stack`), and it is not tried again every night: while the installed release is not healthy, only
+  a release newer than the failed one is tried. Once the installed release is healthy again, the
+  failed one gets one more try, because its failure said little about it. `sudo ./cave update
+  --force` tries the newest at once.
+* **A fault outside the release** (the network, the thermostats' box, a full disk, a token) is
+  repaired by no release: [The running stack is not healthy](#the-running-stack-is-not-healthy).
 
 ### Local changes
 

@@ -20,7 +20,7 @@ import datetime
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 TAG_PATTERN = "v*"
@@ -97,17 +97,29 @@ def newest(names: Iterable[str], today: datetime.date) -> Version | None:
     return found[-1] if found else None
 
 
+OVER_UNHEALTHY = "unhealthy"
+"""``failed[tag]["over"]``: the release failed while the installed one was not healthy either, which
+says little about it."""
+
+
 def installable(
-    newer: Sequence[Version], failed: Container[str], *, force: bool = False
+    newer: Sequence[Version], failed: Mapping[str, Mapping[str, str]], *, force: bool = False
 ) -> Version | None:
     """The release an update installs of ``newer`` (the releases on main newer than the installed
     one, newest first): the newest that has not failed, which skips one that failed but still
     installs a release between it and the installed one; with ``force`` the newest. ``None`` when
-    there is none. The one rule of ``cave update``, of a request to install and of the release file
-    (``failed`` is the record's, by tag)."""
+    there is none. A release that failed over one that is not healthy (``OVER_UNHEALTHY``) ends the
+    search: the ones before it would be tried night after night on a stack that needs a repair,
+    each with a stop, so only a release newer than it is. The one rule of ``cave update``, of a
+    request to install and of the release file (``failed`` is the record's, by tag)."""
     if force:
         return newer[0] if newer else None
-    return next((version for version in newer if version.tag not in failed), None)
+    for version in newer:
+        if version.tag not in failed:
+            return version
+        if failed[version.tag].get("over") == OVER_UNHEALTHY:
+            return None
+    return None
 
 
 def next_tag(existing: Iterable[str], today: datetime.date) -> str:

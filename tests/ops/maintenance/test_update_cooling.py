@@ -81,12 +81,15 @@ def test_a_home_without_cooling_has_nothing_to_check(server, run_cave):
 def test_with_cooling_applied_a_stack_without_cave_cooling_is_not_healthy(
     server, run_cave, notifications
 ):
-    """Concept section 4.5, "Healthy": while cooling is configured, cave_cooling must be set up,
-    so that an update whose integration does not load is rolled back."""
+    """Concept section 4.5, "Two levels": while cooling is configured, a missing cave_cooling is not
+    healthy, which an update names; missing before it, it does not hold a release back."""
     applied = server.data / "homeassistant" / "cave" / ".applied" / "cooling.yaml"
     applied.write_text(COOLING)
     server.release(NEW)
 
-    assert run_cave("update").code == 1
-    assert "Home Assistant has not set up cave_cooling" in notifications()[0]
-    assert server.stack.ops == []
+    assert run_cave("status").code == 1
+    assert run_cave("update").code == 0
+    [message] = notifications()
+    assert f"Installed {NEW}" in message
+    assert "not in order, but the heating does not need it: " in message
+    assert "Home Assistant has not set up cave_cooling" in message

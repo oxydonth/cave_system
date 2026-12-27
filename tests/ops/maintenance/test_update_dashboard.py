@@ -175,13 +175,13 @@ def test_a_right_dashboard_is_not_made_again(server, run_cave):
 def test_an_update_that_installs_nothing_makes_no_dashboard_even_one_owed(
     server, run_cave, failure
 ):
-    """Refused, a check failed, the download failed, or rolled back: the run's own end does not
+    """Not repaired, a check failed, the download failed, or rolled back: the run's own end does not
     regenerate, not even a dashboard that is owed; the recovery after it does, with the release
     that runs."""
     forget_stamp(server)
     with_new_generator(server)
     if failure == "unhealthy":
-        server.stack.unhealthy.add(FIRST)
+        server.stack.unhealthy.update({FIRST, NEW})
     elif failure == "up":
         server.stack.fail_up.add(NEW)
     else:

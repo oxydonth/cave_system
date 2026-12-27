@@ -1111,3 +1111,76 @@ def test_notify_survives_any_exception_from_home_assistant_code(ctx, write_token
     assert not result.delivered
     assert "RuntimeError" in (result.error or "")
     assert journal == ["Update: ok"]
+
+
+# ----------------------------------------------------------------- the two levels of "healthy"
+def radio_stack(fake_runner, **containers):
+    stack(fake_runner, ["homeassistant", "wmbusmeters"], ps(**containers))
+
+
+def test_a_part_the_heating_does_not_need_is_told_and_leaves_the_heating_well(
+    ctx, fake_runner, fake_ha, write_token
+):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    configure(ctx, fake_ha, *APPLIED)
+    fake_ha.entries["cave_garage"] = ["setup_error"]
+    fake_ha.issues = {("cave_costs", "applied_file_invalid")}
+
+    health = check_health(ctx)
+
+    assert not health.healthy
+    assert len(health.problems) == 2
+    assert health.heating
+    assert health.parts == ["cave_costs", "cave_garage"]
+    assert health.blocking(None) == ()
+    assert health.blocking(["cave_garage", "cave_costs"]) == ()
+    [blocking] = health.blocking(["cave_garage"])
+    assert blocking.startswith("cave_costs refused")
+
+
+@pytest.mark.parametrize("wrong", ["file", "entry", "api", "container"])
+def test_what_the_heating_needs_is_wrong_whatever_else_is(
+    ctx, fake_runner, fake_ha, write_token, wrong
+):
+    write_token()
+    configure(ctx, fake_ha, *APPLIED)
+    fake_ha.issues = {("cave_costs", "applied_file_invalid")}
+    state = "exited" if wrong == "container" else "running"
+    radio_stack(fake_runner, homeassistant=(state, "healthy"), wmbusmeters=("exited", ""))
+    if wrong == "file":
+        fake_ha.issues.add(("cave_heating", "applied_file_invalid"))
+    elif wrong == "entry":
+        fake_ha.entries["cave_heating"] = ["setup_error"]
+    elif wrong == "api":
+        fake_ha.state = "NOT_RUNNING"
+
+    health = check_health(ctx)
+
+    assert not health.heating
+    assert len(health.blocking(None)) == 1
+
+
+def test_the_heating_runs_without_the_radio_of_the_allocators(
+    ctx, fake_runner, fake_ha, write_token
+):
+    write_token()
+    configure(ctx, fake_ha, "cave_heating")
+    radio_stack(fake_runner, homeassistant=("running", "healthy"), wmbusmeters=("restarting", ""))
+
+    health = check_health(ctx)
+
+    assert health.problems == ("wmbusmeters: restarting",)
+    assert health.heating
+    assert health.parts == ["wmbusmeters"]
+
+
+def test_waiting_ends_when_the_verdict_will_do(ctx, fake_runner, fake_ha, write_token, clock):
+    radio_stack(fake_runner, homeassistant=("running", "healthy"), wmbusmeters=("exited", ""))
+
+    health = wait_healthy(ctx, timeout=60.0, enough=lambda found: found.heating)
+
+    assert not health.healthy
+    assert clock.now == 0
+    assert not wait_healthy(ctx, timeout=60.0).healthy
+    assert clock.now >= 60

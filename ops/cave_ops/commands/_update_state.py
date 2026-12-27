@@ -82,13 +82,21 @@ class Switch:
     """The services the switch stops and starts again (``_update_plan``): ``None`` the whole
     stack, as every switch before work package 47; an empty list none, and then no snapshot is
     taken. The way back always stops and starts the whole stack."""
+    unwell: list[str] = field(default_factory=list)
+    """The parts the heating does not need that were not in order before (``Health.parts``): they
+    may stay so, on the new release and on the way back."""
+    repairs: bool = False
+    """The release it started from was not healthy: the way back ends where it was, which is no
+    more than that."""
 
 
 @dataclass
 class UpdateRecord:
     switch: Switch | None = None
     failed: dict[str, dict[str, str]] = field(default_factory=dict)
-    """Releases that failed, by tag: ``{"time": ..., "reason": ...}``."""
+    """Releases that failed, by tag: ``{"time": ..., "reason": ...}``, and ``"over":
+    "unhealthy"`` when the installed release was not healthy either (``_releases.installable``):
+    such an entry goes once it is."""
     last_result: dict[str, Any] | None = None
     """The last run that did something: ``time``, ``outcome``, ``release``, ``message`` and
     ``status``."""
