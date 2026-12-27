@@ -82,12 +82,13 @@ UNIT_FILE
     systemctl enable --now "${UNIT}"
     ;;
   off)
+    # The way out first: whatever goes wrong with the unit, the later parts have their internet.
+    allow
     if [ -e "/etc/systemd/system/${UNIT}" ]; then
       systemctl disable --now "${UNIT}"
       rm -f "/etc/systemd/system/${UNIT}" "${SCRIPT}"
       systemctl daemon-reload
     fi
-    allow
     ;;
   block) block ;;
   *)

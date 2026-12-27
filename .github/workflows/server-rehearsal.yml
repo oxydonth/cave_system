@@ -131,7 +131,7 @@ jobs:
   main:
     name: every part but the watch
     runs-on: ubuntu-24.04
-    # About 23 to 29 minutes (docs/operations.md). The limit is the same for both machines:
+    # About 22 to 28 minutes (docs/operations.md). The limit is the same for both machines:
     # REHEARSAL_LONGEST in tests/server/lib.sh, which keeps the nightly timers away from the run.
     timeout-minutes: 90
     permissions:

@@ -488,6 +488,16 @@ healthy() {
   vm 'cd /opt/cave && sudo -u cave ./cave status > /dev/null'
 }
 
+# no_setup_timed_out: Home Assistant moved on without waiting for nothing until a time-out, of its
+# start's stages or of one integration's or platform's set-up. The lines about slow set-ups and the
+# errors of this start are printed for whoever reads the log.
+no_setup_timed_out() {
+  local log timed_out='Setup timed out|is taking longer than'
+  log=$(vm "sudo cat $(state_dir)/homeassistant/home-assistant.log") || return 1
+  grep -E "${timed_out}|Waiting for integrations|is taking over| ERROR " <<< "${log}" | head -n 60
+  grep -q 'Home Assistant initialized' <<< "${log}" && ! grep -qE "${timed_out}" <<< "${log}"
+}
+
 # remember NAME VALUE / recall NAME: facts that a later part needs.
 remember() {
   printf '%s' "$2" > "${FACTS}/$1"

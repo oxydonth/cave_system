@@ -101,15 +101,6 @@ unplug() {
   vm "sudo bash unplug.sh $1"
 }
 
-# Home Assistant moved on without waiting for an integration until its own time-out. The lines
-# about slow set-ups and the errors of this start are printed for whoever reads the log.
-no_setup_timed_out() {
-  local log
-  log=$(vm "sudo cat ${DATA}/homeassistant/home-assistant.log") || return 1
-  grep -E 'Setup timed out|Waiting for integrations|is taking over| ERROR ' <<< "${log}" | head -n 60
-  grep -q 'Home Assistant initialized' <<< "${log}" && ! grep -q 'Setup timed out' <<< "${log}"
-}
-
 # Whatever happened: traffic out again and the thermostat gone, before part_end.
 clean_up() {
   unplug off
@@ -148,6 +139,8 @@ echo "healthy ${took} s after the reboot; with the internet $(recall reboot-heal
 check "from the machine the outside is refused" from_the_machine shut
 check "and from Home Assistant's container" from_home_assistant shut
 check "and from a container on the stack's network" from_the_stacks_network shut
+check "the block's unit ran without a failure, IPv6 included" \
+  equals active vm 'systemctl is-active rehearsal-unplug.service'
 check "Home Assistant answers" \
   vm 'curl --fail --silent --max-time 30 --output /dev/null http://127.0.0.1:8123/manifest.json'
 check "no set-up of Home Assistant ran into its time-out" no_setup_timed_out
@@ -166,9 +159,9 @@ check "the room goes back to its schedule" \
   call cave_heating/resume_schedule "{\"entity_id\": \"${ROOM}\"}"
 check "without the internet nothing was alerted" equals "${alerts_before}" alert_count
 
-check "let traffic out again" unplug off
+step "let traffic out again" unplug off
 check "the internet is reached from the machine again" wait_until 120 5 from_the_machine open
 check "and from a container on the stack's network" wait_until 60 5 from_the_stacks_network open
-check "the stand-in thermostat is removed" remove_the_thermostat
+step "remove the stand-in thermostat" remove_the_thermostat
 check "the room is as before, without a thermostat" wait_until 60 3 room_is unavailable
 check "cave status exits 0" exits 0 cave status
