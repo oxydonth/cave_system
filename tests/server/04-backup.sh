@@ -18,6 +18,11 @@ remember_the_archive() {
   [ -n "${name}" ] && remember archive-1 "${name}"
 }
 
+the_process_from_inside() {
+  vm_put "${SERVER_TESTS}/walls.py" walls.py &&
+    vm 'sudo python3 -B - /opt/cave/ops < walls.py'
+}
+
 check "the alert receiver has received nothing so far" equals 0 alert_count
 step "start cave-backup.service, as its timer does" vm 'sudo systemctl start cave-backup.service'
 check "the unit ran and exited 0" equals "success 0" unit_outcome cave-backup.service
@@ -32,6 +37,19 @@ check "the archive holds neither the commands' own records nor the lock" \
 check "the archive has its manifest, .env and Home Assistant's storage" \
   equals "data/homeassistant/.storage/core.config_entries env manifest.json" \
   vm "sudo tar -tzf /var/backups/cave/$(recall archive-1) | grep -E '^(manifest\.json|env|data/homeassistant/\.storage/core\.config_entries)\$' | sort | xargs"
+# Root starts SQLite only shut in, and makes no backup when it cannot (ops/cave_ops/commands/
+# _databases.py): that the archive has a whole copy proves that it worked here, with Debian's
+# unshare, setpriv and timeout, on the database Home Assistant was writing.
+check "Home Assistant's database was copied whole, by the process without root" \
+  equals '["homeassistant/home-assistant_v2.db"] []' \
+  vm "sudo tar -xzOf /var/backups/cave/$(recall archive-1) manifest.json | python3 -c 'import json, sys; m = json.load(sys.stdin); print(json.dumps(m[\"databases\"]), m[\"unreadable_databases\"])'"
+check "that process is shut in, seen from inside it, and out of time it calls nothing damaged" \
+  equals "$(printf '%s\n' "Uid 65534 65534 65534 65534" "Gid 65534 65534 65534 65534" "Groups" \
+    "NoNewPrivs 1" "capabilities 0" "root db" "network lo" "parent 1" \
+    "out of time: SQLite was stopped before it was done (status 137)")" \
+  the_process_from_inside
+check "and nothing of its work is left in the backup directory" \
+  equals "" vm "sudo find /var/backups/cave -mindepth 1 -name '.*'"
 check ".cave and its lock are the service user's after root's backup (hardware-acceptance 6.2)" \
   equals "cave cave" vm "sudo stat -c '%U' /var/lib/cave/.cave /var/lib/cave/.cave/lock | xargs"
 check "the service user can apply after root has run (it takes the lock)" exits 0 cave apply
