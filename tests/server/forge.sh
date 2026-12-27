@@ -15,7 +15,8 @@
 #                            a second served repository, published.git, whose main is COMMIT
 #                            with the tag TAG: a release published on GitHub, an ancestor of
 #                            the commit under test (so its objects are in the bundle), for the
-#                            part from-release, which installs it and updates from it
+#                            parts from-release and from-older-release, which install it and
+#                            update from it; it replaces an earlier published.git
 #
 # The URL to clone is git://127.0.0.1/cave_system.git (or git://127.0.0.1/published.git).
 
@@ -89,6 +90,8 @@ case $1 in
   published)
     tag=$2
     commit=$(as_forge git -C "${STAGING}" rev-parse --verify "$3^{commit}")
+    # Anew each time: a second release may be older than the first, which a push would refuse.
+    rm -rf "${PUBLISHED}"
     as_forge git init --quiet --bare --initial-branch=main "${PUBLISHED}"
     as_forge git -C "${STAGING}" push --quiet "${PUBLISHED}" "${commit}:refs/heads/main"
     as_forge git -C "${PUBLISHED}" tag "${tag}" "${commit}"

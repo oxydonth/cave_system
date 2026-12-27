@@ -61,7 +61,7 @@ Find the start of the message in the left column.
 | `Not updating to v…: the snapshot needs about … MiB` | Not enough disk space for the safety copy, measured after the new images were pulled. | Unchanged. | Free space on the disk that holds `/var/lib/cave`: old files in `/var/backups/cave`, `/var/lib/cave/.cave/ops/before-restore-*` left by a restore that finished (never while `status` shows an unfinished restore: the directory named in `/var/lib/cave/.cave/ops/restore.json` is then the only copy of the state from before), images: the update removes the images of this system's repositories that no kept release needs by itself ([Old images](#old-images)), so `sudo docker image ls` should show at most two or three versions of each of them; images of other repositories are yours to remove. The next night tries again. |
 | `Not updating to v…: pulling its images failed`, `Could not fetch releases` or `Could not list the releases` | No internet, GitHub or the image registry unreachable (the pull is tried up to three times, 10 and 30 seconds apart, but only once when the registry does not have an image the release names or the hour for the pull is used up; the log shows each try), or Git could not read the checkout. | Unchanged. | Nothing; the next night tries again. If it repeats for days, check the internet connection, and whether the service user can fetch (`sudo -u cave -H git -C /opt/cave fetch`). |
 | `Not updating to v…: exporting it failed` | The release could not be unpacked into `/var/lib/cave/.cave/ops/tmp` (disk full, or a damaged repository). | Unchanged. | Free space; if it repeats, `sudo -u cave git -C /opt/cave fsck`. |
-| `Not updating to v…: its Compose file does not accept this server's .env and compose.override.yaml` | The new release needs a variable that `.env` lacks, or the local `compose.override.yaml` does not fit it. | Unchanged. Not remembered as failed. | `sudo -u cave ./cave init` (it adds missing variables), check `compose.override.yaml`, then `sudo ./cave update`. |
+| `Not updating to v…: its Compose file does not accept this server's .env and compose.override.yaml` | The new release needs a variable that `.env` lacks, or the local `compose.override.yaml` does not fit it. | Unchanged. Not remembered as failed. | `sudo -u cave ./cave init` (it adds missing variables), check `compose.override.yaml`, then `sudo ./cave update`. If the message names `CAVE_MQTT_HEALTH_PASSWORD`, `CAVE_MQTT_Z2M_PASSWORD` or `CAVE_MQTT_WMBUS_PASSWORD`, `init` does not help: see [A server older than the broker logins](#a-server-older-than-the-broker-logins). |
 | `Not updating to v…: the check_config could not run` / `the validator could not run` | The check in the new image did not run at all: Docker failed, it timed out, or the validator is not in the release (see [Before the validator exists](#before-the-validator-exists)). This says nothing about your configuration. | Unchanged. Not remembered as failed. | Nothing; the next night tries again. If it repeats, look at `journalctl -u cave-update.service`. |
 | `Not updating to v…: its Home Assistant rejects the configuration` | The new release's Home Assistant does not accept the configuration. | Unchanged. The release is skipped from now on. | Nothing urgent. A newer release will be tried automatically. Report the message. |
 | `Not updating to v…: it does not accept the applied heating.yaml` | The new release's validator ran and found an error in your home description. | Unchanged. The release is skipped from now on. | Fix the named room and field in `/var/lib/cave/homeassistant/cave/heating.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
@@ -1737,6 +1737,44 @@ release's update checks the new `compose.yaml` against `.env` and refuses it unt
 login comes first, in a release of its own (step 1), and the client uses it in a later one, once the server has run
 `update` as root with the first (work package 62 did it so).
 
+### A server older than the broker logins
+
+A server on `v2026.12.21.3` or older cannot install a release that gives each client its own login, and
+says so every night: `Not updating to v…: its Compose file does not accept this server's .env and
+compose.override.yaml: … required variable CAVE_MQTT_… is missing a value`. The stack keeps running as
+it is. The advice in that message, `./cave init`, does not help: the installed release's `init` does not
+know these variables. Check out the first release with the logins and update from there.
+These steps were read from the code and not rehearsed.
+
+```sh
+cd /opt/cave
+sudo -u cave git describe --tags                   # note it: the release you have now
+sudo -u cave git checkout --detach v2026.12.21.4   # the refused update has fetched the tags
+sudo -u cave docker compose pull                   # that release's images, while the stack runs
+sudo ./cave update
+sudo -u cave ./cave up                             # once the update says Installed
+```
+
+`update`, run as root from that release, first writes the three passwords into `.env` and their lines into
+the broker's password file, and then updates to the newest release with its checks and its way back, which
+now leads to `v2026.12.21.4`. It pulls only the newest release's images, so without the `pull` a way back
+would download `v2026.12.21.4`'s with the stack stopped. `up` recreates every container, so that none still
+runs what the old release started.
+
+When the update does not say `Installed`:
+
+- A message that begins `Not updating`, `Not updated` or `Could not`: no container was touched, and the old
+  release's containers run beside `v2026.12.21.4`'s files, which they would start with after the next
+  reboot. Go back with `sudo -u cave git checkout --detach <the release you noted>`, then see to the cause
+  ([A notification arrived](#a-notification-arrived-what-now)). The passwords stay in `.env`, so once the
+  cause is gone the old release's own update (`sudo ./cave update`, or the nightly one) can install the
+  newest release, unless the run warned `The broker's logins were not completed`.
+- A message that begins `Update to` (`… stopped before the switch`, `… failed … Rolled back`): what runs
+  now is `v2026.12.21.4`. Leave it checked out. That does not hold when the message says `NOTHING IS
+  RUNNING` or `NOT healthy`, or that the way back was not clean: then follow the section it names
+  ([Nothing is running](#nothing-is-running), [The rollback is not healthy](#the-rollback-is-not-healthy),
+  [The way back was not clean](#the-way-back-was-not-clean)).
+
 ## Restoring a backup
 
 **Restore only with `cave restore`, never with Home Assistant's own restore** (**Settings**, **System**,
@@ -2553,7 +2591,7 @@ real time, on one, every other part on the other. The first four parts, `runner`
 `provision` and `install`, set the machine up and run on both. The other parts share one machine
 because each stands on what the ones before it left: `restore` restores the state an update made,
 `reboot`, `unplugged` and `power-cut` follow on the restored directory, `down-up` lists every alert so far, and
-`repair`, `offsite` and `from-release` start from that home. The job `server rehearsal` judges both machines
+`repair`, `offsite`, `from-release` and `from-older-release` start from that home. The job `server rehearsal` judges both machines
 together (`tests/server/verdict.py`) and is the one check to look at. It is red when a job failed,
 was cancelled or was skipped without a reason that holds, and when a part ran in no job or a
 setup part not on both machines, even if every job is green.
@@ -2579,7 +2617,8 @@ long it took:
 | `watch` | On a machine of its own, right after `install`: Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held, by a release check or another command), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no alert from the installation before. |
 | `repair` | An installed release that stops working later ([The installed release does not work](#the-installed-release-does-not-work)): four more releases, two with a heating that does not start while a file is in Home Assistant's directory. The first is installed by `sudo ./cave update` over `ssh -tt`, whose client is killed when the update says that it stops Home Assistant ([When the SSH connection drops](#when-the-ssh-connection-drops)). That file is written and Home Assistant restarted; `sudo ./cave update --back`, then, with the number of the database's schema raised, `--state keep`, then `--state snapshot`; the next nightly update; the second such release and its fault; the third release, whose broker is never healthy, by hand, with the allocators' receiver in the stack and not plugged in; the fourth release by the nightly update. | The machine ended the session of the cut connection while the record said that the switch was in flight (otherwise the part stops: the cut missed its moment); the update ends by itself with that release installed and healthy, nothing in flight, the outcome in the record and the journal, and no `cave` or `docker compose` process left. Without a choice `--back` names both releases and the snapshot and changes nothing; with it the release from before runs healthy with the state from before (the file gone), today's state is in a snapshot, the checkout is clean, and the nightly update skips the release that was left and the two between. `--state keep` refuses the database with the newer schema and stops nothing. After the third release Home Assistant and the broker run again as they did, not healthy, the receiver's service is named, no way back is left to finish, and `an update did not repair the stack` is the only alert since `down-up`. The fourth release is installed over the stack that is not healthy, which is healthy afterwards, with today's state. |
 | `offsite` | The backup outside the home with Debian 13's `age` and `rclone` as `provision-host.sh --offsite` installs them; the provider is a folder of the machine through rclone's local backend ([offsite.md](offsite.md); work package 75). | No alert since `repair`; nothing of it without `--offsite`; the user and the directories' owners and modes; a key made on a terminal and confirmed; the unit's run uploads, reads back and tests; the upload user can read neither the archive, `.env` nor the key; the journal lacks the key; a changed byte fails the test with one alert and the all-clear follows; a fresh checkout without `.env` fetches the archive byte for byte with the imported key, and it restores onto a new state directory. |
-| `from-release` | Last: the newest release published on GitHub (not a draft or pre-release) that is an ancestor of the commit under test, served by the machine's stand-in for GitHub as a repository of its own; the home of the parts before stopped with its timers; that release cloned into `/opt/cave-published` with its state in `/var/lib/cave-published`, `init`, the pull, `up`, `bootstrap`; the commit under test published on top of it and installed by `sudo ./cave update` (work package 62). | The checkout is the published release, whose `init` made every client's broker login; `Installed …` with the stack healthy, `status` naming the new release and a healthy stack; the containers with their rights and no refused operation in their logs, on the state the published release wrote; the password file with every login and no other; after the update the broker has Home Assistant and the health check each under its own login (since the two containers last started, so also after an update that restarts neither); the access control list in force (Home Assistant's login reads a topic of its own, the health check's does not); a clean checkout without root's files. |
+| `from-release` | The newest release published on GitHub (not a draft or pre-release) that is an ancestor of the commit under test, served by the machine's stand-in for GitHub as a repository of its own; the home of the parts before stopped with its timers; that release cloned into `/opt/cave-published` with its state in `/var/lib/cave-published`, `init`, the pull, `up`, `bootstrap`; the commit under test published on top of it and installed by `sudo ./cave update` (work package 62). | The checkout is the published release, whose `init` made every client's broker login; `Installed …` with the stack healthy, `status` naming the new release and a healthy stack; the containers with their rights and no refused operation in their logs, on the state the published release wrote; the password file with every login and no other; after the update the broker has Home Assistant and the health check each under its own login (since the two containers last started, so also after an update that restarts neither); the access control list in force (Home Assistant's login reads a topic of its own, the health check's does not); a clean checkout without root's files. |
+| `from-older-release` | Last, only in the weekly run and on demand with `older` (below): `from-release` again, from the newest release published at least 30 days ago, but never one before the oldest release that can update directly to the current code (`tests/server/oldest-release.sh`, today `v2026.12.21.4`; that one while it is younger than 30 days), after the stack, checkout and state of `from-release` are removed. The machine's summary names the release, and says when that bound decided. | The same as `from-release`. |
 
 **How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
 for it ([When a release is made](#when-a-release-is-made)); once a week; on every pull request that
@@ -2588,8 +2627,9 @@ changes `ops/`, `cave`, `scripts/`, what an update carries to a server (`compose
 (`custom_components/cave_update/`) or the rehearsal itself; and on demand:
 
 ```sh
-gh workflow run server-rehearsal.yml                       # every part
+gh workflow run server-rehearsal.yml                       # every part but from-older-release
 gh workflow run server-rehearsal.yml -f parts=restore      # the parts up to restore
+gh workflow run server-rehearsal.yml -f older=true         # every part, from-older-release too
 gh run watch                                               # follow it
 ```
 
@@ -2601,6 +2641,15 @@ the durations, every failed assertion and every known finding. The artifacts `se
 and, for the watch's machine, `server-rehearsal-logs-watch` hold the machine's journals,
 `cave status` and the alerts. On `main` they are in the pipeline's run, whose jobs of the rehearsal
 begin with `server rehearsal (main) / `.
+
+**When the part `from-older-release` runs**: in the weekly run and on demand with `older`, not on a
+pull request and not on a push to `main`, whose release waits for the run. Every other run records
+it as `skipped`, and the summary of the job `server rehearsal` says so. A server installs one release
+a night, however many were made since, so it jumps over many; one that was off for weeks jumps over
+hundreds. Its oldest release, the one in `tests/server/oldest-release.sh`, is moved up only in a pull
+request that says why a release cannot be jumped over; so a change that a server on it cannot install
+turns the weekly run red. A server on a release older than it needs [a step by
+hand](#a-server-older-than-the-broker-logins).
 
 **After a catch-up with main**: a pull request has to be up to date with `main` before it is merged,
 so every merge sends the other open pull requests through their checks again. The rehearsal of a
@@ -2664,7 +2713,9 @@ that does not repair the stack, 3 the one that does; measured before its first u
 connection on purpose, which adds no install, only seconds), `update-button` about 7 (three updates, two
 of them rolled back, and Install's 60 seconds without the path unit), `restore` 3, `update` and
 `power-cut` 2 each, `update-broken` and `from-release` 1 to 2 each, and the rest about one or
-less. Each machine's job stops after 90 minutes.
+less. The weekly run and a run with `older` take longer by the part `from-older-release`; how long
+is not measured yet (it does what `from-release` does, and pulls another set of images). Each
+machine's job stops after 90 minutes.
 
 **The time of day**: the machine's nightly timers fire at 02:30 (the backup, plus up to 10
 minutes) and 03:30 (the update, plus up to 15) in its local time. A run at those hours met the

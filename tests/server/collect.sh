@@ -19,7 +19,7 @@ if vm_running && vm true 2> /dev/null; then
     > "${logs}/journal-cave.txt" 2>&1
   vm 'cd /opt/cave && sudo -u cave ./cave status; sudo docker ps -a; sudo docker image ls --digests
       if [ -d /opt/cave-published ]; then
-        echo "--- /opt/cave-published (part from-release)"; cd /opt/cave-published && sudo -u cave ./cave status
+        echo "--- /opt/cave-published (the last of from-release and from-older-release)"; cd /opt/cave-published && sudo -u cave ./cave status
       fi' \
     > "${logs}/status.txt" 2>&1
   vm 'sudo cat /var/lib/cave*/.cave/ops/update.json /var/lib/alert-receiver/alerts.jsonl' \

@@ -23,6 +23,8 @@ WORKFLOW = ROOT / ".github" / "workflows" / "server-rehearsal.yml"
 JOBS = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
 ORDER = verdict.parts_named("PARTS_IN_ORDER")
 SETUP = verdict.parts_named("SETUP_PARTS")
+ON_DEMAND = verdict.parts_named("ON_DEMAND_PARTS")
+OLDER = "from-older-release"
 PULL_REQUEST = "the pull request changes no path the part tests"
 
 
@@ -121,8 +123,113 @@ def skipped_watch() -> dict:
     return needs
 
 
-def judge(needs: dict, wanted: str = "all", event: str = "push") -> verdict.Verdict:
-    return verdict.judge(needs, wanted, event, ORDER, SETUP)
+def judge(
+    needs: dict, wanted: str = "all", event: str = "push", older: bool = False
+) -> verdict.Verdict:
+    return verdict.judge(needs, wanted, event, ORDER, SETUP, ON_DEMAND, older)
+
+
+def older_skipped() -> dict:
+    """``needs`` of a good run that did not ask for the parts on demand."""
+    needs = good()
+    parts = needs["main"]["outputs"]["parts"]
+    needs["main"]["outputs"]["parts"] = parts.replace(f"{OLDER}=PASS", f"{OLDER}=SKIPPED")
+    return needs
+
+
+@pytest.mark.parametrize("event", ["push", "pull_request", "workflow_dispatch"])
+def test_a_run_that_did_not_ask_for_the_older_release_is_good_and_says_it_skipped_it(event):
+    result = judge(older_skipped(), event=event)
+    summary = verdict.render(result)
+
+    assert result.problems == []
+    assert summary.startswith(f"## Server rehearsal: passed (skipped: {OLDER})\n")
+    assert f"| {OLDER} | skipped |" in summary
+    assert f"- {OLDER}: only the weekly run and a run on demand with older=true run it" in summary
+
+
+@pytest.mark.parametrize(("event", "older"), [("schedule", False), ("workflow_dispatch", True)])
+def test_a_run_that_asked_for_the_older_release_may_not_skip_it(event, older):
+    assert judge(older_skipped(), event=event, older=older).problems == [
+        f"the part {OLDER} on the machine main: SKIPPED"
+    ]
+
+
+def test_naming_the_part_on_demand_as_the_last_part_asks_for_it():
+    assert judge(older_skipped(), wanted=OLDER, event="workflow_dispatch").problems == [
+        f"the part {OLDER} on the machine main: SKIPPED"
+    ]
+
+
+def test_a_part_that_is_not_on_demand_may_not_be_skipped():
+    needs = good()
+    parts = needs["main"]["outputs"]["parts"]
+    needs["main"]["outputs"]["parts"] = parts.replace("reboot=PASS", "reboot=SKIPPED")
+
+    assert judge(needs).problems == ["the part reboot on the machine main: SKIPPED"]
+
+
+@pytest.mark.parametrize(("asked", "status"), [("true", 1), ("false", 0)])
+def test_the_command_reads_whether_the_run_asked_for_the_older_release(asked, status):
+    env = {**os.environ, "NEEDS": json.dumps(older_skipped()), "EVENT": "workflow_dispatch"}
+    env.pop("GITHUB_STEP_SUMMARY", None)
+    done = subprocess.run(
+        [sys.executable, "-I", str(SERVER / "verdict.py")],
+        env={**env, "REHEARSAL_PARTS": "all", "REHEARSAL_OLDER": asked},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.returncode == status, done.stdout + done.stderr
+
+
+def test_only_the_weekly_run_and_the_input_older_ask_for_the_older_release():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    triggers = workflow[True]  # YAML reads the key `on` as true
+    asked = triggers["workflow_dispatch"]["inputs"]["older"]
+
+    assert workflow["env"] == {
+        "REHEARSAL_OLDER": "${{ github.event_name == 'schedule' || inputs.older == true"
+        f" || inputs.parts == '{OLDER}' }}}}"
+    }
+    assert (asked["type"], asked["default"]) == ("boolean", False)
+    assert "schedule" in triggers
+    # A push to main comes through ci.yml, which must neither run on a schedule nor pass the input.
+    pipeline = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text("utf-8"))
+    assert "schedule" not in pipeline[True]
+    assert "older" not in pipeline["jobs"]["rehearsal"].get("with", {})
+
+
+@pytest.mark.parametrize("asked", ["true", "false", None])
+def test_lib_runs_a_part_on_demand_only_when_asked_and_hands_on_that_it_skipped_it(tmp_path, asked):
+    env = {**os.environ, "REHEARSAL_DIR": str(tmp_path), "REHEARSAL_PARTS": "all"}
+    env.pop("REHEARSAL_OLDER", None)
+    env.pop("GITHUB_STEP_SUMMARY", None)
+    env.pop("GITHUB_OUTPUT", None)
+    if asked is not None:
+        env["REHEARSAL_OLDER"] = asked
+    done = subprocess.run(
+        ["bash", "-c", f". '{SERVER / 'lib.sh'}'\npart {OLDER}\necho ran"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    output = tmp_path / "output"
+    summary = subprocess.run(
+        ["bash", str(SERVER / "summary.sh")],
+        env={**env, "GITHUB_OUTPUT": str(output)},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    ran = asked == "true"
+    assert ("ran" in done.stdout.splitlines()) is ran
+    assert output.read_text() == f"parts={OLDER}={'PASS' if ran else 'SKIPPED'}\n"
+    assert (f"| {OLDER} | skipped |" in summary) is not ran
+    assert (f"- {OLDER}: only the weekly run" in summary) is not ran
 
 
 def test_a_run_in_which_every_part_passed_is_good():
@@ -224,7 +331,9 @@ def test_the_input_may_leave_out_the_parts_after_the_one_it_names():
     assert judge(needs, event="workflow_dispatch").problems
 
 
-@pytest.mark.parametrize("wanted", ["all", "runner", "restore", "watch", "from-release", "a typo"])
+@pytest.mark.parametrize(
+    "wanted", ["all", "runner", "restore", "watch", "from-release", OLDER, "a typo"]
+)
 def test_lib_and_the_verdict_agree_on_what_the_input_leaves_out(tmp_path, wanted):
     done = subprocess.run(
         [
