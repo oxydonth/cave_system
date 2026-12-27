@@ -803,6 +803,28 @@ before), 2 (the release failed and was rolled back; the previous release runs, h
 did before the update if it was not) or 3 (the previous release is not back healthy, or nothing
 runs: act now).
 
+### When the SSH connection drops
+
+`update`, `backup`, `restore`, `apply`, `up`, `down` and `restart` finish what they began when the
+connection they were started from drops or the terminal is closed. Stopping there would be worse: a
+restore cut off half-way leaves the stack stopped, and an update would go back and record a good
+release as failed. Their output is lost from then on. Log in again and look:
+
+* `sudo -u cave ./cave status` shows an `update`, `backup`, `restore` or `apply` that is still at
+  work (`Running now: …`, with its process number), and afterwards what became of an update or a
+  backup. All three of `update`, `backup` and `restore` also send their notification as always.
+* `apply` says what it did only on the terminal: run it again, which changes nothing that is right
+  already.
+
+To stop one that is still at work, use `sudo kill <process number>`. An update then ends as with
+Ctrl-C: before the switch nothing has changed, during it the previous release comes back, and the
+way back is not interrupted. After a restore that was stopped so, run it again
+([Restoring](#restoring-a-backup)).
+
+The other commands end with the connection: `logs`, `status`, `check`, `bootstrap` (run it again, it
+continues where it stopped), `offsite` started by hand, and `device-check`, which first puts the
+thermostat back and releases it. With `nohup` in front, `device-check` goes on too.
+
 ### One file system
 
 All of `/var/lib/cave` must be on **one file system**: snapshots and restores put state back by
@@ -1386,6 +1408,8 @@ line in that recipe; it keeps the record of failed releases.
 If the server loses power, or the update is killed, the update record says how far it got. The
 next run finishes the job: `cave-recover.service` at boot, the update service itself when it
 stops for any reason, or any later `cave update`. `sudo ./cave update --recover` does it by hand.
+A dropped SSH connection does not interrupt an update
+([When the SSH connection drops](#when-the-ssh-connection-drops)).
 
 Every state an update in flight can be in, the first that fits; "in order" means that every service
 that ran before the update runs and nothing the heating needs is wrong:
