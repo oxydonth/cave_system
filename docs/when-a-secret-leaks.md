@@ -44,8 +44,8 @@ Then see [the list for a phone](#the-rest-for-a-lost-phone).
    [after a new password](#after-a-new-password).
 3. **An administrator's login? Look for what was left behind.** Under **Settings** (**Einstellungen**),
    **People** (**Personen**), tab **Users** (**Benutzer**), delete users you do not know
-   (system users belong to Home Assistant). Under **Devices & services** (**Geräte & Dienste**), **Mobile App**, delete entries you do not know. Both stay after a new
-   password.
+   (system users belong to Home Assistant). Under **Devices & services** (**Geräte & Dienste**),
+   **Mobile App**, delete entries you do not know. Both stay after a new password.
 
 ### The server or its disk is gone
 
