@@ -28,7 +28,7 @@ name: CI
 #
 # Not part of this pipeline: security-scan.yml (work package 53), the scans that ask a
 # vulnerability database, and CodeQL. Their answer changes without the repository changing, so
-# neither `ci-ok` nor the release waits for them; the workflow runs weekly, on demand and on a
+# neither `ci-ok` nor the release waits for them; the workflow runs daily, on demand and on a
 # pull request that changes what it reads.
 #
 # A check with many steps lives in its own file and runs as a step of the job that has what it

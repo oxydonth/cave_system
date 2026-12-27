@@ -24,7 +24,7 @@ projects.
 
 ## How the repository is scanned
 
-Every week, and on each pull request that changes what they read, `.github/workflows/security-scan.yml`
+Every day, and on each pull request that changes what they read, `.github/workflows/security-scan.yml`
 runs pip-audit over the locked Python packages, Grype over the container images, and GitHub's
 CodeQL over the code and the workflows; the pipeline's `lint` runs zizmor over the workflows and
 Ruff's security rules over the code. Every image is pinned by tag and digest. Findings that stay
