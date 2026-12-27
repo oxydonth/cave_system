@@ -54,7 +54,7 @@ from .dry_air import DryAir, DryAirConfig, RoomSpec
 from .dry_air import Reading as DryReading
 from .features import Feature, OptionalFeature
 from .guest_devices import KEY as QUESTION_KEY
-from .guest_devices import NewDevices, new_client
+from .guest_devices import NewDevices, names_by_hash, new_client
 from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestConfig, GuestMode
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
@@ -958,11 +958,11 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
 
 
 class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
-    """The question about a new device (concept section 5.19, G13 to G17), only with
+    """The question about a new phone (concept section 5.19, G13 to G17), only with
     ``guest_mode.ask_new_devices``: without it nothing listens to the registry and nothing is
     stored."""
 
-    name = "the question about a new device"
+    name = "the question about a new phone"
     key = "guest_devices"
     host: HeatingRuntime
 
@@ -1033,8 +1033,8 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
         if devices is None or not host.started:
             return
         now = dt_util.utcnow()
-        if (address := new_client(host.hass, entity_id, now)) is not None:
-            devices.seen(address, now)
+        if (client := new_client(host.hass, entity_id, now)) is not None:
+            devices.seen(client.address, now, phone=client.phone)
             host.evaluate()
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
@@ -1049,7 +1049,9 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
         devices, host = self.instance, self.host
         if devices is None or not host.started:
             return
-        outcome = devices.step(now, host.guest_on)
+        outcome = devices.step(
+            now, host.guest_on, partial(names_by_hash, host.hass, devices.digest)
+        )
         if outcome.clear is not None:
             host.clear_hint(QUESTION_KEY, outcome.clear)
         if outcome.message is None:

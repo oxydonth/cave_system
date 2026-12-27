@@ -335,9 +335,18 @@ TEXTS: Final = {
         "wird.",
     ),
     "guest_question": both(
-        "A new device is on the Wi-Fi. Is a guest staying?",
-        "Ein neues Gerät ist im WLAN. Bleibt ein Gast?",
+        "A new phone is on the Wi-Fi. Is a guest staying?",
+        "Ein neues Handy ist im WLAN. Bleibt ein Gast?",
     ),
+    "guest_question_one": both(
+        "A new phone ({name}) is on the Wi-Fi. Is a guest staying?",
+        "Ein neues Handy ({name}) ist im WLAN. Bleibt ein Gast?",
+    ),
+    "guest_question_many": both(
+        "New phones ({names}) are on the Wi-Fi. Is a guest staying?",
+        "Neue Handys ({names}) sind im WLAN. Bleibt ein Gast?",
+    ),
+    "guest_question_more": both("{names} and {n} more", "{names} und {n} weitere"),
     # --- the summer mode (5.7, S9) ---
     "heating_title": both("Heating", "Heizung"),
     "mean": both("{value} °C", "{value} °C"),
