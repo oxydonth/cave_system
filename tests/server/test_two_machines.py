@@ -195,9 +195,7 @@ def test_only_the_weekly_run_and_the_input_older_ask_for_the_older_release():
 
 
 @pytest.mark.parametrize("asked", ["true", "false", None])
-def test_lib_runs_a_part_on_demand_only_when_asked_and_hands_on_that_it_skipped_it(
-    tmp_path, asked
-):
+def test_lib_runs_a_part_on_demand_only_when_asked_and_hands_on_that_it_skipped_it(tmp_path, asked):
     env = {**os.environ, "REHEARSAL_DIR": str(tmp_path), "REHEARSAL_PARTS": "all"}
     env.pop("REHEARSAL_OLDER", None)
     env.pop("GITHUB_STEP_SUMMARY", None)
@@ -326,7 +324,9 @@ def test_the_input_may_leave_out_the_parts_after_the_one_it_names():
     assert judge(needs, event="workflow_dispatch").problems
 
 
-@pytest.mark.parametrize("wanted", ["all", "runner", "restore", "watch", "from-release", "from-older-release", "a typo"])
+@pytest.mark.parametrize(
+    "wanted", ["all", "runner", "restore", "watch", "from-release", OLDER, "a typo"]
+)
 def test_lib_and_the_verdict_agree_on_what_the_input_leaves_out(tmp_path, wanted):
     done = subprocess.run(
         [
