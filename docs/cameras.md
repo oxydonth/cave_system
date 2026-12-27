@@ -176,6 +176,25 @@ opens the live picture; nothing asks the camera for a picture before that. The s
 nobody is home, and also while somebody is home as long as its detection is on, so that a camera that
 could not be switched off is not hidden. The tile **Camera paused** is on More.
 
+**On the floor plan.** With a [floor plan](dashboard-and-notifications.md#the-plan-view) you can put
+the camera where it stands. Add it to its floor in `plan.yaml`, with the `id` from `cameras.yaml`,
+then `./cave apply`:
+
+```yaml
+    cameras:
+      - {id: hall, at: [720, 60]}
+```
+
+It is a round button that says the same as the card: filled with an eye while the camera is
+**watching**, plain while it is **not watching**, with a pause sign while it is **paused**, and struck
+through with a dashed edge and the words "not reachable" under it (on a phone without the words). A
+tap opens the live picture, as on the card, and never switches the detection or the pause; without
+`live` a tap does nothing. The Plan tab and the page **Plan** in the sidebar always show it, as More
+does. The neon look, which is made for a wall, shows it only when the wall dashboard would.
+Keep the camera at least a sixth of the floor's width away from a lamp or another button: on a small
+phone they overlap otherwise, and a tap on the shared strip opens the live picture. Beside the
+guest-mode button, which is wider, keep a quarter.
+
 **Every user of your dashboard can see the live picture, at any time**, also while you are at home:
 Home Assistant has no rights per device. Give accounts only to people you would give that to, and
 close the camera's own cover (or unplug it) when you do not want to be seen.
@@ -196,7 +215,8 @@ Assistant whose integration makes its pictures with this program. One that uses 
 ## 6. Taking it out
 
 To pause it, switch **Camera paused** on. To remove it, delete the file and apply; the applied copy,
-the cards and the automations go. The motion detection stays as it was last set, so check it in
+the cards and the automations go. If the camera is on the floor plan, take its line out of `plan.yaml`
+before the same `apply`, which otherwise says so and changes nothing. The motion detection stays as it was last set, so check it in
 Ring's app. Then delete the Ring integration in Home Assistant and end its login as below.
 
 ## 7. The checklist

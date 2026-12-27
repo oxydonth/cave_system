@@ -49,6 +49,7 @@ def _render(plan: Path | None) -> dict[str, Any]:
         lamps=HOME / "lamps.yaml",
         laundry=HOME / "laundry.yaml",
         plan=plan,
+        cameras=HOME / "cameras.yaml",
     )
     found: dict[str, Any] = yaml.safe_load(text)
     return found
@@ -96,6 +97,7 @@ def test_the_dashboard_is_the_plan_tabs_card_alone() -> None:
             lamps=HOME / "lamps.yaml",
             laundry=HOME / "laundry.yaml",
             plan=HOME / "plan.yaml",
+            cameras=HOME / "cameras.yaml",
         )
     )
     (tab,) = [view for view in heating["views"] if view["path"] == "plan"]
@@ -154,6 +156,8 @@ def test_a_run_beside_an_owners_plan_yaml_leaves_it_alone(tmp_path: Path) -> Non
     owners.write_text((HOME / "plan.yaml").read_text())
     arguments = [str(HOME / "heating.yaml"), str(tmp_path / "heating.dashboard.yaml")]
     arguments += ["--lamps", str(HOME / "lamps.yaml"), "--laundry", str(HOME / "laundry.yaml")]
+
+    arguments += ["--cameras", str(HOME / "cameras.yaml")]
 
     assert main([*arguments, "--plan", str(owners)]) == 0
 

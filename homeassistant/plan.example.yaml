@@ -2,9 +2,10 @@
 # "The plan view"). Optional: without cave/plan.yaml the dashboard has no Plan tab.
 #
 # Copy this file to cave/plan.yaml in the state directory, draw your rooms in a coordinate system
-# of your own, then run `./cave apply`: it validates the file against heating.yaml, lamps.yaml and
-# laundry.yaml with tools/plan.py and only then makes the tab. The rooms, lamps and machines below
-# are invented; use the ids of your own files. Your geometry does not belong in the repository.
+# of your own, then run `./cave apply`: it validates the file against heating.yaml, lamps.yaml,
+# laundry.yaml, tv.yaml and cameras.yaml with tools/plan.py and only then makes the tab. The rooms,
+# lamps, machines and the camera below are invented; use the ids of your own files. Your geometry
+# does not belong in the repository.
 version: 2
 
 floors:
@@ -39,6 +40,12 @@ floors:
     machines:
       - id: dryer
         at: [120, 450]
+
+    # A camera of cameras.yaml: it shows whether it watches and a tap opens its live picture.
+    # Nothing switches it. Leave the key out in a home without cave/cameras.yaml.
+    cameras:
+      - id: hall
+        at: [660, 60]
 
     labels:                         # free texts
       - at: [60, 560]
