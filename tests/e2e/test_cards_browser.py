@@ -818,6 +818,41 @@ def test_the_camera_is_always_on_the_wall_and_says_what_it_does(browser: Browser
     quiet(card)
 
 
+#: Where the tiles under the record stand, in the order of the document.
+TILES = """all('.acts .act, .acts .lines').filter(e => e.checkVisibility())
+  .map(e => { const b = e.getBoundingClientRect();
+    return [Math.round(b.top), Math.round(b.left)]; })"""
+
+
+@pytest.mark.parametrize("lamps", range(7))
+@pytest.mark.parametrize("tv", [False, True], ids=["no TV", "TV"])
+@pytest.mark.parametrize("name", ["wall", "neon"])
+def test_an_odd_camera_costs_the_neon_look_no_row(
+    browser: Browser, name: str, tv: bool, lamps: int
+) -> None:
+    """In the neon look, whose settings are a tab, it goes beside the mode tile. The order of the
+    document stays the order on the screen."""
+    rows = []
+    for count in (0, 1, 2):
+        config = cards.full_config(name)
+        lamp, camera = config["lamps"][0], config["cameras"][0]
+        config["lamps"] = [lamp | {"entity": f"switch.lamp_{n}"} for n in range(lamps)]
+        config["cameras"] = [camera] * count
+        if not tv:
+            del config["tv"]
+        card = cards.open_card(browser, name, config)
+        found = []
+        for mode in ("auto", "off"):  # the heating's tile is another button while it is off
+            card.js("m => { S('select.cave_home_mode', m); push(); }", mode)
+            places = card.js(TILES)
+            assert places == sorted(places), (count, mode)
+            found.append(len({top for top, _ in places}))
+        assert found[0] == found[1], count
+        rows.append(found[0])
+    more = [n // 2 for n in (0, 1, 2)] if name == "neon" else [0, 1, 1]
+    assert rows == [rows[0] + extra for extra in more]
+
+
 def crowded_wall() -> dict[str, Any]:
     """The wall with the most tiles these tests know: twelve lamps, the TV, "Everything off" and
     "Good night", the heating's and the settings' buttons and two cameras."""
@@ -2788,7 +2823,8 @@ LOOK = """qs => { const drawn = e => [e.tagName, e.getAttribute('icon'), ...[nul
     // display: contents has no box of its own: its children are asked for themselves
     .filter(x => getComputedStyle(x).display === 'contents'
       || x.checkVisibility({visibilityProperty: true})).map(x => x.tagName);
-  return {words: shown.map(e => e.textContent.replace(/\\s+/g, ' ').trim()), visible: shown.map(seen),
+  return {words: shown.map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
+    visible: shown.map(seen),
     named: shown.map(e => e.getAttribute('aria-label')),
     looks: JSON.stringify(shown.flatMap(e => [e, ...e.querySelectorAll('*')].map(drawn)))}; }"""
 
@@ -2863,7 +2899,8 @@ def test_the_neon_plan_shows_every_state_the_plan_shows(browser: Browser, thing:
             looks.append(said.pop("looks") + WORDS + "".join(said["words"]))
             found.append(said)
         assert found[0] == found[1], state
-        assert found[0]["words"] and all(found[0]["visible"]), state
+        assert found[0]["words"], state
+        assert all(found[0]["visible"]), state
     for looks in seen:
         # A room says "Off" in words only, and its words are on every screen.
         drawings = {drawn if thing == "room" else drawn.split(WORDS)[0] for drawn in looks}
@@ -2935,7 +2972,8 @@ def test_the_neon_card_shows_every_state_the_wall_shows(browser: Browser, thing:
             looks.append(said.pop("looks") + "".join(said["words"]))
             found.append(said)
         assert found[0] == found[1], state
-        assert found[0]["words"] and all(found[0]["visible"]), state
+        assert found[0]["words"], state
+        assert all(found[0]["visible"]), state
     for looks in seen:
         assert len(set(looks)) == len(states), thing
 
