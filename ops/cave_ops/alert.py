@@ -370,6 +370,15 @@ class Memory:
     space_alerted: float | None = None
     """When the alert that it has been short for an hour was delivered; ``None`` while none was,
     or once there was room again."""
+    release_watching: float | None = None
+    """When the watch began to look at the releases without a break as long as
+    ``watch.BACKUP_GAP``: neither of their alerts is measured from before it."""
+    release_alerted: float | None = None
+    """When the alert that a newer release has waited for three days was delivered; ``None`` while
+    none was, or once none waited any more."""
+    release_check_alerted: float | None = None
+    """When the alert that nobody has looked for a release for three days was delivered; ``None``
+    while none was, or once somebody looked again."""
     ahead: list[str] = field(default_factory=list)
     """The names of the archives that were seen dated ahead of the clock and are still there: none
     of them counts as a backup, also once the clock has reached its date."""
@@ -410,6 +419,9 @@ def load_memory(paths: Paths, now: float) -> Memory:
         number("offsite_test_alerted"),
         number("space_low"),
         number("space_alerted"),
+        number("release_watching"),
+        number("release_alerted"),
+        number("release_check_alerted"),
         [n for n in ahead if isinstance(n, str) and retention._NAME.fullmatch(n)]
         if isinstance(ahead, list)
         else [],

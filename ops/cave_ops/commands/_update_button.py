@@ -580,6 +580,11 @@ def button_state(ctx: Context) -> ButtonState:
 
 
 # ----------------------------------------------------------------------------- what is offered
+def auto_updates_off(env: dict[str, str]) -> bool:
+    """Whether ``CAVE_AUTO_UPDATE`` leaves installing a release to the owner."""
+    return env.get("CAVE_AUTO_UPDATE", "1").strip().lower() in ("0", "false", "no", "off")
+
+
 def git_lines(ctx: Context, git: Callable[..., Any], *args: str) -> list[str]:
     result = git(ctx, *args)
     if not result.ok:
@@ -798,6 +803,15 @@ def last_checked(paths: Paths) -> str | None:
     current = read_status_file(paths, RELEASE_FILE) or {}
     checked = current.get("checked")
     return checked if isinstance(checked, str) else None
+
+
+def last_checked_at(paths: Paths, now: float) -> float | None:
+    """``last_checked`` in seconds since the epoch; ``None`` when there is none, or it is ahead of
+    ``now`` (``records.ahead_of_clock``)."""
+    moment = _when(last_checked(paths) or "")
+    if moment is None or records.ahead_of_clock(moment.timestamp(), now):
+        return None
+    return moment.timestamp()
 
 
 # ------------------------------------------------------------------------- taking a request
