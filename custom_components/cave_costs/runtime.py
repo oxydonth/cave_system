@@ -5,9 +5,9 @@ Everything it computes comes from the pure modules (``report.py`` and below); th
 keeps the ledger in Home Assistant's storage (rule K10), writes the statistics, and talks to the
 phone and to persistent notifications (rule K11, concept section 15.3). It calls no service of
 the heating, of a thermostat or of any other device (rule K1): its only service calls are the
-notify action named in ``input_text.cave_notify_service``, ``persistent_notification``, and, in
-a home with the daily summary (work package 100), ``script.cave_notify`` and
-``script.cave_notify_clear``.
+notify action named in ``input_text.cave_notify_service`` (through ``cave_push.send`` where that
+integration is there), ``persistent_notification``, and, in a home with the daily summary (work
+package 100), ``script.cave_notify`` and ``script.cave_notify_clear``.
 
 With a ``radio`` block in the configuration (work package 30) it subscribes to the decoded
 telegrams wmbusmeters publishes (concept section 15.9) and records one reading of the source
@@ -98,6 +98,10 @@ SUMMARY_HELPER = "input_text.cave_notify_summary_at"
 _SUMMARY_TIME = re.compile(r"(0[6-9]|1\d|2[01]):[0-5]\d")
 NOTIFY_SCRIPT = "cave_notify"
 CLEAR_SCRIPT = "cave_notify_clear"
+# custom_components/cave_push: its state while it takes messages, and its service.
+PUSH_READY = "cave_push.ready"
+PUSH_DOMAIN = "cave_push"
+PUSH_SEND = "send"
 MOBILE_APP_ACTION = "mobile_app_notification_action"
 REMINDER_ID = "cave_costs_readings_due"
 REFERENCE_ID = "cave_costs_reference_{radiator}"
@@ -1114,10 +1118,11 @@ class CostsRuntime:
                 if again is None and summary:
                     new.append(radiator)
                     continue
-                self.memory.sent[radiator] = month
-                self.memory.postponed.pop(radiator, None)
-                changed = True
-                await self._send_request(target, radiator, month)
+                # Marked only once it is handed over: else it is asked again at the next check.
+                if await self._send_request(target, radiator, month):
+                    self.memory.sent[radiator] = month
+                    self.memory.postponed.pop(radiator, None)
+                    changed = True
             if new:
                 changed |= await self._async_ask_together(new, month)
             for radiator in [r for r in self.memory.postponed if r not in due]:
@@ -1301,17 +1306,21 @@ class CostsRuntime:
         device = found.device_on(dt_util.now(self.tz).date()) if found else None
         return device.serial if device else "?"
 
-    async def _notify(self, target: str, title: str, message: str, data: dict[str, Any]) -> None:
+    async def _notify(self, target: str, title: str, message: str, data: dict[str, Any]) -> bool:
+        """Whether the phone's message was handed over. Through ``cave_push`` where it is there,
+        which repeats a push that fails (the phone app's action itself reports none). Not through
+        ``script.cave_notify``, whose copy keeps no text field."""
+        sent = {"title": self._say(title), "message": self._say(message), "data": data}
         domain, service = target.split(".", 1)
+        if self.hass.states.is_state(PUSH_READY, "on"):
+            domain, service = PUSH_DOMAIN, PUSH_SEND
+            sent = {"action": target, "data": sent}
         try:
-            await self.hass.services.async_call(
-                domain,
-                service,
-                {"title": self._say(title), "message": self._say(message), "data": data},
-                blocking=True,
-            )
+            await self.hass.services.async_call(domain, service, sent, blocking=True)
         except Exception:  # a wrong helper or an app that went away must not stop anything
             _LOGGER.warning("Sending the reading request to %s failed", target, exc_info=True)
+            return False
+        return True
 
     def _actions(self, radiator: str, month: str) -> list[dict[str, str]]:
         return [
@@ -1327,13 +1336,13 @@ class CostsRuntime:
 
     async def _send_request(
         self, target: str, radiator: str, month: str, why: str | None = None
-    ) -> None:
+    ) -> bool:
         message = say("request", name=self._name(radiator), serial=self._device_serial(radiator))
         if day := self._old_reading(radiator, dt_util.utcnow()):
             message = say("request_last", request=message, day=Date(day))
         if why:
             message = say("not_recorded", why=why, message=message)
-        await self._notify(
+        return await self._notify(
             target,
             say("title_reading"),
             message,

@@ -11,6 +11,7 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import persistent_notification as pn
 from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant.common import async_fire_time_changed, async_mock_service
 
 from custom_components.cave_costs.const import POSTPONE
@@ -346,3 +347,48 @@ async def test_the_costs_call_no_service_but_the_notify_action_and_notifications
     await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", "1400")
     await answer(hass, "CAVE_COSTS_READING:bedroom_wall|2026-02", "1")
     assert {domain for domain, _service in calls} == {"cave_costs", "notify"}
+
+
+async def test_a_request_that_could_not_be_sent_is_asked_again_and_only_that_one(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    calls: list[ServiceCall] = []
+    broken = {"cave_costs_bedroom_wall"}
+
+    async def send(call: ServiceCall) -> None:
+        calls.append(call)
+        if call.data["data"]["tag"] in broken:
+            raise HomeAssistantError("the app is away")
+
+    hass.services.async_register("notify", "mobile_app_pixel", send)
+    await started(hass, "notify.mobile_app_pixel")
+    calls.clear()
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    assert len(calls) == 3
+    calls.clear()
+
+    broken.clear()
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 15))
+    assert [call.data["data"]["tag"] for call in calls] == ["cave_costs_bedroom_wall"]
+
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 25))
+    assert len(calls) == 1  # handed over: nobody's phone rings again
+
+
+async def test_requests_go_through_cave_push_with_their_text_field(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    direct = async_mock_service(hass, "notify", "mobile_app_pixel")
+    pushed = async_mock_service(hass, "cave_push", "send")
+    hass.states.async_set("cave_push.ready", "on", {"later": True})
+    await started(hass, "notify.mobile_app_pixel")
+    pushed.clear()
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+
+    assert direct == []
+    assert [call.data["action"] for call in pushed] == ["notify.mobile_app_pixel"] * 3
+    sent = pushed[0].data["data"]
+    assert sent["title"]
+    assert sent["message"]
+    assert sent["data"]["tag"] == "cave_costs_living_window"
+    assert sent["data"]["actions"][0]["behavior"] == "textInput"

@@ -1095,8 +1095,11 @@ seconds.
 - A rate limit of the push service is not repeated.
 - **What waits is lost when Home Assistant restarts**, as at an update. The bell keeps what it
   always keeps.
-- Not repeated: other notify actions than the phone app's; the cost requests for one
-  allocator and their answers, which `cave_costs` sends itself; a push that the service accepted and the phone never received; and a push to an app
+- The cost requests for one allocator and their answers, which `cave_costs` sends itself (with
+  their text field), are repeated the same way. A request that could not be handed over at all
+  (the app is not there) is asked for again at the next check, 5 minutes later.
+- Not repeated: other notify actions than the phone app's; a push that the service accepted and
+  the phone never received; and a push to an app
   connected to Home Assistant at home whose connection broke before it confirmed. In that last
   case the app's integration still tries the push service once, but its failure may go unnoticed,
   or be taken for that of another message sent just before, which is then sent a second time under
