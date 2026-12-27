@@ -347,6 +347,10 @@ class ThermostatDriver:
         if self.matches():
             if not self.disagreeing and not self.queue:
                 self._confirm()
+            elif not self.disagreeing and not self.want.heat:
+                # Off, though the report of an earlier target is still awaited: cured.
+                self.trouble = None
+                self.unanswered = 0
             return outcome
         if self.disagreeing:
             self.disagreed_since_retry = True
@@ -513,6 +517,12 @@ class ThermostatDriver:
             self.send_due = None
             if not self.queue and not self.disagreeing:
                 self._confirm()
+            elif self.deadline is None:
+                # It came to match while the send waited, with an earlier command still on its
+                # way: confirmed once it has matched for this long.
+                self.deadline = now + (
+                    self.timing.retry_interval if self.disagreeing else self.timing.confirm_timeout
+                )
             return None
         if not may_send:
             return None

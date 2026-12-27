@@ -502,6 +502,36 @@ async def test_a_refusal_stays_a_problem_while_the_retry_gets_no_answer(
     assert home.state(PROBLEM).state == "off"
 
 
+@pytest.mark.parametrize("lost", [0, 1, 2], ids=["accepted-never-reported", "one", "two"])
+async def test_a_dial_turned_just_before_a_resend_leaves_no_thermostat_waiting(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, lost: int
+) -> None:
+    """The resend falls due while the turn is collected, and the turn is then what is wanted: the
+    thermostat matches with the lost command still awaited. It is confirmed all the same, and an
+    "off" at the thermostat is put back within minutes, not when the room's target next changes."""
+    trv = await home.thermostat("climate.away", target=21.0)
+    await start(home, "climate.away")
+    await past_start_window(home, freezer)
+    if lost:
+        trv.fail = TimeoutError()
+    else:
+        trv.deaf = True
+    await set_comfort(hass, 22.0)
+    await home.advance(freezer, max(lost - 1, 0) * 5 * MIN + 4 * MIN + 47 * SEC)
+    assert len(trv.commands) == max(lost, 1)
+    trv.turn_dial(19.0)
+    await home.advance(freezer, MIN)
+    assert home.state(LIVING).attributes["temperature"] == 19.0
+    trv.fail, trv.deaf = None, False
+    trv.report(mode="off")
+    await home.advance(freezer, 6 * MIN)
+    assert (trv.hvac_mode, trv.target_temperature) == ("heat", 19.0)
+    await home.advance(freezer, 5 * MIN)
+    assert trv.commands[max(lost, 1) :] == [heat(19.0, "heat")]
+    assert statuses(home) == {"climate.away": "ok"}
+    assert home.state(PROBLEM).state == "off"
+
+
 async def test_commands_that_never_get_an_answer_are_few_and_make_a_problem(
     home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
