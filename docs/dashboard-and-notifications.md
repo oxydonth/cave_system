@@ -548,9 +548,9 @@ same taps (a tap on a room opens its page, a tap on a lamp or the guest mode swi
 press shows its details). The rooms stay where they are left: nothing goes back by itself. On a
 touch screen both views cover Home Assistant's header, so the tabs at the top are the way between
 them; on a computer the header stays. A plan of one floor, or of two, fits a landscape screen; a
-higher one scrolls. A lamp that is on is filled and ringed, one that is not reachable dashed and
-struck through; a machine that runs has a double edge, one that is done is filled, an interrupted
-one has a dashed edge. A camera is always on this plan, as on the Plan tab: the floor plan and the
+higher one scrolls. A lamp that is on is filled and ringed, a machine that runs has a double edge,
+one that is done is filled, an interrupted one has a dashed edge; what cannot be reached has the
+signs of [the plan view](#the-plan-view). A camera is always on this plan, as on the Plan tab: the floor plan and the
 neon look show the same things. Without a plan the look has no tabs for it. The plan of a home with one
 of version 1 stays on the plain dashboards, with their note.
 
@@ -580,12 +580,16 @@ the geometry you write into the file, with no picture. A home without the file h
   watched room the sensor's details.
 - A lamp is a round button: a tap switches it, holding it opens its details.
 - A machine of `laundry.yaml` is a symbol with its state, as on the wall; a tap opens its details.
+  While it cannot be reached it has a dashed edge.
+- **Not reachable**, on this plan and in the neon look alike: a lamp, the guest mode's button, the
+  TV and a camera have a dashed edge and are struck through, and their accessible name says it.
 - The TV of [`tv.yaml`](tv.md) is a round button with a TV icon, lit and with a different icon while
   it is on. A tap switches it on or off; while it cannot be reached a tap only says so.
 - A camera of [`cameras.yaml`](cameras.md#5-the-dashboard) is a round button with a camera icon that
   says the same as the camera's card: filled with an eye while it is **watching**, plain while it is
   not, with a pause sign while it is paused. While it is not reachable it is struck through, and
-  while it reports nothing it has a "!"; both have a dashed edge and the words under them. A tap, also a long one, opens the live view and never switches anything;
+  while it reports nothing it has a "!" and is not struck through; both have a dashed edge and the
+  words under them. A tap, also a long one, opens the live view and never switches anything;
   nothing asks the camera for a picture before that. A camera without `live` shows its state only.
 - **Guest mode** is derived, not configured: a room of the plan whose `schedule` in `heating.yaml`
   is an `input_boolean` gets a "Guest mode" button that toggles exactly that helper

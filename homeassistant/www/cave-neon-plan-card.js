@@ -61,7 +61,7 @@ button.r:focus-visible{outline:2px solid var(--cream);outline-offset:-4px;border
 .sw.na{opacity:1;border:2px dashed var(--ink2)}.sw.na ha-icon{color:var(--ink2)}
 .sw.na::after{content:"";position:absolute;left:50%;top:50%;width:2px;height:118%;background:var(--red);transform:translate(-50%,-50%) rotate(45deg)}
 .cam.na{border-color:var(--ink2)}.cam.na i ha-icon{color:var(--dark)}.cam i{border-radius:0;background:var(--ink);border-color:var(--dark)}.cam i ha-icon,.cam.on i ha-icon{color:var(--dark)}
-.sw.pill{border-radius:0;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.sw.pill.on ha-icon{color:#221a05}.sw.pill.na::after{display:none}
+.sw.pill{border-radius:0;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.sw.pill.on ha-icon{color:#221a05}
 /* the machines: running a double edge, done filled, interrupted a dashed red edge */
 .dev{color:var(--ink2);font-weight:600}.dev b{font-weight:700;color:var(--ink);text-transform:uppercase;letter-spacing:.04em}
 .dev i{border-radius:0;background:rgba(3,20,20,.9);border:1px solid var(--tl2)}.dev ha-icon{color:var(--tl)}

@@ -2828,9 +2828,8 @@ PLAN_THINGS: dict[str, tuple[list[str], dict[str, dict[str, Any]]]] = {
 
 @pytest.mark.parametrize("thing", PLAN_THINGS)
 def test_the_neon_plan_shows_every_state_the_plan_shows(browser: Browser, thing: str) -> None:
-    """The same words and names in both. In the neon look each state is drawn unlike every other
-    also without its words, which a phone leaves out; in the plan card at least with them (its
-    idle and unreachable machines differ by the word alone)."""
+    """The same words and names in both, and in both each state is drawn unlike every other also
+    without its words, which a phone leaves out."""
     selectors, states = PLAN_THINGS[thing]
     both = [
         cards.open_card(browser, name, cards.full_config(name)) for name in ("plan", "neon-plan")
@@ -2847,9 +2846,41 @@ def test_the_neon_plan_shows_every_state_the_plan_shows(browser: Browser, thing:
             found.append(said)
         assert found[0] == found[1], state
         assert found[0]["words"], state
-    plan, neon = seen
-    assert len(set(plan)) == len(states), thing
-    assert len({drawn.split(WORDS)[0] for drawn in neon}) == len(states), thing
+    for looks in seen:
+        assert len({drawn.split(WORDS)[0] for drawn in looks}) == len(states), thing
+
+
+#: A thing's edge and whether a line crosses it out.
+SIGN = """q => { const e = sr(q), c = getComputedStyle(e), line = getComputedStyle(e, '::after');
+  return [c.borderTopStyle, line.content !== 'none' && line.display !== 'none',
+    e.getAttribute('aria-label')]; }"""
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+@pytest.mark.parametrize("name", LOOKS)
+def test_what_is_not_reachable_has_one_sign_on_both_plans(
+    browser: Browser, name: str, language: str
+) -> None:
+    """Dashed and struck through, and said in the name; a camera that only reports nothing is
+    dashed and not struck through."""
+    card = cards.open_card(browser, name, cards.full_config(name, language))
+    cameras_are(card, {LAMP: "unavailable", GUEST: "unavailable", TV: "unavailable"} | LOST)
+    lost = "Not reachable" if language == "en" else "nicht erreichbar"
+    guest = "Guest mode" if language == "en" else "Gastmodus"
+    for thing, said in [
+        (f"[data-switch='{LAMP}']", f"Lamp 1, {lost}"),
+        (f"[data-switch='{GUEST}']", f"{guest}, {lost}"),
+        ("[data-tv]", None),
+        (HALL, None),
+    ]:
+        edge, struck, label = card.js(SIGN, thing)
+        assert (edge, struck) == ("dashed", True), thing
+        assert said is None or label == said, thing
+
+    cameras_are(card, {LAMP: "on", GUEST: "off"} | SILENT)
+    assert card.js(SIGN, HALL)[:2] == ["dashed", False]
+    for thing, said in [(f"[data-switch='{LAMP}']", "Lamp 1"), (f"[data-switch='{GUEST}']", guest)]:
+        assert card.js(SIGN, thing) == ["solid", False, said]
 
 
 WALL_THINGS: dict[str, tuple[list[str], dict[str, dict[str, Any]]]] = {
