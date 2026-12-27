@@ -118,6 +118,7 @@ from ..pull import pull
 from ..records import clear_stopped, stopped
 from ..runner import Result
 from ..runner import tail as _tail
+from ..signals import handled, outlives_the_terminal
 from ..texts import Text, join, msg, when, word
 from . import _databases, _images, _releases, _server
 from . import _update_button as button
@@ -314,34 +315,17 @@ def _terminate_as_exit() -> Iterator[None]:
     def handler(signum: int, frame: FrameType | None) -> None:
         raise SystemExit(128 + signum)
 
-    try:
-        previous = signal.signal(signal.SIGTERM, handler)
-    except ValueError:  # not the main thread
+    with handled((signal.SIGTERM,), handler):
         yield
-        return
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGTERM, previous)
 
 
 @contextmanager
 def _shielded() -> Iterator[None]:
     """Ignore Ctrl-C and SIGTERM while the way back runs: interrupting it would leave the stack
-    stopped. systemd's TimeoutStopSec still ends it by SIGKILL, and ExecStopPost then repeats it."""
-    try:
-        previous = {
-            number: signal.signal(number, signal.SIG_IGN)
-            for number in (signal.SIGINT, signal.SIGTERM)
-        }
-    except ValueError:  # not the main thread
+    stopped. (SIGHUP is ignored in the whole command, ``outlives_the_terminal``.) systemd's
+    TimeoutStopSec still ends it by SIGKILL, and ExecStopPost then repeats it."""
+    with handled((signal.SIGINT, signal.SIGTERM), signal.SIG_IGN):
         yield
-        return
-    try:
-        yield
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
 
 
 def runs_as_root() -> bool:
@@ -394,6 +378,7 @@ def ensure_broker_logins(ctx: Context) -> None:
         ctx.say(f"Broker logins: {change}.")
 
 
+@outlives_the_terminal()
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
     if args.force and (args.check or args.request):
@@ -554,8 +539,10 @@ def tell_about_button(
         ctx.warn(f"Whether the Install button was reported could not be recorded: {error}.")
 
 
-class _CheckTooLong(Exception):
-    """The release check's alarm: it ran for ``CHECK_LIMIT`` seconds."""
+class _CheckTooLong(BaseException):
+    """The release check's alarm: it ran for ``CHECK_LIMIT`` seconds. No ``Exception``, like
+    ``KeyboardInterrupt``: it can arrive anywhere, and what takes any error for an answer of its
+    own (``_update_button.button_state``) must not take this one. ``run_check`` alone catches it."""
 
 
 @contextmanager

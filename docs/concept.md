@@ -334,7 +334,7 @@ Each command is its own module, so work packages add commands without touching e
   Before the switch, `update` validates the applied copies with the new release, the lamps', the laundry's, the parcels' and the floor plan's among them.
   Once an install is recorded, `update` regenerates the dashboard and the lamps' automations from the applied copies with that release's generator, as `apply` does (both in the language of the message setting, 4.5), applying nothing; it has Home Assistant reload its automations only when the generated ones differ from what it was last told to load, and reloads nothing else.
   A dashboard or automations that are not the ones the checked-out release makes, or automations Home Assistant was not told to load (a regeneration or a reload cut off, failed or refused, a restore), are made again, and loaded, by `update --recover` and by a run that installs nothing.
-  A failed regeneration is notified once per release and changes no outcome; a reload that Home Assistant does not take is said in the journal and tried again by the next run.
+  A failed regeneration, and one that left a part of the dashboard out (section 4.5), is notified once per release and changes no outcome; a reload that Home Assistant does not take is said in the journal and tried again by the next run.
   `update --check`, the release check, fetches the release tags and writes the release file without installing or stopping anything, as the service user; `update --request`, the request service, carries out a request from Home Assistant, an install of exactly the release it showed or a check (4.6).
   `status` also shows the newest available release, whether the Install button is set up, and the last request, and, when an entry of the FRITZ! integrations in Home Assistant has another address than `CAVE_FRITZ_HOST`, both addresses; a name and the number it resolves to are the same one.
   When Home Assistant has an entry of an integration that sends raw packets (Ping, Nmap Tracker) and its container has no `NET_RAW`, a line `Raw packets` says so (section 10).
@@ -345,6 +345,10 @@ Each command is its own module, so work packages add commands without touching e
 - **`watch`.** Run every five minutes by a timer: alerts through `CAVE_ALERT_URL` when the stack has been down for 15 minutes, and when it is back, and when no backup was made for two nights, and when one is made again, and when the server's own operating-system updates are stuck, and when they are not any more, and when the disk of the state or of the backups has been short of room for an hour, and when a newer release has been waiting for more than three days or nobody could look for one for as long, and when that is over (4.5).
   With `CAVE_SILENCE_URL`, it first reports to the alarm of a silent home, also while another command holds the lock.
   `--silence-test` only tests that receiver: exit status 0 if it answers as ntfy does, else 1 (4.5).
+
+A dropped SSH connection (SIGHUP) does not end `update`, `backup`, `restore`, `apply`, `up`, `down` or `restart`, nor the programs they start: they finish, because half of such a change is worse than all of it and nobody is at the terminal to repeat it.
+For `up`, `down` and `restart`, whose Compose writes to the caller's output itself, that holds on a terminal (a login, `ssh -t`); without one, Compose can end at its next line.
+Ctrl-C and SIGTERM stop them as before.
 
 Whatever needs Home Assistant's own Python packages runs inside the Home Assistant container, started by the corresponding `cave` command: the bootstrap, the dashboard generator and the lamps', the cameras' and the floor plan's validators in `tools/`, and the validator that ships with the integration.
 
@@ -453,6 +457,8 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   Written by the generator `tools/render_dashboard.py` of the checked-out release, from the applied copies, run by `apply`, and by `update` after an install and whenever a file is not the one the checked-out release makes (4.4); `demo` runs it for the demo's own state.
   `init` and `demo` write placeholders before Home Assistant first starts, and `cave_update` writes those of `floor_plan.yaml`, `wall.yaml`, `neon.yaml`, `month.yaml` and `extras.yaml` at its setup where nothing is there, so that none of these dashboards leads to a missing file: an update from a release without a file is run by that release's `cave`, which makes it only after the new one has started.
   `cave_update` never touches a file that is there.
+  A programming error in making the cards of one optional file leaves out those cards only: a notice stands in their place, a line on stderr names the file and the error's type (`apply` and `update` show it), the run succeeds and every other card is written.
+  A file the generator refuses, or an error in the heating's own part, writes nothing.
   The generator replaces each file in one step, and leaves one alone that already holds exactly what it would write: Home Assistant reads a file again whenever it is newer, so nothing is reloaded after it.
   A file that is not English says so in a header line, `# Language: de` (work package 79).
   `cave` writes the dashboards in the language of the setting; without an answer in the language of the heating dashboard's line, English only without a file.

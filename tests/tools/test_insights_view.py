@@ -15,7 +15,7 @@ from typing import Any
 import yaml
 
 from tests.tools.parts import tabs
-from tools.render_dashboard import build_dashboard, load_costs, load_home, parse_home
+from tools.render_dashboard import Loaded, build_dashboard, load_costs, load_home, parse_home
 
 GOLDEN = Path(__file__).parent / "golden"
 INSIGHTS = GOLDEN / "insights"
@@ -23,7 +23,7 @@ INSIGHTS = GOLDEN / "insights"
 
 def _dashboard(data: dict[str, Any], costs: Path | None = None) -> dict[str, Any]:
     home = parse_home(data)
-    return build_dashboard(home, load_costs(costs, home) if costs else None)
+    return build_dashboard(home, Loaded(costs=load_costs(costs, home) if costs else None))
 
 
 def _home() -> dict[str, Any]:

@@ -733,6 +733,7 @@ table, then this page.
 | it was replaced by a symbolic link while it was read | sie wurde beim Lesen durch einen symbolischen Link ersetzt |
 | the generator ended with exit status {status}: {detail} | der Generator endete mit Exit-Status {status}: {detail} |
 | The heating dashboard was not regenerated with {label} ({reason}). Home Assistant shows the dashboard file as it was, which may lack what {label} changes in it; the heating is not affected. `{apply}` on the server regenerates it; otherwise the next run of `cave update` tries again. | Das Heizungs-Dashboard wurde nicht mit {label} neu erzeugt ({reason}). Home Assistant zeigt es wie bisher, eventuell ohne die Neuerungen von {label}; die Heizung ist nicht betroffen. Führe auf dem Server `{apply}` aus, um es neu zu erzeugen; sonst versucht es das nächste `cave update` wieder. |
+| The heating dashboard was made with {label}, but a part of it is missing: what belongs to {missing}. Everything else works as before, the heating too. This is a fault in this version, not in your files; you do not need to change anything. | Das Heizungs-Dashboard wurde mit {label} erzeugt, aber ein Teil davon fehlt: was zu {missing} gehört. Alles andere funktioniert wie bisher, auch die Heizung. Der Fehler liegt an dieser Version, nicht an deinen Dateien; du musst nichts ändern. |
 | Not updated: {busy}. Nothing was changed. | Nicht aktualisiert: {busy}. Nichts wurde geändert. |
 | Not updated: {holder} held the lock for {minutes:.0f} minutes, so {release} was not installed. Nothing was changed; press Install again. | Nicht aktualisiert: {minutes:.0f} Minuten lang lief {holder}, deshalb wurde {release} nicht installiert. Nichts wurde geändert. Tippe noch einmal auf Installieren. |
 | Note: {notes}. | Hinweis: {notes}. |
@@ -1279,6 +1280,7 @@ table, then this page.
 | With the switch off, "Window left open" does not come for the rooms it covers either. | Ist der Schalter aus, kommt für die Räume, die sie abdeckt, auch „Fenster noch offen“ nicht. |
 | While set up, the window reminder's message on leaving is not sent, switch on or off. | Solange dieser Hinweis eingerichtet ist, schickt die Fenster-Erinnerung beim Gehen keine Meldung, auch wenn sein Schalter aus ist. |
 | This page could not be made. The other pages are not affected. | Diese Seite konnte nicht erzeugt werden. Die anderen Seiten sind nicht betroffen. |
+| The cards for {file} could not be made. Everything else is not affected. | Die Karten zu {file} konnten nicht erzeugt werden. Alles andere ist nicht betroffen. |
 | {items} and {last} | {items} und {last} |
 | Window contact | Fensterkontakt |
 | Window contact {number} | Fensterkontakt {number} |

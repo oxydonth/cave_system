@@ -88,8 +88,8 @@ selected() {
 }
 
 # retried COMMAND...: the command, and when it fails, again: at most three times in all, 15 and
-# then 30 seconds apart. For pulls, against a registry's passing errors, as
-# .github/actions/retry.sh does in the pipeline (which cannot run `vm`, a function).
+# then 30 seconds apart. For pulls, against a registry's passing errors, and for apt, against a
+# mirror's, as .github/actions/retry.sh does in the pipeline (which cannot run `vm`, a function).
 retried() {
   local attempt status=0
   for attempt in 1 2 3; do

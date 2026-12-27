@@ -12,11 +12,13 @@ import argparse
 
 from ..context import Context
 from ..records import note_stopped, read_stopped, restore_stopped
+from ..signals import outlives_the_terminal
 from ._common import require_initialised
 
 HELP = "Stop and remove the containers (the state directory is kept)"
 
 
+@outlives_the_terminal()
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
     before = read_stopped(ctx.paths)
