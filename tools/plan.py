@@ -5,18 +5,18 @@ Usage as the validator, inside the Home Assistant container (where PyYAML is ins
 
     python /cave/tools/plan.py /config/cave/plan.yaml --heating /config/cave/heating.yaml \
         [--lamps /config/cave/lamps.yaml] [--laundry /config/cave/laundry.yaml] \\
-        [--tv /config/cave/tv.yaml] [--edited]
+        [--tv /config/cave/tv.yaml] [--cameras /config/cave/cameras.yaml] [--edited]
 
 The file is optional. With it, the dashboard generator puts the floor plan card into the Plan tab
 (work package 70): the owner's geometry, drawn by the card, with the values of the rooms, the
 lamps and the machines. The rooms it may name are those of ``rooms`` and ``watched_rooms`` of the
-``heating.yaml``, the lamps those of the ``lamps.yaml`` and the machines those of the
-``laundry.yaml`` it is applied with; the TV only where there is a ``tv.yaml``. Nothing it
-names is an entity: the generator derives every entity from those ids. Exit status 0 means the file
-is valid; one line on standard output says so. Exit status 1 means it is not valid or cannot be
-read: standard error gets one line saying so, followed by every problem found, one complete sentence
-per line, each naming the floor, room, lamp or machine and the field. Exit status 2 means the
-command was called wrongly.
+``heating.yaml``, the lamps those of the ``lamps.yaml``, the machines those of the
+``laundry.yaml`` and the cameras those of the ``cameras.yaml`` it is applied with; the TV only
+where there is a ``tv.yaml``. Nothing it names is an entity: the generator derives every entity
+from those ids. Exit status 0 means the file is valid; one line on standard output says so. Exit
+status 1 means it is not valid or cannot be read: standard error gets one line saying so, followed
+by every problem found, one complete sentence per line, each naming the floor, room, lamp, machine
+or camera and the field. Exit status 2 means the command was called wrongly.
 
 Version 1 (the picture with positions in percent, work package 68) is not drawn any more. With
 ``--edited``, which ``cave apply`` passes, it is refused with a hint; without, which is how an
@@ -43,6 +43,7 @@ The file, version 2 (``homeassistant/plan.example.yaml`` is an example)::
         lamps:    [{id: reading_lamp, at: [210, 260]}]
         machines: [{id: dryer, at: [500, 600]}]
         tv:       {at: [300, 80]}       # optional, on one floor; needs a tv.yaml
+        cameras:  [{id: hall, at: [600, 60]}]    # optional; ids of cameras.yaml
         labels:   [{at: [60, 340], text: Entrance}]
         arrows:   [{points: [[60, 300], [60, 340]]}]
         walls_open: [[[420, 20], [420, 120]]]
@@ -95,6 +96,7 @@ FLOOR_KEYS: Final = (
     "lamps",
     "machines",
     "tv",
+    "cameras",
     "labels",
     "arrows",
     "walls_open",
@@ -148,7 +150,7 @@ class Outside:
 
 @dataclass(frozen=True)
 class Placed:
-    """A lamp's toggle or a machine's symbol."""
+    """A lamp's toggle, a machine's symbol or a camera's button."""
 
     id: str
     at: Point
@@ -174,6 +176,7 @@ class Floor:
     walls_open: tuple[tuple[Point, Point], ...] = ()
     curtains: tuple[tuple[Point, Point], ...] = ()
     tv: Point | None = None
+    cameras: tuple[Placed, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -197,6 +200,8 @@ class _Known:
     seen_machines: dict[str, str] = field(default_factory=dict)
     tv: bool = False
     seen_tv: str = ""
+    cameras: Sequence[str] | None = None
+    seen_cameras: dict[str, str] = field(default_factory=dict)
 
 
 def ids_of(data: object, key: str) -> tuple[str, ...]:
@@ -374,7 +379,8 @@ def _placed(
     missing: str,
     source: str,
 ) -> tuple[Placed, ...]:
-    """The entries of ``lamps`` or ``machines``: each an id of ``known``, once, with ``at``."""
+    """The entries of ``lamps``, ``machines`` or ``cameras``: each an id of ``known``, once, with
+    ``at``."""
     found: list[Placed] = []
     entries = check.items(name, raw, MAX_ROOMS)
     if entries and known is None:
@@ -563,6 +569,15 @@ def _floor(errors: list[str], index: int, raw: object, known: _Known, ids: set[s
         segments["walls_open"],
         segments["curtains"],
         _tv(check, raw.get("tv"), known),
+        _placed(
+            check,
+            "cameras",
+            raw.get("cameras"),
+            known.cameras,
+            known.seen_cameras,
+            "a camera of cameras.yaml; its cameras are",
+            "cameras.yaml",
+        ),
     )
 
 
@@ -574,10 +589,11 @@ def parse(
     *,
     edited: bool = False,
     has_tv: bool = False,
+    cameras: Sequence[str] | None = None,
 ) -> Plan:
-    """Validate a parsed ``plan.yaml`` against the heating's rooms and the ids of the lamps and
-    machines it is applied with (``None``: there is no ``lamps.yaml`` or ``laundry.yaml``);
-    ``has_tv`` says that there is a ``tv.yaml``.
+    """Validate a parsed ``plan.yaml`` against the heating's rooms and the ids of the lamps,
+    machines and cameras it is applied with (``None``: there is no ``lamps.yaml``,
+    ``laundry.yaml`` or ``cameras.yaml``); ``has_tv`` says that there is a ``tv.yaml``.
     An old version passes as ``outdated`` unless it is the file as edited (``edited``). Raises
     ``PlanError`` with every problem found."""
     if data is None:
@@ -612,6 +628,7 @@ def parse(
         raw = []
     known = _Known([*heating.rooms, *sorted(heating.watched_rooms)], lamps, machines)
     known.tv = has_tv
+    known.cameras = cameras
     ids: set[str] = set()
     floors = tuple(_floor(errors, index, item, known, ids) for index, item in enumerate(raw))
     if errors:
@@ -626,11 +643,12 @@ def load(
     machines: Sequence[str] | None = None,
     *,
     has_tv: bool = False,
+    cameras: Sequence[str] | None = None,
 ) -> Plan:
     """Read and validate a ``plan.yaml``."""
     data = _read(path)
     try:
-        return parse(data, heating, lamps, machines, has_tv=has_tv)
+        return parse(data, heating, lamps, machines, has_tv=has_tv, cameras=cameras)
     except PlanError as err:
         raise PlanError([f"{path}: {error}" for error in err.errors]) from None
 
@@ -643,6 +661,11 @@ def load_lamp_ids(path: Path) -> tuple[str, ...]:
 def load_machine_ids(path: Path) -> tuple[str, ...]:
     """The ids of the machines of the ``laundry.yaml`` at ``path``."""
     return ids_of(_read(path), "machines")
+
+
+def load_camera_ids(path: Path) -> tuple[str, ...]:
+    """The ids of the cameras of the ``cameras.yaml`` at ``path``."""
+    return ids_of(_read(path), "cameras")
 
 
 def load_heating(path: Path) -> lamp_file.Heating:
@@ -658,8 +681,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Validate the file named in ``argv`` against ``--heating``; return the exit status."""
     parser = argparse.ArgumentParser(
         prog="plan.py",
-        description="Validate a plan.yaml against the heating.yaml, lamps.yaml and laundry.yaml "
-        "it is applied with.",
+        description="Validate a plan.yaml against the heating.yaml, lamps.yaml, laundry.yaml, "
+        "tv.yaml and cameras.yaml it is applied with.",
     )
     parser.add_argument("file", type=Path, help="the plan.yaml to validate")
     parser.add_argument(
@@ -675,6 +698,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--tv", type=Path, help="the tv.yaml it is applied with, in a home with one"
     )
     parser.add_argument(
+        "--cameras", type=Path, help="the cameras.yaml it is applied with, in a home with one"
+    )
+    parser.add_argument(
         "--edited",
         action="store_true",
         help="the file as a person edits it, as `cave apply` passes it: version 1 is refused",
@@ -687,6 +713,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         lamps = load_lamp_ids(args.lamps) if args.lamps is not None else None
         machines = load_machine_ids(args.laundry) if args.laundry is not None else None
+        cameras = load_camera_ids(args.cameras) if args.cameras is not None else None
         plan = parse(
             _read(path),
             load_heating(args.heating),
@@ -694,6 +721,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             machines,
             edited=args.edited,
             has_tv=args.tv is not None,
+            cameras=cameras,
         )
     except PlanError as err:
         count = len(err.errors)

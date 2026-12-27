@@ -1212,9 +1212,11 @@ def test_the_plans_example_and_the_guides_block_are_valid() -> None:
             ("dryer",),
             edited=True,
             has_tv=True,
+            cameras=("hall",),
         )
         assert [place.id for floor in found.floors for place in floor.lamps] == ["reading_lamp"]
         assert [place.id for floor in found.floors for place in floor.machines] == ["dryer"]
+        assert [place.id for floor in found.floors for place in floor.cameras] == ["hall"]
 
 
 # --- The expected parcels (work package 72) -----------------------------------------------------

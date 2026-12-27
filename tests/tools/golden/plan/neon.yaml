@@ -68,6 +68,15 @@ views:
       kind: battery
     - entity: sensor.cave_attention_unavailable
       kind: unavailable
+    occupied: binary_sensor.cave_home_occupied
+    camera_pause: input_boolean.cave_camera_pause
+    cameras:
+    - name: Door camera
+      detection: switch.door_detection
+      live: camera.door_camera_live_view
+      network: device_tracker.door_camera
+    - name: Cellar camera
+      detection: switch.cellar_detection
     home_mode: select.cave_home_mode
     everything_off: input_button.cave_everything_off
     tabs:
@@ -164,6 +173,42 @@ views:
         at:
         - 330
         - 420
+      cameras:
+      - name: Door camera
+        at:
+        - 600
+        - 60
+        live: camera.door_camera_live_view
+        states:
+        - state: not_reachable
+          word: not reachable
+          when:
+          - - device_tracker.door_camera
+            - not_home
+        - state: watching
+          word: watching
+          when:
+          - - switch.door_detection
+            - 'on'
+        - state: paused
+          word: paused
+          when:
+          - - switch.door_detection
+            - 'off'
+          - - input_boolean.cave_camera_pause
+            - 'on'
+        - state: not_watching
+          word: not watching
+          when:
+          - - switch.door_detection
+            - 'off'
+        - state: not_reachable
+          word: not reachable
+        shown_while:
+        - - binary_sensor.cave_home_occupied
+          - 'off'
+        - - switch.door_detection
+          - 'on'
       labels:
       - at:
         - 60
@@ -212,6 +257,36 @@ views:
         - 20
         - 300
         - 360
+      cameras:
+      - name: Cellar camera
+        at:
+        - 450
+        - 80
+        states:
+        - state: watching
+          word: watching
+          when:
+          - - switch.cellar_detection
+            - 'on'
+        - state: paused
+          word: paused
+          when:
+          - - switch.cellar_detection
+            - 'off'
+          - - input_boolean.cave_camera_pause
+            - 'on'
+        - state: not_watching
+          word: not watching
+          when:
+          - - switch.cellar_detection
+            - 'off'
+        - state: not_reachable
+          word: not reachable
+        shown_while:
+        - - binary_sensor.cave_home_occupied
+          - 'off'
+        - - switch.cellar_detection
+          - 'on'
     people:
     - entity: device_tracker.phone
     weather: weather.cave_outdoor

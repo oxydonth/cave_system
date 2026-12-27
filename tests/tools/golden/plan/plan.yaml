@@ -24,6 +24,9 @@ floors:
     machines:
       - id: dryer
         at: [330, 420]
+    cameras:
+      - id: door_camera
+        at: [600, 60]
     labels:
       - at: [60, 560]
         text: Entrance
@@ -41,3 +44,6 @@ floors:
         shape: {rect: [20, 20, 560, 360]}
         label_box: [20, 20, 300, 360]
         guest_switch_at: [450, 200]
+    cameras:
+      - id: cellar_camera
+        at: [450, 80]

@@ -74,7 +74,7 @@ Find the start of the message in the left column.
 | `Not updating to v…: it does not accept the applied batteries.yaml` | In a home with the battery forecast, the new release's validator found an error in it (concept section 6.1). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/batteries.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied dwd.yaml` | In a home with weather warnings, the new release's validator found an error in the warnings' configuration (concept section 22.5). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/dwd.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied tv.yaml` | In a home with a TV, the new release's validator found an error in the TV's file, or an entity that the applied `heating.yaml` now names. | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/tv.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
-| `Not updating to v…: it does not accept the applied plan.yaml` | In a home with a plan view, the new release's validator found an error in the plan's file, or a room, lamp or machine that no longer fits the applied `heating.yaml`, `lamps.yaml` or `laundry.yaml`. | Unchanged. The release is skipped from now on. | Fix the named room or lamp and field in `/var/lib/cave/homeassistant/cave/plan.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
+| `Not updating to v…: it does not accept the applied plan.yaml` | In a home with a plan view, the new release's validator found an error in the plan's file, or a room, lamp, machine or camera that no longer fits the applied `heating.yaml`, `lamps.yaml`, `laundry.yaml`, `tv.yaml` or `cameras.yaml`. | Unchanged. The release is skipped from now on. | Fix the named entry and field in `/var/lib/cave/homeassistant/cave/plan.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: … heating.yaml does not exist` | The applied copy is missing. | Unchanged. | `sudo -u cave ./cave apply`. |
 | `Not updating to v…: it does not accept the applied costs.yaml` | In a home with costs ([costs.md](costs.md)), the new release's validator of the cost configuration ran and found an error in it. A home without costs has no applied `costs.yaml` and nothing to check. | Unchanged. The release is skipped from now on. | Fix the named radiator, room or bill and field in `/var/lib/cave/homeassistant/cave/costs.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: the costs validator could not run` | As for the heating's validator above: the check did not run at all, which says nothing about `costs.yaml`. | Unchanged. Not remembered as failed. | Nothing; the next night tries again. |
@@ -1558,7 +1558,10 @@ and run `sudo -u cave ./cave apply`: `dry_air`, `summer_hints`, `radiator_check`
 room is controlled. The same holds for `care` in `laundry.yaml` and `cooling.yaml` (then there is
 no laundry or no cooling), for `changes` in `costs.yaml` and for `pollen` in `dwd.yaml` (then there
 are no weather warnings). And for `tell_short_run` in `laundry.yaml`, with the same effect as
-`care`.
+`care`. And for `cameras` in `plan.yaml`: the older release refuses the plan, and the next update from it
+ends with "the home has no cameras.yaml, so there is nothing to place", although the home has one, and
+skips that release from then on. Take the key out, run `sudo -u cave ./cave apply`, then
+`sudo ./cave update --force`.
 
 A backup is only useful somewhere else as well: set `CAVE_BACKUP_COPY_TO`, or copy the newest
 archive from time to time. Both stay in the home. [A backup outside the home](offsite.md) is the
