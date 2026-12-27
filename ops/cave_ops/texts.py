@@ -1562,8 +1562,9 @@ _add(
     "than a day ahead of this server's clock, {today}: an older release may not read newer state. "
     "If the clock is wrong, set it right (`timedatectl`) and run the restore again. If the date in "
     "the release's name is the mistake, pass --force. Nothing was changed.",
-    "Das Archiv wurde mit {taken} erstellt. Diese Version ist hier nicht installiert, und ihr "
-    "Datum liegt mehr als einen Tag vor der Uhr dieses Servers ({today}). Eine ältere Version "
+    "Das Archiv wurde mit {taken} erstellt. Diese Version ist hier nicht installiert, und nach "
+    "der Uhr dieses Servers ({today}) liegt ihr Datum mehr als einen Tag in der Zukunft. Eine ältere "
+    "Version "
     "kann neuere Daten vielleicht nicht lesen. Wenn die Uhr falsch geht, stelle sie richtig "
     "(`timedatectl`) und starte die Wiederherstellung noch einmal. Wenn das Datum im Namen der "
     "Version falsch ist, nimm --force. Nichts wurde geändert.",
@@ -1573,9 +1574,9 @@ _add(
     "The archive was taken with {taken}, which is dated more than a day ahead of this server's "
     "clock, {today}. The checkout has that release, so the restore goes on. If the clock is wrong, "
     "set it right (`timedatectl`).",
-    "Das Archiv wurde mit {taken} erstellt, deren Datum mehr als einen Tag vor der Uhr dieses "
-    "Servers liegt ({today}). Diese Version ist hier vorhanden, also geht die Wiederherstellung "
-    "weiter. Wenn die Uhr falsch geht, stelle sie richtig (`timedatectl`).",
+    "Das Archiv wurde mit der Version {taken} erstellt. Nach der Uhr dieses Servers ({today}) "
+    "liegt ihr Datum mehr als einen Tag in der Zukunft. Diese Version ist hier vorhanden, also "
+    "geht die Wiederherstellung weiter. Wenn die Uhr falsch geht, stelle sie richtig (`timedatectl`).",
 )
 _add("archive.cave_directory", ".cave must be a directory", ".cave muss ein Verzeichnis sein")
 _add(

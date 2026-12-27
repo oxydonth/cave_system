@@ -200,7 +200,8 @@ silent** (power or internet gone), only something outside it can: [the alarm of 
   refused it, it failed, or the nightly timer does not run. The three days begin when the watch
   first sees the release here, not at the date in its tag, so releases that come after days
   without the internet have their three days; of several, the one that has waited longest counts.
-  A release whose interrupted update you ended with a restore is not waited for. Not with
+  A release whose interrupted update you ended with a restore is not waited for. A stack you stopped
+  yourself installs nothing, so after three days this alert comes then too. Not with
   `CAVE_AUTO_UPDATE=0`, where a release waits because you decided so; switched on again, the three
   days begin then. Or nobody has been able to look for a release for more than three days, also
   with `CAVE_AUTO_UPDATE=0`: GitHub does not answer, or neither the nightly update nor the release
