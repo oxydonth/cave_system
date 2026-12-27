@@ -116,6 +116,12 @@ def os_alerts(receiver):
     return [headline for headline in headlines(receiver) if headline in OS_HEADLINES]
 
 
+def body_of(receiver, headline):
+    """The body of the last alert with ``headline``: others may arrive in the same run."""
+    pairs = zip(headlines(receiver), receiver.received, strict=True)
+    return [one.body for said, one in pairs if said == headline][-1]
+
+
 def os_line(output):
     [line] = [line for line in output.splitlines() if line.startswith("OS updates:")]
     return line
@@ -196,7 +202,7 @@ def test_a_reboot_pending_for_three_days_is_alerted_once_and_its_reboot_once(
     assert os_alerts(receiver) == [], "alerted before three days"
     hourly(watch, 3 * DAY + HOUR, 4 * DAY, running=host)
     assert os_alerts(receiver) == ["a reboot is pending for 3 days"]
-    body = receiver.received[-1].body
+    body = body_of(receiver, "a reboot is pending for 3 days")
     assert f"since {os_updates.when(START)}" in body
     assert "the automatic reboot at 05:00 did not happen" in body
     assert "linux-image" not in body  # fixed words only (4.5): the packages are in the status
@@ -272,7 +278,9 @@ def test_a_reboot_pending_from_before_the_watch_looked_waits_three_days_more(
     hourly(watch, 3 * DAY + HOUR, 3 * DAY + HOUR, running=host)
 
     assert os_alerts(receiver) == ["a reboot is pending for 3 days"]
-    assert f"since {os_updates.when(START - 7 * 86400.0)}" in receiver.received[-1].body
+    assert f"since {os_updates.when(START - 7 * 86400.0)}" in body_of(
+        receiver, "a reboot is pending for 3 days"
+    )
 
 
 # ------------------------------------------------------------------------- updates that stop
@@ -284,7 +292,7 @@ def test_no_run_for_three_days_is_alerted_once_and_the_next_run_once(server, rec
     assert os_alerts(receiver) == []
     watch(3 * DAY + HOUR)
     assert os_alerts(receiver) == ["no OS updates for 3 days"]
-    body = receiver.received[-1].body
+    body = body_of(receiver, "no OS updates for 3 days")
     assert f"the last on {os_updates.when(START)}" in body
     assert "journalctl -u apt-daily-upgrade.service" in body
     hourly(watch, 3 * DAY + 2 * HOUR, 4 * DAY)
@@ -304,7 +312,7 @@ def test_no_run_at_all_is_alerted_three_days_after_the_watch_began(server, recei
     watch(3 * DAY + HOUR)
 
     assert os_alerts(receiver) == ["no OS updates for 3 days"]
-    assert "none since cave watch began to look" in receiver.received[-1].body
+    assert "none since cave watch began to look" in body_of(receiver, "no OS updates for 3 days")
 
 
 def test_the_first_release_with_this_watch_counts_from_its_first_run(
@@ -547,7 +555,7 @@ def test_while_the_memory_cannot_be_written_a_due_alert_repeats_and_nothing_clea
     watch(10, code=1)
 
     assert os_alerts(receiver) == ["a reboot is pending for 3 days"] * 2
-    assert "this repeats every five minutes" in receiver.received[-1].body
+    assert "this repeats every five minutes" in body_of(receiver, "a reboot is pending for 3 days")
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into any directory")

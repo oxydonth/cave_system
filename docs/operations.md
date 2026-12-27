@@ -191,6 +191,17 @@ silent** (power or internet gone), only something outside it can: [the alarm of 
   updates](#the-servers-own-updates) says what is read and what to do. While the memory cannot be
   written, the files' times alone decide, and an alert that is due goes out at every run, saying
   so, with no all-clear.
+* `cave watch`, also at every run that is not skipped: once, at once, when the server **no longer
+  follows the releases**, which Home Assistant alone tells otherwise. Either a newer release has
+  been waiting for more than three days, whatever the reason: a run postponed or refused it, it
+  failed, or the nightly timer does not run. Not with `CAVE_AUTO_UPDATE=0`, where it waits because
+  you decided so. Or nobody has been able to look for a release for more than three days, also
+  with `CAVE_AUTO_UPDATE=0`: GitHub does not answer, or neither the nightly update nor the release
+  check runs. And once each when that is over. A release is measured from the end (UTC) of the day
+  in its tag, and both from no earlier than the watch's first run with this release, or its first
+  after a break of more than six hours. The watch asks the checkout and the release file only; it
+  fetches nothing. While the memory cannot be written, those times alone decide, and an alert that
+  is due goes out at every run, saying so, with no all-clear.
 * `cave update`, `cave backup` and `cave restore`, at once, for each outcome whose message is a
   warning, in addition to the notification: an update rolled back (exit status 2) or left not
   healthy or not running (3); a backup that failed (also for a value in `.env` that cannot be
@@ -265,6 +276,9 @@ The title is `<server>: <what happened>`:
 | `the pending reboot was made`, `OS updates run again` | `cave watch` | Nothing. |
 | `installed units or scripts differ from the checkout's` | `cave watch`, at once | `sudo -u cave ./cave status` names them in its line `Host files`; `sudo /opt/cave/scripts/provision-host.sh` installs the checkout's. See [The host's files](#the-hosts-files). |
 | `the host's files are the checkout's again` | `cave watch` | Nothing. |
+| `a newer release has waited for 3 days` | `cave watch`, at once | `sudo -u cave ./cave status`: its lines `Last update` and `Last check` say why the last run did not install it; `systemctl status cave-update.timer` whether it runs at all. Remedy that, or `sudo ./cave update`. A release that failed is skipped until a newer one appears ([Withdrawing a bad release](#withdrawing-a-bad-release)). |
+| `no look for a new release for 3 days` | `cave watch`, at once | `journalctl -u cave-release-check.service` says why: no internet, GitHub does not answer; or `systemctl status cave-release-check.timer cave-update.timer` shows that they do not run (`sudo /opt/cave/scripts/provision-host.sh` installs them; a timer you disabled stays disabled). |
+| `no newer release waits any more`, `new releases are looked for again` | `cave watch` | Nothing. |
 | `update rolled back` | `cave update` | As for its notification: nothing urgent. |
 | `update failed, act now` | `cave update` | Read its notification (or `journalctl -t cave`): the rows "NOT healthy", "NOTHING IS RUNNING" and "the way back was not clean" above. |
 | `restored stack not started`, `restored stack not healthy` | `cave update` (a restore's owed start), `cave restore` | `sudo -u cave ./cave status`; the boot tries a start that is owed again. A restore whose stack is not healthy can be undone: `sudo ./cave restore --undo`. |
@@ -303,6 +317,9 @@ What `cave watch` prints (its journal is `journalctl -u cave-watch.service`), an
 | `Host files: the installed units and scripts are the checkout's (N compared)` / `Host files: N of M installed differ from the checkout's: …` | On Debian or Raspberry Pi OS run by systemd only: what `cave status` shows in its line `Host files` ([The host's files](#the-hosts-files)). Differences are alerted once, at once. | Nothing, or the provisioning. |
 | `Alert sent: installed units or scripts differ from the checkout's.` / `…: alerted already.` | Some installed units or scripts are not the checkout's: the alert went out now / earlier. | That alert open, until they are the checkout's (`Alert sent: the host's files are the checkout's again.`). |
 | `Alert sent: a reboot is pending for 3 days.`, `… OS updates are not switched on.`, `… no OS updates for 3 days.` / `…: alerted already.` | The operating system's updates are stuck: the alert went out now / earlier. | That alert open, until the machine has booted (`Alert sent: the pending reboot was made.`) or a run has finished (`Alert sent: OS updates run again.`). |
+| `Releases: v… is newer than the installed v….` / `Releases: no newer one is known here.` | What the fetched tags show. A release that waits is alerted only after three days. | Nothing. |
+| `Alert sent: a newer release has waited for 3 days.`, `… no look for a new release for 3 days.` / `…: alerted already.` | The server does not follow the releases: the alert went out now / earlier. | That alert open, until none waits (`Alert sent: no newer release waits any more.`) or somebody looked (`Alert sent: new releases are looked for again.`). |
+| `Whether a newer release waits could not be found out: ….` / `When a release was last looked for could not be judged: ….` | Git, or the release file, could not be read. | The rest of the run goes on. |
 
 ## The alarm of a silent home
 
@@ -425,7 +442,11 @@ share (concept section 4.5):
    stops before anything is touched. One left by a power cut is removed by the next update.
    Last, it asks
    Home Assistant whether `cave device-check` holds a thermostat, and waits for the next run if
-   so; if Home Assistant cannot answer that one question, it goes ahead (it answered the health
+   so, for at most three days: a hold ends by itself after four hours at the latest, so one found
+   at every run for longer is not a check worth waiting for. The update then goes on, whoever
+   started it, and its message says so. For the thermostat that is safe: the restart of Home
+   Assistant ends the hold, and the controller sends the room's target; a check that really is
+   under way waits for Home Assistant and puts the target from before back itself. If Home Assistant cannot answer that one question, it goes ahead (it answered the health
    check with the same token a moment before, and refusing would stop updates for good). Last,
    it works out [what the switch restarts](#what-an-update-restarts) and says so in its output
    ("What the switch to … restarts: …"). If anything fails here, the system has not been
@@ -747,7 +768,8 @@ root's.
 ### Turning automatic updates off
 
 Set `CAVE_AUTO_UPDATE=0` in `/opt/cave/.env` (`sudo -u cave editor /opt/cave/.env`). The nightly
-run then does nothing; `sudo ./cave update` still updates by hand. The recovery of an interrupted
+run then does nothing; `sudo ./cave update` still updates by hand, and `cave watch` does not
+alert a release that waits. The recovery of an interrupted
 update always runs. To stop the timers entirely: `sudo systemctl disable --now cave-update.timer`
 (or `cave-backup.timer`). `sudo /opt/cave/scripts/provision-host.sh` leaves a timer that is
 installed and disabled as it is, and says so ([The host's files](#the-hosts-files)); switch it on

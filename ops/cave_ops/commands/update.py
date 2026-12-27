@@ -156,6 +156,11 @@ enough ago.) Every other outcome counts, a failed fetch included, so that a requ
 a forged file fetches at most once every 5 minutes; one that changed nothing fetched once, for a
 release that had appeared, and ``judge_release`` refuses its release from then on without
 fetching."""
+HELD_AT_MOST = 3 * 86400.0
+"""How long held thermostats postpone the update. A hold lasts four hours at most (``HOLD_MAX`` of
+``device_check.py``), so one found at every look for days is not a check that is waited for."""
+HELD_BREAK = 30 * 3600.0
+"""Two looks further apart than this (a night without a run) do not make one postponement."""
 LOCK_POLL = 5.0
 REQUEST_RUN_WAIT = 2.0
 """Seconds a request run tries for ``request-run.lock``: ``--recover`` holds it for an instant."""
@@ -247,10 +252,6 @@ def could_not_run(result: Result, what: str) -> Text | None:
     if result.returncode == 1 and "Traceback" not in output:
         return None
     return COULD_NOT_RUN.get(result.returncode, msg("check.status", status=result.returncode))
-
-
-def auto_updates_off(env: dict[str, str]) -> bool:
-    return env.get("CAVE_AUTO_UPDATE", "1").strip().lower() in ("0", "false", "no", "off")
 
 
 @contextmanager
@@ -396,7 +397,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
             finally:
                 update.tell(None)
             tell_about_button(ctx, found, update.offered)
-        if not args.recover and not (args.auto and auto_updates_off(ctx.env)):
+        if not args.recover and not (args.auto and button.auto_updates_off(ctx.env)):
             _remove_old_images(ctx)
         return status
     finally:
@@ -579,7 +580,7 @@ def _check_releases(ctx: Context) -> int:
         offered,
         written=now,
         checked=button.iso(now) if fetched.ok else button.last_checked(ctx.paths),
-        auto_update=not auto_updates_off(ctx.env),
+        auto_update=not button.auto_updates_off(ctx.env),
         button=button.button_state(ctx),
         run=None,
     )
@@ -971,7 +972,7 @@ class _Update:
                 self.offered,
                 written=now,
                 checked=self.checked,
-                auto_update=not auto_updates_off(ctx.env),
+                auto_update=not button.auto_updates_off(ctx.env),
                 button=self.button,
                 run=run,
             )
@@ -1023,7 +1024,7 @@ class _Update:
             self.refresh_dashboard()
             ctx.say("No interrupted update: nothing to recover.")
             return OK
-        if args.auto and auto_updates_off(ctx.env):
+        if args.auto and button.auto_updates_off(ctx.env):
             return self.no_op("Automatic updates are off (CAVE_AUTO_UPDATE=0); nothing was done.")
         self.clean_leftovers()
 
@@ -1207,13 +1208,36 @@ class _Update:
         # Last, right before the stack is stopped: `cave device-check` takes no lock, and stopping
         # Home Assistant under a running check would spoil it.
         held = self.held_thermostats()
-        if held:
+        if held and self.still_postponed():
             return self.not_updated(
                 tag,
                 "postponed",
                 msg("update.held", release=tag, thermostats=", ".join(held)),
             )
+        self.record.postponed = None
+        if held:
+            note = msg("update.held_long", thermostats=", ".join(held))
+            ctx.say(f"{note}.")
+            self.notes.append(note)
         return self.switch(tag, to_commit, from_commit, from_label)
+
+    def still_postponed(self) -> bool:
+        """A thermostat is held: whether the update still waits for it, at most ``HELD_AT_MOST``
+        from the first of the looks that all found one. Then it goes on. That is safe for the
+        thermostat: a hold lives in Home Assistant's memory, so the restart ends it and the
+        controller sends the room's target, and a check that is really at work waits for Home
+        Assistant and puts the target from before back itself (``device_check.py``)."""
+        now = self.ctx.wall()
+        before = self.record.postponed
+        since = now
+        if (
+            before is not None
+            and before["since"] <= before["last"]
+            and 0 <= now - before["last"] <= HELD_BREAK
+        ):
+            since = before["since"]
+        self.record.postponed = {"since": since, "last": now}
+        return now - since <= HELD_AT_MOST
 
     def held_thermostats(self) -> list[str]:
         """The thermostats that ``cave_heating`` shows as held: only ``cave device-check`` holds
