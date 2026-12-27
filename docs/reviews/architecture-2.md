@@ -51,7 +51,7 @@ What is weak lies around these parts:
    server that no longer follows the releases. All three are told now.
 3. **A new feature is still written into many places by hand** (A5, B3, B6). Each place is easy; together they
    are what a package costs, and what it can forget.
-4. **The amount to read** grows faster than the system (D4): the concept went from 472 to 852 kB in two weeks.
+4. **The amount to read** grows faster than the system (D4): the concept went from 481 to 852 kB in two weeks.
 
 **The findings by severity and state** (45 rows; three findings were made twice):
 
@@ -93,12 +93,12 @@ What is weak lies around these parts:
 | C4, F1 The security scan was red on every pull request | medium | a fix | done in #343 |
 | C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #@N@ |
 | C6 Everything runs for everything: about 200 runner minutes a push | medium | a fix | open: the owner's decision |
-| C7 Leftovers in operations and pipeline | low | a fix | in work: one of the two points left; the others in #343 and #347 |
+| C7 Leftovers in operations and pipeline | low | a fix | in work: F6.3 and F4.3; F9.7 is open; the others are done in #343 and #347 |
 | C8 Nothing said that a new Home Assistant is there | low | a fix | done in #347 |
 | D1 What leaves the home was told in four places that contradicted each other | medium | a fix | done in #342 |
 | D2 "Works with the internet unplugged" was tested for the dashboards only | medium | a fix | done in #356 |
 | D3 Low findings left "to the package that next touches the part" were not done | medium | fixes | open: [seven of 34 are left](#the-first-reports-findings) |
-| D4 The concept grew by 80 percent in two weeks | medium | a work package | open |
+| D4 The concept grew by 77 percent in two weeks | medium | a work package | open |
 | D5 `CLAUDE.md` described the pipeline before #335 | low | a fix | done in #337 |
 | D6 The contract check has gaps worth knowing | low | a fix | done in #347 |
 | D7 Sentences of the planning page and the concept that no longer held | low | a fix | done in #347 |
@@ -120,7 +120,7 @@ What is weak lies around these parts:
 *Done.* `apply` says what it had stored when it fails half-way (F6.5, #347); test files have names that say what they test
 (F9.5, #343); the rehearsal starts for `compose.bluetooth.yaml` (F9.6, #343); the versions of uv, playwright and the
 Python 3.11 tools are held (F10.1, #343, #347). `up` refuses while an update or a restore is pending, which is what F6.4
-asked for.
+asked for, except where the update only waits for the owner or for a service that does not start (#358).
 *In work.* A dropped SSH session still ends `update`, `backup` and `restore`: only `device_check.py` handles `SIGHUP` (F6.3).
 With it the release check's time limit (F4.3).
 *Open.* Coverage has no limit (F9.7).
@@ -255,8 +255,8 @@ times. `CLAUDE.md` does not mention the report, so an implementer does not know 
 *Next:* the seven that are left have their next step in [the table below](#the-first-reports-findings). A later report uses
 the states of this one.
 
-**D4 — The concept grew by 80 percent in two weeks** (medium, a work package; F11.1).
-*Evidence.* `git show <commit>:docs/concept.md | wc -c`: 472,306 at the first review, 852,019 at the commit, 900,984 now.
+**D4 — The concept grew by 77 percent in two weeks** (medium, a work package; F11.1).
+*Evidence.* `git show <commit>:docs/concept.md | wc -c`: 481,215 at the first review, 852,019 at the commit, @SIZE@ now.
 The sections under **Reads:** add up to 237 kB for WP107, 332 for WP111, 643 for WP103. The rules of a room's features name
 each other, so each new one changes the others' sections. About an eighth of the file tells how something came to be.
 *Cost.* Every package on the heating pays it twice, implementer and reviewer, and the more there is to read, the
@@ -268,8 +268,7 @@ use them, and "What the owner still decides" loses what is decided.
 *Next:* the table, with the work package for A5; then (2) as a pull request that changes no rule.
 
 **E2 — One rule for texts, written in several modules** (medium, a work package).
-*Evidence.* The generator, the costs, the weather warnings and the update's integration each have functions of their own
-for how a text is shown.
+*Evidence.* Several modules each have functions of their own for how a text is shown.
 *Cost.* A new package has to choose one of them, and a change to one has to be made in the others by hand.
 *Recommendation.* One module with named rules, copied and held identical by a test, as `hiding.py`, `language.py` and
 `stored.py` are.
@@ -298,7 +297,7 @@ after a set time and says beforehand what it will install. The owner decided aga
 | A7 | The test of every combination knows the pre-heat, the holiday, its warm-up and the mould protection |
 | A8 | The outdoor temperature and the "Dry air" hint store their running day through one checkpoint, not at every report |
 | B1 | Each of the five sensors has its own trigger block; one that stops says "Check not working" |
-| B2 | The loaded files are one frozen record, passed by name. An error while making one file's cards leaves out only those, with a notice in their place and one in Home Assistant. A list with an entry per file was not made: loading, card, section and wall differ in shape and order, and it would have moved code without making it shorter |
+| B2 | The loaded files are one frozen record, passed by name. An error while making one file's cards leaves out only those, with a notice in their place and, after an update, one in Home Assistant. A list with an entry per file was not made: loading, card, section and wall differ in shape and order, and it would have moved code without making it shorter |
 | B5 | The docstrings name no copies; the tests of `language.py` and `stored.py` find them by glob |
 | B8 | A room may be called `garage` or `costs`; every reason of the heating is counted or left out by name; the cooling refuses a `heating.yaml` of an unknown version |
 | B10 | Concept section 2 says what goes into YAML and what into Python. The notification package and the TV's two long automations stay until they are changed and are no pattern. So two rules stay written twice, in the package and in Python: which weather warnings hold a message back, and which batteries count |

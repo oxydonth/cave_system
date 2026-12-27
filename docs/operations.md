@@ -1419,8 +1419,9 @@ recorded is installed, and the next run makes the dashboard.
   ([Restoring](#restoring-a-backup)). Until then further runs may stop and start a stack that is
   not healthy.
 - Docker refuses to stop the stack and the run is killed right after that: the new release's
-  containers may still run while you are asked, and the message names the previous one. Look at
-  the age (`CREATED`) in `sudo docker ps` before you decide; the next `cave up` starts the previous release on the state of
+  containers may still run while you are asked, and the message names the previous one. Look at the
+  age (`CREATED`) in `sudo docker ps` before you decide: every start makes the containers anew, so
+  those made when the update started the new release are still the new release's; the next `cave up` starts the previous release on the state of
   the new one.
 - Several cut-off updates in a row push the snapshot of the installed release out of the two that
   are kept. `--state keep` and the backups remain.
