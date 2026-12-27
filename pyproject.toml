@@ -5,7 +5,7 @@ description = "Local-first home automation for a flat in Germany, heating first.
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-# Home Assistant 2026.12.2 refuses anything below 3.14.2, and uv cannot resolve with ">=3.14".
+# Home Assistant 2026.12.3 refuses anything below 3.14.2, and uv cannot resolve with ">=3.14".
 requires-python = ">=3.14.2"
 dependencies = []
 
@@ -20,12 +20,12 @@ dev = [
     # does not. Only for tests that need it; there is no default timeout.
     "pytest-timeout",
     # Home Assistant's own test library; each release pins exactly the Home Assistant release of the
-    # same number (this one 2026.12.2). Bump together with the image tag in compose.yaml and the
+    # same number (this one 2026.12.3). Bump together with the image tag in compose.yaml and the
     # hassfest image in ci.yml. Its extras pin, exactly as Home Assistant does, the client libraries
     # of the integrations the Shelly integration needs: `bluetooth` those of Bluetooth (habluetooth,
     # bluetooth-adapters, -auto-recovery, -data-tools) and of USB (aiousbwatcher, serialx),
     # `infrared` infrared-protocols. They move with the test library.
-    "pytest-homeassistant[bluetooth,infrared]==2026.12.2",
+    "pytest-homeassistant[bluetooth,infrared]==2026.12.3",
     "ruff",
     "mypy",
     "types-PyYAML",
@@ -42,7 +42,7 @@ dev = [
     "pip-audit",
     # The client libraries of Home Assistant's MQTT and FRITZ!SmartHome integrations, pinned to
     # exactly the versions their manifests ask for (homeassistant/components/mqtt/manifest.json and
-    # homeassistant/components/fritzbox/manifest.json in Home Assistant 2026.12.2). The test library
+    # homeassistant/components/fritzbox/manifest.json in Home Assistant 2026.12.3). The test library
     # does not install integration requirements; it happens to require paho-mqtt itself, but not
     # pyfritzhome. The simulator tests drive both real clients, and `make versions` checks the pins.
     # Bump together with Home Assistant; Dependabot ignores them.
@@ -65,7 +65,7 @@ dev = [
     # The client library of Home Assistant's Shelly integration, pinned the same way
     # (homeassistant/components/shelly/manifest.json). The simulator tests drive it against the
     # simulated Shelly 1 Gen4, and the device tests set up the real Shelly integration with it.
-    "aioshelly==14.8.0",
+    "aioshelly==14.8.1",
     # The client library of Home Assistant's Midea integration, pinned the same way
     # (homeassistant/components/midea/manifest.json). The simulator tests drive it against the
     # simulated Midea PortaSplit, and the device tests set up the real Midea integration with it.
@@ -95,6 +95,14 @@ dev = [
     # time (homeassistant/components/camera/manifest.json and stream/manifest.json).
     "numpy==2.3.2",
     "pyturbojpeg==1.8.3",
+    # The client library of Home Assistant's Ring integration, pinned the same way
+    # (homeassistant/components/ring/manifest.json), and that of the FFmpeg integration it depends
+    # on (homeassistant/components/ffmpeg/manifest.json), which its camera platform imports although
+    # this system never runs FFmpeg. The camera's tests run the real integration against a played
+    # Ring cloud (work package 115). What ring-doorbell needs itself, firebase-messaging for the push
+    # receiver among it, the resolution brings (see also constraint-dependencies below).
+    "ring-doorbell==0.11.1",
+    "ha-ffmpeg==3.2.2",
     # The browser check of the heating dashboard in the end-to-end job (tests/e2e/test_dashboard_browser.py).
     "playwright==1.64.1",
     { include-group = "sim" },
@@ -112,6 +120,10 @@ sim = [
 [tool.uv]
 # An application, not a distributable package: nothing here is built or installed.
 package = false
+# What Home Assistant's own list of constraints (homeassistant/package_constraints.txt) says of two
+# libraries the Ring camera's libraries need, so that the tests run what its image runs.
+# tests/ring/test_ring_libraries.py compares them. They move together with Home Assistant.
+constraint-dependencies = ["protobuf==7.36.0", "async-timeout==4.0.3"]
 
 [tool.pytest.ini_options]
 # custom_components must be importable from the repository root, and cave_ops from ops/. Do not add
