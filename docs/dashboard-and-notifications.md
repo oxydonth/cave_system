@@ -558,6 +558,8 @@ The rooms view shows and switches what the wall dashboard does, arranged differe
 
 - tabs for the rooms, the settings and maintenance (the settings button among the other buttons is
   the tab instead);
+- an odd camera button stands beside the heating's ("We are leaving"), after the TV's buttons,
+  where the settings button is on the wall dashboard;
 - the rooms as a list with their last 24 hours; the chosen room as a record with its name (a tap
   opens its page), status, target and humidity;
 - minus and plus and a gauge instead of the dial, the presets, "Schedule" (only after a change by
