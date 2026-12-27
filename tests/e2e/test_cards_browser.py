@@ -10,7 +10,7 @@ import base64
 import math
 import os
 from collections.abc import Iterator
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -613,22 +613,28 @@ def test_a_machine_shows_its_state_and_a_tap_only_opens_it(
 
 
 def _parcel(carrier: str, status: str = "announced", days: int | None = 0, **more: Any) -> Any:
-    """One line of sensor.cave_parcels, ``days`` from today: `_show` makes the date of it.
-
-    Most lines are made when this file is loaded, and a run may pass midnight after that.
-    """
+    """One line of sensor.cave_parcels, ``days`` from today: `_show` makes the date of it."""
     base = {"carrier": carrier, "status": status, "day": days, "day_latest": None}
     return base | {"from": None, "until": None, "overdue": False} | more
 
 
+#: The moment of the tests whose words depend on the date: a minute before midnight, so that a
+#: page or a test that took the day from the real clock would disagree with the other.
+LATE = datetime(2027, 3, 10, 23, 59)
+
+
+def _day(days: int) -> str:
+    return (LATE.date() + timedelta(days=days)).isoformat()
+
+
 def _dated(line: Any) -> Any:
-    """The line with its days, counted from today, as dates."""
-    today = date.today()
+    """The line with its days, counted from the day of ``LATE``, as dates."""
     days = {key: line[key] for key in ("day", "day_latest") if isinstance(line[key], int)}
-    return line | {key: (today + timedelta(days=n)).isoformat() for key, n in days.items()}
+    return line | {key: _day(n) for key, n in days.items()}
 
 
 def _show(card: cards.Card, waiting: int, lines: list[Any]) -> None:
+    card.page.clock.set_fixed_time(LATE)
     card.js(
         "([n, l]) => { S('sensor.cave_parcels', n, {parcels: l, listed: l.length}); push(); }",
         [str(waiting), [_dated(line) for line in lines]],
@@ -839,8 +845,9 @@ def _bins(card: cards.Card, days: int | None, *bins: tuple[str, int | None]) -> 
     """``sensor.cave_bins`` with the next collection ``days`` from today."""
 
     def day(count: int | None) -> str | None:
-        return None if count is None else (date.today() + timedelta(days=count)).isoformat()
+        return None if count is None else _day(count)
 
+    card.page.clock.set_fixed_time(LATE)
     listed = [{"name": name, "date": day(count)} for name, count in bins]
     card.js(
         "([s, b]) => { S('sensor.cave_bins', s, {bins: b}); push(); }",
