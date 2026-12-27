@@ -1980,6 +1980,8 @@ carries no field for typing:
 - With a time for the daily summary as well ("One daily summary"), the month's requests are one
   message instead, which waits for that time: it names no allocator, and its button **Enter the
   value** opens the costs view. It is removed once every reading is in.
+- A request that cannot be sent is tried again after 30 minutes, 2 hours and 6 hours (by day only).
+  If it still fails, the persistent notification *Heating costs: readings due* lists the radiator.
 - Otherwise one persistent notification, *Heating costs: readings due*, lists the radiators due
   and links to the costs view, and is dismissed when the readings are in.
 

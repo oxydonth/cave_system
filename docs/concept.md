@@ -3785,6 +3785,7 @@ A bill whose period ends before the first reading gives its price only: it is no
 **One request for all** (work package 100): where the helper of the daily summary holds a time (`HH:MM`, 06:00 to 21:59), the notify action is a phone app's and `script.cave_notify` exists (during a start it counts as there, and the message is handed over once Home Assistant runs), the month's reminder is one message through that script with `later: true`, the id and tag `cave_costs_readings_due`, the title "Heating costs: readings due", a text that names no allocator, and the button "Enter the value", a link to the costs view.
 The notification of that id in Home Assistant lists the radiators not yet read.
 Once all are, or a new month asks, `cave_costs` removes it, which takes a waiting copy off `cave_push`'s list (section 6), and clears the tag on the phone.
+A call of the script that fails is tried again as a request that certainly did not leave is (below), and then the radiators are listed in the persistent reminder.
 Everywhere else the requests are as above, and "Later" and the answers to a typed value are the same in both.
 Those requests and answers, which keep their text field, go through `cave_push.send` while `cave_push.ready` is `on`, so a failed push is repeated (section 6).
 A month's request that `cave_push` took, or whose call returned, counts as asked.
