@@ -53,7 +53,7 @@ Find the start of the message in the left column.
 | `Installed v… over v…, which was not healthy; the heating runs again.` | The installed release was not healthy, and the newer one repaired it. | Fine. The snapshot named is of the state from before. | Nothing, or read the note about what is still not in order. |
 | `Installed v… (was v…); the heating runs. … Note: not in order, but the heating does not need it: …` | The new release runs. A part the heating does not need (an optional file refused, its integration not loaded, the allocators' radio) is not in order, and was not before either. | The heating runs; the part named does not. | See [The running stack is not healthy](#the-running-stack-is-not-healthy) for the part. |
 | `Update to v… failed: …. The release before it, v…, was not healthy either and runs again as it did: …` | The installed release was not healthy, and the newer one did not repair it. | As before the update: still not healthy. The newer release, and those before it, are not tried again while that is so. | See [The installed release does not work](#the-installed-release-does-not-work). |
-| `Went back from v… to v…. …` | You went back with `sudo ./cave update --back --state …`; the message says which state runs. | The older release runs, healthy. The one you left is skipped until a newer one appears. | Nothing. |
+| `Went back from v… to v…. …` | You went back with `sudo ./cave update --back --state …`; the message says which state runs. | The older release runs, healthy. The one you left, and any between the two, is skipped until a newer one appears. | Nothing. |
 | `Not going back: …` / `Not going back to v…. The check before the switch said: …` | The way back is not possible, for the reason named. | Unchanged. | See [The installed release does not work](#the-installed-release-does-not-work). |
 | `Going back to v… failed: …. v… runs again, with the state it had.` | The older release did not become healthy, or the way back was cut off. | The release from before the attempt runs, as it did. The way back is not tried again by itself. | See [The installed release does not work](#the-installed-release-does-not-work). |
 | `Not updating to v…: the checkout … has local changes` | Someone edited files in `/opt/cave`. | Unchanged. | See [Local changes](#local-changes). |
@@ -1416,10 +1416,11 @@ recorded is installed, and the next run makes the dashboard.
 - The power fails while a snapshot is being put back, and the next try fails on the disk: the state
   is then partly the old and partly the new release's, and `--back --state snapshot` can no longer
   succeed. Both states are still in listed snapshots. Restore a backup
-  ([Restoring](#restoring-a-backup)).
+  ([Restoring](#restoring-a-backup)). Until then further runs may stop and start a stack that is
+  not healthy.
 - Docker refuses to stop the stack and the run is killed right after that: the new release's
   containers may still run while you are asked, and the message names the previous one. Look at
-  `sudo docker ps` before you decide; the next `cave up` starts the previous release on the state of
+  the age (`CREATED`) in `sudo docker ps` before you decide; the next `cave up` starts the previous release on the state of
   the new one.
 - Several cut-off updates in a row push the snapshot of the installed release out of the two that
   are kept. `--state keep` and the backups remain.

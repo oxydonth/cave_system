@@ -4,7 +4,7 @@
 |---|---|
 | Commit read | `cce5e646`, the `main` of 27 December 2026. Every line number below is one of that commit |
 | Compared with | The [first review](architecture.md), read at `9184ff86` (13 December 2026); 143 commits lie between the two |
-| States | As of `4a8ecb1d` (#356), later on the same day |
+| States | As of `@SHA@` (#@N@), later on the same day |
 
 About fifty work packages were merged in the two weeks after the first review. This one asks what they did to the
 architecture, which findings of the first are done, and what should change before more is built. It judges what
@@ -44,12 +44,12 @@ pipeline now checks. All findings of the first review's two higher severities we
 
 What is weak lies around these parts:
 
-1. **An installed release that turns out bad is a dead end** (C1, high, in work): the update refuses on an unhealthy
-   stack, also the release that repairs it. The rehearsal, which every release waits for, runs a home without any of
-   the optional files (C2), and an update is proved from the newest release only (C3).
+1. **An installed release that turned out bad was a dead end** (C1, high, done since): the update refused on an unhealthy
+   stack, also the release that repairs it. Still open: the rehearsal, which every release waits for, runs a home without
+   any of the optional files (C2), and an update is proved from the newest release only (C3).
 2. **What fails quietly was told to nobody** (A2, B1, F2): a feature that kept failing, a check of the notifications, a
    server that no longer follows the releases. All three are told now.
-3. **A new feature is still written into many places by hand** (A5, B2, B3, B6). Each place is easy; together they
+3. **A new feature is still written into many places by hand** (A5, B3, B6). Each place is easy; together they
    are what a package costs, and what it can forget.
 4. **The amount to read** grows faster than the system (D4): the concept went from 472 to 852 kB in two weeks.
 
@@ -57,13 +57,12 @@ What is weak lies around these parts:
 
 | | done | in work | open | left | all |
 |---|---|---|---|---|---|
-| high | | 1 | | | 1 |
-| medium | 11 | 1 | 12 | 1 | 25 |
-| low | 13 | 1 | 5 | | 19 |
-| **All** | **24** | **3** | **17** | **1** | **45** |
+| high | 1 | | | | 1 |
+| medium | 13 | | 11 | 1 | 25 |
+| low | 15 | 1 | 3 | | 19 |
+| **All** | **29** | **1** | **14** | **1** | **45** |
 
-**What to do first**, once the three in work are merged: C2 with C3 (what a release has to prove), A5 before the next
-feature with a switch, then C5 and C7 as two small pull requests.
+**What to do first:** C2 with C3 (what a release has to prove), then A5 before the next feature with a switch.
 
 ## All findings
 
@@ -76,10 +75,10 @@ feature with a switch, then C5 and C7 as two small pull requests.
 | A5 A feature still costs 9 to 22 places in the controller | medium | a work package | open |
 | A6 The order of the features was held by comments only | low | a fix | done in #352 |
 | A7 The test of every combination stopped at the rows of November | low | a fix | done in #352 |
-| A8 The state file was rewritten after nearly every evaluation | low | a fix | in work: #352 did the outdoor temperature, #359 does the rest |
+| A8 The state file was rewritten after nearly every evaluation | low | a fix | done in #352 and #359 |
 | A9 Leftovers in the heating: a calendar that cannot be read | low | a fix | open |
 | B1 One bad value stopped all five "attention" sensors | medium | a fix | done in #344 |
-| B2 Optional files travel by position through the dashboard generator | medium | a work package | in work |
+| B2 Optional files travelled by position through the dashboard generator | medium | a work package | done in #361 |
 | B3, C9 Whole dashboards as golden files repeat every shared card | medium | a fix | open |
 | B4 Eight hand-written ways to send a message | medium | a work package | open; the two that lost messages are done in #344 and #357 |
 | B5 Copied modules carried a list of names in their docstrings | low | a fix | done in #344 |
@@ -88,17 +87,17 @@ feature with a switch, then C5 and C7 as two small pull requests.
 | B8 Small findings of the first report that nobody tracked | low | a fix | done in #344 |
 | B9 The demo home leaves out most optional blocks and files | medium | a work package | open |
 | B10 The line between YAML and Python was not written down | low | a paragraph | done in #347 |
-| C1 A server whose installed release is unhealthy can go neither forward nor back | high | a work package | in work: #358 |
-| C2 The server rehearsal updates a home that has only the heating | medium | a work package | open |
+| C1 A server whose installed release is unhealthy could go neither forward nor back | high | a work package | done in #358 |
+| C2 The server rehearsal updates a home that has only the heating | medium | a work package | open; its first step is done in #360 |
 | C3 An update is proved from the newest release only | medium | a fix and a rule | open |
 | C4, F1 The security scan was red on every pull request | medium | a fix | done in #343 |
-| C5 One push to `main` in seven is red for a reason outside its change | medium | a fix and a rule | open; downloads are retried since #343 |
+| C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #@N@ |
 | C6 Everything runs for everything: about 200 runner minutes a push | medium | a fix | open: the owner's decision |
-| C7 Leftovers in operations and pipeline | low | a fix | open: two of eight points; the others in #343 and #347 |
+| C7 Leftovers in operations and pipeline | low | a fix | in work: one of the two points left; the others in #343 and #347 |
 | C8 Nothing said that a new Home Assistant is there | low | a fix | done in #347 |
 | D1 What leaves the home was told in four places that contradicted each other | medium | a fix | done in #342 |
 | D2 "Works with the internet unplugged" was tested for the dashboards only | medium | a fix | done in #356 |
-| D3 Low findings left "to the package that next touches the part" were not done | medium | fixes | open: [nine of 34 are left](#the-first-reports-findings) |
+| D3 Low findings left "to the package that next touches the part" were not done | medium | fixes | open: [seven of 34 are left](#the-first-reports-findings) |
 | D4 The concept grew by 80 percent in two weeks | medium | a work package | open |
 | D5 `CLAUDE.md` described the pipeline before #335 | low | a fix | done in #337 |
 | D6 The contract check has gaps worth knowing | low | a fix | done in #347 |
@@ -113,37 +112,19 @@ feature with a switch, then C5 and C7 as two small pull requests.
 | F4 There was no page for "a secret has leaked" | medium | documents | done in #344 |
 | F6 How a changed unit reaches the server | low | a decision | open: the owner's decision |
 | F7 Accepted findings were all due for review at once | low | process | done in #343; the pin was raised in #354 |
-| F8 The pull request template has no line for the review's verdict | low | a fix | open |
+| F8 The pull request template had no line for the review's verdict | low | a fix | done with this document |
 
 ## In work
 
-**C1 — A server whose installed release is unhealthy can go neither forward nor back** (high, a work package; #358).
-*Evidence.* `install` in `ops/cave_ops/commands/update.py:1145-1151` refuses when the running stack is not healthy, and no
-option passes this check. The record keeps the previous release (`update.py:1447`), but only the pruning of images
-reads it. The guide ("The running stack is not healthy" in `docs/operations.md`) names no way to install the release
-that fixes it.
-*Cost.* A fault that shows after the update's health check, at a restart or on a date, leaves the rooms uncontrolled,
-and the server refuses the repair every night. The way out is Git by hand.
-*What the branch does.* A newer release may be installed over an unhealthy one, with the same checks and way back; one
-command goes back to the release before; the rehearsal gets a part for both.
-*Not in it:* two levels of health, "the heating runs" and "everything runs". Decide after the merge whether they are
-still needed.
-
-**B2 — Optional files travel by position through the dashboard generator** (medium, a work package).
-*Evidence.* In `tools/render_dashboard.py`, `render_file` (6238) takes 14 parameters, 13 of them `Path | None`;
-`build_dashboard` (5897) takes 15, several neighbours plain `bool`; `_start_view` (5285) and `_more_view` (5355) take them in
-different orders. One card's helper that raised in a probe left every dashboard unwritten; only the Extras page is
-isolated (`_write_extras`, 6610).
-*Cost.* Two swapped neighbours pass mypy. Each new optional file changes all these signatures (12 hunks for the
-batteries' file, 11 for the days off). A failing bin card holds back an unrelated change of the heating's page.
-*Recommendation.* One frozen record of the loaded files, passed by name. Each optional file is one entry of a list: how
-to load it, its card, its section, its part of the wall. An entry with a programming error is left out with a visible
-notice; an invalid file is refused, as now. "Everything is made before anything is written" stays.
-
-**A8 — The state file was rewritten after nearly every evaluation** (low, a fix).
-The outdoor temperature's running day is stored at least once an hour since #352, instead of at every report
-(`custom_components/cave_heating/summer.py:312-320`). The "Dry air" hint keeps a running day in the same way; #359 gives
-both one checkpoint.
+**C7 — Leftovers in operations and pipeline** (low, a fix).
+*Done.* `apply` says what it had stored when it fails half-way (F6.5, #347); test files have names that say what they test
+(F9.5, #343); the rehearsal starts for `compose.bluetooth.yaml` (F9.6, #343); the versions of uv, playwright and the
+Python 3.11 tools are held (F10.1, #343, #347). `up` refuses while an update or a restore is pending, which is what F6.4
+asked for.
+*In work.* A dropped SSH session still ends `update`, `backup` and `restore`: only `device_check.py` handles `SIGHUP` (F6.3).
+With it the release check's time limit (F4.3).
+*Open.* Coverage has no limit (F9.7).
+*Next:* a lower bound per package, so that a module with none shows.
 
 ## Open
 
@@ -176,8 +157,8 @@ recipients, ...)` replaces the `send_...` methods. Move the dry air hint and the
 is told.
 *Recommendation.* After a day without an answer, one repair notice in the way of #352's. Whether an old reading stops
 counting is the owner's decision.
-*Next:* a small pull request after #359, which changes the same modules. The other two leftovers of A9 are settled: the
-reasons are held by a test (#344, #347), and a lost connection that counts as a refusal (F5.3) is in work (#359).
+*Next:* a small pull request. The other two leftovers of A9 are settled: the reasons are held by a test (#344, #347), and a
+lost connection is no refusal any more (F5.3, #359).
 
 ### The other integrations and the generators
 
@@ -188,7 +169,7 @@ with 762 lines, mostly the same block again.
 branches that both add a card conflict in every file.
 *Recommendation.* Whole dashboards for few homes: `every_feature` in both languages, `demo_home`, `one_room`. Each other
 home compares only the views or cards it exists for.
-*Next:* right after B2, which changes the same tests.
+*Next:* a small pull request, now that B2, which changed the same tests, is done.
 
 **B4 — Eight hand-written ways to send a message** (medium, a work package).
 *Evidence.* `cave_heating` (`runtime.py:2755-2815`), laundry, bins, cooling, garage, batteries, weather warnings and
@@ -234,14 +215,13 @@ their entities. Look at the wall time of the demo parts afterwards.
 **C2 — The server rehearsal updates a home that has only the heating** (medium, a work package).
 *Evidence.* `tests/server/03-install.sh:69` applies `tests/tools/golden/one_room/heating.yaml` and nothing else; the optional
 files appear only in checks that they are absent. Their pre-check in the new image, their stores in a snapshot and after
-a rollback are tested against `FakeStack`, whose validators give invented answers. One sign: no test runs
-`custom_components/cave_dwd/validate.py`, which `apply` and every update call in a home with weather warnings
-(`tests/ops/test_apply_dwd.py:37` answers in its place). It works, tried by hand, but nothing would notice if it did not.
-*Cost.* What a release waits for proves the update for a home without options. A validator that crashes on a real file
-holds every update of that home.
+a rollback are tested against `FakeStack`, whose validators give invented answers.
+*Cost.* What a release waits for proves the update for a home without options.
+*Done.* Every row's real validator runs on a real file, the way `apply` and the update call it (#360). At the commit a
+validator that crashed on one would have held every update of that home, and no test would have noticed.
 *Recommendation.* Apply the demo's files in the part `install`, small ones for the rest, and keep the absent home in one
 part. After `update`, `update-broken` and `restore`, check that every row is loaded and one store per row is what it was.
-*Next:* first, as a fix of its own, a test that runs the real validator of every row of `integrations.ROWS`.
+*Next:* the recommendation, as a work package with B9.
 
 **C3 — An update is proved from the newest release only** (medium, a fix and a rule).
 *Evidence.* The rehearsal's part `from-release` starts from the newest published release. From 23 to 26 December 61
@@ -254,19 +234,7 @@ tried.
 same trap.
 *Recommendation.* A tracked list of releases that must not be jumped over; `installable` goes to the oldest not yet
 passed. Weekly, `from-release` starts from a release about 30 days old as well.
-*Next:* after #358, which changes the same functions; the weekly run can come first.
-
-**C5 — One push to `main` in seven is red for a reason outside its change** (medium, a fix and a rule).
-*Evidence.* Of 67 finished pushes since 23 December eight failed and one ran into its time limit: a name lookup or a
-recorder query still running at a test's end, a mailbox test, browser tests around midnight, downloads. None was run again.
-Of the 20 finished pushes after this review's commit 17 were green, one of them at the second try; of the others one
-failed on a mailbox test and one on a package mirror.
-*Cost.* Each delays a release until the next merge, and each cause is fixed only where it showed.
-*Done.* Downloads of images and browsers are tried again (#343); listeners in tests that ran in a thread are callbacks (#347).
-*Recommendation.* A shared teardown for the Home Assistant tests that waits for background tasks and the recorder; one
-helper that waits for a condition with one generous limit; the time-dependent browser tests once with the clock at
-23:59; the rehearsal's package step through a retry. And a rule: a red push is run again and gets an issue.
-*Next:* the two fixtures as one pull request, the rule with it.
+*Next:* the weekly run first, as a small pull request, then the list.
 
 **C6 — Everything runs for everything** (medium, a fix).
 *Evidence.* A push to `main` takes 182 to 203 runner minutes (197 for #357) in about 21 jobs, and the account runs 20 at once.
@@ -278,23 +246,13 @@ delays all behind it.
 runs weekly and when the images or the Dockerfile change.
 *Next:* the owner decides, since it changes his decision of 7 December. Measure again before making more parts.
 
-**C7 — Leftovers in operations and pipeline** (low, a fix).
-*Done.* `apply` says what it had stored when it fails half-way (F6.5, #347); test files have names that say what they test
-(F9.5, #343); the rehearsal starts for `compose.bluetooth.yaml` (F9.6, #343); the versions of uv, playwright and the
-Python 3.11 tools are held (F10.1, #343, #347). `up` refuses while an update or a restore is pending, which is what F6.4
-asked for.
-*Open.* A dropped SSH session still ends `update`, `backup` and `restore`: only `device_check.py` handles `SIGHUP` (F6.3).
-Coverage has no limit (F9.7).
-*Next:* `SIGHUP` right after #358, as one small pull request with the release check's time limit (F4.3). For coverage a
-lower bound per package, so that a module with none shows.
-
 ### Documents and process
 
 **D3 — Low findings left "to the package that next touches the part" were not done** (medium, fixes).
 *Evidence.* At the commit 23 of the 34 low ones were open and two partly done, although their files were changed up to 46
 times. `CLAUDE.md` does not mention the report, so an implementer does not know that his file has a finding.
-*Done.* Most, since then (#343, #344, #347, #352, #357).
-*Next:* the nine that are left have their next step in [the table below](#the-first-reports-findings). A later report uses
+*Done.* Most, since then (#343, #344, #347, #352, #357, #359).
+*Next:* the seven that are left have their next step in [the table below](#the-first-reports-findings). A later report uses
 the states of this one.
 
 **D4 — The concept grew by 80 percent in two weeks** (medium, a work package; F11.1).
@@ -323,12 +281,6 @@ for how a text is shown.
 *Cost.* An improvement of a unit waits until somebody runs the provisioning.
 *Next:* the owner decides whether it stays so. A wrong unit is harder to roll back than a wrong release, which speaks for it.
 
-**F8 — The pull request template has no line for the review's verdict** (low, a fix).
-*Evidence.* `CLAUDE.md` makes the verdict a condition of "done"; `docs/work-packages.md` asks for it as a comment; the
-template's checklist does not mention it.
-*Recommendation.* A line in the checklist, with the commit that was read, so that one can see later what was reviewed.
-*Next:* with the next change of `.github/`, at the latest with C5.
-
 ## Left
 
 **F3 — A waiting time before the nightly install.** The recommendation was that the nightly run installs a release only
@@ -344,11 +296,15 @@ after a set time and says beforehand what it will install. The owner decided aga
 | A4 | The minute's check hands a clock step to every part that keeps moments in memory (`clock_step.py`) |
 | A6 | `Feature.after` declares the order, and a test holds the list to it |
 | A7 | The test of every combination knows the pre-heat, the holiday, its warm-up and the mould protection |
+| A8 | The outdoor temperature and the "Dry air" hint store their running day through one checkpoint, not at every report |
 | B1 | Each of the five sensors has its own trigger block; one that stops says "Check not working" |
+| B2 | The loaded files are one frozen record, passed by name. An error while making one file's cards leaves out only those, with a notice in their place and one in Home Assistant. A list with an entry per file was not made: loading, card, section and wall differ in shape and order, and it would have moved code without making it shorter |
 | B5 | The docstrings name no copies; the tests of `language.py` and `stored.py` find them by glob |
 | B8 | A room may be called `garage` or `costs`; every reason of the heating is counted or left out by name; the cooling refuses a `heating.yaml` of an unknown version |
 | B10 | Concept section 2 says what goes into YAML and what into Python. The notification package and the TV's two long automations stay until they are changed and are no pattern. So two rules stay written twice, in the package and in Python: which weather warnings hold a message back, and which batteries count |
+| C1 | A newer release is installed over an unhealthy one, with the same checks and way back; `cave update --back` returns to the release before; the rehearsal's part `repair` does both. Two levels of health, "the heating runs" and "everything runs", were not built |
 | C4, F1 | A pull request fails only for what it brings; `main` is scanned daily. Every finished scan of a pull request since was green, up to this document |
+| C5 | The causes in the last hundred runs are fixed or were already, each at its place, with one helper for waiting; downloads and the rehearsal's packages are tried again. Two that happened once are left: a registry's limit and a download that stalls. The rule for a red push is in [the work packages](../work-packages.md) |
 | C8 | A job compares the pin with the newest release each Monday and keeps one issue about it |
 | D1 | Concept section 10.1 has one table of what leaves the home and one of what comes in; a test asks for a row for every new variable, host and file |
 | D2 | The rehearsal restarts the machine with the internet cut off and changes a room's target. Its home has no integration that asks outside, so a start that waits for one is still only in the hardware checklist (6.10) |
@@ -361,6 +317,7 @@ after a set time and says beforehand what it will install. The owner decided aga
 | F2 | `cave watch` alerts when a newer release has waited for three days, or nobody could look for one for three days |
 | F4 | [When a secret leaks](../when-a-secret-leaks.md): the urgent steps, then a table of every secret; a test asks for a row for each new one |
 | F7 | The review dates are spread over eight Mondays; Home Assistant's patch release was taken eight days after it appeared |
+| F8 | The checklist has a line for the verdict and the commit that was read |
 
 **Also stricter since the commit:** an integration that asks Home Assistant for FFmpeg gets a command that ends at once (#336);
 the mailbox's IMAP actions are for administrators (#339); an answer from the phone counts only for what was asked, and
@@ -382,7 +339,7 @@ ahead counts as none (#350).
   what a release changes.
 - **The rehearsal's parts** `power-cut`, `update-broken` and `from-release`, which no test with fakes replaces.
 - **A release per merge.** It costs nothing beyond the runs and a small release is easy to blame. What it lacked was a way
-  back (C1), not a slower rhythm.
+  back (C1, done since), not a slower rhythm.
 - **Alerts outside Home Assistant**, and the monthly test that reads the outside copy back instead of trusting the upload.
 - **A closed vocabulary leaves each parser** (parcels, weather, bins), and no message says that nobody is home.
 - **The door's rules sit in the controller:** whatever asks for the cover meets them.
@@ -403,8 +360,8 @@ ahead counts as none (#350).
 
 ## The first report's findings
 
-The first report is a record of its day and stays as it is; this table says what became of its 47 findings. 35 are done,
-three partly, two in work and seven open.
+The first report is a record of its day and stays as it is; this table says what became of its 47 findings. 37 are done,
+three partly, two in work and five open.
 
 | Finding | Now |
 |---|---|
@@ -416,22 +373,22 @@ three partly, two in work and seven open.
 | F2.1, F2.2 Names outside the contract sections | done: #308 |
 | F2.3 Two statements of section 4.5 | done: #347 |
 | F3.1 A stored file the code cannot read | done: #187, #202 |
-| F3.2 The state written after every evaluation | in work: A8 (#352, #359) |
+| F3.2 The state written after every evaluation | done: #352, #359 |
 | F3.3 Records read without a check of their shape | done: `update.json` earlier, a damaged record of a stop no longer silences the watch (#347) |
 | F3.4 An unreadable snapshot manifest | done: `read_manifest` in `_update_state.py` |
 | F3.5, F3.6, F3.7 Backup, restore, the Compose override | done: #182 |
 | F4.1 Stored moments believed after a restart | done: #186, #190; while running #352 |
 | F4.2 The insights' gap | done: #186 |
-| F4.3 The release check's time limit can be swallowed | open: `_CheckTooLong` is an `Exception` (`update.py:499`) and `_update_button.py:546` catches it. Next: derive it from `BaseException`, with C7 |
+| F4.3 The release check's time limit can be swallowed | in work, with C7: `_CheckTooLong` is an `Exception` (`update.py:499`) and `_update_button.py:546` catches it |
 | F5.1 "Healthy" does not see a failed set-up | done: #171, #176, #178 |
 | F5.2 Shared paths without a guard | done: #187, #228, #352 |
-| F5.3 Any error of a command counts as a refusal | in work: #359 |
+| F5.3 Any error of a command counts as a refusal | done: #359, for a lost connection |
 | F5.4 The holiday acts on the calendar as last read | open: A9 |
 | F5.5 The cooling's reader of `heating.yaml` | done: #344 |
 | F5.6 Two notifications are lost | done: #344, #357 |
 | F6.1 The pre-check writes to the live state | done: #181 |
 | F6.2 Provisioning in step with the release | done: WP59 (#219) |
-| F6.3 An update dies with its SSH session | open: C7 |
+| F6.3 An update dies with its SSH session | in work: C7 |
 | F6.4 `up` during an interrupted update | done: #174 |
 | F6.5 "Nothing was changed." | done: #347 |
 | F7.1 When `version` changes | done: concept section 5.1 |
