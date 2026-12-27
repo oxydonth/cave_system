@@ -1,4 +1,4 @@
-"""A new device on the Wi-Fi asks whether a guest stays (work package 103, step 3, rules G13 to
+"""A new phone on the Wi-Fi asks whether a guest stays (work package 103, step 3, rules G13 to
 G17, concept section 5.19): the controller, real registries and a played router integration that
 does what ``fritz`` does: a device for each client, known by its network address only, and a
 ``device_tracker`` of the real class for it, which Home Assistant creates disabled. Every date is
@@ -20,13 +20,15 @@ from homeassistant.const import (
     EVENT_HOMEASSISTANT_STOP,
     EVENT_STATE_CHANGED,
 )
-from homeassistant.core import CoreState, Event, HomeAssistant
+from homeassistant.core import CoreState, Event, HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry, MockEntityPlatform
 
 from custom_components.cave_heating.const import STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
+from custom_components.cave_heating.language import SETTING
 from tests.cave_heating.fakes import FakeHome
 from tests.cave_heating.test_guest_mode_ha import (
     HOUR,
@@ -42,7 +44,7 @@ from tests.cave_heating.test_guest_mode_ha import (
 )
 from tests.empty_home import says_empty_home
 
-ASKED = "A new device is on the Wi-Fi. Is a guest staying?"
+ASKED = "A new phone is on the Wi-Fi. Is a guest staying?"
 QUESTION = "guest_question"
 ADDRESS = "02:00:00:aa:bb:01"
 NAME = "Zebulons-phone"
@@ -67,6 +69,14 @@ def ask(**block: Any) -> dict[str, Any]:
 
 def address(number: int) -> str:
     return f"02:00:00:aa:{number // 256:02x}:{number % 256:02x}"
+
+
+def placeholder(mac: str) -> str:
+    return "PC-" + mac.upper().replace(":", "-")
+
+
+def one(name: str) -> str:
+    return f"A new phone ({name}) is on the Wi-Fi. Is a guest staying?"
 
 
 class Tracker(ScannerEntity):
@@ -102,10 +112,12 @@ class Router:
         self.platform = MockEntityPlatform(hass, domain="device_tracker", platform_name="fritz")
         self.platform.config_entry = self.entry
 
-    async def lists(self, mac: str, name: str = NAME, *, sensors: str = "before") -> str:
+    async def lists(self, mac: str, name: str | None = None, *, sensors: str = "before") -> str:
         """The box lists a device for the first time, as ``fritz`` does: its device, the link
         sensors of a mesh client, disabled, and its tracker. ``sensors``: ``before`` or
-        ``after`` the tracker."""
+        ``after`` the tracker. Without ``name`` the box's own for a client that gave none."""
+        if name is None:
+            name = placeholder(mac)
         device = dr.async_get(self.hass).async_get_or_create(
             config_entry_id=self.entry.entry_id,
             connections={(dr.CONNECTION_NETWORK_MAC, mac)},
@@ -211,10 +223,10 @@ async def test_three_within_ten_minutes_and_those_while_it_stands_are_one_questi
 ) -> None:
     router = await ready(hass, home)
     for number in range(1, 4):
-        await router.lists(address(number), f"thing-{number}")
+        await router.lists(address(number))
         await home.advance(freezer, 3 * MIN)
     await home.advance(freezer, HOUR)
-    await router.lists(address(4), "thing-4")
+    await router.lists(address(4))
     await home.advance(freezer, HOUR)
     assert asked(notes) == [ASKED]
 
@@ -229,7 +241,7 @@ async def test_five_ask_and_six_at_once_are_a_router(
     """G14: more than five within ten minutes count for nothing."""
     router = await ready(hass, home)
     for number in range(1, 7):
-        await router.lists(address(number), f"thing-{number}")
+        await router.lists(address(number))
     await home.advance(freezer, HOUR)
     assert asked(notes) == []
     await restart(hass, home, ask())
@@ -237,7 +249,7 @@ async def test_five_ask_and_six_at_once_are_a_router(
     assert stored(hass_storage)["waiting"] == {}
     # Five, after the ten minutes are over, are one question.
     for number in range(11, 16):
-        await router.lists(address(number), f"thing-{number}")
+        await router.lists(address(number))
     await home.advance(freezer, GATHERED)
     assert asked(notes) == [ASKED]
 
@@ -248,10 +260,10 @@ async def test_a_reset_router_that_lists_them_bit_by_bit_is_not_asked(
     """Three, and three more nine minutes later: six within ten minutes."""
     router = await ready(hass, home)
     for number in range(1, 4):
-        await router.lists(address(number), f"thing-{number}")
+        await router.lists(address(number))
     await home.advance(freezer, 9 * MIN)
     for number in range(4, 7):
-        await router.lists(address(number), f"thing-{number}")
+        await router.lists(address(number))
     await home.advance(freezer, HOUR)
     assert asked(notes) == []
 
@@ -321,7 +333,7 @@ async def test_an_apps_own_tracker_and_a_client_with_identifiers_do_not_count(
         identifiers={("shelly", "p1")},
         connections={(mac, address(3))},
     )
-    await router.lists(address(3), "plug")
+    await router.lists(address(3))
     # A tracker without a device.
     er.async_get(hass).async_get_or_create("device_tracker", "legacy", "three")
     await home.advance(freezer, HOUR)
@@ -335,7 +347,7 @@ async def test_a_device_with_an_enabled_entity_of_another_kind_does_not_count(
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=router.entry.entry_id,
         connections={(dr.CONNECTION_NETWORK_MAC, ADDRESS)},
-        name="repeater",
+        name=placeholder(ADDRESS),
     )
     er.async_get(hass).async_get_or_create(
         "sensor", "fritz", "s", config_entry=router.entry, device_id=device.id
@@ -640,22 +652,27 @@ async def test_no_name_address_or_hash_is_told_logged_recorded_or_downloaded(
     hass_storage: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Everything written by the system: the messages, its log, the diagnostics, the state file,
-    and what the recorder keeps (states and service calls)."""
+    """What the system writes: the name is in the message that asks, and so in the call that sends
+    it, and nowhere else: not in the log, the diagnostics or the state file; no address and no
+    hash is told at all."""
     caplog.set_level(logging.DEBUG)
     recorded: list[str] = []
 
+    states: list[str] = []
+
     def heard(event: Event) -> None:
-        recorded.append(str(dict(event.data)))
+        (states if event.event_type == EVENT_STATE_CHANGED else recorded).append(
+            str(dict(event.data))
+        )
 
     router = await ready(hass, home)
     hass.bus.async_listen(EVENT_STATE_CHANGED, heard)
     hass.bus.async_listen(EVENT_CALL_SERVICE, heard)
-    await router.lists(ADDRESS)
+    await router.lists(ADDRESS, NAME)
     await home.advance(freezer, GATHERED)
     await switch(home, "on")
     await switch(home, "off")
-    await router.lists(address(2), "Yolandas-watch")
+    await router.lists(address(2), "Yolandas-phone")
     await home.advance(freezer, HOUR)
     (entry,) = hass.config_entries.async_entries("cave_heating")
     diagnostics = json.dumps(await async_get_config_entry_diagnostics(hass, entry), default=str)
@@ -667,6 +684,7 @@ async def test_no_name_address_or_hash_is_told_logged_recorded_or_downloaded(
     assert len(hashes) == 2
     everywhere = {
         "messages": str(notes.calls),
+        "states": "\n".join(states),
         "log": "\n".join(
             record.getMessage()
             for record in caplog.records
@@ -676,14 +694,317 @@ async def test_no_name_address_or_hash_is_told_logged_recorded_or_downloaded(
         "diagnostics": diagnostics,
         "state file": json.dumps(hass_storage[STORAGE_KEY]["data"]),
     }
-    secrets = [ADDRESS, ADDRESS.replace(":", ""), address(2), NAME, "Yolandas", "zebulon", IP]
+    assert NAME in everywhere["messages"]
     for where, text in everywhere.items():
-        for secret in secrets:
+        for secret in [ADDRESS, ADDRESS.replace(":", ""), address(2), IP]:
             assert secret.lower() not in text.lower(), (where, secret)
+    for where in ("log", "diagnostics", "state file", "states"):
+        for name in (NAME, "Yolandas", "zebulon"):
+            assert name.lower() not in everywhere[where].lower(), (where, name)
+    # The second waits for the morning: its name has been told nowhere.
+    assert "Yolandas" not in everywhere["messages"] + everywhere["recorder"]
     for secret in [kept["secret"], *hashes]:
-        for where in ("messages", "log", "recorder", "diagnostics"):
+        for where in ("messages", "log", "recorder", "diagnostics", "states"):
             assert secret not in everywhere[where], where
     # Kept for each: a date, no time.
     assert set(kept["known"].values()) | set(kept["waiting"].values()) == {"2030-01-08"}
     assert kept["until"] is None
     assert set(kept) == {"secret", "known", "waiting", "asked_on", "until", "sent_to"}
+
+
+# --- G14: only a phone --------------------------------------------------------------------------
+
+UNIVERSAL = "00:00:5e:00:53:01"
+
+
+@pytest.mark.parametrize(
+    ("name", "mac"),
+    [
+        ("Balcony-Camera", UNIVERSAL),
+        ("shellyplugsg3-00005e005301", UNIVERSAL),
+        ("tasmota-plug-2", ADDRESS),
+        ("Living-Room-TV", UNIVERSAL),
+        ("Quirins-ThinkPad", ADDRESS),
+        ("PC-00-00-5E-00-53-01", UNIVERSAL),
+    ],
+)
+async def test_what_is_no_phone_is_not_asked_about_nor_kept(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    hass_storage: dict[str, Any],
+    name: str,
+    mac: str,
+) -> None:
+    router = await ready(hass, home)
+    await router.lists(mac, name)
+    await home.advance(freezer, HOUR)
+    assert asked(notes) == []
+    await restart(hass, home, ask())
+    assert stored(hass_storage)["known"] == stored(hass_storage)["waiting"] == {}
+
+
+async def test_the_clients_that_are_no_phones_count_towards_a_reset_router(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    router = await ready(hass, home)
+    await router.lists(address(1), "Pixel-9a")
+    for number in range(2, 7):
+        await router.lists(address(number), f"Camera-{number}")
+    await home.advance(freezer, HOUR)
+    assert asked(notes) == []
+
+
+@pytest.mark.parametrize(
+    "name", ["Pixel-9a", "pixel 9A", "Quirins-iPhone", "3f2b8c1e-9d4a-4c6b-8e21-7a5f0c9d1b34"]
+)
+async def test_a_phone_with_another_address_is_not_asked_about_again(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes, name: str
+) -> None:
+    router = Router(hass)
+    await router.lists(address(1), name.lower())
+    await started(home, ask())
+    await router.lists(address(2), name)
+    await home.advance(freezer, HOUR)
+    assert asked(notes) == []
+
+
+async def test_the_boxs_own_names_tell_no_phone_from_another(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """A "PC-" name made of an IP address goes to whoever gets that address next."""
+    router = Router(hass)
+    await router.lists(address(1), "PC-192-0-2-7")
+    await started(home, ask())
+    await router.lists(address(2), "PC-192-0-2-7")
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == [ASKED]
+
+
+@pytest.mark.parametrize(
+    ("state", "asks"),
+    [("home", True), ("not_home", False), ("unavailable", True), (None, True)],
+)
+async def test_a_bare_name_is_the_same_phone_only_while_the_other_is_away(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    state: str | None,
+    asks: bool,
+) -> None:
+    """``None``: the other's tracker is disabled, so nothing says whether it is connected."""
+    router = Router(hass)
+    first = await router.lists(address(1), "iPhone")
+    await started(home, ask())
+    if state is not None:
+        er.async_get(hass).async_update_entity(first, disabled_by=None)
+        hass.states.async_set(first, state)
+    await router.lists(address(2), "iPhone")
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == ([one("iPhone")] if asks else [])
+
+
+@pytest.mark.parametrize(
+    ("known_as", "joins", "asks"),
+    [
+        ("Quirin's iPhone", "Quirins-iPhone", False),
+        ("Pixel 9a", "Pixel-9a", False),
+        ("Quirin's iPhone", "Ottilies-iPhone", True),
+    ],
+)
+async def test_the_phone_of_somebody_with_the_app_is_not_asked_about(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    known_as: str,
+    joins: str,
+    asks: bool,
+) -> None:
+    app = MockConfigEntry(domain="mobile_app")
+    app.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=app.entry_id, identifiers={("mobile_app", "abc")}, name=known_as
+    )
+    er.async_get(hass).async_get_or_create(
+        "device_tracker", "mobile_app", "abc", config_entry=app, device_id=device.id
+    )
+    router = await ready(hass, home)
+    await router.lists(ADDRESS, joins)
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == ([one(joins)] if asks else [])
+
+
+@pytest.mark.parametrize("renamed_to", ["Quirins-Fairphone", "Fairphone"])
+async def test_the_owners_name_for_a_known_phone_counts_too(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    renamed_to: str,
+) -> None:
+    router = Router(hass)
+    await router.lists(address(1), "PC-02-00-00-AA-00-01")
+    devices = dr.async_get(hass)
+    (device,) = devices.async_get_devices(connections={(dr.CONNECTION_NETWORK_MAC, address(1))})
+    devices.async_update_device(device.id, name_by_user=renamed_to)
+    await started(home, ask())
+    await router.lists(address(2), "Quirins-Fairphone")
+    await home.advance(freezer, GATHERED)
+    # A bare "Fairphone" is another name.
+    assert asked(notes) == ([] if renamed_to != "Fairphone" else [one("Quirins-Fairphone")])
+
+
+async def test_the_name_the_router_gave_counts_after_the_owner_renamed_the_device(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    router = Router(hass)
+    await router.lists(address(1), "Pixel-9a")
+    devices = dr.async_get(hass)
+    (device,) = devices.async_get_devices(connections={(dr.CONNECTION_NETWORK_MAC, address(1))})
+    devices.async_update_device(device.id, name_by_user="Quirin's phone")
+    await started(home, ask())
+    await router.lists(address(2), "Pixel-9a")
+    await home.advance(freezer, HOUR)
+    assert asked(notes) == []
+
+
+# --- G13: the name in the question --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("count", "said"),
+    [
+        (2, "New phones (Pixel-1, Pixel-2) are on the Wi-Fi. Is a guest staying?"),
+        (3, "New phones (Pixel-1, Pixel-2, Pixel-3) are on the Wi-Fi. Is a guest staying?"),
+        (
+            5,
+            "New phones (Pixel-1, Pixel-2, Pixel-3 and 2 more) are on the Wi-Fi. "
+            "Is a guest staying?",
+        ),
+    ],
+)
+async def test_several_are_named_three_at_most(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    count: int,
+    said: str,
+) -> None:
+    """Also one that came a minute before the question: it is part of it."""
+    router = await ready(hass, home)
+    for number in range(1, count):
+        await router.lists(address(number), f"Pixel-{number}")
+    await home.advance(freezer, 9 * MIN)
+    await router.lists(address(count), f"Pixel-{count}")
+    await home.advance(freezer, HOUR)
+    assert asked(notes) == [said]
+
+
+async def test_the_name_is_read_when_it_asks_the_owners_first(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    router = await ready(hass, home)
+    await router.lists(ADDRESS, "Pixel-9a")
+    devices = dr.async_get(hass)
+    (device,) = devices.async_get_devices(connections={(dr.CONNECTION_NETWORK_MAC, ADDRESS)})
+    devices.async_update_device(device.id, name_by_user="Ottilie")
+    await restart(hass, home, ask())
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == [one("Ottilie")]
+
+
+async def test_a_phone_that_left_the_registry_is_asked_about_without_a_name(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    router = await ready(hass, home)
+    await router.lists(ADDRESS, "Pixel-9a")
+    await router.forgets(ADDRESS)
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == [ASKED]
+    (message,) = notes.of("notify", QUESTION)
+    assert "ui_message" not in message
+
+
+# Each as its owner chose it, what the phone shows, and what the UI's Markdown says.
+HOSTILE = [
+    ("Phone **big** _x_", "Phone **big** _x_", r"Phone \*\*big\*\* \_x\_"),
+    ("[Phone](http://example.org)", "[Phone](http://example.org)", r"\[Phone\]\(http\:\/\/"),
+    ("Phone <b>x</b><img src=y>", "Phone bx/bimg src=y", r"Phone bx\/bimg src\=y"),
+    ("Phone {{ states('x.y') }}", "Phone {{ states('x.y') }}", r"Phone \{\{ states\(\'x\.y"),
+    ("Phone\nsecond\x00 \u202eline", "Phone second line", "Phone second line"),
+    ("Phone " + "a" * 200, "Phone " + "a" * 33 + "\u2026", "Phone " + "a" * 33),
+    ("Phone \U0001f600 [1]", "Phone \U0001f600 [1]", "Phone \U0001f600 \\[1\\]"),
+]
+
+
+@pytest.mark.parametrize(("name", "shown", "escaped"), HOSTILE)
+async def test_a_name_is_outside_text(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    caplog: pytest.LogCaptureFixture,
+    name: str,
+    shown: str,
+    escaped: str,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    router = await ready(hass, home)
+    await router.lists(ADDRESS, name)
+    await home.advance(freezer, GATHERED)
+    (message,) = notes.of("notify", QUESTION)
+    assert message["message"] == one(shown)
+    assert escaped in message["ui_message"]
+    assert not any(
+        "Phone" in record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("custom_components")
+    )
+
+
+@pytest.mark.parametrize("works", [False, None])
+async def test_without_the_script_the_ui_gets_the_escaped_name_and_no_log_has_it(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    works: bool | None,
+) -> None:
+    """``False``: the script fails, with the name in its error; ``None``: there is none."""
+    shown: list[str] = []
+
+    async def create(call: ServiceCall) -> None:
+        shown.append(call.data["message"])
+
+    async def fail(call: ServiceCall) -> None:
+        raise HomeAssistantError(f"refused: {call.data['message']}")
+
+    hass.services.async_register("persistent_notification", "create", create)
+    if works is False:
+        hass.services.async_register("script", "cave_notify", fail)
+    router = await ready(hass, home)
+    await router.lists(ADDRESS, "Phone_[1]")
+    await home.advance(freezer, GATHERED)
+    assert one(r"Phone\_\[1\]") in shown
+    assert not any(
+        "Phone" in record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("custom_components")
+    )
+
+
+async def test_the_question_names_the_phone_in_german(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    hass.states.async_set(SETTING, "Deutsch")
+    router = await ready(hass, home)
+    for number in range(1, 5):
+        await router.lists(address(number), f"Pixel-{number}")
+    await home.advance(freezer, GATHERED)
+    assert asked(notes) == [
+        "Neue Handys (Pixel-1, Pixel-2, Pixel-3 und 1 weitere) sind im WLAN. Bleibt ein Gast?"
+    ]

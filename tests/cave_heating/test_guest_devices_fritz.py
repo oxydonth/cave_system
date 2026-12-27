@@ -1,4 +1,4 @@
-"""The question about a new device with Home Assistant's own ``fritz`` integration (work package
+"""The question about a new phone with Home Assistant's own ``fritz`` integration (work package
 103, step 3, rule G14): its coordinator, ``device_tracker`` and ``sensor`` modules of the installed
 release run as they are; only the library ``fritzconnection`` and the box's answers are played. A
 release that registers a client's entities differently is noticed here. Every name and address is
@@ -21,7 +21,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
 from tests.cave_heating.fakes import FakeHome
-from tests.cave_heating.test_guest_devices_ha import ASKED, ask, asked
+from tests.cave_heating.test_guest_devices_ha import ask, asked, one
 from tests.cave_heating.test_guest_mode_ha import MIN, T0, Notes, started
 
 BOX = "02:00:00:00:00:01"
@@ -45,12 +45,14 @@ class Box:
 
     def __init__(self) -> None:
         self.clients: list[str] = []
+        #: The host names that differ from ``NAME``.
+        self.names: dict[str, str] = {}
 
     def hosts(self) -> list[dict[str, Any]]:
         return [
             {
                 "MACAddress": mac,
-                "HostName": NAME,
+                "HostName": self.names.get(mac, NAME),
                 "Active": True,
                 "IPAddress": "192.0.2.77",
                 "X_AVM-DE_WANAccess": "granted",
@@ -170,14 +172,7 @@ def box() -> Iterator[Box]:
         yield played
 
 
-async def test_a_new_client_of_a_box_with_mesh_is_asked_about(
-    hass: HomeAssistant,
-    home: FakeHome,
-    freezer: FrozenDateTimeFactory,
-    notes: Notes,
-    box: Box,
-) -> None:
-    await started(home, ask())
+async def fritz(hass: HomeAssistant) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain="fritz",
         data={"host": "fritz.box", "port": 49000, "username": "u", "password": "p", "ssl": False},
@@ -186,10 +181,25 @@ async def test_a_new_client_of_a_box_with_mesh_is_asked_about(
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    return entry
 
-    box.clients.append(CLIENT)
+
+async def joins(hass: HomeAssistant, box: Box, entry: MockConfigEntry, *clients: str) -> None:
+    box.clients.extend(clients)
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
+
+
+async def test_a_new_client_of_a_box_with_mesh_is_asked_about(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    box: Box,
+) -> None:
+    await started(home, ask())
+    entry = await fritz(hass)
+    await joins(hass, box, entry, CLIENT)
 
     devices = dr.async_get(hass).async_get_devices(
         connections={(dr.CONNECTION_NETWORK_MAC, dr.format_mac(CLIENT))}
@@ -203,6 +213,70 @@ async def test_a_new_client_of_a_box_with_mesh_is_asked_about(
     assert all(item.disabled for item in entities)
 
     await home.advance(freezer, 11 * MIN)
-    assert asked(notes) == [ASKED]
+    assert asked(notes) == [one(NAME)]
     assert entry.runtime_data.last_update_success
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+# One refresh of the box lists them all, so their devices are registered before any tracker.
+PHONE_CLIENT = "02:00:00:AA:BB:02"
+CAMERA = "00:00:5E:00:53:01"
+PLUG = "00:00:5E:00:53:02"
+LAPTOP = "02:00:00:AA:BB:03"
+NAMELESS = "02:00:00:AA:BB:04"
+
+
+async def test_of_what_a_box_lists_only_the_phones_are_asked_about(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    box: Box,
+) -> None:
+    await started(home, ask())
+    entry = await fritz(hass)
+    box.names = {
+        CAMERA: "PC-00-00-5E-00-53-01",
+        PLUG: "shellyplugsg3-00005e005302",
+        LAPTOP: "Quirins-MacBook",
+        PHONE_CLIENT: "Pixel-9a",
+        NAMELESS: "PC-02-00-00-AA-BB-04",
+    }
+    await joins(hass, box, entry, CAMERA, PLUG, LAPTOP, PHONE_CLIENT, NAMELESS)
+    await home.advance(freezer, 11 * MIN)
+    assert asked(notes) == [
+        "New phones (Pixel-9a and 1 more) are on the Wi-Fi. Is a guest staying?"
+    ]
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_two_new_ones_of_one_name_at_once_are_one_phone(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    box: Box,
+) -> None:
+    """The first one's tracker is not held back by the second, whose tracker comes after it."""
+    await started(home, ask())
+    entry = await fritz(hass)
+    await joins(hass, box, entry, CLIENT, PHONE_CLIENT)
+    await home.advance(freezer, 11 * MIN)
+    assert asked(notes) == [one(NAME)]
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_phone_the_box_knows_with_another_address_is_not_asked_about_again(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    box: Box,
+) -> None:
+    box.clients = [CLIENT]  # the box lists it before guest mode asks
+    entry = await fritz(hass)
+    await started(home, ask())
+    await joins(hass, box, entry, PHONE_CLIENT)
+    await home.advance(freezer, 11 * MIN)
+    assert asked(notes) == []
     await hass.config_entries.async_unload(entry.entry_id)

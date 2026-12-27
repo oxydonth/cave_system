@@ -10,7 +10,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from custom_components.cave_heating.guest_devices import KEPT_MOST, NewDevices
+from custom_components.cave_heating.guest_devices import (
+    KEPT_MOST,
+    NewDevices,
+    is_phone,
+    shown_name,
+)
 from custom_components.cave_heating.schema import ConfigError, parse
 from tests.cave_heating.fakes import config, room
 
@@ -128,3 +133,110 @@ def test_the_key_must_be_true_or_false(value: Any) -> None:
     )
     with pytest.raises(ConfigError, match=r"guest_mode\.ask_new_devices"):
         parse(text)
+
+
+# --- G14: what a name and an address say --------------------------------------------------------
+
+OWN, MAKERS = "02:00:00:aa:00:01", "00:00:5e:00:53:01"
+
+
+@pytest.mark.parametrize(
+    ("name", "mac", "phone"),
+    [
+        # Names that say "a phone", whatever the address.
+        ("Quirins-iPhone", MAKERS, True),
+        ("iPhone14", MAKERS, True),
+        ("android-3f2b8c1e9d4a4c6b", MAKERS, True),
+        ("Galaxy-S21", MAKERS, True),
+        ("Pixel-9a", MAKERS, True),
+        ("OnePlus12", MAKERS, True),
+        ("Redmi-Note-13", MAKERS, True),
+        ("Xiaomi-13T", MAKERS, True),
+        ("Mi11", MAKERS, True),
+        ("POCO-F5", MAKERS, True),
+        ("HUAWEI_P30", MAKERS, True),
+        ("Honor-90", MAKERS, True),
+        ("OPPO-Reno", MAKERS, True),
+        ("realme-GT", MAKERS, True),
+        ("moto-g-power", MAKERS, True),
+        ("Motorola-Edge", MAKERS, True),
+        ("Fairphone-5", MAKERS, True),
+        ("Xperia-10", MAKERS, True),
+        ("Nokia-G42", MAKERS, True),
+        ("Nothing-Phone", MAKERS, True),
+        ("SM-A546B", MAKERS, True),
+        ("SM-G991B", MAKERS, True),
+        ("Ottilies-Handy", MAKERS, True),
+        # Names that say something else, whatever the address.
+        ("Quirins-MacBook-Pro", OWN, False),
+        ("iMac", OWN, False),
+        ("iPad", OWN, False),
+        ("LAPTOP-7QK2", OWN, False),
+        ("DESKTOP-4HJ9", OWN, False),
+        ("Notebook", OWN, False),
+        ("ThinkPad-T14", OWN, False),
+        ("Galaxy-Tab-S9", OWN, False),
+        ("Galaxy-Watch6", OWN, False),
+        ("Galaxy-Book3", OWN, False),
+        ("Galaxy-Buds2", OWN, False),
+        ("Pixel-Watch", OWN, False),
+        ("Pixel-Tablet", OWN, False),
+        ("Pixelbook", OWN, False),
+        ("OnePlus-Pad", OWN, False),
+        ("Android-TV", OWN, False),
+        ("Ring-1a2b3c", OWN, False),
+        ("IPCam-2", OWN, False),
+        ("shellyplus1pm-00005e005301", OWN, False),
+        ("Echo-Dot", OWN, False),
+        ("EPSON1A2B3C", OWN, False),
+        ("HP-LaserJet", OWN, False),
+        ("Xbox", OWN, False),
+        ("ESP_1A2B3C", OWN, False),
+        ("Washer-Plug", OWN, False),
+        # Names that say nothing: the address decides.
+        ("PC-192-168-178-23", OWN, True),
+        ("PC-192-168-178-23", MAKERS, False),
+        ("PC-02-00-00-AA-00-01", OWN, True),
+        ("3f2b8c1e-9d4a-4c6b-8e21-7a5f0c9d1b34", OWN, True),
+        ("3f2b8c1e-9d4a-4c6b-8e21-7a5f0c9d1b34", MAKERS, False),
+        ("9c1185a5c5e9fc54612808977ee8f548", OWN, True),
+        ("", OWN, True),
+        ("", MAKERS, False),
+        ("Ottilie", OWN, True),
+        ("Ottilie", MAKERS, False),
+        ("Xiaomi", MAKERS, False),
+        ("Xiaomi-Vacuum-S10", MAKERS, False),
+        ("mi-airpurifier", MAKERS, False),
+        # Words inside words are not words.
+        ("Camilla", OWN, True),
+        ("Tabea", OWN, True),
+        ("Ringo", OWN, True),
+        ("Handyman", MAKERS, False),
+        ("Phoenix-Pixels", MAKERS, False),
+    ],
+)
+def test_who_is_a_phone(name: str, mac: str, phone: bool) -> None:
+    assert is_phone([name], mac) is phone
+
+
+def test_something_else_in_either_name_wins() -> None:
+    assert not is_phone(["Android", "Kitchen tablet"], OWN)
+    assert is_phone(["PC-02-00-00-AA-00-01", "Ottilies Handy"], MAKERS)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        "PC-192-0-2-7",
+        "3f2b8c1e-9d4a-4c6b-8e21-7a5f0c9d1b34",
+        "9c1185a5c5e9fc54612808977ee8f548",
+        "android-3f2b8c1e9d4a4c6b",
+        "02-00-00-AA-00-01",
+        "ESP-02000000aa01",
+        "host 192.0.2.7",
+        "\u202e\x00",
+    ],
+)
+def test_a_name_that_tells_nothing_or_holds_an_address_is_not_shown(name: str) -> None:
+    assert shown_name(name) is None

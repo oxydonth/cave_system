@@ -1019,6 +1019,7 @@ message to that notify action as well.
 | `title` | Headline |
 | `message` | What happened |
 | `notification_id` | Optional. A later call with the same id replaces the earlier notification |
+| `ui_message` | Optional. What the notification in the UI says instead of `message`: for a text from outside, escaped there, because the UI reads Markdown |
 | `copy` | Optional, true by default. `false` shows the notification in the UI only |
 | `actions` | Optional. Buttons for the Home Assistant phone app, at most three, each with `action` and `title`, and with `action: URI` also `uri`; see "Buttons on the phone" below |
 | `tag` | Optional. A tag for the Home Assistant phone app: a later notification with the same tag replaces this one on the phone, and `script.cave_notify_clear` removes it there; see "Removing a notification from the phone" below |
@@ -1580,7 +1581,7 @@ stove, an iron or a tap, unless a plug in `also` tells.
 |---|---|---|
 | `cave_heating_leaving` | All phones gone for 10 minutes (from 22:00 to 06:00 the away delay), or at once with "Leaving now"; once a departure | `Window open: Room A. Maybe open: Room B. Still running: Dryer. On: TV.` |
 | `cave_heating_guest_mode` | Only with `guest_mode`: the residents gone for 10 minutes while it is on (from 22:00 to 06:00 the away delay). At most one a day, never lost, only later: if the day's message has been used and the residents are still gone while guest mode is on, it comes at 08:00 the next morning, once, and never between 22:00 and 08:00; a phone that is back or guest mode going off cancels it. After `remind_after` days, from 18:00 to 21:00, and again after as many days ([guests](phone-and-remote.md#6-guests)) | `Guest mode is on: the home keeps running.` |
-| `cave_heating_guest_question` | Only with `guest_mode.ask_new_devices`: ten minutes after a device joins the Wi-Fi that the router had not listed before, from 08:00 to 22:00, once a day at most; removed when guest mode goes on, or after a day ([guests](phone-and-remote.md#6-guests)) | `A new device is on the Wi-Fi. Is a guest staying?` |
+| `cave_heating_guest_question` | Only with `guest_mode.ask_new_devices`: ten minutes after a phone joins the Wi-Fi that the router had not listed before, from 08:00 to 22:00, once a day at most; removed when guest mode goes on, or after a day ([guests](phone-and-remote.md#6-guests)) | `A new phone (Pixel-9a) is on the Wi-Fi. Is a guest staying?` |
 
 The text does not say that somebody left, but whoever knows this system can tell from the fact that
 the note came. So hide its text on a locked phone
