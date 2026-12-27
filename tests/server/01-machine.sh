@@ -58,7 +58,7 @@ update_the_system() {
       echo upgraded'
 }
 
-step "install QEMU on the runner" install_qemu
+step "install QEMU on the runner (tried again when a mirror fails)" retried install_qemu
 step "download Debian's cloud image ${IMAGE_BUILD} and verify its SHA-512" vm_get_image
 step "the machine's disk, key pair and cloud-init seed" vm_create
 step "power the machine on" vm_start
@@ -73,4 +73,5 @@ check "the machine runs in the zone chosen" \
   equals "$(recall time-zone)" vm 'timedatectl show -p Timezone --value'
 check "it is midday on the machine (12 or 13 o'clock)" contains '^1[23]$' vm 'date +%H'
 step "Debian's daily apt timers are on, as on a server (shown, not changed)" apt_timers
-step "the owner brings the system up to date (docs/install.md, step 1)" update_the_system
+step "the owner brings the system up to date (docs/install.md, step 1; tried again when a mirror fails)" \
+  retried update_the_system
