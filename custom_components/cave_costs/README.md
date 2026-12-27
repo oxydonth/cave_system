@@ -619,9 +619,10 @@ With `electricity` (rules K12 to K16):
 
 The services that write or correct the ledger (`record_reading`, `correct_reading`,
 `confirm_reading`), `record_monthly_information` and `reload` require an administrator (Home
-Assistant enforces it); a call that carries no user, such as the form's buttons, an automation or
-`./cave apply` with the script token, is allowed, as it is for Home Assistant's own
-administrator-only services. `cave_costs.calculate` changes nothing (rule K1) and stays open to
+Assistant enforces it); a call that carries no user, such as an automation or `./cave apply` with
+the script token, is allowed, as it is for Home Assistant's own administrator-only services. The
+form's buttons are open to every login, by the owner's decision (concept section 10).
+`cave_costs.calculate` changes nothing (rule K1) and stays open to
 any logged-in user.
 
 ## Exchanges

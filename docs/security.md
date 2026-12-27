@@ -57,7 +57,11 @@ The map is the architecture review's
 Which service outside the home learns what is listed in concept section 10.
 
 Which services of the integrations require an administrator is the table
-`security/service-access.yaml`; a test compares it with the code.
+`security/service-access.yaml`; a test compares it with the code. The table also holds the actions
+`imap.*` of Home Assistant's own IMAP integration (`imap.fetch`, `imap.fetch_part`, `imap.seen`,
+`imap.move`, `imap.delete`), which `cave_parcels` limits to administrators and calls without a
+user. That holds in every home that has the integration, with or without parcels, and for every
+IMAP entry, also one used for something else ([parcels.md](parcels.md)).
 
 ## Severities
 
