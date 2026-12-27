@@ -88,6 +88,7 @@ def test_up_fails_and_says_what_is_wrong_when_a_service_never_becomes_healthy(
 
 
 def test_up_stops_at_once_when_compose_fails(initialised, run_cave, fake_runner):
+    fake_runner.on(["docker", "compose", "config", "--services"], out=SERVICES)
     fake_runner.on(["docker", "compose", "up"], rc=1)
 
     result = run_cave("up")
@@ -96,7 +97,30 @@ def test_up_stops_at_once_when_compose_fails(initialised, run_cave, fake_runner)
     assert not fake_runner.ran("docker", "compose", "ps")
 
 
+WITH_RADIO = SERVICES + "wmbusmeters\n"
+UP = ("docker", "compose", "up", "--detach", "--force-recreate")
+
+
+@pytest.mark.parametrize("options", [[], ["--no-wait"]])
+def test_up_starts_a_service_the_heating_does_not_need_last_and_by_itself(
+    initialised, run_cave, fake_runner, clock, options
+):
+    fake_runner.on(["docker", "compose", "config", "--services"], out=WITH_RADIO)
+    fake_runner.on([*UP, "--no-deps", "wmbusmeters"], rc=1)
+    fake_runner.on([*UP, "homeassistant", "mosquitto"])
+    fake_runner.on(["docker", "compose", "ps"], out=HEALTHY)
+
+    result = run_cave("up", *options)
+
+    assert result.code == 1, "the stack is not whole"
+    assert "wmbusmeters did not start" in result.err
+    ups = [call.args[5:] for call in fake_runner.calls if call.args[:5] == UP]
+    assert ups == [("homeassistant", "mosquitto"), ("--no-deps", "wmbusmeters")]
+    assert clock.sleeps == [], "waiting does not start it"
+
+
 def test_up_without_waiting(initialised, run_cave, fake_runner):
+    fake_runner.on(["docker", "compose", "config", "--services"], out=SERVICES)
     fake_runner.on(["docker", "compose", "up"])
 
     result = run_cave("up", "--no-wait")

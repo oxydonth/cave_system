@@ -666,6 +666,17 @@ def _image_id(ctx: Context, reference: str) -> str:
     return found
 
 
+def images_here(release_ctx: Context, release_dir: Path) -> bool:
+    """Whether every image that the release in ``release_dir`` names is on this server."""
+    try:
+        services = configuration(release_ctx, release_dir)["services"].values()
+        for service in services:
+            _image_id(release_ctx, str(service["image"]))
+    except (Unknown, KeyError, TypeError):
+        return False
+    return True
+
+
 def forced(ctx: Context) -> str | None:
     """Why ``.env`` makes every update restart the whole stack (``RESTART_KEY``), or ``None``."""
     value = ctx.env.get(RESTART_KEY, "").strip()
