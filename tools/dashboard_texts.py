@@ -666,6 +666,10 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "This page could not be made. The other pages are not affected.",
         "Diese Seite konnte nicht erzeugt werden. Die anderen Seiten sind nicht betroffen.",
     ),
+    "cards_failed": _(
+        "The cards for {file} could not be made. Everything else is not affected.",
+        "Die Karten zu {file} konnten nicht erzeugt werden. Alles andere ist nicht betroffen.",
+    ),
     # --- lists ---
     "list_and": _("{items} and {last}", "{items} und {last}"),
     # --- a room's card ---

@@ -20,7 +20,7 @@ from playwright.sync_api import Error as PlaywrightError
 from tests.e2e import cards_browser as cards
 from tools import household as household_file
 from tools import render_dashboard
-from tools.render_dashboard import NEON, speaking, wall_card
+from tools.render_dashboard import NEON, Loaded, speaking, wall_card
 
 PHONE, TABLET, DESKTOP = (390, 844), (820, 1180), (1440, 900)
 SIZES = [PHONE, TABLET, DESKTOP, (360, 640), (915, 412), (1280, 800), (1024, 640)]
@@ -3111,7 +3111,8 @@ SHOPPING_LIST = "todo.shopping_list"
 
 def shopping_wall_config(language: str = "en") -> dict[str, Any]:
     with speaking(language):
-        return wall_card(cards.home(), household=household_file.Household(shopping=SHOPPING_LIST))
+        household = household_file.Household(shopping=SHOPPING_LIST)
+        return wall_card(cards.home(), Loaded(household=household))
 
 
 def open_shopping_wall(
@@ -3207,7 +3208,7 @@ def open_appointments_wall(
         shopping=None, calendars=CALENDARS, appointments_on_wall=show
     )
     with speaking(language):
-        config = wall_card(cards.home(), household=household)
+        config = wall_card(cards.home(), Loaded(household=household))
     if name == "neon":
         config["type"] = NEON.card
     card = cards.open_card(browser, name, config, now=now)
