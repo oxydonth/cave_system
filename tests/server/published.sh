@@ -48,12 +48,12 @@ find_the_published_release() {
       echo "the oldest release to update from, ${bound} (oldest-release.sh), is not published"
       return 1
     fi
-    bound_commit=$(commit_of_release "${bound}") && [ "${bound_commit}" != "${head}" ] &&
-      git -C "${REPOSITORY}" merge-base --is-ancestor "${bound_commit}" "${head}" || {
+    if ! bound_commit=$(commit_of_release "${bound}") || [ "${bound_commit}" = "${head}" ] ||
+      ! git -C "${REPOSITORY}" merge-base --is-ancestor "${bound_commit}" "${head}"; then
       echo "the oldest release to update from, ${bound} (oldest-release.sh), is not an" \
         "ancestor of ${head}"
       return 1
-    }
+    fi
   fi
   limit=$(($(date +%s) - days * 86400))
   while IFS=$'\t' read -r published tag; do
