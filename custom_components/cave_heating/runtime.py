@@ -70,6 +70,7 @@ from .builtin_features import (
     SummerHintsFeature,
     offers_on_our_way,
 )
+from .clock_step import ClockStep
 from .const import (
     AIRING_DAMP,
     AIRING_REMINDER,
@@ -493,6 +494,9 @@ class HeatingRuntime:
         # Every room sensor and every other entity of its device: what one message of a room
         # sensor's device writes.
         self._sensor_entities: set[str] = set()
+        # What a clock set back left of a sensor's last report: when it was as Home Assistant has
+        # it, and when by the clock as it is now (``_restamp``).
+        self._reports: dict[str, tuple[datetime, datetime]] = {}
         self._resubscribe = False
         self._sensor_report_due = False
         self._listeners: list[tuple[str, CALLBACK_TYPE]] = []
@@ -1777,7 +1781,8 @@ class HeatingRuntime:
             room.windows.update(
                 entity_id,
                 contact_of(state.state if state else None),
-                state.last_changed if state else now,
+                # Not ahead of a clock that was set back.
+                min(state.last_changed, now) if state else now,
             )
 
         return role
@@ -2896,7 +2901,7 @@ class HeatingRuntime:
         for entity_id in {sensor, *siblings}:
             state = self.hass.states.get(entity_id)
             if state is not None and state.state not in UNAVAILABLE_STATES:
-                times.append(state.last_reported)
+                times.append(self._reported(state))
         return max(times) if times else None
 
     def _last_seen(self, entity_id: str) -> datetime | None:
@@ -2907,7 +2912,9 @@ class HeatingRuntime:
         seen = dt_util.parse_datetime(state.state)
         if seen is None or seen.tzinfo is None:
             return None
-        return min(seen, state.last_reported)
+        reported = self._reported(state)
+        # What it shows is of the same clock as its arrival.
+        return min(seen - (state.last_reported - reported), reported)
 
     def _number_state(self, entity_id: str | None) -> float | None:
         if not entity_id:
@@ -3125,6 +3132,60 @@ class HeatingRuntime:
         self._unsub_timer = None
         self._timer_at = None
         self._evaluate()
+
+    @callback
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The server's clock was changed (``clock_watch.py``, concept section 5.4): every part
+        that keeps moments in memory moves them with a clock that was set back, each on its own,
+        and the rooms are evaluated and the timer armed by the clock as it is now. After a step
+        forward nothing waits longer than before; only a warm-up on request, whose absences were
+        measured by the clock that was changed, is evaluated at once (section 5.21, Z8)."""
+        for room_id, room in self.rooms.items():
+            moved = partial(self._room_clock_stepped, room, step)
+            self._guarded(f"room {room_id}: the changed clock", moved, _none)
+        for feature in self._features:
+            moved = partial(feature.clock_stepped, step)
+            self.hook(feature, "the changed clock", moved, _none)
+        self._failing.clock_stepped(step)
+        if step.back:
+            self._restamp(step)
+            if self._unsub_timer is not None:  # it waits for the old time
+                self._unsub_timer()
+                self._unsub_timer = None
+        elif self.on_our_way is None or self.on_our_way.run is None:
+            return
+        self._evaluate()
+
+    @staticmethod
+    def _room_clock_stepped(room: RoomRuntime, step: ClockStep) -> None:
+        for driver in room.drivers:
+            driver.clock_stepped(step)
+        room.state.clock_stepped(step)
+        room.windows.clock_stepped(step)
+        if room.settle is not None:
+            step.ends(room.settle, "due")
+        room.settings_due = {trv: step.end(due) for trv, due in room.settings_due.items()}
+        for feed in room.feeds.values():
+            step.starts(feed, "last_at")
+
+    def _restamp(self, step: ClockStep) -> None:
+        """Home Assistant keeps the time of each state by the old clock: a sensor that falls
+        silent would count as fresh for as long as the clock was ahead. So the report of each that
+        was heard from before the step counts from when it really came."""
+        for entity_id in self._sensor_entities:
+            if (state := self.hass.states.get(entity_id)) is not None:
+                reported = self._reported(state)
+                self._reports[entity_id] = (state.last_reported, step.start(reported))
+
+    def _reported(self, state: State) -> datetime:
+        """When a state was last reported, by the clock as it is now."""
+        kept = self._reports.get(state.entity_id)
+        if kept is None:
+            return state.last_reported
+        if kept[0] != state.last_reported:  # it has reported since
+            del self._reports[state.entity_id]
+            return state.last_reported
+        return kept[1]
 
     def part(self, name: str, to_dict: Callable[[], Any], *where: str) -> Any:
         """A feature's part of the state file, as ``to_dict()`` gives it. When that fails, the

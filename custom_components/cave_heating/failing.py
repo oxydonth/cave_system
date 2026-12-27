@@ -11,6 +11,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Final
 
+from .clock_step import ClockStep
 from .texts import text
 
 # How long something has to fail before it is told: long enough for one bad reading that is gone
@@ -68,6 +69,10 @@ class Failing:
         """Nothing asks any more for the names that ``gone`` says."""
         for name in [name for name in self.kinds if gone(name)]:
             self.works(name)
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: it is told no later for it."""
+        self._since = {name: step.start(since) for name, since in self._since.items()}
 
     def lasting(self, now: datetime) -> list[str]:
         """What has failed for ``FAILING_TOLD``."""

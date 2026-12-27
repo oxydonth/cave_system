@@ -20,6 +20,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from datetime import time as clock
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .language import Joined
 from .mould import open_room, percent_text
 from .summer import ONE_DAY, Day, DayClock, DayMeans
@@ -315,6 +316,16 @@ class DryAir:
                 for room_id in named
             )
         )
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: a message that stands goes no later, the next one is not held
+        back until the day of the last has come again, and every room's day goes on."""
+        step.starts(self, "_sent_at")
+        if self.last is not None:
+            day, rooms = self.last
+            self.last = (min(day, self._day(step.now)), rooms)
+        for room in self.rooms.values():
+            room.means.clock_stepped(step)
 
     def withdraw(self) -> tuple[str, ...] | None:
         """Let a message that stands go: whose copy to remove, None when none stands."""

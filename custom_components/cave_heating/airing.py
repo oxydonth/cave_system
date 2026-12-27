@@ -25,6 +25,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from datetime import time as clock
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .language import Joined
 from .mould import TEMPERATURE_RANGE, celsius_text, dew_point, open_room, percent_text
 from .pollen_line import with_line
@@ -326,6 +327,10 @@ class Airing:
             moments.append(self.until_at(today))
         future = [moment for moment in moments if moment > now]
         return min(future) if future else None
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: the summer hints wait no longer after the last message."""
+        step.starts(self, "sent_at")
 
     def step(
         self,

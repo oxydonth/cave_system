@@ -1537,7 +1537,8 @@ guard, the airing reminder and the sensor correction are built this way.
      guarded on its own), `next_moments` (what arms the timer),
      `store` and `store_home` (the state file), `started`, `read_home` (first in an evaluation,
      before the home's away is worked out), `before_rooms` and `after_rooms` (around the rooms'
-     decisions), `step_failed` and `step_ok`, and `stopping`;
+     decisions), `step_failed` and `step_ok`, `clock_stepped` (the server's clock was changed: move
+     each moment kept in memory with `ClockStep.ends` and `starts`), and `stopping`;
    - of one room: `room_configured` (the room is made, at the start or on reload),
      `room_preheat` (heat to comfort early), `room_decided` (what the room does),
      `room_target_offset` (what is added to the target sent), `room_hand_settled` (a change at a
@@ -1678,11 +1679,14 @@ forgotten. The window-open reminder and the mould guard bound their kept moments
 Nothing is sent to the thermostats until Home Assistant has finished starting, so a restart sends
 nothing to a thermostat that is where it should be.
 
-**A clock put back while Home Assistant runs** (issue #255). A timer waits for the moment it was set
-to. A moment reckoned from the clock that was ahead therefore comes later by the step. Home
-Assistant's own `schedule` helpers wait the same way, so a room can stay on the period of the wrong
-time until the next start or end of a period that the wrong clock expected. A step forward delays
-too, by what the old period had left. This is accepted: a shorter timer alone would not help, since
-the rules compare their moments with the same clock. Restart Home Assistant after a large
-correction, as the repair notice `clock_step` asks. The restart sets every timer anew and cuts the
-kept moments as above.
+**A clock put back while Home Assistant runs** (issue #255, work package 113). A timer waits for the
+moment it was set to, so a moment reckoned from the clock that was ahead would come later by the
+step. The heating's own moments do not: within a minute of the step they are moved back by it and
+the timer is set anew (`clock_step.py`, `HeatingRuntime.clock_stepped`), so that a refused
+thermostat, a boost or a delay waits as long as it would have. Home Assistant's own `schedule`
+helpers still wait for the old time, so a room can stay on the period of the wrong time until the
+next start or end of a period that the wrong clock expected; a step forward delays them too, by
+what the old period had left. So restart Home Assistant after a large correction, as the repair
+notice `clock_step` asks. The restart sets every timer anew and cuts the kept moments as above. The
+figures of the insights and the outdoor temperature's running day do not move: they stand still
+until the clock has passed what they had counted.

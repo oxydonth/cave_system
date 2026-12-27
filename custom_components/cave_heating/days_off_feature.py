@@ -25,6 +25,7 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from .builtin_features import CALENDAR_AHEAD, CALENDAR_CHECK, CALENDAR_TIMEOUT
+from .clock_step import ClockStep
 from .const import DOMAIN
 from .days_off import KEY, DaysOff, DaysOffConfig, public_days
 from .features import OptionalFeature
@@ -154,6 +155,10 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
         for room in host.rooms.values():
             if room.config.schedule in self._sources:
                 host.follow_schedule(room, now)
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The days are dates and stay; the calendar is read no later."""
+        step.ends(self, "calendar_due")
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         instance = self.instance

@@ -49,6 +49,8 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
+from .clock_step import ClockStep
+
 if TYPE_CHECKING:
     from homeassistant.core import State
 
@@ -197,6 +199,13 @@ class Feature[T]:
 
     def step_ok(self, now: datetime) -> None:
         """This evaluation's hooks did not raise."""
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The server's clock was changed (concept section 5.4). A feature that waits for moments
+        it keeps in memory moves them (``ClockStep.end``, ``ClockStep.start``), or it waits longer
+        by as much as the clock was set back. Dates and moments a person chose stay, and so do
+        figures that count each time once (the insights, the book, the radiator check): they stand
+        still until the clock has passed what was counted."""
 
     def stopping(self, now: datetime) -> None:
         """The controller or Home Assistant stops."""

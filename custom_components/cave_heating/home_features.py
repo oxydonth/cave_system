@@ -17,6 +17,7 @@ from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import CoreState, State
 from homeassistant.util import dt as dt_util
 
+from .clock_step import ClockStep
 from .const import DOMAIN
 from .features import Feature
 from .logic import (
@@ -133,6 +134,10 @@ class PresenceFeature(Feature[None]):
             self.away.update(True, now)
             raise
         self.away.update(home, now)
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        step.starts(self.away, "nobody_home_since")
+        self.readings.clock_stepped(step)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         return [self.away.next_deadline(now), self.readings.next_deadline(now)]
@@ -372,6 +377,10 @@ class OutdoorFeature(Feature[None]):
             self.value = None
             err.add_note("Counting the outdoor temperature failed; it counts as missing")
             raise
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.days is not None:
+            self.days.clock_stepped(step)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         host = self.host

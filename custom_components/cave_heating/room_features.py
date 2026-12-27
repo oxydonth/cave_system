@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Final
 from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 
+from .clock_step import ClockStep
 from .const import SENSOR_CORRECTION
 from .correction import CLOSED_ABOVE, Correction, Hold
 from .driver import Status
@@ -157,6 +158,11 @@ class PreheatFeature(Feature[Preheat]):
             self.instance.stop(now)
         finally:  # what was recorded is still taken
             self._take(now)
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
+        step.starts(self, "checkpoint")
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         preheat = self.instance
@@ -415,6 +421,11 @@ class CorrectionFeature(Feature[None]):
         if room.correction is not None:
             room.correction.give_way(until)
             room.correction_applied = 0.0
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        for room in self.host.rooms.values():
+            if room.correction is not None:
+                room.correction.clock_stepped(step)
 
     def room_moments(self, room: RoomRuntime, now: datetime) -> Iterable[datetime | None]:
         return () if room.correction is None else (room.correction.next_deadline(),)

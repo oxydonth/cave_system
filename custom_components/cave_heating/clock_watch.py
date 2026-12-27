@@ -19,9 +19,10 @@ loses no step.
 What stays unseen: two steps that cancel out between two checks, and a change made of parts that
 are each no more than ``STEP``. The timers of the time between are wrong all the same.
 
-Nothing is stored and nothing is switched; only a warm-up that somebody on the way home asked for
-is reckoned anew at once (``on_our_way.py``). The repair notice is not persistent, so the restart it
-asks for removes it. A failure here reaches no other part of the heating.
+Whatever the owner does, the controller is told at once (``HeatingRuntime.clock_stepped``): the
+moments it keeps in memory move with a clock that was set back (``clock_step.py``). The
+repair notice is not persistent, so the restart it asks for removes it. A failure here reaches no
+other part of the heating.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
+from .clock_step import ClockStep
 from .const import DOMAIN
 from .summer import Notification
 from .texts import say
@@ -67,12 +69,22 @@ def async_read_clocks(hass: HomeAssistant) -> tuple[float, float] | None:
 
 
 @callback
+def measured(hass: HomeAssistant) -> ClockStep | None:
+    """How far the wall clock was changed since the last check; None when it was not."""
+    if (before := hass.data.get(READING)) is None:
+        return None
+    now = dt_util.utcnow()
+    wall, steady = now.timestamp() - before[0], monotonic(hass) - before[1]
+    if abs(wall - steady) <= STEP.total_seconds():
+        return None
+    back = max(timedelta(seconds=steady - wall), timedelta(0))
+    return ClockStep(now, back, timedelta(seconds=steady))
+
+
+@callback
 def stepped(hass: HomeAssistant) -> bool:
     """Whether the wall clock was changed since the last check."""
-    if (before := hass.data.get(READING)) is None:
-        return False
-    wall, steady = dt_util.utcnow().timestamp() - before[0], monotonic(hass) - before[1]
-    return abs(wall - steady) > STEP.total_seconds()
+    return measured(hass) is not None
 
 
 @callback
@@ -84,17 +96,13 @@ def async_watch_clock(hass: HomeAssistant, runtime: HeatingRuntime) -> CALLBACK_
     def check(_now: datetime) -> None:
         nonlocal failed
         try:
-            changed = stepped(hass)
+            step = measured(hass)
             async_read_clocks(hass)
-            if changed:
+            if step is not None:
                 try:
                     _tell(hass, runtime)
                 finally:
-                    # The timer that ends a warm-up on request (concept section 5.21, Z8) waits for
-                    # the old time now, days ahead perhaps: bound it at once, also in a quiet home.
-                    if (way := runtime.on_our_way) is not None and way.run is not None:
-                        way.run.gone.clear()  # measured by the clock that was changed
-                        runtime.evaluate()
+                    runtime.clock_stepped(step)
         except Exception:  # never disturbs the heating; logged once
             if not failed:
                 failed = True

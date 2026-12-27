@@ -20,6 +20,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum, StrEnum
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .schema import SettingValue, Timing
 
 HEAT: Final = "heat"
@@ -513,6 +514,12 @@ class ThermostatDriver:
         self.disagreeing = False
         self.error = error
         return True
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: nothing waits longer for it (section 5.4)."""
+        step.ends(self, "deadline", "send_due", "exempt_until", "hold_until")
+        step.starts(self, "budget_streak_start", "budget_last_exhausted")
+        self.budget = deque(sorted(step.start(sent) for sent in self.budget))
 
     # --- Hold ----------------------------------------------------------------------------------
 

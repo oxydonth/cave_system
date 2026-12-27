@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .language import ENGLISH, Joined, Said, written
 from .logic import restored, restored_start
 from .texts import celsius, count, percent, say
@@ -511,6 +512,11 @@ class MouldGuard:
         if room.risk is None and (room.known_at is None or now >= room.known_at + self.hold):
             return None
         return self.protection_temperature
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: no level is held and no notification waits longer for it."""
+        for room in self.rooms.values():
+            step.starts(room, "known_at", "high_since")
 
     # --- The notifications (M7, M8) ----------------------------------------------------------
 

@@ -47,6 +47,7 @@ from enum import StrEnum
 from math import isfinite
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .full_warmup import FullWarmup
 from .limits import Limits
 
@@ -285,6 +286,14 @@ class Correction:
             # The clock was set back: the next step one interval from now, not hours later.
             self.due = now + self.interval
         return self.applied(target, limits)
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: no step and no grace waits longer for it. The override it gave
+        way to moves by the same (``RoomState.clock_stepped``), so it goes on giving way to it."""
+        step.ends(self, "hand_until", "due", "keep_until")
+        step.starts(self, "checked", "last_report")
+        if self.full is not None:
+            self.full.clock_stepped(step)
 
     def _learn(self, full: FullWarmup, below: float, warms: bool | None) -> None:
         """What a step says about the correction that holds the room (``full_warmup.py``)."""

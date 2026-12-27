@@ -26,6 +26,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from .clock_step import ClockStep
 from .guest_mode import TITLE, Outcome
 from .leaving import BUTTON
 from .texts import say
@@ -197,6 +198,12 @@ class NewDevices:
             for digest, moment in self.waiting.items()
             if now - moment < STANDS
         }
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: no device waits and no question stands longer for it."""
+        step.ends(self, "until")
+        self.waiting = {digest: step.start(came) for digest, came in self.waiting.items()}
+        self.recent = {digest: step.start(came) for digest, came in self.recent.items()}
 
     def step(self, now: datetime, guest_on: bool) -> Outcome:
         """One evaluation. ``guest_on``: guest mode is on, so nothing is asked."""

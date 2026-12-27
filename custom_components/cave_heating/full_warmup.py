@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .values import moment, number
 
 BEGIN: Final = 1.0  # K below its target: a room this cold gets the full target (P4's min_rise)
@@ -132,6 +133,14 @@ class FullWarmup:
         self.readings = [(at, reading) for at, reading in self.readings if now - TRUST <= at <= now]
         if temperature is not None:
             self.falls = self.readings[0][1] - temperature >= FALL - _TOLERANCE
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: neither the pause nor the trust in the sensor lasts longer."""
+        step.ends(self, "paused_until", "trusted_until")
+        step.starts(self, "reported", "stored_report")
+        self.readings = sorted(
+            ((step.start(at), reading) for at, reading in self.readings), key=lambda item: item[0]
+        )
 
     def radiators_off(self) -> None:
         """A window pause, the summer, the room switched off: what the room lost meanwhile is
