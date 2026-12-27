@@ -24,6 +24,7 @@
 - The memory of C11 holds a short key per camera (`c` and six hex digits of the SHA-256 of its `id`), not the id: any id that was valid stays valid, and the validator gains no rule. Rejected: the ids, as C10 keeps them, which would forbid `unknown`, `unavailable` and many long ids.
 - The wall dashboard and the neon look always show the camera, also while somebody is home. The start view stays as it is. Decided by the owner on 27 December 2026.
 - **Not covered:** a closed privacy cover. The integration has no entity for it, so the camera then counts as watching. Rejected: reading the integration's internal data, which no interface promises.
+- **Not covered:** a motion entity that is missing (renamed, disabled, mistyped). It says nothing, and the camera counts as watching.
 
 **Acceptance** (rule C11, concept section 20.3)
 

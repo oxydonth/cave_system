@@ -4658,6 +4658,7 @@ It follows the parcels (section 19) so that no section number before it changes.
 
 While nobody is home, a movement in front of an indoor camera is told on the phones of the household; while somebody is home, the camera's motion detection is off.
 In a home that names the camera's network tracker, a camera that is off the network while nobody is home is told too (C10, work package 112).
+A camera that cannot report movements while nobody is home is told as well (C11, work package 116).
 The live picture is one tap away on the dashboard.
 
 ### 20.1 Hardware and path
@@ -4744,7 +4745,8 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
   The message says which camera, that it cannot report movements at the moment and to reload the camera's integration in Home Assistant (Settings, Devices & services), in the message language, under a tag of its own; like C5 it does not say that nobody is home.
   When the entity is back, which is any state but `unavailable`, the message is taken off the phones (`script.cave_notify_clear`), without a second message.
   The system does not reload the integration itself (C6).
-  **Not covered:** a closed privacy cover: the integration has no entity for it, so the camera then counts as watching.
+  When Ring's cloud is away at a start or a reload, the entity is restored as `unavailable` and the message comes too; Home Assistant tries again by itself, the message goes when the cloud is back, and reloading does not help until then.
+  **Not covered:** a closed privacy cover: the integration has no entity for it, so the camera then counts as watching. A motion entity that is missing (renamed, disabled, mistyped): it says nothing, and the camera counts as watching.
 
 ### 20.4 Configuration and entities
 
@@ -4780,7 +4782,7 @@ Its accessible name is the camera's name and that word, in the language of the d
 A tap, a held press and the keyboard open the live view, as the card's tap does, and never switch the detection, the pause or anything else.
 Without `live` it is no button, and a tap does nothing, as on the card.
 The camera is always there, on the Plan tab, on `/cave-plan` and in the neon look, also while somebody is home.
-An entity that is missing reads as "not reachable" and hides nothing else.
+A detection switch that is missing reads as "not reachable", a motion entity that is missing as one that works ("watching" while the detection is on), and neither hides anything else.
 The generator writes per camera of a floor `name`, `at`, `live` (when it has one) and `states` (in this order, the first that holds counts: `state`, `word` and, but for the last, `when`, a list of pairs of an entity and a state that all have to hold).
 
 The live view also requests a still picture as its poster, once or twice (seen with a made-up camera in the pinned frontend): such a request fails without a visible error, with and without a Ring subscription (C9).

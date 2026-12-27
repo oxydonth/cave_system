@@ -147,7 +147,9 @@ a phone only over the internet.
   again. It comes once, again after the entity was back or after somebody was home and it is still
   unavailable when the home is empty again, and it disappears from the phones, silently, when the
   entity is back. While the router has the camera as away, only the message "is not reachable"
-  comes. It needs no key in `cameras.yaml`.
+  comes. It needs no key in `cameras.yaml`. The message also comes when Ring's cloud is away while
+  Home Assistant starts or reloads the integration: reloading does not help until the cloud is back,
+  then Home Assistant recovers by itself and the message goes.
 - **It only looks:** no siren, no lamp, no recording, and it never opens the live picture itself.
   A movement never counts as somebody being home.
 - **A lamp of the lived-in look** ([lamps.md](lamps.md#8-a-lived-in-look-during-a-holiday)) can
@@ -183,7 +185,8 @@ a phone only over the internet.
   choose **Reload** in its menu, or restart Home Assistant.
 - **"Watching" is no proof that movements arrive.** It means the detection is on and the motion
   entity is not unavailable. A closed privacy cover is not noticed, nor is a fault on Ring's side
-  that leaves the entity as it was. The full check is the one in [part 7](#7-the-checklist):
+  or of Google's push service that leaves the entity as it was, nor a motion entity that is missing
+  (renamed, disabled, mistyped): the camera then reads "watching". The full check is the one in [part 7](#7-the-checklist):
   somebody moves in front of the camera while everybody is away.
 - A movement is told only if it reaches Home Assistant soon after it happened. Keep the server's
   clock right.

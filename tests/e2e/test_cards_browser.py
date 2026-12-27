@@ -2523,11 +2523,12 @@ def with_camera(
     return cards.open_card(browser, name, cards.camera_plan_config(name, language), **options)
 
 
-def cameras_are(card: cards.Card, states: dict[str, str | None]) -> None:
-    """These states and nothing else of the cameras: ``None`` for an entity that is not there."""
+def cameras_are(card: cards.Card, states: dict[str, Any]) -> None:
+    """These states and nothing else of the cameras: ``None`` for an entity that is not there,
+    a list for a state with its attributes."""
     card.js(
         "given => { states = {...states}; for (const [e, s] of Object.entries(given)) "
-        "{ delete states[e]; if (s !== null) S(e, s); } push(); }",
+        "{ delete states[e]; if (s !== null) S(e, ...[s].flat()); } push(); }",
         states,
     )
 
@@ -2783,7 +2784,11 @@ LOOK = """qs => { const drawn = e => [e.tagName, e.getAttribute('icon'), ...[nul
       c.borderTopWidth, c.borderTopColor, c.backgroundColor, c.backgroundImage, c.color, c.opacity,
       c.boxShadow].join('|'); }), e.getAttribute('opacity')];
   const shown = qs.map(q => sr(q)).filter(e => e && !e.hidden);
-  return {words: shown.map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
+  const seen = e => [e, ...e.querySelectorAll('*')]
+    // display: contents has no box of its own: its children are asked for themselves
+    .filter(x => getComputedStyle(x).display === 'contents'
+      || x.checkVisibility({visibilityProperty: true})).map(x => x.tagName);
+  return {words: shown.map(e => e.textContent.replace(/\\s+/g, ' ').trim()), visible: shown.map(seen),
     named: shown.map(e => e.getAttribute('aria-label')),
     looks: JSON.stringify(shown.flatMap(e => [e, ...e.querySelectorAll('*')].map(drawn)))}; }"""
 
@@ -2801,6 +2806,25 @@ CAMERA_THING = (
 )
 LAMP, GUEST = "switch.lamp_1", "input_boolean.guest_mode"
 DRYER = "sensor.cave_laundry_dryer"
+PERSON = "device_tracker.one"
+
+
+def room(temperature: str, climate: str, goal: int | None = 21) -> dict[str, Any]:
+    """The living room with all a tile says of it: temperature, target or off, and humidity."""
+    heating = [climate, {} if goal is None else {"temperature": goal}]
+    return {
+        "sensor.living_temperature": temperature,
+        "sensor.living_humidity": "54",
+        "climate.cave_living_room": heating,
+    }
+
+
+ROOM = {
+    "warm": room("25", "heat"),
+    "cold": room("15", "heat"),
+    "off": room("25", "off", None),  # as warm as "warm": it differs by being off
+    "unknown": room("unavailable", "heat"),
+}
 
 
 def one(entity: str, *states: str | None) -> dict[str, dict[str, str | None]]:
@@ -2814,15 +2838,9 @@ PLAN_THINGS: dict[str, tuple[list[str], dict[str, dict[str, Any]]]] = {
     "guest mode": ([f"[data-switch='{GUEST}']"], one(GUEST, "on", "off", "unavailable")),
     "tv": (["[data-tv]", "[data-tvl]"], one(TV, "on", "off", "unavailable")),
     "machine": (["[data-machine]"], one(DRYER, "running", "done", "stopped", "idle", "x")),
-    "room": (
-        ["button.r[data-go='/cave-heating/room-living_room']", "[data-tint='0-0']"],
-        {
-            "warm": {"sensor.living_temperature": "25", "climate.cave_living_room": "heat"},
-            "cold": {"sensor.living_temperature": "15", "climate.cave_living_room": "heat"},
-            "off": {"sensor.living_temperature": "20", "climate.cave_living_room": "off"},
-            "unknown": {"sensor.living_temperature": "unavailable"},
-        },
-    ),
+    "room": (["button.r[data-go='/cave-heating/room-living_room']", "[data-tint='0-0']"], ROOM),
+    "glow": ([f"[data-glow='{LAMP}']"], one(LAMP, "on", "off")),
+    "chips": ([".chips"], one(PERSON, "home", "not_home")),
 }
 
 
@@ -2845,9 +2863,11 @@ def test_the_neon_plan_shows_every_state_the_plan_shows(browser: Browser, thing:
             looks.append(said.pop("looks") + WORDS + "".join(said["words"]))
             found.append(said)
         assert found[0] == found[1], state
-        assert found[0]["words"], state
+        assert found[0]["words"] and all(found[0]["visible"]), state
     for looks in seen:
-        assert len({drawn.split(WORDS)[0] for drawn in looks}) == len(states), thing
+        # A room says "Off" in words only, and its words are on every screen.
+        drawings = {drawn if thing == "room" else drawn.split(WORDS)[0] for drawn in looks}
+        assert len(drawings) == len(states), thing
 
 
 #: A thing's edge and whether a line crosses it out.
@@ -2894,6 +2914,10 @@ WALL_THINGS: dict[str, tuple[list[str], dict[str, dict[str, Any]]]] = {
         [".acts [data-mode], .acts [data-go]"],
         one("select.cave_home_mode", "auto", "away", "off", "unavailable"),
     ),
+    "tv": (["cave-tv-card"], one(TV, "on", "off", "unavailable")),
+    "people": ([".people"], one(PERSON, "home", "not_home")),
+    # A room's name, temperature, target or off, and humidity.
+    "room": ([f"[data-room='0'] {part}" for part in (".nm b", ".tv", ".sub", ".hv")], ROOM),
 }
 
 
@@ -2911,7 +2935,7 @@ def test_the_neon_card_shows_every_state_the_wall_shows(browser: Browser, thing:
             looks.append(said.pop("looks") + "".join(said["words"]))
             found.append(said)
         assert found[0] == found[1], state
-        assert found[0]["words"], state
+        assert found[0]["words"] and all(found[0]["visible"]), state
     for looks in seen:
         assert len(set(looks)) == len(states), thing
 

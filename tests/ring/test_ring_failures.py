@@ -11,6 +11,7 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.template import Template
+from pytest_homeassistant.common import async_mock_service
 from ring_doorbell.exceptions import RingTimeout
 
 from tests.ring.cloud import SUBSCRIPTION
@@ -192,3 +193,27 @@ async def test_a_movement_counts_by_its_own_time_and_not_by_its_delivery(ring: R
     await ring.minutes(5)
 
     assert len(ring.sent) == len(RECIPIENTS)
+
+
+async def test_rings_cloud_away_at_a_reload_is_told_and_taken_back(ring: Ring) -> None:
+    """docs/cameras.md part 4: the entities come back as unavailable, a reload cannot help, and
+    Home Assistant tries again by itself."""
+    cleared = async_mock_service(ring.hass, "script", "cave_notify_clear")
+    await ring.start()
+    await ring.automate(occupied="off")
+    ring.cloud.names.reachable = False
+    await ring.minutes(3)  # until no connection to the cloud is left open
+    await ring.hass.config_entries.async_reload(ring.entry.entry_id)
+    await ring.minutes(16)
+
+    assert ring.entry.state is ConfigEntryState.SETUP_RETRY
+    assert ring.state(MOTION) == "unavailable"
+    assert any("cannot report movements" in message for message in ring.messages())
+    assert cleared == []
+
+    ring.cloud.names.reachable = True
+    await ring.minutes(22)
+
+    assert ring.entry.state is ConfigEntryState.LOADED
+    assert ring.state(MOTION) == "unknown"
+    assert cleared

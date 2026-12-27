@@ -757,8 +757,8 @@ def _told_once(
     description: str,
 ) -> dict[str, Any]:
     """What rules C10 and C11 share: told once when the home is empty and ``gone`` has held for
-    ``minutes`` since ``seen`` last changed, remembered in ``helper`` as ``entry``, and taken off
-    the phones once ``back`` holds.
+    ``minutes`` since the entity ``seen`` last changed, remembered in ``helper`` as ``entry``, and
+    taken off the phones once ``back`` holds.
 
     A look once a minute, not a ``for`` of a trigger: that would be lost with a restart or a reload,
     and would not fire for a camera that was gone before the home became empty. The waiting time is
@@ -776,7 +776,7 @@ def _told_once(
         # Without its memory, a message would come again every minute.
         f"  and states['{helper}'] is not none and not is_state('{helper}', 'unavailable')\n"
         f"  and '{mine}' not in told and {gone}\n"
-        f"  and as_timestamp(now()) - as_timestamp({seen}.last_changed) "
+        f"  and as_timestamp(now()) - as_timestamp(states['{seen}'].last_changed) "
         f">= {minutes * 60} %}}tell\n"
         "{% else %}none{% endif %}"
     )
@@ -854,7 +854,7 @@ def offline_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
         entry=camera.id,
         back=f"is_state('{network}', 'home')",
         gone=f"is_state('{network}', 'not_home')",
-        seen=f"states['{network}']",
+        seen=network,
         minutes=OFFLINE_MINUTES,
         text="offline",
         camera=camera,
@@ -893,7 +893,7 @@ def silent_automation(camera: Camera, cameras: Cameras) -> dict[str, Any]:
         entry=silent_key(camera),
         back=f"states['{motion}'] is not none and not is_state('{motion}', 'unavailable')",
         gone=gone,
-        seen=f"states['{motion}']",
+        seen=motion,
         minutes=SILENT_MINUTES,
         text="silent",
         camera=camera,
