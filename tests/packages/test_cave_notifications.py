@@ -223,6 +223,22 @@ async def test_the_script_keeps_working_after_a_failed_service_call(
     assert [call.data["message"] for call in phone] == ["two"]
 
 
+@pytest.mark.parametrize("fields", [{}, {"notification_id": "cave_x"}])
+async def test_the_ui_shows_ui_message_and_the_phone_the_message_as_it_is(
+    hass: HomeAssistant, shown: Shown, phone: list[ServiceCall], fields: dict[str, str]
+) -> None:
+    """For a message with text from outside, such as a phone's name: no template in it runs."""
+    await set_helper(hass, "cave_notify_service", "notify.test_phone")
+    said = "A new phone ({{ 1 + 1 }} <b> [x](y)) is here"
+    escaped = "A new phone (\\{\\{ 1 + 1 \\}\\}) is here"
+
+    await _call_script(hass, title="Guest mode", message=said, ui_message=escaped, **fields)
+
+    assert shown.messages == [escaped]
+    (call,) = phone
+    assert call.data["message"] == said
+
+
 async def test_a_notification_id_replaces_the_earlier_notification(
     hass: HomeAssistant, shown: Shown
 ) -> None:

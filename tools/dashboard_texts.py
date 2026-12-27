@@ -97,10 +97,10 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "While a guest stays, the home keeps running when you leave.",
         "Solange ein Gast da ist, läuft zu Hause alles weiter, wenn ihr geht.",
     ),
-    "extras_guest_new_device_name": _("Question about a new device", "Frage bei einem neuen Gerät"),
+    "extras_guest_new_device_name": _("Question about a new phone", "Frage bei einem neuen Handy"),
     "extras_guest_new_device_what": _(
-        "Asks once whether a guest is staying when a new device joins the Wi-Fi.",
-        "Fragt einmal, ob ein Gast bleibt, wenn ein neues Gerät ins WLAN kommt.",
+        "Asks once whether a guest is staying when a new phone joins the Wi-Fi.",
+        "Fragt einmal, ob ein Gast bleibt, wenn ein neues Handy ins WLAN kommt.",
     ),
     "extras_holiday_calendar_name": _("Holiday from a calendar", "Urlaub aus einem Kalender"),
     "extras_holiday_calendar_what": _(

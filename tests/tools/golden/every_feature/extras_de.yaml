@@ -71,8 +71,8 @@ views:
         Solange ein Gast da ist, läuft zu Hause alles weiter, wenn ihr geht.
         `cave/heating.yaml`, `guest_mode` · Anleitung: `docs/phone-and-remote.md`
 
-        **Frage bei einem neuen Gerät** · Nicht eingerichtet
-        Fragt einmal, ob ein Gast bleibt, wenn ein neues Gerät ins WLAN kommt.
+        **Frage bei einem neuen Handy** · Nicht eingerichtet
+        Fragt einmal, ob ein Gast bleibt, wenn ein neues Handy ins WLAN kommt.
         Braucht zuerst: `guest_mode`
         `cave/heating.yaml`, `guest_mode.ask_new_devices` · Anleitung: `docs/phone-and-remote.md`
 
