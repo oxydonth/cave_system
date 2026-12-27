@@ -1766,9 +1766,14 @@ When the update does not say `Installed`:
 - A message that begins `Not updating`, `Not updated` or `Could not`: no container was touched, and the old
   release's containers run beside `v2026.12.21.4`'s files, which they would start with after the next
   reboot. Go back with `sudo -u cave git checkout --detach <the release you noted>`, then see to the cause
-  ([A notification arrived](#a-notification-arrived-what-now)).
+  ([A notification arrived](#a-notification-arrived-what-now)). The passwords stay in `.env`, so once the
+  cause is gone the old release's own update (`sudo ./cave update`, or the nightly one) can install the
+  newest release, unless the run warned `The broker's logins were not completed`.
 - A message that begins `Update to` (`… stopped before the switch`, `… failed … Rolled back`): what runs
-  now is `v2026.12.21.4`. Leave it checked out.
+  now is `v2026.12.21.4`. Leave it checked out. That does not hold when the message says `NOTHING IS
+  RUNNING` or `NOT healthy`, or that the way back was not clean: then follow the section it names
+  ([Nothing is running](#nothing-is-running), [The rollback is not healthy](#the-rollback-is-not-healthy),
+  [The way back was not clean](#the-way-back-was-not-clean)).
 
 ## Restoring a backup
 
