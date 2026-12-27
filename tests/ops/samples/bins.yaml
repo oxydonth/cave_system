@@ -1,0 +1,23 @@
+# A full sample for tests/ops/test_validators.py, after the example of docs/bins.md, with a city's form. Invented
+# values.
+version: 1
+bins:
+  - id: paper
+    name: Paper
+    match: Paper
+  - id: organic
+    name: Organic
+    match: [Organic bin, Seasonal bin]
+  - id: garden
+    name: Garden waste
+    match: Garden waste
+    seasonal: true
+ignore:
+  - New calendar
+time: "17:00"
+form:
+  kind: athos
+  url: https://example.org/calendar
+  street: Example Street
+  house_number: 1
+  addition: a
