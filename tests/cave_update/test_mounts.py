@@ -49,8 +49,8 @@ def test_home_assistant_mounts_the_two_directories_and_the_integration() -> None
 
 def test_home_assistant_cannot_make_device_nodes() -> None:
     service = load(ROOT / "compose.yaml")["services"]["homeassistant"]
-    assert service["cap_drop"] == ["MKNOD"]
-    assert "cap_add" not in service
+    assert service["cap_drop"] == ["ALL"]
+    assert "MKNOD" not in service["cap_add"]
     assert "privileged" not in service
 
 

@@ -70,8 +70,7 @@ async def test_defaults_are_in_one_block_at_the_top_of_the_file() -> None:
 
     assert next(iter(package)) == "template"
     variables = package["template"][0]["variables"]
-    defaults = {key: value for key, value in variables.items() if key.endswith("_default")}
-    assert defaults == {
+    assert variables["defaults"] == {
         "battery_below_default": 20,
         "battery_clear_default": 30,
         "unavailable_minutes_default": 60,
@@ -80,7 +79,10 @@ async def test_defaults_are_in_one_block_at_the_top_of_the_file() -> None:
         "humidity_clear_default": 65,
         "problem_minutes_default": 10,
     }
-    assert list(variables)[:7] == list(defaults)
+    assert next(iter(variables)) == "defaults"
+    # The other blocks use these very values, none a list of its own.
+    for block in package["template"]:
+        assert block["variables"]["defaults"] == variables["defaults"]
 
 
 async def test_the_helper_and_the_script_exist_and_the_helper_starts_unset(
@@ -888,11 +890,8 @@ async def test_a_problem_without_messages_still_says_something(
     [
         lambda hass: hass.states.async_set("binary_sensor.window_problem", "on"),
         lambda hass: hass.states.async_set("binary_sensor.cave_home_occupied", "on"),
-        lambda hass: hass.states.async_set(
-            "binary_sensor.cave_garage_problem", "on", {"messages": ["the door did not open"]}
-        ),
     ],
-    ids=["other_problem_sensor", "other_cave_entity", "garage_door_notifies_itself"],
+    ids=["other_problem_sensor", "other_cave_entity"],
 )
 async def test_only_the_rooms_problem_sensors_count(
     hass: HomeAssistant,
@@ -916,6 +915,7 @@ class _Problem(BinarySensorEntity):
 
     def __init__(self, entity_id: str) -> None:
         self.entity_id = entity_id
+        self._attr_unique_id = entity_id  # so that a taken ID gives the next one, with _2
         self._attr_extra_state_attributes = {"messages": ["the air conditioner is unreachable"]}
 
 
@@ -938,6 +938,25 @@ async def test_a_cooled_rooms_problem_is_not_a_heating_problem(
 
     assert shown.titles == ["Heating problem"]
     assert shown.messages == ["cave cooling room problem: the air conditioner is unreachable"]
+
+
+@pytest.mark.parametrize("first", ["cave_heating", "cave_garage"])
+async def test_a_room_called_garage_keeps_its_heating_problem_beside_the_door(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory, first: str
+) -> None:
+    """Both want binary_sensor.cave_garage_problem; whoever starts second ends in _2. The room's
+    is the heating's, the door's notifies itself (concept section 13.3, G8)."""
+    second = "cave_garage" if first == "cave_heating" else "cave_heating"
+    await _provide(hass, first, "binary_sensor.cave_garage_problem")
+    await _provide(hass, second, "binary_sensor.cave_garage_problem")
+    room_has = "binary_sensor.cave_garage_problem" + ("" if first == "cave_heating" else "_2")
+
+    await advance(hass, freezer, 60)
+
+    assert shown.titles == ["Heating problem"]
+    assert list(hass.states.get("sensor.cave_attention_problems").attributes["entries"]) == [
+        room_has
+    ]
 
 
 async def test_a_laundry_plugs_problem_is_not_a_heating_problem(

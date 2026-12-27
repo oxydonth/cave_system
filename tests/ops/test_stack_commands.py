@@ -314,3 +314,20 @@ def test_check_fails_for_a_home_assistant_login_the_list_does_not_name(
 
     assert result.code == 1
     assert "CAVE_MQTT_USER is home" in result.err
+
+
+@pytest.mark.parametrize(
+    ("value", "mentioned"),
+    [("disabled", True), ("nein", True), ("", False), ("0", False), (" Off ", False)],
+)
+def test_check_says_when_the_word_for_automatic_updates_is_not_understood(
+    initialised, run_cave, fake_runner, ctx, value, mentioned
+):
+    fake_runner.on(["docker", "compose", "config"])
+    fake_runner.on(["docker", "compose", "run"])
+    ctx.env["CAVE_AUTO_UPDATE"] = value
+
+    result = run_cave("check")
+
+    assert result.code == 0, result.err
+    assert (f"CAVE_AUTO_UPDATE={value!r} is not understood" in result.err) is mentioned

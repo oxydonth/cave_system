@@ -4,7 +4,8 @@ What the system protects, from whom, and what each boundary rests on. It belongs
 [work package 54](work-packages/054-penetration-test.md); what was tried and found is in
 [the report](reviews/pentest.md), and what you check at home is in
 [your checklist](hardware-acceptance.md#security). What protects each part in detail is
-[concept section 10](concept.md#10-security-and-privacy).
+[concept section 10](concept.md#10-security-and-privacy). What to do when a secret has leaked or a phone is
+lost, and where every secret lies, is in [when-a-secret-leaks.md](when-a-secret-leaks.md).
 
 If you find a weakness, report it privately, as [SECURITY.md](../SECURITY.md) says, and not in an
 issue. The report describes a weakness only once its fix is installed.
@@ -40,6 +41,7 @@ The map is the architecture review's
 | Devices to Home Assistant | How long a state counts is set per rule (concept sections 5.4, 13.3 and 14.3) |
 | The broker | A login per client and an access control list; it listens on localhost and the Compose network only |
 | The allocators' radio | Only the flat's own numbers are kept; the rest is discarded unread |
+| The containers to the server | Each has only the capabilities it needs and can gain none ([operations.md](operations.md#the-containers-rights)) |
 | Home Assistant's container to the server | Besides its own state, one request directory: the server takes a request by renaming it, opens only a regular file, checks it strictly and runs nothing named in it |
 | A person's edits to the integrations | The integrations read only the applied copy, which a validator accepted |
 
@@ -69,7 +71,7 @@ source, or an optional file, adds its row.
 | The plugs of the machines (`laundry.yaml`) | Whoever has the plugs' password | The laundry's messages | The laundry only reads and never switches a plug (L1) |
 | The allocators' radio and their readings (`costs.yaml`) | Every transmitter in range; whoever types a reading | The costs shown | Only the flat's own numbers with their key, plausible readings; the costs write nothing to the heating (K1) |
 | Batteries' levels (`batteries.yaml`) | The devices | A message and a list | It only reads |
-| The shopping list and the appointments (`household.yaml`) | Everybody with a login; for an appointment whoever may write to the calendar or send an invitation to it | An entry or an appointment on the dashboards; a picture in a note is fetched by the browser | Shown as text, nothing on the wall unless the file says so, no calendar of the heating; it decides nothing (section 24) |
+| The shopping list and the appointments (`household.yaml`) | Everybody with a login; for an appointment whoever may write to the calendar or send an invitation to it | An entry or an appointment on the dashboards; a picture in a note is fetched by the browser | Shown as text, a note as Markdown; on the wall only the list's number, and an appointment only if the file says so; no calendar of the heating; it decides nothing (section 24) |
 | The floor plan (`plan.yaml`) | Nobody but the household | What the page shows | It has no source outside |
 
 ## What the design trusts

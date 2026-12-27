@@ -105,6 +105,20 @@ def test_a_stack_stopped_for_fifteen_minutes_is_alerted_once_and_its_return_once
     assert "Stack: running and healthy" in receiver.received[1].body
 
 
+@pytest.mark.parametrize("content", ["{", "[]"])
+def test_a_damaged_record_of_a_stop_does_not_silence_the_watch(
+    server, receiver, watch, ctx, content
+):
+    server.stack.running = None
+    ctx.paths.stopped_record.parent.mkdir(parents=True, exist_ok=True)
+    ctx.paths.stopped_record.write_text(content, encoding="utf-8")
+
+    every_five_minutes(watch, 0, 30)
+
+    assert headlines(receiver) == ["the stack is stopped"]
+    assert "the record of a stop on purpose cannot be read" in receiver.received[0].body
+
+
 def test_a_stack_that_runs_unhealthy_is_alerted(server, receiver, watch):
     server.stack.unhealthy.add(OLD)
 

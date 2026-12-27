@@ -8,8 +8,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from cave_sim import season
 from custom_components.cave_costs import counters
 from custom_components.cave_costs.counters import Counters, Observed
+from custom_components.cave_heating.logic import Reason
 
 ROOM = "living_room"
 T0 = datetime(2026, 1, 10, 10, 0, tzinfo=UTC)
@@ -190,3 +192,17 @@ def test_an_hour_is_stored_as_one_short_line_and_read_back_the_same() -> None:
     # A closed hour is encoded once; the hour still running is encoded anew.
     first = stored["hours"][ROOM][str(counters.hour_key(T0))]
     assert found.to_json()["hours"][ROOM][str(counters.hour_key(T0))] is first
+
+
+def test_every_reason_of_the_heating_is_counted_or_left_out_by_name() -> None:
+    """A new reason with the radiators wanted on would else be missing from the what-if."""
+    left_out = {Reason.SUMMER, Reason.ROOM_OFF, Reason.WINDOW}
+
+    assert {reason.value for reason in set(Reason) - left_out} == counters.WANTED_ON
+
+
+def test_the_simulators_season_counts_the_same_reasons() -> None:
+    """The costs' tests take their seasons from it. It has no pre-heat, mould protection or
+    holiday."""
+    not_simulated = {"preheat", "mould", "holiday", "warmup"}
+    assert counters.WANTED_ON - not_simulated == season.WANTED_ON

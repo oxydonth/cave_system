@@ -24,6 +24,8 @@ table, then this page.
 | High humidity | Hohe Luftfeuchte |
 | Heating problem | Heizungsproblem |
 | Open dashboard | Dashboard öffnen |
+| Check not working | Prüfung gestört |
+| The check behind "%(title)s" no longer runs, so nothing new is told there. The log says why. | Die Prüfung für „%(title)s“ läuft nicht mehr, dort wird nichts Neues gemeldet. Das Protokoll nennt den Grund. |
 | %(name)s is at %(number)s %(unit)s | %(name)s: nur noch %(number)s %(unit)s |
 | %(name)s reports a low battery | %(name)s meldet eine schwache Batterie |
 | %(name)s has been unavailable for more than %(minutes)s minutes | %(name)s ist seit mehr als %(minutes)s Min. nicht erreichbar |
@@ -789,6 +791,7 @@ table, then this page.
 | Restored {archive} (taken {created} with {release}) into {data}. | {archive} nach {data} wiederhergestellt (erstellt {created} mit {release}). |
 | The interrupted update to {release} was abandoned: {previous} is checked out. | Das unterbrochene Update auf {release} wurde verworfen: Es gilt wieder {previous}. |
 | No copy of the .env from before was kept ({cause}). | Die bisherige .env wurde nicht aufbewahrt ({cause}). |
+| It brought back the passwords and sign-ins of the backup's day: change again what you changed in Home Assistant or on the server since, enter again what you changed at the FRITZ!Box, a device or a provider, and end a lost phone's sign-in again (docs/when-a-secret-leaks.md). | Damit gelten wieder die Passwörter und Anmeldungen vom Tag der Sicherung: Passwörter, die du seitdem in Home Assistant oder am Server geändert hast, ändere noch einmal. Passwörter, die du an der FRITZ!Box, an einem Gerät oder bei einem Anbieter geändert hast, änderst du nicht noch einmal, sondern trägst sie hier wieder ein. Beende die Anmeldung eines verlorenen Handys erneut (docs/when-a-secret-leaks.md). |
 | The state directory changed from {before} to {data}, so the host's files that name it (cave-update-request.path) now differ from the checkout's: `sudo /opt/cave/scripts/provision-host.sh` makes them agree. | Das Datenverzeichnis ist von {before} nach {data} gewechselt. Einige Dateien des Servers nennen noch das alte (cave-update-request.path). Führe `sudo /opt/cave/scripts/provision-host.sh` aus, um sie anzupassen. |
 | Variables in the archive's .env that cave does not know were left out: {names}. | Unbekannte Variablen aus der .env des Archivs wurden ausgelassen: {names}. |
 | From the archive's .env, check: {settings}. | Prüfe diese Werte, sie kommen aus der .env des Archivs: {settings}. |

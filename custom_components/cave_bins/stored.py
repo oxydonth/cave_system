@@ -24,9 +24,9 @@ the integration starts. A stored part that cannot be read, the whole file or one
 * replaced by the first-start value of that part only. The next write stores that value in its
   place; the copy, and the backups, still hold what the file held.
 
-The same file is in ``cave_heating``, ``cave_costs``, ``cave_cooling``, ``cave_garage``,
-``cave_laundry``, ``cave_parcels``, ``cave_bins``, ``cave_dwd`` and ``cave_batteries``; a test
-holds the copies identical. Each copy reports under its own domain.
+Every integration that keeps state has this file, copied: no integration imports another. A
+test holds the copies identical (``tests/cave_heating/test_stored_state_ha.py``). Each copy
+reports under its own domain.
 """
 
 from __future__ import annotations

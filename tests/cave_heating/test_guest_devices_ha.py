@@ -20,7 +20,7 @@ from homeassistant.const import (
     EVENT_HOMEASSISTANT_STOP,
     EVENT_STATE_CHANGED,
 )
-from homeassistant.core import CoreState, Event, HomeAssistant, ServiceCall
+from homeassistant.core import CoreState, Event, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -660,6 +660,7 @@ async def test_no_name_address_or_hash_is_told_logged_recorded_or_downloaded(
 
     states: list[str] = []
 
+    @callback
     def heard(event: Event) -> None:
         (states if event.event_type == EVENT_STATE_CHANGED else recorded).append(
             str(dict(event.data))

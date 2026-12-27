@@ -20,6 +20,8 @@ The official Home Assistant app is free and open source. It needs iOS 16.4 or ne
 
 Away from home the app needs the VPN of part 4; until you set it up it works only on the home network.
 
+**A phone or tablet is lost?** It stays signed in until you end its login: [when-a-secret-leaks.md](when-a-secret-leaks.md#a-phone-is-lost-or-stolen).
+
 ## 2. Notifications on the phone
 
 The system sends every notification through one script, `script.cave_notify`. It always creates a notification inside Home Assistant. It also sends one to your phone when the helper `input_text.cave_notify_service` holds the name of the phone's notify action. The helper holds one name, so only one phone receives notifications; a second phone sees them only inside Home Assistant.
