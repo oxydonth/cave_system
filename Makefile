@@ -8,7 +8,7 @@ RUN := $(UV) run --locked
 # Never descend into the virtualenv, agent worktrees, runtime state or Git's own directory.
 PRUNE := -path ./.git -prune -o -path ./.venv -prune -o -path ./.claude -prune -o -path ./data -prune -o
 
-# mypy strict: only directories that exist. sim/, tools/ and security/ arrive in later work packages.
+# mypy strict: only directories that exist.
 # ops/ (the `cave` tool, Python 3.11+, standard library only) has its own mypy run with
 # `--python-version 3.11`; see the note in pyproject.toml.
 # A directory counts once it holds Python files: `./cave init` creates an empty tools/ (the
@@ -60,7 +60,7 @@ format: ## Apply Ruff fixes and formatting
 	$(RUN) ruff check --fix .
 	$(RUN) ruff format .
 
-typecheck: ## mypy --strict on custom_components, sim and tools; ops and cave against Python 3.11
+typecheck: ## mypy --strict on custom_components, sim, tools and security; ops and cave against Python 3.11
 	$(RUN) mypy $(TYPED_DIRS)
 	MYPYPATH=ops $(RUN) mypy --python-version 3.11 -p cave_ops
 	MYPYPATH=ops $(RUN) mypy --python-version 3.11 cave
@@ -73,11 +73,14 @@ test: ## pytest with coverage, in parallel (PYTEST_WORKERS processes, default on
 # PyYAML for the checks of the YAML files, so that nothing from Home Assistant can creep in. The
 # configuration file is not named pytest.ini; see the note in pyproject.toml. uv downloads
 # Python 3.11 when it is missing. pytest-xdist is the version uv.lock holds (pinned by the test
-# library), so that a new release cannot change how this run distributes the tests; pytest and
-# PyYAML are left to resolve as before.
-XDIST_VERSION := $(shell sed -n '/^name = "pytest-xdist"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' uv.lock)
+# library). pytest and PyYAML are uv.lock's versions too, so that a new release of one cannot
+# change the outcome of this run for the same commit.
+locked = $(shell sed -n '/^name = "$(1)"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' uv.lock)
+XDIST_VERSION := $(call locked,pytest-xdist)
+PYTEST_VERSION := $(call locked,pytest)
+PYYAML_VERSION := $(call locked,pyyaml)
 test-py311: ## The tests of tests/ops on Python 3.11, without Home Assistant
-	$(UV) run --isolated --no-project --python 3.11 --with pytest --with pytest-xdist==$(XDIST_VERSION) --with pyyaml \
+	$(UV) run --isolated --no-project --python 3.11 --with pytest==$(PYTEST_VERSION) --with pytest-xdist==$(XDIST_VERSION) --with pyyaml==$(PYYAML_VERSION) \
 		pytest $(XDIST_ARGS) -c tests/ops/py311.ini --confcutdir=tests/ops tests/ops
 
 versions: ## Home Assistant's version in uv.lock, compose.yaml and ci.yml, and its client libraries, agree

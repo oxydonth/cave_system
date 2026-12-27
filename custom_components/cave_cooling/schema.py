@@ -29,6 +29,8 @@ import yaml
 from .care import CareEntry, parse_care
 
 CURRENT_VERSION: Final = 1
+# The format of heating.yaml that heating_rooms reads.
+HEATING_VERSION: Final = 1
 
 # Home Assistant's own rule for entity IDs (homeassistant.core.valid_entity_id).
 _ENTITY_ID: Final = re.compile(r"^(?!.+__)(?!_)[\da-z_]+(?<!_)\.(?!_)[\da-z_]+(?<!_)$")
@@ -252,7 +254,13 @@ def read_file(path: Path) -> object:
 def heating_rooms(data: object) -> tuple[HeatingRoom, ...]:
     """The rooms of a parsed ``heating.yaml`` with their thermostats. Nothing else of it is
     read; what does not look like a room or a thermostat is skipped (the heating's own validator
-    judges that file)."""
+    judges that file). A version of the file this reader does not know is refused: in another
+    format it could find no thermostats, and C1 would have nothing to check."""
+    version = data.get("version", HEATING_VERSION) if isinstance(data, dict) else HEATING_VERSION
+    if version != HEATING_VERSION:
+        raise ConfigError(
+            [f"heating.yaml has version {version!r}; the cooling reads version {HEATING_VERSION}"]
+        )
     rooms: list[HeatingRoom] = []
     raw = data.get("rooms") if isinstance(data, dict) else None
     for room in raw if isinstance(raw, list) else []:

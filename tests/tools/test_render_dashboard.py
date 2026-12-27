@@ -47,6 +47,7 @@ from tools.render_dashboard import (
     load_home,
     load_plan,
     main,
+    parse_costs,
     parse_home,
     render,
     render_file,
@@ -1272,3 +1273,15 @@ def test_the_costs_view_needs_radiators(tmp_path: Path, capsys: pytest.CaptureFi
     assert capsys.readouterr().err == (
         f"render_dashboard: {costs}: the cost configuration has no `radiators` list\n"
     )
+
+
+def test_a_costs_file_of_another_version_is_refused() -> None:
+    with pytest.raises(DashboardError, match=r"costs\.yaml version 2 is not supported"):
+        parse_costs(
+            {"version": 2, "radiators": [{"id": "r1", "room": "bad"}]},
+            parse_home(
+                yaml.safe_load(
+                    "version: 1\nrooms: [{id: bad, name: Bad, trvs: [{entity: climate.bad}]}]\n"
+                )
+            ),
+        )

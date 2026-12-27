@@ -363,7 +363,8 @@ record alone:
   `Stack` line says what is wrong;
 * `cave watch` counts only a stack of which nothing runs as stopped on purpose; a stack that runs
   but is unhealthy is reported whatever the record says, and a record that containers outlive by
-  five minutes is removed, so that a later stop is reported;
+  five minutes is removed, so that a later stop is reported; a record that cannot be read does not
+  count for the watch, which reports the stopped stack, while nothing is started because of it;
 * a restore that cannot unpack its archive leaves the stack stopped only if nothing of it ran
   when the restore began (and the record says it was stopped on purpose); a stack that ran is
   started again;
@@ -405,7 +406,7 @@ share (concept section 4.5):
    try in the log; not when the registry does not have an image the release names; all tries
    together within the hour a single pull had); then there must be room on the disk for the snapshot (measured after the pull, which usually
    fills the same disk); then the new release's Home Assistant checks the configuration and the
-   new release's validator checks the applied `heating.yaml`, both in the new image. Home
+   new release's validators check the applied copy of every configuration file, both in the new image. Home
    Assistant's check runs on a copy of `/var/lib/cave/homeassistant`, made for it in
    `/var/lib/cave/.cave/ops/precheck` and removed when the check is over, whatever its outcome:
    the check reads the stored registries, and a newer Home Assistant writes a stored file it reads
@@ -675,7 +676,7 @@ reported.
 | Command | Does |
 |---|---|
 | `sudo -u cave ./cave status` | Shows what is installed, health, the last update, failed releases, the last backup, unapplied `heating.yaml` changes, why the stack does not run if it was stopped on purpose, the Install button in Home Assistant: the release it offers, whether it is set up, the last request, the server's own operating-system updates ([The server's own updates](#the-servers-own-updates)), and whether the units and host scripts that the provisioning installed are the checkout's (`Host files`, [The host's files](#the-hosts-files)). Changes nothing. Exit status 1 if unhealthy or an update was interrupted. |
-| `sudo -u cave ./cave check` | Validates `compose.yaml`, the radio receiver's settings in `.env` where the radio is used, and Home Assistant's configuration with the checked-out release's Home Assistant. That check runs on a copy of `/var/lib/cave/homeassistant`, made as the update makes its own ([How an update works](#how-an-update-works), step 2), never on the live directory, and removed when the check is over. It holds the lock meanwhile, so it refuses while an update, a backup or `apply` runs. As the service user it makes the copy in `/var/lib/cave/.cave/check`, giving itself read, write and search on every directory of it, and cannot read the files that only root may read (Home Assistant's `.storage/auth`, for example): it leaves them out and names them ("Left out of the copy for the configuration check, as this user may not read them …"), so Home Assistant checks without such stored files, its core settings (`.storage/core.config`: location, units, time zone) among them. `sudo ./cave check` copies them too and checks with them, into root's own `/var/lib/cave/.cave/ops/check`. A copy left by a kill is removed by the next `cave check` of the same user; root's also by the next update. If the service user's copy cannot be removed (a file the check wrote there as root, in a directory of its own), the check says so and `sudo rm -r /var/lib/cave/.cave/check` removes it. Changes nothing else. Exit status 1 if anything is invalid. |
+| `sudo -u cave ./cave check` | Says when `CAVE_AUTO_UPDATE` in `.env` is neither on nor off (not a failure), validates `compose.yaml`, the radio receiver's settings in `.env` where the radio is used, and Home Assistant's configuration with the checked-out release's Home Assistant. That check runs on a copy of `/var/lib/cave/homeassistant`, made as the update makes its own ([How an update works](#how-an-update-works), step 2), never on the live directory, and removed when the check is over. It holds the lock meanwhile, so it refuses while an update, a backup or `apply` runs. As the service user it makes the copy in `/var/lib/cave/.cave/check`, giving itself read, write and search on every directory of it, and cannot read the files that only root may read (Home Assistant's `.storage/auth`, for example): it leaves them out and names them ("Left out of the copy for the configuration check, as this user may not read them …"), so Home Assistant checks without such stored files, its core settings (`.storage/core.config`: location, units, time zone) among them. `sudo ./cave check` copies them too and checks with them, into root's own `/var/lib/cave/.cave/ops/check`. A copy left by a kill is removed by the next `cave check` of the same user; root's also by the next update. If the service user's copy cannot be removed (a file the check wrote there as root, in a directory of its own), the check says so and `sudo rm -r /var/lib/cave/.cave/check` removes it. Changes nothing else. Exit status 1 if anything is invalid. |
 | `sudo -u cave ./cave watch` | What `cave-watch.timer` runs every five minutes: alerts through `CAVE_ALERT_URL` ([Alerts](#alerts-without-home-assistant)), also when the server's own operating-system updates are stuck, and once when installed units or scripts differ from the checkout's. Does nothing while it is unset. |
 | `sudo ./cave update` | Installs the newest release now, as described above. |
 | `sudo ./cave update --force` | The same, also for a release that failed before. |
@@ -2179,7 +2180,7 @@ long it took:
 **How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
 for it ([When a release is made](#when-a-release-is-made)); once a week; on every pull request that
 changes `ops/`, `cave`, `scripts/`, what an update carries to a server (`compose.yaml`,
-`homeassistant/`, `mosquitto/`, `tools/`), the update's integration in Home Assistant
+`compose.bluetooth.yaml`, `homeassistant/`, `mosquitto/`, `tools/`), the update's integration in Home Assistant
 (`custom_components/cave_update/`) or the rehearsal itself; and on demand:
 
 ```sh

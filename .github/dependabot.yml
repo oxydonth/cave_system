@@ -68,6 +68,7 @@ updates:
       - dependency-name: pytest-timeout
       - dependency-name: zizmor
       - dependency-name: pip-audit
+      - dependency-name: playwright
     ignore:
       - dependency-name: pytest-homeassistant
       - dependency-name: homeassistant

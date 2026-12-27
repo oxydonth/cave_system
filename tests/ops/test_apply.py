@@ -678,3 +678,23 @@ def test_apply_works_after_a_root_command_created_the_lock(
 
     assert result.code == 0, result.err
     assert home.heating_applied.read_text() == VALID
+
+
+def test_an_error_after_a_copy_was_replaced_does_not_say_that_nothing_changed(
+    run_cave, home, fake_runner, write_token, monkeypatch
+):
+    edit(home)
+    write_token()
+    containers(fake_runner, home)
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(13, "Permission denied", "dashboard.json")
+
+    monkeypatch.setattr("cave_ops.commands.apply.automations_now", refuse)
+
+    result = run_cave("apply")
+
+    assert result.code == 1
+    assert home.heating_applied.is_file()
+    assert "Nothing was changed" not in result.err
+    assert "heating.yaml was already changed" in result.err

@@ -119,6 +119,31 @@ def collected(spec: str | None) -> list[str]:
     return [line for line in done.stdout.splitlines() if "::test_" in line]
 
 
+def test_a_stack_that_does_not_exist_is_refused_and_not_skipped() -> None:
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "no:xdist",
+            "--no-cov",
+            "tests/e2e/test_scenarios.py",
+        ],
+        cwd=REPO,
+        env={**os.environ, "CAVE_E2E": "demos"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode != 0
+    assert "CAVE_E2E=demos" in done.stdout + done.stderr
+
+
 def pipeline_parts() -> int:
     """How many parts e2e.yml's job `demo` runs, and that its CAVE_E2E_SHARD says so."""
     workflow = yaml.safe_load((REPO / ".github" / "workflows" / "e2e.yml").read_text())

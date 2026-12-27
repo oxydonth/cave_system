@@ -1,5 +1,5 @@
-"""Reviewer's third-round tests for PR #10. Each asserts the correct behaviour; a failure is a
-defect. Not for merging."""
+"""Archives, links and killed runs that a restore or rollback must cope with (from the review of
+PR #10)."""
 
 from __future__ import annotations
 

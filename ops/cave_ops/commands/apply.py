@@ -216,23 +216,30 @@ def _hidden_by_the_cards(directory: Path) -> Path | None:
 
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
+    stored: list[str] = []  # the applied copies this run has replaced or removed
     try:
         with ctx.lock("apply"):
-            return _apply(ctx)
+            return _apply(ctx, stored)
     except LockBusy as error:
         ctx.warn(str(error))
         ctx.warn("Nothing was changed.")
         return 1
     except OSError as error:
-        # The state directory is read-only or owned by someone else, or the file cannot be read.
-        # Both happen before the applied copy is replaced, and that is done in one step.
+        # The state directory is read-only or owned by someone else, or a file cannot be read or
+        # written. Each applied copy is replaced in one step, but one may be before another fails.
         where = f" ({error.filename})" if error.filename else ""
         ctx.warn(f"cannot read or write the state directory{where}: {error.strerror or error}")
-        ctx.warn("Nothing was changed.")
+        if stored:
+            ctx.warn(
+                f"The applied copy of {', '.join(stored)} was already changed; run `./cave "
+                "apply` again once this is fixed."
+            )
+        else:
+            ctx.warn("Nothing was changed.")
         return 1
 
 
-def _apply(ctx: Context) -> int:
+def _apply(ctx: Context, stored: list[str]) -> int:
     if refused_while_pending(ctx, "Not applied"):
         return 1
     # Only after the check above: a restore that stopped half-way may have set the file aside, and
@@ -298,14 +305,19 @@ def _apply(ctx: Context) -> int:
                 ctx.say(f"  {line}")
     had = {row.key: row.applied(paths).is_file() for row in rows}
     changed = store_applied(ctx, heating)
+    if changed:
+        stored.append("heating.yaml")
     outcome = _Outcome(applied="updated" if changed else "unchanged (already up to date)")
     for row in rows:
         content = edited[row.key]
         if content is not None:
-            stored = row.store_applied(ctx, content)
-            outcome.copies[row.key] = "updated" if stored else "unchanged (already up to date)"
+            replaced = row.store_applied(ctx, content)
+            if replaced:
+                stored.append(row.edited_name)
+            outcome.copies[row.key] = "updated" if replaced else "unchanged (already up to date)"
         elif had[row.key]:
             row.store_applied(ctx, None)
+            stored.append(row.edited_name)
             outcome.copies[row.key] = f"removed: there is no {row.edited_name} any more"
         if row is integrations.COSTS:
             # After the applied copies, which the integration's reader of the meters reads.

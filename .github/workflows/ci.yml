@@ -238,12 +238,16 @@ jobs:
       - run: make setup
       # In every part, whichever of them the tests that need it fall into: the wmbusmeters image of
       # compose.yaml, which the radio tests run (tests/sim/wmbus_rig.py, work package 30), pulled
-      # here through retry.sh, so that no test pulls it itself.
-      - name: Pull the wmbusmeters image
+      # here through retry.sh, so that no test pulls it itself; Zigbee2MQTT's as well
+      # (tests/sim/test_zigbee2mqtt_settings.py).
+      - name: Pull the wmbusmeters and Zigbee2MQTT images
         run: |
-          image="$(uv run --locked python -c \
-            'import yaml; print(yaml.safe_load(open("compose.yaml"))["services"]["wmbusmeters"]["image"])')"
-          .github/actions/retry.sh docker pull --quiet "${image}"
+          for service in wmbusmeters zigbee2mqtt; do
+            image="$(uv run --locked python -c \
+              'import sys, yaml; print(yaml.safe_load(open("compose.yaml"))["services"][sys.argv[1]]["image"])' \
+              "${service}")"
+            .github/actions/retry.sh docker pull --quiet "${image}"
+          done
       # The tools of `cave offsite` (work package 75), from Ubuntu, in every part as well: its tests
       # run them for real against rclone's local backend, and fail here when they are not there.
       - name: Install age and rclone

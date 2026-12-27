@@ -18,6 +18,7 @@ from custom_components.cave_cooling.schema import (
     load_file,
     parse,
 )
+from custom_components.cave_heating.schema import CURRENT_VERSION as CURRENT_HEATING_VERSION
 
 HEATING = (
     HeatingRoom("bedroom", "Schlafzimmer", ("climate.bedroom_radiator",)),
@@ -253,3 +254,11 @@ def test_an_id_with_a_trailing_newline_is_refused(field: str, value: str) -> Non
     parse({"version": 1, "rooms": [{**ROOM, field: value}]}, HEATING)
     found = errors({"version": 1, "rooms": [{**ROOM, field: f"{value}\n"}]})
     assert any(repr(f"{value}\n") in error for error in found)
+
+
+def test_a_heating_file_of_a_version_the_cooling_does_not_know_is_refused() -> None:
+    rooms = [{"id": "bad", "trvs": [{"entity": "climate.bad"}]}]
+    assert heating_rooms({"version": CURRENT_HEATING_VERSION, "rooms": rooms})
+    with pytest.raises(ConfigError) as refused:
+        heating_rooms({"version": CURRENT_HEATING_VERSION + 1, "rooms": rooms})
+    assert f"version {CURRENT_HEATING_VERSION + 1}" in str(refused.value.errors)

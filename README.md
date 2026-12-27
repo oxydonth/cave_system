@@ -117,13 +117,14 @@ make check   # lint, type check and tests: everything that can run locally
 | Command | Does |
 |---|---|
 | `make setup` | `uv sync --locked`: create `.venv` from `uv.lock` |
-| `make lint` | Ruff (lint and format check), yamllint, ShellCheck, actionlint |
+| `make lint` | Ruff (lint and format check), yamllint, ShellCheck, actionlint, zizmor |
 | `make format` | Apply Ruff fixes and formatting |
-| `make typecheck` | mypy `--strict` on `custom_components`, `sim` and `tools`; `ops` and `cave` against Python 3.11 |
+| `make typecheck` | mypy `--strict` on `custom_components`, `sim`, `tools` and `security`; `ops` and `cave` against Python 3.11 |
 | `make test` | pytest with coverage: the unit tests, the device tests, and the check that the documentation matches the repository (below) |
 | `make test-py311` | The tests of the `cave` command (`tests/ops`) on Python 3.11, without Home Assistant |
 | `make versions` | Home Assistant's version in `uv.lock`, `compose.yaml` and `ci.yml`, and its client libraries, agree |
 | `make check` | `lint`, `typecheck`, `test`, `test-py311` and `versions`: everything that can run locally |
+| `make scan` | The security scan's parts that need no Docker; they ask the network, so `check` does not run them ([docs/operations.md](docs/operations.md), "The security scan") |
 
 Configuration lives in `pyproject.toml` (dependencies, pytest, Ruff, mypy) and `.yamllint`. The pipeline is `.github/workflows/ci.yml`; the one check to wait for is `ci-ok`. The stack itself (`./cave up`, [docs/install.md](docs/install.md)) and the demo need Docker (the `cave` command, [ops/README.md](ops/README.md), needs only Python 3.11 or newer for `init`, `help` and `version`); hassfest, Home Assistant's validator for integrations, and the `e2e` job (the stack check, the simulator check, the demo and its scenarios, and the heating dashboard opened in a real browser, whose screenshots are an artifact of the run) run only in the pipeline, so a green `make check` does not replace a green pipeline. After editing dependencies in `pyproject.toml`, run `uv lock`.
 

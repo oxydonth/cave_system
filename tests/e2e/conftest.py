@@ -46,11 +46,17 @@ URL = "http://127.0.0.1:8123"
 
 
 STACKS = ("home", "demo")
+# Every value of CAVE_E2E: the broker's tests (test_broker_acl.py) need no stack.
+VALUES = (*STACKS, "broker")
 CONTROL_API = "http://127.0.0.1:8481"
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """With ``CAVE_E2E_SHARD=K/N``, only the K-th of N parts of the scenarios (``shard.py``)."""
+    """With ``CAVE_E2E_SHARD=K/N``, only the K-th of N parts of the scenarios (``shard.py``).
+    A ``CAVE_E2E`` that names nothing is refused: every test would skip, and the step be green."""
+    value = os.environ.get("CAVE_E2E", "")
+    if value and value not in VALUES:
+        raise pytest.UsageError(f"CAVE_E2E={value}: it is one of {', '.join(VALUES)}")
     spec = os.environ.get(shard.VARIABLE, "")
     if not spec:
         return

@@ -1111,3 +1111,28 @@ def test_notify_survives_any_exception_from_home_assistant_code(ctx, write_token
     assert not result.delivered
     assert "RuntimeError" in (result.error or "")
     assert journal == ["Update: ok"]
+
+
+def test_notify_falls_back_when_home_assistant_answers_the_script_with_an_error(
+    ctx, fake_ha, write_token, journal, monkeypatch
+):
+    write_token()
+    fake_ha.services["script"] = ["cave_notify"]
+    client = ctx.ha()
+    answer = client.call_service
+
+    def refuse_the_script(domain, service, data=None):
+        if domain == "script":
+            raise HAError(500, "the script failed")
+        return answer(domain, service, data)
+
+    monkeypatch.setattr(client, "call_service", refuse_the_script)
+    monkeypatch.setattr(ctx, "ha", lambda: client)
+
+    result = notify(ctx, "Backup", "failed", later=True)
+
+    assert result.via == "persistent_notification"
+    assert "the script failed" in (result.error or "")
+    assert fake_ha.service_calls == [
+        ("persistent_notification", "create", {"title": "Backup", "message": "failed"})
+    ]
