@@ -41,6 +41,7 @@ from tools.render_dashboard import (
     NEON,
     WALL,
     DashboardError,
+    Loaded,
     Look,
     build_dashboard,
     check_dashboard,
@@ -347,7 +348,7 @@ def test_a_home_with_a_plan_and_no_rooms_to_show_gets_no_second_view() -> None:
         GOLDEN / "plan" / "laundry.yaml",
         cameras=GOLDEN / "plan" / "cameras.yaml",
     )
-    assert len(wall_dashboard(home, plan=plan, look=NEON)["views"]) == 1
+    assert len(wall_dashboard(home, Loaded(plan=plan), NEON)["views"]) == 1
 
 
 @pytest.mark.parametrize(

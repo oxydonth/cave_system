@@ -22,7 +22,14 @@ from tests.cave_costs.test_cooling_integration import (
     plant,
     settle,
 )
-from tools.render_dashboard import build_dashboard, parse_cooling, parse_costs, parse_home, render
+from tools.render_dashboard import (
+    Loaded,
+    build_dashboard,
+    parse_cooling,
+    parse_costs,
+    parse_home,
+    render,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -49,7 +56,11 @@ def _cards(costs: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     home = parse_home(HEATING)
     data = yaml.safe_load(yaml.safe_dump(plain(costs)))
     dashboard = yaml.safe_load(
-        render(build_dashboard(home, parse_costs(data, home), cooling=parse_cooling(COOLING_YAML)))
+        render(
+            build_dashboard(
+                home, Loaded(costs=parse_costs(data, home), cooling=parse_cooling(COOLING_YAML))
+            )
+        )
     )
     (view,) = (view for view in dashboard["views"] if view["path"] == "costs")
     return {

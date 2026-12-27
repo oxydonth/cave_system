@@ -14,7 +14,7 @@ from homeassistant.helpers.template import Template
 from custom_components.cave_costs.cooling import COOLING_PERIODS
 from tests.cave_costs.rig import HEATING, plain
 from tests.cave_costs.synthetic import config_data
-from tools.render_dashboard import build_dashboard, parse_costs, parse_home, render
+from tools.render_dashboard import Loaded, build_dashboard, parse_costs, parse_home, render
 
 DEVICES = [
     {"id": "lamp", "name": "Leselampe", "energy": "sensor.lamp_energy", "max_power": 40},
@@ -25,7 +25,7 @@ DEVICES = [
 def _section(devices: list[dict[str, Any]] = DEVICES) -> dict[str, Any]:
     home = parse_home(HEATING)
     data = yaml.safe_load(yaml.safe_dump(plain(config_data(electricity={"devices": devices}))))
-    dashboard = yaml.safe_load(render(build_dashboard(home, parse_costs(data, home))))
+    dashboard = yaml.safe_load(render(build_dashboard(home, Loaded(costs=parse_costs(data, home)))))
     (view,) = (view for view in dashboard["views"] if view["path"] == "costs")
     (section,) = (s for s in view["sections"] if s["cards"][0]["heading"] == "Electricity")
     return section

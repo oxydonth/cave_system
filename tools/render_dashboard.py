@@ -5404,23 +5404,39 @@ def _link(title: str, text: str, path: str) -> Card:
     }
 
 
-def more_words(
-    home: Home,
-    garage: Garage | None,
-    cooling: Cooling | None,
-    laundry: Laundry | None,
-    parcels: bool = False,
-    cameras: camera_file.Cameras | None = None,
-    bins: bool = False,
-    warnings: bool = False,
-    pollen: bool = False,
-) -> str:
+@dataclass(frozen=True, kw_only=True)
+class Loaded:
+    """The optional files of a home, loaded and checked (``load_files``); ``None`` or ``False``:
+    the home does not have it."""
+
+    costs: Costs | None = None
+    garage: Garage | None = None
+    cooling: Cooling | None = None
+    lamps: lamp_file.Lamps | None = None
+    laundry: Laundry | None = None
+    plan: plan_file.Plan | None = None
+    parcels: bool = False
+    parcel_details: bool = False
+    """``details_for`` in ``parcels.yaml``."""
+    cameras: camera_file.Cameras | None = None
+    bins: bool = False
+    warnings: bool = False
+    """A ``dwd.yaml``."""
+    pollen: bool = False
+    """``pollen:`` in it."""
+    tv: tv_file.Tv | None = None
+    batteries: bool = False
+    household: household_file.Household | None = None
+
+
+def more_words(home: Home, files: Loaded) -> str:
     """What the "More" view holds, in the order it shows it, for the entry that opens it."""
+    garage, cooling, cameras = files.garage, files.cooling, files.cameras
     # Short words: the card's line stays within the generated file's lines (yamllint, 120).
     parts = [_t("more_settings")]
-    if warnings:
+    if files.warnings:
         parts.append(_t("more_warnings"))
-    if pollen:
+    if files.pollen:
         parts.append(_t("more_pollen"))
     if home.mould:
         parts.append(_t("more_mould_risk"))
@@ -5430,13 +5446,13 @@ def more_words(
         parts.append(_t("more_garage_door"))
     if cooling is not None and cooling.rooms:
         parts.append(_t("more_cooling"))
-    if laundry is not None:
+    if files.laundry is not None:
         parts.append(_t("more_laundry"))
-    if parcels:
+    if files.parcels:
         parts.append(_t("more_parcels"))
     if cameras is not None and cameras.cameras:
         parts.append(_t("more_cameras"))
-    if bins:
+    if files.bins:
         parts.append(_t("more_bins"))
     if home.rooms or home.watched_rooms:
         parts.append(_t("more_temperatures"))
@@ -5447,27 +5463,16 @@ def more_words(
     return _t("more_sentence", parts=text[0].upper() + text[1:])
 
 
-def _start_view(
-    home: Home,
-    garage: Garage | None,
-    cooling: Cooling | None,
-    lamps: lamp_file.Lamps | None,
-    laundry: Laundry | None,
-    parcels: bool = False,
-    cameras: camera_file.Cameras | None = None,
-    bins: bool = False,
-    warnings: bool = False,
-    tv: tv_file.Tv | None = None,
-    pollen: bool = False,
-    household: household_file.Household | None = None,
-) -> dict[str, Any]:
+def _start_view(home: Home, files: Loaded) -> dict[str, Any]:
     """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
     every room on one line with its open window, the lamps, what has something to say now (the
     garage door, a cooled room, a machine), and one entry to "More". No costs."""
+    garage, cooling, laundry = files.garage, files.cooling, files.laundry
+    lamps, cameras, tv, household = files.lamps, files.cameras, files.tv, files.household
     to_say: list[Card] = []
-    if warnings:
+    if files.warnings:
         to_say.append(warnings_status(home))
-    if pollen:
+    if files.pollen:
         to_say.append(pollen_status())
     if garage is not None:
         to_say.append(garage_status(garage))
@@ -5485,19 +5490,15 @@ def _start_view(
             _care_status(machine.name, care, laundry_care(machine.id, care.id)[0])
             for care in machine.care
         )
-    if parcels:
+    if files.parcels:
         to_say.append(parcels_status())
-    if bins:
+    if files.bins:
         to_say.append(bins_status())
     if household is not None and household.shopping is not None:
         to_say.append(shopping_status(household.shopping))
     if household is not None and household.calendars:
         to_say.append(appointments_status(household.calendars))
-    more = _link(
-        _t("title_more"),
-        more_words(home, garage, cooling, laundry, parcels, cameras, bins, warnings, pollen),
-        MORE_PATH,
-    )
+    more = _link(_t("title_more"), more_words(home, files), MORE_PATH)
     watching = away_camera_cards(cameras.cameras if cameras is not None else ())
     # Under the lamps' tiles the two buttons with their lines (B13, B14), and what the remote's
     # buttons do (B7).
@@ -5522,26 +5523,16 @@ def _start_view(
     }
 
 
-def _more_view(
-    home: Home,
-    garage: Garage | None,
-    cooling: Cooling | None,
-    laundry: Laundry | None,
-    parcels: bool = False,
-    cameras: camera_file.Cameras | None = None,
-    bins: bool = False,
-    lamps: lamp_file.Lamps | None = None,
-    warnings: bool = False,
-    tv: tv_file.Tv | None = None,
-    pollen: bool = False,
-) -> dict[str, Any]:
+def _more_view(home: Home, files: Loaded) -> dict[str, Any]:
     """What moved off the start view, each section as it was: the ways to maintenance and the
     insights, the home's settings, the mould risk, the week plan, the garage door, the cooled
     rooms, the laundry and the 24-hour graph."""
+    garage, cooling, laundry = files.garage, files.cooling, files.laundry
+    lamps, cameras, tv = files.lamps, files.cameras, files.tv
     links = [_link(_t("title_maintenance"), _t("maintenance_link"), MAINTENANCE_PATH)]
     if home.insights:
         links.append(_link(_t("title_insights"), _t("insights_link"), INSIGHTS_PATH))
-    if parcels:
+    if files.parcels:
         links.append(_link(_t("parcels"), _t("parcels_link"), PARCELS_PATH))
     week = _week_cards(home.rooms, home.preheat, days_off=home.days_off, switches=True)
     graph = temperature_graph(home)
@@ -5553,8 +5544,8 @@ def _more_view(
         "type": "sections",
         "sections": [
             _section(links),
-            *([_warnings_section()] if warnings else []),
-            *([_pollen_section()] if pollen else []),
+            *([_warnings_section()] if files.warnings else []),
+            *([_pollen_section()] if files.pollen else []),
             _home_section(home, lamps, tv),
             *_mould_sections(home),
             *([_section(week)] if week else []),
@@ -5562,7 +5553,7 @@ def _more_view(
             *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
             *([_laundry_section(laundry)] if laundry is not None else []),
             *([_section(seen)] if seen else []),
-            *([_bins_section()] if bins else []),
+            *([_bins_section()] if files.bins else []),
             *([_section(graph)] if graph else []),
         ],
     }
@@ -5724,18 +5715,10 @@ def _wall_words(chips: Collection[str]) -> list[list[str]]:
     return [[key, word] for key, word in found.items()]
 
 
-def wall_card(
-    home: Home,
-    lamps: lamp_file.Lamps | None = None,
-    laundry: Laundry | None = None,
-    parcels: bool = False,
-    cameras: camera_file.Cameras | None = None,
-    bins: bool = False,
-    warnings: bool = False,
-    tv: tv_file.Tv | None = None,
-    household: household_file.Household | None = None,
-) -> Card:
+def wall_card(home: Home, files: Loaded) -> Card:
     """The wall card's configuration: the rooms in the file's order, then the watched ones."""
+    lamps, laundry, cameras = files.lamps, files.laundry, files.cameras
+    tv, household = files.tv, files.household
     rooms: list[Card] = []
     for room in home.rooms:
         card = {"id": room.id, **_card_room(room)}
@@ -5799,9 +5782,9 @@ def wall_card(
                 "windows": OPEN_WINDOWS,
                 "rooms": len(home.room_names),
             }
-    if parcels:
+    if files.parcels:
         found["parcels"] = {"entity": PARCELS, "path": f"{DASHBOARD_URL}/{PARCELS_PATH}"}
-    if bins:
+    if files.bins:
         found["bins"] = {"entity": BINS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
     if household is not None and household.shopping and household.shopping_on_wall:
         # A number and a way to the list's page; the card calls nothing for it (rule X3).
@@ -5818,7 +5801,7 @@ def wall_card(
         }
     if tv is not None:
         found["tv"] = tv_wall(tv)
-    if warnings:
+    if files.warnings:
         found["warnings"] = {
             "entity": WARNINGS,
             "path": f"{DASHBOARD_URL}/{MORE_PATH}",
@@ -5830,26 +5813,14 @@ def wall_card(
     return found
 
 
-def wall_dashboard(
-    home: Home,
-    lamps: lamp_file.Lamps | None = None,
-    laundry: Laundry | None = None,
-    parcels: bool = False,
-    cameras: camera_file.Cameras | None = None,
-    bins: bool = False,
-    warnings: bool = False,
-    look: Look = WALL,
-    plan: plan_file.Plan | None = None,
-    tv: tv_file.Tv | None = None,
-    household: household_file.Household | None = None,
-) -> dict[str, Any]:
+def wall_dashboard(home: Home, files: Loaded | None = None, look: Look = WALL) -> dict[str, Any]:
     """The wall dashboard, or the same in another ``look``: one card that fills the screen, or a
-    note in a home without rooms. A ``look`` with a plan card gets a second view for a ``plan``
+    note in a home without rooms. A ``look`` with a plan card gets a second view for a plan
     of the current version, and both cards the tabs between the two."""
+    files = files or Loaded()
+    plan = files.plan
     if home.rooms or home.watched_rooms:
-        card = wall_card(home, lamps, laundry, parcels, cameras, bins, warnings, tv, household) | {
-            "type": look.card
-        }
+        card = wall_card(home, files) | {"type": look.card}
     else:
         card = {
             "type": "markdown",
@@ -5863,7 +5834,7 @@ def wall_dashboard(
             {"kind": "plan", "path": f"{url}/{PLAN_PATH}"},
         ]
         card["tabs"] = tabs
-        floors = plan_card(plan, home, lamps, laundry, tv, cameras, on_wall=True) | {
+        floors = plan_card(plan, home, files, on_wall=True) | {
             "type": look.plan_card,
             "tabs": tabs,
         }
@@ -5911,17 +5882,10 @@ def plan_camera(camera: camera_file.Camera, at: plan_file.Point, on_wall: bool) 
     return found
 
 
-def plan_card(
-    plan: plan_file.Plan,
-    home: Home,
-    lamps: lamp_file.Lamps | None = None,
-    laundry: Laundry | None = None,
-    tv: tv_file.Tv | None = None,
-    cameras: camera_file.Cameras | None = None,
-    on_wall: bool = False,
-) -> Card:
+def plan_card(plan: plan_file.Plan, home: Home, files: Loaded, on_wall: bool = False) -> Card:
     """The plan card's configuration: the file's geometry with every entity derived from the ids
     it names. ``on_wall`` for the neon look's plan (``plan_camera``)."""
+    lamps, laundry, cameras, tv = files.lamps, files.laundry, files.cameras, files.tv
     heated = {room.id: room for room in home.rooms}
     watched = {room.id: room for room in home.watched_rooms}
     lit = {lamp.id: lamp for lamp in (lamps.lamps if lamps is not None else ())}
@@ -6011,36 +5975,23 @@ def plan_card(
     }
 
 
-def _plan_or_note(
-    plan: plan_file.Plan,
-    home: Home,
-    lamps: lamp_file.Lamps | None,
-    laundry: Laundry | None,
-    tv: tv_file.Tv | None = None,
-    cameras: camera_file.Cameras | None = None,
-) -> Card:
+def _plan_or_note(plan: plan_file.Plan, home: Home, files: Loaded) -> Card:
     """The floor plan card; for a file of an old version, what to do about it."""
     if not plan.outdated:
-        return plan_card(plan, home, lamps, laundry, tv, cameras)
+        return plan_card(plan, home, files)
     return {
         "type": "markdown",
         "content": _as_is(_t("plan_outdated")),
     }
 
 
-def plan_dashboard(
-    home: Home,
-    plan: plan_file.Plan | None = None,
-    lamps: lamp_file.Lamps | None = None,
-    laundry: Laundry | None = None,
-    tv: tv_file.Tv | None = None,
-    cameras: camera_file.Cameras | None = None,
-) -> dict[str, Any]:
+def plan_dashboard(home: Home, files: Loaded | None = None) -> dict[str, Any]:
     """The floor plan's own dashboard: the plan card alone, filling the view, or without a
     ``plan.yaml`` what is missing."""
+    files = files or Loaded()
     card = (
-        _plan_or_note(plan, home, lamps, laundry, tv, cameras)
-        if plan is not None
+        _plan_or_note(files.plan, home, files)
+        if files.plan is not None
         else {"type": "markdown", "content": _as_is(_t("plan_missing"))}
     )
     dashboard: dict[str, Any] = {
@@ -6055,17 +6006,10 @@ def plan_dashboard(
     return dashboard
 
 
-def _plan_view(
-    plan: plan_file.Plan,
-    home: Home,
-    lamps: lamp_file.Lamps | None,
-    laundry: Laundry | None,
-    tv: tv_file.Tv | None = None,
-    cameras: camera_file.Cameras | None = None,
-) -> dict[str, Any]:
+def _plan_view(plan: plan_file.Plan, home: Home, files: Loaded) -> dict[str, Any]:
     """The floor plan card, with Home Assistant's map card where someone can be on a map; for a
     file of an old version, what to do about it."""
-    cards: list[Card] = [_plan_or_note(plan, home, lamps, laundry, tv, cameras)]
+    cards: list[Card] = [_plan_or_note(plan, home, files)]
     if not plan.outdated:
         located = [
             entity
@@ -6109,68 +6053,35 @@ def _subview_of_more(view: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def build_dashboard(
-    home: Home,
-    costs: Costs | None = None,
-    garage: Garage | None = None,
-    cooling: Cooling | None = None,
-    lamps: lamp_file.Lamps | None = None,
-    laundry: Laundry | None = None,
-    plan: plan_file.Plan | None = None,
-    parcels: bool = False,
-    cameras: camera_file.Cameras | None = None,
-    bins: bool = False,
-    warnings: bool = False,
-    tv: tv_file.Tv | None = None,
-    parcel_details: bool = False,
-    pollen: bool = False,
-    batteries: bool = False,
-    household: household_file.Household | None = None,
-) -> dict[str, Any]:
-    """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
-    ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
-    tile per lamp on the start view and on the page of the room it names, with ``laundry`` the
-    laundry's card, with ``plan`` the plan view, with ``parcels`` the parcels' cards and page, with
-    ``cameras`` a card per camera on More and on the page of its room, and on the start view
-    while nobody is home, with ``bins`` the bin days', with ``warnings`` the weather warnings',
-    with ``pollen`` the pollen forecast's, with ``batteries`` the battery forecast's on the
-    maintenance view.
+def build_dashboard(home: Home, files: Loaded | None = None) -> dict[str, Any]:
+    """The dashboard for a home, as plain data; with a ``costs.yaml`` also the costs view, with
+    a ``garage.yaml`` the garage door's card, with a ``cooling.yaml`` a card per cooled room, with
+    a ``lamps.yaml`` a tile per lamp on the start view and on the page of the room it names, with
+    a ``laundry.yaml`` the laundry's card, with a ``plan.yaml`` the plan view, with a
+    ``parcels.yaml`` the parcels' cards and page, with a ``cameras.yaml`` a card per camera on
+    More and on the page of its room, and on the start view while nobody is home, with a
+    ``bins.yaml`` the bin days', with a ``dwd.yaml`` the weather warnings' (and with ``pollen:``
+    the pollen forecast's), with a ``batteries.yaml`` the battery forecast's on the maintenance
+    view.
 
     The tabs are the start view (Home), Costs (with costs), Plan (with a plan) and More; after
     them, as subviews, maintenance and the insights, whose back arrow leads to More, the parcels'
     page, whose back arrow leads back to where it was opened, and each room's page, which its line
     opens and whose back arrow leads to the start view.
     """
-    views: list[dict[str, Any]] = [
-        _start_view(
-            home,
-            garage,
-            cooling,
-            lamps,
-            laundry,
-            parcels,
-            cameras,
-            bins,
-            warnings,
-            tv,
-            pollen,
-            household,
-        )
-    ]
-    if costs is not None:
-        views.append(_costs_view(costs, cooling))
-    if plan is not None:
-        views.append(_plan_view(plan, home, lamps, laundry, tv, cameras))
-    views.append(
-        _more_view(
-            home, garage, cooling, laundry, parcels, cameras, bins, lamps, warnings, tv, pollen
-        )
-    )
-    views.append(_subview_of_more(_maintenance_view(home, batteries)))
+    files = files or Loaded()
+    lamps, cameras, household = files.lamps, files.cameras, files.household
+    views: list[dict[str, Any]] = [_start_view(home, files)]
+    if files.costs is not None:
+        views.append(_costs_view(files.costs, files.cooling))
+    if files.plan is not None:
+        views.append(_plan_view(files.plan, home, files))
+    views.append(_more_view(home, files))
+    views.append(_subview_of_more(_maintenance_view(home, files.batteries)))
     if home.insights:
         views.append(_subview_of_more(_insights_view(home)))
-    if parcels:
-        views.append(_parcels_view(parcel_details))
+    if files.parcels:
+        views.append(_parcels_view(files.parcel_details))
     if household is not None and household.shopping is not None:
         views.append(_shopping_view(household.shopping))
     if household is not None and household.calendars:
@@ -6182,7 +6093,7 @@ def build_dashboard(
             lamps.in_room(room.id) if lamps is not None else (),
             cameras.in_room(room.id) if cameras is not None else (),
             room in _radiator_rooms(home),
-            tv,
+            files.tv,
             home.days_off,
         )
         for room in home.rooms
@@ -6469,118 +6380,89 @@ def load_plan(
         raise DashboardError(" ".join(err.errors)) from None
 
 
+def load_files(source: Path, home: Home, paths: Mapping[str, Path | None]) -> Loaded:
+    """Read and validate the optional files of ``paths``, by name (``_OPTIONAL_FILES``; ``None``
+    or left out: the home does not have it), against the ``heating.yaml`` at ``source``."""
+    if unknown := sorted(set(paths) - set(_OPTIONAL_FILES)):
+        raise TypeError(f"no such file of a home: {', '.join(unknown)}")
+    at = paths.get
+    garage, lamps, laundry = at("garage"), at("lamps"), at("laundry")
+    cameras, tv, dwd = at("cameras"), at("tv"), at("dwd")
+    cost_view = load_costs(path, home) if (path := at("costs")) else None
+    door = load_garage(garage) if garage else None
+    cooled = load_cooling(path) if (path := at("cooling")) else None
+    lit = load_lamps(lamps, source, garage, laundry) if lamps else None
+    machines = load_laundry(laundry) if laundry else None
+    plan = at("plan")
+    placed = load_plan(plan, source, lamps, laundry, tv, cameras) if plan else None
+    mail = load_parcels(path) if (path := at("parcels")) else None
+    seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras else None
+    bins = at("bins")
+    days = load_bins(bins) if bins else False
+    screen = load_tv(tv, source, placed, lamps) if tv else None
+    warned = load_dwd(dwd) if dwd else False
+    forecast = load_pollen(dwd) if dwd else False
+    batteries = at("batteries")
+    lasting = load_batteries(batteries) if batteries else False
+    household = at("household")
+    shared = load_household(household, source) if household else None
+    return Loaded(
+        costs=cost_view,
+        garage=door,
+        cooling=cooled,
+        lamps=lit,
+        laundry=machines,
+        plan=placed,
+        parcels=mail is not None,
+        parcel_details=bool(mail and mail.get("details_for")),
+        cameras=seen,
+        bins=days,
+        warnings=warned,
+        pollen=forecast,
+        tv=screen,
+        batteries=lasting,
+        household=shared,
+    )
+
+
+def _load(source: Path, paths: Mapping[str, Path | None]) -> tuple[Home, Loaded]:
+    home = load_home(source)
+    return home, load_files(source, home, paths)
+
+
 def render_file(
     source: Path,
     costs: Path | None = None,
-    garage: Path | None = None,
-    cooling: Path | None = None,
-    lamps: Path | None = None,
-    laundry: Path | None = None,
-    plan: Path | None = None,
-    parcels: Path | None = None,
-    cameras: Path | None = None,
-    bins: Path | None = None,
-    dwd: Path | None = None,
+    *,
     language: str = texts.ENGLISH,
-    tv: Path | None = None,
-    batteries: Path | None = None,
-    household: Path | None = None,
+    **paths: Path | None,
 ) -> str:
-    """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
-    ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``, a ``cameras.yaml``) and return the
-    dashboard text."""
-    home = load_home(source)
-    cost_view = load_costs(costs, home) if costs is not None else None
-    door = load_garage(garage) if garage is not None else None
-    cooled = load_cooling(cooling) if cooling is not None else None
-    lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
-    machines = load_laundry(laundry) if laundry is not None else None
-    placed = load_plan(plan, source, lamps, laundry, tv, cameras) if plan is not None else None
-    read = load_parcels(parcels) if parcels is not None else None
-    mail, named = read is not None, bool(read and read.get("details_for"))
-    seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
-    days = load_bins(bins) if bins is not None else False
-    screen = load_tv(tv, source, placed, lamps) if tv is not None else None
-    warned = load_dwd(dwd) if dwd is not None else False
-    forecast = load_pollen(dwd) if dwd is not None else False
-    lasting = load_batteries(batteries) if batteries is not None else False
-    shared = load_household(household, source) if household is not None else None
+    """Read a ``heating.yaml`` and the optional files of ``paths`` and return the dashboard
+    text."""
+    home, files = _load(source, {"costs": costs, **paths})
     with speaking(language):
-        dashboard = build_dashboard(
-            home,
-            cost_view,
-            door,
-            cooled,
-            lit,
-            machines,
-            placed,
-            mail,
-            seen,
-            days,
-            warned,
-            screen,
-            named,
-            forecast,
-            lasting,
-            shared,
-        )
-        return render(dashboard)
+        return render(build_dashboard(home, files))
 
 
 def render_wall_file(
     source: Path,
-    garage: Path | None = None,
-    lamps: Path | None = None,
-    laundry: Path | None = None,
-    parcels: Path | None = None,
-    cameras: Path | None = None,
-    bins: Path | None = None,
-    dwd: Path | None = None,
+    *,
     language: str = texts.ENGLISH,
     look: Look = WALL,
-    plan: Path | None = None,
-    tv: Path | None = None,
-    household: Path | None = None,
+    **paths: Path | None,
 ) -> str:
     """The text of ``dashboards/wall.yaml``, or of the ``look``'s file, for the same files;
-    only a ``look`` with a plan card reads ``plan``."""
-    lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
-    machines = load_laundry(laundry) if laundry is not None else None
-    mail = parcels is not None and bool(load_parcels(parcels))
-    seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
-    days = load_bins(bins) if bins is not None else False
-    warned = load_dwd(dwd) if dwd is not None else False
-    home = load_home(source)
-    # Read for every look: a place on the plan gives the TV "Switch on" on the wall too.
-    placed = load_plan(plan, source, lamps, laundry, tv, cameras) if plan is not None else None
-    screen = load_tv(tv, source, placed, lamps) if tv is not None else None
-    shared = load_household(household, source) if household is not None else None
+    only a ``look`` with a plan card shows the plan."""
+    home, files = _load(source, paths)
     with speaking(language):
-        dashboard = wall_dashboard(
-            home, lit, machines, mail, seen, days, warned, look, placed, screen, shared
-        )
-        return render(dashboard, WALL_HEADER)
+        return render(wall_dashboard(home, files, look), WALL_HEADER)
 
 
-def render_plan_file(
-    source: Path,
-    garage: Path | None = None,
-    lamps: Path | None = None,
-    laundry: Path | None = None,
-    plan: Path | None = None,
-    language: str = texts.ENGLISH,
-    tv: Path | None = None,
-    cameras: Path | None = None,
-) -> str:
+def render_plan_file(source: Path, *, language: str = texts.ENGLISH, **paths: Path | None) -> str:
     """The text of ``dashboards/floor_plan.yaml`` for the same files."""
-    lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
-    machines = load_laundry(laundry) if laundry is not None else None
-    placed = load_plan(plan, source, lamps, laundry, tv, cameras) if plan is not None else None
-    home = load_home(source)
-    screen = load_tv(tv, source, placed, lamps) if tv is not None else None
-    seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
+    home, files = _load(source, paths)
     with speaking(language):
-        return render(plan_dashboard(home, placed, lit, machines, screen, seen), WALL_HEADER)
+        return render(plan_dashboard(home, files), WALL_HEADER)
 
 
 def month_dashboard(home: Home, costs: bool = False, laundry: bool = False) -> dict[str, Any]:
@@ -6613,21 +6495,12 @@ def month_dashboard(home: Home, costs: bool = False, laundry: bool = False) -> d
     return dashboard
 
 
-def render_month_file(
-    source: Path,
-    costs: Path | None = None,
-    laundry: Path | None = None,
-    language: str = texts.ENGLISH,
-) -> str:
+def render_month_file(source: Path, *, language: str = texts.ENGLISH, **paths: Path | None) -> str:
     """The text of ``dashboards/month.yaml`` for the same files."""
-    home = load_home(source)
     # Read and checked as for the other dashboards, so that a file they refuse is refused here.
-    if costs is not None:
-        load_costs(costs, home)
-    if laundry is not None:
-        load_laundry(laundry)
+    home, files = _load(source, paths)
     with speaking(language):
-        dashboard = month_dashboard(home, costs is not None, laundry is not None)
+        dashboard = month_dashboard(home, files.costs is not None, files.laundry is not None)
         return render(dashboard, WALL_HEADER)
 
 
@@ -6867,14 +6740,7 @@ def _write_extras(args: argparse.Namespace, output: Path) -> None:
 
 
 def automation_files(
-    source: Path,
-    lamps: Path | None,
-    garage: Path | None = None,
-    laundry: Path | None = None,
-    cameras: Path | None = None,
-    tv: Path | None = None,
-    plan: Path | None = None,
-    household: Path | None = None,
+    source: Path, lamps: Path | None = None, **paths: Path | None
 ) -> dict[str, str]:
     """The files of the directory of generated automations, by name, for a ``heating.yaml`` and
     the applied ``lamps.yaml``, if there is one: B3's automations, the remote's, the dusk rule's
@@ -6882,31 +6748,24 @@ def automation_files(
     ``cameras.yaml`` while the applied ``cameras.yaml`` has a camera; the TV's (rules F1, F8 to
     F11 and F13 to F17) in ``tv.yaml`` with an applied ``tv.yaml``; the hourly asking of the
     calendars in ``household.yaml`` while the applied ``household.yaml`` names one."""
+    _, loaded = _load(source, {"lamps": lamps, **paths})
     files: dict[str, str] = {}
     looked: tuple[str, ...] = ()
     switched: tuple[str, ...] = ()
-    applied: lamp_file.Lamps | None = None
-    if lamps is not None:
-        applied = load_lamps(lamps, source, garage, laundry)
+    applied = loaded.lamps
+    if applied is not None:
         looked = tuple(lamp.entity for lamp in applied.lived_in)
         switched = tuple(lamp.entity for lamp in applied.off_when_away)
         found = lamp_file.automations(applied)
         if found:
             files[lamp_file.AUTOMATIONS_FILE] = lamp_file.render_automations(found)
-    if cameras is not None:
-        seen = load_cameras(cameras, source, garage, lamps, laundry)
-        if items := camera_file.automations(seen, looked):
-            files[camera_file.AUTOMATIONS_FILE] = camera_file.render_automations(items)
-    if tv is not None:
+    if loaded.cameras is not None and (items := camera_file.automations(loaded.cameras, looked)):
+        files[camera_file.AUTOMATIONS_FILE] = camera_file.render_automations(items)
+    if loaded.tv is not None:
         at_home = tv_file.household_of(tv_file.read_file(source))
-        floors = load_plan(plan, source, lamps, laundry, tv, cameras) if plan is not None else None
-        screen = tv_file.automations(
-            load_tv(tv, source, floors, lamps), at_home, switched, looked, applied
-        )
+        screen = tv_file.automations(loaded.tv, at_home, switched, looked, applied)
         files[tv_file.AUTOMATIONS_FILE] = tv_file.render_automations(screen)
-    if household is not None and (
-        asking := household_file.automations(load_household(household, source))
-    ):
+    if loaded.household is not None and (asking := household_file.automations(loaded.household)):
         files[household_file.AUTOMATIONS_FILE] = household_file.render_automations(asking)
     return files
 
@@ -7067,79 +6926,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     source = cast(Path, args.source)
     language = cast(str, args.language)
-    lamps = cast(Path | None, args.lamps)
+    paths = {name: cast(Path | None, getattr(args, name)) for name in _OPTIONAL_FILES}
     try:
         # Everything is made before anything is written: a lamps.yaml the generator refuses
         # leaves both the dashboard and the automations as they were.
-        text = render_file(
-            source,
-            cast(Path | None, args.costs),
-            cast(Path | None, args.garage),
-            cast(Path | None, args.cooling),
-            lamps,
-            cast(Path | None, args.laundry),
-            cast(Path | None, args.plan),
-            cast(Path | None, args.parcels),
-            cast(Path | None, args.cameras),
-            cast(Path | None, args.bins),
-            cast(Path | None, args.dwd),
-            language,
-            cast(Path | None, args.tv),
-            cast(Path | None, args.batteries),
-            cast(Path | None, args.household),
-        )
-        files = (
-            automation_files(
-                source,
-                lamps,
-                cast(Path | None, args.garage),
-                cast(Path | None, args.laundry),
-                cast(Path | None, args.cameras),
-                cast(Path | None, args.tv),
-                cast(Path | None, args.plan),
-                cast(Path | None, args.household),
-            )
-            if args.automations is not None
-            else None
-        )
+        text = render_file(source, language=language, **paths)
+        files = automation_files(source, **paths) if args.automations is not None else None
         if str(args.output) == "-":
             sys.stdout.write(text)
         else:
             # All are made before any is written; the wall card's lie beside the heating's.
             walls = {
-                look.file: render_wall_file(
-                    source,
-                    cast(Path | None, args.garage),
-                    lamps,
-                    cast(Path | None, args.laundry),
-                    cast(Path | None, args.parcels),
-                    cast(Path | None, args.cameras),
-                    cast(Path | None, args.bins),
-                    cast(Path | None, args.dwd),
-                    language,
-                    look,
-                    cast(Path | None, args.plan),
-                    cast(Path | None, args.tv),
-                    cast(Path | None, args.household),
-                )
+                look.file: render_wall_file(source, language=language, look=look, **paths)
                 for look in (WALL, NEON)
             }
-            floor_plan = render_plan_file(
-                source,
-                cast(Path | None, args.garage),
-                lamps,
-                cast(Path | None, args.laundry),
-                cast(Path | None, args.plan),
-                language,
-                cast(Path | None, args.tv),
-                cast(Path | None, args.cameras),
-            )
-            month = render_month_file(
-                source,
-                cast(Path | None, args.costs),
-                cast(Path | None, args.laundry),
-                language,
-            )
+            floor_plan = render_plan_file(source, language=language, **paths)
+            month = render_month_file(source, language=language, **paths)
             for name, wall in walls.items():
                 _write_atomically(args.output.with_name(name), wall)
             _write_atomically(args.output.with_name(MONTH_FILE), month)

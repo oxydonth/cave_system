@@ -223,7 +223,7 @@ def test_the_generator_refuses_a_lamp_that_is_a_machines_switch(tmp_path: Path) 
     )
 
     with pytest.raises(Exception, match="switch of the machine"):
-        automation_files(paths["heating"], paths["lamps"], None, paths["laundry"])
+        automation_files(paths["heating"], paths["lamps"], laundry=paths["laundry"])
     with pytest.raises(Exception, match="switch of the machine"):
         render_wall_file(paths["heating"], lamps=paths["lamps"], laundry=paths["laundry"])
     with pytest.raises(Exception, match="switch of the machine"):

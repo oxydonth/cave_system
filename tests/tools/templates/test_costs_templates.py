@@ -16,7 +16,14 @@ from homeassistant.helpers.template import Template
 from tests.cave_costs import seasons
 from tests.cave_costs.rig import HEATING, call, plain, start_costs
 from tests.cave_costs.synthetic import BILL_2025, MONTHLY, REFERENCE, at, config_data, with_factors
-from tools.render_dashboard import build_dashboard, parse_costs, parse_home, render, speaking
+from tools.render_dashboard import (
+    Loaded,
+    build_dashboard,
+    parse_costs,
+    parse_home,
+    render,
+    speaking,
+)
 
 
 def _cards(costs: dict[str, Any], language: str = "en") -> dict[str, list[dict[str, Any]]]:
@@ -24,7 +31,9 @@ def _cards(costs: dict[str, Any], language: str = "en") -> dict[str, list[dict[s
     home = parse_home(HEATING)
     data = yaml.safe_load(yaml.safe_dump(plain(costs)))
     with speaking(language):
-        dashboard = yaml.safe_load(render(build_dashboard(home, parse_costs(data, home))))
+        dashboard = yaml.safe_load(
+            render(build_dashboard(home, Loaded(costs=parse_costs(data, home))))
+        )
     (view,) = (view for view in dashboard["views"] if view["path"] == "costs")
     return {
         section["cards"][0]["heading"]: [c for c in section["cards"] if c["type"] == "markdown"]

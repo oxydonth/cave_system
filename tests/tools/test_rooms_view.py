@@ -23,6 +23,7 @@ from tests.tools.parts import (
 )
 from tools.render_dashboard import (
     DashboardError,
+    Loaded,
     build_dashboard,
     load_cooling,
     load_garage,
@@ -96,8 +97,10 @@ def test_the_start_view_comes_in_the_order_made_for_a_phone() -> None:
     home = GOLDEN / "cooling_costs"
     dashboard = build_dashboard(
         load_home(home / "heating.yaml"),
-        garage=load_garage(GOLDEN / "garage_no_barrier" / "garage.yaml"),
-        cooling=load_cooling(home / "cooling.yaml"),
+        Loaded(
+            garage=load_garage(GOLDEN / "garage_no_barrier" / "garage.yaml"),
+            cooling=load_cooling(home / "cooling.yaml"),
+        ),
     )
     sections = rooms_view(dashboard)["sections"]
     assert [[card["type"] for card in section["cards"]] for section in sections] == [
