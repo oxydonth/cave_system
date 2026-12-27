@@ -1,6 +1,6 @@
 """What copies and checks a database file: a program of its own, started by ``_databases``.
 
-    python3 -I -S -B - copy|check UID ROOM  < _database_child.py
+    python3 -I -S -B - copy|check|schema UID ROOM  < _database_child.py
 
 It gets this text on its standard input, imports what it needs, and before it opens anything it
 gives up what it does not need (``UID`` other than ``-``): the directory it was started in becomes
@@ -16,6 +16,10 @@ standard output, works on the files there, and says one word more:
     ``damaged`` when neither way gave a whole copy.
 ``check``
     ``PRAGMA integrity_check`` on ``db``, which nothing writes: ``ok`` or ``damaged``.
+``schema``
+    The version of the schema that Home Assistant's recorder left ``db`` with, a number; ``none``
+    when it has none, ``damaged`` when SQLite says it is no whole database,
+    and ``unknown`` when that could not be found out.
 
 ``ROOM`` is the most bytes a file it writes may have. Standard library only, and nothing is
 imported from this repository: its files are out of reach by then.
@@ -120,6 +124,27 @@ def check() -> str:
         return "damaged"
 
 
+def schema() -> str:
+    """The newest entry of the recorder's table, as the recorder itself finds it."""
+    database = sqlite3.connect("db")
+    try:
+        if not database.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_changes'"
+        ).fetchone():
+            return "none"
+        row = database.execute(
+            "SELECT schema_version FROM schema_changes ORDER BY change_id DESC LIMIT 1"
+        ).fetchone()
+        return str(int(row[0])) if row else "none"
+    except sqlite3.Error as error:
+        code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+        return "damaged" if code in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB) else "unknown"
+    except (TypeError, ValueError):
+        return "unknown"
+    finally:
+        database.close()
+
+
 def main(task: str, uid: str, room: int) -> None:
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_FSIZE, (room, room))
@@ -128,7 +153,7 @@ def main(task: str, uid: str, room: int) -> None:
         confine(int(uid))
         walls(int(uid), cell)
     print("confined", flush=True)
-    print(copy() if task == "copy" else check(), flush=True)
+    print({"copy": copy, "check": check, "schema": schema}[task](), flush=True)
 
 
 main(sys.argv[1], sys.argv[2], int(sys.argv[3]))

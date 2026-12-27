@@ -102,9 +102,17 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         _line(
             ctx,
             "INTERRUPTED",
-            f"an update from {record.switch.from_label} to {record.switch.to_release} "
+            f"the update to {record.switch.to_release} did not go through, and the state from "
+            "before it is not back. What runs stays until you decide: `sudo ./cave update --back`."
+            if record.switch.phase == state.ASKED
+            else f"an update from {record.switch.from_label} to {record.switch.to_release} "
             f"({record.switch.phase}, started {record.switch.started}) was interrupted. "
-            "`sudo ./cave update --recover` finishes it; it also runs at boot.",
+            "`sudo ./cave update --recover` finishes it; it also runs at boot."
+            if not record.switch.waits_for
+            else f"the update to {record.switch.to_release} did not go through, and "
+            f"{', '.join(record.switch.waits_for)} did not start again on "
+            f"{record.switch.from_label}. The nightly update tries again, or `sudo ./cave update` "
+            "now.",
         )
     restoring = _server.restore_in_progress(ctx)
     if restoring is not None and not (holder and "restore" in holder):

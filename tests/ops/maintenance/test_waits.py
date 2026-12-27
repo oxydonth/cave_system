@@ -52,7 +52,9 @@ UPDATE = {
         "installed.nothing_restarted",
         "installed.some_restarted",
     },
-    False: {key for key in TEXTS if key.startswith("update.")},
+    # A repair, and an install with something not in order, are told at once.
+    False: {"installed.head_heating", "installed.head_repaired"}
+    | {key for key in TEXTS if key.startswith("update.")},
 }
 
 
@@ -69,7 +71,10 @@ def test_every_key_of_a_backup_and_of_an_update_is_classed():
     keys = {key for key in TEXTS if key.startswith("backup.")}
     assert keys == BACKUP[True] | BACKUP[False]
     assert not BACKUP[True] & BACKUP[False]
-    assert {key for key in TEXTS if key.startswith("installed.")} == UPDATE[True]
+    installed = {key for key in TEXTS if key.startswith("installed.")}
+    assert installed == {key for key in UPDATE[True] | UPDATE[False] if key in installed}
+    assert UPDATE[True] <= installed
+    assert not UPDATE[True] & UPDATE[False]
     assert BACKUP[True] == BACKUP_WAITS
     assert UPDATE[True] == INSTALLED_WAITS
 
@@ -81,7 +86,7 @@ def test_each_key_of_a_backups_message(key):
     assert can_wait(message, BACKUP_WAITS) is (key in BACKUP[True])
 
 
-@pytest.mark.parametrize("key", sorted({k for k in TEXTS if k.startswith("update.")}))
+@pytest.mark.parametrize("key", sorted(UPDATE[False]))
 def test_each_remark_of_an_update(key):
     message = join([msg("installed.snapshot", head=made("installed.head"), snapshot="s"),
                     made(key)])  # fmt: skip

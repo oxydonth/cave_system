@@ -279,13 +279,23 @@ def test_the_release_that_would_be_installed_skips_failed_ones_unless_forced(
     failed: tuple[str, ...], force: bool, chosen: str | None
 ):
     newer = versions("v2026.12.03.1", "v2026.12.02.1", "v2026.12.01.1")
-    found = releases.installable(newer, failed, force=force)
+    record = {tag: {"time": "", "reason": "not healthy"} for tag in failed}
+    found = releases.installable(newer, record, force=force)
     assert (found.tag if found else None) == chosen
 
 
 def test_there_is_no_release_to_install_when_none_is_newer():
-    assert releases.installable([], ()) is None
-    assert releases.installable([], (), force=True) is None
+    assert releases.installable([], {}) is None
+    assert releases.installable([], {}, force=True) is None
+
+
+def test_a_release_that_failed_over_an_unhealthy_one_ends_the_search_for_older_ones():
+    newer = versions("v2026.12.03.1", "v2026.12.02.1", "v2026.12.01.1")
+    failed = {"v2026.12.02.1": {"reason": "not healthy", "over": "unhealthy"}}
+
+    assert str(releases.installable(newer, failed)) == "v2026.12.03.1"
+    assert releases.installable(newer[1:], failed) is None
+    assert str(releases.installable(newer[1:], failed, force=True)) == "v2026.12.02.1"
 
 
 # ------------------------------------------- loaded before the checkout can change under a command

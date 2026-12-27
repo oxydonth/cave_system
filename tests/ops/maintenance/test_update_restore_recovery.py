@@ -175,7 +175,9 @@ def test_a_failed_restore_starts_the_stack_again(server, run_cave, backups, monk
 
 
 # 7. A rollback whose `down` failed forgets the switch: the snapshot is never put back later.
-def test_a_rollback_that_could_not_put_the_snapshot_back_is_retried(server, run_cave):
+def test_a_rollback_that_could_not_stop_the_stack_is_retried_when_the_owner_says_so(
+    server, run_cave
+):
     server.release(NEW)
     server.stack.unhealthy.add(NEW)
 
@@ -190,9 +192,11 @@ def test_a_rollback_that_could_not_put_the_snapshot_back_is_retried(server, run_
     server.stack.after.clear()
     server.stack.fail.clear()
 
-    again = run_cave("update", "--recover")  # next boot, docker fine again
+    run_cave("update", "--recover")  # next boot, docker fine again
 
-    assert server.schema() == OLD, f"never retried: {again.out}{again.err}"
+    assert server.schema() == NEW, "what runs may have learnt since"
+    assert run_cave("update", "--back", "--state", "snapshot").code == 2
+    assert server.schema() == OLD
 
 
 # 8. A tag that is not on main (pushed by hand) is installed.

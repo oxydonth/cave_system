@@ -7,7 +7,8 @@
 # 1. While stopping Home Assistant (the record says "before-switch", the snapshot is not
 #    complete): start the previous release again; the release is not marked as failed.
 # 2. After the snapshot, while the new release is being started ("switching"): the full rollback,
-#    with the new release's own file removed from the checkout; the release is marked as failed.
+#    with the new release's own file removed from the checkout; the release is marked as failed,
+#    and the state that the way back replaced is kept as a snapshot.
 #
 # Release 4 is healthy; only the power cut stops it. It changes what Home Assistant runs and
 # nothing the broker runs, so its switch stops and snapshots Home Assistant alone (work package
@@ -144,7 +145,15 @@ check "the checkout is exactly release 2: clean, no Git lock file, no file of ro
   equals "" vm 'sudo -u cave git -C /opt/cave status --porcelain --untracked-files=all; ls /opt/cave/.git/*.lock 2> /dev/null; sudo find /opt/cave -user root'
 check "the checkout's HEAD is release 2" \
   equals "$(recall tag2)" vm 'sudo -u cave git -C /opt/cave describe --tags --exact-match'
-check "the used-up snapshot is gone, and no partial one is left" equals "" snapshots
+# The part restore left no snapshot, so this update's was 0001. The state that the way back replaced
+# is kept: the recovery is a later run than the one that switched.
+replaced=0002-until-back-to-0001-$(recall tag2)-to-$(recall tag4)
+check "the used-up snapshot is gone, the replaced state is the only one, and no partial one is left" \
+  equals "${replaced}" snapshots
+check "it holds what was written during the switch" \
+  vm "sudo test -e ${DATA}/.cave/ops/snapshots/${replaced}/data/homeassistant/written-during-the-switch"
+check "and the recovery names it" \
+  contains " Note: the state that this replaced is kept as the snapshot ${replaced}\.\$" recovery_journal
 check "cave status: release 4 failed and is skipped" \
   contains "^Failed: +$(recall tag4) on " cave status
 check "cave status exits 0" exits 0 cave status

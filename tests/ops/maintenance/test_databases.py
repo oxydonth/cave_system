@@ -734,3 +734,85 @@ def test_a_whole_copy_passes_the_check_and_a_damaged_one_does_not(home):
     ):
         with pytest.raises(_databases.NotCopied):
             _databases.is_whole(Answers(*answer), home / "whole", home / "work")
+
+
+# ------------------------------------------------------------------------- the schema's number
+def recorder(path, *versions, table="schema_changes"):
+    con = sqlite3.connect(path)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute(f"CREATE TABLE {table} (change_id INTEGER PRIMARY KEY, schema_version INTEGER)")
+    con.executemany(
+        f"INSERT INTO {table} (schema_version) VALUES (?)",  # noqa: S608 (the names below)
+        [(version,) for version in versions],
+    )
+    con.commit()
+    return con
+
+
+def schema(home):
+    directory = os.open(home / "config", os.O_RDONLY)
+    try:
+        return _databases.schema_version(SubprocessRunner(), NAME, directory, home / "work")
+    finally:
+        os.close(directory)
+        assert os.listdir(home / "work") == [], "the cell is gone"
+
+
+def test_the_schema_is_the_newest_entry_also_while_only_the_wal_holds_it(home):
+    con = recorder(home / "config" / NAME, 53)
+    try:
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        con.execute("INSERT INTO schema_changes (schema_version) VALUES (50)")
+        con.commit()
+
+        assert schema(home) == 50, "the last one written, as the recorder reads it, not the highest"
+    finally:
+        con.close()
+
+
+@pytest.mark.parametrize("table", ["schema_changes", "states"])
+def test_a_database_without_an_entry_has_no_schema(home, table):
+    recorder(home / "config" / NAME, table=table).close()
+
+    assert schema(home) is None
+
+
+def test_the_schema_of_what_is_no_database_is_not_guessed(home):
+    (home / "config" / NAME).write_bytes(os.urandom(20_000))
+
+    with pytest.raises(_databases.Damaged):
+        schema(home)
+
+
+@pytest.mark.parametrize("schema_version", ["NULL", "'fifty'"])
+def test_a_schema_that_is_no_number_is_not_known(home, schema_version):
+    con = recorder(home / "config" / NAME)
+    con.execute(f"INSERT INTO schema_changes (schema_version) VALUES ({schema_version})")  # noqa: S608
+    con.commit()
+    con.close()
+
+    with pytest.raises(_databases.NotCopied) as raised:
+        schema(home)
+    assert not isinstance(raised.value, _databases.Damaged)
+
+
+def test_a_table_of_another_form_is_no_damage(home):
+    con = sqlite3.connect(home / "config" / NAME)
+    con.execute("CREATE TABLE schema_changes (change_id INTEGER PRIMARY KEY, version INTEGER)")
+    con.close()
+
+    with pytest.raises(_databases.NotCopied) as raised:
+        schema(home)
+    assert not isinstance(raised.value, _databases.Damaged)
+
+
+@pytest.mark.parametrize("answer", [(-9, "confined\n"), (0, "confined\nunknown\n")])
+def test_a_child_that_does_not_say_leaves_the_schema_unknown(home, answer):
+    recorder(home / "config" / NAME, 50).close()
+    directory = os.open(home / "config", os.O_RDONLY)
+    try:
+        with pytest.raises(_databases.NotCopied) as raised:
+            _databases.schema_version(Answers(*answer), NAME, directory, home / "work")
+    finally:
+        os.close(directory)
+    assert not isinstance(raised.value, _databases.Damaged)
