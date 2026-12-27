@@ -1,7 +1,6 @@
 {
   "domain": "cave_parcels",
   "name": "Cave Parcels",
-  "after_dependencies": ["imap"],
   "codeowners": ["@oxydonth"],
   "config_flow": true,
   "dependencies": [],

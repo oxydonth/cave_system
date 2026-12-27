@@ -8,7 +8,8 @@ a repair notice; it never keeps Home Assistant from starting. It only reads the 
 With ``details_for`` it also keeps what is in a parcel and tells it, through
 ``cave_parcels.details``, to the named people alone (P11), who also take a parcel off the list with
 ``cave_parcels.done`` (P12). Removing the entry, like removing the
-file, drops the texts.
+file, drops the texts. Home Assistant's own IMAP actions are for administrators, with and without
+the file (``mailbox_access.py``).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
+from .mailbox_access import async_limit_mailbox_actions
 from .runtime import (
     ISSUE_FILE_INVALID,
     ISSUE_MAILBOX,
@@ -43,8 +45,10 @@ PLATFORMS = [Platform.SENSOR]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the service and create the config entry on first start."""
+    """Register the services, keep the mailbox's actions for administrators, and create the
+    config entry on first start."""
     async_setup_services(hass)
+    async_limit_mailbox_actions(hass)
     if not hass.config_entries.async_entries(DOMAIN, include_ignore=True):
         hass.async_create_task(
             hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_IMPORT}, data={}),

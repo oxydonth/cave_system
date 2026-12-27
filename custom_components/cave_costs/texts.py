@@ -171,6 +171,13 @@ TEXTS: Final = {
         "Die Verteiler sollen per Funk empfangen werden, aber die MQTT-Integration von Home "
         "Assistant ist nicht eingerichtet, deshalb kommt kein Telegramm an",
     ),
+    "radio_not_subscribed": both(
+        "Subscribing to the allocators' telegrams through Home Assistant's MQTT failed, so not "
+        "every telegram arrives; it is tried again, and the log says why",
+        "Die Telegramme der Verteiler konnten nicht über die MQTT-Integration von Home "
+        "Assistant abonniert werden, deshalb kommt nicht jedes an; es wird erneut versucht, das "
+        "Protokoll nennt den Grund",
+    ),
     "price_missing": both(
         "The electricity price entity {entity} does not exist; the last price it showed holds "
         "until it does",

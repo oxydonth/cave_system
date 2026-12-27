@@ -38,6 +38,10 @@
       "title": "The parcels' IMAP entry needs other settings",
       "description": "Open the IMAP entry of the parcels' mailbox under Settings, Devices and services, choose Configure, and set the search to ALL and switch off push (polling). With another search no message is read; with push, one malformed message stops the entry without a sign (docs/parcels.md)."
     },
+    "mailbox_access": {
+      "title": "Not every action of the mailbox is limited to administrators",
+      "description": "Reading and changing the parcels' mailbox through Home Assistant's IMAP actions is for administrators. That could not be set up for: {actions}\n\nThe parcels are listed as before. Home Assistant's log says why. Restart Home Assistant; if this notice comes back, report it as the repository's SECURITY.md says."
+    },
     "entity_id_taken": {
       "title": "The parcels' entity did not get its ID",
       "description": "{expected} is taken by another entity, so this one is {actual}; the dashboard uses {expected}. Rename or remove the other entity, then reload Cave Parcels."
