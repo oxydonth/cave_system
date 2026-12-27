@@ -792,7 +792,7 @@ def test_the_runner_streams_a_download_and_kills_the_program_when_the_sink_refus
 def test_a_streamed_program_leaves_no_thread_of_its_time_limit():
     before = set(threading.enumerate())
     for _ in range(20):
-        SubprocessRunner().run(["true"], sink=lambda _block: None, timeout=30)
+        assert SubprocessRunner().run(["true"], sink=lambda _block: None, timeout=30).ok
         assert set(threading.enumerate()) - before == set()
 
 
