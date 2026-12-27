@@ -10,7 +10,9 @@ name: Release
 #
 # Nothing is created when the commit already has a release tag (a re-run), or when the newest
 # release already contains it (a later commit's run finished first; tagging this one now would
-# give older code a newer tag). The decision is made by
+# give older code a newer tag). The job fails, naming it, while there is a release tag dated more
+# than a day ahead: the date orders the releases, and every new one would be made below it
+# (docs/operations.md, "Withdrawing a bad release"). The decision is made by
 # ops/cave_ops/commands/_releases.py, which the tests in tests/ops/maintenance cover. If two runs
 # race for the same tag, GitHub refuses the second; re-running that job then finds its commit
 # contained in the newer release and creates nothing.

@@ -7,6 +7,10 @@ Used by ``update`` and ``status`` to compare releases, and by the pipeline's rel
 
 in a full clone and appends the printed ``tag=`` and ``reason=`` lines to ``$GITHUB_OUTPUT``. An
 empty ``tag`` means: create nothing. The decision is ``plan_release``; the rest only asks Git.
+
+The date in a tag orders the releases, so a tag dated ahead would stand above every release made
+until that day. ``newest`` and ``split_ahead`` therefore leave out one dated more than a day
+ahead of the clock, and the release job stops, naming it, while there is one.
 """
 
 from __future__ import annotations
@@ -58,8 +62,31 @@ def releases(names: Iterable[str]) -> list[Version]:
     return sorted(version for version in map(parse_tag, names) if version is not None)
 
 
-def newest(names: Iterable[str]) -> Version | None:
+def day(now: float) -> datetime.date:
+    """The day of ``now`` (seconds since the epoch) in UTC, as the tags are dated."""
+    return datetime.datetime.fromtimestamp(now, datetime.UTC).date()
+
+
+def dated_ahead(version: Version, today: datetime.date) -> bool:
+    """Whether ``version`` is dated more than a day ahead of ``today``. One day is allowed: the
+    clocks of the pipeline and of a server may stand on two sides of midnight."""
+    dated = datetime.date(version.year, version.month, version.day)
+    return (dated - today).days > 1
+
+
+def split_ahead(names: Iterable[str], today: datetime.date) -> tuple[list[Version], list[Version]]:
+    """The release tags among ``names``, oldest first, and apart from them those dated ahead
+    (``dated_ahead``), which no server installs or compares with."""
     found = releases(names)
+    return (
+        [version for version in found if not dated_ahead(version, today)],
+        [version for version in found if dated_ahead(version, today)],
+    )
+
+
+def newest(names: Iterable[str], today: datetime.date) -> Version | None:
+    """The newest release among ``names`` that is not dated ahead of ``today``."""
+    found, _ahead = split_ahead(names, today)
     return found[-1] if found else None
 
 
@@ -86,6 +113,10 @@ def next_tag(existing: Iterable[str], today: datetime.date) -> str:
     return Version(today.year, today.month, today.day, max(numbers, default=0) + 1).tag
 
 
+class DatedAhead(Exception):
+    """There are release tags dated ahead: nothing is released until they are gone."""
+
+
 @dataclass(frozen=True)
 class ReleasePlan:
     """What the release job does: create ``tag``, or nothing (``tag`` is ``None``) and why."""
@@ -106,7 +137,19 @@ def plan_release(
     whether commit ``newer`` has ``older`` in its history. Nothing is released when ``head``
     already has a release tag, or when the newest release already contains ``head`` (a later
     commit's run finished first; releasing ``head`` then would give older code a newer tag).
+    Raises ``DatedAhead`` while there is a tag dated more than a day ahead of ``today``: every
+    release would be made below it.
     """
+    _good, ahead = split_ahead(tags, today)
+    if ahead:
+        one = len(ahead) == 1
+        raise DatedAhead(
+            f"{'the release tag' if one else 'the release tags'} "
+            f"{', '.join(version.tag for version in ahead)} {'is' if one else 'are'} dated more "
+            f"than a day ahead of today, {today}. No release is made while there is such a tag: "
+            "the date in a tag orders the releases. Delete the tag and its release "
+            '(docs/operations.md, "Withdrawing a bad release"), then run this job again.'
+        )
     versions = {v: commit for name, commit in tags.items() if (v := parse_tag(name)) is not None}
     released = sorted(v for v, commit in versions.items() if commit == head)
     if released:
@@ -156,12 +199,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     head = _git(["rev-parse", "--verify", f"{args.head}^{{commit}}"])
     if head.returncode != 0:
         raise SystemExit(f"unknown commit {args.head}: {head.stderr.strip()}")
-    result = plan_release(
-        head.stdout.strip(),
-        _tag_commits(),
-        datetime.date.fromisoformat(args.date),
-        _contains,
-    )
+    try:
+        result = plan_release(
+            head.stdout.strip(),
+            _tag_commits(),
+            datetime.date.fromisoformat(args.date),
+            _contains,
+        )
+    except DatedAhead as error:
+        # As GitHub's annotation, so that the run's page shows it, not only the step's log.
+        raise SystemExit(f"::error title=Nothing is released::{error}") from error
     sys.stdout.write(f"tag={result.tag or ''}\nreason={result.reason}\n")
     return 0
 

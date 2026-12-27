@@ -326,7 +326,8 @@ def _refuse_an_odd_override(ctx: Context, archive: _Archive) -> None:
 def _check_release(ctx: Context, manifest: dict[str, Any], force: bool, commit: str) -> None:
     taken = _releases.parse_tag(manifest.get("release_tag") or "")
     merged = _server.git(ctx, "tag", "--list", _releases.TAG_PATTERN, "--merged", commit)
-    installed = _releases.newest(merged.stdout.split()) if merged.ok else None
+    today = _releases.day(ctx.wall())
+    installed = _releases.newest(merged.stdout.split(), today) if merged.ok else None
     if taken is not None and (installed is None or installed < taken) and not force:
         raise CaveError(
             f"the archive was taken with {taken}, but the checkout has "

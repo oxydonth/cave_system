@@ -393,7 +393,11 @@ share (concept section 4.5):
    moved there is moved here, a deleted (withdrawn) one is deleted here. It takes the newest
    release (`vYYYY.MM.DD.N`) **whose commit is on `main`**: only the pipeline creates release
    tags, and only for `main` ([When a release is made](#when-a-release-is-made)), so a matching
-   tag anywhere else (pushed by hand, on a branch) is ignored. Nothing happens if no release is
+   tag anywhere else (pushed by hand, on a branch) is ignored. So is a tag dated more than a day
+   ahead of the server's clock, also one on the installed commit: the date orders the releases,
+   and such a tag would stand above every release made until that day. The output names it
+   (`Leaving out v…: it is dated more than a day ahead of this server's clock …`), and `cave
+   status` has a line `Left out`. Nothing happens if no release is
    newer than the installed one. A release that failed before is skipped: the newest release
    between it and the installed one that has not failed is installed instead, and nothing
    happens if there is none (`--force` takes the newest, failed or not).
@@ -763,6 +767,9 @@ A release that must not reach the server, found before the nightly run:
   and set it back to **Active**. The next nightly run deletes the tag on the server too and does not install it
   (step 1 of [How an update works](#how-an-update-works)). The next release made the same day may reuse the deleted
   tag's name; the server follows the moved tag, unless it had already recorded that name as failed.
+- **A tag dated ahead** (a mistake in the date): the servers leave it out, and the pipeline's `release` job fails,
+  naming it, until it is deleted, because no release is made below it. Delete it the same way, then use "Re-run
+  failed jobs" on that run, or wait for the next push to `main`.
 - **On the server itself:** [turn automatic updates off](#turning-automatic-updates-off).
 
 ### The Install button in Home Assistant
