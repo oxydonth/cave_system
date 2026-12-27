@@ -85,7 +85,8 @@ def is_ours(issue: dict[str, Any]) -> bool:
     """The issue this job keeps. Anybody may open one with the same title, and the list gh was
     asked for is not relied on to leave theirs out."""
     author = issue["author"]
-    return issue["title"] == TITLE and author["is_bot"] and author["login"] == AUTHOR_LOGIN
+    by_the_bot = bool(author["is_bot"]) and author["login"] == AUTHOR_LOGIN
+    return bool(issue["title"] == TITLE) and by_the_bot
 
 
 def run(run_gh: Gh, pinned: str) -> str:
