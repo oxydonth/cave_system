@@ -324,16 +324,35 @@ def _refuse_an_odd_override(ctx: Context, archive: _Archive) -> None:
 
 
 def _check_release(ctx: Context, manifest: dict[str, Any], force: bool, commit: str) -> None:
+    """Refuse an archive from a newer release than ``commit`` has. A release dated ahead of the
+    server's clock (``_releases.dated_ahead``) counts as none, in the archive as in the checkout:
+    the archive's is left out, and where the checkout's decides, the refusal names the clock."""
     taken = _releases.parse_tag(manifest.get("release_tag") or "")
     merged = _server.git(ctx, "tag", "--list", _releases.TAG_PATTERN, "--merged", commit)
     today = _releases.day(ctx.wall())
-    installed = _releases.newest(merged.stdout.split(), today) if merged.ok else None
+    known, ahead = _releases.split_ahead(merged.stdout.split() if merged.ok else [], today)
+    installed = known[-1] if known else None
+    clock = f"this server's clock says {today}; if that is wrong, set it right (`timedatectl`)"
+    if taken is not None and _releases.dated_ahead(taken, today):
+        ctx.warn(
+            f"The archive names {taken} as its release, which is dated more than a day ahead and "
+            "counts as no release: whether the checkout is older than the archive was not "
+            f"checked. {clock[:1].upper()}{clock[1:]}."
+        )
+        return
     if taken is not None and (installed is None or installed < taken) and not force:
         raise CaveError(
             f"the archive was taken with {taken}, but the checkout has "
             f"{installed or 'no release'}: an older release may not read newer state. Check out "
             f"{taken} first (`git checkout {taken}` as the owner of the checkout), or pass "
-            "--force. Nothing was changed."
+            "--force. "
+            + (
+                f"The checkout has {', '.join(version.tag for version in ahead)} too, dated more "
+                f"than a day ahead, which does not count: {clock}. "
+                if ahead
+                else ""
+            )
+            + "Nothing was changed."
         )
 
 
