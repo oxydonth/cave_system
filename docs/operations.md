@@ -2413,16 +2413,28 @@ unrelated pull request.
 | `.github/workflows/security-scan.yml`, job `dependencies` (`make scan`) | pip-audit over every package `uv.lock` locks, on every platform, Home Assistant's own dependencies included, in the Python Packaging Authority's advisory database; each digest pin still its tag's, and a multi-platform index with x86-64 and ARM64 | Yes |
 | the same, job `images` | Grype over the images of `compose.yaml` and the simulator image built from `sim/Dockerfile`, from "high" upwards | Yes |
 | the same, job `codeql` | GitHub's CodeQL over the Python code and the workflows | Yes |
+| the same, job `home-assistant` | No scan: [a newer Home Assistant](#a-new-home-assistant) than the pinned one | Yes |
 | the server rehearsal, part `install` | The sockets that listen, the owners and modes, each unit's exposure, the machine's own updates set up as [The server's own updates](#the-servers-own-updates) says ("The server rehearsal", above) | No |
 
 The workflow runs on Mondays, on demand (`gh workflow run security-scan.yml`), and on a pull
 request that changes `uv.lock`, `pyproject.toml`, a Compose file, `sim/Dockerfile`, Python code,
 `cave`, `scripts/`, `.github/` or `security/`. It uses the event `pull_request` only, never
-`pull_request_target`, and no secrets; only the job `codeql` may write, and only its results
-into the repository's code scanning. Each job ends with the verdict against the accepted list
+`pull_request_target`, and no secrets; only the jobs `codeql` (its results, into the
+repository's code scanning) and `home-assistant` (issues) may write. Each scan's job ends with the verdict against the accepted list
 (`python -m security.scan verdict`, `security/scan.py`). `make scan` runs the job `dependencies`
 on a development machine; the image scan and CodeQL need Docker or CodeQL's own tools and run in
 the workflow.
+
+### A new Home Assistant
+
+The version of Home Assistant is pinned, and Dependabot ignores it (`make versions` says why the
+places move together). So that a new release does not wait for somebody to think of looking, the
+weekly run of the security scan compares the pin of `compose.yaml` with the newest release of
+[Home Assistant](https://github.com/home-assistant/core/releases) (`security/ha_release.py`). When
+that one is newer it opens the issue "Home Assistant: a release newer than the pinned one", or
+updates the one that is open, and closes it once the pin has caught up. An issue closed by hand
+stays closed until a still newer release is out. It raises no version and changes nothing else,
+and it does not run on a pull request. A run that cannot compare the two is red.
 
 **Where the results are, and who sees them.** The log and the summary of a run are public. A
 known vulnerability of a public package or image is public already: anyone can run the same scan
