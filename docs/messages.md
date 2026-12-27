@@ -127,6 +127,7 @@ table, then this page.
 | {more} more room is dry too. | Auch {more} weiterer Raum ist trocken. |
 | {more} more rooms are dry too. | Auch {more} weitere Räume sind trocken. |
 | The air has been dry for days: {rooms}.{more} When it is cold outside, air only briefly, with the window wide open: long airing makes the rooms drier. A degree cooler, or laundry drying in the room, raises the humidity a little. | Seit Tagen ist die Luft trocken: {rooms}.{more} Lüfte bei Kälte nur kurz und mit weit geöffnetem Fenster: Langes Lüften macht die Räume trockener. Ein Grad weniger oder Wäsche, die im Raum trocknet, erhöht die Feuchte etwas. |
+| Somebody is home, but the rooms are being kept cooler. If you do not want that, end it on the heating dashboard under "More". | Es ist jemand zu Hause, aber die Räume werden kühler gehalten. Möchtest du das nicht, beende es im Heizungs-Dashboard unter „Mehr“. |
 | The rooms follow their schedule again. | Die Räume folgen wieder ihrem Zeitplan. |
 | The warm-up has begun. | Das Aufheizen hat begonnen. |
 | Guest mode | Gastmodus |
@@ -441,6 +442,7 @@ table, then this page.
 | {request} Its last reading is from {day}. | {request} Letzte Ablesung am {day}. |
 | Not recorded: {why}. {message} | Nicht gespeichert: {why}. {message} |
 | {name}: {reason}. Confirm or correct it on the costs view. | {name}: {reason}. Bestätige oder korrigiere den Wert in der Kostenansicht. |
+| {name}: not recorded, because the value is there already or the phone was not asked for it. See the costs view. | {name}: Nicht gespeichert, weil der Wert schon da ist oder das Handy nicht danach gefragt wurde. Siehe Kostenansicht. |
 | {name}: a reference date lies between this reading and the one before. Enter the reference-date value, the one the display shows after "M". | {name}: Zwischen dieser und der letzten Ablesung liegt ein Stichtag. Gib den Stichtagswert ein (den das Display nach „M“ zeigt). |
 | {name}: the reading after the reference date ({days}) needs the reference-date value, the one the display shows after "M". Enter it with the form on the costs view: [Enter it]\({path}). | {name}: Für die Ablesung nach dem Stichtag ({days}) fehlt der Stichtagswert (den das Display nach „M“ zeigt). Gib ihn im Formular der Kostenansicht ein: [Eingeben]\({path}). |
 | Note the current value of each allocator (the value without a letter, shown for two seconds) and enter it on the costs view: [Enter the readings]\({path}). {lines} | Lies den aktuellen Wert jedes Heizkostenverteilers ab (den Wert ohne Buchstaben, zwei Sekunden sichtbar) und gib ihn in der Kostenansicht ein: [Werte eingeben]\({path}). {lines} |
@@ -863,6 +865,7 @@ table, then this page.
 | bins validator | der Mülltonnendatei |
 | batteries validator | der Batteriedatei |
 | dwd validator | der Wetterwarnungsdatei |
+| household validator | der Haushaltsdatei |
 | plan validator | der Grundrissdatei |
 | CAVE_BACKUP_KEEP={value} in .env must be a whole number of at least 1 | CAVE_BACKUP_KEEP={value} in .env muss eine ganze Zahl ab 1 sein |
 | CAVE_BACKUP_KEEP_WEEKS={value} in .env must be a whole number of at least 0 | CAVE_BACKUP_KEEP_WEEKS={value} in .env muss eine ganze Zahl ab 0 sein |
@@ -945,6 +948,7 @@ table, then this page.
 | %(name)s saw a movement at %(time)s. | %(name)s: Bewegung um %(time)s Uhr. |
 | %(name)s: its motion detection could not be set. Look in the camera maker's app. | %(name)s: Die Bewegungserkennung ließ sich nicht einstellen. Sieh in der App des Kameraherstellers nach. |
 | Open live picture | Live-Bild öffnen |
+| %(name)s is not reachable. Check its power and Wi-Fi. | %(name)s ist nicht erreichbar. Prüfe Strom und WLAN. |
 
 ## The TV (on its screen)
 
@@ -1091,6 +1095,8 @@ table, then this page.
 | An indoor camera that watches only after leaving. | Eine Innenkamera, die erst nach dem Gehen wacht. |
 | Live picture | Live-Bild |
 | Shows the camera's live picture on the dashboard. | Zeigt das Live-Bild der Kamera auf dem Dashboard. |
+| Camera not reachable | Kamera nicht erreichbar |
+| After leaving, tells when the camera has no power or Wi-Fi. | Meldet nach dem Gehen, wenn die Kamera ohne Strom oder WLAN ist. |
 | Bin days | Müllabfuhr |
 | Says which bin goes out, from the city's calendar. | Sagt aus dem Kalender der Stadt, welche Tonne raus muss. |
 | Fetching the calendar | Kalender abholen |
@@ -1101,6 +1107,16 @@ table, then this page.
 | Says weeks ahead which battery to buy. | Sagt Wochen vorher, welche Batterie zu kaufen ist. |
 | Battery types | Batterietypen |
 | Names each battery's type, so the forecast says what to buy. | Nennt den Typ jeder Batterie, damit die Vorschau sagt, was zu kaufen ist. |
+| Shopping list and appointments | Einkaufsliste und Termine |
+| The file for the shopping list and the appointments. | Die Datei für die Einkaufsliste und die Termine. |
+| Appointments | Termine |
+| Shows the next 7 days of named calendars, on a page of their own. | Zeigt die nächsten 7 Tage benannter Kalender auf einer eigenen Seite. |
+| Appointments on the wall | Termine an der Wand |
+| The next one of today on the wall: its time, or time and title. | Der nächste von heute an der Wand: die Uhrzeit, oder Uhrzeit und Titel. |
+| Shopping list | Einkaufsliste |
+| Shows how much is on the list, with a page that opens it. | Zeigt, wie viel auf der Liste steht, mit einer Seite, die sie öffnet. |
+| Shopping list on the wall | Einkaufsliste an der Wand |
+| The number on the wall dashboard. A tap opens the list. | Die Anzahl auf der Wandübersicht. Ein Tipp öffnet die Liste. |
 | TV | Fernseher |
 | Shows the TV's state and lets you switch it off. | Zeigt den Zustand des Fernsehers und lässt ihn ausschalten. |
 | Messages on the TV | Meldungen am Fernseher |
@@ -1341,6 +1357,12 @@ table, then this page.
 | {task}: {count} of {every} hours since {day} | {task}: {count} von {every} Stunden seit {day} |
 | due now | jetzt fällig |
 | Is it done? The count begins at zero again. | Ist es erledigt? Die Zählung beginnt wieder bei null. |
+| Shopping list | Einkaufsliste |
+| {count} to buy | {count} offen |
+| Nothing to buy | Nichts offen |
+| List not reachable. Look under Settings, Devices & services. | Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+| Appointments | Termine |
+| Calendar not reachable. Look under Settings, Devices & services. | Kalender nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
 | Parcels | Pakete |
 | ready for pickup | abholbereit |
 | could not be delivered | nicht zugestellt |
@@ -1631,6 +1653,11 @@ table, then this page.
 | UPS | UPS |
 | Amazon | Amazon |
 | No bin dates left | Keine Abholtermine mehr |
+| to buy | offen |
+| Nothing to buy | Nichts offen |
+| List not reachable. Look under Settings, Devices & services. | Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+| Next at %s | Nächster um %s Uhr |
+| Next today, all day | Heute, ganztägig |
 | Storm | Sturm |
 | Thunderstorm | Gewitter |
 | Heavy rain | Starkregen |

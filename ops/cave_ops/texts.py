@@ -1282,6 +1282,11 @@ _add(
     "der Wetterwarnungsdatei",
 )
 _add(
+    "what.household validator",
+    "household validator",
+    "der Haushaltsdatei",
+)
+_add(
     "what.plan validator",
     "plan validator",
     "der Grundrissdatei",

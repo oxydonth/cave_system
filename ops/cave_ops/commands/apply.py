@@ -1,7 +1,8 @@
 """``cave apply``: make an edited ``cave/heating.yaml``, and ``cave/costs.yaml``,
 ``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml``, ``cave/laundry.yaml``,
 ``cave/parcels.yaml``, ``cave/cameras.yaml``, ``cave/bins.yaml``, ``cave/dwd.yaml``,
-``cave/batteries.yaml``, ``cave/tv.yaml`` and ``cave/plan.yaml`` where they exist, take effect.
+``cave/batteries.yaml``, ``cave/tv.yaml``, ``cave/household.yaml`` and ``cave/plan.yaml`` where
+they exist, take effect.
 
 It holds the lock of concept section 4.5, the same one as ``update``, ``backup`` and ``restore``,
 for its whole run. So two ``apply`` runs cannot interleave (one rendering the dashboard of a copy
@@ -45,7 +46,8 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 1
    which is there); with costs it has a costs view, with a garage door the door's card, with
    cooling the cooling card, with lamps a tile per lamp, with laundry the laundry's card, with a
    plan the plan view; the same run writes rule B3's automations from the applied ``lamps.yaml``,
-   the cameras' from ``cameras.yaml`` and the TV's from ``tv.yaml`` into ``cave/.automations``,
+   the cameras' from ``cameras.yaml``, the TV's from ``tv.yaml`` and the calendars' from
+   ``household.yaml`` into ``cave/.automations``,
    or removes them there when that file was taken out. ``dashboard.regenerate`` does it, which
    ``update`` uses after an install too; a dashboard that comes out the same is left untouched.
    What it made is recorded
@@ -105,7 +107,8 @@ from ._update_state import refused_while_pending
 HELP = (
     "Validate cave/heating.yaml (and cave/costs.yaml, cave/garage.yaml, cave/cooling.yaml, "
     "cave/lamps.yaml, cave/laundry.yaml, cave/parcels.yaml, cave/cameras.yaml, "
-    "cave/bins.yaml, cave/dwd.yaml, cave/batteries.yaml, cave/tv.yaml, cave/plan.yaml), "
+    "cave/bins.yaml, cave/dwd.yaml, cave/batteries.yaml, cave/tv.yaml, cave/household.yaml, "
+    "cave/plan.yaml), "
     "then use them: regenerate "
     "the dashboard and the generated automations and reload cave_heating (and cave_costs, "
     "cave_garage, cave_cooling, cave_laundry, cave_parcels, cave_bins, cave_dwd, "

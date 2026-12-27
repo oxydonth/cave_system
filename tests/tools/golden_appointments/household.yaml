@@ -1,0 +1,3 @@
+version: 1
+calendars: [calendar.home, calendar.visitors]
+appointments_on_wall: title

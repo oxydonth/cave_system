@@ -24,9 +24,9 @@ TOOLS = Path(__file__).parent
 # Each file of a home, by the argument of the generator that takes it.
 FILES = (
     "costs", "garage", "cooling", "lamps", "laundry", "plan", "parcels", "cameras", "bins", "dwd",
-    "tv", "batteries",
+    "tv", "batteries", "household",
 )  # fmt: skip
-WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "dwd", "tv")
+WALL_FILES = ("garage", "lamps", "laundry", "parcels", "cameras", "bins", "dwd", "tv", "household")
 PLAN_FILES = ("garage", "lamps", "laundry", "plan")
 
 type Home = dict[str, Any]
@@ -45,10 +45,12 @@ def _golden() -> dict[str, Home]:
     folders = [path for path in (TOOLS / "golden").iterdir() if (path / "heating.yaml").is_file()]
     more = (
         "golden_airing",
+        "golden_appointments",
         "golden_batteries",
         "golden_bins",
         "golden_dry_air",
         "golden_hints",
+        "golden_household",
         "golden_parcels",
         "golden_tv",
     )
@@ -133,6 +135,12 @@ def _everything(golden: dict[str, Home]) -> Home:
     home["bins"] = copy.deepcopy(golden["golden_bins"]["bins"])
     home["batteries"] = copy.deepcopy(golden["golden_batteries"]["batteries"])
     home["dwd"] = {"version": 1, "pollen": {"region": 11, "kinds": ["hazel", "alder"]}}
+    home["household"] = {
+        "version": 1,
+        "shopping": "todo.shopping_list",
+        "calendars": ["calendar.home"],
+        "appointments_on_wall": "time",
+    }
     home["cameras"] = {
         "version": 1,
         "cameras": [
@@ -142,6 +150,7 @@ def _everything(golden: dict[str, Home]) -> Home:
                 "motion": "event.study_camera_motion",
                 "detection": "switch.study_camera_motion_detection",
                 "live": "camera.study_camera_live_view",
+                "network": "device_tracker.study_camera",
                 "room": "study",
             }
         ],

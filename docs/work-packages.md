@@ -20,6 +20,7 @@ The repository is public since 23 November 2026. Since 7 December 2026 the rules
 - Tests assert behaviour, not just that code runs. A test that cannot fail does not count.
 - No secrets, no commented-out code, no `TODO` without an explanation of what is missing and why.
 - Every new command, variable or configuration key is documented where a user would look for it.
+- A new connection out of the home has its row in [section 10.1 of the concept](concept.md#101-what-leaves-the-home-and-what-comes-in), and a new source from outside also in the [threat model](security.md#sources-outside-the-system).
 - Nothing outside the work package's own paths is changed, except the shared files named in its section.
 
 ## The package files

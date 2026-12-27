@@ -21,7 +21,6 @@ from typing import Any
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.climate import HVACAction
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -300,9 +299,7 @@ async def test_home_assistant_stopping_stores_the_figures_up_to_then(
     the stop and written with the state file's last write (I7)."""
     await started(home, freezer)
     await home.advance(freezer, 40 * MIN)  # within the hour: no checkpoint since the start
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
-    await hass.async_block_till_done()
-    await home.advance(freezer, 6 * timedelta(seconds=1))  # the state file's delayed write
+    await hass.async_stop(force=True)  # writes what waits to be written
     saved = hass_storage[STORAGE_KEY]["data"]["insights"]
     assert saved["tracks"]["living_room.heat_call"]["on"] == pytest.approx(2400, abs=1)
 

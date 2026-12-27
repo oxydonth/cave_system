@@ -338,6 +338,10 @@ async def test_the_mailbox_is_read_once_home_assistant_has_started(
     home.hass.bus.async_fire("imap_content", {"entry_id": home.entry.entry_id, "uid": "1"})
     await home.settle()
     assert home.parcels() == ("0", "ok")
+    # The event alone is no start.
+    home.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await home.settle()
+    assert home.parcels() == ("0", "ok")
     home.hass.set_state(CoreState.running)
     home.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
     await home.settle()
@@ -503,7 +507,12 @@ async def test_a_script_acts_for_who_started_it_and_an_automation_for_nobody(hom
         {"event": "example_done", "event_data": {"subject": "{{ mail.subject }}"}},
     ]
     done: list[str] = []
-    hass.bus.async_listen("example_done", lambda event: done.append(event.data["subject"]))
+
+    @callback
+    def note(event: Event) -> None:
+        done.append(event.data["subject"])
+
+    hass.bus.async_listen("example_done", note)
     assert await async_setup_component(hass, "script", {"script": {"read": {"sequence": steps}}})
     assert await async_setup_component(
         hass,

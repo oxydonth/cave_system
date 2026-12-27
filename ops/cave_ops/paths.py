@@ -31,6 +31,8 @@ LAMPS_VALIDATOR = f"{CONTAINER_TOOLS}/lamps.py"
 CAMERAS_VALIDATOR = f"{CONTAINER_TOOLS}/cameras.py"
 # The TV's validator, beside the generator (concept sections 4.5 and 23.3, work package 82).
 TV_VALIDATOR = f"{CONTAINER_TOOLS}/tv.py"
+# The household's validator, beside the generator (concept sections 4.5 and 24, work package 91).
+HOUSEHOLD_VALIDATOR = f"{CONTAINER_TOOLS}/household.py"
 # The floor plan's validator, beside the generator (concept sections 4.5 and 6, work package 68).
 PLAN_VALIDATOR = f"{CONTAINER_TOOLS}/plan.py"
 
@@ -117,6 +119,11 @@ class Paths:
     def garage_switch(self) -> Path:
         """The stored switch for arrival opening, which ``cave backup`` leaves out (13.4)."""
         return self.ha_config / ".storage" / "cave_garage.arrival_opening"
+
+    @property
+    def config_entries(self) -> Path:
+        """Home Assistant's list of its integrations' entries; it holds logins."""
+        return self.ha_config / ".storage" / "core.config_entries"
 
     @property
     def cooling(self) -> Path:
@@ -231,6 +238,18 @@ class Paths:
         """``cave/.applied/dwd.yaml``: the last version that passed validation; only in a home
         with weather warnings."""
         return self.ha_config / "cave" / ".applied" / "dwd.yaml"
+
+    @property
+    def household(self) -> Path:
+        """``cave/household.yaml``: the shopping list's file, as edited; optional (concept
+        24)."""
+        return self.ha_config / "cave" / "household.yaml"
+
+    @property
+    def household_applied(self) -> Path:
+        """``cave/.applied/household.yaml``: the last version that passed validation; only in a
+        home that has the file."""
+        return self.ha_config / "cave" / ".applied" / "household.yaml"
 
     @property
     def plan(self) -> Path:

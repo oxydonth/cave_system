@@ -1500,7 +1500,8 @@ devices.
 - [ ] **The backups**: you know every place where one lies, and who can read it and write there.
 - [ ] **The server's disk**: you know who can get at it, and what happens to it when you replace it.
 - [ ] **A locked phone** shows of a notification only what a stranger may read; the phone's own
-  settings can hide the content.
+  settings hide the content
+  ([what a locked phone shows](dashboard-and-notifications.md#what-a-locked-phone-shows)).
 
 ## The dashboard on your own screens
 

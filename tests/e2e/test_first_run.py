@@ -107,6 +107,8 @@ def test_home_assistant_accepts_the_token_and_runs_normally(first_run: Any, stac
     assert not config["safe_mode"]
     for component in ("mqtt", "schedule", "cave_heating", "onboarding"):
         assert component in config["components"]
+    # Devices are entered by their address, not looked for (homeassistant/configuration.yaml).
+    assert not {"ssdp", "dhcp"} & set(config["components"])
 
 
 def test_onboarding_is_complete(first_run: Any, stack: Any) -> None:

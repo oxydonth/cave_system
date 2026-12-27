@@ -233,6 +233,9 @@ async def test_nothing_before_home_assistant_has_started(hass: HomeAssistant, ho
     await home.to(at(EVE, 17, 1))
     await home.reload()
     assert home.sent == []
+    hass.bus.async_fire("homeassistant_started")  # the event alone is no start
+    await hass.async_block_till_done()
+    assert home.sent == []
     hass.set_state(CoreState.running)
     hass.bus.async_fire("homeassistant_started")
     await hass.async_block_till_done()
