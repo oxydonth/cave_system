@@ -848,6 +848,18 @@ _add(
     " Die bisherige .env wurde nicht aufbewahrt ({cause}).",
 )
 _add(
+    "restore.old_logins",
+    " It brought back the passwords and sign-ins of the backup's day: change again what you "
+    "changed in Home Assistant or on the server since, enter again what you changed at the "
+    "FRITZ!Box, a device or a provider, and end a lost phone's sign-in again "
+    "(docs/when-a-secret-leaks.md).",
+    " Damit gelten wieder die Passwörter und Anmeldungen vom Tag der Sicherung: Passwörter, "
+    "die du seitdem in Home Assistant oder am Server geändert hast, ändere noch einmal. "
+    "Passwörter, die du an der FRITZ!Box, an einem Gerät oder bei einem Anbieter geändert hast, "
+    "änderst du nicht noch einmal, sondern trägst sie hier wieder ein. Beende die Anmeldung eines "
+    "verlorenen Handys erneut (docs/when-a-secret-leaks.md).",
+)
+_add(
     "restore.data_moved",
     " The state directory changed from {before} to {data}, so the host's files that name it "
     "(cave-update-request.path) now differ from the checkout's: `sudo "
