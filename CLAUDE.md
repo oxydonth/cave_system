@@ -24,12 +24,12 @@ concept in the same pull request.
 | `make lint` | Ruff check and format check, yamllint, ShellCheck, actionlint, zizmor (offline, `.github/zizmor.yml`) |
 | `make format` | Apply Ruff fixes and formatting |
 | `make typecheck` | mypy `--strict` on `custom_components`, `sim` and `tools` (the ones that exist); `ops/` and `cave` against Python 3.11 |
-| `make test` | pytest with coverage, in parallel: one process per CPU, or `PYTEST_WORKERS=<n>` (`0`: none) |
+| `make test` | pytest with coverage, in parallel: one process per CPU, or `PYTEST_WORKERS=<n>` (`0`: none). `TEST_PART=<k>/<n>` runs one part of the suite, as the pipeline does |
 | `make test-py311` | `tests/ops` on Python 3.11 without Home Assistant, in parallel the same way (needs network once, for uv to fetch Python 3.11) |
 | `make versions` | The Home Assistant version in `uv.lock`, `compose.yaml` and `ci.yml` agree; the client libraries `paho-mqtt`, `pyfritzhome`, `fritzconnection`, `aiohasupervisor`, `aioshelly`, `PyMetno`, `midea-local`, `bthome-ble`, `aioimaplib` and `dwdwfsapi`, and those of the integrations the Shelly integration needs that are pinned by hand (`bleak`, `dbus-fast`, `pyturbojpeg`, `numpy`; `CLIENT_LIBRARIES` in `ops/cave_ops/versioncheck.py`), match Home Assistant; every image of `compose.yaml` is pinned by tag and digest, no digest twice, wmbusmeters at 3.1.1 or newer |
 | `make scan` | The security scan's parts without Docker, over the network: pip-audit over `uv.lock` and the verdict against `security/accepted.yaml`, and the digest pins against the registries (`docs/operations.md`, "The security scan"). Not part of `make check` |
 
-The pipeline's `lint` and `test` jobs run what `make check` runs, plus the provision-host dry run, hassfest and the
+The pipeline's `lint` job, its three jobs `test 1/3` to `3/3` and `test`, which puts them together, run what `make check` runs, plus the provision-host dry run, hassfest and the
 device matrix; these, the tests that need Docker and the job `e2e` (the stack, the simulator image, the end-to-end tests) run only in the pipeline. The `cave` command (`ops/`, see `ops/README.md`) is standard library only and runs on Python 3.11; run it here with `uv run python cave ...`. Run any tool by hand with `uv run <tool>`.
 
 ## Delivery rules
@@ -56,7 +56,8 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   rehearsal does not use (`docs/operations.md`, "The server rehearsal", "After a catch-up with main"). On a pull
   request its part `watch` (about 26 minutes of real-time waiting) runs only when the
   pull request changes a path that `tests/server/scope.py` names (the watch's and `cave up`'s code, the watch's
-  units, the provisioning, the rehearsal's own files); otherwise the summary lists it as skipped. A push to `main`,
+  units, the provisioning, the rehearsal's own files); it has a machine of its own; otherwise that machine is
+  not started, and the summary says so. A push to `main`,
   the weekly run and a run on demand always run it. Every push to `main` runs it from `ci.yml`, and the release
   waits for it (`docs/operations.md`, "When a release is made"). It also runs weekly; GitHub turns off scheduled
   workflows in a public repository after 60 days without activity, so after a quiet spell check that it still runs
@@ -92,12 +93,15 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   public repository ([GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners),
   read on 3 December 2026), so a job costs no money, but each spends about a minute setting up and the account runs a
   limited number at once (20 on the Free plan, [Actions limits](https://docs.github.com/en/actions/reference/limits)).
-  So a new check is a step in the job that already has what it needs (`lint` for static checks, `test` for tests and
-  hassfest, `e2e` for checks with containers: `.github/actions/stack/`, `.github/actions/sim/` or a job of `e2e.yml`),
+  So a new check is a step in the job that already has what it needs (`lint` for static checks, a
+  test into the suite, a check of the integration with Docker, such as hassfest, into the last part of the tests, `test`
+  for what reads the results of the whole suite, `e2e` for checks with containers: `.github/actions/stack/`,
+  `.github/actions/sim/` or a job of `e2e.yml`),
   with `if: ${{ !cancelled() }}` when it is not the first check of its job, except in `e2e.yml`, whose parts depend on
   the one before (each needs the runner the previous part left clean) and keep the default. A new job is the last
-  resort, for wall time only (as `e2e.yml`'s three demo jobs, which run the scenarios in parts balanced by their measured
-  times, `tests/e2e/shard.py`, beside the home's stack); in `ci.yml` it goes into `needs` of `ci-ok`, in `e2e.yml` the calling job `e2e` stands for it. `ci-ok` is the one check to look at: it fails when a job failed, was cancelled, or was skipped
+  resort, for wall time only (as the three parts of the tests, whole files balanced by their measured times,
+  `tests/pipeline/shard.py`, and `e2e.yml`'s three demo jobs, scenarios balanced the same way, `tests/e2e/shard.py`, beside
+  the home's stack); in `ci.yml` it goes into `needs` of `ci-ok`, in `e2e.yml` the calling job `e2e` stands for it. `ci-ok` is the one check to look at: it fails when a job failed, was cancelled, or was skipped
   when it should have run. `stack.yml` and `sim.yml` run one check alone on demand (`gh workflow run`).
 - A pull request that changes only Markdown files runs `lint` (with the document check, `tests/docs`) and skips the
   other jobs. So no test outside `tests/docs` may read a Markdown file. A push to `main` runs everything.

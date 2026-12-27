@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import Enum, auto
@@ -346,7 +346,10 @@ class CostsRuntime:
         self._radio_lock = asyncio.Lock()
         self._radio_problem: str | None = None
         self._radio_subscribing = False
+        self._radio_topics: set[str] = set()
         self._radio_shown: list[str] = []
+        # Set by ``async_stop``: an attempt to subscribe still in flight subscribes nothing.
+        self._stopped = False
         self.cooling: CoolingCosts | None = None
         self.devices: DeviceCosts | None = None
 
@@ -516,23 +519,32 @@ class CostsRuntime:
         self.entry.async_create_background_task(self.hass, self._async_started(), f"{DOMAIN} start")
 
     async def _async_started(self) -> None:
-        """The start-up work. It ends quietly when Home Assistant or its recorder stops
-        meanwhile (``_stopping``): what it has not done, the next start does."""
-        try:
-            await self.async_rebuild_statistics()
-            if self.cooling is not None:
-                await self.cooling.async_sync()
-            if self.devices is not None:
-                await self.devices.async_sync()
-            await self._async_tick()
-            if self.radio is not None:
-                await self._async_subscribe_radio()
-        except RuntimeError:
-            # A stopped recorder's executor refuses new jobs: "cannot schedule new futures after
-            # shutdown". Anything else is raised.
-            if not self._stopping():
-                raise
-            _LOGGER.debug("The start-up work ended: Home Assistant or its recorder stops")
+        """The start-up work. A step that fails is logged and does not keep the others from
+        running; the first failure then ends the task with it. It ends quietly when Home
+        Assistant or its recorder stops meanwhile (``_stopping``): what it has not done, the
+        next start does."""
+        steps: list[Callable[[], Awaitable[None]]] = [self.async_rebuild_statistics]
+        if self.cooling is not None:
+            steps.append(self.cooling.async_sync)
+        if self.devices is not None:
+            steps.append(self.devices.async_sync)
+        steps.append(self._async_tick)
+        if self.radio is not None:
+            steps.append(self._async_subscribe_radio)
+        failures: list[Exception] = []
+        for step in steps:
+            try:
+                await step()
+            except Exception as err:  # raised below, after the other steps
+                # A stopped recorder's executor refuses new jobs: "cannot schedule new futures
+                # after shutdown".
+                if isinstance(err, RuntimeError) and self._stopping():
+                    _LOGGER.debug("The start-up work ended: Home Assistant or its recorder stops")
+                    return
+                _LOGGER.exception("The start-up step %s failed", step.__qualname__)
+                failures.append(err)
+        if failures:
+            raise failures[0]
 
     # --- the allocators by radio (work package 30) ----------------------------------------------
 
@@ -544,12 +556,16 @@ class CostsRuntime:
                 self.hass, self._async_subscribe_radio(), f"{DOMAIN} radio subscription"
             )
 
+    def _has_stopped(self) -> bool:
+        """``async_stop`` has begun. A call, so that it is asked anew after every ``await``."""
+        return self._stopped
+
     async def _async_subscribe_radio(self) -> None:
         """Subscribe to wmbusmeters' telegrams and problems through Home Assistant's MQTT. Without
-        it, a problem, and another attempt when MQTT's client connects (``_on_mqtt_connection``)
-        and at every check of the reminders (``_async_tick``), so that MQTT set up later needs no
-        reload of the costs."""
-        if self._radio_subscribing:
+        it, or when a subscription fails, a problem, and another attempt when MQTT's client connects
+        (``_on_mqtt_connection``) and at every check of the reminders (``_async_tick``), so that
+        MQTT set up later needs no reload of the costs."""
+        if self._radio_subscribing or self._has_stopped():
             return
         self._radio_subscribing = True
         try:
@@ -559,14 +575,6 @@ class CostsRuntime:
 
     async def _async_subscribe_radio_once(self) -> None:
         assert self.radio is not None  # noqa: S101  (checked by the callers)
-        if "mqtt" not in self.hass.config.components or not (
-            await mqtt.async_wait_for_mqtt_client(self.hass)
-        ):
-            self._radio_problem = say("mqtt_missing")
-            self.refresh()
-            return
-        self._radio_problem = None
-        self.radio.listening_since = dt_util.utcnow()
 
         @callback
         def on_message(message: Any) -> None:
@@ -576,8 +584,30 @@ class CostsRuntime:
                 f"{DOMAIN} radio",
             )
 
-        for topic in (radio.TELEGRAM_TOPIC, radio.PROBLEM_TOPIC):
-            self._unsubscribe.append(await mqtt.async_subscribe(self.hass, topic, on_message))
+        try:
+            available = "mqtt" in self.hass.config.components and (
+                await mqtt.async_wait_for_mqtt_client(self.hass)
+            )
+            if self._has_stopped():
+                return
+            if not available:
+                self._radio_problem = say("mqtt_missing")
+                self.refresh()
+                return
+            self._radio_problem = None
+            if not self._radio_topics:
+                self.radio.listening_since = dt_util.utcnow()
+            for topic in (radio.TELEGRAM_TOPIC, radio.PROBLEM_TOPIC):
+                if topic not in self._radio_topics:  # a retry: only what is missing
+                    unsubscribe = await mqtt.async_subscribe(self.hass, topic, on_message)
+                    if self._has_stopped():  # stopped meanwhile: nothing else would take it back
+                        unsubscribe()
+                        return
+                    self._unsubscribe.append(unsubscribe)
+                    self._radio_topics.add(topic)
+        except Exception:  # logged, shown as a problem and tried again; never raised to a caller
+            _LOGGER.exception("Subscribing to the allocators' telegrams failed")
+            self._radio_problem = say("radio_not_subscribed")
         self.refresh()
 
     async def _async_on_radio(self, topic: str, payload: str | bytes) -> None:
@@ -641,6 +671,7 @@ class CostsRuntime:
         self._add_finer(radiator, serial, now, decision.telegram.current)
 
     async def async_stop(self) -> None:
+        self._stopped = True
         if self._unsubscribe_started is not None:
             self._unsubscribe_started()
             self._unsubscribe_started = None
@@ -1092,9 +1123,11 @@ class CostsRuntime:
 
     async def _async_tick(self, _now: datetime | None = None) -> None:
         """Send what is due, take back what is answered; one check at a time."""
-        async with self._tick_lock:
-            await self._async_check_reminders()
-        await self._async_check_radio()
+        try:
+            async with self._tick_lock:
+                await self._async_check_reminders()
+        finally:  # reminders that fail do not keep the radio from being tried again
+            await self._async_check_radio()
 
     async def _async_check_radio(self) -> None:
         """The radio's problems that come with time alone (an allocator unheard, or sending the
