@@ -659,6 +659,10 @@
     "missing_guest_helper_on": {
       "title": "Der Gastmodus ist noch an: {entity} fehlt",
       "description": "heating.yaml nennt {entity} für den Gastmodus, aber Home Assistant hat keine solche Entität. Zuletzt war der Helfer an, deshalb ist der Gastmodus noch an: Zu Hause läuft alles weiter und \"Wir gehen\" wird abgelehnt. Stelle den Helfer wieder her und schalte ihn aus, oder nimm den Block guest_mode aus cave/heating.yaml und führe ./cave apply aus."
+    },
+    "feature_failing": {
+      "title": "Teile der Heizung fallen aus",
+      "description": "Diese Teile der Heizung schlagen seit mindestens zehn Minuten fehl:\n\n{parts}\n\nAlles andere läuft ohne sie weiter. Ist die Anwesenheit dabei, gilt die Wohnung als bewohnt; die Räume werden also nicht abgesenkt, wenn alle gehen.\n\nStarte Home Assistant neu. Kommt der Hinweis wieder, steht im Protokoll, was fehlgeschlagen ist. Was dann zu tun ist, steht in docs/operations.md („A part of the heating keeps failing“)."
     }
   },
   "services": {

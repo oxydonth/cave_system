@@ -176,6 +176,11 @@ class PresenceReadings:
             self.last[entity_id] = reading
             self.lost_at.pop(entity_id, None)
 
+    def forget(self, entity_id: str) -> None:
+        """Its readings are not known any more: it counts as home until it is heard again."""
+        self.last.pop(entity_id, None)
+        self.lost_at.pop(entity_id, None)
+
     def effective(self, entity_id: str, now: datetime) -> Presence:
         """The reading that counts now."""
         last = self.last.get(entity_id)

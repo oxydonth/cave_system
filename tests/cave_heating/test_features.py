@@ -684,7 +684,7 @@ async def test_an_error_inside_a_moved_feature_reaches_the_guard(
             assert controller.outdoor is None, "it counts as missing"
         assert await hass.config_entries.async_unload(entry.entry_id)
     # ``to_dict`` is also what the diagnostics ask the pre-heat itself for.
-    failing = controller._failing
+    failing = controller._failing.kinds
     assert failing == dict.fromkeys(named, "RuntimeError")
     for name in named:
         assert len([r for r in caplog.records if f"{name} failed" in r.message]) == 1

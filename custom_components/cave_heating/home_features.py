@@ -110,7 +110,12 @@ class PresenceFeature(Feature[None]):
     def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
         if state is None and not self.host.started:
             return  # not loaded yet: a restored reading stands meanwhile
-        self.readings.update(entity_id, presence_of(entity_id, state.state if state else None), now)
+        try:
+            reading = presence_of(entity_id, state.state if state else None)
+            self.readings.update(entity_id, reading, now)
+        except Exception:  # fails warm: what it said before says nothing of now
+            self.readings.forget(entity_id)
+            raise
 
     def residents(self, now: datetime) -> bool:
         """Whether the entities of ``presence`` count as somebody at home (section 5.4)."""
@@ -122,7 +127,12 @@ class PresenceFeature(Feature[None]):
         # G2 of concept section 5.19, and the one place guest mode counts as presence. Without
         # ``presence`` somebody is home either way: the helper is never one reading beside an
         # empty list.
-        self.away.update(self.host.guest_on or self.residents(now), now)
+        try:
+            home = self.host.guest_on or self.residents(now)
+        except Exception:  # fails warm (section 5.4): somebody is home until it can be read
+            self.away.update(True, now)
+            raise
+        self.away.update(home, now)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         return [self.away.next_deadline(now), self.readings.next_deadline(now)]

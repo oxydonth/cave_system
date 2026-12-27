@@ -425,6 +425,13 @@ whose next moment or part of the state file fails while the controller runs: it 
 asked again five minutes later or kept as written last (before the first write of a run, as the
 file held it; never written as null), and the timer runs for everything else.
 
+`feature_failing` names what has been failing for ten minutes (`failing.py`, concept section 11):
+one notice, whatever fails, with a feature by the name the dashboard has for it, an entity whose
+display fails, or a room. It changes with what fails and goes once all of it works again; a
+reload forgets what the file no longer has. While the presence is in it, somebody counts as home.
+It leaves the stack healthy. What to do:
+[docs/operations.md](../../docs/operations.md#a-part-of-the-heating-keeps-failing).
+
 `clock_step` says that the server's clock was changed, or that the server slept, since the check a
 minute before (by more than five minutes): timers, the weekly schedules among them, may switch at
 the wrong time. One notification (`cave_heating_clock_step`) goes with it, once until Home
@@ -1554,7 +1561,10 @@ its first-start value: for the next moments a retry after five minutes (so the t
 the feature), for the state file the part or keys as written last (or as the file held them at the
 start), for `room_preheat` the plain schedule, for `room_target_offset` nothing added, for the
 others nothing. The timer, the state file, the other features and the start of the integration go
-on.
+on. A feature for which "nothing" would mean a colder room says so itself, as the presence does.
+A hook that fails for ten minutes is told in the repair notice `feature_failing`: a new feature
+gets its words in `failing.py` (`WORDS`) and `texts.py`, or `tests/cave_heating/test_failing.py`
+fails.
 
 An entity that shows what a feature says is told after every evaluation on its own: one whose
 display raises keeps what it showed, is logged once and stands under `failing` as `what <entity>

@@ -188,13 +188,8 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
         return guard
 
     def _no_airing(self, room_id: str) -> str | None:
-        """E16 of concept section 5.15: what "Mould risk" says in place of the advice to air. A
-        failure leaves the message as it was."""
-        try:
-            return self.host.airing_brings_damp(room_id)
-        except Exception:  # the guard's message must not be lost to the summer hints
-            _LOGGER.exception("Whether airing brings damp into room %s is not known", room_id)
-            return None
+        """E16 of concept section 5.15: what "Mould risk" says in place of the advice to air."""
+        return self.host.airing_brings_damp(room_id)
 
     def restore_into(self, instance: MouldGuard, stored: Mapping[str, Any], now: datetime) -> None:
         instance.restore(stored, now)
@@ -253,11 +248,8 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
         for room in host.watched.values():
             if room.id not in guard.rooms:
                 continue
-            try:
-                temperature = host.fresh_reading(room.temperature_sensor, now)
-            except Exception:  # the guard must not stop the heating
-                _LOGGER.exception("The mould guard failed for room %s", room.id)
-                continue
+            read = partial(host.fresh_reading, room.temperature_sensor, now)
+            temperature = host.hook(self, f"the temperature of room {room.id}", read, lambda: None)
             host.observe_mould(room.id, room.humidity_sensor, temperature, now)
         if host.started:
             awaited = self._awaited.holds(host.hass, now)
@@ -891,7 +883,11 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
         guest, host = self.instance, self.host
         if guest is None:
             return
-        guest.count(host.presence_home(now), host.away.nobody_home_since, now)
+        try:
+            guest.count(host.presence_home(now), host.away.nobody_home_since, now)
+        except Exception:  # fails warm: a room that follows the residents alone (G12) as well
+            guest.residents.update(True, now)
+            raise
         # G5: only a helper that says "on" now, not a kept reading, and not during the start.
         state = host.hass.states.get(guest.config.entity)
         if (

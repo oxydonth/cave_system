@@ -78,6 +78,7 @@ from .const import (
     DRY_AIR,
     HOME_DEVICE_ID,
     INSIGHTS,
+    ISSUE_FEATURE_FAILING,
     LEAVING_NOTE,
     MOULD,
     ON_OUR_WAY,
@@ -113,7 +114,8 @@ from .driver import (
 )
 from .dry_air import KEY as DRY_KEY
 from .dry_air import DryAir
-from .features import Feature
+from .failing import Failing, told
+from .features import Feature, OptionalFeature
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestMode
@@ -457,9 +459,10 @@ class HeatingRuntime:
         self._store = store
         # Hides the rooms' thermostats in Home Assistant's own dashboards (``hiding.py``).
         self._hider = hider
-        # What failed at its last try, by name, with the kind of error: logged once until it works
-        # again, and shown in the diagnostics (``_guarded``, issue #166).
-        self._failing: dict[str, str] = {}
+        # What failed at its last try: logged once until it works again, shown in the diagnostics
+        # (``_guarded``, issue #166), and told once it lasts (work package 113).
+        self._failing = Failing()
+        self._failing_told: str | None = None  # what the notice names, while it stands
         stored = stored if isinstance(stored, Mapping) else {}
         # The state file as read at the start: a part whose ``to_dict`` fails before anything
         # was written in this run keeps what the file held (``_part``, issue #166).
@@ -758,8 +761,10 @@ class HeatingRuntime:
         return last.mean if last.start == yesterday else None
 
     def airing_brings_damp(self, room_id: str) -> str | None:
-        """E16 of concept section 5.15: whether "Mould risk" says not to air the room now."""
-        return self._hints.airing_brings_damp(room_id, dt_util.utcnow())
+        """E16 of concept section 5.15: whether "Mould risk" says not to air the room now; a
+        failure leaves the guard's message as it was."""
+        call = partial(self._hints.airing_brings_damp, room_id, dt_util.utcnow())
+        return self.hook(self._hints, f"the damp air of room {room_id}", call, _none)
 
     # --- Stored state and the parts' errors (issue #166) ---------------------------------------
 
@@ -788,15 +793,15 @@ class HeatingRuntime:
     ) -> T:
         """``call()`` of one part of the controller's shared paths (the next timer, the state
         file); when it fails, ``fallback()``, so that one part's error leaves the others as they
-        are. Logged once until it works again, and shown in the diagnostics."""
+        are. Logged once until it works again, shown in the diagnostics, and told by a repair
+        notice once it has failed for ``FAILING_TOLD``."""
         try:
             result = call()
         except Exception as err:  # one part must not stop the timer or the state file
-            if name not in self._failing:
+            if self._failing.failed(name, err, dt_util.utcnow()):
                 _LOGGER.exception(failure, name)
-            self._failing[name] = type(err).__name__
             return fallback()
-        self._failing.pop(name, None)
+        self._failing.works(name)
         return result
 
     def hook[T](
@@ -1131,6 +1136,7 @@ class HeatingRuntime:
         if self._running:
             self._subscribe()
             self._read_all(now, at_start=False)
+            self._forget_gone()
             for room in self.rooms.values():
                 self._write_all_settings(room, now)
             self._evaluate()
@@ -1415,6 +1421,7 @@ class HeatingRuntime:
     @callback
     def _on_language(self, _event: Event[EventStateChangedData]) -> None:
         self._tell_listeners()
+        self._tell_failing(dt_util.utcnow())
 
     @callback
     def _tell_listeners(self) -> None:
@@ -1479,6 +1486,9 @@ class HeatingRuntime:
         for issue_id in self._issues:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         self._issues = {}
+        if self._failing_told is not None:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_FEATURE_FAILING)
+            self._failing_told = None
         await self._store.async_save(self._serialize())
 
     # --- Listening -----------------------------------------------------------------------------
@@ -2046,6 +2056,7 @@ class HeatingRuntime:
             # Armed from the time the evaluation used, so a deadline that passed meanwhile is
             # handled at once rather than dropped.
             self._schedule_timer(now)
+            self._guarded("the notice of what fails", partial(self._tell_failing, now), _none)
 
     def _decide(self, room: RoomRuntime, now: datetime, away: bool) -> Decision:
         schedule = self.schedule_state(room, now)
@@ -2199,15 +2210,13 @@ class HeatingRuntime:
         warm-up also while somebody is on the way (section 5.21, Z3), whether there is a holiday
         or not. A failing holiday leaves the rooms as without one."""
         way = self.on_our_way
-        if way is not None and way.running(now):
+        if way is not None and self.hook(
+            self._on_our_way, "whether it runs", partial(way.running, now), lambda: False
+        ):
             return HolidayTarget(None)
         if self.holiday is None:
             return None
-        try:
-            return self.holiday.target(now)
-        except Exception:  # the rooms go on as without a holiday
-            _LOGGER.exception("The holiday's target failed")
-            return None
+        return self.hook(self._holiday, "its target", partial(self.holiday.target, now), _none)
 
     def warmup_needed(self, end: datetime, now: datetime) -> datetime | None:
         """H3: when the first room needs the warm-up for a return at ``end`` to begin, by what the
@@ -2433,7 +2442,8 @@ class HeatingRuntime:
         guard = self.mould
         if guard is None or not self._started or room_id not in guard.rooms:
             return
-        try:
+
+        def observe() -> None:
             humidity = self.fresh_reading(humidity_sensor, now) if humidity_sensor else None
             outdoor = self.outdoor if self.config.outdoor_temperature is not None else None
             risk = assess(
@@ -2444,18 +2454,17 @@ class HeatingRuntime:
                 factor=guard.config.surface_factor,
             )
             guard.observe(room_id, risk, now)
-        except Exception:  # the guard must not stop the room
-            _LOGGER.exception("The mould guard failed for room %s", room_id)
+
+        # The guard must not stop the room.
+        self.hook(self._mould, f"its reading of room {room_id}", observe, _none)
 
     def _mould_floor(self, room: RoomRuntime, now: datetime) -> float | None:
         """Row 4a's temperature for the room, or None (M9)."""
         if self.mould is None:
             return None
-        try:
-            return self.mould.floor(room.config.id, now)
-        except Exception:  # without it the room does what it did before
-            _LOGGER.exception("The mould protection failed for room %s", room.config.id)
-            return None
+        # Without it the room does what it did before.
+        floor = partial(self.mould.floor, room.config.id, now)
+        return self.room_hook(self._mould, room, "the protection", floor, _none)
 
     def send_mould(self, message: Message) -> None:
         """A notification of the guard through ``script.cave_notify``, with its button for the
@@ -3075,6 +3084,8 @@ class HeatingRuntime:
             deadlines.extend(
                 self._guarded(f"{name}: the next moment", partial(upcoming, moments), retry)
             )
+        # When what fails has lasted long enough to be told, in a quiet home too.
+        deadlines.extend(upcoming(self._failing.next_told))
         return deadlines
 
     def _room_deadlines(self, room: RoomRuntime, now: datetime) -> list[datetime | None]:
@@ -3212,6 +3223,62 @@ class HeatingRuntime:
             self._saved = data
             self._store.async_delay_save(lambda: data, STORAGE_SAVE_DELAY_SECONDS)
 
+    def _forget_gone(self) -> None:
+        """After a reload: what nothing is asked any more cannot work again, so it is not told
+        either: an entity a feature no longer hears, a room and a block the file no longer has."""
+        heard = {feature.name: self._heard_by(feature) for feature in self._features}
+        unwanted = {
+            feature.name
+            for feature in self._features
+            if isinstance(feature, OptionalFeature) and feature.block(self.config) is None
+        }
+
+        def gone(name: str) -> bool:
+            part, _, hook = name.partition(": ")
+            room_id = (
+                part.removeprefix("room ")
+                if part.startswith("room ")
+                else name.rpartition(" of room ")[2]
+                if " of room " in name
+                else None
+            )
+            if room_id is not None and room_id not in self.rooms and room_id not in self.watched:
+                return True
+            if part in unwanted:
+                return True
+            entity_id = hook.removeprefix(HEARS)
+            return entity_id != hook and entity_id not in heard.get(part, ())
+
+        self._failing.forget(gone)
+
+    def _tell_failing(self, now: datetime) -> None:
+        """One repair notice names what has failed for ``FAILING_TOLD``; it goes when all of it
+        works again (concept section 11). At the end of an evaluation, when everything was asked."""
+        lasting = self._failing.lasting(now)
+        if not lasting and self._failing_told is None:
+            return
+
+        def room_name(room_id: str) -> str:
+            room = self.rooms.get(room_id)
+            return room.config.name if room is not None else room_id
+
+        parts = told(lasting, current(self.hass), room_name) if lasting else None
+        if parts == self._failing_told:
+            return
+        self._failing_told = parts
+        if parts is None:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_FEATURE_FAILING)
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            ISSUE_FEATURE_FAILING,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_FEATURE_FAILING,
+            translation_placeholders={"parts": parts},
+        )
+
     def _sync_issues(self, now: datetime) -> None:
         wanted: dict[str, tuple[str, dict[str, str]]] = {}
         for room in self.rooms.values():
@@ -3302,7 +3369,7 @@ class HeatingRuntime:
         def remove() -> None:
             if entry in self._listeners:
                 self._listeners.remove(entry)
-                self._failing.pop(name, None)
+                self._failing.works(name)
 
         return remove
 
@@ -3536,7 +3603,7 @@ class HeatingRuntime:
             # The stored parts that could not be read since Home Assistant started, and what fails
             # now on the shared paths, each with the kind of error only (issue #166).
             "stored_state_unreadable": unreadable(self.hass, DOMAIN),
-            "failing": {_unnamed(name): kind for name, kind in self._failing.items()},
+            "failing": {_unnamed(name): kind for name, kind in self._failing.kinds.items()},
             "home": stored["home"],
             "occupied": self.away.occupied(now),
             "outdoor_temperature": self.outdoor,
