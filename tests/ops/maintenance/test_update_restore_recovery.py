@@ -175,7 +175,9 @@ def test_a_failed_restore_starts_the_stack_again(server, run_cave, backups, monk
 
 
 # 7. A rollback whose `down` failed forgets the switch: the snapshot is never put back later.
-def test_a_rollback_that_could_not_stop_the_stack_is_retried_when_the_owner_says_so(server, run_cave):
+def test_a_rollback_that_could_not_stop_the_stack_is_retried_when_the_owner_says_so(
+    server, run_cave
+):
     server.release(NEW)
     server.stack.unhealthy.add(NEW)
 
