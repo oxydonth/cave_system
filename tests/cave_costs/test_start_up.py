@@ -374,8 +374,10 @@ async def test_a_reading_after_a_reload_is_not_overwritten_by_the_stopped_costs(
 
 
 async def test_a_retry_behind_the_reminders_subscribes_nothing_after_an_unload(
-    hass: HomeAssistant, broker: Broker
+    hass: HomeAssistant, broker: Broker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Also when the check does not come to an end while the unload waits for it."""
+    monkeypatch.setattr(runtime, "STOP_WAIT", 0)  # the clock stands still here
     broker.available = False
     await start(hass)
     broker.available = True

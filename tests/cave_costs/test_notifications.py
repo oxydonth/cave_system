@@ -19,6 +19,7 @@ from pytest_homeassistant.common import async_fire_time_changed, async_mock_serv
 
 from custom_components.cave_costs.const import POSTPONE
 from custom_components.cave_costs.language import SETTING
+from custom_components.cave_push import SEND_SCHEMA
 from tests.cave_costs.rig import call, start_costs
 from tests.cave_costs.synthetic import at, config_data
 from tools.render_dashboard import markdown_text
@@ -485,6 +486,65 @@ async def test_what_cave_push_took_is_not_sent_again_on_top(
 
     assert len(pushed) == 3
     assert REMINDER not in shown(hass)
+
+
+async def test_a_target_that_cave_push_refuses_is_listed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    async def push(call: ServiceCall) -> None:
+        raise AssertionError("refused before it is called")
+
+    hass.services.async_register("cave_push", "send", push, schema=SEND_SCHEMA)
+    hass.states.async_set("cave_push.ready", "on", {"later": True})
+    await started(hass, "notify.mobile_app_pixel-8")
+    await pass_a_day(hass, freezer, at(2026, 2, 1, 9, 0))
+
+    listed = shown(hass)[REMINDER]
+    assert all(f"- {name}" in listed for name in ("Wohnzimmer Fenster", "Schlafzimmer", "Bad"))
+
+
+async def test_a_reload_while_a_request_is_on_its_way_asks_nobody_twice(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    sent: list[str] = []
+    entered, released = asyncio.Event(), asyncio.Event()
+
+    async def send(call: ServiceCall) -> None:
+        sent.append(call.data["data"]["tag"])
+        if len(sent) == 1:
+            entered.set()
+            await released.wait()
+
+    await started(hass, "notify.mobile_app_pixel")
+    hass.services.async_register("notify", "mobile_app_pixel", send)
+    freezer.move_to(at(2026, 2, 1, 9, 0))
+    async_fire_time_changed(hass)
+    await turns(entered.is_set)
+    (entry,) = hass.config_entries.async_entries("cave_costs")
+    reload = hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))
+    await turns(lambda: False)
+    released.set()
+    assert await reload
+    await hass.async_block_till_done()
+    await pass_a_day(hass, freezer, at(2026, 2, 1, 9, 5), hours=8)
+
+    assert sorted(sent) == RADIATORS
+
+
+async def test_costs_that_have_stopped_save_nothing_over_the_next_ones(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    await started(hass, "")
+    (entry,) = hass.config_entries.async_entries("cave_costs")
+    old = entry.runtime_data
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await call(hass, "record_reading", radiator="bathroom_towel", value=570)
+    await old._save()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    last = entry.runtime_data.ledger.to_json()
+    assert "570" in str(last)
 
 
 async def test_later_pressed_while_the_request_is_on_its_way_is_kept(

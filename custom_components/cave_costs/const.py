@@ -32,6 +32,8 @@ BASE: Final = "base"
 # How often the reminders are looked at, and how long "later" on a phone notification waits.
 REMINDER_CHECK_INTERVAL: Final = timedelta(minutes=5)
 POSTPONE: Final = timedelta(hours=3)
+# How long a stop waits, in seconds, for a request that is on its way to the phone.
+STOP_WAIT: Final = 15
 # A request that certainly did not leave (the phone app's action is not there) is tried again
 # after these waits, only between these hours of the day (those the daily summary's time may
 # name); then it is listed in Home Assistant instead.

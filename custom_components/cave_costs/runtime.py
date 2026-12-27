@@ -22,6 +22,7 @@ heating's entities (concept section 5.2), which it only reads, and answers the c
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping
@@ -31,6 +32,8 @@ from enum import Enum, auto
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
+
+import voluptuous as vol
 
 # mqtt is imported with the module, which Home Assistant does in an executor: imported later, in
 # the event loop, its client library reads files there (work package 30).
@@ -63,6 +66,7 @@ from .const import (
     RETRY_AFTER,
     RETRY_BEFORE_HOUR,
     RETRY_FROM_HOUR,
+    STOP_WAIT,
     STORAGE_KEY,
     STORAGE_VERSION,
     VIEW_PATH,
@@ -189,7 +193,7 @@ class Handed(Enum):
     YES = auto()
     """Sent, or taken by ``cave_push``, which repeats it itself."""
     NO = auto()
-    """Certainly not sent: the notify action is not there."""
+    """Certainly not sent: the notify action is not there, or its name cannot be one."""
     UNSURE = auto()
     """The action failed in another way: the message may have arrived."""
 
@@ -350,6 +354,8 @@ class CostsRuntime:
         self._radio_shown: list[str] = []
         # Set by ``async_stop``: an attempt to subscribe still in flight subscribes nothing.
         self._stopped = False
+        # Set once ``async_stop`` has saved: the store belongs to the next runtime from then on.
+        self._closed = False
         self.cooling: CoolingCosts | None = None
         self.devices: DeviceCosts | None = None
 
@@ -446,6 +452,8 @@ class CostsRuntime:
         return radiator.name if radiator else radiator_id
 
     async def _save(self) -> None:
+        if self._closed:
+            return
         memory = self.memory
         await self.store.async_save(
             {
@@ -678,7 +686,12 @@ class CostsRuntime:
         for unsubscribe in self._unsubscribe:
             unsubscribe()
         self._unsubscribe.clear()
+        # A request on its way to the phone is remembered before the next runtime asks.
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(STOP_WAIT), self._tick_lock:
+                pass
         await self._save()
+        self._closed = True
         if self.cooling is not None:
             await self.cooling.async_stop()
         if self.devices is not None:
@@ -1168,6 +1181,8 @@ class CostsRuntime:
                     new.append(radiator)
                     continue
                 changed |= await self._async_request(target, radiator, month, again, now)
+                if self._has_stopped():
+                    return  # the next runtime asks for the others; ``async_stop`` saves
             if new:
                 changed |= await self._async_ask_together(new, month)
             for radiator in [r for r in self.memory.postponed if r not in due]:
@@ -1426,7 +1441,8 @@ class CostsRuntime:
             await self.hass.services.async_call(domain, service, sent, blocking=True)
         except Exception as err:  # a wrong helper or an app that went away must not stop anything
             _LOGGER.warning("Sending the reading request to %s failed", target, exc_info=trace)
-            if isinstance(err, ServiceNotFound):
+            # A name that ``cave_push``'s schema refuses is refused before it has taken anything.
+            if isinstance(err, ServiceNotFound | vol.Invalid):
                 return Handed.NO
             # Any other error that cave_push lets through, it repeats itself.
             return Handed.YES if pushed else Handed.UNSURE
