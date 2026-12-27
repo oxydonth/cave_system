@@ -236,8 +236,10 @@ def test_a_new_release_that_cannot_go_back_gets_its_health_check(
     server, run_cave, ctx, killed, notifications
 ):
     """Cut off once the new release ran and before its check had ended, and the snapshot cannot be
-    read: the release from before would start on the new one's state."""
+    read: the release from before would start on the new one's state. After a power cut the stack
+    is still starting."""
     server.release(NEW)
+    server.stack.starting[NEW] = 5
     killed_after_the_start(server, run_cave, killed)
     spoil(ctx)
     server.stack.ops.clear()
@@ -378,8 +380,9 @@ def test_what_went_wrong_after_the_check_takes_nothing_back(
     assert "homeassistant" in notifications()[-1]
 
 
-def test_a_release_cut_off_before_its_check_had_ended_goes_back(server, run_cave, killed):
-    """However healthy it looks when the recovery runs: nobody had found it so."""
+def test_a_release_cut_off_before_its_check_had_ended_goes_back(server, run_cave, ctx, killed):
+    """However healthy it looks when the recovery runs: nobody had found it so. What the way back
+    replaces, nobody has lived with: it is not kept."""
     server.release(NEW)
     killed_after_the_start(server, run_cave, killed)
 
@@ -387,6 +390,7 @@ def test_a_release_cut_off_before_its_check_had_ended_goes_back(server, run_cave
 
     assert server.checked_out() == OLD
     assert server.schema() == OLD
+    assert not [name for name in state.snapshots(ctx) if "until-back" in name]
 
 
 def test_the_proof_of_one_switch_is_none_for_the_next(server, run_cave, ctx, killed):
