@@ -546,7 +546,8 @@ touch screen both views cover Home Assistant's header, so the tabs at the top ar
 them; on a computer the header stays. A plan of one floor, or of two, fits a landscape screen; a
 higher one scrolls. A lamp that is on is filled and ringed, one that is not reachable dashed and
 struck through; a machine that runs has a double edge, one that is done is filled, an interrupted
-one has a dashed edge. Without a plan the look has no tabs for it. The plan of a home with one
+one has a dashed edge. A camera is on this plan only while nobody is home or its detection is on, as
+on the wall. Without a plan the look has no tabs for it. The plan of a home with one
 of version 1 stays on the plain dashboards, with their note.
 
 The rooms view shows and switches what the wall dashboard does, arranged differently:
@@ -577,6 +578,11 @@ the geometry you write into the file, with no picture. A home without the file h
 - A machine of `laundry.yaml` is a symbol with its state, as on the wall; a tap opens its details.
 - The TV of [`tv.yaml`](tv.md) is a round button with a TV icon, lit and with a different icon while
   it is on. A tap switches it on or off; while it cannot be reached a tap only says so.
+- A camera of [`cameras.yaml`](cameras.md#5-the-dashboard) is a round button with a camera icon that
+  says the same as the camera's card: filled with an eye while it is **watching**, plain while it is
+  not, with a pause sign while it is paused, and struck through with a dashed edge and the words
+  "not reachable" under it. A tap, also a long one, opens the live view and never switches anything;
+  nothing asks the camera for a picture before that. A camera without `live` shows its state only.
 - **Guest mode** is derived, not configured: a room of the plan whose `schedule` in `heating.yaml`
   is an `input_boolean` gets a "Guest mode" button that toggles exactly that helper
   (`guest_switch_at` moves it). No other `input_boolean` can be switched from the card.
@@ -610,6 +616,8 @@ floors:
     machines:                       # optional, only with cave/laundry.yaml
       - {id: dryer, at: [640, 620]}
     tv: {at: [460, 60]}             # optional, only with cave/tv.yaml, on one floor
+    cameras:                        # optional, only with cave/cameras.yaml
+      - {id: hall, at: [720, 60]}
     labels:
       - {at: [560, 460], text: Entrance}
     arrows:
@@ -627,21 +635,26 @@ floors:
 | `id`, `name`, `view_box` | Required per floor. The `view_box` needs a positive width and height; every coordinate of the floor has to lie inside it, or at most 5 % of its longer side outside |
 | `rooms` | Per room either `id` (each once in the file) or `name` (only drawn, with no values), and `shape`: `rect: [x, y, width, height]` or `polygon` with 3 to 40 points that does not cross itself. Optional `label_box`, a rectangle for name and values (default: around the shape; make it smaller to keep place for a lamp), and `guest_switch_at` |
 | `outside` | A `shape` and an optional `label` |
-| `lamps`, `machines` | `id` (a lamp of `lamps.yaml`, a machine of `laundry.yaml`, each once in the file) and `at: [x, y]` |
+| `lamps`, `machines`, `cameras` | `id` (a lamp of `lamps.yaml`, a machine of `laundry.yaml`, a camera of `cameras.yaml`, each once in the file) and `at: [x, y]` |
 | `tv` | `at: [x, y]`, on one floor; only with `cave/tv.yaml` |
 | `labels`, `arrows`, `walls_open`, `curtains` | A text at a point; an arrow along at least two points; segments of two points |
 
 Texts have at most 40 characters and no control characters; a `|` in a room's name is a place where
 a narrow room may break it. No other key is accepted. A floor takes at most 40 rooms and 40 of
-each kind of mark. A room, lamp or machine you leave out is not on the plan.
+each kind of mark. A room, lamp, machine or camera you leave out is not on the plan.
 
 `./cave apply` validates the file with `tools/plan.py` against the `heating.yaml`, `lamps.yaml`,
-`laundry.yaml` and `tv.yaml` applied with it, before anything is stored, adds the line `Applied plan:` and stores
+`laundry.yaml`, `tv.yaml` and `cameras.yaml` applied with it, before anything is stored, adds the
+line `Applied plan:` and stores
 the applied copy `cave/.applied/plan.yaml`; an invalid file changes nothing, and each message names
-the floor, room or lamp and the field. A room, lamp or machine that you remove from its file has
-to leave `plan.yaml` in the same `apply`. Removing `cave/plan.yaml` and applying removes the tab.
+the floor, room or lamp and the field. A room, lamp, machine or camera that you remove from its file
+has to leave `plan.yaml` in the same `apply`. Removing `cave/plan.yaml` and applying removes the tab.
 The file is private to your home: do not commit it anywhere public. To try positions, change them,
 `./cave apply`, and open the tab again.
+
+**Going back to an older release.** A release from before the plan's `cameras` refuses a `plan.yaml`
+with that key, by name, and changes nothing. Take the lines out and run `./cave apply` before you
+install an older release by hand. An update that fails and goes back needs none of this.
 
 #### The plan in the sidebar
 
