@@ -90,6 +90,7 @@ release could not be brought back healthy, or nothing runs: act now.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import os
 import re
@@ -2149,7 +2150,8 @@ class _Update:
         self.tell("rolling-back")
         ctx.warn(f"Update to {switch.to_release} failed: {reason}. Rolling back.")
         switch.phase = state.ROLLING_BACK
-        state.forget_proof(ctx)
+        with contextlib.suppress(OSError):  # nothing may keep the way back from going on
+            state.forget_proof(ctx)
         if switch.to_release not in record.failed and not switch.back:
             self.note_failed(switch.to_release, reason)
         self.save_quietly()

@@ -500,3 +500,22 @@ def test_a_proof_that_cannot_be_made_takes_the_release_back(server, run_cave, mo
     assert run_cave("update", "--recover").code == 2
 
     assert server.checked_out() == OLD
+
+
+def test_a_mark_that_cannot_be_removed_does_not_stop_the_way_back(server, run_cave, monkeypatch):
+    server.release(NEW)
+    server.stack.unhealthy.add(NEW)
+    forget, asked = state.forget_proof, []
+
+    def read_only(ctx):
+        asked.append(ctx)
+        if len(asked) > 1:
+            raise OSError(errno.EROFS, "Read-only file system")
+        forget(ctx)
+
+    monkeypatch.setattr(state, "forget_proof", read_only)
+
+    assert run_cave("update", "--auto").code == 2
+
+    assert running(server) == sorted(SERVICES)
+    assert server.checked_out() == OLD
