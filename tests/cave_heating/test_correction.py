@@ -3,7 +3,9 @@ bounds, what holds it, what drops it, and what the state file keeps of it."""
 
 from __future__ import annotations
 
+import copy
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -16,12 +18,14 @@ from custom_components.cave_heating.correction import (
     Correction,
     CorrectionState,
     Hold,
+    Turn,
 )
 from custom_components.cave_heating.limits import Limits
 
 TRANSLATIONS = Path(correction_module.__file__).parent / "translations"
 START = datetime(2027, 1, 4, 10, 0, tzinfo=UTC)
 STEP = timedelta(minutes=15)
+MIN = timedelta(minutes=1)
 FRITZ = Limits(8.0, 28.0, 0.5)
 
 
@@ -31,7 +35,7 @@ def _correction(max_offset: float = 3.0) -> Correction:
 
 def _run(
     correction: Correction,
-    readings: list[float],
+    readings: Sequence[float | None],
     *,
     target: float = 21.0,
     hold: Hold | None = None,
@@ -181,20 +185,89 @@ def test_no_fresh_reading_drops_it_at_once_and_it_starts_again_from_zero() -> No
     assert added == [0.0, 0.5]
 
 
-def test_a_hand_change_wins_until_its_override_ends() -> None:
+def _turn(correction: Correction, dial: float, until: datetime, *, target: float = 21.0) -> float:
+    """The dial turned to ``dial`` in a room wanted at ``target``: the room's new target."""
+    distance = correction.applied(target, FRITZ) + correction.hidden
+    meant = correction.meant(dial, distance, target)
+    wanted = FRITZ.fit(meant)
+    correction.turned(
+        until,
+        dial=dial,
+        meant=meant,
+        target=wanted,
+        before=target,
+        distance=distance,
+        limits=FRITZ,
+    )
+    return wanted
+
+
+def test_a_turn_holds_back_the_correction_and_gives_it_back_first() -> None:
+    """All the way down the display shows the room's 8 °C, and the 2 K are not lost: back up,
+    or once its override has ended, they count again."""
+    until = START + timedelta(hours=6)
     correction = _correction()
     _run(correction, [19.0] * 5)
+    assert _turn(correction, 8.0, until) == 8.0
+    assert _run(correction, [19.0], target=8.0, start=START + STEP * 5, override_until=until) == [
+        0.0
+    ]
+    assert (correction.offset, correction.hidden) == (2.0, 2.0)
+    back = copy.deepcopy(correction)
+    assert _turn(back, 23.0, until, target=8.0) == 21.0
+    assert _run(back, [19.0], start=START + STEP * 6, override_until=until) == [2.0]
+    assert _run(correction, [19.0], start=START + STEP * 6) == [2.0]
+    assert correction.turn is None
+
+
+def test_what_is_held_back_moves_by_the_usual_steps() -> None:
     until = START + timedelta(hours=6)
-    correction.give_way(until)
-    assert correction.offset == 0.0
-    assert correction.state is CorrectionState.HAND
-    added = _run(correction, [19.0] * 4, start=START + STEP * 5, override_until=until)
-    assert added == [0.0] * 4
-    assert correction.offset == 0.0
-    # Another override (one set in the app) or none: the correction starts again from zero.
-    added = _run(correction, [19.0] * 3, start=START + STEP * 9, override_until=None)
-    assert added == [0.0, 0.5, 1.0]
-    assert correction.hand_until is None
+    correction = _correction()
+    _run(correction, [19.0] * 5)
+    assert _turn(correction, 9.0, until) == 8.0
+    # The room much too warm with a valve that is open: the correction itself goes down.
+    assert _run(
+        correction, [19.0] * 4, target=8.0, start=START + STEP * 5, override_until=until
+    ) == [1.0, 0.5, 0.0, 0.0]
+    assert (correction.offset, correction.hidden) == (1.0, 1.0)
+    # And much too cold: what is held back comes first, then the correction.
+    assert _run(
+        correction, [6.0] * 6, target=8.0, start=START + STEP * 9, override_until=until
+    ) == [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
+    assert correction.offset == 3.0
+
+
+def test_a_room_sensor_lost_drops_what_is_held_back_too() -> None:
+    until = START + timedelta(hours=6)
+    correction = _correction()
+    _run(correction, [19.0] * 5)
+    _turn(correction, 8.0, until)
+    assert _run(correction, [None], target=8.0, start=START + STEP * 5, override_until=until) == [
+        0.0
+    ]
+    assert _turn(correction, 23.0, until, target=8.0) == 21.0
+    assert _run(correction, [19.0] * 3, start=START + STEP * 6, override_until=until) == [
+        0.0,
+        0.5,
+        1.0,
+    ]
+
+
+def test_nothing_is_held_back_of_a_correction_that_begins_anew() -> None:
+    """27 °C and 2 K show 28 °C, of which 1 K counts; turned to 27 °C, 1 K is held back. A sensor
+    that comes back meanwhile finds a correction of zero, and not one below it."""
+    until = START + timedelta(hours=6)
+    correction = _correction()
+    _run(correction, [19.0] * 5)
+    assert correction.applied(27.0, FRITZ) == 1.0
+    assert _turn(correction, 27.0, until, target=27.0) == 26.0
+    kept = {"target": 26.0, "override_until": until}
+    # As after a restart that comes too late to go on with it.
+    restored = _correction()
+    restored.restore(correction.to_dict(), START + timedelta(hours=5), timedelta(hours=3))
+    assert restored.turn is not None
+    assert (restored.offset, restored.turn.back) == (0.0, 0.0)
+    assert _run(correction, [25.0, None, 25.0], start=START + STEP * 5, **kept)[1:] == [0.0, 0.0]
 
 
 def test_the_state_file_keeps_it_across_a_restart() -> None:
@@ -203,7 +276,6 @@ def test_the_state_file_keeps_it_across_a_restart() -> None:
     stored = correction.to_dict()
     assert stored == {
         "offset": 2.0,
-        "hand_until": None,
         "checked": (START + STEP * 4).isoformat(),
         "before_setback": None,
     }
@@ -225,9 +297,7 @@ def test_the_state_file_keeps_it_across_a_restart() -> None:
 
 def test_a_kept_one_without_a_reading_is_dropped_when_it_turns_stale() -> None:
     restored = _correction()
-    restored.restore(
-        {"offset": 2.0, "hand_until": None, "checked": START.isoformat()}, START, timedelta(hours=3)
-    )
+    restored.restore({"offset": 2.0, "checked": START.isoformat()}, START, timedelta(hours=3))
     late = START + timedelta(hours=3)
     assert (
         restored.update(
@@ -241,9 +311,9 @@ def test_a_kept_one_without_a_reading_is_dropped_when_it_turns_stale() -> None:
 @pytest.mark.parametrize(
     "stored",
     [
-        {"offset": 2.0, "hand_until": None, "checked": (START - timedelta(hours=4)).isoformat()},
-        {"offset": 2.0, "hand_until": None, "checked": None},
-        {"offset": "2", "hand_until": None, "checked": START.isoformat()},
+        {"offset": 2.0, "checked": (START - timedelta(hours=4)).isoformat()},
+        {"offset": 2.0, "checked": None},
+        {"offset": "2", "checked": START.isoformat()},
         {"offset": True, "checked": START.isoformat()},
         {"offset": 2.0, "checked": "yesterday"},
         {"offset": 2.0, "checked": "2027-01-04T10:00:00"},
@@ -259,65 +329,73 @@ def test_what_cannot_be_used_from_the_file_starts_from_zero(stored: Any) -> None
     assert restored.keep_until is None
 
 
-def test_the_file_keeps_a_hand_change_and_a_size_within_the_bound() -> None:
-    until = START + timedelta(hours=2)
+def test_the_file_keeps_a_size_within_the_bound() -> None:
     restored = _correction(max_offset=1.0)
-    restored.restore(
-        {"offset": -2.5, "hand_until": until.isoformat(), "checked": START.isoformat()},
-        START,
-        timedelta(hours=3),
-    )
+    restored.restore({"offset": -2.5, "checked": START.isoformat()}, START, timedelta(hours=3))
     assert restored.offset == -1.0
-    assert restored.hand_until == until
-    assert restored.state is CorrectionState.HAND
-    assert (
-        restored.update(
-            START, temperature=19.0, target=21.0, override_until=until, hold=None, limits=FRITZ
-        )
-        == 0.0
-    )
+
+
+def test_a_file_of_a_release_that_gave_way_to_the_dial_is_read() -> None:
+    """Its ``hand_until`` is ignored: the correction, then zero, goes on from there."""
+    until = START + timedelta(hours=2)
+    restored = _correction()
+    stored = {"offset": 0.0, "hand_until": until.isoformat(), "checked": None}
+    restored.restore(stored, START, timedelta(hours=3))
+    added = _run(restored, [19.0] * 2, target=26.0, override_until=until)
+    assert added == [0.0, 0.5]
+
+
+def test_the_file_keeps_a_turn() -> None:
+    correction = _correction()
+    _run(correction, [19.0] * 5)
+    until = START + timedelta(hours=6)
+    _turn(correction, 10.0, until)
+    now = START + STEP * 4
+    restored = _correction()
+    restored.restore(json.loads(json.dumps(correction.to_dict())), now, timedelta(hours=3))
+    assert restored.turn == correction.turn
+    assert restored.turn is not None
+    assert _turn(restored, 23.0, until, target=8.0) == 21.0
 
 
 @pytest.mark.parametrize(
-    ("given_way_to", "follows"),
-    [("the cut override", True), ("another override", False), ("none", False)],
+    "stored",
+    ["x", {}, {"until": "soon"}, {"until": None, "hidden": 3.0}],
 )
-def test_a_hand_change_follows_its_override_cut_at_the_restore(
-    given_way_to: str, follows: bool
-) -> None:
-    """Issue #188 and the review of #190: an override stored by a clock three days ahead is cut
-    to end six hours from now; the correction that gave way to it gives way until its new end
-    (concept section 5.13), and only to that override."""
-    stored = START + timedelta(days=3)
-    cut = START + timedelta(hours=6)
-    hand_until = {
-        "the cut override": stored,
-        "another override": stored + timedelta(hours=1),
-        "none": None,
-    }[given_way_to]
+def test_a_turn_that_cannot_be_read_is_none(stored: Any) -> None:
     restored = _correction()
-    restored.restore(
-        {
-            "offset": 0.0,
-            "hand_until": hand_until.isoformat() if hand_until else None,
-            "checked": START.isoformat(),
-        },
-        START,
-        timedelta(hours=3),
-    )
-    restored.follow_cut(stored, cut)
-    assert restored.hand_until == (cut if follows else hand_until)
-    offset = restored.update(
-        START + timedelta(hours=5),
-        temperature=19.0,
-        target=23.0,
-        override_until=cut,
-        hold=None,
-        limits=FRITZ,
-    )
-    assert offset == 0.0
-    assert (restored.state is CorrectionState.HAND) is follows
-    assert (restored.hand_until == cut) is follows
+    kept = {"offset": 2.0, "checked": START.isoformat(), "turn": stored}
+    restored.restore(kept, START, timedelta(hours=3))
+    assert (restored.turn, restored.offset) == (None, 2.0)
+
+
+def test_a_turn_with_figures_that_cannot_be_read_counts_without_them() -> None:
+    until = START + timedelta(hours=1)
+    turn = {
+        "until": until.isoformat(),
+        "hidden": "3",
+        "level": [],
+        "first": [21, "x"],
+    }
+    restored = _correction()
+    kept = {"offset": 2.0, "checked": START.isoformat(), "turn": turn}
+    restored.restore(kept, START, timedelta(hours=3))
+    assert restored.turn == Turn(until)
+
+
+@pytest.mark.parametrize(("later", "follows"), [(timedelta(0), True), (STEP, False)])
+def test_a_turn_follows_its_override_cut_at_the_restore(later: timedelta, follows: bool) -> None:
+    """Issue #188 and the review of #190: an override stored by a clock three days ahead is cut
+    to end six hours from now; what the turn left goes on until its new end (concept section
+    5.13), and only with that override."""
+    stored, cut = START + timedelta(days=3), START + timedelta(hours=6)
+    restored = _correction()
+    turn = {"until": stored.isoformat(), "hidden": 2.0, "back": 2.0, "level": None, "first": None}
+    kept = {"offset": 2.0, "turn": turn, "checked": START.isoformat()}
+    restored.restore(kept, START, timedelta(hours=3))
+    restored.follow_cut(stored + later, cut)
+    [added] = _run(restored, [19.0], target=8.0, start=START + MIN, override_until=cut)
+    assert (added, restored.hidden) == ((0.0, 2.0) if follows else (2.0, 0.0))
 
 
 def test_the_file_is_not_rewritten_at_every_step() -> None:
@@ -547,9 +625,7 @@ def test_a_clock_set_back_during_the_grace_does_not_keep_it_for_hours() -> None:
 def test_a_clock_set_back_after_a_restart_keeps_it_no_longer_than_sensor_stale() -> None:
     restored = _correction()
     stale = timedelta(hours=3)
-    restored.restore(
-        {"offset": 2.0, "hand_until": None, "checked": START.isoformat()}, START, stale
-    )
+    restored.restore({"offset": 2.0, "checked": START.isoformat()}, START, stale)
     back = START - timedelta(hours=6)
     assert _gone(restored, back, unavailable=True) == 2.0
     assert restored.next_deadline() == back + stale
@@ -640,20 +716,17 @@ def test_the_state_file_keeps_what_was_before_a_setback() -> None:
 @pytest.mark.parametrize("before", ["2", True, None, float("nan"), float("inf")])
 def test_a_file_without_a_usable_one_from_before_goes_on_with_what_it_has(before: Any) -> None:
     """Also the file of a release that did not know it, left while away."""
-    stored = {"offset": 1.0, "hand_until": None, "checked": START.isoformat()}
+    stored = {"offset": 1.0, "checked": START.isoformat()}
     for data in (stored, stored | {"before_setback": before}):
         restored = _correction()
         restored.restore(data, START, timedelta(hours=3))
         assert (restored.offset, restored.before_setback) == (1.0, None)
 
 
-def test_a_dial_turned_or_a_stale_sensor_during_a_setback_forgets_both() -> None:
-    until = START + STEP * 8
-    turned, stale = _learnt(), _learnt()
-    for correction in (turned, stale):
-        _run(correction, [19.0] * 2, target=16.0, start=START + STEP * 5, setback=True)
-    turned.give_way(until)
-    stale.update(
+def test_a_stale_sensor_during_a_setback_forgets_both() -> None:
+    correction = _learnt()
+    _run(correction, [19.0] * 2, target=16.0, start=START + STEP * 5, setback=True)
+    correction.update(
         START + STEP * 7,
         temperature=None,
         target=16.0,
@@ -662,6 +735,18 @@ def test_a_dial_turned_or_a_stale_sensor_during_a_setback_forgets_both() -> None
         limits=FRITZ,
         setback=True,
     )
-    for correction in (turned, stale):
-        assert correction.before_setback is None
-        assert _run(correction, [20.9], start=START + STEP * 9) == [0.0]
+    assert correction.before_setback is None
+    assert _run(correction, [20.9], start=START + STEP * 9) == [0.0]
+
+
+def test_a_turn_during_a_setback_leaves_the_display_and_the_correction_of_before() -> None:
+    until = START + timedelta(hours=9)
+    correction = _learnt()
+    kept = correction.offset
+    _run(correction, [19.0] * 4, target=16.0, start=START + STEP * 5, setback=True)
+    shown = correction.applied(16.0, FRITZ)
+    assert shown < kept
+    assert _turn(correction, 16.0 + shown + 4.0, until, target=16.0) == 20.0
+    [added] = _run(correction, [18.0], target=20.0, start=START + STEP * 9, override_until=until)
+    assert added == shown
+    assert _run(correction, [20.9], start=START + STEP * 10) == [kept]

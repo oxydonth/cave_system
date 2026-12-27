@@ -810,6 +810,15 @@ script:
         required: false
         selector:
           text:
+      ui_message:
+        description: >-
+          Optional. What the persistent notification, which is read as Markdown, says instead of
+          `message`: for a message with text from outside, the same words with that text escaped.
+          The phones and the TV get `message`.
+        example: A new phone (Guest\-Phone) is on the Wi\-Fi.
+        required: false
+        selector:
+          text:
       copy:
         description: Optional, true by default. False shows the notification in the UI only.
         example: false
@@ -870,13 +879,17 @@ script:
               - action: persistent_notification.create
                 data:
                   title: "{{ title | default('Cave', true) }}"
-                  message: "{{ message | default('', true) }}"
+                  message: >-
+                    {{ ui_message if ui_message is defined and ui_message
+                       else message | default('', true) }}
                   notification_id: "{{ notification_id }}"
         default:
           - action: persistent_notification.create
             data:
               title: "{{ title | default('Cave', true) }}"
-              message: "{{ message | default('', true) }}"
+              message: >-
+                {{ ui_message if ui_message is defined and ui_message
+                   else message | default('', true) }}
       # The copy is not sent from here but by the automation below, started through an event.
       # Home Assistant stops a script at an action that does not exist, and no option turns that
       # off, so a wrong name in the helper would otherwise fail this script after the persistent

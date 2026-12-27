@@ -23,10 +23,10 @@ while the room is too warm with every thermostat reading at least ``CLOSED_ABOVE
 target it has, its valve shut, as after a change to a lower target, and while the room sensor has
 not reported for ``QUIET_INTERVALS`` intervals, so that its reading may be frozen. It drops to
 zero when the room sensor's reading turns stale, ``SENSOR_GRACE`` after the room sensor last
-reported when it turns unavailable (back within that time, it goes on), and at once when a
-target is set at the thermostat by hand: the hand change wins (concept section 5.5), and the
-correction stays at zero until the override it became has ended, and then starts again from
-zero.
+reported when it turns unavailable (back within that time, it goes on).
+
+A turn at the thermostat's dial moves the room's target by as much (concept section 5.5), and the
+display stays where it was turned to (:class:`Turn`).
 
 A room with ``full_warmup: true`` also has what ``full_warmup.py`` adds: far below its target it is
 sent the target plus the whole ``sensor_correction_max`` at once, while the correction goes on by
@@ -47,6 +47,7 @@ from enum import StrEnum
 from math import isfinite
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .full_warmup import FullWarmup
 from .limits import Limits
 
@@ -77,7 +78,6 @@ class CorrectionState(StrEnum):
     # The whole sensor_correction_max is sent, whatever the correction does meanwhile: shown by
     # ``shown`` alone, never the correction's own state (``full_warmup.py``).
     FULL = "full"
-    HAND = "hand"  # zero: a change at the thermostat wins until its override ends
     # Zero: the correction itself failed (an error, logged once). Set by ``runtime.py``, which
     # shows it while the failure lasts; never by the correction.
     FAILED = "failed"
@@ -133,6 +133,54 @@ def _number(value: object) -> float | None:
 
 
 @dataclass(slots=True)
+class Turn:
+    """What a turn at the dial adds to the correction, for as long as its override lasts.
+
+    The display stays where it was turned to, although the correction alone would show another
+    figure, and the next turn has to know what the display stands for."""
+
+    until: datetime  # the end of the override it became
+    # K by which the dial asked for less (below zero: for more) than the room's lowest (highest)
+    # target: turned back, the dial first undoes this.
+    hidden: float = 0.0
+    # K of the correction that are held back, so that the display stays.
+    back: float = 0.0
+    # What a full target adds in this override, None for the whole ``max_offset``.
+    level: float | None = None
+    # Only when the first turn came at a full target: the room's target until then and what the
+    # display showed beyond it. The display falls by itself when the full target ends, and the
+    # figure of before must not heat the room by as much then (``Correction.meant``).
+    first: tuple[float, float] | None = None
+    down: bool = False  # it asked for less than before
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "until": self.until.isoformat(),
+            "hidden": self.hidden,
+            "back": round(self.back, 4),
+            "level": self.level,
+            "first": None if self.first is None else list(self.first),
+            "down": self.down,
+        }
+
+    @classmethod
+    def restored(cls, data: object) -> Turn | None:
+        """What ``to_dict`` wrote; None when it cannot be read."""
+        until = _datetime(data.get("until")) if isinstance(data, Mapping) else None
+        if until is None or not isinstance(data, Mapping):
+            return None
+        hidden, back = _number(data.get("hidden")), _number(data.get("back"))
+        turn = cls(until, hidden or 0.0, back or 0.0, _number(data.get("level")))
+        turn.down = data.get("down") is True
+        first = data.get("first")
+        if isinstance(first, list) and len(first) == 2:
+            target, distance = _number(first[0]), _number(first[1])
+            if target is not None and distance is not None:
+                turn.first = target, distance
+        return turn
+
+
+@dataclass(slots=True)
 class Correction:
     """One room's correction."""
 
@@ -141,9 +189,8 @@ class Correction:
     offset: float = 0.0  # K, before it is rounded to the thermostats' step
     state: CorrectionState = CorrectionState.NO_SENSOR
     holding: Hold | None = None
-    # The end of the override a change at the thermostat became; the correction is zero while
-    # that override lasts.
-    hand_until: datetime | None = None
+    # The last turn at the dial, while the override it became lasts.
+    turn: Turn | None = None
     due: datetime | None = None  # the next step
     last_target: float | None = None  # the room's target at the last step
     last_temperature: float | None = None  # the room sensor's reading at the last step
@@ -164,11 +211,58 @@ class Correction:
     # The room sensor and the thermostats ``full`` learnt with.
     identity: tuple[str, ...] = ()
 
-    def give_way(self, until: datetime) -> None:
-        """A target set at the thermostat became an override that lasts until ``until``."""
-        self.hand_until = until
-        self._restart()
-        self.state = CorrectionState.HAND
+    def meant(self, dial: float, distance: float, target: float) -> float:
+        """The room's target that a dial turned to ``dial`` asks for, which may lie beyond the
+        room's range. ``distance`` is how much more than the room's ``target`` the display showed.
+
+        When a full target ends after a turn, the display falls by itself, to little more than
+        the room's target. Turned back up, the dial asks for the target the room had before the
+        first turn at most, or for what the figure would have meant then, if that is more."""
+        meant = round(dial - distance, 3)
+        if self.turn is None or self.turn.first is None:
+            return meant
+        first, shown = self.turn.first
+        return min(meant, max(first, target - self.hidden, round(dial - shown, 3)))
+
+    def turned(
+        self,
+        until: datetime,
+        *,
+        dial: float,
+        meant: float,
+        target: float,
+        before: float,
+        distance: float,
+        limits: Limits,
+    ) -> None:
+        """The dial was turned to ``dial``, which asks for ``meant`` and became an override with
+        ``target``, the nearest the room accepts, until ``until``. Before, the room's target was
+        ``before``, and the display showed ``distance`` more. The display stays at ``dial``."""
+        self._follow_setback(False)  # what it was before the home went away counts again
+        first = self.turn.first if self.turn is not None else None
+        if first is None and self.full_target:
+            first = round(before - self.hidden, 3), distance
+        self.turn = turn = Turn(until, first=first, down=meant < before - self.hidden)
+        full, carried = self.full, round(dial - target, 3)
+        if full is not None:
+            full.runs = False
+        clamped = abs(meant - target) > _TOLERANCE
+        if self.state is not CorrectionState.NO_SENSOR:
+            usual = self.applied(target, limits)
+            if full is not None and not clamped and carried > usual + _TOLERANCE:
+                # A full target goes on, with what the display carries of it, until the room is
+                # there; what the correction itself has learnt stays.
+                full.runs, turn.level = True, carried
+                full.stored_report = full.reported  # as where one begins, for a restart
+            elif abs(carried - usual) > _TOLERANCE:
+                turn.back = self.offset - carried
+        if clamped:
+            turn.hidden = round(dial - meant - self.applied(target, limits), 3)
+
+    @property
+    def hidden(self) -> float:
+        """K by which the dial asks for less than the room's target (:class:`Turn`)."""
+        return 0.0 if self.turn is None else self.turn.hidden
 
     def _restart(self) -> None:
         self.offset = 0.0
@@ -181,6 +275,8 @@ class Correction:
         self.keep_for = None
         self.last_report = None
         self.before_setback = None
+        if self.turn is not None:
+            self.turn.back = 0.0
         if self.full is not None:
             self.full.stop()
 
@@ -222,22 +318,28 @@ class Correction:
         ``starting`` that Home Assistant still starts, so that the row may not be the right one
         yet and nothing is sent: what ``full_warmup.py`` does stands still.
         """
-        if self.hand_until is not None:
-            if override_until is not None and override_until == self.hand_until:
-                self.state = CorrectionState.HAND
-                return 0.0
-            self.hand_until = None
-            self._restart()
+        if self.turn is not None and self.turn.until != override_until:
+            self.turn = None
         self._follow_setback(setback)
         full = self.full
         if full is not None and not starting:
             ran = full.runs
-            full.follow(now, temperature=temperature, target=target, reported=reported, warms=warms)
+            full.follow(
+                now,
+                temperature=temperature,
+                target=target,
+                reported=reported,
+                warms=warms,
+                goes_on=self.turn is not None and hold is not Hold.RADIATORS_OFF,
+            )
             if hold is Hold.RADIATORS_OFF:
                 full.radiators_off()
             self.offset = full.begin_with(self.offset, warms)
             if ran and not full.runs:
                 self.due = None  # the target sent has just dropped: an interval's rest first
+                turn = self.turn
+                if turn is not None and turn.first and not turn.down and target >= turn.first[0]:
+                    turn.first = None  # the room got what was asked for: a new beginning
             elif full.runs and not ran:
                 self.checked = now  # kept for a restart, as after a step
         if temperature is None:
@@ -286,6 +388,16 @@ class Correction:
             self.due = now + self.interval
         return self.applied(target, limits)
 
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: no step and no grace waits longer for it. The override that a
+        turn at the dial became moves by the same (``RoomState.clock_stepped``)."""
+        step.ends(self, "due", "keep_until")
+        if self.turn is not None:
+            step.ends(self.turn, "until")
+        step.starts(self, "checked", "last_report")
+        if self.full is not None:
+            self.full.clock_stepped(step)
+
     def _learn(self, full: FullWarmup, below: float, warms: bool | None) -> None:
         """What a step says about the correction that holds the room (``full_warmup.py``)."""
         full.note_report()
@@ -310,7 +422,7 @@ class Correction:
         previous, self.last_temperature = self.last_temperature, temperature
         changed = self.last_target is None or abs(target - self.last_target) > _TOLERANCE
         self.last_target = target
-        before = self.offset
+        before = self._usual
         error = target - temperature
         if hold is not None:
             self._show(hold)
@@ -328,7 +440,7 @@ class Correction:
         if (
             self.checked is None
             or now - self.checked >= REFRESH
-            or abs(self.offset - before) > _TOLERANCE
+            or abs(self._usual - before) > _TOLERANCE
         ):
             self.checked = now
 
@@ -338,25 +450,40 @@ class Correction:
         return rate > SETTLING_RATE if error > 0 else rate < -SETTLING_RATE
 
     def _move(self, error: float, target: float, limits: Limits) -> Hold | None:
-        """One step towards the room's target; ``LIMIT`` if a bound kept it from moving."""
+        """One step towards the room's target; ``LIMIT`` if a bound kept it from moving. What a
+        turn at the dial holds back of the correction is given back before that itself moves."""
+        usual = self._usual
         delta = max(-MAX_STEP, min(MAX_STEP, GAIN * error))
-        moved = max(-self.max_offset, min(self.max_offset, self.offset + delta))
+        moved = max(-self.max_offset, min(self.max_offset, usual + delta))
         # Not further beyond what the thermostats accept: a valve fully open at the maximum
         # can do no more (anti-windup); nor is a correction pulled back by it.
         if delta > 0:
-            moved = min(moved, max(self.offset, limits.maximum - target))
+            moved = min(moved, max(usual, limits.maximum - target))
         else:
-            moved = max(moved, min(self.offset, limits.minimum - target))
-        stuck = abs(moved - self.offset) <= _TOLERANCE
-        self.offset = moved
-        return Hold.LIMIT if stuck else None
+            moved = max(moved, min(usual, limits.minimum - target))
+        change = moved - usual
+        if self.turn is not None and self.turn.back * change > 0:
+            given = min(abs(self.turn.back), abs(change))
+            self.turn.back -= given if change > 0 else -given
+            self.offset = moved + self.turn.back
+        else:
+            self.offset += change
+        return Hold.LIMIT if abs(change) <= _TOLERANCE else None
+
+    @property
+    def _usual(self) -> float:
+        """The correction without a full target: less what a turn at the dial holds back."""
+        return self.offset - (self.turn.back if self.turn is not None else 0.0)
 
     def applied(self, target: float, limits: Limits) -> float:
         """What is added to ``target`` now: the correction, or the most of it while the full
         target is sent, in the thermostats' step, within what they accept."""
-        if self.state in (CorrectionState.HAND, CorrectionState.NO_SENSOR):
+        if self.state is CorrectionState.NO_SENSOR:
             return 0.0
-        wanted = self.max_offset if self.full_target else self.offset
+        wanted = self._usual
+        if self.full_target:
+            level = None if self.turn is None else self.turn.level
+            wanted = self.max_offset if level is None else max(level, wanted)
         offset = _within(_snap(wanted, limits.step), self.max_offset, limits.step)
         sent = limits.fit(target + offset)
         return round(sent - target, 3)
@@ -365,9 +492,7 @@ class Correction:
     def full_target(self) -> bool:
         """Whether the whole ``max_offset`` is sent now."""
         return (
-            self.full is not None
-            and self.full.runs
-            and self.state not in (CorrectionState.HAND, CorrectionState.NO_SENSOR)
+            self.full is not None and self.full.runs and self.state is not CorrectionState.NO_SENSOR
         )
 
     @property
@@ -383,17 +508,18 @@ class Correction:
         return min((moment for moment in (due, ends) if moment is not None), default=None)
 
     def to_dict(self) -> dict[str, Any]:
-        """The state file's form: the correction, the override it gives way to, and when it was
-        last followed with a fresh reading."""
+        """The state file's form: the correction, when it was last followed with a fresh reading,
+        and the turn at the dial whose override lasts."""
         before = self.before_setback
         stored: dict[str, Any] = {
             "offset": round(self.offset, 4),
-            "hand_until": self.hand_until.isoformat() if self.hand_until else None,
             "checked": self.checked.isoformat() if self.checked else None,
             "before_setback": None if before is None else round(before, 4),
         }
         if self.full is not None:
             stored["full_warmup"] = self.full.to_dict() | {"identity": list(self.identity)}
+        if self.turn is not None:
+            stored["turn"] = self.turn.to_dict()
         return stored
 
     def set_full_warmup(self, on: bool, identity: tuple[str, ...]) -> None:
@@ -421,9 +547,7 @@ class Correction:
         dropped: the room may have changed meanwhile."""
         if not isinstance(data, Mapping):
             return
-        self.hand_until = _datetime(data.get("hand_until"))
-        if self.hand_until is not None:
-            self.state = CorrectionState.HAND
+        self.turn = Turn.restored(data.get("turn"))
         if self.full is not None:
             self._restore_full(self.full, data.get("full_warmup"), now)
         offset = _number(data.get("offset"))
@@ -431,6 +555,8 @@ class Correction:
         if offset is None or checked is None or now - checked > stale or checked > now:
             if self.full is not None:
                 self.full.lowered = True  # dropped here: as in ``FullWarmup.stop``
+            if self.turn is not None:
+                self.turn.back = 0.0
             return
         self.offset = offset
         self.before_setback = _number(data.get("before_setback"))
@@ -438,8 +564,7 @@ class Correction:
         self.checked = checked
         self.keep_until = checked + stale
         self.keep_for = stale
-        if self.hand_until is None:
-            self._show(Hold.STARTING)
+        self._show(Hold.STARTING)
 
     def _restore_full(self, full: FullWarmup, data: object, now: datetime) -> None:
         full.restore(data, now)
@@ -449,12 +574,11 @@ class Correction:
         full.bound(self.max_offset)
 
     def follow_cut(self, stored: datetime | None, until: datetime) -> None:
-        """The override the correction gives way to, stored to end at ``stored``, was cut to
-        ``until`` at the restore (``logic.restored_end``, issue #188): the correction gives way
-        to it until its new end, as it would have until the stored one (concept section 5.13).
-        Nothing changes when it gave way to another override, or to none."""
-        if self.hand_until is not None and self.hand_until == stored:
-            self.hand_until = until
+        """The override that a turn at the dial became, stored to end at ``stored``, was cut to
+        ``until`` at the restore (``logic.restored_end``, issue #188): what the turn left goes on
+        until its new end (concept section 5.13). Nothing changes for another override."""
+        if self.turn is not None and self.turn.until == stored:
+            self.turn.until = until
 
     def diagnostics(self) -> dict[str, Any]:
         """Everything about the correction, for the diagnostics download."""
@@ -463,7 +587,7 @@ class Correction:
             "holding": self.holding.value if self.holding else None,
             "offset": round(self.offset, 4),
             "max_offset": self.max_offset,
-            "hand_until": self.hand_until.isoformat() if self.hand_until else None,
+            "turn": None if self.turn is None else self.turn.to_dict(),
             "due": self.due.isoformat() if self.due else None,
             "last_target": self.last_target,
             "last_temperature": self.last_temperature,

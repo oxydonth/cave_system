@@ -61,8 +61,9 @@ if TYPE_CHECKING:
 
 # Left out wherever they appear. What the sensor correction remembers from before a setback says
 # that the home is away or on holiday now (it is also in the room's stored state), and the target
-# it saw last is the away or the holiday temperature then. What the full target keeps says since
-# when the room is warmed for people, or that it was set back.
+# it saw last is the away or the holiday temperature then; a turn at the dial keeps the target of
+# before it. What the full target keeps says since when the room is warmed for people, or that it
+# was set back.
 TO_REDACT = frozenset(
     {
         "presence",
@@ -75,6 +76,7 @@ TO_REDACT = frozenset(
         "full_report",
         "paused_until",
         "last_target",
+        "turn",
         "on_our_way",
     }
 )

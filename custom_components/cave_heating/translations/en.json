@@ -108,7 +108,6 @@
               "holding": "Holding",
               "no_sensor": "No room sensor",
               "full": "Full target",
-              "hand": "Set at the thermostat",
               "failed": "Failed"
             }
           }
@@ -659,6 +658,10 @@
     "missing_guest_helper_on": {
       "title": "Guest mode is still on: {entity} does not exist",
       "description": "heating.yaml names {entity} for guest mode, but Home Assistant has no such entity. Its last reading was on, so guest mode is still on: the home keeps running and \"Leaving now\" is refused. Restore the helper and switch it off, or take the block guest_mode out of cave/heating.yaml and run ./cave apply."
+    },
+    "feature_failing": {
+      "title": "Parts of the heating keep failing",
+      "description": "These parts of the heating have been failing for at least ten minutes:\n\n{parts}\n\nEverything else goes on without them. While the presence is among them, the home counts as occupied, so the rooms are not set back when everybody leaves.\n\nRestart Home Assistant. If the notice comes back, its log says what failed. What to do then stands in docs/operations.md (\"A part of the heating keeps failing\")."
     }
   },
   "services": {

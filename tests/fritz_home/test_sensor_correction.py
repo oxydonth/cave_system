@@ -186,34 +186,34 @@ async def test_a_long_warmup_overshoots_no_more_than_a_return_does(
     assert max(warmup_sent) <= max(ordinary_sent)
 
 
-async def test_a_turned_dial_wins_and_the_room_sensor_gone_drops_it(
+async def test_a_turned_dial_counts_from_what_it_showed_and_the_room_sensor_gone_drops_it(
     home: FritzHome, tmp_path: Path
 ) -> None:
-    """A target set at the thermostat becomes the room's override and stays at the thermostat:
-    the correction is zero while it lasts. After the override, the correction starts from zero
-    again; with the 440 gone, the box is sent the room's target 30 minutes after its last
-    reading."""
+    """Turned 2 K down, the thermostat asks for a room 2 K cooler, whatever the correction had
+    added, and keeps what was set at it: the correction goes on. After the override the room's
+    target applies again; with the 440 gone, the box is sent it without the correction 30 minutes
+    after its last reading."""
     await start(home, tmp_path, sensor_correction=True)
     await readings(home, 3)
     corrected = home.device_target(LIVING)
     assert isinstance(corrected, float)
     assert corrected > COMFORT
     home.mark_sent()
-    await home.turn_dial(LIVING, 20.0)
+    await home.turn_dial(LIVING, corrected - 2)
     await home.advance(2 * MIN)
-    assert home.at(LIVING) == (20.0, "none", "override")
-    assert home.state(LIVING.climate).attributes["sensor_correction_state"] == "hand"
-    await readings(home, 2)
+    assert home.at(LIVING) == (COMFORT - 2, "none", "override")
+    shown = home.state(LIVING.climate).attributes
+    assert shown["sensor_correction"] == corrected - COMFORT
     assert targets(home) == []
-    assert home.device_target(LIVING) == 20.0
+    assert home.device_target(LIVING) == corrected - 2
 
     await home.hass.services.async_call(
         "button", "press", {"entity_id": f"button.cave_{LIVING.id}_resume_schedule"}, blocking=True
     )
     await home.advance(5 * MIN)
-    assert targets(home) == [COMFORT]
+    assert targets(home) == [corrected]
+    assert home.at(LIVING) == (COMFORT, "comfort", "comfort")
     await readings(home, 1)
-    assert targets(home)[1:2] == [COMFORT + 0.5]
 
     home.mark_sent()
     await home.device(lambda: home.sim.home.set_online(LIVING_SENSOR, False))

@@ -51,6 +51,9 @@ SNAPSHOTS = _server.SNAPSHOTS_DIR
 KEEP_SNAPSHOTS = 2
 PARTIAL = ".partial"
 
+SUPERSEDED = "superseded by a restore"
+"""In the reason of a release in ``UpdateRecord.failed`` whose update a restore ended."""
+
 # The phases of an update in flight. See docs/operations.md, "Interrupted updates".
 BEFORE_SWITCH = "before-switch"
 """Stopping the stack or taking the snapshot: the checkout and the state are as they were."""
@@ -100,6 +103,10 @@ class UpdateRecord:
     last_switch: dict[str, str] | None = None
     """The release the last switch started from (``release`` and ``commit``), whatever came of
     it: the one a way back by hand returns to. Its images are kept too."""
+    postponed: dict[str, float] | None = None
+    """Since when every look before a switch found a thermostat held (``since``), and the last
+    such look (``last``), in seconds since the epoch; ``None`` once a look found none, or the
+    update went on."""
     problem: str | None = None
     """Set when the file could not be read; the record then starts empty."""
 
@@ -127,7 +134,31 @@ def load(ctx: Context) -> UpdateRecord:
         last_check=raw.get("last_check"),
         previous=raw.get("previous") if isinstance(raw.get("previous"), dict) else None,
         last_switch=raw.get("last_switch") if isinstance(raw.get("last_switch"), dict) else None,
+        postponed=_postponed(raw.get("postponed")),
     )
+
+
+def passed_over(record: UpdateRecord) -> set[str]:
+    """The releases that this server leaves out by its owner's decision, by tag, which nobody
+    waits for (``cave watch``): those whose interrupted update a restore took the place of. The
+    others in ``failed`` are not among them: nobody decided that, and the server is behind as long
+    as nothing newer is installed. Another way to pass over a release adds its own here."""
+    return {
+        tag
+        for tag, failure in record.failed.items()
+        if isinstance(failure, dict) and SUPERSEDED in str(failure.get("reason", ""))
+    }
+
+
+def _postponed(raw: Any) -> dict[str, float] | None:
+    """``UpdateRecord.postponed`` as it was written, or ``None``: without both times it says
+    nothing."""
+    if not isinstance(raw, dict):
+        return None
+    times = {name: raw.get(name) for name in ("since", "last")}
+    if any(isinstance(at, bool) or not isinstance(at, int | float) for at in times.values()):
+        return None
+    return {name: float(at) for name, at in times.items() if at is not None}
 
 
 def _unreadable(raw: Any) -> str | None:
@@ -196,7 +227,7 @@ def complete_undo(ctx: Context) -> bool:
         if record.switch is None:
             record.switch = _switch(superseded)
             failure = record.failed.get(record.switch.to_release, {})
-            if "superseded by a restore" in str(failure.get("reason", "")):
+            if SUPERSEDED in str(failure.get("reason", "")):
                 del record.failed[record.switch.to_release]  # its way back records its own
             save(ctx, record)
     marker.unlink(missing_ok=True)
@@ -243,6 +274,7 @@ def save(ctx: Context, record: UpdateRecord) -> None:
         "last_check": record.last_check,
         "previous": record.previous,
         "last_switch": record.last_switch,
+        "postponed": record.postponed,
     }
     ops = _server.ops_dir(ctx)
     _server.refuse_a_link(ops.parent)

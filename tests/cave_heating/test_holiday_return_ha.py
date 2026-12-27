@@ -319,7 +319,7 @@ async def test_the_warmup_corrects_a_room_held_below_its_comfort(
     in the warm-up, as in any comfort period: by at most 0.5 K a step, at most 3 K."""
     flat.short["living_room"] = 2.0
     hass_storage[STORAGE_KEY] = stored = flat.stored(learnt=False)
-    correction = {"offset": 0.0, "hand_until": None, "checked": dt_util.utcnow().isoformat()}
+    correction = {"offset": 0.0, "checked": dt_util.utcnow().isoformat()}
     stored["data"]["rooms"] = {
         "living_room": {"sensor_correction": correction | {"before_setback": learnt}}
     }

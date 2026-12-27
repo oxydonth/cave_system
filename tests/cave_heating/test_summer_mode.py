@@ -558,6 +558,42 @@ async def test_nothing_is_switched_before_home_assistant_has_started(
     assert trv.commands == [("set_hvac_mode", {"hvac_mode": "off"})]
 
 
+async def test_the_running_day_is_stored_every_hour_not_at_every_report(
+    home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The state file is written when what it holds changes: a report a minute for three hours is
+    no change (work package 113, A8). What a crash loses is less than an hour of the day."""
+    begin = datetime(2026, 7, 14, 15, 0, tzinfo=dt_util.UTC)  # 8:00 in the tests' time zone
+    freezer.move_to(begin)
+    await home.thermostat("climate.living_trv", target=21.0)
+    outdoor(home, WARM)
+    await home.start(heating(timing={"debounce": 0}))
+    controller = home.runtime()
+    stored: list[Any] = []
+    for minute in range(180):
+        outdoor(home, WARM + minute % 2)
+        await home.settle()
+        await home.advance(freezer, 60 * SEC)
+        if not stored or controller._saved != stored[-1]:
+            stored.append(controller._saved)
+        kept = datetime.fromisoformat(stored[-1]["summer_day"]["at"])
+        assert dt_util.utcnow() - kept <= timedelta(hours=1)
+        assert stored[-1]["summer_day"]["covered"] == (kept - begin).total_seconds()
+    assert len(stored) == 3, "at the start and after each hour"
+    assert controller.days.running_hours() == pytest.approx(179 / 60)
+    # A day that begins is stored at once.
+    begun = controller.days.next_boundary()
+    await home.advance(freezer, begun - dt_util.utcnow() - 600 * SEC)
+    controller.evaluate()
+    await home.advance(freezer, 600 * SEC)
+    assert controller._saved["summer_day"]["day_start"] == begun.isoformat()
+    # And so is one that a reload begins anew.
+    await home.advance(freezer, 60 * SEC)
+    await home.reload(heating(timing={"debounce": 0, "summer_day": 7000}))
+    assert controller._saved["summer_day"]["day_start"] == controller.days.day_start.isoformat()
+    assert controller.days.day_start != begun
+
+
 async def test_home_assistant_stopping_stores_the_running_day_up_to_then(
     hass: HomeAssistant,
     home: FakeHome,
