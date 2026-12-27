@@ -51,7 +51,7 @@ def test_every_part_has_what_any_test_needs():
     of_one_part = [step for step in PARTS["steps"] if "matrix.extras" in str(step.get("if", ""))]
 
     assert of_one_part == [step(PARTS, "make test-py311"), step(PARTS, "HASSFEST_IMAGE")]
-    assert "if" not in step(PARTS, '["wmbusmeters"]["image"]')
+    assert "if" not in step(PARTS, "for service in wmbusmeters zigbee2mqtt")
     assert "if" not in step(PARTS, "age rclone")
     for words in ("make test ", "make test-py311"):
         assert step(PARTS, words)["env"]["CAVE_REQUIRE_OFFSITE_TOOLS"] == "1"

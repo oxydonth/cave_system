@@ -8,7 +8,7 @@ RUN := $(UV) run --locked
 # Never descend into the virtualenv, agent worktrees, runtime state or Git's own directory.
 PRUNE := -path ./.git -prune -o -path ./.venv -prune -o -path ./.claude -prune -o -path ./data -prune -o
 
-# mypy strict: only directories that exist. sim/, tools/ and security/ arrive in later work packages.
+# mypy strict: only directories that exist.
 # ops/ (the `cave` tool, Python 3.11+, standard library only) has its own mypy run with
 # `--python-version 3.11`; see the note in pyproject.toml.
 # A directory counts once it holds Python files: `./cave init` creates an empty tools/ (the
@@ -60,7 +60,7 @@ format: ## Apply Ruff fixes and formatting
 	$(RUN) ruff check --fix .
 	$(RUN) ruff format .
 
-typecheck: ## mypy --strict on custom_components, sim and tools; ops and cave against Python 3.11
+typecheck: ## mypy --strict on custom_components, sim, tools and security; ops and cave against Python 3.11
 	$(RUN) mypy $(TYPED_DIRS)
 	MYPYPATH=ops $(RUN) mypy --python-version 3.11 -p cave_ops
 	MYPYPATH=ops $(RUN) mypy --python-version 3.11 cave

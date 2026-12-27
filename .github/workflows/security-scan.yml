@@ -15,10 +15,14 @@ name: security scan
 #   codeql         CodeQL for the Python code and the workflows; its findings go to the
 #                  repository's code scanning, and the log gives their count only
 #
-# Each job ends with the verdict against security/accepted.yaml (security/scan.py). On a pull
-# request it asks what the base has too: the base is the first parent of the merge commit that is
-# checked out, hence `fetch-depth: 2`. Scanners run through uv or as an image pinned in
-# security/scanners.Dockerfile, never as a third-party action, and with a token that can only read.
+#   home-assistant not a scan and not on a pull request: keeps one issue that says when a Home
+#                  Assistant newer than compose.yaml's is out (`security/ha_release.py`)
+#
+# Each scan's job ends with the verdict against security/accepted.yaml (security/scan.py). On a
+# pull request it asks what the base has too: the base is the first parent of the merge commit that
+# is checked out, hence `fetch-depth: 2`. Scanners run through uv or as an image pinned in
+# security/scanners.Dockerfile, never as a third-party action, and with a token that can only read
+# (`codeql` and `home-assistant` say what each may write).
 
 on:
   schedule:
@@ -166,3 +170,24 @@ jobs:
             args+=(--codeql "${sarif}")
           done
           uv run --locked python -m security.scan verdict "${args[@]}"
+
+  home-assistant:
+    name: home assistant
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # A job of its own, so that no scanner runs with a token that can write issues.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Standard library and the runner's gh: nothing is installed beside the token. The daily
+      # schedule asks on Mondays only (security/ha_release.py).
+      - name: A newer Home Assistant than the pinned one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -m security.ha_release

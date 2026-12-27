@@ -66,6 +66,14 @@ def test_an_unhealthy_stack_and_unapplied_changes(server, run_cave, ctx):
     assert field(result.out, "Updates") == "manual only (CAVE_AUTO_UPDATE=0)"
 
 
+def test_an_unknown_word_for_automatic_updates_is_not_shown_as_on_by_choice(server, run_cave, ctx):
+    ctx.env["CAVE_AUTO_UPDATE"] = "disabled"
+
+    result = run_cave("status")
+
+    assert "'disabled' is not understood" in field(result.out, "Updates")
+
+
 def test_a_heating_integration_that_did_not_set_up_is_not_healthy(server, run_cave, fake_ha):
     fake_ha.entries["cave_heating"] = ["setup_error"]
 

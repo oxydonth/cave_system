@@ -602,6 +602,7 @@ async def test_only_the_two_scripts_are_ever_called(home: Home) -> None:
     await home.start(at(1, 8), RECIPIENTS)
     called: list[tuple[str, str]] = []
 
+    @callback
     def note(event: Event[Any]) -> None:
         called.append((event.data["domain"], event.data["service"]))
 

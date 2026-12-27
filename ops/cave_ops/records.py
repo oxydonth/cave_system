@@ -108,6 +108,9 @@ class Stopped:
     since: str
     at: float | None = None
     """When it was written, in seconds since the epoch (``None`` for the note of v2026.11.22.1)."""
+    unreadable: bool = False
+    """The record is there and cannot be read, so nobody knows that the stop was on purpose.
+    Whoever would start the stack still takes it as one; the watch does not."""
 
 
 def note_stopped(paths: Paths, what: str, at: float | None = None) -> None:
@@ -131,8 +134,9 @@ def stopped(paths: Paths) -> Stopped | None:
         except FileNotFoundError:
             continue
         except (OSError, ValueError):
-            raw = {}
-        if not isinstance(raw, dict):
+            raw = None
+        unreadable = not isinstance(raw, dict)
+        if unreadable:
             raw = {}
         if raw.get("started"):
             return None
@@ -144,6 +148,7 @@ def stopped(paths: Paths) -> Stopped | None:
             what,
             str(raw.get("since") or "an unknown time"),
             float(at) if isinstance(at, int | float) else None,
+            unreadable,
         )
     return None
 

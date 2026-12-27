@@ -71,7 +71,7 @@ source, or an optional file, adds its row.
 | The plugs of the machines (`laundry.yaml`) | Whoever has the plugs' password | The laundry's messages | The laundry only reads and never switches a plug (L1) |
 | The allocators' radio and their readings (`costs.yaml`) | Every transmitter in range; whoever types a reading | The costs shown | Only the flat's own numbers with their key, plausible readings; the costs write nothing to the heating (K1) |
 | Batteries' levels (`batteries.yaml`) | The devices | A message and a list | It only reads |
-| The shopping list and the appointments (`household.yaml`) | Everybody with a login; for an appointment whoever may write to the calendar or send an invitation to it | An entry or an appointment on the dashboards; a picture in a note is fetched by the browser | Shown as text, nothing on the wall unless the file says so, no calendar of the heating; it decides nothing (section 24) |
+| The shopping list and the appointments (`household.yaml`) | Everybody with a login; for an appointment whoever may write to the calendar or send an invitation to it | An entry or an appointment on the dashboards; a picture in a note is fetched by the browser | Shown as text, a note as Markdown; on the wall only the list's number, and an appointment only if the file says so; no calendar of the heating; it decides nothing (section 24) |
 | The floor plan (`plan.yaml`) | Nobody but the household | What the page shows | It has no source outside |
 
 ## What the design trusts

@@ -55,7 +55,7 @@ import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .. import alert, integrations, nofollow, offsite, retention, silence
+from .. import alert, envfile, integrations, nofollow, offsite, retention, silence
 from ..context import Context
 from ..errors import CaveError
 from ..health import DOCKER_TIMEOUT, check_health
@@ -181,7 +181,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         "Updates",
         "manual only (CAVE_AUTO_UPDATE=0)"
         if button.auto_updates_off(ctx.env)
-        else "nightly, automatic (CAVE_AUTO_UPDATE=1)",
+        else envfile.auto_update_problem(ctx.env) or "nightly, automatic (CAVE_AUTO_UPDATE=1)",
     )
 
     _button_lines(ctx)
