@@ -27,10 +27,6 @@ publish_release_4() {
   remember tag4 "${tag}"
 }
 
-boot_id() {
-  vm 'cat /proc/sys/kernel/random/boot_id'
-}
-
 # start_update_and_cut_power_when POINT: the nightly update starts; the power goes the moment the
 # machine reports POINT (when.sh). With "starting" (Home Assistant runs in a new container),
 # first the update is frozen where it is (SIGSTOP to its unit), so that it cannot finish before

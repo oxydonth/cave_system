@@ -527,7 +527,7 @@ The update, backup, restore and watch are tested with real files and real Git, b
 faked, as an ordinary user, without systemd and without pulling a plug. The
 [server rehearsal](operations.md#the-server-rehearsal) does what those tests cannot: on a Debian 13
 virtual machine it provisions the host, installs, backs up, updates, rolls back, restores, reboots,
-cuts the power during updates, installs and checks through Home Assistant's update entry and waits
+restarts with its way out blocked, cuts the power during updates, installs and checks through Home Assistant's update entry and waits
 for the watch's alert, as root and as the service user,
 under systemd, with a real Docker. It runs on every change to the operations commands, so each
 point below says whether the rehearsal answers it, and with what, or what stays for your server
@@ -547,6 +547,7 @@ again after a release that changes [operations.md](operations.md). Run each comm
 | 6.8 What Docker lists, and what it refuses to remove | The rehearsal | `down-up`, `watch`: `docker image ls --digests` prints one line per repository and tag with the `sha256:` digest last; `watch`: `docker image rm` of the image of a stopped container is refused ("conflict … is using its referenced image" for an image named by its tag, "conflict … image is being used by stopped container" for one pinned by its digest, as `compose.yaml` pins them) and the image stays; `update-broken`: an image pulled by its digest only is listed with the tag `<none>` and its digest, and the clean-up read the real listing and removed exactly that image and the failed release's. |
 | The lock's holder after a reboot | The rehearsal | `down-up`: a lock held under a name written before its process started is not named, one written after it is (Linux's `/proc`); `power-cut`: `status` names the running update. |
 | 6.9 The Install button in Home Assistant | Partly | `update-button`: through Home Assistant's own API with the script token, an administrator's: the button not set up after an update from an older release, the nightly run putting its directories right and notifying once, `ready` after `provision-host.sh`; the release notes headed by the offered release and each change after its release; the release check's timer of an earlier release renewed by the nightly unit to every 15 minutes; Install waiting for a backup and then installing; requests forged from inside the Home Assistant container refused and removed, `/etc/shadow` unchanged; Check for updates run as the service user; Install refused after 60 seconds with the path unit stopped; a broken release and one stopped during its switch rolled back, with their alerts. Stays: pressing in the owner's browser and in the phone app, and a user who is not an administrator unable to install (shown in Home Assistant's tests and the end-to-end tests, not on the server). |
+| 6.10 The internet unplugged | Partly | `unplugged`: with everything beyond private addresses and every DNS question refused, the rebooted stack is healthy and a room's target reaches its thermostat over the broker. Stays: your router, which may leave connections unanswered instead of refusing them, your own devices, and every integration that asks outside (Met.no, the DWD warnings, mail, push) or your FRITZ!Box: the rehearsal's home has none of them. |
 
 On a Raspberry Pi, ARM64 adds a question to each point: is it shown on ARM64 too? The
 [ARM64 run](operations.md#the-arm64-run) runs on GitHub's ARM64 runner, which has no KVM, so the
@@ -568,6 +569,7 @@ package for Debian 13 on ARM64.
 | The lock's holder after a reboot | Stays for your Raspberry Pi. |
 | A release whose ARM64 run failed | Stays for your Raspberry Pi, for a release made before pull request #114 was merged (since that merge no release is made without a green ARM64 run, [When a release is made](operations.md#when-a-release-is-made)). [The ARM64 run](operations.md#the-arm64-run), "A red ARM64 run on `main`", says from reading the code that a Home Assistant image built for x86-64 only changes nothing and is tried again the next night; no run shows it. And it holds only while nothing runs x86-64 programs on the Pi: with an emulator registered (`ls /proc/sys/fs/binfmt_misc/` lists `qemu-x86_64`), Docker would run such an image emulated, slowly, instead of failing. Check that none is registered. |
 | 6.9 The Install button in Home Assistant | Stays for your Raspberry Pi: the path unit and the timer are systemd's, which the ARM64 run does not have. The end-to-end tests that the ARM64 run includes show the entry, an Install that nobody takes, and the check request. |
+| 6.10 The internet unplugged | Stays for your Raspberry Pi. The ARM64 run has its internet throughout. |
 
 What stays is below, for your server.
 
@@ -668,6 +670,10 @@ one user. What it does is in [operations.md](operations.md#the-install-button-in
   `systemctl status cave-update-request.path` and `journalctl -u cave-update-request.service`.
   The partner installing a release is a defect to report: Install is for administrators
   only.
+
+### 6.10 The internet unplugged
+
+- [ ] Once, on your own home: unplug the router's internet cable (the home network stays), `sudo reboot` the server, and after ten minutes `sudo -u cave ./cave status` says healthy, the dashboard and the app on the Wi-Fi open, and a room's temperature changed there reaches its thermostat; then plug the cable in again. Result: ______ .
 
 ## 7. The garage door
 

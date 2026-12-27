@@ -3,11 +3,11 @@ name: Server rehearsal
 # The operations commands for real, as root, under systemd, with a real Docker, on a Debian 13
 # virtual machine (work package 17; docs/operations.md, "The server rehearsal"). The runner starts
 # the machine with QEMU and KVM from Debian's official cloud image and does everything inside it
-# over SSH: provisioning, the install, a backup by its unit, updates and a rollback, restores,
-# a reboot, a power cut in the middle of an update, the update in Home Assistant (its Install
-# button, its check and its refusals), the watch with an alert receiver, the encrypted copy of the
-# backups outside the home, and an update from the
-# newest release published on GitHub to the commit under test.
+# over SSH: provisioning, the install, a backup by its unit, updates and a rollback, restores, a
+# reboot, a restart with the internet unplugged, a power cut in the middle of an update, the update
+# in Home Assistant (its Install button, its check and its refusals), the watch with an alert
+# receiver, the encrypted copy of the backups outside the home, and an update from the newest
+# release published on GitHub to the commit under test.
 #
 # Two such machines, each on a runner of its own, side by side:
 #
@@ -44,7 +44,7 @@ on:
       parts:
         description: >-
           The last part to run, for developing the rehearsal part by part (runner, machine,
-          provision, install, backup, update, update-broken, restore, reboot, power-cut,
+          provision, install, backup, update, update-broken, restore, reboot, unplugged, power-cut,
           update-button, down-up, watch, offsite, from-release), or "all"
         default: all
   schedule:
@@ -131,7 +131,7 @@ jobs:
   main:
     name: every part but the watch
     runs-on: ubuntu-24.04
-    # About 21 to 27 minutes (docs/operations.md). The limit is the same for both machines:
+    # About 22 to 28 minutes (docs/operations.md). The limit is the same for both machines:
     # REHEARSAL_LONGEST in tests/server/lib.sh, which keeps the nightly timers away from the run.
     timeout-minutes: 90
     permissions:
@@ -196,6 +196,10 @@ jobs:
       - name: "Part reboot: the stack comes back, the recovery runs"
         if: ${{ !cancelled() }}
         run: tests/server/08-reboot.sh
+
+      - name: "Part unplugged: a restart without the internet; healthy, a room's target followed"
+        if: ${{ !cancelled() }}
+        run: tests/server/08-unplugged.sh
 
       - name: "Part power-cut: switched off hard during an update's switch, twice"
         if: ${{ !cancelled() }}
