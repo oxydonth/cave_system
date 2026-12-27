@@ -1,0 +1,10 @@
+# A full sample for tests/ops/test_validators.py, after the example of docs/weather-warnings.md. Invented values.
+version: 1
+recipients:
+  - notify.mobile_app_first_phone
+  - notify.mobile_app_second_phone
+pollen:
+  region: 11
+  kinds: [hazel, alder]
+  from_level: 2.5
+  message: true
