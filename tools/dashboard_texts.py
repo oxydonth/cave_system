@@ -681,6 +681,12 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "Set the home to auto? Every room follows its schedule again.",
         "Auf „Automatik“ stellen? Alle Räume folgen wieder ihrem Zeitplan.",
     ),
+    # Concept section 5.21: whoever is on the way presses it, on any phone.
+    "on_our_way": _("On our way", "Wir sind unterwegs"),
+    "on_our_way_runs": _(
+        "The rooms are warming up until you arrive, until {time} at the latest. Tap here to stop.",
+        "Die Räume heizen auf, bis ihr da seid, längstens bis {time}. Zum Abbrechen hier tippen.",
+    ),
     "rooms": _("Rooms", "Räume"),
     "no_rooms_start": _(
         "No rooms are configured yet. Describe them in `cave/heating.yaml` and run\n"

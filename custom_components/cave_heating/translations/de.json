@@ -434,6 +434,14 @@
       }
     },
     "switch": {
+      "on_our_way": {
+        "name": "Wir sind unterwegs",
+        "state_attributes": {
+          "until": {
+            "name": "Bis, wenn niemand kommt"
+          }
+        }
+      },
       "preheat": {
         "name": "Vorheizen"
       },
@@ -583,6 +591,12 @@
     },
     "unknown_thermostat": {
       "message": "{entity} ist kein Thermostat eines Raums in heating.yaml."
+    },
+    "on_our_way_heating_off": {
+      "message": "Die Heizung ist aus (Hausmodus aus), deshalb heizt nichts auf. Stelle den Hausmodus zuerst auf Automatik."
+    },
+    "on_our_way_not_set_back": {
+      "message": "Die Heizung ist nicht abgesenkt, die Räume folgen ihrem Zeitplan. Aufheizen geht nur, wenn niemand zu Hause ist, bei Hausmodus Abwesend oder im Urlaub."
     },
     "refused_guest_mode": {
       "message": "Der Gastmodus ist an, deshalb bleibt alles, wie es ist. Schalte ihn zuerst aus."

@@ -184,6 +184,12 @@ class PresenceReadings:
             return Presence.UNKNOWN
         return last
 
+    def heard(self, entity_id: str) -> Presence:
+        """What it says itself now, without the grace period: unknown from its first silence on."""
+        if entity_id in self.lost_at:
+            return Presence.UNKNOWN
+        return self.last.get(entity_id, Presence.UNKNOWN)
+
     def next_deadline(self, now: datetime) -> datetime | None:
         """When a kept reading runs out."""
         ends = [

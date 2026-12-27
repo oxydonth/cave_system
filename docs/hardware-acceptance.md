@@ -388,6 +388,25 @@ needs, so presence from the FRITZ!Box is unproven until it runs against a real o
   **Camera paused** stops it.
 - Result: tracker takes ______ to leave; occupied changes after ______ .
 
+### 4.1 On our way, from outside
+
+"On our way" ([phone-and-remote.md](phone-and-remote.md#44-warm-the-rooms-on-the-way-home), concept
+section 5.21) is tapped far from home over the VPN. The tests prove it with simulated phones; what a
+real FRITZ!Box says of a phone on its VPN, and how long real rooms take, they cannot.
+
+- [ ] **A phone on the VPN is not at home.** Away, on mobile data with the VPN on and nobody at home:
+  the phone's chip under "Who is home" stays grey for ten minutes. If it is coloured, the home counts
+  as occupied whenever the VPN is on: the rooms follow their schedule, and "On our way" is not there.
+  In a holiday or with `away` it is there, but the VPN switched off and on again would then end the
+  holiday as an arrival: do not use it, and write that down.
+- [ ] **The tap.** With the home away, tap **On our way**: the sentence with the time appears, and each
+  room that follows away shows `warmup` and its own comfort temperature. The lamps, the camera and the
+  TV do nothing, and no message comes.
+- [ ] **The arrival.** When the first phone is back on the Wi-Fi the sentence is gone and the rooms show
+  what their schedule asks.
+- Result: a phone on the VPN counts as home: yes / no ; last room at comfort ______ h after the tap,
+  from ______ °C . Write down only hours, no dates.
+
 ## 5. Recording a real device's messages for the simulators
 
 The simulators publish what their models say a device publishes. A recording of a real device

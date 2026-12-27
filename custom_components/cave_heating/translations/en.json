@@ -434,6 +434,14 @@
       }
     },
     "switch": {
+      "on_our_way": {
+        "name": "On our way",
+        "state_attributes": {
+          "until": {
+            "name": "Until, if nobody arrives"
+          }
+        }
+      },
       "preheat": {
         "name": "Pre-heat"
       },
@@ -583,6 +591,12 @@
     },
     "unknown_thermostat": {
       "message": "{entity} is not a thermostat of any room in heating.yaml."
+    },
+    "on_our_way_heating_off": {
+      "message": "The heating is off (home mode off), so there is nothing to warm up. Switch the home mode to auto first."
+    },
+    "on_our_way_not_set_back": {
+      "message": "The home is not set back: its rooms follow their schedules. This warms them only while nobody is home, while the home mode is away, or in a holiday."
     },
     "refused_guest_mode": {
       "message": "Guest mode is on, so the home stays as it is. Switch it off first."

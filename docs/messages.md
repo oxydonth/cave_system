@@ -1209,6 +1209,8 @@ table, then this page.
 | Set the home to away? Every room but {names} heats to the away temperature until you choose Back home; {names} keeps its schedule. | Auf „Abwesend“ stellen? Alle Räume außer {names} heizen nur noch auf Abwesenheitstemperatur, bis du „Wieder da“ wählst; {names} bleibt beim Zeitplan. |
 | Set the home to away? Every room but {names} heats to the away temperature until you choose Back home; {names} keep their schedule. | Auf „Abwesend“ stellen? Alle Räume außer {names} heizen nur noch auf Abwesenheitstemperatur, bis du „Wieder da“ wählst; {names} bleiben beim Zeitplan. |
 | Set the home to auto? Every room follows its schedule again. | Auf „Automatik“ stellen? Alle Räume folgen wieder ihrem Zeitplan. |
+| On our way | Wir sind unterwegs |
+| The rooms are warming up until you arrive, until {time} at the latest. Tap here to stop. | Die Räume heizen auf, bis ihr da seid, längstens bis {time}. Zum Abbrechen hier tippen. |
 | Rooms | Räume |
 | No rooms are configured yet. Describe them in `cave/heating.yaml` and run `./cave apply`; this dashboard is generated again from that file. | Noch keine Räume eingerichtet. Beschreibe sie in `cave/heating.yaml` und führe `./cave apply` aus; aus dieser Datei wird das Dashboard neu erzeugt. |
 | No rooms yet. Describe them in `cave/heating.yaml` and run `./cave apply`. | Noch keine Räume. Beschreibe sie in `cave/heating.yaml` und führe `./cave apply` aus. |

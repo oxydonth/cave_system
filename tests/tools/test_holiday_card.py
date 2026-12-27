@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.tools.parts import home_cards, other_sections
+from tests.tools.parts import home_cards, other_sections, start_cards
 from tools.render_dashboard import (
     HOLIDAY_ROWS,
     HOLIDAY_SENSOR,
@@ -87,6 +87,10 @@ def test_the_block_adds_the_card_at_the_end_of_the_home_section_and_nothing_else
         "number.cave_holiday_warmup_lead",
         "button.cave_end_holiday",
     )
+    # On our way (work package 109) is also offered in a holiday with somebody home: one condition.
+    (way,) = [card for card in start_cards(dashboard) if card.get("name") == "On our way"]
+    set_back = way["visibility"][-1]["conditions"]
+    assert set_back.pop() == {"condition": "state", "entity": HOLIDAY_SENSOR, "state": "holiday"}
     assert other_sections(dashboard) == other_sections(before)
     # The holiday notification's button opens the start view (concept section 5.11, H7), whose
     # entry to "More" leads to the card.

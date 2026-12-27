@@ -24,6 +24,12 @@
       "leaving_note": {
         "default": "mdi:bell-ring-outline"
       },
+      "on_our_way": {
+        "default": "mdi:home-clock-outline",
+        "state": {
+          "on": "mdi:home-clock"
+        }
+      },
       "mould_protection": {
         "default": "mdi:shield-off-outline",
         "state": {
