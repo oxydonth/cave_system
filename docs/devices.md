@@ -126,7 +126,7 @@ Differences: one delay governs when the box reports a setpoint and when the valv
 measured temperature is reported live; the timetable is always neutral; Home Assistant shows
 summer mode as off and, in holiday mode, no target at all.
 
-What is confirmed and what is assumed (work package 60; Home Assistant 2026.12.2, `pyfritzhome`
+What is confirmed and what is assumed (work package 60; Home Assistant 2026.12.3, `pyfritzhome`
 0.6.21, sources re-read on 22 December 2026; the recorder `cave_sim.fritz.record` is how the
 assumed cells will be settled, from the owner's own box):
 
@@ -238,7 +238,7 @@ device replaces its answers ([hardware-acceptance.md](hardware-acceptance.md#rec
 ### Shelly Plug M Gen3 (lamp)
 
 The lamps' plugs (concept section 18) run through Home Assistant's real Shelly integration and
-its client `aioshelly` 14.8.0 in the same way, each plug with a config entry of its own and a lamp
+its client `aioshelly` 14.8.1 in the same way, each plug with a config entry of its own and a lamp
 behind it that draws a set power while the relay is on. The tests are
 `tests/devices/test_shelly_plug.py`, on a home with the demo's two lamps (`Wohnzimmer Lampe` and
 `Wintergarten Lampe`, with MAC addresses of their own); every other device's rows are `n/a` for

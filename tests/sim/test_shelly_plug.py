@@ -1,5 +1,5 @@
-"""The simulated Shelly Plug M Gen3, driven by the real ``aioshelly`` client (14.8.0, as Home
-Assistant 2026.12.2 requires).
+"""The simulated Shelly Plug M Gen3, driven by the real ``aioshelly`` client (14.8.1, as Home
+Assistant 2026.12.3 requires).
 
 As ``tests/sim/test_shelly.py`` drives the Shelly 1 Gen4: the plug serves HTTP and its RPC
 WebSocket on 127.0.0.1, and ``aioshelly``'s ``get_info`` and ``RpcDevice`` talk to it as Home

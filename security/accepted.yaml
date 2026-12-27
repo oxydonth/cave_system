@@ -18,36 +18,35 @@ accepted:
       - PYSEC-2026-4405
       - PYSEC-2026-4406
     reason: >-
-      orjson is still locked, because Home Assistant 2026.12.2 and aiohasupervisor require it,
-      and no fixed release exists yet. Since 2026.12.2 it is installed but not loaded: Home
-      Assistant's meteorjson-orjson makes every `import orjson` load meteorjson, Trail of Bits'
-      fork that contains the fixes (the release notes of 2026.12.2). The system's own code does
-      not call it. Looked at again for the upgrade to 2026.12.2; removed once a fixed orjson is
-      locked.
-    date: 2026-12-12
+      orjson is still locked, because Home Assistant 2026.12.3 and aiohasupervisor require it, and
+      no fixed release exists yet. Since 2026.12.2 it is installed but not loaded: Home Assistant's
+      meteorjson-orjson makes every `import orjson` load meteorjson, Trail of Bits' fork that
+      contains the fixes (the release notes of 2026.12.2). The system's own code does not call it.
+      Looked at again for the upgrade to 2026.12.3; removed once a fixed orjson is locked.
+    date: 2026-12-27
     review: 2027-02-01
   - scanner: pip-audit
     where: pillow
     ids:
       - CVE-2026-137940
     reason: >-
-      pillow is locked only because Home Assistant 2026.12.2 pins it to exactly 13.0.0
+      pillow is locked only because Home Assistant 2026.12.3 pins it to exactly 13.0.0
       (`pillow==13.0.0`), so it cannot move without a newer Home Assistant; the system does not
-      depend on it directly. The flaw is an integer overflow in ImageMath's integer divide
-      (DIV_I) and modulo (MOD_I) operators, which guard only against a zero divisor: dividing
-      INT32_MIN by -1 raises a hardware divide trap and crashes the process. It is reached only
-      by running ImageMath's divide or modulo with a -1 operand over a mode "I" image that holds
-      INT32_MIN, for example one decoded from a crafted TIFF; it is a denial of service (a
-      crash), not code execution (CVSS medium, not known to be exploited). A home may have an
-      indoor camera (concept section 20): the integration ring, its libraries ring-doorbell and
-      firebase-messaging, ha-ffmpeg and Home Assistant's camera component import no PIL and call
-      no ImageMath (this system makes no still picture, and Home Assistant would scale one with
-      TurboJPEG), no Python code of the image outside PIL itself names ImageMath (searched in the
-      image on 22 December 2026), stream and go2rtc stay out of the configuration
+      depend on it directly. The flaw is an integer overflow in ImageMath's integer divide (DIV_I)
+      and modulo (MOD_I) operators, which guard only against a zero divisor: dividing INT32_MIN by
+      -1 raises a hardware divide trap and crashes the process. It is reached only by running
+      ImageMath's divide or modulo with a -1 operand over a mode "I" image that holds INT32_MIN, for
+      example one decoded from a crafted TIFF; it is a denial of service (a crash), not code
+      execution (CVSS medium, not known to be exploited). A home may have an indoor camera (concept
+      section 20): the integration ring, its libraries ring-doorbell and firebase-messaging,
+      ha-ffmpeg and Home Assistant's camera component import no PIL and call no ImageMath (this
+      system makes no still picture, and Home Assistant would scale one with TurboJPEG), no Python
+      code of the image outside PIL itself names ImageMath (searched in the image of 2026.12.3 on 27
+      December 2026), stream and go2rtc stay out of the configuration
       (homeassistant/configuration.yaml), and the system's own code imports no PIL and calls no
       ImageMath (custom_components, tools, sim, ops). Fixed in pillow 13.1.0; removed once Home
       Assistant's image brings pillow 13.1.0 or newer.
-    date: 2026-12-22
+    date: 2026-12-27
     review: 2027-02-22
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
@@ -155,11 +154,12 @@ accepted:
       - GHSA-wj6h-64fc-37mp
       - GO-2026-5972
     reason: >-
-      Packages of Home Assistant's own image, which the system runs as it is published; they
-      change only with a newer Home Assistant, which moves by hand together with the test library
-      and hassfest. Looked at again for the upgrade to 2026.12.2, whose image fixes five of them
-      and adds none. Not analysed one by one; waits for the next Home Assistant upgrade.
-    date: 2026-12-12
+      Packages of Home Assistant's own image, which the system runs as it is published; they change
+      only with a newer Home Assistant, which moves by hand together with the test library and
+      hassfest. Looked at again for the upgrade to 2026.12.3, whose image has the same findings: it
+      fixes none of them and adds none. Not analysed one by one; waits for the next Home Assistant
+      upgrade.
+    date: 2026-12-27
     review: 2027-01-18
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
@@ -176,22 +176,22 @@ accepted:
       - CVE-2026-151042
       - CVE-2026-154752
     reason: >-
-      FFmpeg through 9.1, in the image twice: Alpine's ffmpeg 8.1.3-r0 with its libav* packages,
-      and the FFmpeg 9.0.2 libraries that PyAV bundles (av.libs); neither has a release yet that
-      fixes the filters. Each but the last is a memory error in one of the video and audio filters
+      FFmpeg through 9.1, in the image twice: Alpine's ffmpeg 8.1.3-r0 with its libav* packages, and
+      the FFmpeg 9.0.2 libraries that PyAV bundles (av.libs); neither has a release yet that fixes
+      the filters. Each but the last is a memory error in one of the video and audio filters
       drawgraph, v360, stereo3d, showfreqs, showvolume, removelogo, waveform, headphone and
       dctdnoiz, reached only through a filter graph that names that filter (CVSS 4.0 attack vector
-      local). No Python code of Home Assistant 2026.12.2 or of a package in its image builds a
-      filter graph that names one (searched in the image on 15 December 2026), and the system's
-      own code runs no FFmpeg. A Ring camera's integration (concept section 20) would run it for
-      still pictures of the last recording, with a Ring subscription: it asks Home Assistant's
-      ffmpeg integration for the command, and that names `/bin/false` since 27 December 2026
-      (ffmpeg_bin in homeassistant/configuration.yaml, mounted read-only by compose.yaml;
-      tests/ops/test_tracked_files.py). Tried in the image of 2026.12.2 on that day: ha-ffmpeg
-      gives an empty picture and an empty stream. The live picture does not pass through FFmpeg,
-      and stream and go2rtc, which run it by themselves, stay out of the configuration.
-      CVE-2026-154752 is no filter but the demuxer of ASF files, fixed in Alpine's 8.1.4-r0; it
-      too needs FFmpeg to read a file. Removed once Home Assistant's image brings a fixed FFmpeg.
+      local). No Python code of Home Assistant 2026.12.3 or of a package in its image builds a
+      filter graph that names one (searched in the image on 27 December 2026), and the system's own
+      code runs no FFmpeg. A Ring camera's integration (concept section 20) would run it for still
+      pictures of the last recording, with a Ring subscription: it asks Home Assistant's ffmpeg
+      integration for the command, and that names `/bin/false` since 27 December 2026 (ffmpeg_bin in
+      homeassistant/configuration.yaml, mounted read-only by compose.yaml;
+      tests/ops/test_tracked_files.py). Tried in the image of 2026.12.3 on 27 December 2026:
+      ha-ffmpeg gives an empty picture and an empty stream. The live picture does not pass through
+      FFmpeg, and stream and go2rtc, which run it by themselves, stay out of the configuration.
+      CVE-2026-154752 is no filter but the demuxer of ASF files, fixed in Alpine's 8.1.4-r0; it too
+      needs FFmpeg to read a file. Removed once Home Assistant's image brings a fixed FFmpeg.
     date: 2026-12-27
     review: 2027-01-25
   - scanner: grype
@@ -202,19 +202,19 @@ accepted:
       - GO-2026-7051
       - GO-2026-7052
     reason: >-
-      Go's standard library 1.27.4 and golang.org/x/net 0.63.0, both only in /bin/go2rtc, the
-      go2rtc 1.10.0 server of the image (fixed in Go 1.27.5 and x/net 0.64.0): excessive CPU or
-      memory on long hostnames, many RFC 2231 header parameters, many trailers in a reverse proxy
-      and JSON decoding errors. Only Home Assistant's go2rtc integration starts that binary, and
-      the configuration leaves it out (homeassistant/configuration.yaml, without default_config,
-      the one integration that depends on it; tests/ops/test_tracked_files.py); in Home Assistant
-      2026.12.2 no integration this system loads depends on go2rtc or starts it (searched in the
-      image on 16 December 2026), also not the camera's: ring depends on ffmpeg alone, camera on
-      http and web_rtc (their manifests, read on 22 December 2026), and the live picture of a
-      Ring camera goes over WebRTC between the browser and Ring. The system's own code runs no
-      Go. Removed once Home
-      Assistant's image brings a go2rtc built with the fixed Go.
-    date: 2026-12-22
+      Go's standard library 1.27.4 and golang.org/x/net 0.63.0, both only in /bin/go2rtc, the go2rtc
+      1.10.0 server of the image (fixed in Go 1.27.5 and x/net 0.64.0): excessive CPU or memory on
+      long hostnames, many RFC 2231 header parameters, many trailers in a reverse proxy and JSON
+      decoding errors. Only Home Assistant's go2rtc integration starts that binary, and the
+      configuration leaves it out (homeassistant/configuration.yaml, without default_config, the one
+      integration that depends on it; tests/ops/test_tracked_files.py); in Home Assistant 2026.12.3
+      no integration this system loads depends on go2rtc or starts it (searched in the image on 16
+      December 2026; 2026.12.3 changes no manifest's `dependencies` and has the same go2rtc
+      1.10.0), also not the camera's: ring depends on ffmpeg alone, camera on http and web_rtc (their
+      manifests, read on 22 December 2026), and the live picture of a Ring camera goes over WebRTC
+      between the browser and Ring. The system's own code runs no Go. Removed once Home Assistant's
+      image brings a go2rtc built with the fixed Go.
+    date: 2026-12-27
     review: 2027-02-01
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
@@ -229,24 +229,24 @@ accepted:
       auth_to_local mapping of principals from a trusted foreign realm: each is the side of a
       Kerberos server or of a service that accepts Kerberos tickets. The image has no KDC and
       nothing in it accepts Kerberos; the library is there for BIND's bind-libs and bind-tools,
-      which link it for GSS-TSIG (nsupdate), and no Python package nor any code of Home
-      Assistant 2026.12.2 links or runs them (searched in the image on 16 December 2026). Removed
-      once Home Assistant's image brings a fixed krb5.
-    date: 2026-12-16
+      which link it for GSS-TSIG (nsupdate), and no Python package nor any code of Home Assistant
+      2026.12.3 links or runs them (searched in the image on 27 December 2026). Removed once Home
+      Assistant's image brings a fixed krb5.
+    date: 2026-12-27
     review: 2027-02-01
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
       - CVE-2026-155441
     reason: >-
-      MIT Kerberos, Alpine's krb5-libs 1.22.2-r1 (fixed upstream in 1.22.5): an authenticated
-      client makes kadmind, the Kerberos administration server, free an invalid pointer during a
-      password change. The image has no kadmind, kadmin or KDC (krb5-libs holds only libraries;
-      checked in the image on 21 December 2026), nothing in it serves Kerberos administration,
-      and the libraries are there for BIND's bind-libs and bind-tools, which no Python package
-      nor any code of Home Assistant 2026.12.2 links or runs. Removed once Home Assistant's
-      image brings a fixed krb5.
-    date: 2026-12-21
+      MIT Kerberos, Alpine's krb5-libs 1.22.2-r1 (fixed upstream in 1.22.5): an authenticated client
+      makes kadmind, the Kerberos administration server, free an invalid pointer during a password
+      change. The image has no kadmind, kadmin or KDC (krb5-libs holds only libraries; checked in
+      the image on 21 December 2026, and 2026.12.3 has the same Alpine packages), nothing in it
+      serves Kerberos administration, and the libraries are there for BIND's bind-libs and
+      bind-tools, which no Python package nor any code of Home Assistant 2026.12.3 links or runs.
+      Removed once Home Assistant's image brings a fixed krb5.
+    date: 2026-12-27
     review: 2027-02-22
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
@@ -261,31 +261,32 @@ accepted:
       - GHSA-x24x-6cph-g679
     reason: >-
       orjson 3.13.0 in the image's site-packages, matched by its name (no fixed release): keys of
-      colliding hashes mixed up by loads(), and heap overflows of the compact serializer when a
-      list of strings and numbers or nested arrays are written. The same flaws as pip-audit's
-      orjson entry above. The image's orjson is installed but never loaded: meteorjson-orjson's
-      startup file puts a finder first on sys.meta_path that answers every `import orjson`, and
+      colliding hashes mixed up by loads(), and heap overflows of the compact serializer when a list
+      of strings and numbers or nested arrays are written. The same flaws as pip-audit's orjson
+      entry above. The image's orjson is installed but never loaded: meteorjson-orjson's startup
+      file puts a finder first on sys.meta_path that answers every `import orjson`, and
       `orjson.orjson`, with meteorjson 3.13.0, Trail of Bits' fork, whose release fixes the key
       collisions and checks the output's capacity before each write (its CHANGELOG; array_close
-      reserves before it writes). Checked in the image on 20 December 2026: Home Assistant starts
-      as `python3 -P -m homeassistant`, which processes the startup file, and `import orjson`
-      there gives meteorjson. Removed once Home Assistant's image no longer brings orjson 3.13.0.
-    date: 2026-12-20
+      reserves before it writes). Checked in the image on 27 December 2026: Home Assistant starts as
+      `python3 -P -m homeassistant`, which processes the startup file, and `import orjson` there
+      gives meteorjson. Removed once Home Assistant's image no longer brings orjson 3.13.0.
+    date: 2026-12-27
     review: 2027-02-01
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
       - GHSA-26xg-pprf-xrpv
     reason: >-
-      zeep before 5.0.0 (CVE-2026-150361, advisory of 22 December 2026): its check of a signature
-      in a SOAP message (zeep.wsse.signature) accepts a message whose signed part was moved and
-      another body put in. Two of Home Assistant's integrations bring zeep: onvif (through
-      onvif-zeep-async 4.3.0 and onvif_parsers 3.3.1) and noaa_tides (through noaa-coops 0.4.0).
-      Read on 23 December 2026: none of them uses a signature (onvif names itself to a camera by
-      user name and password, zeep.wsse.username), so the flawed check never runs. The system
-      sets up neither and its own code does not use zeep. onvif-zeep-async and noaa-coops allow
-      no zeep 5 yet; removed once Home Assistant's image brings zeep 5.0.0 or newer.
-    date: 2026-12-23
+      zeep before 5.0.0 (CVE-2026-150361, advisory of 22 December 2026): its check of a signature in
+      a SOAP message (zeep.wsse.signature) accepts a message whose signed part was moved and another
+      body put in. Two of Home Assistant's integrations bring zeep: onvif (through onvif-zeep-async
+      4.3.0 and onvif_parsers 3.3.1) and noaa_tides (through noaa-coops 0.4.0). Read on 23 December
+      2026, and 2026.12.3 changes neither integration: none of them uses a signature (onvif names
+      itself to a camera by user name and password, zeep.wsse.username), so the flawed check never
+      runs. The system sets up neither and its own code does not use zeep. onvif-zeep-async and
+      noaa-coops allow no zeep 5 yet; removed once Home Assistant's image brings zeep 5.0.0 or
+      newer.
+    date: 2026-12-27
     review: 2027-02-22
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
@@ -298,17 +299,17 @@ accepted:
       BusyBox, Alpine's busybox, busybox-binsh and ssl_client 1.37.0-r31 (fixed in 1.37.0-r33 to
       r35, which Alpine 3.24 has on 20 December 2026): a heap overflow in wget's resume of an FTP
       download from a server that lies about the size, a use-after-free in awk's sub() when the
-      program's own regex argument changes the replacement, and two memory errors of the ash
-      shell from a crafted script, one in field splitting when an internal escape byte ends a
-      region and one an unbounded recursion of shell functions. The image's /bin/sh is
-      BusyBox's ash; Home Assistant's service and finish scripts are bash (bashio), the health
-      check of compose.yaml is a fixed command (curl and grep), and the configuration has neither
-      shell_command nor command_line. No Python code of Home Assistant 2026.12.2 or of a package
-      in its image runs wget or awk (searched in the image on 20 December 2026), nothing fetches
-      over FTP, and no script takes its text from outside or defines a recursive function. Home
-      Assistant 2026.12.3 (19 December 2026) still has 1.37.0-r31. Removed once Home Assistant's
-      image brings a fixed BusyBox.
-    date: 2026-12-20
+      program's own regex argument changes the replacement, and two memory errors of the ash shell
+      from a crafted script, one in field splitting when an internal escape byte ends a region and
+      one an unbounded recursion of shell functions. The image's /bin/sh is BusyBox's ash; Home
+      Assistant's service and finish scripts are bash (bashio), the health check of compose.yaml is
+      a fixed command (curl and grep), and the configuration has neither shell_command nor
+      command_line. No Python code of Home Assistant 2026.12.3 or of a package in its image runs
+      wget or awk (searched in the image on 27 December 2026), nothing fetches over FTP, and no
+      script takes its text from outside or defines a recursive function. Home Assistant 2026.12.3
+      (19 December 2026) still has 1.37.0-r31. Removed once Home Assistant's image brings a fixed
+      BusyBox.
+    date: 2026-12-27
     review: 2027-02-08
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
@@ -316,25 +317,24 @@ accepted:
       - CVE-2026-154739
       - CVE-2026-154740
     reason: >-
-      SQLite through 3.55.0 built with FTS5, Alpine's sqlite-libs 3.53.4-r0, which Python's
-      sqlite3 module loads and which has FTS5 built in; no fixed release exists yet (3.55.0 of
-      7 December 2026 is the newest). Both are heap overflows of FTS5 full-text tables: a NEAR
-      query on a table with pages of 65536 bytes, and a prefix query on a malformed index, so
-      they need SQL that someone else chooses or a crafted database file that is then searched
-      with MATCH. The recorder's database is the only one this system has in Home Assistant. No
-      Python code of Home Assistant 2026.12.2 or of a package in its image makes or searches an
-      FTS5 table (searched in the image on 24 December 2026; the only code that writes a MATCH
-      query for SQLite is SQLAlchemy's own compiler, for an operator that the recorder, the
-      history and the logbook do not use),
-      and the system's own code in the container (custom_components, tools) uses no SQLite.
-      Nobody signed in can send SQL: only the integration sql takes a query, the configuration
-      does not have it (homeassistant/configuration.yaml, homeassistant/packages), and only an
-      administrator, who controls Home Assistant anyway, could add it. A database comes from
-      outside only in a backup that the owner restores, which also brings Home Assistant's
-      whole state, its other custom_components included: whoever could forge one would run code
-      there without this flaw. Home Assistant 2026.12.3 (19 December 2026) still has 3.53.4-r0.
-      Removed once Home Assistant's image brings a fixed SQLite.
-    date: 2026-12-24
+      SQLite through 3.55.0 built with FTS5, Alpine's sqlite-libs 3.53.4-r0, which Python's sqlite3
+      module loads and which has FTS5 built in; no fixed release exists yet (3.55.0 of 7 December
+      2026 is the newest). Both are heap overflows of FTS5 full-text tables: a NEAR query on a table
+      with pages of 65536 bytes, and a prefix query on a malformed index, so they need SQL that
+      someone else chooses or a crafted database file that is then searched with MATCH. The
+      recorder's database is the only one this system has in Home Assistant. No Python code of Home
+      Assistant 2026.12.3 or of a package in its image makes or searches an FTS5 table (searched in
+      the image on 27 December 2026; the only code that writes a MATCH query for SQLite is
+      SQLAlchemy's own compiler, for an operator that the recorder, the history and the logbook do
+      not use), and the system's own code in the container (custom_components, tools) uses no
+      SQLite. Nobody signed in can send SQL: only the integration sql takes a query, the
+      configuration does not have it (homeassistant/configuration.yaml, homeassistant/packages), and
+      only an administrator, who controls Home Assistant anyway, could add it. A database comes from
+      outside only in a backup that the owner restores, which also brings Home Assistant's whole
+      state, its other custom_components included: whoever could forge one would run code there
+      without this flaw. Home Assistant 2026.12.3 (19 December 2026) still has 3.53.4-r0. Removed
+      once Home Assistant's image brings a fixed SQLite.
+    date: 2026-12-27
     review: 2027-02-15
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
@@ -361,16 +361,16 @@ accepted:
       (-111483) and wolfSSL (-115528); it has OpenSSL. The others need libcurl's multi interface
       with an OpenSSL provider (-111878, -111952), a TLS session shared between two schemes
       (-111950), curl -O -J (-111951), a handle used again after a failed redirect or for mail
-      (-111954, -125700), or an upload by SCP (-124334) and HTTP/3 through an HTTPS proxy
-      (-125701), neither of which Alpine's curl is built with.
-      The one use in this system is the health check of compose.yaml: curl asks 127.0.0.1 for
-      one file, over plain HTTP, following no redirect, with no name, password or proxy, and throws
-      the answer away. Searched in the image on 26 December 2026: only git and pianobar are linked
-      with Alpine's libcurl, and nothing this system sets up runs either; bashio's scripts call
-      curl for the Supervisor, which a container without it does not have; no Python code of Home
+      (-111954, -125700), or an upload by SCP (-124334) and HTTP/3 through an HTTPS proxy (-125701),
+      neither of which Alpine's curl is built with. The one use in this system is the health check
+      of compose.yaml: curl asks 127.0.0.1 for one file, over plain HTTP, following no redirect,
+      with no name, password or proxy, and throws the answer away. Searched in the image on 26
+      December 2026, and 2026.12.3 has the same Alpine packages: only git and pianobar are linked
+      with Alpine's libcurl, and nothing this system sets up runs either; bashio's scripts call curl
+      for the Supervisor, which a container without it does not have; no Python code of Home
       Assistant runs curl. (yt-dlp could, when told to, and curl_cffi brings a library of its own,
       which is not this package.) Removed once Home Assistant's image brings curl 8.24.0 or newer.
-    date: 2026-12-26
+    date: 2026-12-27
     review: 2027-01-25
   - scanner: grype
     where: eclipse-mosquitto
