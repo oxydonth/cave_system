@@ -24,6 +24,8 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+import requests
+from aiohttp import ClientConnectionError
 from homeassistant.components.climate import DATA_COMPONENT as CLIMATE_COMPONENT
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STOP
@@ -100,7 +102,6 @@ from .days_off import KEY as DAYS_OFF
 from .days_off_feature import DaysOffFeature
 from .driver import (
     DEFAULT_STEP,
-    PROBLEM_STATUSES,
     Availability,
     Command,
     Feed,
@@ -302,6 +303,23 @@ def _refused(key: str) -> ServiceValidationError:
 
 def _none() -> None:
     """The first-start value of a hook that returns nothing."""
+
+
+# What a command's call raises when there was no connection or no answer in time (section 5.5). An
+# answer that is an error, such as an HTTP status, is not among them: that is a refusal.
+_NO_ANSWER: Final = (
+    TimeoutError,
+    ConnectionError,
+    ClientConnectionError,
+    requests.exceptions.ConnectionError,
+    requests.exceptions.Timeout,
+    requests.exceptions.ChunkedEncodingError,  # the connection went in the middle of the answer
+)
+
+
+def _no_answer(err: Exception) -> bool:
+    """Whether a command failed on the way: raised as such, or by an integration ``from`` it."""
+    return isinstance(err, _NO_ANSWER) or isinstance(err.__cause__, _NO_ANSWER)
 
 
 # After a part failed to say when it is due next, it is asked again this much later; the timer is
@@ -2967,10 +2985,16 @@ class HeatingRuntime:
                 {ATTR_ENTITY_ID: driver.entity_id, **command.data},
                 blocking=True,
             )
-        except Exception as err:  # any refusal makes the thermostat blocked
+        except Exception as err:  # without an answer it is sent again, else it is a refusal
             if self.drivers.get(driver.entity_id) is not driver:
                 return
-            if driver.on_refused(dt_util.utcnow(), str(err) or type(err).__name__, command):
+            reason = str(err) or type(err).__name__
+            if _no_answer(err):
+                driver.on_no_answer(dt_util.utcnow(), command)
+                _LOGGER.warning(
+                    "%s: no answer to %s: %s", driver.entity_id, command.service, reason
+                )
+            elif driver.on_refused(dt_util.utcnow(), reason, command):
                 _LOGGER.warning("%s refused %s: %s", driver.entity_id, command.service, err)
             else:
                 _LOGGER.info(
@@ -2980,6 +3004,8 @@ class HeatingRuntime:
                     err,
                 )
             self._evaluate()
+        else:
+            driver.on_answered()
 
     def _call(
         self,
@@ -3469,10 +3495,10 @@ class HeatingRuntime:
         if room.error is not None:
             messages.append(say("room_failed", error=room.error))
         for driver in room.drivers:
-            status = driver.status(now)
+            status = driver.problem(now)
             if driver.availability is Availability.UNSEEN:
                 continue
-            if status in PROBLEM_STATUSES:
+            if status is not None:
                 if driver.disagreeing:
                     message = say(
                         "disagreeing",

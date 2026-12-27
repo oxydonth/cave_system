@@ -252,10 +252,10 @@ healthy.
 
 **An entity ID that is taken.** A heating room whose id is `garage` makes
 `binary_sensor.cave_garage_problem` too (and one whose id is `costs` makes
-`binary_sensor.cave_costs_problem`). The entity that starts second gets `_2`, and the card and
-the notifications package then show the other. `cave_garage` raises a repair notice when one of
-its entities did not get its ID; give the heating room another id. Nothing refuses such a room
-id yet; it is an open point for `cave_heating`'s validator.
+`binary_sensor.cave_costs_problem`). The entity that starts second gets `_2`, and the door's
+card then shows the other. The notifications package tells them apart by their integration, so both
+problems are still told. Such a room id stays allowed (concept section 13.5); `cave_garage` raises a
+repair notice when one of its entities did not get its ID; give the heating room another id.
 
 **A clock put back while Home Assistant runs** (issue #255). A moment reckoned from the clock that
 was ahead comes later by the step, for example the alert about a door left open. This is accepted: a
