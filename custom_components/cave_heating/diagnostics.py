@@ -13,8 +13,9 @@ who is at home, and when the home is or was empty:
 * the targets that follow from them, since an away or a holiday temperature as a room's target
   says which of the two it is: each room's decided target, the target wanted from each
   thermostat, the ones queued for it and last confirmed, and the target the sensor correction
-  saw last. The rooms' comfort and eco temperatures, an override's or a boost's temperature
-  and the away and holiday temperatures as settings stay;
+  saw last; and since when a room is sent the full target of a warm-up (concept section 5.13).
+  The rooms' comfort and eco temperatures, an override's or a boost's temperature and the away
+  and holiday temperatures as settings stay;
 * the holiday's moments (concept section 5.11): whether one is set, its dates, those read from
   the calendar, and when a warm-up for a return began;
 * whether somebody on the way home has the rooms warmed, and until when (concept section 5.21);
@@ -60,7 +61,8 @@ if TYPE_CHECKING:
 
 # Left out wherever they appear. What the sensor correction remembers from before a setback says
 # that the home is away or on holiday now (it is also in the room's stored state), and the target
-# it saw last is the away or the holiday temperature then.
+# it saw last is the away or the holiday temperature then. What the full target keeps says since
+# when the room is warmed for people, or that it was set back.
 TO_REDACT = frozenset(
     {
         "presence",
@@ -69,6 +71,9 @@ TO_REDACT = frozenset(
         "away_noted",
         "waiting_for_home",
         "before_setback",
+        "lowered",
+        "full_report",
+        "paused_until",
         "last_target",
         "on_our_way",
     }
@@ -79,7 +84,9 @@ DECISION_REDACT = frozenset({"target", "preset", "reason"})
 # Left out of each thermostat, and of what is wanted from it: the targets sent to it.
 THERMOSTAT_REDACT = frozenset({"queue", "last_confirmed"})
 WANT_REDACT = frozenset({"target"})
-CORRECTION_REDACT = frozenset({"holding"})
+# What the correction adds now is the whole ``sensor_correction_max`` in a warm-up at full power
+# only, and depends on the room's target where the thermostats' range cuts it.
+CORRECTION_REDACT = frozenset({"holding", "applied"})
 HOLIDAY_REDACT = frozenset({"armed", "start", "end", "spans", "done", "told", "begun"})
 # The airing reminder's days: a day that waited says nobody was home (concept section 5.14, A8).
 AIRING_REDACT = frozenset({"judged", "waiting", "last", "sent_at"})
