@@ -1,0 +1,19 @@
+# A full sample for tests/ops/test_validators.py, after the example of docs/tv.md. Invented values; the room and
+# the lamp are the demo's (sim/demo).
+version: 1
+name: Living room TV
+room: living_room
+tv: media_player.living_room_tv
+cast: media_player.living_room_cast
+notify: notify.living_room_tv
+receiver: false
+off_when_leaving: true
+welcome:
+  playlist: "example-playlist_"
+  starts: ["example-id_", "example-2__", "example-3__"]
+  from: "17:00"
+  until: "21:00"
+  volume: 25
+film_lamp:
+  lamp: wohnzimmer_lampe
+  apps: ["YouTube", "Prime Video"]
