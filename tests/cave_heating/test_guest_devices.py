@@ -169,6 +169,10 @@ OWN, MAKERS = "02:00:00:aa:00:01", "00:00:5e:00:53:01"
         ("Ottilies-Handy", MAKERS, True),
         # Names that say something else, whatever the address.
         ("Quirins-MacBook-Pro", OWN, False),
+        ("MacBookAir", OWN, False),
+        ("Quirins-MBP", OWN, False),
+        ("Chromebook", OWN, False),
+        ("Surface-Pro-9", OWN, False),
         ("iMac", OWN, False),
         ("iPad", OWN, False),
         ("LAPTOP-7QK2", OWN, False),

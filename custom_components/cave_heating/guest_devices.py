@@ -103,6 +103,7 @@ OTHER_WORDS: Final = frozenset(
         "cam",
         "camera",
         "canon",
+        "chromebook",
         "chromecast",
         "console",
         "desktop",
@@ -125,10 +126,10 @@ OTHER_WORDS: Final = frozenset(
         "laptop",
         "lexmark",
         "mac",
-        "macbook",
         "macmini",
         "matebook",
         "matepad",
+        "mbp",
         "nas",
         "nintendo",
         "notebook",
@@ -145,6 +146,7 @@ OTHER_WORDS: Final = frozenset(
         "server",
         "sonos",
         "steckdose",
+        "surface",
         "tab",
         "tablet",
         "tasmota",
@@ -156,6 +158,9 @@ OTHER_WORDS: Final = frozenset(
         "xerox",
     }
 )
+# The beginning of a word that says "something else", where names run on: "MacBookAir",
+# "shellyplugsg3-...".
+OTHER_STARTS: Final = ("macbook", "shelly")
 # Makers that, alone or beside a phone's word, leave a name as common as the word itself.
 MAKERS: Final = frozenset({"apple", "google", "samsung", "xiaomi"})
 _WORD: Final = re.compile(r"[^\W\d_]+|\d+")
@@ -183,8 +188,7 @@ def says(name: str) -> bool | None:
     if _PLACEHOLDER.fullmatch(lower):
         return None
     words = _words(lower)
-    # Shelly's names run on: "shellyplugsg3-...".
-    if any(word in OTHER_WORDS or word.startswith("shelly") for word in words):
+    if any(word in OTHER_WORDS or word.startswith(OTHER_STARTS) for word in words):
         return False
     numbered = any(
         word in NUMBERED and after.isdigit() for word, after in itertools.pairwise(words)
