@@ -40,7 +40,10 @@ def test_the_images_are_scanned_and_codeql_s_verdict_can_read_main_s_alerts():
     runs = [s.get("run", "") for s in SCAN["jobs"]["images"]["steps"]]
     assert "uv run --locked python -m security.scan images" in runs
     [verdict] = [s for s in SCAN["jobs"]["codeql"]["steps"] if s.get("name") == "Verdict"]
-    assert verdict["env"]["GH_TOKEN"] == "${{ github.token }}"
+    # The token is given to a pull request's run only, which compares with main's alerts.
+    assert verdict["env"]["GH_TOKEN"] == (
+        "${{ github.event_name == 'pull_request' && github.token || '' }}"
+    )
     assert SCAN["jobs"]["codeql"]["permissions"]["security-events"] == "write"
 
 

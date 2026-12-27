@@ -159,7 +159,7 @@ jobs:
       - name: Verdict
         if: ${{ !cancelled() }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           args=()
           for sarif in "${RUNNER_TEMP}"/codeql/*.sarif; do

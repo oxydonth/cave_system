@@ -2430,7 +2430,15 @@ and what the base's verdict says as well is counted ("main has too") and does no
 |---|---|
 | `dependencies` | pip-audit over the base's `uv.lock`, when its packages differ; a digest pin that the base has too does not fail either |
 | `images` | For a pinned image that the base names too, what was just found. Another image of the base is pulled and scanned, and the base's simulator image is built from the base's files and scanned. A pull request that changes none of `compose.yaml`, `compose.sim.yaml`, `sim/`, `pyproject.toml`, `uv.lock`, `security/` and `.github/` is not scanned at all: its images are `main`'s |
-| `codeql` | `main`'s alerts in code scanning, open and dismissed, as old as the last daily run |
+| `codeql` | `main`'s alerts in code scanning, open and dismissed |
+
+Only `main` counts as a base: a pull request into another branch is judged in full, since moving
+it to `main` later starts no new run. A finding is the base's only if the pull request adds
+nothing to it: CodeQL's rule at more places of a file than `main` has alerts there, or a known
+vulnerability in a package of an image that did not have it there, is the pull request's. A rule
+that the accepted list names for a file is accepted at every place of that file, and a
+vulnerability named for an image in every package of it. `main`'s alerts are as old as its last
+daily run, so a finding fixed on `main` that day and brought back before the next run passes.
 
 The base's accepted list judges the base: a finding taken off the list, an entry left behind by a
 fix and a new review date in the past are the pull request's. An entry that is past its review

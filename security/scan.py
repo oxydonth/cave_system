@@ -43,8 +43,9 @@ import tempfile
 import tomllib
 import urllib.error
 import urllib.request
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -82,6 +83,27 @@ class Finding:
     scanner: str
     where: str
     id: str
+    places: int = field(default=1, compare=False)
+    """CodeQL: at how many places of the file the rule reports."""
+    packages: frozenset[str] = field(default=frozenset(), compare=False)
+    """Grype: the image's packages that have the vulnerability."""
+
+    def covers(self, other: Finding) -> bool:
+        """``other``, the same scanner, place and identifier, brings nothing more than this."""
+        return other.places <= self.places and other.packages <= self.packages
+
+
+def merged(*groups: Iterable[Finding]) -> set[Finding]:
+    """The union of findings; of two that are equal, the places and packages of both."""
+    found: dict[Finding, Finding] = {}
+    for finding in (f for group in groups for f in group):
+        known = found.get(finding, finding)
+        found[finding] = replace(
+            finding,
+            places=max(known.places, finding.places),
+            packages=known.packages | finding.packages,
+        )
+    return set(found.values())
 
 
 @dataclass(frozen=True)
@@ -107,23 +129,35 @@ def pip_audit_findings(report: Mapping[str, Any]) -> set[Finding]:
 
 
 def grype_findings(where: str, report: Mapping[str, Any]) -> set[Finding]:
-    """The findings of a Grype JSON report of the image ``where``, "High" and "Critical" only."""
-    return {
-        Finding("grype", where, str(match["vulnerability"]["id"]))
+    """The findings of a Grype JSON report of the image ``where``, "High" and "Critical" only,
+    each with the packages that have it."""
+
+    def packages(match: Mapping[str, Any]) -> frozenset[str]:
+        artifact = match.get("artifact") or {}
+        name = artifact.get("name")
+        return frozenset({f"{artifact.get('type', '')}:{name}"}) if name else frozenset()
+
+    return merged(
+        Finding("grype", where, str(match["vulnerability"]["id"]), packages=packages(match))
         for match in report.get("matches", [])
         if match["vulnerability"].get("severity") in SEVERITIES
-    }
+    )
 
 
 def codeql_findings(sarif: Mapping[str, Any]) -> set[Finding]:
-    """The findings of a CodeQL SARIF file: each rule once per file it reports."""
-    found: set[Finding] = set()
+    """The findings of a CodeQL SARIF file: each rule once per file it reports, with the number
+    of places there. A place is one alert of code scanning: it has its own fingerprint."""
+    places: dict[tuple[str, str], set[str]] = {}
     for run in sarif.get("runs", []):
         for result in run.get("results", []):
             locations = result.get("locations") or [{}]
-            uri = locations[0].get("physicalLocation", {}).get("artifactLocation", {}).get("uri")
-            found.add(Finding("codeql", str(uri or "?"), str(result.get("ruleId", "?"))))
-    return found
+            physical = locations[0].get("physicalLocation", {})
+            uri = physical.get("artifactLocation", {}).get("uri")
+            fingerprint = result.get("partialFingerprints", {}).get("primaryLocationLineHash")
+            places.setdefault((str(uri or "?"), str(result.get("ruleId", "?"))), set()).add(
+                str(fingerprint or sorted(physical.get("region", {}).items()))
+            )
+    return {Finding("codeql", uri, rule, places=len(seen)) for (uri, rule), seen in places.items()}
 
 
 # ------------------------------------------------------------------------ the accepted findings
@@ -228,27 +262,31 @@ class BaseUnknown(Exception):
 @dataclass(frozen=True)
 class Base:
     """The base of the pull request that is checked out in ``root``: GitHub checks out the merge
-    of the pull request into its base, the commit ``merge``, whose first parent is the base."""
+    of the pull request into its base, the commit ``merge``, whose first parent is the base, the
+    head of ``branch``. Only ``main`` counts as a base: what another branch has is not main's,
+    and a pull request moved to ``main`` later starts no new run."""
 
     root: Path
     merge: str
+    branch: str
 
     def _git(self, *arguments: str) -> str:
         try:
             done = subprocess.run(  # noqa: S603 - git with this module's own arguments
                 ["git", "-C", str(self.root), *arguments],  # noqa: S607
                 capture_output=True,
-                text=True,
                 check=True,
             )
         except (OSError, subprocess.CalledProcessError) as error:
             raise BaseUnknown(f"git {arguments[0]} failed") from error
-        return done.stdout.strip()
+        return done.stdout.decode("utf-8", "surrogateescape")
 
     def _require_merge(self) -> None:
+        if self.branch != "main":
+            raise BaseUnknown("the pull request's base is not main")
         # Any other commit's first parent is not the base: a branch's own merge of main would
         # pass the branch's earlier findings off as main's.
-        if not self.merge or self._git("rev-parse", "HEAD") != self.merge:
+        if not self.merge or self._git("rev-parse", "HEAD").strip() != self.merge:
             raise BaseUnknown("the checkout is not the pull request's merge commit")
         self._git("rev-parse", "--verify", "--quiet", "HEAD^2")
 
@@ -258,7 +296,9 @@ class Base:
 
     def changed(self) -> list[str]:
         self._require_merge()
-        return self._git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD").splitlines()
+        # -z: without it git quotes unusual names, which then match no path.
+        names = self._git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD")
+        return [name for name in names.split("\0") if name]
 
     def unpack(self, target: Path) -> None:
         """The base's files into the directory ``target``."""
@@ -281,12 +321,15 @@ BaseFindings = Callable[[], tuple[set[Finding], list[Entry]]]
 
 
 def subtract(verdict: Verdict, base: Verdict) -> Verdict:
-    """``verdict`` with what ``base`` says as well set apart."""
+    """``verdict`` with what ``base`` says as well set apart. A finding at more places, or in
+    more packages, than the base has it is not the base's."""
+    theirs = {f: f for f in base.unaccepted}
+    inherited = [f for f in verdict.unaccepted if f in theirs and theirs[f].covers(f)]
     return Verdict(
-        unaccepted=[f for f in verdict.unaccepted if f not in base.unaccepted],
+        unaccepted=[f for f in verdict.unaccepted if f not in inherited],
         accepted=verdict.accepted,
         problems=[p for p in verdict.problems if p not in base.problems],
-        inherited=[f for f in verdict.unaccepted if f in base.unaccepted],
+        inherited=inherited,
         inherited_problems=[p for p in verdict.problems if p in base.problems],
         compared=True,
     )
@@ -503,9 +546,10 @@ class Grype:
 
 
 def images(
-    scanner: Grype, base: Base | None = None, public_log: bool = False, root: Path = ROOT
+    scanner: Grype, base: Base | None = None, public_log: bool = False, root: Path | None = None
 ) -> int:
     """Grype over every image of compose.yaml and the simulator image, then the verdict."""
+    root = root or ROOT
     if base is not None:
         try:
             changed = base.changed()
@@ -527,21 +571,21 @@ def images(
         reference: scanner.image(reference)
         for reference in image_references((root / "compose.yaml").read_text(encoding="utf-8"))
     }
-    found = set().union(*of_image.values(), scanner.built(root, "cave-sim:local"))
+    found = merged(*of_image.values(), scanner.built(root, "cave-sim:local"))
 
     def of_the_base(pull: Base) -> tuple[set[Finding], list[Entry]]:
         entries = pull.accepted()
         compose = pull.show("compose.yaml")
         try:
-            theirs: set[Finding] = set()
+            theirs: list[set[Finding]] = []
             for reference in image_references(compose):
                 # The same pinned reference is the same image: its findings are known already.
                 known = of_image.get(reference)
-                theirs |= scanner.image(reference) if known is None else known
+                theirs.append(scanner.image(reference) if known is None else known)
             context = scanner.scratch / "base"
             context.mkdir()
             pull.unpack(context)
-            theirs |= scanner.built(context, "cave-sim:base")
+            theirs.append(scanner.built(context, "cave-sim:base"))
         except (
             OSError,
             ValueError,
@@ -552,7 +596,7 @@ def images(
             subprocess.SubprocessError,
         ) as error:
             raise BaseUnknown("the base's images could not be scanned") from error
-        return theirs, entries
+        return merged(*theirs), entries
 
     return verdict_command(
         found,
@@ -565,7 +609,8 @@ def images(
 # ------------------------------------------------------------------------------- code scanning
 def main_alerts(repository: str, branch: str) -> set[Finding]:
     """The CodeQL findings of ``branch`` from the repository's code scanning (``gh``, which needs
-    ``GH_TOKEN``), the dismissed ones included and the fixed ones not."""
+    ``GH_TOKEN``), the dismissed ones included and the fixed ones not; each rule once per file,
+    with the number of its alerts there."""
     url = (
         f"repos/{repository}/code-scanning/alerts"
         f"?ref=refs/heads/{branch}&tool_name=CodeQL&per_page=100"
@@ -584,7 +629,8 @@ def main_alerts(repository: str, branch: str) -> set[Finding]:
     rows = [line.split("\t") for line in done.stdout.splitlines() if line]
     if not rows:
         raise BaseUnknown("main has no code scanning alerts to compare with")
-    return {Finding("codeql", path or "?", rule) for state, rule, path in rows if state != "fixed"}
+    alerts = Counter((path or "?", rule) for state, rule, path in rows if state != "fixed")
+    return {Finding("codeql", path, rule, places=n) for (path, rule), n in alerts.items()}
 
 
 # ---------------------------------------------------------------------------------- the digests
@@ -729,7 +775,8 @@ def main(argv: list[str] | None = None) -> int:
 
     pull = None
     if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
-        pull = Base(ROOT, os.environ.get("GITHUB_SHA", ""))
+        sha, branch = os.environ.get("GITHUB_SHA", ""), os.environ.get("GITHUB_BASE_REF", "")
+        pull = Base(ROOT, sha, branch)
     public_log = os.environ.get("GITHUB_ACTIONS") == "true"
 
     if arguments.command == "dependencies":
@@ -755,7 +802,8 @@ def main(argv: list[str] | None = None) -> int:
     for given in arguments.grype:
         where, _, file = given.partition("=")
         ran.append("grype")
-        findings |= grype_findings(where, json.loads(Path(file).read_text(encoding="utf-8")))
+        report_ = json.loads(Path(file).read_text(encoding="utf-8"))
+        findings = merged(findings, grype_findings(where, report_))
     for sarif in arguments.codeql:
         ran.append("codeql")
         findings |= codeql_findings(json.loads(sarif.read_text(encoding="utf-8")))
@@ -767,7 +815,7 @@ def main(argv: list[str] | None = None) -> int:
             raise BaseUnknown("result files say nothing about the base")
         entries = base.accepted()
         repository = os.environ.get("GITHUB_REPOSITORY", "")
-        return main_alerts(repository, os.environ.get("GITHUB_BASE_REF", "")), entries
+        return main_alerts(repository, base.branch), entries
 
     return verdict_command(
         findings,

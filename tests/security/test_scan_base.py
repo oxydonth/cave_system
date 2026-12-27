@@ -182,13 +182,13 @@ def pull_request(root: Path, base: dict[str, str], head: dict[str, str]) -> Base
     git(root, "commit", "--quiet", "--allow-empty", "-m", "head")
     git(root, "switch", "--quiet", "main")
     git(root, "merge", "--quiet", "--no-ff", "-m", "merge", "topic")
-    return Base(root, git(root, "rev-parse", "HEAD"))
+    return Base(root, git(root, "rev-parse", "HEAD"), "main")
 
 
 def test_the_base_is_the_first_parent_of_the_merge(tmp_path):
     base = pull_request(tmp_path / "r", {"uv.lock": "old\n"}, {"uv.lock": "new\n", "x/y": "1\n"})
 
-    assert base.show("uv.lock") == "old"
+    assert base.show("uv.lock") == "old\n"
     assert sorted(base.changed()) == ["uv.lock", "x/y"]
     target = tmp_path / "base"
     target.mkdir()
@@ -204,7 +204,7 @@ def test_a_checkout_that_is_not_that_merge_has_no_base(tmp_path, merge):
         merge = git(base.root, "rev-parse", merge)
 
     with pytest.raises(BaseUnknown):
-        Base(base.root, merge).show("a")
+        Base(base.root, merge, "main").show("a")
 
 
 def test_a_commit_that_is_no_merge_has_no_base(tmp_path):
@@ -212,7 +212,143 @@ def test_a_commit_that_is_no_merge_has_no_base(tmp_path):
     git(base.root, "switch", "--quiet", "topic")
 
     with pytest.raises(BaseUnknown):
-        Base(base.root, git(base.root, "rev-parse", "HEAD")).show("a")
+        Base(base.root, git(base.root, "rev-parse", "HEAD"), "main").show("a")
+
+
+@pytest.mark.parametrize("branch", ["release", "refs/heads/main", ""])
+def test_only_main_is_a_base(tmp_path, branch):
+    merged_ = pull_request(tmp_path / "r", {"a": "1\n"}, {"a": "2\n"})
+    base = Base(merged_.root, merged_.merge, branch)
+
+    for ask in (lambda: base.show("a"), base.changed, base.accepted):
+        with pytest.raises(BaseUnknown, match="not main"):
+            ask()
+
+
+@pytest.mark.parametrize("branch", ["release", None])
+def test_into_another_branch_the_images_are_scanned_and_everything_counts(
+    tmp_path, monkeypatch, capsys, branch
+):
+    base = pull_request(tmp_path / "r", {"compose.yaml": compose("a:1")}, {"docs/x.md": "text\n"})
+    sarif = tmp_path / "python.sarif"
+    sarif.write_text(json.dumps(sarif_of(1)))
+    fake_gh(tmp_path, monkeypatch, [row("open", OWN.id, OWN.where)])
+    monkeypatch.setattr(scan, "ROOT", base.root)
+    monkeypatch.setattr(scan, "ACCEPTED", base.root / "security" / "accepted.yaml")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_SHA", base.merge)
+    if branch is None:
+        monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_BASE_REF", branch)
+    scanner = Scanner(tmp_path, {"a:1": {"CVE-1"}})
+    monkeypatch.setattr(scan, "Grype", lambda scratch: scanner)
+
+    assert main(["images"]) == 1
+    assert scanner.asked == ["a:1", "cave-sim:local"]
+    assert main(["verdict", "--codeql", str(sarif)]) == 1
+    assert "the pull request's base is not main" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "name", ["sim/demo/ä/x", "sim/demo/a\tb", 'sim/demo/"q"', "sim/demo/line\nbreak", "sim/ x "]
+)
+def test_an_unusual_name_is_still_a_path_of_the_images(tmp_path, monkeypatch, name):
+    status, scanner = image_case(
+        tmp_path, monkeypatch, ["a:1"], ["a:1"], {"a:1": set()}, changes={name: "1\n"}
+    )
+
+    assert status == 0
+    assert scanner.asked == ["a:1", "cave-sim:local"]
+    merge = git(tmp_path / "r", "rev-parse", "HEAD")
+    assert Base(tmp_path / "r", merge, "main").changed() == [name]
+
+
+def test_an_unusual_name_beside_the_lock_does_not_change_what_pip_audit_compares(
+    tmp_path, monkeypatch
+):
+    result, asked = audit_case(
+        tmp_path, monkeypatch, "1", "1", {"thing==1": {"A-1"}}, {"sim/demo/ä\t": "1\n"}
+    )
+
+    assert result == 0
+    assert asked == [["thing==1"]]
+
+
+def test_a_file_renamed_away_from_the_images_still_counts(tmp_path, monkeypatch):
+    base = pull_request(
+        tmp_path / "r",
+        {"compose.yaml": compose("a:1"), "sim/demo/x": "the same text\n" * 20},
+        {},
+    )
+    git(base.root, "reset", "--quiet", "--hard", "HEAD^1")
+    git(base.root, "switch", "--quiet", "-c", "renames")
+    (base.root / "elsewhere").mkdir()
+    git(base.root, "mv", "sim/demo/x", "elsewhere/x")
+    git(base.root, "commit", "--quiet", "-m", "rename")
+    git(base.root, "switch", "--quiet", "main")
+    git(base.root, "merge", "--quiet", "--no-ff", "-m", "merge", "renames")
+    renamed = Base(base.root, git(base.root, "rev-parse", "HEAD"), "main")
+    monkeypatch.setattr(scan, "ACCEPTED", base.root / "security" / "accepted.yaml")
+    scanner = Scanner(tmp_path, {"a:1": set()})
+
+    assert images(scanner, renamed, True, base.root) == 0
+    assert scanner.asked == ["a:1", "cave-sim:local"]
+
+
+def image_inputs() -> list[str]:
+    """What the images and their scan are made of, read from the files that say so."""
+    dockerfile = (ROOT / "sim" / "Dockerfile").read_text(encoding="utf-8")
+    copied = [
+        source
+        for line in re.findall(r"^COPY (?!--)(.+)$", dockerfile, re.MULTILINE)
+        for source in line.split()[:-1]
+    ]
+    composed = [
+        path.name
+        for path in ROOT.glob("compose*.yaml")
+        if re.search(r"^ +(image|build):", path.read_text(encoding="utf-8"), re.MULTILINE)
+    ]
+    workflow = (ROOT / ".github" / "workflows" / "security-scan.yml").read_text(encoding="utf-8")
+    module = (ROOT / "security" / "scan.py").read_text(encoding="utf-8")
+    read = ["security/scanners.Dockerfile", "security/accepted.yaml", "security/scan.py"]
+    assert "scanners.Dockerfile" in module
+    assert "retry.sh" in module
+    assert "python -m security.scan images" in workflow
+    return [
+        "sim/Dockerfile",
+        "sim/Dockerfile.dockerignore",
+        ".github/workflows/security-scan.yml",
+        ".github/actions/retry.sh",
+        *copied,
+        *composed,
+        *read,
+    ]
+
+
+def test_the_image_inputs_cover_what_the_images_are_made_of():
+    inputs = image_inputs()
+    assert {"pyproject.toml", "uv.lock", "compose.yaml", "compose.sim.yaml"} <= set(inputs)
+    for path in inputs:
+        assert (ROOT / path).exists(), path
+        name = f"{path}/x" if (ROOT / path).is_dir() else path
+        assert any(
+            name == part or (part.endswith("/") and name.startswith(part))
+            for part in scan.IMAGE_INPUTS
+        ), path
+
+
+@pytest.mark.parametrize(
+    "path", [p for p in image_inputs() if p not in ("security/accepted.yaml", "compose.yaml")]
+)
+def test_a_change_of_each_input_is_scanned(tmp_path, monkeypatch, path):
+    name = f"{path}/x" if (ROOT / path).is_dir() else path
+    status, scanner = image_case(
+        tmp_path, monkeypatch, ["a:1"], ["a:1"], {"a:1": set()}, changes={name: "changed\n"}
+    )
+
+    assert status == 0
+    assert scanner.asked == ["a:1", "cave-sim:local"]
 
 
 # --- pip-audit ----------------------------------------------------------------------------------
@@ -223,8 +359,16 @@ def lock(version: str) -> str:
     )
 
 
-def audit_case(tmp_path, monkeypatch, old: str, new: str, advisories: dict[str, set[str] | None]):
-    base = pull_request(tmp_path / "r", {"uv.lock": lock(old)}, {"uv.lock": lock(new)})
+def audit_case(
+    tmp_path,
+    monkeypatch,
+    old: str,
+    new: str,
+    advisories: dict[str, set[str] | None],
+    also: dict[str, str] | None = None,
+):
+    head = {"uv.lock": lock(new), **(also or {})}
+    base = pull_request(tmp_path / "r", {"uv.lock": lock(old)}, head)
     asked: list[list[str]] = []
 
     def audit(requirements, output):
@@ -265,6 +409,21 @@ def test_an_unchanged_lock_is_audited_once_and_its_findings_are_the_base_s(tmp_p
     assert asked == [["thing==1"]]
 
 
+@pytest.mark.parametrize(("status", "found"), [(0, True), (1, True), (2, False), (-9, False)])
+def test_pip_audit_s_report_counts_only_when_it_ran_through(tmp_path, monkeypatch, status, found):
+    output = tmp_path / "out.json"
+    report_ = {"dependencies": [{"name": "thing", "vulns": [{"id": "A-1"}]}]}
+
+    def run(command, **options):
+        output.write_text(json.dumps(report_))
+        return subprocess.CompletedProcess(command, status)
+
+    monkeypatch.setattr(scan.subprocess, "run", run)
+
+    expected = {Finding("pip-audit", "thing", "A-1")} if found else None
+    assert scan.audit(["thing==1"], output) == expected
+
+
 # --- the images ---------------------------------------------------------------------------------
 def compose(*references: str) -> str:
     return "services:\n" + "".join(
@@ -295,9 +454,8 @@ class Scanner:
 
 def image_case(tmp_path, monkeypatch, old, new, found, sim=None, listed=NOTHING, changes=None):
     head = changes if changes is not None else {"compose.yaml": compose(*new), "security/x": "1\n"}
-    base = pull_request(
-        tmp_path / "r", {"compose.yaml": compose(*old), "security/accepted.yaml": listed}, head
-    )
+    before = {"compose.yaml": compose(*old), "security/accepted.yaml": listed}
+    base = pull_request(tmp_path / "r", before, head)
     monkeypatch.setattr(scan, "ACCEPTED", base.root / "security" / "accepted.yaml")
     (tmp_path / "scratch").mkdir()
     scanner = Scanner(tmp_path / "scratch", found, sim)
@@ -456,6 +614,123 @@ def fake_gh(tmp_path, monkeypatch, rows: list[str], status: int = 0) -> Path:
 
 def row(state: str, rule: str, path: str) -> str:
     return f"{state}\t{rule}\t{path}"
+
+
+def sarif_of(places: int) -> dict:
+    results = [
+        {
+            "ruleId": OWN.id,
+            "locations": [{"physicalLocation": {"artifactLocation": {"uri": OWN.where}}}],
+            "partialFingerprints": {"primaryLocationLineHash": f"{n}:1"},
+        }
+        for n in range(places)
+    ]
+    return {"runs": [{"results": results}]}
+
+
+@pytest.mark.parametrize(
+    ("states", "places", "status"),
+    [
+        (["open"], 1, 0),
+        (["open"], 2, 1),
+        (["dismissed"], 2, 1),
+        (["open", "dismissed"], 2, 0),
+        (["open", "fixed"], 2, 1),
+        (["open", "open"], 1, 0),
+    ],
+)
+def test_a_rule_at_one_place_more_than_main_has_alerts_there_fails(
+    tmp_path, monkeypatch, states, places, status
+):
+    fake_gh(tmp_path, monkeypatch, [row(state, OWN.id, OWN.where) for state in states])
+    findings = scan.codeql_findings(sarif_of(places))
+
+    result = verdict_command(
+        findings,
+        ["codeql"],
+        accepted_file(tmp_path),
+        TODAY,
+        base=lambda: (main_alerts("o/r", "main"), []),
+    )
+
+    assert result == status
+
+
+def test_a_place_is_a_fingerprint_or_else_a_region():
+    def result(fingerprint=None, line=1):
+        physical = {"artifactLocation": {"uri": "a.py"}, "region": {"startLine": line}}
+        found = {"ruleId": "r", "locations": [{"physicalLocation": physical}]}
+        if fingerprint:
+            found["partialFingerprints"] = {"primaryLocationLineHash": fingerprint}
+        return found
+
+    def places(*results):
+        [finding] = scan.codeql_findings({"runs": [{"results": list(results)}]})
+        return finding.places
+
+    assert places(result("a:1"), result("a:1"), result("b:1")) == 2
+    assert places(result(line=1), result(line=1), result(line=2)) == 2
+
+
+def grype_report(*packages: str) -> dict:
+    return {
+        "matches": [
+            {
+                "vulnerability": {"id": "CVE-1", "severity": "High"},
+                "artifact": {"name": name, "type": "apk"},
+            }
+            for name in packages
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    ("head", "base", "status"),
+    [(["x"], ["x"], 0), (["x"], ["x", "y"], 0), (["x", "y"], ["x"], 1), (["y"], ["x"], 1)],
+)
+def test_a_known_vulnerability_in_another_package_is_the_pull_request_s(
+    tmp_path, head, base, status
+):
+    theirs = scan.grype_findings("a", grype_report(*base))
+    found = scan.grype_findings("a", grype_report(*head))
+
+    result = verdict_command(
+        found, ["grype"], accepted_file(tmp_path), TODAY, base=lambda: (theirs, [])
+    )
+
+    assert result == status
+
+
+def test_two_images_of_a_repository_keep_each_other_s_packages():
+    one = scan.grype_findings("a", grype_report("x"))
+    two = scan.grype_findings("a", grype_report("y"))
+
+    [finding] = scan.merged(one, two)
+
+    assert finding.packages == {"apk:x", "apk:y"}
+
+
+def test_result_files_say_nothing_about_the_base(tmp_path, monkeypatch, capsys):
+    base = pull_request(tmp_path / "r", {"a": "1\n"}, {"a": "2\n"})
+    fake_gh(tmp_path, monkeypatch, [row("open", OWN.id, OWN.where)])
+    report_ = tmp_path / "grype.json"
+    report_.write_text(json.dumps(grype_report("x")))
+    sarif = tmp_path / "python.sarif"
+    sarif.write_text(json.dumps(sarif_of(1)))
+    monkeypatch.setattr(scan, "ROOT", base.root)
+    monkeypatch.setattr(scan, "ACCEPTED", base.root / "security" / "accepted.yaml")
+    for name, value in {
+        "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_SHA": base.merge,
+        "GITHUB_BASE_REF": "main",
+        "GITHUB_ACTIONS": "true",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    assert main(["verdict", "--grype", f"a={report_}", "--codeql", str(sarif)]) == 1
+    out = capsys.readouterr().out
+    assert "result files say nothing about the base" in out
+    assert "CVE-1" not in out
 
 
 def test_main_s_alerts_are_the_open_and_dismissed_ones_of_its_branch(tmp_path, monkeypatch):
