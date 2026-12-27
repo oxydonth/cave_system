@@ -24,6 +24,8 @@ table, then this page.
 | High humidity | Hohe Luftfeuchte |
 | Heating problem | Heizungsproblem |
 | Open dashboard | Dashboard öffnen |
+| Check not working | Prüfung gestört |
+| The check behind "%(title)s" no longer runs, so nothing new is told there. The log says why. | Die Prüfung für „%(title)s“ läuft nicht mehr, dort wird nichts Neues gemeldet. Das Protokoll nennt den Grund. |
 | %(name)s is at %(number)s %(unit)s | %(name)s: nur noch %(number)s %(unit)s |
 | %(name)s reports a low battery | %(name)s meldet eine schwache Batterie |
 | %(name)s has been unavailable for more than %(minutes)s minutes | %(name)s ist seit mehr als %(minutes)s Min. nicht erreichbar |
@@ -818,6 +820,7 @@ table, then this page.
 | Restored {archive} (taken {created} with {release}) into {data}. | {archive} nach {data} wiederhergestellt (erstellt {created} mit {release}). |
 | The interrupted update to {release} was abandoned: {previous} is checked out. | Das unterbrochene Update auf {release} wurde verworfen: Es gilt wieder {previous}. |
 | No copy of the .env from before was kept ({cause}). | Die bisherige .env wurde nicht aufbewahrt ({cause}). |
+| It brought back the passwords and sign-ins of the backup's day: change again what you changed in Home Assistant or on the server since, enter again what you changed at the FRITZ!Box, a device or a provider, and end a lost phone's sign-in again (docs/when-a-secret-leaks.md). | Damit gelten wieder die Passwörter und Anmeldungen vom Tag der Sicherung: Passwörter, die du seitdem in Home Assistant oder am Server geändert hast, ändere noch einmal. Passwörter, die du an der FRITZ!Box, an einem Gerät oder bei einem Anbieter geändert hast, änderst du nicht noch einmal, sondern trägst sie hier wieder ein. Beende die Anmeldung eines verlorenen Handys erneut (docs/when-a-secret-leaks.md). |
 | The state directory changed from {before} to {data}, so the host's files that name it (cave-update-request.path) now differ from the checkout's: `sudo /opt/cave/scripts/provision-host.sh` makes them agree. | Das Datenverzeichnis ist von {before} nach {data} gewechselt. Einige Dateien des Servers nennen noch das alte (cave-update-request.path). Führe `sudo /opt/cave/scripts/provision-host.sh` aus, um sie anzupassen. |
 | Variables in the archive's .env that cave does not know were left out: {names}. | Unbekannte Variablen aus der .env des Archivs wurden ausgelassen: {names}. |
 | From the archive's .env, check: {settings}. | Prüfe diese Werte, sie kommen aus der .env des Archivs: {settings}. |
@@ -943,6 +946,8 @@ table, then this page.
 | it resolves outside, to {target} | er führt hinaus, nach {target} |
 | it points into {place}, or at a directory that contains it, which is reserved | er zeigt in {place} oder auf ein Verzeichnis, das es enthält; das ist reserviert |
 | it must be a file or a symbolic link | es muss eine Datei oder ein symbolischer Link sein |
+| the archive was taken with {taken}, which the checkout does not have, and which is dated more than a day ahead of this server's clock, {today}: an older release may not read newer state. If the clock is wrong, set it right (`timedatectl`) and run the restore again. If the date in the release's name is the mistake, pass --force. Nothing was changed. | Das Archiv wurde mit {taken} erstellt. Diese Version ist hier nicht installiert, und ihr Datum liegt mehr als einen Tag vor der Uhr dieses Servers ({today}). Eine ältere Version kann neuere Daten vielleicht nicht lesen. Wenn die Uhr falsch geht, stelle sie richtig (`timedatectl`) und starte die Wiederherstellung noch einmal. Wenn das Datum im Namen der Version falsch ist, nimm --force. Nichts wurde geändert. |
+| The archive was taken with {taken}, which is dated more than a day ahead of this server's clock, {today}. The checkout has that release, so the restore goes on. If the clock is wrong, set it right (`timedatectl`). | Das Archiv wurde mit {taken} erstellt, deren Datum mehr als einen Tag vor der Uhr dieses Servers liegt ({today}). Diese Version ist hier vorhanden, also geht die Wiederherstellung weiter. Wenn die Uhr falsch geht, stelle sie richtig (`timedatectl`). |
 | .cave must be a directory | .cave muss ein Verzeichnis sein |
 | the commands' own records and lock are never backed up | die eigenen Aufzeichnungen und die Sperre der Befehle werden nie gesichert |
 | {member} in the archive has no content | {member} im Archiv hat keinen Inhalt |

@@ -4,7 +4,8 @@ What the system protects, from whom, and what each boundary rests on. It belongs
 [work package 54](work-packages/054-penetration-test.md); what was tried and found is in
 [the report](reviews/pentest.md), and what you check at home is in
 [your checklist](hardware-acceptance.md#security). What protects each part in detail is
-[concept section 10](concept.md#10-security-and-privacy).
+[concept section 10](concept.md#10-security-and-privacy). What to do when a secret has leaked or a phone is
+lost, and where every secret lies, is in [when-a-secret-leaks.md](when-a-secret-leaks.md).
 
 If you find a weakness, report it privately, as [SECURITY.md](../SECURITY.md) says, and not in an
 issue. The report describes a weakness only once its fix is installed.
@@ -40,6 +41,7 @@ The map is the architecture review's
 | Devices to Home Assistant | How long a state counts is set per rule (concept sections 5.4, 13.3 and 14.3) |
 | The broker | A login per client and an access control list; it listens on localhost and the Compose network only |
 | The allocators' radio | Only the flat's own numbers are kept; the rest is discarded unread |
+| The containers to the server | Each has only the capabilities it needs and can gain none ([operations.md](operations.md#the-containers-rights)) |
 | Home Assistant's container to the server | Besides its own state, one request directory: the server takes a request by renaming it, opens only a regular file, checks it strictly and runs nothing named in it |
 | A person's edits to the integrations | The integrations read only the applied copy, which a validator accepted |
 

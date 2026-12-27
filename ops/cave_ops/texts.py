@@ -1045,6 +1045,18 @@ _add(
     " Die bisherige .env wurde nicht aufbewahrt ({cause}).",
 )
 _add(
+    "restore.old_logins",
+    " It brought back the passwords and sign-ins of the backup's day: change again what you "
+    "changed in Home Assistant or on the server since, enter again what you changed at the "
+    "FRITZ!Box, a device or a provider, and end a lost phone's sign-in again "
+    "(docs/when-a-secret-leaks.md).",
+    " Damit gelten wieder die Passwörter und Anmeldungen vom Tag der Sicherung: Passwörter, "
+    "die du seitdem in Home Assistant oder am Server geändert hast, ändere noch einmal. "
+    "Passwörter, die du an der FRITZ!Box, an einem Gerät oder bei einem Anbieter geändert hast, "
+    "änderst du nicht noch einmal, sondern trägst sie hier wieder ein. Beende die Anmeldung eines "
+    "verlorenen Handys erneut (docs/when-a-secret-leaks.md).",
+)
+_add(
     "restore.data_moved",
     " The state directory changed from {before} to {data}, so the host's files that name it "
     "(cave-update-request.path) now differ from the checkout's: `sudo "
@@ -1732,6 +1744,27 @@ _add(
     "archive.override_kind",
     "it must be a file or a symbolic link",
     "es muss eine Datei oder ein symbolischer Link sein",
+)
+_add(
+    "archive.release_ahead",
+    "the archive was taken with {taken}, which the checkout does not have, and which is dated more "
+    "than a day ahead of this server's clock, {today}: an older release may not read newer state. "
+    "If the clock is wrong, set it right (`timedatectl`) and run the restore again. If the date in "
+    "the release's name is the mistake, pass --force. Nothing was changed.",
+    "Das Archiv wurde mit {taken} erstellt. Diese Version ist hier nicht installiert, und ihr "
+    "Datum liegt mehr als einen Tag vor der Uhr dieses Servers ({today}). Eine ältere Version "
+    "kann neuere Daten vielleicht nicht lesen. Wenn die Uhr falsch geht, stelle sie richtig "
+    "(`timedatectl`) und starte die Wiederherstellung noch einmal. Wenn das Datum im Namen der "
+    "Version falsch ist, nimm --force. Nichts wurde geändert.",
+)
+_add(
+    "archive.release_ahead_here",
+    "The archive was taken with {taken}, which is dated more than a day ahead of this server's "
+    "clock, {today}. The checkout has that release, so the restore goes on. If the clock is wrong, "
+    "set it right (`timedatectl`).",
+    "Das Archiv wurde mit {taken} erstellt, deren Datum mehr als einen Tag vor der Uhr dieses "
+    "Servers liegt ({today}). Diese Version ist hier vorhanden, also geht die Wiederherstellung "
+    "weiter. Wenn die Uhr falsch geht, stelle sie richtig (`timedatectl`).",
 )
 _add("archive.cave_directory", ".cave must be a directory", ".cave muss ein Verzeichnis sein")
 _add(

@@ -286,8 +286,8 @@ def test_the_broker_starts_through_its_entry_point_with_the_images_command(repo_
     assert "./mosquitto:/mosquitto/config:ro" in service["volumes"]
     script = (repo_root / "mosquitto/entrypoint.sh").read_text()
     assert "rm -f /mosquitto/acl\ncp /mosquitto/config/acl /mosquitto/acl\n" in script
-    assert "chown mosquitto:mosquitto /mosquitto/acl\n" in script
-    assert "chmod 0600 /mosquitto/acl\n" in script
+    # The mode first: root without FOWNER cannot change the mode of the broker's own file.
+    assert "chmod 0600 /mosquitto/acl\nchown mosquitto:mosquitto /mosquitto/acl\n" in script
     # The image's own entry point and command (eclipse-mosquitto 2.0), run last.
     assert script.rstrip().endswith(
         "exec /docker-entrypoint.sh /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf"

@@ -14,13 +14,14 @@
 #   * the host's D-Bus, read-only: Home Assistant talks to BlueZ through it;
 #   * NET_ADMIN and NET_RAW: BlueZ's management socket, through which Home Assistant receives
 #     the advertisements directly and resets an adapter that stops answering. Without them it
-#     still works, in what it calls degraded mode, logs an error and shows a repair. NET_RAW is
-#     in Docker's default set anyway; it is named because Home Assistant names it.
+#     still works, in what it calls degraded mode, logs an error and shows a repair.
+#
+# Compose adds the two to the three capabilities compose.yaml leaves the container.
 #
 # What this gives the container: through the system bus it may talk to every service of the
 # server as root, and with NET_ADMIN it may change the server's network settings, since it runs
 # on the host's network. Count a container given Bluetooth as root on the server (concept
-# section 10). The capability to create device nodes stays dropped (compose.yaml).
+# section 10). Every other capability stays dropped, that to create device nodes too (compose.yaml).
 services:
   homeassistant:
     volumes:

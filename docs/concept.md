@@ -332,6 +332,7 @@ Each command is its own module, so work packages add commands without touching e
   A failed regeneration is notified once per release and changes no outcome; a reload that Home Assistant does not take is said in the journal and tried again by the next run.
   `update --check`, the release check, fetches the release tags and writes the release file without installing or stopping anything, as the service user; `update --request`, the request service, carries out a request from Home Assistant, an install of exactly the release it showed or a check (4.6).
   `status` also shows the newest available release, whether the Install button is set up, and the last request, and, when an entry of the FRITZ! integrations in Home Assistant has another address than `CAVE_FRITZ_HOST`, both addresses; a name and the number it resolves to are the same one.
+  When Home Assistant has an entry of an integration that sends raw packets (Ping, Nmap Tracker) and its container has no `NET_RAW`, a line `Raw packets` says so (section 10).
 - **`backup`, `restore`.** Archives and restores the state, `.env` and the local `compose.override.yaml`; `backup` keeps the archives by the rules of section 11, makes room for the new one and records what it saw (4.2).
   A restore completes the broker's logins as `update` does, under the lock it holds, so that a backup from before them ends with every login.
 - **`offsite`.** Run by a timer at 04:15, only where set up (section 11, `docs/offsite.md`): encrypts the newest finished backup with `age` for the owner's key, uploads it with `rclone` as the user `cave-offsite` under a temporary name, reads it back, compares its checksum, renames it, then deletes what the retention does not keep; once a month and with `--check` it downloads the newest file and unpacks and checks it in a private directory.
@@ -363,7 +364,10 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   A part the heating does not need is told like any other problem, and in an update it counts only when it was in order before (section 9).
   `up`, `update` and a restore start the services the heating needs first and by themselves, then `wmbusmeters` alone, so that a receiver that is not plugged in keeps nothing else down; that it did not start is told and decides nothing.
 - **Notifications from scripts.** A call to `script.cave_notify` (section 6) over Home Assistant's REST API; if that script does not exist yet, `persistent_notification.create`.
-  The script's fields are `title` and `message`, and, optional, `notification_id`, `copy`, `actions` (the buttons of section 6), `tag` (the phone app's tag, section 6) and `later` (the copy may wait for the daily summary, section 6); `script.cave_notify_clear`, with the optional fields `notification_id`, `tag` and `notify_service`, removes such a notification again (section 6); `cave` uses `title` and `message`, and `later: true` for two results only: a backup whose message is made of nothing but `backup.written` and, where they apply, `backup.pruned`, `backup.copied` and `backup.same_directory`, and an update that ended as installed with neither a note nor an unwritten record.
+  A call of the script that Home Assistant answers with an error is written to the journal and shown with `persistent_notification.create`, so in the UI only; it does not count as delivered, so what is tried again until it is delivered still is.
+  A call without an answer (a time limit, a lost connection) is not shown a second time: the script may have run.
+  The messages that are tried again (a failed dashboard, the off-site backup's) carry a `notification_id`, so that the tries replace each other.
+  The script's fields are `title` and `message`, and, optional, `notification_id`, `copy`, `actions` (the buttons of section 6), `tag` (the phone app's tag, section 6) and `later` (the copy may wait for the daily summary, section 6); `script.cave_notify_clear`, with the optional fields `notification_id`, `tag` and `notify_service`, removes such a notification again (section 6); `cave` uses `title` and `message`, `notification_id` for the messages it tries again, and `later: true` for two results only: a backup whose message is made of nothing but `backup.written` and, where they apply, `backup.pruned`, `backup.copied` and `backup.same_directory`, and an update that ended as installed with neither a note nor an unwritten record.
   Every other message of `cave`, and `persistent_notification.create`, is sent without it; a script that does not know the field ignores it.
   For the phone app the copy and the clear go through `cave_push.send` (fields `action`, a `notify.mobile_app_...`, and `data`; internal; optional `notification_id`, `later` and `named`, the last two only to a `cave_push` whose state `cave_push.ready` has the attribute `later`), which sends a failed push again and holds what can wait while the helper `input_text.cave_notify_summary_at` (`HH:MM`, 06:00 to 21:59, at most 5 characters, without `initial`; empty: at once) holds a time (section 6).
   Always also a line in the system journal.
@@ -402,6 +406,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   An integration reads only the applied copy of its own file; the dashboard generator reads the applied copies too.
   The demo has no mailbox and asks no weather service.
   `cave_costs` reads, besides its applied copy, only the room ids and names of the applied `heating.yaml` and the ids and names of the cooled rooms of the applied `cooling.yaml`; `cave_cooling` reads only the rooms and thermostats of the applied `heating.yaml`.
+  It refuses one whose `version` it does not know, rather than find no thermostat in it (rule C1).
   No integration reads the lamps', the cameras', the floor plan's or the TV's file (`cave_heating` never reads the lamps'); the dashboard generator reads only their applied copies.
   Of the lamps' it reads the remote's mappings (`remote`) too, and, of the applied `heating.yaml`, the rooms with their `follows_away`, the watched rooms, `presence` and `holiday` (section 18.4).
   The floor plan's is for the plan view of section 6, the TV's for what section 23.3 says, the household's for the shopping list's and the appointments' cards and automation (section 24).
@@ -605,7 +610,7 @@ The run:
    A link, a FIFO, a device, a socket or a directory is never opened: it is removed (a directory with all it holds, through descriptors, following no link and without recursion: its directories are moved up into `taken/` and removed one by one, so that a tree thousands of levels deep, which the container can make, costs a few descriptors and no stack), and the request is refused.
    What cannot be removed is said, without the names the container chose, and left in `taken/`, where every later run tries again; the names there are unique, so a leftover never stands in the way of the next request.
    The device matters because the container runs as root: opening a serial device resets many USB adapters, and a Zigbee stick is one.
-   Besides, the Home Assistant service drops the capability to create device nodes (`cap_drop: [MKNOD]` in `compose.yaml`), which it has no use for; the check of the type stays, because it does not depend on that.
+   Besides, the Home Assistant service does not have the capability to create device nodes (it drops all and adds back three others in `compose.yaml`, section 10), which it has no use for; the check of the type stays, because it does not depend on that.
 2. **Checks it strictly.** UTF-8; one JSON object with exactly the keys above; no key twice; `format` and the times of the right type, where an integer is an integer and not `true` (a JSON `true` is no `1`); `NaN` and `Infinity`, which Python's reader would accept, and a nesting so deep that the reader gives up are refusals, not errors; `kind` one of the two; for `install`, `release` a whole release tag (`vYYYY.MM.DD.N`, matched in full, so that a line break after it does not pass); for `check`, `release` `null`; an `id` that the server has not taken in the last 11 minutes; `requested_at` with a UTC offset, not older than 10 minutes and not more than one minute ahead of the server's clock; `user` `null` or 32 lower-case hexadecimal characters; and the spacing: an install at least 5 minutes after the last install the server accepted, a check at least one minute after the last check ended, so that a check that took 50 seconds is not followed by another 10 seconds later.
    An accepted install that then changed nothing because its release was no longer the one to choose once the tags were fetched (step 5) does not count (work package 44); the spacing then counts from the install before it.
    Such a run pulled and touched nothing, so the press for the release then offered works at once; a failed fetch still counts.
@@ -2553,7 +2558,8 @@ If it did, the home would count as occupied and the button would be hidden; with
   Only the newest of a tag or id is repeated, a clear included, and none whose persistent notification was removed, by the system or the person, and one under way is waited for before the next of its tag goes.
   A rate limit (logged as a warning) is not repeated.
   What waits is held in memory and lost at a restart.
-  Not covered: other notify actions, the pushes `cave_costs` sends itself (all but the one request for the readings, 15.3), a push accepted and not received, and a local push whose connection broke before it was confirmed (the guide).
+  The pushes `cave_costs` sends itself (all but the one request for the readings) go through `cave_push.send` too (15.3).
+  Not covered: other notify actions, a push accepted and not received, and a local push whose connection broke before it was confirmed (the guide).
   An integration that stopped logging would mean no repeats, and a test against the real `mobile_app` would fail.
 - **One daily summary** (work package 100, 24 December 2026): a caller of `script.cave_notify` may say `later: true`; the copy on the phone then waits for the time of day in the helper `input_text.cave_notify_summary_at` ("Notify: what can wait comes at, HH:MM (empty: at once)").
   The persistent notification appears at once, as always.
@@ -2681,6 +2687,7 @@ The attention sensors hold what the notifications found, one entry per thing to 
 
 `automation.cave_notify_about_what_needs_attention` is the package's automation that starts their check every minute and sends the notifications.
 While it is off the sensors keep what they last found, so the banner reads them only while it is on.
+Each sensor is computed on its own (a template block of its own): one that fails keeps what it listed, the other four go on, and the automation says in the UI, not to the phone, that this check has stopped, once the sensor was last written 150 seconds before the newest of the five, or, all five having stopped, 150 seconds ago while the automation ran less than 90 seconds before.
 
 ## 7. Phone apps and remote access
 
@@ -2883,8 +2890,13 @@ flowchart LR
 - Which connection leaves the home and who learns what by it is the first table of section 10.1; no control path of the heating, the garage door, the cooling or the lamps needs one of them.
   The air conditioner's key is fetched from Midea's cloud once when the unit is added, and the unit's own Wi-Fi module keeps its connection to Midea's cloud unless the owner blocks it (section 14).
 - Home Assistant's container can write one directory on the server besides its own state (section 4.6), the request directory, and what it writes there can at most start, once every five minutes, the update to the release the nightly run would install anyway.
-  The server takes every request by renaming it out of the container's reach, opens nothing but a regular file, checks it strictly and runs nothing named in it; the container also drops the capability to create device nodes.
+  The server takes every request by renaming it out of the container's reach, opens nothing but a regular file, checks it strictly and runs nothing named in it; the container also has no capability to create device nodes.
   Only administrators can press Install, which Home Assistant enforces itself; a check for a new release, which changes nothing, is open to every user, at most once a minute.
+- Every container drops all capabilities and adds back only those its start or its work needs, and no process in one can gain another (`no-new-privileges`).
+  Home Assistant keeps `DAC_OVERRIDE`, `CHOWN` and `FOWNER`, the broker `CHOWN`, `DAC_OVERRIDE`, `SETUID` and `SETGID` until it has become its own user, who has none, and Zigbee2MQTT and wmbusmeters `DAC_OVERRIDE`.
+  Without Bluetooth none has `NET_RAW`, one of Docker's defaults: nothing the guides set up needs it, but Ping and Nmap Tracker, which an owner may add, report `not_home` without it, and `cave status` says so.
+  Their root file systems are read-only, except Home Assistant's, which installs into it the Python packages of an integration that its image lacks.
+  `docs/operations.md` ("The containers' rights") gives the reason of each and says how to add one for an integration of one's own, and a test holds the list.
 - Home Assistant's container gets no Bluetooth unless the owner links `compose.bluetooth.yaml` as `compose.override.yaml` for Bluetooth room sensors (section 11).
   It then reaches the host's system bus as root and has `NET_ADMIN` on the host's network, which Home Assistant's documentation asks for; such a container counts as root on the server, so this is a choice for the owner, made in the guide (`docs/bluetooth-sensors.md`) and not by any default.
   An ESP32 as a Bluetooth proxy needs none of it.
@@ -3218,8 +3230,9 @@ The contact is a reading and stays as it is.
 
 **An entity ID that is taken** (an open point).
 A heating room whose id is `garage` makes `binary_sensor.cave_garage_problem` too, as a room whose id is `costs` makes `binary_sensor.cave_costs_problem` (section 15.9).
-Home Assistant then gives the entity that starts second the ID with `_2`, and the door's card and the notifications package show the other.
-No impulse depends on it, but nothing prevents such a room id yet (`cave_heating`'s validator could refuse `garage` and `costs`); `cave_garage` raises a repair notice when one of its entities did not get its ID.
+Home Assistant then gives the entity that starts second the ID with `_2`, and the door's card, which names the ID, shows the other.
+The notifications package tells problem sensors apart by their integration and reads both forms, so the room's "Heating problem" and the door's own notifications both come.
+No impulse depends on it. Such a room id stays allowed, since a home may already have it; `cave_garage` raises a repair notice when one of its entities did not get its ID.
 
 ## 14. Cooling
 
@@ -3747,6 +3760,11 @@ A bill whose period ends before the first reading gives its price only: it is no
 The notification of that id in Home Assistant lists the radiators not yet read.
 Once all are, or a new month asks, `cave_costs` removes it, which takes a waiting copy off `cave_push`'s list (section 6), and clears the tag on the phone.
 Everywhere else the requests are as above, and "Later" and the answers to a typed value are the same in both.
+Those requests and answers, which keep their text field, go through `cave_push.send` while `cave_push.ready` is `on`, so a failed push is repeated (section 6).
+A month's request that `cave_push` took, or whose call returned, counts as asked.
+One that certainly did not leave, because the notify action is not there, is tried again after 30 minutes, 2 hours and 6 hours, the retries only between 06:00 and 22:00, four attempts in all.
+One whose call failed in another way may have arrived, so it is never asked a second time (K11).
+A radiator whose request is not tried again this month is listed in the persistent reminder `cave_costs_readings_due` until it is read, also after a restart.
 **By radio** (work package 30): the service `wmbusmeters` publishes each decoded telegram of a configured allocator to `cave/radio/telegram/<serial>` (not retained; the JSON of wmbusmeters' `qcaloric` driver with `current_consumption_hca`, `set_date`, `consumption_at_set_date_hca`, `set_date_17`, `consumption_at_set_date_17_hca` and `timestamp`), and a telegram of one that cannot be decrypted to `cave/radio/problem/<serial>` (retained; `{"reason": "key_missing" | "key_wrong" | "not_encrypted", "time": "<UTC, ISO 8601>"}`, emptied by every telegram of it that is decoded); `<serial>` is the allocator's eight digits.
 `cave_costs` subscribes to both through Home Assistant's MQTT integration while `radio` is configured.
 The first telegram of a local day with values becomes that day's reading with the source `radio` (K3), at the time it was received, with the reference-date value when its `set_date` is the reference date that ended since the reading before (a later telegram completes a reading that lacked it); a telegram whose `set_date` is not the reference date that ended since the reading before still counts the period before and is held, neither a reading nor a point, until one of the new period arrives; the later ones of the day are points of the statistic `cave_costs:<radiator>_units` only.
