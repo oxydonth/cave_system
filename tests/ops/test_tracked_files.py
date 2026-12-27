@@ -186,6 +186,8 @@ def test_home_assistant_configuration_has_the_hooks_of_the_work_packages(repo_ro
     assert not {"cloud", "homeassistant_alerts", "go2rtc", "stream", "bluetooth", "usb"} & set(
         config
     )
+    # A camera's recordings never reach FFmpeg (concept section 20, rule C9).
+    assert config["ffmpeg"] == {"ffmpeg_bin": "/bin/false"}
     # The stack job reads these two log lines.
     assert config["logger"]["logs"]["homeassistant.setup"] == "info"
     assert config["logger"]["logs"]["homeassistant.bootstrap"] == "info"
