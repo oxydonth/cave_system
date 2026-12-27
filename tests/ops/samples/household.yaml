@@ -1,0 +1,6 @@
+# A full sample for tests/ops/test_validators.py, after the example of docs/shopping-list.md. Invented values.
+version: 1
+shopping: todo.shopping_list
+shopping_on_wall: true
+calendars: [calendar.home, calendar.visitors]
+appointments_on_wall: title
