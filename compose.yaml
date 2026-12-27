@@ -72,10 +72,19 @@ services:
       - ${CAVE_DATA:?run ./cave init first}/.cave/update/request:/cave/update/request
       - ./custom_components/cave_update:/config/custom_components/cave_update:ro
       - ./tools:/cave/tools:ro
-    # No device nodes: the container writes into the request directory, and the server opens
-    # nothing there but a regular file anyway (concept section 4.6). Home Assistant needs none.
-    cap_drop:
-      - MKNOD
+    # Three capabilities and no way to gain another (docs/operations.md, "The containers' rights").
+    # Home Assistant runs as root in its container, but the state is the service user's and holds
+    # files and directories only their owner may open: DAC_OVERRIDE reads and writes them. CHOWN
+    # and FOWNER are for `./cave bootstrap`, which runs in a container of this service, gives the
+    # script token to the service user and corrects its mode (tools/bootstrap.py). Nothing here
+    # opens a raw socket (compose.bluetooth.yaml adds NET_RAW where Bluetooth is) or a port below
+    # 1024, becomes another user or makes a device node: none is needed, also not in the request
+    # directory, where the server opens nothing but a regular file anyway (concept section 4.6).
+    # The root file system stays writable: Home Assistant installs into it the Python packages of
+    # an integration that the image lacks.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]
     depends_on:
       mosquitto:
         condition: service_healthy
@@ -122,6 +131,17 @@ services:
       # Persistence and the password file written by `./cave init`. The image's entrypoint
       # makes this directory the broker's own, which lets it read the file whoever created it.
       - ${CAVE_DATA:?run ./cave init first}/mosquitto:/mosquitto/data
+    # The rights of the start alone: root makes the access control list's copy and the state
+    # directory the broker's own (CHOWN; DAC_OVERRIDE for a directory only the service user may
+    # open), then the broker becomes its own user (SETUID, SETGID), who has no capability at all.
+    # The root file system is read-only; /mosquitto, where the copy lies, is a tmpfs under the
+    # mounts.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /mosquitto:mode=0755,size=1m
     healthcheck:
       # A login with the real credentials and one message read: the broker is up, and both
       # authentication and the access control list work. `$$` is Compose's escape for a literal
@@ -176,6 +196,16 @@ services:
       - 8080:8080
     volumes:
       - ${CAVE_DATA:?run ./cave init first}/zigbee2mqtt:/app/data
+    # It runs as root in its container: DAC_OVERRIDE to write into the state directory, which is
+    # the service user's, and nothing else. A USB coordinator (compose.override.yaml, docs/install.md)
+    # belongs to root on the server, who opens it as its owner; one on the network needs nothing.
+    # It writes into /app/data only.
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp
     depends_on:
       mosquitto:
         condition: service_healthy

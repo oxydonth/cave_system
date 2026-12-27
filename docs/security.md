@@ -40,6 +40,7 @@ The map is the architecture review's
 | Devices to Home Assistant | How long a state counts is set per rule (concept sections 5.4, 13.3 and 14.3) |
 | The broker | A login per client and an access control list; it listens on localhost and the Compose network only |
 | The allocators' radio | Only the flat's own numbers are kept; the rest is discarded unread |
+| The containers to the server | Each has only the capabilities it needs and can gain none ([operations.md](operations.md#the-containers-rights)) |
 | Home Assistant's container to the server | Besides its own state, one request directory: the server takes a request by renaming it, opens only a regular file, checks it strictly and runs nothing named in it |
 | A person's edits to the integrations | The integrations read only the applied copy, which a validator accepted |
 
