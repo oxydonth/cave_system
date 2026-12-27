@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any, Final
 
+from .unread import Unread
 from .week import WEEKDAYS, Week
 
 KEY: Final = "days_off"
@@ -158,6 +159,8 @@ class DaysOff:
     chosen: set[date] = field(default_factory=set)
     #: The public holidays as last read; None while the calendar was never read (DO6).
     public: frozenset[date] | None = None
+    #: Since when the calendar cannot be read.
+    unread: Unread = field(default_factory=Unread)
     #: Each schedule helper's week as last read (DO6), and the same in seconds.
     weeks: dict[str, Week] = field(default_factory=dict)
     _periods: dict[str, tuple[Periods, ...]] = field(default_factory=dict)
@@ -221,6 +224,7 @@ class DaysOff:
         calendar, or of a helper no room has now, is forgotten."""
         if config.public_holidays != self.config.public_holidays:
             self.public = None
+            self.unread = Unread()
         self.config = config
         for entity in self.weeks.keys() - set(entities):
             del self.weeks[entity]
@@ -308,14 +312,17 @@ class DaysOff:
             if self.public is None
             else sorted(day.isoformat() for day in self.public),
             "weeks": {entity: self.weeks[entity] for entity in sorted(self.weeks)},
+            **self.unread.stored(),
         }
 
     def restore(self, data: Mapping[str, Any]) -> None:
         """What a restart keeps; what cannot be read is left out, a date or a week at a time."""
         self.chosen = _dates(data.get("chosen"))
         stored = data.get("public")
-        if isinstance(stored, list) and data.get("calendar") == self.config.public_holidays:
-            self.public = frozenset(_dates(stored))
+        if data.get("calendar") == self.config.public_holidays:
+            self.unread.restore(data.get("unread_since"))
+            if isinstance(stored, list):
+                self.public = frozenset(_dates(stored))
         weeks = data.get("weeks")
         for entity, week in weeks.items() if isinstance(weeks, Mapping) else ():
             if isinstance(entity, str) and (read := _week(week)) is not None:

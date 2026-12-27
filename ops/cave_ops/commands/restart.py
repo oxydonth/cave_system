@@ -12,6 +12,7 @@ import argparse
 from .. import starting
 from ..context import Context
 from ..health import wait_healthy
+from ..signals import outlives_the_terminal
 from . import _update_state as state
 from ._common import require_initialised
 from ._update_state import refused_while_pending
@@ -24,6 +25,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--no-wait", action="store_true", help="return without waiting for healthy")
 
 
+@outlives_the_terminal()
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
     if refused_while_pending(ctx, "Not restarted"):

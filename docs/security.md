@@ -30,7 +30,8 @@ a login to someone who only watches.
 ## The boundaries
 
 The map is the architecture review's
-([area 12](reviews/architecture.md#12-trust-boundaries-and-data-flows)). What each boundary rests on:
+([area 12](reviews/architecture.md#12-trust-boundaries-and-data-flows)); a
+[second review](reviews/architecture-2.md) followed on 27 December 2026. What each boundary rests on:
 
 | Boundary | Rests on |
 |---|---|

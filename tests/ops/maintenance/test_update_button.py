@@ -521,6 +521,44 @@ def test_the_release_check_ends_itself_after_its_limit(server, run_cave, ctx, mo
     assert held_by(ctx.paths.lock_file) is None
 
 
+def test_the_limit_is_not_taken_for_an_answer_about_the_button(
+    server, run_cave, ctx, monkeypatch, written, fake_runner
+):
+    """Review finding F4.3: whoever asks whether the button is set up takes any error for "not set
+    up". The limit that ran out there was taken for that too, and the check went on without one."""
+    monkeypatch.setattr(update, "CHECK_LIMIT", 1)
+    monkeypatch.setattr(button, "has_systemd", lambda: True)
+    fake_runner.on(("systemctl", "show"), side_effect=lambda call: time.sleep(5))
+    started = time.monotonic()
+
+    result = run_cave("update", "--check")
+
+    assert result.code == update.CHECK_FAILED
+    assert time.monotonic() - started < 4
+    assert "ended itself after 1 s" in result.err
+    assert written == []
+    assert held_by(ctx.paths.lock_file) is None
+
+
+def test_the_limit_while_the_release_file_is_written_leaves_the_one_before(
+    server, run_cave, ctx, monkeypatch
+):
+    assert run_cave("update", "--check").code == update.CHECKED
+    before = status_file(server)
+    directory = server.data / button.UPDATE_DIR / button.STATUS
+    files = sorted(os.listdir(directory))
+    server.release(NEW)
+    monkeypatch.setattr(update, "CHECK_LIMIT", 1)
+    monkeypatch.setattr(button.os, "fsync", lambda fd: time.sleep(5))
+
+    result = run_cave("update", "--check")
+
+    assert result.code == update.CHECK_FAILED
+    assert "ended itself after 1 s" in result.err
+    assert status_file(server) == before
+    assert sorted(os.listdir(directory)) == files, "a half-written file is left"
+
+
 def test_a_failed_fetch_keeps_when_it_was_last_checked(server, run_cave, ctx):
     run_cave("update", "--check")
     checked = status_file(server)["checked"]

@@ -159,6 +159,8 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
     def clock_stepped(self, step: ClockStep) -> None:
         """The days are dates and stay; the calendar is read no later."""
         step.dues(self, "calendar_due")  # not read while Home Assistant starts
+        if self.instance is not None:
+            self.instance.unread.clock_stepped(step)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         instance = self.instance
@@ -232,6 +234,7 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
             return
         if self.lists_workdays():
             instance.public = None
+            instance.unread.works()
             self.calendar_due = now + CALENDAR_CHECK
             return
         if self._asking or now < due:
@@ -273,5 +276,8 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
             days = public_days(events)
             if days is not None:
                 instance.public = days
+                instance.unread.works()
                 instance.tidy(dt_util.utcnow())
+            elif host.hass.states.get(calendar) is not None:  # a missing one has its own notice
+                instance.unread.failed(dt_util.utcnow())
         host.evaluate()  # also for the timer of the next read

@@ -5,6 +5,8 @@
 # not start while a file is in Home Assistant's directory: a fault that shows with a stored value,
 # at the next restart. The part writes that file and restarts Home Assistant.
 #
+# 0. Release 8 is installed by `sudo ./cave update` over an SSH connection that drops while the
+#    update stops Home Assistant ("When the SSH connection drops"): the update finishes by itself.
 # 1. The way back: `sudo ./cave update --back` says what the choices mean and changes nothing; with
 #    `--state keep` it refuses a database whose schema is newer than the older release reads; with
 #    `--state snapshot` release 5 runs again, healthy, with the state from before release 8, and
@@ -20,6 +22,7 @@
 #    installed, by the mark the update left, and stops nothing.
 
 . "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/hangup.sh"
 part repair
 
 DATA=$(state_dir)
@@ -68,11 +71,21 @@ check "no alert came between the part down-up and this part" \
   equals "$(recall alerts-after-down-up)" echo "${alerts_before}"
 before=$(checkout)
 
-# --- 1. The way back
+# --- 0. The connection drops during the update to release 8
 step "publish release 8" publish 8
-step "sudo ./cave update" sudo_cave update
+since=$(vm 'date +%s')
+step "sudo ./cave update over SSH, and the connection drops while it stops Home Assistant" \
+  update_and_drop_the_connection "${DATA}" "${before}" "$(recall tag8)"
+step "it ends by itself, and leaves no cave or docker compose process" wait_until 600 2 no_command_left
+check "nothing is in flight, and the record says installed, exit status 0" \
+  equals "nothing in flight; last: installed $(recall tag8) 0" update_record "${DATA}"
+check "the outcome is in the journal" \
+  contains "^cave update: Installed $(recall tag8) \\(was ${before}\\)" \
+  vm "sudo journalctl -t cave --since @${since} --no-pager -o cat"
 check "release 8 is installed" equals "$(recall tag8)" checkout
 check "and healthy" exits 0 cave status
+
+# --- 1. The way back
 step "its fault shows at a restart of Home Assistant" the_fault_shows
 check "cave status exits 1" exits 1 cave status
 step "sudo ./cave update --back, without a choice" vm 'cd /opt/cave && sudo ./cave update --back > ~/back.log 2>&1; status=$?; cat ~/back.log; exit $status'

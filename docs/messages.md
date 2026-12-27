@@ -239,6 +239,7 @@ table, then this page.
 | What {entity} shows | Anzeige von {entity} |
 | Room {room} | Raum {room} |
 | Something else: {name} | Etwas anderes: {name} |
+| {entity}, since about {since} | {entity}, etwa seit {since} Uhr |
 | {text} {pollen} | {text} {pollen} |
 | Pollen load today: {level}. Shut the windows fully afterwards. | Pollenbelastung heute: {level}. Schließe die Fenster danach ganz. |
 | Pollen load today: {level}. | Pollenbelastung heute: {level}. |
