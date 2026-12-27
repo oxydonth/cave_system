@@ -31,6 +31,11 @@
 #       Assistant and rolled back
 #   r7  r5's Compose file, a file of its own and a comment line in configuration.yaml: installed
 #       from Home Assistant, restarting Home Assistant alone, and stopped in its switch
+#   r8  r5 with a file of its own and a cave_heating that does not start while the file
+#       rehearsal-fault is in Home Assistant's directory: a release that is healthy when it is
+#       installed and stops working later (part repair)
+#   r9  r8 and a file of its own: the same fault again
+#   r10 r5's cave_heating and a file of its own: the release that repairs it
 #
 # Usage: releases.sh BUNDLE. Prints the commits. Each edit is checked to have changed exactly what
 # it means to, so that a Compose file that has moved on fails here and not in the machine.
@@ -124,7 +129,32 @@ git add rehearsal-release-7.txt
 comment_home_assistant "Rehearsal release 7: a line of its own."
 commit r7 "Rehearsal release 7: release 5, a file of its own and a comment for Home Assistant"
 
+git checkout --quiet refs/rehearsal/r5 -- homeassistant/configuration.yaml
+git rm --quiet rehearsal-release-7.txt
+echo "A file that only release 8 of the rehearsal has." > rehearsal-release-8.txt
+git add rehearsal-release-8.txt
+heating=custom_components/cave_heating/__init__.py
+sed -i '/^async def async_setup_entry(/,/^    """/ s|^    """.*$|&\
+    from pathlib import Path\
+\
+    fault = Path(hass.config.path("rehearsal-fault"))\
+    if await hass.async_add_executor_job(fault.exists):\
+        raise RuntimeError("the fault of rehearsal release 8")|' "${heating}"
+[ "$(git diff --numstat -- "${heating}" | awk '{ print $1 "+" $2 }')" = 5+0 ]
+python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "${heating}"
+commit r8 "Rehearsal release 8: a heating that does not start while a file is there"
+
+git mv rehearsal-release-8.txt rehearsal-release-9.txt
+commit r9 "Rehearsal release 9: release 8 under another name, with its fault"
+
+git checkout --quiet refs/rehearsal/r5 -- custom_components/cave_heating
+git mv rehearsal-release-9.txt rehearsal-release-10.txt
+commit r10 "Rehearsal release 10: release 5's heating again, which has no such fault"
+# Nothing that a service runs differs from release 5's.
+git diff --quiet refs/rehearsal/r5 refs/rehearsal/r10 -- \
+  compose.yaml homeassistant custom_components tools mosquitto wmbusmeters
+
 git bundle create --quiet "${bundle}" refs/rehearsal/r1 refs/rehearsal/r1n refs/rehearsal/r1h \
   refs/rehearsal/r2 refs/rehearsal/r3 refs/rehearsal/r4 refs/rehearsal/r5 refs/rehearsal/r6 \
-  refs/rehearsal/r7
-git log --oneline --no-decorate -9
+  refs/rehearsal/r7 refs/rehearsal/r8 refs/rehearsal/r9 refs/rehearsal/r10
+git log --oneline --no-decorate -12

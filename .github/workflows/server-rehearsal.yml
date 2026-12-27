@@ -45,7 +45,7 @@ on:
         description: >-
           The last part to run, for developing the rehearsal part by part (runner, machine,
           provision, install, backup, update, update-broken, restore, reboot, power-cut,
-          update-button, down-up, watch, offsite, from-release), or "all"
+          update-button, down-up, watch, repair, offsite, from-release), or "all"
         default: all
   schedule:
     # Mondays, 04:17 UTC.
@@ -208,9 +208,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: tests/server/11-down-up.sh
 
+      - name: "Part repair: an installed release stops working: back, and repaired by a newer one"
+        if: ${{ !cancelled() }}
+        run: tests/server/13-repair.sh
+
       - name: "Part offsite: the encrypted copy outside the home, its test, and a restore from it"
         if: ${{ !cancelled() }}
-        run: tests/server/13-offsite.sh
+        run: tests/server/14-offsite.sh
 
       # Last: it stops the home of the parts before and installs the newest published release
       # beside it, then updates that to the commit under test (work package 62).
@@ -219,7 +223,7 @@ jobs:
         env:
           # The releases on GitHub, read with the job's read-only token.
           GH_TOKEN: ${{ github.token }}
-        run: tests/server/14-from-release.sh
+        run: tests/server/15-from-release.sh
 
       - name: Summary
         id: summary
