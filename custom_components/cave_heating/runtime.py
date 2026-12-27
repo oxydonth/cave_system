@@ -115,7 +115,7 @@ from .driver import (
 )
 from .dry_air import KEY as DRY_KEY
 from .dry_air import DryAir
-from .failing import HEARS, RANGES, SET_UP, Failing, told
+from .failing import HEARS, LISTENS, RANGES, SENSORS, SET_UP, Failing, told
 from .features import DialTurn, Feature, OptionalFeature
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_mode import KEY as GUEST_KEY
@@ -1608,12 +1608,12 @@ class HeatingRuntime:
         """The sensors the features read in each evaluation (``Feature.sensors``)."""
         found: set[str] = set()
         for feature in self._features:
-            found.update(self.hook(feature, "its sensors", partial(_sensors_of, feature), tuple))
+            found.update(self.hook(feature, SENSORS, partial(_sensors_of, feature), tuple))
         return found
 
     def _heard_by(self, feature: Feature[Any]) -> tuple[str, ...]:
         """The entities whose states the feature is told (``Feature.hears``), each once."""
-        return self.hook(feature, "what it listens to", partial(_heard_of, feature), tuple)
+        return self.hook(feature, LISTENS, partial(_heard_of, feature), tuple)
 
     def _feature_role(
         self, feature: Feature[Any], entity_id: str

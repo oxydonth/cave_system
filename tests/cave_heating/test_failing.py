@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.cave_heating import home_features, runtime
-from custom_components.cave_heating.builtin_features import DryAirFeature
+from custom_components.cave_heating.builtin_features import DryAirFeature, MouldFeature
 from custom_components.cave_heating.const import DOMAIN, ISSUE_FEATURE_FAILING
 from custom_components.cave_heating.failing import FAILING_TOLD, RANGES, WORDS, words
 from custom_components.cave_heating.guest_mode import GuestMode
@@ -205,6 +205,42 @@ async def test_a_feature_that_was_not_set_up_is_told_although_nothing_asks_it_ag
     assert (whole.asked, part.asked) == asked
     whole.broken = part.broken = False
     await home.reload(every_feature())
+    assert notice(hass) is None
+
+
+@pytest.mark.parametrize(
+    ("owner", "method", "said"),
+    [
+        (home_features.PresenceFeature, "hears", "- Presence"),
+        (MouldFeature, "sensors", "- Mould protection"),
+    ],
+)
+async def test_a_feature_that_is_told_nothing_is_named_until_it_listens_again(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    owner: type,
+    method: str,
+    said: str,
+) -> None:
+    """What it listens to is asked at the start and on a reload only: it stays deaf between."""
+    deaf = Switchable(monkeypatch, owner, method)
+    deaf.broken = True
+    await thermostats(home)
+    home.set(PERSON, "home")
+    home.set(HELPER, "off")
+    await home.start(with_presence())
+    asked = deaf.asked
+    await home.advance(freezer, FAILING_TOLD - timedelta(minutes=1))
+    assert notice(hass) is None
+    await home.advance(freezer, timedelta(minutes=2))
+    assert notice(hass) == said
+    await home.advance(freezer, timedelta(hours=3))
+    assert notice(hass) == said
+    assert deaf.asked == asked
+    deaf.broken = False
+    await home.reload(with_presence())
     assert notice(hass) is None
 
 

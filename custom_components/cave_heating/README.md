@@ -1589,9 +1589,9 @@ start), for `room_preheat` the plain schedule, for `room_target_offset` nothing 
 others nothing. The timer, the state file, the other features and the start of the integration go
 on. A feature for which "nothing" would mean a colder room says so itself, as the presence does. A
 hook that fails at each try for ten minutes is told in the repair notice `feature_failing`, also one
-that could not take its configuration or an entity's state and is not asked again. A new feature
-gets its words in `failing.py` (`WORDS`) and `texts.py`, or `tests/cave_heating/test_failing.py`
-fails.
+that could not take its configuration or an entity's state, or say what it listens to, and is not
+asked again (`LASTS` in `failing.py`). A new feature gets its words in `failing.py` (`WORDS`) and
+`texts.py`, or `tests/cave_heating/test_failing.py` fails.
 
 An entity that shows what a feature says is told after every evaluation on its own: one whose
 display raises keeps what it showed, is logged once and stands under `failing` as `what <entity>

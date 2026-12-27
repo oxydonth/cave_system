@@ -22,10 +22,14 @@ from .texts import text
 # at the next one, and for a start.
 FAILING_TOLD: Final = timedelta(minutes=10)
 
-# Hooks whose failure lasts until they are asked again: what is not set up stays away, and of an
-# entity's state that could not be taken (its name follows) nothing newer is known.
+# Hooks whose failure lasts until they are asked again: what is not set up stays away, a feature
+# that could not say which sensors it reads and whose states it is told hears of none of them, and
+# of an entity's state that could not be taken (its name follows) nothing newer is known.
 SET_UP: Final = "its configuration"
+SENSORS: Final = "its sensors"
+LISTENS: Final = "what it listens to"
 HEARS: Final = "what it hears of "
+LASTS: Final = tuple(f": {hook}" for hook in (SET_UP, SENSORS, LISTENS, HEARS))
 RANGES: Final = "what the thermostats accept"
 
 # A feature by its name in the code (``Feature.name``), and the words the owner knows it by.
@@ -92,7 +96,7 @@ class Failing:
         """What has failed for ``FAILING_TOLD``."""
         found = []
         for name, (first, last) in self._tries.items():
-            until = now if f": {SET_UP}" in name or f": {HEARS}" in name else last
+            until = now if any(hook in name for hook in LASTS) else last
             if until >= first + FAILING_TOLD:
                 found.append(name)
         return found
