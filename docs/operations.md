@@ -808,17 +808,25 @@ runs: act now).
 `update`, `backup`, `restore`, `apply`, `up`, `down` and `restart` finish what they began when the
 connection they were started from drops or the terminal is closed. Stopping there would be worse: a
 restore cut off half-way leaves the stack stopped, and an update would go back and record a good
-release as failed. Their output is lost from then on. Log in again and look:
+release as failed. Their output is lost from then on. For `up`, `down` and `restart` this holds when
+they were started on a terminal (a login, or `ssh -t`): without one, as in a script's
+`ssh server '… ./cave down'`, Docker Compose can end at the next line it writes, with only a part of
+the services started or stopped. Run the command again then. Log in again and look:
 
 * `sudo -u cave ./cave status` shows an `update`, `backup`, `restore` or `apply` that is still at
   work (`Running now: …`, with its process number), and afterwards what became of an update or a
-  backup. All three of `update`, `backup` and `restore` also send their notification as always.
+  backup. `update` and `backup` also send their notification as always, and so does a restore that
+  started the stack or could not start it. A restore that ended in another way (`--no-start`, a
+  refusal) says so only on the terminal: look at `cave status`, or run it again.
+* `up`, `down` and `restart` are not in `status`; `pgrep -af 'cave (up|down|restart)'` shows one that
+  is still at work.
 * `apply` says what it did only on the terminal: run it again, which changes nothing that is right
   already.
 
 To stop one that is still at work, use `sudo kill <process number>`. An update then ends as with
 Ctrl-C: before the switch nothing has changed, during it the previous release comes back, and the
-way back is not interrupted. After a restore that was stopped so, run it again
+way back is not interrupted. After a restore that was stopped so, wait until the `docker compose`
+it had started has ended (`pgrep -af 'docker compose'` shows nothing), then run it again
 ([Restoring](#restoring-a-backup)).
 
 The other commands end with the connection: `logs`, `status`, `check`, `bootstrap` (run it again, it

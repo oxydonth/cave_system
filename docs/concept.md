@@ -347,6 +347,7 @@ Each command is its own module, so work packages add commands without touching e
   `--silence-test` only tests that receiver: exit status 0 if it answers as ntfy does, else 1 (4.5).
 
 A dropped SSH connection (SIGHUP) does not end `update`, `backup`, `restore`, `apply`, `up`, `down` or `restart`, nor the programs they start: they finish, because half of such a change is worse than all of it and nobody is at the terminal to repeat it.
+For `up`, `down` and `restart`, whose Compose writes to the caller's output itself, that holds on a terminal (a login, `ssh -t`); without one, Compose can end at its next line.
 Ctrl-C and SIGTERM stop them as before.
 
 Whatever needs Home Assistant's own Python packages runs inside the Home Assistant container, started by the corresponding `cave` command: the bootstrap, the dashboard generator and the lamps', the cameras' and the floor plan's validators in `tools/`, and the validator that ships with the integration.
