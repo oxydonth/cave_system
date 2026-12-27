@@ -153,7 +153,8 @@ which would read Ring's recordings on your server; the system never lets Home As
 ([concept section 20](concept.md#20-the-indoor-camera), rule C9). So a card with the camera's still
 picture stays empty, also with a Ring subscription and during its trial. The live picture works
 without it, and recordings are in Ring's app. The same holds for any other camera you add to Home
-Assistant whose integration makes its pictures with FFmpeg.
+Assistant whose integration makes its pictures with this program. One that uses Home Assistant's
+`stream`, such as Generic Camera, is not stopped by it: this system has not looked at such cameras.
 
 ## 6. Taking it out
 

@@ -4451,9 +4451,10 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
   The recorder leaves out the domain `camera` (a recording's address is among the attributes; the entity ids are the owner's, so none is listed).
   The motion event, the detection switch and the integration's "last activity" are presence data as in B8: they stay on the server, in the recorder, the logbook, the traces and the backups, and nothing of them goes into the repository.
   No picture is ever sent with a message or stored by the system.
-- **C9 FFmpeg is never run.** `ffmpeg_bin` in `homeassistant/configuration.yaml` names `/bin/false`, so an integration that asks Home Assistant for FFmpeg gets a command that ends at once.
+- **C9 The program FFmpeg is never run.** `ffmpeg_bin` in `homeassistant/configuration.yaml` names `/bin/false`, so an integration that asks Home Assistant for FFmpeg gets a command that ends at once.
   FFmpeg would read what the camera maker's servers answer, as root in the container, for still pictures that nothing here shows.
   Added on 27 December 2026; the live picture is not touched, and recordings are watched in the maker's app.
+  A camera added by hand that uses the integration `stream`, such as Generic Camera, reads its video with FFmpeg's libraries inside Home Assistant: this setting does not stop that.
 
 ### 20.4 Configuration and entities
 
