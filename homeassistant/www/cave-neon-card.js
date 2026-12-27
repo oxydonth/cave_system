@@ -96,7 +96,11 @@ for (const [cut, weight] of [["Medium", "500"], ["SemiBold", "600"], ["Bold", "7
 customElements.whenDefined("cave-wall-card").then(() => {
   if (!customElements.get("cave-neon-card")) customElements.define("cave-neon-card", class extends customElements.get("cave-wall-card") {
   _w(key) { return WORDS[this._lang][key]; }
-  get _pairs() { return true; }   // the settings are a tab here
+  _acts() {
+    super._acts();   // the settings are a tab here: an odd camera goes beside the mode tile, which saves a row
+    const tiles = this.$$(".acts>[data-cam]"), mode = this.$(".acts>[data-mode],.acts>[data-go]:nth-last-child(2)");
+    if (tiles.length % 2 && mode) { const odd = tiles.at(-1); odd.dataset.pairs = ""; mode.before(odd); }
+  }
   _build() {
     super._build(); const c = this._c, e = s => String(s).replace(/[&<>"']/g, x => `&#${x.charCodeAt(0)};`); this._e = e;
     this.$("style").textContent += NEON;

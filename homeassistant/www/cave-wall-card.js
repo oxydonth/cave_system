@@ -382,14 +382,10 @@ class CaveWallCard extends HTMLElement {
       out.push(`<button class="act glass ${on ? "lit" : ""} ${spans[i] === 2 ? "small" : ""}" style="grid-column:span ${spans[i]}" data-lamp="${esc(l.entity)}" aria-pressed="${!!on}"><i><ha-icon icon="mdi:floor-lamp"></ha-icon></i><span>${esc(l.name)}<small>${esc(on ? this._t("on") : s && s.state === "off" ? this._t("off") : this._t("unreachable"))}</small></span></button>`); });
     const act = (attr, icon, label, small) => out.push(`<button class="act glass" style="grid-column:span 3" ${attr}><i><ha-icon icon="${icon}"></ha-icon></i><span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</span></button>`);
     const paused = this._st(c.camera_pause)?.state === "on";
-    // In a look without the settings tile an odd camera goes beside the mode tile, which saves a row.
-    const cams = c.cameras || [], pairs = this._pairs && c.home_mode && cams.length % 2;
-    const camera = (k, mark = "") => { let s = this._st(k.detection)?.state;   // always there; no load before a tap
+    (c.cameras || []).forEach(k => { let s = this._st(k.detection)?.state;   // always there; no load before a tap
       if (this._st(k.network)?.state === "not_home") s = "";
       const on = this._st(k.motion)?.state === "unavailable" ? "reportsNothing" : "watching";   // set to watch, but movements cannot arrive
-      act(`${k.live ? `data-more="${esc(k.live)}"` : ""}${mark}`, "mdi:cctv", k.name, this._t(s === "on" ? on : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); };
-    (pairs ? cams.slice(0, -1) : cams).forEach(k => camera(k)); if (c.tv) out.push("<cave-tv-card></cave-tv-card>");
-    if (pairs) camera(cams.at(-1), " data-pairs");
+      act(k.live ? `data-cam data-more="${esc(k.live)}"` : "data-cam", "mdi:cctv", k.name, this._t(s === "on" ? on : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); }); if (c.tv) out.push("<cave-tv-card></cave-tv-card>");
     if (c.home_mode) {
       const go = `data-go="${esc(c.settings_path)}"`;
       if (!m || !["auto", "away", "off"].includes(m.state)) act(go, "mdi:alert-circle-outline", this._t("heating"), this._t("unreachable"));

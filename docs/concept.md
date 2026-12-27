@@ -4746,7 +4746,8 @@ The guide and the dashboard say so, and nothing else in the system relies on it.
   When the entity is back, which is any state but `unavailable`, the message is taken off the phones (`script.cave_notify_clear`), without a second message.
   The system does not reload the integration itself (C6).
   When Ring's cloud is away at a start or a reload, the entity is restored as `unavailable` and the message comes too; Home Assistant tries again by itself, the message goes when the cloud is back, and reloading does not help until then.
-  **Not covered:** a closed privacy cover: the integration has no entity for it, so the camera then counts as watching. A motion entity that is missing (renamed, disabled, mistyped): it says nothing, and the camera counts as watching.
+  **Not covered:** a closed privacy cover: the integration has no entity for it, so the camera then counts as watching.
+  A motion entity that is missing (renamed, disabled, mistyped): it says nothing, and the camera counts as watching.
 
 ### 20.4 Configuration and entities
 
