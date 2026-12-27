@@ -652,6 +652,23 @@ async def test_an_answer_counts_unless_the_request_certainly_did_not_leave(
         assert readings(hass) != before
 
 
+async def test_a_request_that_was_answered_later_and_then_fails_was_still_asked(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The first notification is still on the phone when the one after "Later" does not leave."""
+    phone = Phone(hass)
+    await started(hass, "notify.mobile_app_pixel")
+    phone.calls.clear()
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 0))
+    await answer(hass, "CAVE_COSTS_LATER:bedroom_wall|2026-02", None)
+    phone.broken = {"cave_costs_bedroom_wall"}
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 0) + POSTPONE)
+    assert len(phone.times("cave_costs_bedroom_wall")) == 2
+    before = readings(hass)
+    await answer(hass, "CAVE_COSTS_READING:bedroom_wall|2026-02", "860")
+    assert readings(hass) != before
+
+
 async def test_a_request_that_failed_and_then_went_is_not_listed(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:

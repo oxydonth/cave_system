@@ -656,12 +656,13 @@ began is due.
   notification that says why; a held one as a notification that says so. A reading after the
   reference date gets a notification asking for the reference-date value
   (`CAVE_COSTS_REFERENCE:<radiator>|<reading id>`), taken while that reading has none. Any other
-  answer records nothing and is told so on the phone. The requests go through `cave_push.send`,
+  value records nothing and is told so on the phone. The requests go through `cave_push.send`,
   which repeats a push that fails. A request counts as asked once it was handed over. While the
   notify action is not there, the phone was not asked, and it is tried again after 30 minutes,
   2 hours and 6 hours, the retries only between 06:00 and 22:00; a call that failed in another
-  way may have arrived: it is not made again, and an answer to it counts. A radiator whose request is not tried again that month is listed in the
-  persistent notification `cave_costs_readings_due` until it is read.
+  way may have arrived: it is not made again, and an answer to it counts. A radiator whose
+  request is not tried again that month is listed in the persistent notification
+  `cave_costs_readings_due` until it is read.
 - **With a companion app and a time in `input_text.cave_notify_summary_at`** (the daily
   summary, work package 100): one message for all radiators through `script.cave_notify` with
   `later: true`, id and tag `cave_costs_readings_due`, with "Enter the value" as a link to the
