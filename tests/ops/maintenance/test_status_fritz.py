@@ -184,6 +184,11 @@ def test_a_resolver_that_does_not_answer_holds_the_status_up_for_a_moment_only(
         assert time.monotonic() - before < 15
     finally:
         release.set()
+        # The look-up goes on without the command, and Home Assistant's test plugin fails a test
+        # that leaves a thread behind.
+        for thread in threading.enumerate():
+            if thread.name == "cave-status-name":
+                thread.join(30)
     assert asked == ["fritz.box"]
     assert SAME in box_line(result.out)
     assert result.code == 0
