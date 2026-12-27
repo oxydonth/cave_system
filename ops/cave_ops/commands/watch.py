@@ -205,8 +205,9 @@ def assess(ctx: Context) -> Finding:
             "incident",
             health,
             "an update was interrupted",
-            "An update was interrupted, and its way back has not finished. Until it has, no "
-            "backup is made. `sudo ./cave update --recover` finishes it.",
+            "An update was interrupted, or its end could not be recorded (a full disk?). Until "
+            "that is finished, no backup is made. `sudo ./cave update --recover` finishes it: a "
+            "release that had been found healthy stays, any other goes back.",
         )
     if _server.restore_in_progress(ctx) is not None:
         return Finding(

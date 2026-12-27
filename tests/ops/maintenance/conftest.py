@@ -615,7 +615,7 @@ class FakeStack:
                 "validate_plan",
             ), op
         else:
-            assert op in ("down", "up", "stop"), op
+            assert op in ("down", "up", "stop", "restart"), op
 
         if op in self.before:
             self.before[op](release)
@@ -649,6 +649,9 @@ class FakeStack:
                 self.containers[service].up = False
             if "homeassistant" in named:
                 self.ha.down = True
+        elif op == "restart":
+            assert named, "the fake restarts named services only"
+            assert all(self.containers[service].up for service in named)
         elif op == "up":
             assert release is not None
             alone = "--no-deps" in rest

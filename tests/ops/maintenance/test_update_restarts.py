@@ -355,6 +355,7 @@ def test_killed_in_the_checkout_of_a_switch_that_restarts_nothing(
     result = run_cave("update", "--recover")
 
     assert result.code == update_command.ROLLED_BACK, result.err
+    assert server.stack.ops == CHECKS, "nothing was stopped for it"
     assert server.checked_out() == OLD
     assert server.record()["switch"] is None
     assert server.record()["last_result"]["outcome"] == "rolled-back"
@@ -380,6 +381,7 @@ def test_killed_while_looking_at_the_health_after_a_switch_that_restarts_nothing
     result = run_cave("update", "--recover")
 
     assert result.code == update_command.ROLLED_BACK, result.err
+    assert server.stack.ops == CHECKS, "nothing was stopped for it"
     assert server.checked_out() == OLD
     assert server.record()["switch"] is None
 

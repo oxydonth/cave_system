@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from ..context import Context
-from ..errors import CaveError
+from ..errors import CaveError, worded
 from ..records import note_stopped
 from ..texts import msg
 from . import _record_names, _server
@@ -109,6 +109,8 @@ class Switch:
     waits_for: dict[str, str] | None = None
     """The way back is complete but for these services, which did not start again, each with the
     device it misses (or empty). While nothing of that changes, ``--recover`` does not try again."""
+    leaves: list[str] = field(default_factory=list)
+    """With ``back``: the releases that it leaves behind, skipped once it has ended well."""
 
 
 @dataclass
@@ -181,7 +183,8 @@ def passed_over(record: UpdateRecord) -> set[str]:
 def only_the_start_is_left(ctx: Context, record: UpdateRecord) -> bool:
     """The way back in flight has put back the state and the release from before, whole, and what
     is left of it is to start something. Only the record of a run that ended says so, never that
-    of one that was cut off."""
+    of one that was cut off. A tracked file edited while some services are waited for is the
+    owner's: that way back had checked out the release whole."""
     switch, last = record.switch, record.last_result or {}
     if switch is None or last.get("outcome") != BROKEN:
         return False
@@ -190,7 +193,7 @@ def only_the_start_is_left(ctx: Context, record: UpdateRecord) -> bool:
     needs_none = switch.restarts is not None and not switch.restarts
     if not (switch.phase == BEFORE_SWITCH or switch.restored or needs_none):
         return False
-    return checked_out(ctx, switch.from_commit)
+    return checked_out(ctx, switch.from_commit, edited=bool(switch.waits_for))
 
 
 def waits_for_a_start(ctx: Context, record: UpdateRecord) -> bool:
@@ -200,11 +203,13 @@ def waits_for_a_start(ctx: Context, record: UpdateRecord) -> bool:
     return waits and only_the_start_is_left(ctx, record)
 
 
-def checked_out(ctx: Context, commit: str) -> bool:
-    """``commit`` is checked out, without local changes."""
+def checked_out(ctx: Context, commit: str, edited: bool = False) -> bool:
+    """``commit`` is checked out, without local changes unless they may be there (``edited``)."""
     head = _server.git(ctx, "rev-parse", "--verify", "HEAD")
     if not head.ok or head.stdout.strip() != commit:
         return False
+    if edited:
+        return True
     dirty = _server.git(ctx, "status", "--porcelain", "--untracked-files=no")
     return dirty.ok and not dirty.stdout.strip()
 
@@ -297,9 +302,13 @@ def maintenance_pending(ctx: Context) -> str | None:
     """What an owner command (``apply``, ``bootstrap``, ``up``, ``restart``) must not run into, or
     ``None``: an update that was interrupted (its way back would put a snapshot back over whatever
     is changed now, and the stack started now would run on a state that is half switched) or a
-    restore that stopped half-way (the state is half restored). ``backup`` refuses for the same."""
-    switch = load(ctx).switch
-    if switch is not None:
+    restore that stopped half-way (the state is half restored). ``backup`` refuses for the same.
+    Not an update that only waits for a service to start (``waits_for_a_start``): its state and
+    release are back, no later run puts anything back over a change made now, and the heating has
+    to stay adjustable for as long as a device is missing."""
+    record = load(ctx)
+    switch = record.switch
+    if switch is not None and not waits_for_a_start(ctx, record):
         return (
             f"an update to {switch.to_release} was interrupted ({switch.phase}); its way back "
             "would undo a change made now. `sudo ./cave update --recover` finishes it"
@@ -384,6 +393,51 @@ def remove_partial_snapshots(ctx: Context) -> list[str]:
     for name in removed:
         _server.remove(folder / name)
     return removed
+
+
+PROOF = "proven-healthy"
+"""``CAVE_DATA/.cave/ops/proven-healthy``: a symbolic link to nowhere whose target is the commit
+that the switch in flight has found healthy. A link needs no room on the disk for its content, so
+it can be made where the record cannot be written any more."""
+
+
+def prove(ctx: Context, commit: str) -> None:
+    """The switch to ``commit`` has passed its health check. Never raises: without it a run that
+    cannot record its end is taken back."""
+    try:
+        os.symlink(commit, _server.ops_dir(ctx) / PROOF)
+    except OSError:
+        return
+
+
+def proven(ctx: Context) -> str | None:
+    try:
+        return os.readlink(_server.ops_dir(ctx) / PROOF)
+    except OSError:
+        return None
+
+
+def forget_proof(ctx: Context) -> None:
+    (_server.ops_dir(ctx) / PROOF).unlink(missing_ok=True)
+
+
+def cannot_put_back(ctx: Context, name: str) -> str | None:
+    """Why snapshot ``name`` cannot be put back, found out before anything is stopped for it: what
+    ``restore_snapshot`` does before it moves the first entry. ``None``: nothing is in the way, or
+    it is used up."""
+    source = snapshot_path(ctx, name)
+    if source is None:
+        return None
+    try:
+        read_manifest(source)
+        _require_own_data(source)
+        _server.require_own_ops(ctx)
+        _server.require_own_directory(_server.ops_dir(ctx) / _server.DISCARD_DIR, create=0o700)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, CaveError) as error:
+        return worded(error)
+    return None
 
 
 def take_snapshot(
@@ -539,7 +593,7 @@ def snapshot_put_back(ctx: Context, name: str) -> bool:
         _require_own_data(source)
     except FileNotFoundError:
         return True
-    except (ValueError, CaveError):
+    except (OSError, ValueError, CaveError):
         return False
     if _holds_nothing(entries, copied):
         return False

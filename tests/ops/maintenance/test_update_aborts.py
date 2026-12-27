@@ -185,7 +185,7 @@ ENDINGS: dict[str, tuple[Callable[..., Any], int, int, list[str], bool]] = {
     "Docker starts nothing": (nothing_starts, 3, 3, [], True),
     "Docker is away for minutes": (docker_goes_away, 2, 2, ALL, False),
     "the first write of the record": (the_record_cannot_be_written, 1, 1, ALL, False),
-    "the disk fills up later": (the_disk_fills_up_later, 2, 2, ALL, True),
+    "the disk fills up later": (the_disk_fills_up_later, 1, 1, ALL, True),
 }
 
 
@@ -392,6 +392,7 @@ def test_what_runs_is_left_alone_while_one_service_does_not_start(
     """The unit's own recovery, the nights after, a start of the server and a look for updates."""
     lose_the_coordinator(server, run_cave)
     before, began, told = ids(server), clock.now, len(notifications())
+    assert "Every nightly update tries that again" in notifications()[-1]
 
     for _boot_or_unit in range(3):
         result = run_cave("update", "--recover")
@@ -406,7 +407,7 @@ def test_what_runs_is_left_alone_while_one_service_does_not_start(
         assert run_cave("update", "--auto").code == 3
         assert run_cave("update", "--recover").code == 3
         assert server.stack.ops == [("up", OLD)] * night, "one try a night, of that service"
-        assert "Every nightly update tries that again" in notifications()[-1]
+        assert len(notifications()) == told, "and told once, when it began"
 
     assert ids(server) == before
     assert clock.now - began < 10
@@ -673,27 +674,12 @@ def test_after_a_disk_that_was_full_the_recovery_finishes_the_way_back(
     server.release(NEW)
     with monkeypatch.context() as patch:
         disk_full_from(2, patch)
-        assert run_cave("update", "--auto").code == 2
+        assert run_cave("update", "--auto").code == 1
 
     assert run_cave("update", "--recover").code == 1
 
     assert running(server) == sorted(SERVICES)
     assert server.record()["switch"] is None
-
-
-def test_an_install_that_could_not_be_recorded_is_taken_back(server, run_cave, monkeypatch):
-    """The new release runs, healthy, and only the last write of the record fails."""
-    server.release(NEW)
-    with monkeypatch.context() as patch:
-        disk_full_from(3, patch)
-        assert run_cave("update", "--auto").code == 0
-        assert server.stack.running == NEW
-
-    assert run_cave("update", "--recover").code == 2
-
-    assert running(server) == sorted(SERVICES)
-    assert server.stack.running == OLD
-    assert server.schema() == OLD
 
 
 # --------------------------------------------------------- a part the heating does not need

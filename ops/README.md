@@ -81,7 +81,8 @@ Rules for commands:
 * A command that uses Compose starts with `require_initialised(ctx)`.
 * `apply`, `bootstrap`, `check`, `update`, `backup` and `restore` hold `ctx.lock(...)`; `apply`, `bootstrap`
   and `backup` also refuse while `_update_state.maintenance_pending(ctx)` names an interrupted
-  update or a restore that stopped half-way. `up` and `restart` take no lock but refuse for the
+  update (not one that only waits for a service to start, `waits_for_a_start`) or a restore that
+  stopped half-way. `up` and `restart` take no lock but refuse for the
   same, as `apply` does, with its words (`_update_state.refused_while_pending(ctx, "Not started")`).
   `demo` (its own state), `device-check` (no state of its own) and `watch` (it only reads
   `held_by`) take no lock.

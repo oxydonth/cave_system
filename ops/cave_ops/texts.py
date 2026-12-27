@@ -701,6 +701,11 @@ _add(
     "Das Update wurde unterbrochen ({cause})",
 )
 _add(
+    "reason.no_record",
+    "the update record could not be written ({cause})",
+    "Das Update-Protokoll ließ sich nicht schreiben ({cause})",
+)
+_add(
     "reason.earlier_start",
     "an earlier attempt could not start the previous release",
     "Ein früherer Versuch konnte die vorige Version nicht starten",
@@ -971,6 +976,13 @@ _add(
     "clean: {problems}. See {operations}, 'The way back was not clean'.",
     "{head} Die vorige Version {previous} läuft einwandfrei, der Rückweg war aber nicht "
     "sauber: {problems}. Siehe {operations}, 'The way back was not clean'.",
+)
+_add(
+    "broken.left_running",
+    "{head} {release} is still installed and was left running, because the way back could not "
+    "be finished: {problems}. See {operations}, 'The way back was not clean'.",
+    "{head} {release} ist noch installiert und läuft weiter, weil der Rückweg nicht abgeschlossen "
+    "werden konnte: {problems}. Siehe {operations}, 'The way back was not clean'.",
 )
 _add(
     "broken.retry",

@@ -15,6 +15,9 @@
 #    not plugged in: its service does not start and keeps nothing else from starting.
 # 3. The repair: the nightly update installs release 10 over release 9, although the stack is not
 #    healthy, and it is.
+# 4. The install whose end is missing in the record: the record is put back to what it said during
+#    the switch, as a disk that is full at the end leaves it. The recovery records the release as
+#    installed, by the mark the update left, and stops nothing.
 
 . "$(dirname "$0")/lib.sh"
 part repair
@@ -118,9 +121,10 @@ step "its fault shows at a restart of Home Assistant" the_fault_shows
 step "publish release 9b" publish 9b
 step "the allocators' receiver in the stack, not plugged in" \
   vm "sudo -u cave sed -i 's|^COMPOSE_PROFILES=.*|COMPOSE_PROFILES=radio|; s|^CAVE_WMBUS_RECEIVER=.*|CAVE_WMBUS_RECEIVER=im871a|; s|^CAVE_WMBUS_DEVICE=.*|CAVE_WMBUS_DEVICE=/dev/serial/by-id/not-there|' /opt/cave/.env"
-# The heating of release 9 does not become healthy: a minute is enough to see that it runs again.
+# The heating of release 9 does not become healthy: three minutes are enough for Home Assistant's
+# container to pass its own health check, without which it does not run again as it did.
 check "sudo ./cave update, by hand, exits 2" exits 2 vm \
-  'cd /opt/cave && sudo ./cave update --timeout 60 > ~/not-repaired.log 2>&1; status=$?; cat ~/not-repaired.log; exit $status'
+  'cd /opt/cave && sudo ./cave update --timeout 180 > ~/not-repaired.log 2>&1; status=$?; cat ~/not-repaired.log; exit $status'
 check "it says that release 9 runs again as it did" \
   contains "The release before it, $(recall tag9), was not healthy either and runs again as it did" \
   vm 'cat ~/not-repaired.log'
@@ -145,6 +149,29 @@ check "it says that release 10 repaired it" \
 check "release 10 is checked out" equals "$(recall tag10)" checkout
 check "the stack is healthy" exits 0 cave status
 check "the state is today's: the file is still there" vm "sudo test -e ${FAULT}"
+
+# --- 4. The install whose end is missing in the record
+check "the update left its mark: the commit it found healthy" \
+  equals "$(vm 'sudo -u cave git -C /opt/cave rev-parse HEAD')" vm "sudo readlink ${DATA}/.cave/ops/proven-healthy"
+step "the record says that the switch is under way" \
+  vm "sudo python3 -c 'import json, os, sys
+path = sys.argv[1] + \"/update.json\"
+record = json.load(open(path))
+before = record[\"previous\"]
+record[\"switch\"] = {\"phase\": \"switching\", \"from_commit\": before[\"commit\"],
+    \"from_label\": before[\"release\"], \"to_release\": sys.argv[2],
+    \"to_commit\": os.readlink(sys.argv[1] + \"/proven-healthy\"), \"snapshot\": sys.argv[3],
+    \"ran\": [\"homeassistant\", \"mosquitto\"]}
+json.dump(record, open(path, \"w\"))
+' ${DATA}/.cave/ops $(recall tag10) $(newest_snapshot)"
+containers=$(vm 'sudo docker ps --quiet --no-trunc | sort | xargs')
+check "the recovery exits 0" exits 0 sudo_cave update --recover
+check "nothing is left to finish" \
+  contains '^No interrupted update: nothing to recover\.' sudo_cave update --recover
+check "release 10 is still checked out" equals "$(recall tag10)" checkout
+check "no container was made again" \
+  equals "${containers}" vm 'sudo docker ps --quiet --no-trunc | sort | xargs'
+check "and the state is still today's" vm "sudo test -e ${FAULT}"
 step "the file is removed" vm "sudo rm ${FAULT}"
 check "the service user can apply" exits 0 cave apply
 check "the only alert is that of the repair that failed" \

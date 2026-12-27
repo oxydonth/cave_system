@@ -2785,7 +2785,10 @@ flowchart LR
      If even that is not healthy, it leaves the previous release running and says so.
      No service that ran before is to be down afterwards: while one is, the update stays in flight and a later run goes on with the way back, and a run that installs then also tries a newer release (and `--back` the one before).
      Once the state and the release are back, going on means to start what does not run, by itself: what runs is never stopped for it.
-     Each nightly run tries that once, the recovery only when something has changed (another service lost, a missing device there again); until then backups are made as usual, since the state is whole.
+     Each nightly run tries that once, the recovery only when something has changed (another service lost, a missing device there again); until then backups are made as usual and `apply`, `bootstrap`, `up` and `restart` run, since the state is whole.
+     The wait is told once when it begins and once when it ends.
+     A recovery stops or creates again nothing that runs in order, unless that brings back a state that can be read and is missing: a snapshot that cannot be put back, or a record that cannot be written, stops nothing.
+     A release that has passed the health check of step 2 is installed, also when the record of that could not be written: a mark beside the record, `CAVE_DATA/.cave/ops/proven-healthy` (a symbolic link whose target is the commit), says so, and the next run records it; without the mark a run that was cut off goes back.
      Docker gets up to ten minutes to answer before the way back stops or starts anything.
      A service the heating does not need (`wmbusmeters`) decides nothing here, whether it does not start or exits after every start.
      A previous release that was not healthy before the update either runs again as it did (exit status 2): that is where the server was.
