@@ -9,6 +9,7 @@ from cave_sim.clock import ManualClock, PeriodicTask
 from cave_sim.home import FRITZ_THERMO_302, HomeError, load_home, parse_home
 from cave_sim.mqtt import InMemoryBroker, topic_matches
 from cave_sim.room import Room, RoomParameters
+from cave_sim.runtime import SimulatedHome
 from cave_sim.testing import DEMO_HOME
 from cave_sim.zigbee.models import MODELS
 
@@ -124,6 +125,33 @@ def test_a_fritz_room_with_a_room_sensor_and_a_window_contact() -> None:
     assert (thermostat.external_sensor, thermostat.sensor_bias) == ("A", 1.5)
     assert (sensor.external_sensor, sensor.sensor_bias) == ("", 0.0)
     assert parse_home(_fritz_room()).rooms[0].devices[0].external_sensor == ""
+
+
+def test_a_room_says_how_much_warmer_it_is_beside_its_radiator() -> None:
+    """Work package 108: what its thermostats read above it once the radiator is hot. Without the
+    key it stays what it was, 2 K, for a FRITZ! and for a Zigbee thermostat."""
+    devices = [
+        {"model": "FRITZ!Smart Thermo 302", "name": "A"},
+        {"model": "TRVZB", "name": "B"},
+    ]
+    room = {"id": "a", "name": "A", "temperature": 15.0, "heating_per_hour": 0.0}
+    for fields, above in (({}, 2.0), ({"radiator_bias": 7}, 7.0), ({"radiator_bias": 0}, 0.0)):
+        spec = parse_home({"rooms": [{**room, **fields, "devices": devices}]})
+        assert spec.rooms[0].radiator_bias == above
+        clock = ManualClock()
+        client = InMemoryBroker().client("sim")
+        home = SimulatedHome(spec, clock, client, fritz_username="u", fritz_password="p")
+        fritz, zigbee = home.devices["a"], home.devices["b"]
+        for thermostat in (fritz, zigbee):
+            thermostat.radiator.update(clock.now(), 1.0)
+            thermostat.radiator.update(clock.now() + 3 * 3600, 1.0)
+            assert thermostat.radiator.bias == pytest.approx(above, abs=0.01)
+
+
+@pytest.mark.parametrize("bias", [-1, 16, "much"])
+def test_an_impossible_radiator_bias_is_refused(bias: Any) -> None:
+    with pytest.raises(HomeError, match="radiator_bias"):
+        parse_home({"rooms": [{"id": "a", "name": "A", "radiator_bias": bias}]})
 
 
 @pytest.mark.parametrize(

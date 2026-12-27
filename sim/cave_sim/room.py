@@ -26,7 +26,8 @@ from dataclasses import dataclass, field
 from typing import Final
 
 # Assumption: a thermostat's own sensor sits next to the radiator and, once the radiator is warm,
-# reads this much above the room per unit of valve opening; it gets there with this time constant.
+# reads this much above the room per unit of valve opening, unless the room says otherwise
+# (``radiator_bias`` of ``home.yaml``); it gets there with this time constant.
 RADIATOR_BIAS: Final = 2.0
 RADIATOR_TIME_CONSTANT: Final = 600.0
 # Assumption: a proportional valve that is fully open 1 K below the setpoint.
@@ -64,6 +65,8 @@ class Room:
     window_states: list[Callable[[], bool]] = field(default_factory=list)
     extra_inputs: list[Callable[[], float]] = field(default_factory=list)
     """K/h added by other devices, such as an air conditioner: negative while it cools."""
+    radiator_bias: float = RADIATOR_BIAS
+    """K a thermostat's own sensor in this room reads above it beside a fully open radiator."""
     heat_available: Callable[[], bool] = lambda: True
     """Whether the building's boiler gives heat now (``heat_hours`` of ``home.yaml``): outside its
     day an open valve brings nothing."""
@@ -97,15 +100,16 @@ class Room:
 class RadiatorBias:
     """How much a sensor next to the radiator reads above the room; follows the valve with a lag."""
 
-    def __init__(self, now: float) -> None:
+    def __init__(self, now: float, full: float = RADIATOR_BIAS) -> None:
         self.bias = 0.0
+        self.full = full  # K beside a fully open radiator
         self._updated = now
 
     def update(self, now: float, opening: float) -> None:
-        """Move towards ``RADIATOR_BIAS * opening`` for the time since the last update."""
+        """Move towards ``full * opening`` for the time since the last update."""
         elapsed = max(now - self._updated, 0.0)
         self._updated = now
-        target = RADIATOR_BIAS * opening
+        target = self.full * opening
         self.bias += (target - self.bias) * (1 - math.exp(-elapsed / RADIATOR_TIME_CONSTANT))
 
 

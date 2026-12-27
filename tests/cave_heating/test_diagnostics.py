@@ -102,6 +102,12 @@ def state() -> dict[str, Any]:
                     "holding": None,
                     "offset": 1.0,
                     "before_setback": 2.0,
+                    "full_warmup": {
+                        "held": 2.5,
+                        "lowered": True,
+                        "full_report": "2030-01-08T06:00:00+00:00",
+                        "paused_until": None,
+                    },
                 },
                 "thermostats": {
                     TRV: {
@@ -134,6 +140,10 @@ LEFT_OUT: list[tuple[str | int, ...]] = [
     ("rooms", LIVING, "sensor_correction", "holding"),
     ("rooms", LIVING, "sensor_correction", "before_setback"),
     ("rooms", LIVING, "sensor_correction", "last_target"),
+    *[
+        ("rooms", LIVING, "sensor_correction", "full_warmup", key)
+        for key in ("lowered", "full_report", "paused_until")
+    ],
     ("rooms", LIVING, "thermostats", TRV, "want", "target"),
     ("rooms", LIVING, "thermostats", TRV, "queue"),
     ("rooms", LIVING, "thermostats", TRV, "last_confirmed"),
@@ -202,6 +212,7 @@ def test_the_rest_is_kept_as_it_is_and_the_state_is_not_changed() -> None:
     assert living["state"]["hand"]["target"] == 22.0
     assert living["state"]["comfort_temperature"] == 21.0
     assert living["sensor_correction"]["offset"] == 1.0
+    assert living["sensor_correction"]["full_warmup"]["held"] == 2.5
     assert living["thermostats"][TRV]["want"]["heat"] is True
     assert living["thermostats"][TRV]["status"] == "ok"
     assert shown["preheat"]["rooms"][LIVING]["run"]["comfort_start"] == "2030-01-08T07:00:00+00:00"

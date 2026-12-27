@@ -126,6 +126,7 @@ class SimulatedHome:
                 room_spec.temperature,
                 room_spec.humidity,
                 room_spec.parameters,
+                radiator_bias=room_spec.radiator_bias,
             )
             if spec.heat_hours is not None:
                 # The building's boiler day (work package 38): no heat outside it.

@@ -412,7 +412,7 @@ class FakeFritzBox:
     def add_thermostat(self, spec: DeviceSpec, room: Room) -> FritzThermostat:
         """Register a thermostat in ``room``."""
         thermostat = FritzThermostat(spec, room, internal_id=self._next_id())
-        thermostat.radiator = RadiatorBias(self.clock.now())
+        thermostat.radiator = RadiatorBias(self.clock.now(), room.radiator_bias)
         self.thermostats[thermostat.ain] = thermostat
         room.valve_openings.append(lambda: thermostat.opening)
         return thermostat

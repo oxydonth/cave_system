@@ -41,7 +41,7 @@ accepted:
       crash), not code execution (CVSS medium, not known to be exploited). A home may have an
       indoor camera (concept section 20): the integration ring, its libraries ring-doorbell and
       firebase-messaging, ha-ffmpeg and Home Assistant's camera component import no PIL and call
-      no ImageMath (a still picture comes from FFmpeg as JPEG, and Home Assistant scales one with
+      no ImageMath (this system makes no still picture, and Home Assistant would scale one with
       TurboJPEG), no Python code of the image outside PIL itself names ImageMath (searched in the
       image on 22 December 2026), stream and go2rtc stay out of the configuration
       (homeassistant/configuration.yaml), and the system's own code imports no PIL and calls no
@@ -174,32 +174,26 @@ accepted:
       - CVE-2026-151040
       - CVE-2026-151041
       - CVE-2026-151042
+      - CVE-2026-154752
     reason: >-
       FFmpeg through 9.1, in the image twice: Alpine's ffmpeg 8.1.3-r0 with its libav* packages,
-      and the FFmpeg 9.0.2 libraries that PyAV bundles (av.libs); neither has a fixed release
-      yet. Each is a memory error in one of the video and audio filters drawgraph, v360,
-      stereo3d, showfreqs, showvolume, removelogo, waveform, headphone and dctdnoiz, reached only
-      through a filter graph that names that filter (CVSS 4.0 attack vector local). No Python code
-      of Home Assistant 2026.12.2 or of a package in its image builds a filter graph that names
-      one (searched in the image on 15 December 2026), and the system's own code runs no FFmpeg.
-      A home with a Ring camera (concept section 20) does run it, and only with a Ring
-      subscription: for a still picture of the last recording and for an MJPEG stream of it, both
-      asked for over Home Assistant's API by somebody signed in or holding the camera's access
-      token, the live view's poster being such a still picture. The integration ring (camera.py)
-      gives ha-ffmpeg 3.2.2 the recording's address as Ring answers it and passes no extra
-      arguments of its own. For an ordinary recording address the command is `ffmpeg -i <address>
-      -an -frames:v 1 -c:v mjpeg [-s <width>x<height>] -f image2pipe -` or `ffmpeg -i <address> -an
-      -c:v mjpeg -f mpjpeg -`, width and height whole numbers of the request, and then neither
-      names a filter graph. The recording's content cannot name one, and the filters FFmpeg inserts
-      on its own (rotation, scaling, pixel format) are none of these (ring, ha-ffmpeg and
-      ring-doorbell 0.9.14 read at these versions on 22 December 2026, and none of them names one
-      of the filters). What remains: this rests on trust in Ring's servers, as everything the
-      integration does with their answers. The live picture does not pass through FFmpeg. stream
-      and go2rtc stay out of the configuration (homeassistant/configuration.yaml), and the extra
-      arguments of an FFmpeg camera in YAML are not there, configuration.yaml being mounted
-      read-only (compose.yaml). Removed once Home Assistant's image brings a fixed FFmpeg.
-    date: 2026-12-22
-    review: 2027-03-22
+      and the FFmpeg 9.0.2 libraries that PyAV bundles (av.libs); neither has a release yet that
+      fixes the filters. Each but the last is a memory error in one of the video and audio filters
+      drawgraph, v360, stereo3d, showfreqs, showvolume, removelogo, waveform, headphone and
+      dctdnoiz, reached only through a filter graph that names that filter (CVSS 4.0 attack vector
+      local). No Python code of Home Assistant 2026.12.2 or of a package in its image builds a
+      filter graph that names one (searched in the image on 15 December 2026), and the system's
+      own code runs no FFmpeg. A Ring camera's integration (concept section 20) would run it for
+      still pictures of the last recording, with a Ring subscription: it asks Home Assistant's
+      ffmpeg integration for the command, and that names `/bin/false` since 27 December 2026
+      (ffmpeg_bin in homeassistant/configuration.yaml, mounted read-only by compose.yaml;
+      tests/ops/test_tracked_files.py). Tried in the image of 2026.12.2 on that day: ha-ffmpeg
+      gives an empty picture and an empty stream. The live picture does not pass through FFmpeg,
+      and stream and go2rtc, which run it by themselves, stay out of the configuration.
+      CVE-2026-154752 is no filter but the demuxer of ASF files, fixed in Alpine's 8.1.4-r0; it
+      too needs FFmpeg to read a file. Removed once Home Assistant's image brings a fixed FFmpeg.
+    date: 2026-12-27
+    review: 2027-03-27
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
