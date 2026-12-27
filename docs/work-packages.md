@@ -10,6 +10,7 @@ This splits the [concept](concept.md) into work packages. Each is implemented by
 4. **Review.** A reviewer running on an Opus-class model or better reviews the pull request against the concept and the acceptance criteria, runs the checks itself, and posts a review comment that starts with `VERDICT: APPROVE` or `VERDICT: REQUEST CHANGES`. GitHub does not allow approving one's own pull request, so the verdict comment is the approval record.
 5. **Fix and re-review** until the verdict is APPROVE and the pipeline is green on the latest commit, rebased on the current `main`.
 6. **Merge.** Squash merge. Nobody merges their own work package.
+7. **After the merge,** the run on `main` has to be green, since [the release waits for it](operations.md#when-a-release-is-made). When it is red for a reason outside the change, its failed jobs are run again ("Re-run failed jobs"), and the reason is fixed where it lies: at once, or it gets an issue. A second push that turns green does not settle it.
 
 The repository is public since 23 November 2026. Since 7 December 2026 the rulesets `main` and `release tags` enforce the pull request, the squash merge, `ci-ok` green on a branch up to date with `main`, and that neither `main` nor a release tag can be deleted or moved; the review stays a convention that everyone working on the repository follows, since one account cannot approve its own pull request. (While the repository was private, the free plan offered no rulesets or branch protection.)
 
