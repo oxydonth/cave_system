@@ -939,10 +939,14 @@ thermostat that reads up to 2 K above the room; how a real one answers is what t
   until the room has cooled.
 - [ ] **The display.** What the thermostat's own display shows (the corrected target) and whether
   the box's app shows the same.
-- [ ] **A turned dial.** Turn the dial by a degree: the room's reason becomes `override` with the
-  dial's value, `sensor_correction_state` `hand`, and the thermostat keeps what you set; after
-  **Resume schedule** the correction starts again from 0 (with `full_warmup: true` from the value that
-  last held the room).
+- [ ] **A turned dial.** While `sensor_correction` is not 0, note the display and the room's target,
+  and turn the dial down by two degrees: after 45 seconds the room's reason becomes `override`, its
+  target is two degrees lower than before (not the dial's value), and the thermostat keeps what you
+  set. Do the same in the FRITZ! app. In the quarter of an hour after it the display changes by half
+  a degree at most, and the room's target does not.
+- [ ] **The dial all the way.** Turn it to the highest figure (28 °C): the room's target becomes 28 °C
+  and `sensor_correction_state` `hand`. After **Resume schedule** the correction starts again from 0
+  (with `full_warmup: true` from the value that last held the room).
 - [ ] **The sensor gone.** Take the sensor's battery out: once it is unavailable,
   `sensor_correction_state` is `holding` for up to 30 minutes after its last reading, then the
   thermostat is sent the room's own target, and `sensor_correction_state` is `no_sensor`.
@@ -965,8 +969,9 @@ thermostat that reads up to 2 K above the room; how a real one answers is what t
   whether the thermostat's own reading stays below the target it has: once it reads that target,
   it closes the valve, and only a larger `sensor_correction_max` opens it further.
 - Result: hours to within 0.3 K ______ ; above the target on the way ______ K ; targets received
-  in the day ______ ; correction at rest ______ K ; display shows ______ ; dial: override and hand:
-  yes / no ; sensor gone: room's target sent: yes / no ; morning overshoot ______ K ; slow
+  in the day ______ ; correction at rest ______ K ; display shows ______ ; dial two degrees
+  down: target from ______ to ______ ; dial all the way: `hand`: yes / no ; sensor gone: room's
+  target sent: yes / no ; morning overshoot ______ K ; slow
   hunting: yes / no ; settled away at ______ K above the away temperature ; with the full target: minutes to
   0.2 K below ______ (without ______ ), above the target ______ K, targets received ______ .
 - **Do with it.** A room that does not reach its target with `sensor_correction` at 3.0 needs a

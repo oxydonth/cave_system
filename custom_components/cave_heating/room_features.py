@@ -416,11 +416,17 @@ class CorrectionFeature(Feature[None]):
         room.correction_failed = False
         return applied
 
-    def room_hand_settled(self, room: RoomRuntime, until: datetime) -> None:
-        """The hand change wins: the correction is zero while its override lasts (5.13)."""
-        if room.correction is not None:
-            room.correction.give_way(until)
+    def room_hand_settled(self, room: RoomRuntime, until: datetime, carried: float | None) -> None:
+        """The correction goes on from what the thermostat shows beyond the room's new target
+        (5.13); with a dial turned all the way down or up it is zero while that lasts."""
+        correction, hand = room.correction, room.state.hand
+        if correction is None:
+            return
+        if carried is None or not isinstance(hand, Override) or hand.target is None:
+            correction.give_way(until)
             room.correction_applied = 0.0
+        else:
+            correction.turned(until, hand.target, carried, room.limits)
 
     def clock_stepped(self, step: ClockStep) -> None:
         for room in self.host.rooms.values():

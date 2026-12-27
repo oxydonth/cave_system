@@ -339,9 +339,17 @@ room's entry of `heating.yaml` (next to its `temperature_sensor`, then `./cave a
 by at most 3 K, half a degree a quarter of an hour at most (concept section 5.13). The offset by
 hand is then not needed: leave it at 0 in the FRITZ!Box, or set it back to 0, because both at once
 would correct the same difference twice. The room's dashboard still shows the target you set; the
-thermostat's display shows the corrected one. A target set at the thermostat's dial wins, and the
-correction waits until that override has ended. Without the sensor's readings the correction is
-zero, and the thermostat regulates on its own reading as before.
+thermostat's display, and the FRITZ! app, show the corrected one.
+
+So **turn the dial by what you want to change, not to what you want to have**: two degrees down
+makes the room two degrees cooler. For example, the room is wanted at 21 °C and the thermostat
+shows 26 °C. Turned to 24 °C, the room's target becomes 19 °C; turned to 27 °C, 22 °C. The display stays
+where you turned it and moves later by half a degree now and then, as the correction does; that is
+no second change. To set a temperature as such, use the room's card on the dashboard. A dial turned
+all the way, to the highest or the lowest figure, is taken as it stands, without the correction
+(for `OFF` see [pairing.md](pairing.md#a-room-is-switched-off-in-the-dashboard-not-at-a-fritz-dial)).
+Without the sensor's readings the correction is zero, and the thermostat regulates on its own
+reading as before.
 
 `full_warmup: true` beside it warms a cold room up at once with the most the correction may add,
 instead of in steps ([`cave_heating`'s README](../custom_components/cave_heating/README.md#warm-up-at-full-power)).

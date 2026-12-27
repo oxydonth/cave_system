@@ -234,7 +234,8 @@ a home of FRITZ! thermostats (8 to 28 °C), is used as the nearest they accept.
 ## Turning a dial
 
 A dial turned on a radiator thermostat becomes the room's override `manual_settle` after the last
-turn, and the room's other thermostats follow.
+turn, and the room's other thermostats follow. In a room with a sensor correction the turn counts
+from what the thermostat showed ([Room sensor correction](#the-room-sensor-correction)).
 
 For `confirm_timeout` (5 minutes) after Home Assistant or the integration starts, after a
 thermostat returns from being unavailable, and after a hold ends, a dial turn is not taken over:
@@ -1452,16 +1453,21 @@ section 5.13):
   pre-heat, a command in flight or a thermostat held or one that cannot be reached, the target just
   changed, the room on its way to its target, the room too warm with the valves shut, or the room
   sensor quiet for two intervals or unavailable for less than 30 minutes), `no_sensor` (zero: no
-  fresh reading), `hand` (zero: a target set at the thermostat) or `failed` (zero: an error in the
+  fresh reading), `hand` (zero: the dial turned all the way down or up) or `failed` (zero: an error in the
   correction itself, logged once; the room heats to its own target, and the correction goes on
   when the error is gone). The state and the reason for a hold are those of the last step, which
   comes every interval; the diagnostics show its state, with `failed` true while it fails,
   except the reason for a hold, what is remembered while the home is away or on holiday and the
   target it saw last, which would tell of it ([Diagnostics](#diagnostics)).
-- A target set at the thermostat's dial wins: it becomes the room's override, stays at the
-  thermostat, and the correction is zero until the override ends; then it starts from zero
-  (with `full_warmup: true` from what it remembers, below). A
-  temperature set in the app keeps the correction, since it is meant on the room sensor.
+- A turn at the thermostat's dial (or in the FRITZ! app, which looks the same) counts from what the
+  thermostat showed: with 21 °C wanted and 26 °C shown, a turn to 24 °C makes the room's target
+  19 °C. That is the room's override; the display stays where it was turned to, and the correction
+  goes on from there. After a start or an outage, before the thermostat has answered, the
+  correction wanted at that moment is taken off. A temperature set in Home Assistant is the room's
+  target itself, and the correction goes on too.
+- A dial turned all the way down or up counts as it stands and stays there: the correction is zero
+  until that override ends; then it starts from zero (with `full_warmup: true` from what it
+  remembers, below).
 - A room sensor that has not reported for two intervals may have a frozen reading: the
   correction holds until it reports again. Once its reading is stale (silent for `sensor_stale`)
   the correction is zero at once, and the thermostat regulates on its own reading as without it.
@@ -1493,12 +1499,12 @@ The correction needs hours to climb, each morning anew. `full_warmup: true` besi
 - **It remembers** the correction that last held the room, and begins with it after eco, away, a
   holiday or the mould protection. The first day with the key is therefore as without it: the
   controller learns that value first. It also begins with it when a room sensor that was gone
-  reports again, or a target set at the dial has ended, instead of from zero. It forgets it when
+  reports again, or a dial turned all the way has ended, instead of from zero. It forgets it when
   the room's sensor or thermostats change.
 - **It stops** when the room sensor has not reported for 30 minutes, when its reading falls by
   0.5 K within 30 minutes (a window without a contact), with a window pause, a lower target, a
-  target set at the dial or in the app, or the room switched off. After it ended because the room
-  is warm or falls, it waits an hour.
+  target set in Home Assistant, or the room switched off. A turn at the dial ends it only when the
+  room is then warm enough. After it ended because the room is warm or falls, it waits an hour.
 - **If the server stops meanwhile,** the thermostat keeps the last target, at most
   `sensor_correction_max` above the room's, until the server is back or someone turns the dial. In
   a simulation the room then became up to 3.3 K too warm with a maximum of 5 and 1.8 K with 3
@@ -1542,7 +1548,8 @@ guard, the airing reminder and the sensor correction are built this way.
    - of one room: `room_configured` (the room is made, at the start or on reload),
      `room_preheat` (heat to comfort early), `room_decided` (what the room does),
      `room_target_offset` (what is added to the target sent), `room_hand_settled` (a change at a
-     thermostat became the override), `room_moments` and `room_store`.
+     thermostat became the override, and how much more than its target the thermostat shows),
+     `room_moments` and `room_store`.
 
    A stored part is restored once, when it first exists, through the rule for stored state that
    cannot be read ([concept section 11](../../docs/concept.md)).
@@ -1635,11 +1642,12 @@ presence entities arrive with their next "home", and for
 the airing reminder its switch, the date of its last judgement, the date of a day that waits and
 what it found last (a morning that passed while Home Assistant was down is not made up). For a room with the
 sensor correction it keeps the correction, what it was before the home went away or on holiday, the
-override a turned dial made it give way to, and when
+override that a dial turned all the way made it give way to, and when
 it last moved or was confirmed by a fresh reading (renewed at least every hour); it is applied again
 at the start, also before the room sensor has reported, and dropped when that time lies more than
 `sensor_stale` back or no fresh reading comes within it. With `full_warmup: true` it also keeps the
-remembered correction, the pause and, for a running full target, the sensor's last report. For the
+remembered correction, the pause and, for a running full target, the sensor's last report and the
+end of the override from the dial it goes on in. For the
 mould guard it keeps its switch and temperature, and per room the level, the time of its last
 reading (to the quarter hour), since when it is high, whether its notification was sent and its
 text, and whether it needs protection; the readings themselves are read again, and nothing of it

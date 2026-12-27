@@ -12,7 +12,7 @@ anyway. Two things spare it that way:
   even so, which will need more than the last time. It is what is stored.
 * **The memory.** The correction that last held the room at comfort is remembered (``held``), and
   a warm-up after a lower target begins with it, and so does what follows a drop to zero (the room
-  sensor gone, a change made at the thermostat).
+  sensor gone, a dial turned all the way down or up).
 
 Both only in the rows that warm a room for people. The full target waits until something is
 remembered: without it the room would fall back by a kelvin once it ends, so a room's first day is
@@ -89,16 +89,20 @@ class FullWarmup:
         target: float,
         reported: datetime | None,
         warms: bool | None,
+        goes_on: bool = False,
     ) -> None:
         """Take the room as it is now: ``temperature`` is the room sensor's reading while it is
-        fresh, ``reported`` when it last reported, ``warms`` as in ``Correction.update``."""
+        fresh, ``reported`` when it last reported, ``warms`` as in ``Correction.update``.
+        ``goes_on``: the row is an override from a turn at the dial, in which a full target that
+        is sent already goes on, so that the display stays where it was turned to; none begins."""
         self._trust(now, temperature, reported)
         if self.paused_until is not None:
             # Never longer from now than a pause lasts: the clock may have been set back.
             self.paused_until = min(self.paused_until, now + PAUSE)
             if now >= self.paused_until:
                 self.paused_until = None
-        if warms is not True or self.trusted_until is None or now >= self.trusted_until:
+        wanted = warms is True or (self.runs and goes_on and warms is None)
+        if not wanted or self.trusted_until is None or now >= self.trusted_until:
             self.runs = False
             return
         if temperature is None:

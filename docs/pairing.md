@@ -732,6 +732,11 @@ change of the room's schedule or six hours, whichever comes first, and the room'
 thermostats follow. The same holds for the dials of the
 Zigbee thermostats.
 
+In a room with `sensor_correction: true` the thermostat shows more (or less) than the room's
+temperature on the dashboard. There the turn counts from what it showed: two degrees down on the
+dial are two degrees less in the room
+([bluetooth-sensors.md, part 6](bluetooth-sensors.md#6-set-the-fritz-thermostats-offset-with-the-sensor)).
+
 ## 6. Check each thermostat
 
 `cave device-check` asks a paired thermostat what the device tests ask the simulated ones, and

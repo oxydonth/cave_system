@@ -131,24 +131,25 @@ async def test_the_corrected_target_reported_back_is_never_a_hand_change(
     assert attributes(home)["override_until"] is None
 
 
-async def test_a_turned_dial_wins_and_the_correction_starts_again_after_it(
+async def test_a_dial_turned_all_the_way_wins_and_the_correction_starts_again_after_it(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
+    """Turned within its range, a dial counts from what it showed (``test_dial_ha.py``)."""
     trv = await begin(home, freezer)
     await steps(home, freezer, 3)
     assert targets(trv)[-1] == 22.5
     sent = len(trv.commands)
-    trv.turn_dial(22.0)
+    trv.turn_dial(28.0)
     await home.advance(freezer, MIN)
     shown = attributes(home)
     assert shown["reason"] == "override"
-    assert shown["temperature"] == 22.0
+    assert shown["temperature"] == 28.0
     assert shown["sensor_correction"] == 0.0
     assert shown["sensor_correction_state"] == "hand"
     # The thermostat keeps what was set at it, for as long as the override lasts.
     await steps(home, freezer, 4)
     assert len(trv.commands) == sent
-    assert trv.target_temperature == 22.0
+    assert trv.target_temperature == 28.0
     assert home.runtime().rooms["living_room"].correction.offset == 0.0
     # The override ends: the room's target again, and the correction from zero.
     await hass.services.async_call(DOMAIN, "resume_schedule", {"entity_id": LIVING}, blocking=True)
@@ -569,7 +570,7 @@ async def test_a_restart_during_a_dial_override_keeps_it_at_zero(
 ) -> None:
     trv = await begin(home, freezer)
     await steps(home, freezer, 3)
-    trv.turn_dial(22.0)
+    trv.turn_dial(28.0)
     await home.advance(freezer, MIN)
     assert attributes(home)["sensor_correction_state"] == "hand"
     sent = len(trv.commands)
@@ -582,7 +583,7 @@ async def test_a_restart_during_a_dial_override_keeps_it_at_zero(
     assert attributes(home)["sensor_correction_state"] == "hand"
     await steps(home, freezer, 2)
     assert len(trv.commands) == sent
-    assert trv.target_temperature == 22.0
+    assert trv.target_temperature == 28.0
     assert attributes(home)["sensor_correction_state"] == "hand"
 
 
@@ -597,7 +598,7 @@ async def test_a_dial_override_cut_at_a_restart_keeps_it_at_zero_until_its_new_e
     stays at zero and gives way to it until that end (concept section 5.13)."""
     trv = await begin(home, freezer)
     await steps(home, freezer, 3)
-    trv.turn_dial(22.0)
+    trv.turn_dial(28.0)
     await home.advance(freezer, MIN)
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -617,7 +618,7 @@ async def test_a_dial_override_cut_at_a_restart_keeps_it_at_zero_until_its_new_e
     assert attributes(home)["sensor_correction_state"] == "hand"
     await steps(home, freezer, 2)
     assert len(trv.commands) == sent, "nothing sent: the dial's target stays"
-    assert trv.target_temperature == 22.0
+    assert trv.target_temperature == 28.0
     assert attributes(home)["sensor_correction"] == 0.0
     assert attributes(home)["sensor_correction_state"] == "hand"
 
@@ -627,7 +628,7 @@ async def test_a_temperature_set_in_the_app_after_a_turned_dial_starts_it_again(
 ) -> None:
     trv = await begin(home, freezer)
     await steps(home, freezer, 3)
-    trv.turn_dial(22.0)
+    trv.turn_dial(28.0)
     await home.advance(freezer, MIN)
     assert attributes(home)["sensor_correction_state"] == "hand"
     await hass.services.async_call(
@@ -772,9 +773,10 @@ async def test_a_dial_change_that_is_settling_holds_it(
     await home.advance(freezer, 20 * SEC)
     assert correction.offset == 1.0
     assert diagnostics(home)["holding"] == "thermostats"
-    # Once collected, the turned dial wins.
+    # Once collected, the turned dial wins: 2 K more than the 22 °C it showed.
     await home.advance(freezer, MIN)
-    assert attributes(home)["sensor_correction_state"] == "hand"
+    assert attributes(home)["temperature"] == 23.0
+    assert attributes(home)["sensor_correction"] == 1.0
 
 
 async def test_a_send_waiting_holds_it(

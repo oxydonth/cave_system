@@ -94,17 +94,17 @@ async def test_a_room_sensor_that_falls_silent_ends_it_by_itself(
     assert attributes(home)["sensor_correction_state"] != "full"
 
 
-async def test_a_turned_dial_ends_it_and_the_target_sent_is_none(
+async def test_a_dial_turned_all_the_way_ends_it_and_the_target_sent_is_no_turn(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
     trv = await full(home, freezer)
     await steps(home, freezer, 1)  # it reports the 24 °C it was sent, which is nobody's change
     assert attributes(home)["reason"] == "comfort"
-    trv.turn_dial(22.0)
+    trv.turn_dial(28.0)
     await home.advance(freezer, 2 * MIN)
     await steps(home, freezer, 2)
     assert attributes(home)["reason"] == "override"
-    assert attributes(home)["temperature"] == 22.0
+    assert attributes(home)["temperature"] == 28.0
     assert attributes(home)["sensor_correction_state"] == "hand"
     assert targets(trv) == [24.0]
 

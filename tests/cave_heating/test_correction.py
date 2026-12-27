@@ -320,6 +320,21 @@ def test_a_hand_change_follows_its_override_cut_at_the_restore(
     assert (restored.hand_until == cut) is follows
 
 
+@pytest.mark.parametrize(("later", "follows"), [(timedelta(0), True), (STEP, False)])
+def test_a_full_target_that_goes_on_after_a_turn_follows_the_cut_as_well(
+    later: timedelta, follows: bool
+) -> None:
+    stored = START + timedelta(days=3)
+    restored = _correction()
+    restored.restore(
+        {"offset": 2.0, "turned_until": stored.isoformat(), "checked": START.isoformat()},
+        START,
+        timedelta(hours=3),
+    )
+    restored.follow_cut(stored + later, START + timedelta(hours=6))
+    assert restored.turned_until == (START + timedelta(hours=6) if follows else stored)
+
+
 def test_the_file_is_not_rewritten_at_every_step() -> None:
     """At rest, ``checked`` is renewed once an hour; a move renews it at once."""
     correction = _correction()

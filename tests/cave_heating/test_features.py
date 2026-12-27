@@ -535,7 +535,7 @@ class RoomStateProbe(RoomProbe):
         self._room("room_target_offset", room)
         return 0.5
 
-    def room_hand_settled(self, room: Any, until: datetime) -> None:
+    def room_hand_settled(self, room: Any, until: datetime, carried: float | None) -> None:
         self._room("room_hand_settled", room)
 
 

@@ -391,6 +391,9 @@ class Settle:
     entity_id: str  # the thermostat that changed last
     target: float
     due: datetime
+    # How much of what it showed before the first change, or since a command arrived meanwhile,
+    # was the sensor correction (5.13).
+    carried: float = 0.0
 
 
 @dataclass(slots=True)
@@ -869,9 +872,9 @@ class HeatingRuntime:
             for feature in self._features
         )
 
-    def _room_hand_settled(self, room: RoomRuntime, until: datetime) -> None:
+    def _room_hand_settled(self, room: RoomRuntime, until: datetime, carried: float | None) -> None:
         for feature in self._features:
-            call = partial(feature.room_hand_settled, room, until)
+            call = partial(feature.room_hand_settled, room, until, carried)
             self.room_hook(feature, room, "the change at a thermostat", call, _none)
 
     def _step_features(self, now: datetime, away: bool, *, rooms_decided: bool) -> None:
@@ -1749,10 +1752,18 @@ class HeatingRuntime:
                 # A thermostat paired after the start is recognised as slow now.
                 driver.slow = self._slow(room.thermostats[driver.entity_id])
                 self._write_settings(room, room.thermostats[driver.entity_id], now)
+            settle, carried = room.settle, outcome.carried or 0.0
+            again = settle is not None and settle.entity_id == driver.entity_id
             if outcome.hand_target is not None:
                 room.settle = Settle(
-                    driver.entity_id, outcome.hand_target, now + self.config.timing.manual_settle
+                    driver.entity_id,
+                    outcome.hand_target,
+                    now + self.config.timing.manual_settle,
+                    settle.carried if settle is not None and again else carried,
                 )
+            elif settle is not None and again and outcome.carried is not None:
+                # A command of ours arrived after the turn and replaced what it had set.
+                settle.carried = carried
 
         return role
 
@@ -2113,7 +2124,11 @@ class HeatingRuntime:
         # The room's target stays what the entities show and the costs count; only what is sent
         # to its thermostats carries the sensor correction (section 5.13).
         room.correction_applied = self._room_target_offset(room, decision, sensor, now)
-        want = Want(heat=decision.heating, target=decision.target + room.correction_applied)
+        want = Want(
+            heat=decision.heating,
+            target=decision.target + room.correction_applied,
+            plain=decision.target,
+        )
         # Nothing is sent while hand changes settle, nor while Home Assistant is still starting
         # and the room's other inputs may not be known yet.
         may_send = room.settle is None and self._started
@@ -2809,6 +2824,10 @@ class HeatingRuntime:
     ) -> None:
         """The hand changes have settled: the last one becomes the room's override.
 
+        The thermostat shows the room's target and its sensor correction in one figure (5.13), so
+        the correction is taken off again: turned from 26 to 24 °C, where 21 °C and 5 K were
+        sent, the room is wanted at 19 °C. A dial at the end of its range counts as it stands.
+
         Nothing is adopted while the radiators are off, from a held thermostat, or from one
         that is back at what is wanted from it.
         """
@@ -2820,8 +2839,15 @@ class HeatingRuntime:
             target = settle.target
             if report is not None and report.mode == report.heat_mode and report.target is not None:
                 target = report.target
-            if report is None or not driver.matches():
-                target = room.limits.fit(target)
+            at_an_end = driver.at_an_end(target)
+            wanted = target if at_an_end else round(target - settle.carried, 3)
+            if (
+                report is None
+                or not driver.matches()
+                # The correction moved meanwhile, and what is wanted now happens to be shown.
+                or not (at_an_end or same(wanted, driver.plain_target()))
+            ):
+                shown, target = target, room.limits.fit(wanted)
                 room.state.set_override(
                     now,
                     room.config.override_max,
@@ -2829,10 +2855,10 @@ class HeatingRuntime:
                     target=target,
                     schedule=room.schedule.last,
                 )
-                # The hand change wins: the correction is zero while its override lasts (5.13).
                 hand = room.state.hand
                 if isinstance(hand, Override):
-                    self._room_hand_settled(room, hand.until)
+                    carried = None if at_an_end else round(shown - target, 3)
+                    self._room_hand_settled(room, hand.until, carried)
         for item in room.drivers:
             item.reconcile(now)
 

@@ -663,3 +663,39 @@ def test_a_mode_still_on_its_way_when_the_next_target_goes_out_is_sent_again() -
     assert driver.tick(T0 + 20 * SEC + TIMING.debounce) is None
     driver.on_report(report(23.0, mode="heat"), T0 + 30 * SEC)
     assert driver.phase is Phase.OK
+
+
+def test_the_correction_is_what_the_thermostat_shows_of_it() -> None:
+    """Both rounded to its step and within its range (concept sections 5.5 and 5.13)."""
+    driver = started()
+    driver.on_report(report(21.0, step=1.0), T0)
+    for target, plain, shown in ((20.5, 20.5, 0.0), (22.5, 20.5, 2.0), (33.0, 28.0, 2.0)):
+        driver.set_want(Want(heat=True, target=target, plain=plain), T0)
+        assert driver.correction() == shown
+
+
+def test_the_same_figure_for_another_room_target_is_not_sent_again() -> None:
+    """21 °C and 3 K on its way, then 22 °C and 2 K."""
+    driver = started()
+    driver.set_want(Want(heat=True, target=24.0, plain=21.0), T0)
+    driver.send_due = T0
+    assert driver.tick(T0) is not None
+    driver.set_want(Want(heat=True, target=24.0, plain=22.0), T0 + MIN)
+    assert (driver.phase, driver.send_due) == (Phase.PENDING, None)
+    assert driver.correction() == 2.0
+
+
+def test_what_an_off_thermostat_shows_carries_no_correction() -> None:
+    """Off by the lowest target. Turned up before the next command has arrived, the correction
+    wanted then is taken off."""
+    driver = started()
+    lowest = {"modes": ("heat",), "step": 0.5}
+    driver.on_report(report(21.0, **lowest), T0)
+    driver.set_want(Want(heat=True, target=26.0, plain=21.0), T0)
+    driver.on_report(report(26.0, **lowest), T0 + MIN)
+    assert driver.shown_correction == 5.0
+    driver.set_want(Want(heat=False, target=21.0), T0 + 2 * MIN)
+    driver.on_report(report(5.0, **lowest), T0 + 3 * MIN)
+    driver.set_want(Want(heat=True, target=24.0, plain=21.0), T0 + 4 * MIN)
+    turned = driver.on_report(report(22.0, **lowest), T0 + 5 * MIN, adopt=True)
+    assert (turned.hand_target, turned.carried) == (22.0, 3.0)

@@ -1203,6 +1203,14 @@ Timing names in `code font` are keys of the `timing:` block with the defaults gi
   A report that removes entries from the queue is not a hand change, so a late report of an earlier command never counts.
   Hand changes are collected per room: `manual_settle` (45 seconds) after the last one, the target of the thermostat that changed last becomes the room's override, and the room's other thermostats are brought to it.
   Turning a dial through intermediate values, or two dials at nearly the same time, therefore produces one override and one round of commands.
+  A thermostat of a room with a sensor correction (section 5.13) shows the room's target and the correction in one figure, so a turn counts from what it showed (the owner's decision of 27 December 2026): the room's new target is the dial's value less the correction in the value it last showed.
+  With 21 °C wanted, a correction of 5 K and so 26 °C shown, a turn to 24 °C makes the room's target 19 °C, and one to 27 °C makes it 22 °C; without a correction it is the dial's value.
+  The correction counted is the part of it that was shown: less than the whole where the target was clamped at the thermostat's maximum, and that of the last target it reported back while a newer command is still on its way.
+  Several turns within `manual_settle` count from what was shown before the first; a later one counts from the display it finds.
+  A command that arrives at the thermostat within that time replaces what was turned, as without a correction, and is not read as a turn.
+  Before the thermostat has confirmed or reported back a target for the first time since a start, a return from being unavailable or an off, the correction wanted at that moment is taken off: taking none would heat the room by as much.
+  A dial turned all the way down or up (the thermostat's lowest or highest target, a FRITZ! thermostat's "off" and "on") counts as it stands, with a correction as without.
+  The room's target stays within what its thermostats accept, as any (section 5.2).
   Only the target is adopted; a thermostat that changes its mode on its own is put back.
   Nothing is adopted while the radiators are off (rows 1 to 3).
   Hand changes that are still being collected are discarded when the thermostat is held, when the room is switched off, and when the home mode is switched to `away` or `off` by hand; a held thermostat is never the source of an adopted target.
@@ -2055,21 +2063,26 @@ Work package 13 corrects the target `cave_heating` sends instead, where a room a
   Whatever drops the offset to zero, below, forgets the remembered one as well: after a room sensor's dropout while away, the return starts from zero, after a holiday already with its warm-up; in a room with `full_warmup` it starts from the correction remembered (below).
 - **When it drops to zero.** When the room sensor's reading turns stale (section 5.4: silent for `sensor_stale`), at once; when the room sensor turns unavailable or unknown, 30 minutes after it last reported (at once if that is longer ago), and until then it is kept and `holding`, so that a short dropout of the sensor or its integration does not throw it away (a fresh reading within that time lets it go on); it starts again from zero with the next fresh reading.
   Dropped rather than wound down step by step: without the room sensor nothing says the offset still fits, and the thermostat falls back to regulating on its own as it did before.
-  And at once on a change made at the thermostat (section 5.5): the hand change wins.
-  The target set at the thermostat becomes the room's override and stays at the thermostat; the correction is zero until that override ends, and then starts again from zero (with `full_warmup: true` from what it remembers, below).
-  A temperature set in the app is an override too, but it is meant on the room sensor, so the correction goes on.
+  And at once when the thermostat's dial is turned all the way down or up (section 5.5): that value stays at the thermostat; the correction is zero until the override it became ends, and then starts again from zero (with `full_warmup: true` from what it remembers, below).
+- **A turn at the dial** (work package 113; until then the dial's value became the room's target, with the correction at zero while the override lasted, so that a turn down at a raised display could heat the room more).
+  It is taken as a wish for warmer or cooler than the display showed, and moves the room's target by as much (section 5.5).
+  The correction goes on from what the display still carries, so nothing is sent and the display stays where it was turned to; from then on it moves by the rules here, as after a temperature set in the app.
+  Each later step changes the display again, by half a degree at most, until the room is at its new target: that is the correction and no second turn.
+  If the room sensor is lost afterwards, the thermostat is sent the room's new target itself.
 - **Warm up at full power** (work package 108), for a room with `full_warmup: true`.
   In steps of a quarter of an hour the correction needs hours to get where it ends anyway, and in every night's eco it goes down again. Two things spare the room that way:
   - **The full target.** In the rows `preheat`, `warmup`, `comfort` and `boost`, a room at least 1.0 K below its target is sent the target plus its whole `sensor_correction_max`, within what the thermostats accept.
     That is where the correction would climb to by itself, only at once.
     It ends 0.2 K below the target, where the correction's dead band begins and a warm-up counts as reached (P4).
-    It also ends when another row applies, an override from the app included, when the radiators go off, and on a change made at the thermostat.
+    It also ends when another row applies, an override from the app included, and when the radiators go off.
+    After a turn at the dial, which moves the room's target, a full target that is sent goes on in the override for as long as the room is colder than that by more than 0.2 K, so that the display stays; none begins there.
+    A turn that puts the target below the room's temperature ends it: the display then falls further, to the new target and the correction.
     A target that changes within the four rows only sends a new one.
   - **The memory.** The correction that held the room in one of these rows is remembered: after two steps in a row with the room within 0.5 K of its target and the correction free to move, or at its limit while the room is too cold and does not fall.
     The first of these rows after eco, away, holiday or mould begins with it, if it is higher than the present correction.
     After away and a holiday the value from before the setback comes back as well, as without the key and in the same rows.
-    The memory outlives every drop to zero: once a room sensor that was gone reports again, a change made at the thermostat has ended, or the server was stopped for longer than `sensor_stale`, the next of these rows takes it up too, the one in effect included, where a room without the key starts again from zero.
-    While the change made at the thermostat holds, the correction is zero as without the key.
+    The memory outlives every drop to zero: once a room sensor that was gone reports again, a dial turned all the way has given way to the schedule again, or the server was stopped for longer than `sensor_stale`, the next of these rows takes it up too, the one in effect included, where a room without the key starts again from zero.
+    While that dial's override holds, the correction is zero as without the key.
     It is forgotten when the room's sensor or thermostats change.
     An offset changed in the FRITZ!Box does the same to it and cannot be seen: it is then wrong until a day at comfort has corrected it.
   - **The first day is as without the key:** the full target waits until something is remembered, because without that the room would fall back by about a kelvin when it ends.
@@ -2095,7 +2108,7 @@ Work package 13 corrects the target `cave_heating` sends instead, where a room a
 - **Restarts.** The offset is kept in the state file and applied again at the start, also before the room sensor has reported again.
   It is dropped when its last step with a fresh reading lies more than `sensor_stale` back, or when no fresh reading comes within that time after the start.
   A reload that keeps the room's sensor keeps it; one that changes the sensor or turns the correction off drops it.
-  For a room with `full_warmup: true` the state file also keeps the memory, whether a lower target came before, the pause, and for a running full target the sensor's last report: it goes on after a restart, nothing is sent, and it ends 30 minutes after that report unless a new one comes.
+  For a room with `full_warmup: true` the state file also keeps the memory, whether a lower target came before, the pause, and for a running full target the sensor's last report and the end of the dial's override it goes on in (`turned_until`): it goes on after a restart, nothing is sent, and it ends 30 minutes after that report unless a new one comes.
   While Home Assistant starts, both stand still.
   An older release ignores these keys.
   It also ignores the mark on the warm-ups (section 5.9, P7), so after going back to one its pre-heat counts the faster warm-ups and begins too late, and its radiator check may call the room slow, until enough slower ones are learnt.

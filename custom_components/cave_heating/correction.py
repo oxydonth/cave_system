@@ -23,10 +23,11 @@ while the room is too warm with every thermostat reading at least ``CLOSED_ABOVE
 target it has, its valve shut, as after a change to a lower target, and while the room sensor has
 not reported for ``QUIET_INTERVALS`` intervals, so that its reading may be frozen. It drops to
 zero when the room sensor's reading turns stale, ``SENSOR_GRACE`` after the room sensor last
-reported when it turns unavailable (back within that time, it goes on), and at once when a
-target is set at the thermostat by hand: the hand change wins (concept section 5.5), and the
-correction stays at zero until the override it became has ended, and then starts again from
-zero.
+reported when it turns unavailable (back within that time, it goes on), and at once when the
+thermostat's dial is turned all the way down or up: that value stays there, the correction is
+zero until the override it became has ended, and then starts again from zero. Any other turn at
+the dial moves the room's target by as much (concept section 5.5), and the correction goes on
+from what the thermostat shows beyond the new one (``turned``).
 
 A room with ``full_warmup: true`` also has what ``full_warmup.py`` adds: far below its target it is
 sent the target plus the whole ``sensor_correction_max`` at once, while the correction goes on by
@@ -78,7 +79,7 @@ class CorrectionState(StrEnum):
     # The whole sensor_correction_max is sent, whatever the correction does meanwhile: shown by
     # ``shown`` alone, never the correction's own state (``full_warmup.py``).
     FULL = "full"
-    HAND = "hand"  # zero: a change at the thermostat wins until its override ends
+    HAND = "hand"  # zero: the dial is all the way down or up, until its override ends
     # Zero: the correction itself failed (an error, logged once). Set by ``runtime.py``, which
     # shows it while the failure lasts; never by the correction.
     FAILED = "failed"
@@ -142,9 +143,12 @@ class Correction:
     offset: float = 0.0  # K, before it is rounded to the thermostats' step
     state: CorrectionState = CorrectionState.NO_SENSOR
     holding: Hold | None = None
-    # The end of the override a change at the thermostat became; the correction is zero while
+    # The end of the override that a dial turned all the way became; the correction is zero while
     # that override lasts.
     hand_until: datetime | None = None
+    # The end of the override that a turn at the dial within its range became: a full target that
+    # was sent then goes on in it.
+    turned_until: datetime | None = None
     due: datetime | None = None  # the next step
     last_target: float | None = None  # the room's target at the last step
     last_temperature: float | None = None  # the room sensor's reading at the last step
@@ -166,10 +170,22 @@ class Correction:
     identity: tuple[str, ...] = ()
 
     def give_way(self, until: datetime) -> None:
-        """A target set at the thermostat became an override that lasts until ``until``."""
+        """The thermostat's dial was turned all the way down or up, which became an override that
+        lasts until ``until``: it stays where it was put."""
         self.hand_until = until
+        self.turned_until = None
         self._restart()
         self.state = CorrectionState.HAND
+
+    def turned(self, until: datetime, target: float, carried: float, limits: Limits) -> None:
+        """The thermostat's dial was turned, which became an override with ``target`` until
+        ``until``. The correction goes on, from ``carried``: what the thermostat shows beyond that
+        target now, so that its display stays where it was turned to."""
+        self.turned_until = until
+        if abs(self.applied(target, limits) - carried) > _TOLERANCE:
+            if self.full is not None:
+                self.full.runs = False
+            self.offset = carried
 
     def _restart(self) -> None:
         self.offset = 0.0
@@ -229,11 +245,20 @@ class Correction:
                 return 0.0
             self.hand_until = None
             self._restart()
+        if override_until is None or override_until != self.turned_until:
+            self.turned_until = None
         self._follow_setback(setback)
         full = self.full
         if full is not None and not starting:
             ran = full.runs
-            full.follow(now, temperature=temperature, target=target, reported=reported, warms=warms)
+            full.follow(
+                now,
+                temperature=temperature,
+                target=target,
+                reported=reported,
+                warms=warms,
+                goes_on=self.turned_until is not None and hold is not Hold.RADIATORS_OFF,
+            )
             if hold is Hold.RADIATORS_OFF:
                 full.radiators_off()
             self.offset = full.begin_with(self.offset, warms)
@@ -290,7 +315,7 @@ class Correction:
     def clock_stepped(self, step: ClockStep) -> None:
         """The clock was set back: no step and no grace waits longer for it. The override it gave
         way to moves by the same (``RoomState.clock_stepped``), so it goes on giving way to it."""
-        step.ends(self, "hand_until", "due", "keep_until")
+        step.ends(self, "hand_until", "turned_until", "due", "keep_until")
         step.starts(self, "checked", "last_report")
         if self.full is not None:
             self.full.clock_stepped(step)
@@ -403,6 +428,8 @@ class Correction:
         }
         if self.full is not None:
             stored["full_warmup"] = self.full.to_dict() | {"identity": list(self.identity)}
+            if self.turned_until is not None:
+                stored["turned_until"] = self.turned_until.isoformat()
         return stored
 
     def set_full_warmup(self, on: bool, identity: tuple[str, ...]) -> None:
@@ -433,6 +460,7 @@ class Correction:
         self.hand_until = _datetime(data.get("hand_until"))
         if self.hand_until is not None:
             self.state = CorrectionState.HAND
+        self.turned_until = _datetime(data.get("turned_until"))
         if self.full is not None:
             self._restore_full(self.full, data.get("full_warmup"), now)
         offset = _number(data.get("offset"))
@@ -461,9 +489,12 @@ class Correction:
         """The override the correction gives way to, stored to end at ``stored``, was cut to
         ``until`` at the restore (``logic.restored_end``, issue #188): the correction gives way
         to it until its new end, as it would have until the stored one (concept section 5.13).
-        Nothing changes when it gave way to another override, or to none."""
+        Nothing changes when it gave way to another override, or to none. A full target that
+        goes on in the override does so until its new end as well."""
         if self.hand_until is not None and self.hand_until == stored:
             self.hand_until = until
+        if self.turned_until is not None and self.turned_until == stored:
+            self.turned_until = until
 
     def diagnostics(self) -> dict[str, Any]:
         """Everything about the correction, for the diagnostics download."""
@@ -473,6 +504,7 @@ class Correction:
             "offset": round(self.offset, 4),
             "max_offset": self.max_offset,
             "hand_until": self.hand_until.isoformat() if self.hand_until else None,
+            "turned_until": self.turned_until.isoformat() if self.turned_until else None,
             "due": self.due.isoformat() if self.due else None,
             "last_target": self.last_target,
             "last_temperature": self.last_temperature,

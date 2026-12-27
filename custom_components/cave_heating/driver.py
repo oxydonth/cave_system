@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from collections import deque
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum, StrEnum
@@ -86,7 +86,10 @@ class Want:
     """What the room wants from its thermostats: off, or heat at the room's target."""
 
     heat: bool
-    target: float
+    target: float  # with the room's sensor correction
+    # The room's target without the correction, None for one without. Not compared: a thermostat
+    # is sent something only when ``target`` changes.
+    plain: float | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +142,9 @@ class ReportOutcome:
 
     returned: bool = False  # back from being unavailable or missing
     hand_target: float | None = None  # a hand change, with the new target
+    # How much of what the thermostat showed before the hand change was the sensor correction, or
+    # of what it shows now that it reported a command's target back. None with any other report.
+    carried: float | None = None
 
 
 class ThermostatDriver:
@@ -160,6 +166,11 @@ class ThermostatDriver:
         # Targets sent and not yet reported back, oldest first (concept section 5.5).
         self.queue: list[float] = []
         self.last_confirmed: float | None = None
+        # How much of each target sent was the room's sensor correction (section 5.13), and of the
+        # last one the thermostat reported back: what a turn at its dial counts from. None until
+        # it reported one back, after a start, a return and an off.
+        self.sent_correction: dict[float, float] = {}
+        self.shown_correction: float | None = None
         # No report is a hand change before this time: confirm_timeout after a start, a return
         # from being unavailable, or the end of a hold, for slow thermostats too.
         self.exempt_until: datetime | None = now + self.timing.confirm_timeout
@@ -206,6 +217,27 @@ class ThermostatDriver:
             return round_target(self.want.target, report.step, report.min_temp, report.max_temp)
         return None if report.has_off else report.min_temp
 
+    def plain_target(self) -> float | None:
+        """The target the thermostat would show without the room's sensor correction."""
+        want, report = self.want, self.report
+        if want is None or report is None or not want.heat or want.plain is None:
+            return self.wanted_target()
+        return round_target(want.plain, report.step, report.min_temp, report.max_temp)
+
+    def correction(self) -> float:
+        """How much of the wanted target is the correction, as the thermostat shows it: less at
+        the end of its range, where the target was clamped."""
+        wanted, plain = self.wanted_target(), self.plain_target()
+        return 0.0 if wanted is None or plain is None else round(wanted - plain, 3)
+
+    def at_an_end(self, target: float) -> bool:
+        """Whether a dial at ``target`` is turned all the way down or up: the "off" and "on" of a
+        FRITZ! thermostat, which mean the same with a correction as without."""
+        report = self.report
+        return report is not None and not (
+            report.min_temp + _TOLERANCE < target < report.max_temp - _TOLERANCE
+        )
+
     def matches(self, report: Report | None = None) -> bool:
         """Whether the thermostat reports what is wanted."""
         report = report or self.report
@@ -236,6 +268,9 @@ class ThermostatDriver:
     def set_want(self, want: Want, now: datetime) -> None:
         """What is wanted changed: send it, after the debounce, unless it already matches."""
         if want == self.want:
+            self.want = want  # the room's own target and its correction may have changed places
+            if not self.queue and self.matches():
+                self._note_shown()
             return
         self.want = want
         if not self.available or self.held(now) or self.report is None or self.disagreeing:
@@ -267,6 +302,7 @@ class ThermostatDriver:
         self.send_due = None
         self.resending = False
         self.queue.clear()
+        self.shown_correction = None
         self.expected_mode = None
         self.mode_sent = False
         self.disagreeing = False
@@ -303,28 +339,33 @@ class ThermostatDriver:
         reported_back = target_changed and self._consume(report.target)
         # The report of the last command in flight: nothing is waiting any more.
         emptied = reported_back and not self.queue
+        outcome = ReportOutcome(
+            returned=returned, carried=self.shown_correction if reported_back else None
+        )
         if self.held(now) or self.want is None:
-            return ReportOutcome(returned=returned)
+            return outcome
         if self.matches():
             if not self.disagreeing and not self.queue:
                 self._confirm()
-            return ReportOutcome(returned=returned)
+            return outcome
         if self.disagreeing:
             self.disagreed_since_retry = True
-            return ReportOutcome(returned=returned)
+            return outcome
         if self.phase is Phase.BLOCKED:
             # Never adopted: something else controls the thermostat. A change is the trigger
             # to try again.
             if previous is None or report.mode != previous.mode or target_changed:
                 self._retry_now(now)
-            return ReportOutcome(returned=returned)
+            return outcome
         if (
             not reported_back
             and adopt
             and (self.exempt_until is None or now >= self.exempt_until)
             and self._is_hand_change(previous, report)
         ):
-            return ReportOutcome(returned=returned, hand_target=report.target)
+            shown = self.shown_correction
+            carried = shown if shown is not None else self.correction()
+            return ReportOutcome(returned=returned, hand_target=report.target, carried=carried)
         if (
             emptied
             and self.phase in (Phase.PENDING, Phase.UNRESPONSIVE)
@@ -337,7 +378,7 @@ class ThermostatDriver:
             self.deadline = None
         if self.phase is Phase.OK:
             self._request_send(now)
-        return ReportOutcome(returned=returned)
+        return outcome
 
     def _mode_in_flight(self, report: Report) -> bool:
         """Whether the pending command sets a mode with which the thermostat would match.
@@ -360,6 +401,7 @@ class ThermostatDriver:
         """A reported target that was sent: drop the queue up to its first occurrence."""
         for index, queued in enumerate(self.queue):
             if same(queued, target):
+                self.shown_correction = self.sent_correction.get(queued)
                 del self.queue[: index + 1]
                 return True
         return False
@@ -378,6 +420,7 @@ class ThermostatDriver:
         if target is not None:
             self.last_confirmed = target
         self.queue.clear()
+        self._note_shown()
         self.phase = Phase.OK
         self.attempts = 0
         self.deadline = None
@@ -389,6 +432,11 @@ class ThermostatDriver:
         self.disagreeing = False
         self.disagreed_since_retry = False
         self.error = None
+
+    def _note_shown(self) -> None:
+        """The thermostat shows what is wanted from it."""
+        heat = self.want is not None and self.want.heat
+        self.shown_correction = self.correction() if heat else None
 
     # --- Commands ------------------------------------------------------------------------------
 
@@ -474,6 +522,7 @@ class ThermostatDriver:
         self.budget.append(now)
         assert self.report is not None  # noqa: S101  (checked above)
         if command.target is not None:
+            self.sent_correction[command.target] = self.correction()
             # A target the thermostat already has, or will have, is not reported back as a
             # change, so it is not queued.
             expected = self.queue[-1] if self.queue else self.report.target

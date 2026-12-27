@@ -30,9 +30,10 @@ The hooks and where the controller calls them:
   ``room_decided(room, now, decision)``: what the room does, after its thermostats were sent.
   ``room_configured(room, previous, now)``: the room is made, at the start or on reload.
   ``room_target_offset(room, decision, sensor, now)``: what is added to the target sent to its
-  thermostats. ``room_hand_settled(room, until)``: a change at a thermostat became the room's
-  override. ``room_moments(room, now)``: as ``next_moments``, for one room. ``room_store(room)``:
-  the feature's keys of the room's entry of the state file, which ``room_keys`` names.
+  thermostats. ``room_hand_settled(room, until, carried)``: a change at a thermostat became the
+  room's override. ``room_moments(room, now)``: as ``next_moments``, for one room.
+  ``room_store(room)``: the feature's keys of the room's entry of the state file, which
+  ``room_keys`` names.
   Each is guarded for each room on its own (``HeatingRuntime.room_hook``).
 * ``stopping(now)``: the controller stops, or Home Assistant does.
 * ``sensors()`` and ``awaits_report()``: the sensors the feature reads in each evaluation (a change
@@ -184,8 +185,10 @@ class Feature[T]:
         """After a room's decision: what is added to the target sent to its thermostats."""
         return 0.0
 
-    def room_hand_settled(self, room: RoomRuntime, until: datetime) -> None:
-        """A change at a thermostat of the room became its override, which ends at ``until``."""
+    def room_hand_settled(self, room: RoomRuntime, until: datetime, carried: float | None) -> None:
+        """A change at a thermostat of the room became its override, which ends at ``until``.
+        ``carried`` is what the thermostat shows beyond the override's target now (the sensor
+        correction), None with a dial turned all the way down or up."""
 
     def room_preheat(
         self, room: RoomRuntime, now: datetime, held_back: bool, schedule: State | None
