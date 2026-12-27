@@ -17,17 +17,16 @@ generators and the notifications, C operations and pipeline, D the first report,
 the security of the running system, F the server and the supply chain. They read the code and the history, ran small
 probes on copies and read the pipeline's runs. Nothing live was touched. Afterwards the places in the code that the
 open findings name were read again at the commit, and the state of this review's findings was read from the code on
-`main`, not from a pull request's text; for work that is not merged the pull request is all there is. Figures about
-past runs, the larger counts and the first report's findings that were done before the commit are the readers'.
+`main`, not from a pull request's text. Figures about past runs, the larger counts and the first report's findings that
+were done before the commit are the readers'.
 
 **Severities.** high: can stop the heating, lose data, or misleads the owner about safety. medium: makes the next
 changes clearly slower or riskier, or gives a wrong result after an unusual but plausible event. low: the rest.
 
 **Sizes.** "A fix" is one small pull request. "A work package" needs a plan of its own.
 
-**States.** *Done*: seen in the code of `main`, with the pull request. *In work*: a branch exists, not merged. *Open*:
-with what comes next. *Left*: with the reason. "When next touched" is no state: in the first report it had no reader
-(D3).
+**States.** *Done*: seen in the code of `main`, with the pull request. *Open*: with what comes next. *Left*: with the
+reason. "When next touched" is no state: in the first report it had no reader (D3).
 
 **Identifiers.** A letter for the reader's part and a number. The first report's have a point (`F3.2`), this one's have
 none (`F2`). A finding that two readers made has two identifiers and one row.
@@ -55,12 +54,12 @@ What is weak lies around these parts:
 
 **The findings by severity and state** (45 rows; three findings were made twice):
 
-| | done | in work | open | left | all |
-|---|---|---|---|---|---|
-| high | 1 | | | | 1 |
-| medium | 13 | | 11 | 1 | 25 |
-| low | 15 | 1 | 3 | | 19 |
-| **All** | **29** | **1** | **14** | **1** | **45** |
+| | done | open | left | all |
+|---|---|---|---|---|
+| high | 1 | | | 1 |
+| medium | 13 | 11 | 1 | 25 |
+| low | 16 | 3 | | 19 |
+| **All** | **30** | **14** | **1** | **45** |
 
 **What to do first:** C2 with C3 (what a release has to prove), then A5 before the next feature with a switch.
 
@@ -76,7 +75,7 @@ What is weak lies around these parts:
 | A6 The order of the features was held by comments only | low | a fix | done in #352 |
 | A7 The test of every combination stopped at the rows of November | low | a fix | done in #352 |
 | A8 The state file was rewritten after nearly every evaluation | low | a fix | done in #352 and #359 |
-| A9 Leftovers in the heating: a calendar that cannot be read | low | a fix | open |
+| A9 Leftovers in the heating: a calendar that cannot be read | low | a fix | done in #344, #347, #359 and #364 |
 | B1 One bad value stopped all five "attention" sensors | medium | a fix | done in #344 |
 | B2 Optional files travelled by position through the dashboard generator | medium | a work package | done in #361 |
 | B3, C9 Whole dashboards as golden files repeat every shared card | medium | a fix | open |
@@ -91,13 +90,13 @@ What is weak lies around these parts:
 | C2 The server rehearsal updates a home that has only the heating | medium | a work package | open; its first step is done in #360 |
 | C3 An update is proved from the newest release only | medium | a fix and a rule | open |
 | C4, F1 The security scan was red on every pull request | medium | a fix | done in #343 |
-| C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #@N@ |
+| C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #362 |
 | C6 Everything runs for everything: about 200 runner minutes a push | medium | a fix | open: the owner's decision |
-| C7 Leftovers in operations and pipeline | low | a fix | in work: F6.3 and F4.3; F9.7 is open; the others are done in #343 and #347 |
+| C7 Leftovers in operations and pipeline | low | a fix | open: F9.7; the others are done in #343, #347, #358 and #363 |
 | C8 Nothing said that a new Home Assistant is there | low | a fix | done in #347 |
 | D1 What leaves the home was told in four places that contradicted each other | medium | a fix | done in #342 |
 | D2 "Works with the internet unplugged" was tested for the dashboards only | medium | a fix | done in #356 |
-| D3 Low findings left "to the package that next touches the part" were not done | medium | fixes | open: [seven of 34 are left](#the-first-reports-findings) |
+| D3 Low findings left "to the package that next touches the part" were not done | medium | fixes | open: [four of 34 are left](#the-first-reports-findings) |
 | D4 The concept grew by 77 percent in two weeks | medium | a work package | open |
 | D5 `CLAUDE.md` described the pipeline before #335 | low | a fix | done in #337 |
 | D6 The contract check has gaps worth knowing | low | a fix | done in #347 |
@@ -113,18 +112,6 @@ What is weak lies around these parts:
 | F6 How a changed unit reaches the server | low | a decision | open: the owner's decision |
 | F7 Accepted findings were all due for review at once | low | process | done in #343; the pin was raised in #354 |
 | F8 The pull request template had no line for the review's verdict | low | a fix | done with this document |
-
-## In work
-
-**C7 — Leftovers in operations and pipeline** (low, a fix).
-*Done.* `apply` says what it had stored when it fails half-way (F6.5, #347); test files have names that say what they test
-(F9.5, #343); the rehearsal starts for `compose.bluetooth.yaml` (F9.6, #343); the versions of uv, playwright and the
-Python 3.11 tools are held (F10.1, #343, #347). `up` refuses while an update or a restore is pending, which is what F6.4
-asked for, except where the update only waits for the owner or for a service that does not start (#358).
-*In work.* A dropped SSH session still ends `update`, `backup` and `restore`: only `device_check.py` handles `SIGHUP` (F6.3).
-With it the release check's time limit (F4.3).
-*Open.* Coverage has no limit (F9.7).
-*Next:* a lower bound per package, so that a module with none shows.
 
 ## Open
 
@@ -149,16 +136,6 @@ others in `switch.py`. #352 added one more list, the words of the notice (`faili
 switch class; it says itself what it gives to the diagnostics; one `send(message,
 recipients, ...)` replaces the `send_...` methods. Move the dry air hint and the airing reminder first.
 *Next:* a work package, before the next feature with a switch.
-
-**A9 — A calendar that cannot be read is one line in the log** (low, a fix; F5.4).
-*Evidence.* `HolidayFeature._read_calendar` keeps what was last read and logs at the level `info`
-(`builtin_features.py:1116`). The calendar of the public holidays does the same.
-*Cost.* A holiday that was changed or removed in the calendar goes on acting as it was last read, for days, and nobody
-is told.
-*Recommendation.* After a day without an answer, one repair notice in the way of #352's. Whether an old reading stops
-counting is the owner's decision.
-*Next:* a small pull request. The other two leftovers of A9 are settled: the reasons are held by a test (#344, #347), and a
-lost connection is no refusal any more (F5.3, #359).
 
 ### The other integrations and the generators
 
@@ -246,13 +223,24 @@ delays all behind it.
 runs weekly and when the images or the Dockerfile change.
 *Next:* the owner decides, since it changes his decision of 7 December. Measure again before making more parts.
 
+**C7 — Leftovers in operations and pipeline** (low, a fix).
+*Evidence.* Coverage is measured and has no limit (F9.7).
+*Cost.* A module that no test runs shows only to somebody who reads the report.
+*Done.* `update`, `backup`, `restore`, `apply`, `up`, `down` and `restart` go on when their SSH session drops, and the time
+limit of the release check can no longer be swallowed (F6.3 and F4.3, #363). `apply` says what it had stored when it
+fails half-way (F6.5, #347); test files have names that say what they test (F9.5, #343); the rehearsal starts for
+`compose.bluetooth.yaml` (F9.6, #343); the versions of uv, playwright and the Python 3.11 tools are held (F10.1, #343,
+#347). `up` refuses while an update or a restore is pending, which is what F6.4 asked for, except where the update only
+waits for the owner or for a service that does not start (#358).
+*Next:* a lower bound per package, so that a module with none shows.
+
 ### Documents and process
 
 **D3 — Low findings left "to the package that next touches the part" were not done** (medium, fixes).
 *Evidence.* At the commit 23 of the 34 low ones were open and two partly done, although their files were changed up to 46
 times. `CLAUDE.md` does not mention the report, so an implementer does not know that his file has a finding.
-*Done.* Most, since then (#343, #344, #347, #352, #357, #359).
-*Next:* the seven that are left have their next step in [the table below](#the-first-reports-findings). A later report uses
+*Done.* Most, since then (#343, #344, #347, #352, #357, #359, #363, #364).
+*Next:* the four that are left have their next step in [the table below](#the-first-reports-findings). A later report uses
 the states of this one.
 
 **D4 — The concept grew by 77 percent in two weeks** (medium, a work package; F11.1).
@@ -296,6 +284,7 @@ after a set time and says beforehand what it will install. The owner decided aga
 | A6 | `Feature.after` declares the order, and a test holds the list to it |
 | A7 | The test of every combination knows the pre-heat, the holiday, its warm-up and the mould protection |
 | A8 | The outdoor temperature and the "Dry air" hint store their running day through one checkpoint, not at every report |
+| A9 | After a day without a reading one repair notice names the calendar, since about when, and what the heating does meanwhile. Whether an old reading should stop counting is the owner's decision. The reasons are held by a test, and a lost connection is no refusal any more |
 | B1 | Each of the five sensors has its own trigger block; one that stops says "Check not working" |
 | B2 | The loaded files are one frozen record, passed by name. An error while making one file's cards leaves out only those, with a notice in their place and, after an update, one in Home Assistant. A list with an entry per file was not made: loading, card, section and wall differ in shape and order, and it would have moved code without making it shorter |
 | B5 | The docstrings name no copies; the tests of `language.py` and `stored.py` find them by glob |
@@ -359,8 +348,8 @@ ahead counts as none (#350).
 
 ## The first report's findings
 
-The first report is a record of its day and stays as it is; this table says what became of its 47 findings. 37 are done,
-three partly, two in work and five open.
+The first report is a record of its day and stays as it is; this table says what became of its 47 findings. 40 are done,
+three partly and four open.
 
 | Finding | Now |
 |---|---|
@@ -378,16 +367,16 @@ three partly, two in work and five open.
 | F3.5, F3.6, F3.7 Backup, restore, the Compose override | done: #182 |
 | F4.1 Stored moments believed after a restart | done: #186, #190; while running #352 |
 | F4.2 The insights' gap | done: #186 |
-| F4.3 The release check's time limit can be swallowed | in work, with C7: `_CheckTooLong` is an `Exception` (`update.py:499`) and `_update_button.py:546` catches it |
+| F4.3 The release check's time limit can be swallowed | done: #363 |
 | F5.1 "Healthy" does not see a failed set-up | done: #171, #176, #178 |
 | F5.2 Shared paths without a guard | done: #187, #228, #352 |
 | F5.3 Any error of a command counts as a refusal | done: #359, for a lost connection |
-| F5.4 The holiday acts on the calendar as last read | open: A9 |
+| F5.4 The holiday acts on the calendar as last read | done: #364. Whether an old reading should stop counting is the owner's decision |
 | F5.5 The cooling's reader of `heating.yaml` | done: #344 |
 | F5.6 Two notifications are lost | done: #344, #357 |
 | F6.1 The pre-check writes to the live state | done: #181 |
 | F6.2 Provisioning in step with the release | done: WP59 (#219) |
-| F6.3 An update dies with its SSH session | in work: C7 |
+| F6.3 An update dies with its SSH session | done: #363 |
 | F6.4 `up` during an interrupted update | done: #174 |
 | F6.5 "Nothing was changed." | done: #347 |
 | F7.1 When `version` changes | done: concept section 5.1 |
