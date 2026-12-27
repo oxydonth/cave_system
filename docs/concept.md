@@ -507,7 +507,7 @@ Directories, not files, are mounted, because a file is replaced by renaming and 
 | `CAVE_DATA/.cave/update/status/last-request.json` | `/cave/update/status/last-request.json`, the same mount | the request service and the recovery, as root | `cave_update`, `cave status` |
 | `CAVE_DATA/.cave/update/request/request.json` | `/cave/update/request/request.json`, mounted read-write | `cave_update` | the request service, as root |
 
-Each file has one writer at a time, so that no write undoes another: the release file only the holder of the lock, the last request only the request service, which systemd never runs twice at once.
+Each file has one writer at a time, so that no write undoes another: the release file only the holder of the lock, the last request only the request service, which systemd never runs twice at once, or the recovery, which takes that service's lock for it.
 
 **Owners and modes.** `CAVE_DATA/.cave/update/` and `status/` belong to the owner of `CAVE_DATA` (the service user), mode 0755, so that the release check can write and Home Assistant can read.
 `request/` belongs to the service user too, mode 0700: the container's root writes it without being its owner, and nobody else needs it.
@@ -2931,7 +2931,7 @@ The first five rows are in every home, the others only once the household sets t
 | The German weather service, `opendata.dwd.de`: the pollen file (section 22.7) | `pollen` in `dwd.yaml` | Nothing more | About once a day |
 | The provider of the parcels' mailbox (section 19) | The integration IMAP, `parcels.yaml` | The login, and that a message is read | Connected all the time |
 | The city's web form for the bin days (section 21) | `form` in `bins.yaml` | Street and house number | About once a month; once a day while the dates run out |
-| A calendar or a to-do list kept at a provider (sections 5.11, 5.20, 24) | Its integration, `household.yaml` | The login or the calendar's address | As its integration asks; for `calendars` also hourly from 06:00 to 22:00 |
+| A calendar or a to-do list kept at a provider (sections 5.11, 5.20, 24) | Its integration, `household.yaml` | The login or the calendar's address, and a list's entries | As its integration asks; for `calendars` also hourly from 06:00 to 22:00 |
 | The address of a picture in the note of a list's entry (rule X4) | Whoever writes the note | That the list was opened | When a device opens the list's page |
 | Ring's cloud and Google's push service for it; for the live picture also Home Assistant's STUN server (section 20) | The integration, `cameras.yaml` | Pictures and sound, movements, the switched detection, when somebody looks | About once a minute, and at each movement and look |
 | Midea's cloud (section 14.1) | Adding the unit | Once the account, for the unit's key; from the unit's own module how it is used, unless its internet access is blocked | Once; the module all the time |
@@ -2958,7 +2958,7 @@ The guides leave the cloud connection of Shelly devices off, and Home Assistant'
 | Weather warnings | `cave_dwd` (U1 to U4, U9) | The event's code from a table, plausible times; the text only on "More", cut and escaped |
 | The pollen file | `cave_dwd` (U13 to U16) | One address, no redirect, bounds on time and size; numbers only |
 | Calendars: holidays, public holidays | `cave_heating` (H1, H7, H9, DO1) | The title, readable dates within the bounds, ten seconds; a holiday that begins with someone home is told |
-| The shopping list and the day's appointments | The generated cards, `cave apply` (X4, X12, X13) | Shown as text, a title on the wall cut; no calendar the heating uses, and they decide nothing |
+| The shopping list and the day's appointments | The generated cards, `cave apply` (X4, X12, X13) | Shown as text, a note as Markdown, a title on the wall cut; no calendar the heating uses, and they decide nothing |
 | The camera's movements | The generated automations (C4, C5, C7) | They send a message and decide nothing else |
 | Titles from the TV | The dashboards (F4) | Cut and shown as text |
 | Phones: who is home | `cave_heating` (section 5.4), `cave_garage` (section 13.4) | Missing counts as home; the door opens by itself only under every condition of its rule |
