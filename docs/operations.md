@@ -83,8 +83,8 @@ Find the start of the message in the left column.
 | `… The previous release v… was started and left running, but it is NOT healthy` | The new release failed, and after putting everything back the previous release does not become healthy either. | The previous release runs, unhealthy. | See [The rollback is not healthy](#the-rollback-is-not-healthy). |
 | `… NOTHING IS RUNNING` | Not even the previous release could be started. Home Assistant does not control the heating. | Stack stopped. Thermostats keep their last setpoint and their frost protection. | Act now: see [Nothing is running](#nothing-is-running). |
 | `… running and healthy, but the way back was not clean` | Rolled back, but a step of the way back failed (named in the message). | The previous release runs, healthy, but see the message. | See [The way back was not clean](#the-way-back-was-not-clean). |
-| `… The way back is tried again at the next start of the server …` | The way back could not finish (the snapshot is not back, or a service that ran before does not run). The update stays recorded as in flight. | As the message says; no backups until it is finished. | It repeats by itself at the next boot, after the next nightly run, or now with `sudo ./cave update --recover` once the cause (often Docker, or a full disk) is fixed. While the snapshot cannot be put back at all, a stack that runs in order is not stopped for it. |
-| `… v… is still installed and was left running, because the way back could not be finished …` | An update was cut off or failed, and its way back stopped at the release's own checkout: the snapshot cannot be put back, or the previous release cannot be checked out (the message names it). | The new release runs. No backups until the way back is finished. | Repair what the message names, then `sudo ./cave update --recover`; or see [Giving up on a way back](#giving-up-on-a-way-back). |
+| `… The way back is tried again at the next start of the server …` | The way back could not finish (the snapshot is not back, or a service that ran before does not run). The update stays recorded as in flight. | As the message says; no backups until it is finished. | It repeats by itself at the next boot, after the next nightly run, or now with `sudo ./cave update --recover` once the cause (often Docker, or a full disk) is fixed. |
+| `… What runs stays, and backups go on, until you decide …` | An update did not go through, and the state from before it could not be put back (the message says why). | The release from before runs, in order, on the state the new one left. No run puts the snapshot back by itself any more, because what runs learns from now on. Backups are made; nothing is installed. | Decide: [Your decision](#your-decision). |
 | `An update from … was interrupted` / `it was interrupted (killed or a power cut)` | The server lost power or the update was killed during an update. The next run (at boot) finished it. | As the rest of the message says. | See [Interrupted updates](#interrupted-updates). |
 | `Not updated: … is running` / `No backup was made: … is running` | Update, backup and restore never run at the same time; one was still busy. | Unchanged. | Nothing; the next night runs again. |
 | `The backup failed: there is not enough room in the backup directory …` / `… the disk of the backup directory … filled up …` | No new archive. What was needed and what is free is named. Nothing is deleted when deleting everything that may go would not be enough. The alert is `no room for the backup`. | No fresh backup. The older archives are there, but for those the message says were deleted to make room. | Free space on that disk (`sudo du -sh /var/backups/cave /var/lib/cave`), or set `CAVE_BACKUP_DIR` to a larger one, then `sudo ./cave backup`. |
@@ -110,7 +110,7 @@ Find the start of the message in the left column.
 | `The restore failed while unpacking: … The stack was not started again (--no-start)` | A restore with `--no-start` could not unpack its archive; nothing was restored. If a restore before it had put its state in place without starting it, that state is still complete, and the message says so. | Stack stopped on purpose ([Stopped on purpose](#stopped-on-purpose)); nothing refuses because of it, the boot starts nothing. | `sudo -u cave ./cave up` when you want it to run. |
 | `The restore failed while unpacking: … The update to v… is still interrupted; with --no-start its way back, which starts the stack, was not run` | A restore with `--no-start` could not unpack its archive while an update was interrupted. | Stack stopped; the update still in flight. | `sudo ./cave update --recover` finishes the update's way back and starts the stack; the next start of the server does it too. |
 | `The restore failed while unpacking: … The state is still half restored from the earlier attempt, so the stack was NOT started` | A repeat of a restore that stopped half-way failed before it moved anything. | Stack stopped; the state half restored; the marker stays. | See [A restore that cannot finish](#a-restore-that-cannot-finish). |
-| `Not applied: …` (`cave apply`) / `cave: not bootstrapping: …` / `Not started: …` (`cave up`) / `Not restarted: …` (`cave restart`) | An update is interrupted or a restore stopped half-way; a change made now would be undone or land in a half-restored state, and a stack started now would run on a state that is half switched or half restored. Not while an update only waits for a service that does not start: its state is back, and the commands run. | Nothing was changed. | Finish that first (`sudo ./cave update --recover`, or see [A restore that cannot finish](#a-restore-that-cannot-finish)), then run it again. |
+| `Not applied: …` (`cave apply`) / `cave: not bootstrapping: …` / `Not started: …` (`cave up`) / `Not restarted: …` (`cave restart`) | An update is interrupted or a restore stopped half-way; a change made now would be undone or land in a half-restored state, and a stack started now would run on a state that is half switched or half restored. Not while an update only waits, for a service or for you: then the commands run. | Nothing was changed. | Finish that first (`sudo ./cave update --recover`, or see [A restore that cannot finish](#a-restore-that-cannot-finish)), then run it again. |
 | `…/.cave/ops… is a symbolic link` / `… is not a directory` / `… belongs to uid …` / `… can be written by its group or others …`; `… uses it only as a directory of its own` (`cave update`, `cave backup`, `cave restore`) | The commands' own directory `/var/lib/cave/.cave/ops`, its `snapshots` or `discard`, or a snapshot's `data`, is not a directory of root's that only root can write. | Nothing was changed; the command did not run. | Find out how it came to be so. Put it right (`sudo chown root:root …`, `sudo chmod go-w …`, or replace a link by the directory it points to), then run the command again. |
 | `cannot take the lock …/.cave/lock …` | `.cave` belongs to root (left by an earlier version) and the lock file is missing. | Nothing was changed. | The next root command that takes the lock (the nightly backup, or `sudo ./cave backup`) gives it back to the service user. |
 | `The restore failed while unpacking: …` | A restore could not unpack the archive; nothing was restored. | The stack runs again unchanged (or the message says it could not be started). If an update was interrupted, its way back was finished instead (`… was finished instead`), so the release and the state belong together; its own notification says how that went. If an earlier restore had not been started yet, the stack was started on that restore's state (`… started on the state of the restore before this one`). | Read the reason (often a full disk). |
@@ -236,9 +236,10 @@ silent** (power or internet gone), only something outside it can: [the alarm of 
 An alert of a command about the stack (an update left it not healthy or not running; a restore
 stopped half-way, or its stack was not started or is not healthy) that is delivered while the
 stack is not healthy counts as that incident's alert: `cave watch` does not send another for it,
-and sends the all-clear once the stack is healthy. So an update that waits for a service to start
-is alerted when that begins and once more when it ends, not again by each nightly try; another
-service lost meanwhile is a new alert. An alert about something else, such as a
+and sends the all-clear once the stack is healthy. An update that waits, for a service to start or
+for [your decision](#your-decision), is an incident of its own: alerted once when that begins (by
+the update, or by the watch if that alert did not arrive) and once when it ends. A stack that is
+not healthy meanwhile, apart from that service, is alerted like any other. An alert about something else, such as a
 backup that was not made, does not: the watch still reports the stack. What the watch has sent is
 in `/var/lib/cave/.cave/watch.json`; an alert that could not be delivered is tried again at its
 next run. A send takes at most 10 seconds, whatever the receiver does, and never changes a
@@ -286,8 +287,9 @@ The title is `<server>: <what happened>`:
 | The alert's title ends with | From | What to do |
 |---|---|---|
 | `the stack is stopped`, `the stack is not healthy`, `Docker does not answer` | `cave watch`, after 15 minutes | `sudo -u cave ./cave status`; see [Nothing is running](#nothing-is-running) or [The running stack is not healthy](#the-running-stack-is-not-healthy). |
+| `a service did not start again after an update`, `an update waits for your decision` | `cave watch`, when the update's own alert did not arrive | See [Interrupted updates](#interrupted-updates), the rows that wait. |
+| `the update does not wait any more` | `cave watch` | Nothing. |
 | `an update was interrupted` | `cave watch`, after 15 minutes | See [Interrupted updates](#interrupted-updates). |
-| `a service did not start again after an update` | `cave watch`, after 15 minutes | The row `… what is left is to start …` above. |
 | `offsite upload waiting`, `offsite test failed`, `offsite upload works again`, `offsite test passes again`, `offsite cannot write its record`, `offsite backup time differs from its name` | `cave offsite`, at once | [What you are told](offsite.md#what-you-are-told). |
 | `the backup outside the home does not run`, `no test of the backup outside the home for 40 days`, and their all-clears | `cave watch` | [What you are told](offsite.md#what-you-are-told). |
 | `a restore stopped half-way` | `cave watch`, after 15 minutes | See [A restore that cannot finish](#a-restore-that-cannot-finish). |
@@ -624,20 +626,11 @@ was not healthy before.
 | The first write of the update's record (a full disk) | All; nothing was stopped | 1 | The next run |
 | The second write of the record (the disk fills up while the snapshot is made) | All, started again; nothing had changed | 1 | `--recover` finds everything running and touches nothing, however often it runs; once there is room it records the end. Then the next run |
 | The last write of the record, after the new release has become healthy | All, on the new release | 0 | `--recover` records the release as installed once there is room; it stops nothing and takes nothing back |
-| The snapshot cannot be put back (its `snapshot.json` cannot be read, or nothing can be set aside) | All: on the way back's own run the installed release, on the state the new one left; after a cut-off the new release, if it runs in order | 3 | At every run, looked at before anything is stopped. While it cannot be put back, a stack that runs in order is left alone; the state is not back, so no backup is made |
+| The snapshot cannot be put back | All, on the state the new release left | 3 | By no run while that is in order: you decide ([Your decision](#your-decision)). Backups are made |
 
 `cave update --back` ends in the same way, with the release it was to leave.
 
-A recovery (`--recover`, or the beginning of a nightly run) follows two rules. It stops or creates
-again nothing that runs in order, unless that brings back a state that can be read and is
-missing. And a release that has passed the update's health check is installed: the moment it has,
-the update leaves a mark beside its record (`proven-healthy` in `/var/lib/cave/.cave/ops`, a
-symbolic link that names the commit, which needs no room on a full disk). With the mark, and the
-release checked out without changes, a run whose end is missing in the record is recorded as
-installed, and what is not healthy by then is told, as after any install. Without the mark (the run
-was cut off before the check had ended, or the disk took no new name either) the release goes back,
-however healthy it looks. A tracked file that you edit while a service is waited for stays as it
-is; the next update names it and does not go on.
+What each later run then does is one table: [Interrupted updates](#interrupted-updates).
 
 ### What an update restarts
 
@@ -794,7 +787,7 @@ reported.
 | `sudo -u cave ./cave watch` | What `cave-watch.timer` runs every five minutes: alerts through `CAVE_ALERT_URL` ([Alerts](#alerts-without-home-assistant)), also when the server's own operating-system updates are stuck, and once when installed units or scripts differ from the checkout's. Does nothing while it is unset. |
 | `sudo ./cave update` | Installs the newest release now, as described above. |
 | `sudo ./cave update --force` | The same, also for a release that failed before. |
-| `sudo ./cave update --back [--state keep\|snapshot]` | Goes back to the release before the installed one, with today's state or the one from before the update. Without `--state` it only says what each means and changes nothing. See [The installed release does not work](#the-installed-release-does-not-work). |
+| `sudo ./cave update --back [--state keep\|snapshot]` | Goes back to the release before the installed one, with today's state or the one from before the update. Without `--state` it only says what each means and changes nothing. See [The installed release does not work](#the-installed-release-does-not-work). While an update waits for you, it is [your decision](#your-decision) about that update instead. |
 | `sudo ./cave update --recover` | Only finishes an interrupted update, or a way back that could not finish, after putting the Install button's directories right and ending a request from Home Assistant that a kill or a power cut cut off (`interrupted`). A service that did not start again after an update is started only when something about it has changed (its device is there again); the nightly update tries it in any case. Runs at every boot and after every nightly update and every request from Home Assistant; waits for a backup that holds the lock, but ends at once when there is nothing to finish. |
 | `sudo -u cave ./cave update --check` | The release check: fetches the release tags and tells Home Assistant what an update would install. Installs nothing. What `cave-release-check.timer` runs every 15 minutes, day and night ([The Install button](#the-install-button-in-home-assistant)). |
 | `cave update --request` | Only for `cave-update-request.service`: carries out the request Home Assistant left. |
@@ -1328,15 +1321,11 @@ again" above. Then:
 
 The message names what failed:
 
-* **"the containers could not be stopped … the snapshot was NOT put back"**: the previous release
-  runs on the state that the failed release left behind (Home Assistant may have migrated its
-  database). The way back is tried again by itself (next boot, next night, or
-  `sudo ./cave update --recover`).
-* **"the snapshot … could not be put back"**: the same. Putting it back only renames files, so
-  this is rare; the message names the error. As long as that error lasts, no run stops a stack that
-  runs in order for it. Once the snapshot can be read again, the next run puts it back, and the
-  state goes back to when it was made: to keep the state as it is now, give up on the way back
-  first (below).
+* **"the containers could not be stopped … the snapshot was NOT put back"**, **"the snapshot … could
+  not be put back"**: the previous release runs on the state that the failed release left behind
+  (Home Assistant may have migrated its database). Putting it back only renames files, so this is
+  rare; the message names the error. When all is in order all the same, you decide
+  ([Your decision](#your-decision)); otherwise every run tries it again.
 * **"the previous release … could not be checked out"**: whatever is checked out was started.
   `sudo -u cave git -C /opt/cave status` shows what. If Git complains about `index.lock`, remove
   `/opt/cave/.git/index.lock` (no other Git may be running); then
@@ -1367,12 +1356,26 @@ sudo -u cave ./cave up
 sudo systemctl start cave-update.timer               # delete $B once everything works
 ```
 
+### Your decision
+
+The previous release runs in order on the state the failed release left behind, and learns: no run
+replaces that state by itself, also not once the snapshot can be put back. Backups go on, because
+what runs is a whole home, and `apply`, `up`, `restart` and `bootstrap` work. Nothing is installed
+or looked for until you have chosen (after three days `cave watch` says that as well). `sudo ./cave
+update --back` says the same:
+
+* `sudo ./cave update --back --state keep` keeps today's state and ends the update. Nothing is
+  stopped. This is right when the home works. The snapshot stays like that of any update.
+* `sudo ./cave update --back --state snapshot` stops the stack and puts the state from before the
+  update back. What it replaces is kept as a snapshot, which the message names. When it cannot be
+  put back, today's state stays and you are asked again.
+
 ### Giving up on a way back
 
-If the way back keeps failing for a reason that will not go away, no backup is made until it is
-finished, unless only a service is left to start: then take that service out of
-`COMPOSE_PROFILES`, and `sudo ./cave update --recover` ends it. To give up deliberately, put the state right by hand (above), then forget the update
-in flight with the `python3` line in that recipe; it keeps the record of failed releases.
+When a service that is waited for will not come back, take it out of `COMPOSE_PROFILES`, and
+`sudo ./cave update --recover` ends the wait. When a way back that every run repeats keeps
+failing, put the state right by hand (above), then forget the update in flight with the `python3`
+line in that recipe; it keeps the record of failed releases.
 
 ### Interrupted updates
 
@@ -1380,23 +1383,35 @@ If the server loses power, or the update is killed, the update record says how f
 next run finishes the job: `cave-recover.service` at boot, the update service itself when it
 stops for any reason, or any later `cave update`. `sudo ./cave update --recover` does it by hand.
 
-| Interrupted | What the next run finds | What it does |
-|---|---|---|
-| Before stopping the stack | No update in flight (only a temporary export, removed) | Nothing special; a normal update. |
-| While stopping, or while copying the snapshot | Stack, or the services the switch restarts, stopped or stopping; a snapshot `….partial`; checkout and state unchanged | Removes the partial snapshot, starts the previous release (the whole stack), waits for healthy; when everything that ran is still running, it only waits. The release is not marked as failed. |
-| A switch that restarts nothing: during the checkout or the health check | The stack running; the record saying "switching"; no snapshot | The way back without a snapshot: check out exactly the previous release (as below); what runs in order is left running, otherwise the stack is stopped and started. The release is marked as failed. |
-| After the snapshot: during the checkout, before or after starting the new release (or the services it restarts) | Stack, or those services, stopped or running the new release; the checkout possibly half changed, with Git's lock file left behind; a complete snapshot | The full rollback: stop, put back the snapshot, remove Git's stale lock files, check out exactly the previous release (a file the new release added is removed only if its content is the release's own; anything else, such as a file of yours at that path, is left in place and named in the message), start, wait. The release is marked as failed (an update that died during the switch is suspect); `--force` tries it again. |
-| In the instant after the new release became healthy, before the result was recorded | The new release running, the record still saying "switching", the mark `proven-healthy` naming its commit | Records the release as installed and makes the dashboard (next row); stops nothing. |
-| After the result was recorded, before or while the dashboard was made (step 5) | The new release running and recorded as installed; the dashboard file the old one or the new one, never half of one (it is replaced in one step) | Makes the dashboard with the new release's generator, without stopping anything; a file that is right already is left untouched. A `systemctl stop` or Ctrl-C there ends only that step, and the run ends as installed. |
-| While rolling back (also half-way through putting the snapshot back) | State possibly half replaced | Rolls back again: entries the snapshot still holds are moved into place, those already moved stay. Safe to repeat until it completes. |
-| A way back that could not finish | The update still recorded as in flight | Tries the way back again; what runs in order is left alone unless a snapshot that can be read is still to be put back. |
+Every state an update in flight can be in, the first that fits; "in order" means that every service
+that ran before the update runs and nothing the heating needs is wrong:
 
-A backup does not run while an update is interrupted, so that a half-switched state is never
-archived, and `cave up` and `cave restart` refuse, as `apply` does (`Not started: …`,
-`Not restarted: …`): `sudo ./cave update --recover` finishes the update and starts the stack. An
-update that only waits for a service that does not start holds none of them back: its state and its
-release are back, and no later run puts anything back over a change made now. `cave up` then starts
-each service by itself where they do not start together.
+| What the next run finds | What it does | What is told | Who ends it |
+|---|---|---|---|
+| Cut off before the snapshot was complete; all is still in order | Records the end. Stops nothing, however often it runs while the disk is full | Not updated | The run |
+| Cut off there, the stack or some services stopped | Removes the partial snapshot, starts the previous release, waits for healthy. The release is not marked as failed | Not updated | The run |
+| The new release had passed its health check and is checked out (the mark `proven-healthy` beside the record names it), only its end is not recorded | Records it as installed and makes the dashboard. Stops nothing; what is wrong by now, or edited, stays and is told as after any install | Installed | The run |
+| Cut off during a switch that restarts nothing; all in order | Checks out the previous release. Stops nothing | Rolled back | The run |
+| Cut off before the health check had passed; the snapshot cannot be read, and the new release runs in order | Gives it the health check now. Stops nothing | Installed, with the reason | The run |
+| Any other cut-off after the snapshot, also one while rolling back | The full rollback: stop, put back the snapshot, remove Git's stale lock files, check out exactly the previous release, start, wait. The release is marked as failed; `--force` tries it again | Rolled back | The run |
+| The state and the release are back; the start was cut off | Starts what does not run, by itself | Rolled back | The run |
+| **Waits for a service:** as the row before, but a run has ended, and one service does not start | `--recover`: nothing, until its device is there again or another service is lost. Each night: one try, then a look for a newer release. Nothing after `cave down` | Once when it begins, once when it ends | The service that starts, or you take it out of `COMPOSE_PROFILES` |
+| The state and the release are back; a run has ended, and nothing runs | Starts the stack, at every run | Every time | The start |
+| **Waits for you:** a run has ended with all in order, but the snapshot not back | Nothing | Once when it begins, once when it ends | You: [Your decision](#your-decision) |
+| A run has ended with the snapshot not back, and not in order | The full rollback again, at every run; the state it replaces is kept as a snapshot | Every time | The rollback, or [you](#giving-up-on-a-way-back) |
+
+The full rollback removes a file the new release added only if its content is the release's own;
+anything else, such as a file of yours at that path, is left in place and named in the message. When
+putting the snapshot back fails half-way, what was moved goes back too, so that the state is always
+one whole. The mark is a symbolic link, which needs no room on a full disk; where not even that can
+be made, the release goes back like any that was cut off. An update cut off after its end was
+recorded is installed, and the next run makes the dashboard.
+
+In the two rows that wait, the state is a running home's: backups are made, and `apply`, `up`,
+`restart` and `bootstrap` run, since no run puts anything back over a change by itself; `up` and
+`restart` leave out the service that cannot start, or start each by itself. In the others no backup
+is made, so that a half-switched state is never archived, and these commands refuse (`Not
+started: …`): `sudo ./cave update --recover` finishes the update and starts the stack.
 A restore, on the other hand, supersedes an interrupted update: see
 [Restoring](#restoring-a-backup). The lock is released by the operating system when its holder dies, so a lock file left
 behind blocks nothing.
