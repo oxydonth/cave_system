@@ -102,6 +102,9 @@ window, turn a dial or take a thermostat offline from the command line.
 | [`cave_costs`](custom_components/cave_costs/README.md) | The costs integration, optional: the file format, the figures, the entities, the services |
 | [`cave_garage`](custom_components/cave_garage/README.md) | The garage door's integration, optional: the file format, the entities, the services, the rules |
 | [`cave_cooling`](custom_components/cave_cooling/README.md) | The cooling integration, optional: the file format, the entities, the reasons, the services, the rules |
+| [`cave_laundry`](custom_components/cave_laundry/README.md) | The laundry integration, optional |
+| [`cave_update`](custom_components/cave_update/README.md) | The update and the check for a release in Home Assistant |
+| [Parcels](docs/parcels.md), [bin days](docs/bins.md), [weather warnings](docs/weather-warnings.md) | The guides of the optional integrations without a README of their own; batteries and pushed messages are in [the dashboard and notifications](docs/dashboard-and-notifications.md) |
 | [`cave` command](ops/README.md) | The command-line tool and how a command is added |
 | [Simulated devices](sim/README.md) | Every simulated topic and endpoint, and the differences from the real devices |
 

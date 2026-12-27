@@ -69,7 +69,7 @@ Section 11 says how each could be added later.
 | Deployment | The server **pulls** tagged releases from GitHub | No inbound access to the home network, no credentials for the home in GitHub. | A self-hosted Actions runner or SSH push from GitHub into the home. |
 | Versions | Everything pinned; upgrades arrive as pull requests; CI gates them | Upgrades are the main source of breakage for a custom integration. | Floating tags such as `stable` or `latest`. |
 
-Pinned versions at the time of writing: Home Assistant 2026.12.2 (moved by hand together with the test library, as work package 15 moved it to 2026.11.3; the tests run against the same release through Home Assistant's own test library `pytest-homeassistant`, whose release numbers follow Home Assistant's, and which replaced the community's `pytest-homeassistant-custom-component` when that was retired in November 2026), Zigbee2MQTT 2.14.3, Mosquitto 2.0.22, Python 3.14 for development and inside the Home Assistant container.
+Pinned versions at the time of writing: Home Assistant 2026.12.2 (moved by hand together with the test library, as work package 15 moved it to 2026.11.3; the tests run against the same release through Home Assistant's own test library `pytest-homeassistant`, whose release numbers follow Home Assistant's, and which replaced the community's `pytest-homeassistant-custom-component` when that was retired in November 2026), Zigbee2MQTT 2.14.3, Mosquitto 2.0.23, Python 3.14 for development and inside the Home Assistant container.
 
 ## 3. Hardware
 
@@ -2463,7 +2463,7 @@ If it did, the home would count as occupied and the button would be hidden; with
   While `radiator_check` is configured, maintenance has a line per room with its `sensor.cave_<room>_radiator`, and the page of a room that is `slow` shows that sensor and the button (section 5.16); the wall shows nothing of it.
   While the file of the lamps has a lamp, the start view has after the lamps' tiles the button "Everything off" and, with the key `good_night`, "Good night", and under them, without a tap, a line that names the lamps that are on or cannot be reached and, with `good_night`, a line about the open windows (rules B13 and B14); the buttons and lines are in the language of the dashboards (4.5), and change when the files are made anew.
   A room and a lamp have the name of their file on every view.
-  It uses Home Assistant's built-in cards and the release's own two cards (section 10), so there is no third-party frontend code.
+  It uses Home Assistant's built-in cards and the release's own cards (section 10), so there is no third-party frontend code.
   Home Assistant's own Overview and Map are hidden from the sidebar and the heating dashboard is made the one the phone opens by a step of `docs/dashboard-and-notifications.md` (the owner's decision on work package 68): at the pinned version the Map is a dashboard stored in Home Assistant and the default dashboard a setting per user and browser, and the system writes nothing to Home Assistant's storage.
 - **On our way** (section 5.21), in a home with `switch.cave_on_our_way`: under "Back home" a tile that switches it on, at once and without a question, since it ends by itself and is taken back at the same place.
   It is shown while the switch is `off`, the home mode is not `off`, guest mode is not on, and the home is set back: nobody home after the away delay, the home mode `away`, or a holiday in its phase `holiday`.
