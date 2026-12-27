@@ -404,3 +404,51 @@ def test_a_whole_copy_passes_the_check_and_a_damaged_one_does_not(home):
     assert os.listdir(home / "work") == []
     with pytest.raises(_databases.NotCopied):
         _databases.is_whole(Answers(124), home / "whole", home / "work")
+
+
+# ------------------------------------------------------------------------- the schema's number
+def recorder(path, *versions, table="schema_changes"):
+    con = sqlite3.connect(path)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute(f"CREATE TABLE {table} (change_id INTEGER PRIMARY KEY, schema_version INTEGER)")
+    con.executemany(
+        f"INSERT INTO {table} (schema_version) VALUES (?)",  # noqa: S608 (the names below)
+        [(version,) for version in versions],
+    )
+    con.commit()
+    return con
+
+
+def schema(home):
+    directory = os.open(home / "config", os.O_RDONLY)
+    try:
+        return _databases.schema_version(SubprocessRunner(), NAME, directory, home / "work")
+    finally:
+        os.close(directory)
+        assert os.listdir(home / "work") == [], "the cell is gone"
+
+
+def test_the_schema_is_the_newest_entry_also_while_only_the_wal_holds_it(home):
+    con = recorder(home / "config" / NAME, 53)
+    try:
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        con.execute("INSERT INTO schema_changes (schema_version) VALUES (50)")
+        con.commit()
+
+        assert schema(home) == 50, "the last one written, as the recorder reads it, not the highest"
+    finally:
+        con.close()
+
+
+@pytest.mark.parametrize("table", ["schema_changes", "states"])
+def test_a_database_without_an_entry_has_no_schema(home, table):
+    recorder(home / "config" / NAME, table=table).close()
+
+    assert schema(home) is None
+
+
+def test_the_schema_of_what_is_no_database_is_not_guessed(home):
+    (home / "config" / NAME).write_bytes(os.urandom(20_000))
+
+    with pytest.raises(_databases.Damaged):
+        schema(home)

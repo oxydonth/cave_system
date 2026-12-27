@@ -33,9 +33,11 @@ import hashlib
 import io
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -43,6 +45,7 @@ from typing import Any
 import pytest
 
 from cave_ops import logins
+from cave_ops.commands.update import SCHEMA_KNOWN
 from cave_ops.context import Context
 from cave_ops.envfile import load_env
 from cave_ops.paths import Paths
@@ -51,6 +54,15 @@ from cave_ops.runner import CommandError, Result, SubprocessRunner
 HOME_PASSWORDS = logins.HOME_VARIABLES[1:]
 
 FIRST = "v2026.11.14.1"
+SCHEMA = 50
+"""The schema of the recorder's database that a release has unless ``FakeStack.recorder`` says."""
+VALIDATED = {
+    "validate": "cave_heating",
+    "validate_costs": "cave_costs",
+    "validate_garage": "cave_garage",
+    "validate_cooling": "cave_cooling",
+    "validate_laundry": "cave_laundry",
+}
 SERVICES = ("homeassistant", "mosquitto")
 MOUNTS: dict[str, tuple[str, ...]] = {
     "homeassistant": ("RELEASE", "homeassistant", "custom_components", "tools"),
@@ -130,6 +142,12 @@ class FakeContainer:
     config_hash: str | None
     """``None``: the container carries no hash label (not made by Compose's ``up``)."""
     up: bool = True
+    made: bool = True
+    """Whether it was ever started: ``created``, not ``exited``, says Docker of one that was not."""
+
+    @property
+    def state(self) -> str:
+        return "running" if self.up else "exited" if self.made else "created"
 
 
 def image_line(service: str, reference: str) -> str:
@@ -180,10 +198,35 @@ class FakeStack:
     ``config --hash`` gives for the checkout now; ``stop`` stops the named ones (op ``stop``). A
     start of Home Assistant leaves its traces in the state (``start``); one of the broker leaves
     none.
+
+    **An ``up`` that fails because of one service** (``cannot_start``) leaves every container it
+    was to start created and not running, as Compose may: it stops at the first that fails. So a
+    service that must not take others with it has to be started by itself. A broker that never
+    becomes healthy (``sick_broker``) runs, and keeps Home Assistant, which waits for it, from
+    being started, unless that is started with ``--no-deps``.
+
+    **The validators** of a release refuse what its integrations refuse (``refusing``), as they
+    are the same code; not those of a release in ``disagreeing``.
+
+    **The recorder:** when ``home-assistant_v2.db`` is a real database (``recorder_database``), a
+    start of Home Assistant raises its schema to the release's (``recorder``, else ``SCHEMA``); one
+    with a newer schema stays as it is, and ``recording`` is then false while the stack is as
+    healthy as ever.
     """
 
     data: Path
     ha: Any
+    services: tuple[str, ...] = SERVICES
+    """Those of the active profiles; ``wmbusmeters`` or ``zigbee2mqtt`` may be added."""
+    devices: dict[str, str] = field(default_factory=dict)
+    """Service -> the device of the host that its container gets."""
+    host: Path = Path("/")
+    failing: dict[str, set[str]] = field(default_factory=dict)
+    """Service -> the releases whose container of it does not start."""
+    sick_broker: set[str] = field(default_factory=set)
+    disagreeing: set[str] = field(default_factory=set)
+    recorder: dict[str, int] = field(default_factory=dict)
+    recording: bool = True
     root: Path | None = None
     """The checkout, whose definition ``start`` creates the containers from."""
     mounts: dict[str, tuple[str, ...]] = field(default_factory=lambda: dict(MOUNTS))
@@ -250,8 +293,20 @@ class FakeStack:
     #: The same for ``dashboards/extras.yaml``.
     extras: str | None = None
 
-    def start(self, release: str, services: Sequence[str] = SERVICES) -> None:
+    def cannot_start(self, service: str, release: str) -> bool:
+        device = self.devices.get(service)
+        missing = device is not None and not (self.host / device.lstrip("/")).exists()
+        return missing or release in self.failing.get(service, set())
+
+    def create(self, release: str, services: Sequence[str]) -> None:
+        """``services``' containers from the checkout, none of them started."""
+        self.start(release, services, up=False)
+
+    def start(
+        self, release: str, services: Sequence[str] | None = None, *, up: bool = True
+    ) -> None:
         """Create ``services``' containers from the checkout, as ``up`` does."""
+        services = self.services if services is None else services
         self.running = release
         self._polls_left = self.starting.get(release, 0)
         if self.root is not None:
@@ -265,9 +320,15 @@ class FakeStack:
                     image,
                     self.image_id(image),
                     _hash(config[service]),
+                    up=up,
+                    made=up,
                 )
         if "homeassistant" not in services:
             return
+        if not up:
+            self.ha.down = True
+            return
+        self.record(release)
         self.ha.down = False
         self._entry_left = list(self.entry_states.get(release, []))
         if self._entry_left:
@@ -283,6 +344,25 @@ class FakeStack:
         if not schema.exists() or schema.read_text().strip() < release:
             schema.write_text(release + "\n")
 
+    def record(self, release: str) -> None:
+        """What the recorder does at Home Assistant's start (see the class)."""
+        self.recording = True
+        path = self.data / "homeassistant/home-assistant_v2.db"
+        if not path.is_file() or not path.read_bytes().startswith(b"SQLite format 3\0"):
+            return
+        known = self.recorder.get(release, SCHEMA)
+        with closing(sqlite3.connect(path)) as database, database:
+            if not database.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'schema_changes'"
+            ).fetchone():
+                return  # a test's own database, which no recorder has written
+            [[found]] = database.execute(
+                "SELECT schema_version FROM schema_changes ORDER BY change_id DESC LIMIT 1"
+            )
+            if found < known:
+                database.execute("INSERT INTO schema_changes (schema_version) VALUES (?)", [known])
+        self.recording = found <= known
+
     def names(self) -> list[str]:
         return [name for name, _ in self.ops]
 
@@ -295,7 +375,7 @@ class FakeStack:
         ``directory``."""
         compose = directory / "compose.yaml"
         text = compose.read_text() if compose.is_file() else ""
-        images = {service: f"example/{service}:1" for service in SERVICES}
+        images = {service: f"example/{service}:1" for service in self.services}
         added = []
         settings: list[tuple[str, str, Any]] = []
         mounted: list[tuple[str, Any]] = []
@@ -316,7 +396,7 @@ class FakeStack:
         services: dict[str, Any] = {
             name: {"image": f"example/{name}:1", "networks": {"default": None}} for name in added
         }
-        for service in SERVICES:
+        for service in self.services:
             volumes = [
                 {
                     "type": "bind",
@@ -336,6 +416,9 @@ class FakeStack:
                 "networks": {"default": None},
                 "volumes": volumes,
             }
+            if service in self.devices:
+                device = self.devices[service]
+                definition["devices"] = [{"source": device, "target": device, "permissions": "rwm"}]
             if service == "homeassistant":
                 definition["depends_on"] = {
                     "mosquitto": {"condition": "service_healthy", "required": True}
@@ -415,7 +498,7 @@ class FakeStack:
             config = self.config_of(directory)["services"]
             lines = [
                 f"{service} {_hash(config[service])}"
-                for service in SERVICES
+                for service in self.services
                 if service not in self.unhashed
             ]
             return Result(args, 0, "\n".join(lines) + "\n")
@@ -426,7 +509,7 @@ class FakeStack:
                 return Result(args, self.fail["config"], "", "service zigbee2mqtt: invalid\n")
             return Result(args, 0, "")
         if command == "config":
-            return Result(args, 0, "\n".join(SERVICES) + "\n")
+            return Result(args, 0, "\n".join(self.services) + "\n")
         if command == "ps":
             if "ps" in self.before:
                 self.before["ps"](self.running)
@@ -439,17 +522,20 @@ class FakeStack:
                 left = self._entry_left
                 self.ha.entries["cave_heating"] = [left.pop(0) if len(left) > 1 else left[0]]
             lines = []
-            for service in SERVICES:
+            for service in self.services:
                 container = self.containers.get(service)
+                if container is None and self.containers:
+                    continue
                 release_of = container.release if container is not None else self.running
-                health = "unhealthy" if release_of in self.unhealthy else "healthy"
+                sick = service == "mosquitto" and release_of in self.sick_broker
+                health = "unhealthy" if sick or release_of in self.unhealthy else "healthy"
                 if starting:
                     health = "starting"
                 up = container is None or container.up
                 item = {
                     "ID": container.id if container is not None else f"cave-{service}",
                     "Service": service,
-                    "State": "running" if up else "exited",
+                    "State": container.state if container is not None else "running",
                     "Health": health if up else "",
                 }
                 lines.append(json.dumps(item))
@@ -468,7 +554,10 @@ class FakeStack:
             assert cwd is not None
             return self.generate(args, cwd, release, rest[rest.index(GENERATOR_IN_CONTAINER) :])
         if command == "run":
-            if "check_config" in rest:
+            if rest[-1] == SCHEMA_KNOWN:
+                assert rest[rest.index("homeassistant") + 1 : -1] == ["-P", "-c"], rest
+                op = "recorder_schema"
+            elif "check_config" in rest:
                 op = "check_config"
             elif "custom_components.cave_heating.validate" in rest:
                 op = "validate"
@@ -498,6 +587,7 @@ class FakeStack:
             assert project == "cave-update", project
             assert op in (
                 "pull",
+                "recorder_schema",
                 "check_config",
                 "validate",
                 "validate_costs",
@@ -520,11 +610,17 @@ class FakeStack:
             status = 1
         if op == "up" and release in self.fail_up:
             status = 1
+        if op in VALIDATED and project != "cave" and release not in self.disagreeing:
+            component = VALIDATED[op]
+            if (component, "applied_file_invalid") in self.refusing.get(release or "", set()):
+                status = 1
         if status:
             err = (
                 self.validator_errors if op.startswith("validate") else f"{op} failed in the fake\n"
             )
             return Result(args, status, "", err)
+        if op == "recorder_schema":
+            return Result(args, 0, f"{self.recorder.get(release or '', SCHEMA)}\n")
         named = tuple(word for word in rest[1:] if not word.startswith("-"))
         if op == "down":
             self.running = None
@@ -539,11 +635,18 @@ class FakeStack:
                 self.ha.down = True
         elif op == "up":
             assert release is not None
-            if named:
-                assert "--no-deps" in rest, rest
-                self.start(release, named)
-            else:
-                self.start(release)
+            alone = "--no-deps" in rest
+            wanted = named or self.services
+            assert alone or {"mosquitto", "homeassistant"} <= set(wanted), rest
+            broken = [service for service in wanted if self.cannot_start(service, release)]
+            if broken:
+                self.create(release, wanted)
+                return Result(args, 1, "", f"Error: {broken[0]} does not start in the fake\n")
+            if release in self.sick_broker and not alone:
+                self.start(release, ["mosquitto"])
+                self.create(release, [name for name in wanted if name != "mosquitto"])
+                return Result(args, 1, "", "dependency failed to start: mosquitto is unhealthy\n")
+            self.start(release, wanted)
         if op in self.after:
             self.after[op](release)
         return Result(args, 0, "")
@@ -828,7 +931,7 @@ def _state(data: Path, token: str) -> None:
 
 
 @pytest.fixture
-def server(tmp_path: Path, fake_runner: Any, fake_ha: Any) -> Server:
+def server(tmp_path: Path, fake_runner: Any, fake_ha: Any, host_root: Path) -> Server:
     origin = tmp_path / "origin"
     origin.mkdir()
     git("init", "-q", "-b", "main", cwd=origin)
@@ -836,7 +939,7 @@ def server(tmp_path: Path, fake_runner: Any, fake_ha: Any) -> Server:
     (origin / ".gitignore").write_text(".env\n")
     root = tmp_path / "checkout"
     data = tmp_path / "state"
-    stack = FakeStack(data=data, ha=fake_ha)
+    stack = FakeStack(data=data, ha=fake_ha, host=host_root)
     server = Server(origin, root, data, stack, ServerRunner(fake_runner, stack))
     server.release(FIRST)
     git("clone", "-q", str(origin), str(root), cwd=tmp_path)
@@ -858,6 +961,17 @@ def server(tmp_path: Path, fake_runner: Any, fake_ha: Any) -> Server:
     fake_ha.services["script"] = ["cave_notify"]
     stack.start(FIRST)
     return server
+
+
+def recorder_database(data: Path, schema: int = SCHEMA) -> None:
+    """A real recorder's database, as far as its schema goes, in place of the fake's text."""
+    path = data / "homeassistant/home-assistant_v2.db"
+    path.unlink()
+    with closing(sqlite3.connect(path)) as database, database:
+        database.execute(
+            "CREATE TABLE schema_changes (change_id INTEGER PRIMARY KEY, schema_version INTEGER)"
+        )
+        database.execute("INSERT INTO schema_changes (schema_version) VALUES (?)", [schema])
 
 
 def dashboard_made_by(data: Path, commit: str) -> None:

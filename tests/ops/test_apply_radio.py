@@ -289,6 +289,7 @@ def test_up_with_the_radio_profile_makes_the_directory_before_compose(ctx, run_c
     ctx.paths.env_file.write_text(env)
     ctx.env["COMPOSE_PROFILES"] = "radio"
     seen: list[bool] = []
+    fake_runner.on(["docker", "compose", "config", "--services"], out="mosquitto\nwmbusmeters\n")
     fake_runner.on(
         ["docker", "compose", "up"],
         side_effect=lambda call: seen.append((ctx.paths.data / "wmbusmeters").is_dir()),
@@ -296,7 +297,7 @@ def test_up_with_the_radio_profile_makes_the_directory_before_compose(ctx, run_c
 
     run_cave("up", "--no-wait")
 
-    assert seen == [True]
+    assert seen == [True, True], "what the heating needs, and the receiver"
     assert mode(ctx.paths.data / "wmbusmeters") == 0o700
 
 

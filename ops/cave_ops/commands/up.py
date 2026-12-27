@@ -19,10 +19,9 @@ from __future__ import annotations
 
 import argparse
 
-from .. import logins, radio
+from .. import logins, radio, starting
 from ..context import Context
 from ..errors import CaveError
-from ..health import wait_healthy
 from ..records import clear_stopped
 from . import _update_button as button
 from ._common import require_initialised
@@ -59,7 +58,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     radio.prepare(ctx)
     # Always recreate: the code is bind-mounted, so Compose cannot see that a checkout changed
     # (concept section 4.2: "a changed checkout takes effect when the containers are recreated").
-    started = ctx.compose("up", "--detach", "--force-recreate", capture=False)
+    started, not_started = starting.up(ctx, capture=False)
     if not started.ok:
         return started.returncode
     try:
@@ -72,8 +71,10 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         )
     button.report_directories(ctx)
     if args.no_wait:
-        return 0
+        for service, cause in not_started.items():
+            ctx.warn(f"{service} did not start: {cause}.")
+        return 1 if not_started else 0
     ctx.say("Waiting until healthy ...")
-    health = wait_healthy(ctx, timeout=args.timeout)
+    health = starting.wait(ctx, not_started, args.timeout)
     ctx.say(health.describe())
     return 0 if health.healthy else 1

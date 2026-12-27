@@ -198,11 +198,20 @@ def test_when_the_release_from_before_does_not_start_again_a_newer_one_still_may
     result = run_cave("update", "--auto")
     assert result.code == 3
     assert "NOTHING IS RUNNING" in result.err
-    assert server.record()["switch"] is None, "nothing is left that a way back could do"
+    assert "The way back is tried again" in result.err
+
+    # The boot and every night try it again, and neither tries NEW again.
+    assert run_cave("update", "--recover").code == 3
+    server.stack.ops.clear()
+    assert run_cave("update", "--auto").code == 3
+    assert ("check_config", NEW) not in server.stack.ops
+    assert server.record()["switch"]["to_release"] == NEW
+    assert server.record()["last_result"]["outcome"] == "broken"
 
     server.release(NEWER)
     assert run_cave("update", "--auto").code == 0
     assert server.stack.running == NEWER
+    assert server.record()["switch"] is None
 
 
 def test_a_repair_that_cannot_stop_the_stack_is_not_tried_every_night(server, run_cave):
@@ -295,6 +304,7 @@ def test_a_part_that_was_in_order_before_rolls_the_release_back(server, run_cave
     optional_file(server, "costs")
     refuses(server, OLD, COSTS)
     refuses(server, NEW, COSTS, GARAGE)
+    server.stack.disagreeing.add(NEW)
 
     result = run_cave("update", "--auto")
 
@@ -310,6 +320,7 @@ def test_a_part_that_was_in_order_before_rolls_the_release_back(server, run_cave
 def test_the_heating_s_own_file_refused_only_by_the_new_release_rolls_back(server, run_cave):
     server.release(NEW)
     refuses(server, NEW, ("cave_heating", "applied_file_invalid"))
+    server.stack.disagreeing.add(NEW)
 
     assert run_cave("update", "--auto").code == 2
 

@@ -93,6 +93,9 @@ class Switch:
     put_back: str | None = None
     """With ``back``: the snapshot of the state from before the installed release that the switch
     puts back, after ``snapshot`` was taken of today's."""
+    ran: list[str] | None = None
+    """The services the heating needs that ran before (``Health.up``): the way back is not over
+    while one of them does not. ``None``: a record from before this was written."""
 
 
 @dataclass
@@ -325,11 +328,17 @@ def remove_partial_snapshots(ctx: Context) -> list[str]:
     return removed
 
 
-def take_snapshot(ctx: Context, label: str, entries: list[str] | None = None) -> str:
+def take_snapshot(
+    ctx: Context,
+    label: str,
+    entries: list[str] | None = None,
+    commits: tuple[str, str] | None = None,
+) -> str:
     """Copy the state entries, with every service that writes them stopped, into a new snapshot;
     return its name. ``entries``: only those that exist of them (a switch that restarts some
     services), and when none of them exists, ``OSError``: a snapshot that holds nothing would be
-    taken for one that holds the state; ``None``: all of them.
+    taken for one that holds the state; ``None``: all of them. ``commits`` are those the switch
+    goes from and to, for ``snapshot_before``.
 
     The copy is written as ``<name>.partial``, flushed to disk and only then renamed. On any
     failure the partial copy is removed and the error raised. The name is ``NNNN-<label>``, the
@@ -360,7 +369,13 @@ def take_snapshot(ctx: Context, label: str, entries: list[str] | None = None) ->
             target = partial / "data" / entry
             target.parent.mkdir(parents=True, exist_ok=True)
             _server.copy_entry(ctx.paths.data / entry, target)
-        manifest = {"entries": present, "copied": copied, "label": label, "created": now()}
+        manifest = {
+            "entries": present,
+            "copied": copied,
+            "label": label,
+            "created": now(),
+            "commits": list(commits) if commits else None,
+        }
         (partial / "snapshot.json").write_text(json.dumps(manifest, indent=2) + "\n")
         _server.sync()
         os.rename(partial, folder / name)
@@ -371,14 +386,16 @@ def take_snapshot(ctx: Context, label: str, entries: list[str] | None = None) ->
     return name
 
 
-def snapshot_before(ctx: Context, from_label: str, release: str) -> str | None:
-    """The newest snapshot that the update from ``from_label`` to ``release`` took, if it still
-    holds every entry it copied; else ``None``."""
+def snapshot_before(ctx: Context, commits: tuple[str, str], label: str) -> str | None:
+    """The newest snapshot that the update between these two commits took, if it still holds every
+    entry it copied; else ``None``. The commits stay when a release is withdrawn and its tag goes;
+    a snapshot from before they were recorded is known by its ``label``."""
     for name in reversed(snapshots(ctx)):
         source = snapshots_dir(ctx) / name
         try:
             manifest = json.loads((source / "snapshot.json").read_text(encoding="utf-8"))
-            if manifest.get("label") == f"{from_label}-to-{release}":
+            recorded = manifest.get("commits")
+            if recorded == list(commits) or (recorded is None and manifest.get("label") == label):
                 return name if is_whole(ctx, name) else None
         except (OSError, ValueError, AttributeError):
             continue

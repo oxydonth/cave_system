@@ -114,6 +114,9 @@ class Health:
     problems: tuple[Text, ...] = ()
     running: int | None = None
     aside: tuple[str | None, ...] = ()
+    up: tuple[str, ...] = ()
+    """The services the heating needs whose container runs, one that Docker is starting again
+    after an exit among them: whether that shows as running is chance."""
 
     @property
     def heating(self) -> bool:
@@ -192,6 +195,7 @@ def check_health(ctx: Context, *, api: bool = True) -> Health:
         return Health(False, (msg("health.compose_json"),))
 
     running = 0
+    up = []
     for service in services:
         part = service if service in NOT_FOR_THE_HEATING else None
         container = containers.get(service)
@@ -200,6 +204,8 @@ def check_health(ctx: Context, *, api: bool = True) -> Health:
             continue
         state = container.get("State", "")
         health = container.get("Health", "")
+        if part is None and state in ("running", "restarting"):
+            up.append(service)
         if state != "running":
             said = (
                 msg("health.state", service=service, state=word("docker", state))
@@ -220,6 +226,7 @@ def check_health(ctx: Context, *, api: bool = True) -> Health:
         tuple(said for _part, said in problems),
         running,
         tuple(part for part, _said in problems),
+        tuple(up),
     )
 
 

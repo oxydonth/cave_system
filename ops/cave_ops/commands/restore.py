@@ -42,11 +42,11 @@ from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from .. import alert, integrations, logins, nofollow, radio, silence
+from .. import alert, integrations, logins, nofollow, radio, silence, starting
 from ..context import Context
 from ..envfile import HEADER, NAMES, load_env, parse_env, quote_value, render
 from ..errors import CaveError, worded
-from ..health import check_health, wait_healthy
+from ..health import check_health
 from ..heating import validation_result
 from ..notify import notify
 from ..paths import Paths, default_data_dir
@@ -819,7 +819,7 @@ def _start(
     # The record of a stack stopped on purpose was cleared when this restore or undo first
     # changed the state, earlier in this same run.
     radio.prepare(ctx)
-    started = ctx.compose("up", "--detach", "--force-recreate", timeout=900.0)
+    started, not_started = starting.up(ctx, timeout=900.0)
     if not started.ok:
         message = msg("restore.start_failed", done=done, cause=started.output.strip()[-300:])
         ctx.warn(message)
@@ -834,7 +834,7 @@ def _start(
         )
         return 1
     _server.mark_restore_started(ctx)
-    health = wait_healthy(ctx, timeout=args.timeout)
+    health = starting.wait(ctx, not_started, args.timeout)
     undoable = False
     if health.healthy:
         marker.unlink(missing_ok=True)
@@ -941,7 +941,7 @@ def _unpack_failed(
     elif was_running:
         clear_stopped(ctx.paths, ctx.wall())
         radio.prepare(ctx)
-        started = ctx.compose("up", "--detach", "--force-recreate", timeout=900.0)
+        started, not_started = starting.up(ctx, timeout=900.0)
         message = (
             msg("unpack.restarted", head=head)
             if started.ok
@@ -951,7 +951,7 @@ def _unpack_failed(
             # As at the end of a restore: its marker stays until the stack is healthy, so that
             # `--undo` can still take that restore back.
             _server.mark_restore_started(ctx)
-            health = wait_healthy(ctx, timeout=args.timeout)
+            health = starting.wait(ctx, not_started, args.timeout)
             if health.healthy:
                 owed_start.unlink(missing_ok=True)
             message = msg("unpack.earlier_started", head=head, state=health.describe())

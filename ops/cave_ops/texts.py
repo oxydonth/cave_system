@@ -466,6 +466,17 @@ _add(
     "trotzdem aktualisieren willst, führe `sudo ./cave update` aus.",
 )
 _add(
+    "update.no_device",
+    "Not updating to {release}: {service} needs the device {device}, which the server does not "
+    "have now. No release starts {service} without it. Nothing was changed. Connect it, correct "
+    "its name, or take the service out of COMPOSE_PROFILES or compose.override.yaml. See "
+    "{operations}, 'The running stack is not healthy'.",
+    "Kein Update auf {release}: {service} braucht das Gerät {device}, das der Server gerade nicht "
+    "hat. Ohne das Gerät startet {service} mit keiner Version. Nichts wurde geändert. Schließe es "
+    "an, korrigiere den Namen oder nimm den Dienst aus COMPOSE_PROFILES oder "
+    "compose.override.yaml. Siehe {operations}, 'The running stack is not healthy'.",
+)
+_add(
     "update.elsewhere",
     "Not updating to {release}: {entries} in {data} is on another file system than the rest "
     "of the state, so the snapshot could not be put back by renaming. Nothing was changed. "
@@ -620,6 +631,17 @@ _add(
     "Nicht in Ordnung, aber für die Heizung nicht nötig: {problems}",
 )
 _add(
+    "update.not_started",
+    "{service} did not start ({cause}); the heating runs without it",
+    "{service} ist nicht gestartet ({cause}); die Heizung läuft ohne",
+)
+_add(
+    "update.optional_refused",
+    "it does not accept the applied {name}, which the heating does not need: {cause}",
+    "Die angewendete Datei {name} wird nicht akzeptiert, für die Heizung ist sie nicht nötig: "
+    "{cause}",
+)
+_add(
     "installed.snapshot",
     "{head} The snapshot of the state from before the update is kept as {snapshot}.",
     "{head} Die Daten von vor dem Update bleiben als {snapshot} erhalten.",
@@ -727,6 +749,34 @@ _add(
     "update --back --state keep` goes back with today's state",
     "Es gibt keine vollständige Kopie der Daten von vor dem Update auf {before}; `sudo ./cave "
     "update --back --state keep` geht mit den heutigen Daten zurück",
+)
+_add(
+    "back.recorder_newer",
+    "{release} would record no history: the database has the schema {found} of a newer Home "
+    "Assistant, and {release} reads up to {known}. {advice}",
+    "{release} würde keinen Verlauf aufzeichnen: Die Datenbank hat das Schema {found} eines "
+    "neueren Home Assistant, und {release} liest nur bis {known}. {advice}",
+)
+_add(
+    "back.advice_snapshot",
+    "`sudo ./cave update --back --state snapshot` goes back with the state from before the update.",
+    "`sudo ./cave update --back --state snapshot` geht mit den Daten von vor dem Update zurück.",
+)
+_add(
+    "back.advice_backup",
+    "There is no snapshot from before the update; `sudo ./cave restore` puts back a backup.",
+    "Es gibt keinen Snapshot von vor dem Update; `sudo ./cave restore` spielt eine Sicherung "
+    "zurück.",
+)
+_add(
+    "back.recorder_unknown",
+    "Whether its Home Assistant reads the database as it is now could not be found out: {cause}.",
+    "Ob ihr Home Assistant die Datenbank lesen kann, ließ sich nicht feststellen: {cause}.",
+)
+_add(
+    "back.recorder_unread",
+    "the database cannot be read ({cause}), so Home Assistant may start a new one",
+    "Die Datenbank ist nicht lesbar ({cause}), Home Assistant fängt vielleicht eine neue an",
 )
 _add(
     "back.refused",

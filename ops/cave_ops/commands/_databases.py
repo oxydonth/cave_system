@@ -21,10 +21,11 @@ locking" and "WAL-mode file format"):
 Home Assistant goes on writing: into the WAL. A lock that is held, or a file that is not the one
 at its name any more when the copy is done, is tried again for ``PATIENCE`` seconds.
 
-**Out of the cell** comes one new regular file, or a word (``ok``, ``full``, ``damaged``). A child
-that ends otherwise, killed or after ``TIMEOUT``, has not copied the database: ``NotCopied``, and
-the backup archives the file as it is. One that did not say that it is confined has opened
-nothing: ``NotConfined``, and there is no backup; it is never done with root instead.
+**Out of the cell** comes one new regular file, or a word (``ok``, ``full``, ``damaged``, the
+schema's number). A child that ends otherwise, killed or after ``TIMEOUT``, has not copied the
+database: ``NotCopied``, and the backup archives the file as it is. One that did not say that it
+is confined has opened nothing: ``NotConfined``, and there is no backup; it is never done with
+root instead.
 
 Where nothing runs as root (a development machine, the tests), the child runs as the user it is,
 with the same cell but without the walls.
@@ -71,6 +72,10 @@ TIMED_OUT = 124
 
 class NotCopied(CaveError):
     """The database cannot be copied, or checked, as one."""
+
+
+class Damaged(NotCopied):
+    """SQLite says that it is no whole database."""
 
 
 class NotConfined(CaveError):
@@ -264,6 +269,19 @@ def copy(runner: Runner, name: str, directory: int, work: Path, target: Path) ->
         if word != "ok" or not _is_plain(made):
             raise NotCopied(f"SQLite cannot copy {name}")
         os.replace(made, target)
+
+
+def schema_version(runner: Runner, name: str, directory: int, work: Path) -> int | None:
+    """The version of the recorder's schema in the database ``name`` in the opened ``directory``,
+    while others write to it; ``None``: it has none. ``Damaged``: SQLite cannot read it."""
+    with _cell(work) as cell:
+        _live_copy(name, directory, cell)
+        word = _child(runner, cell, "schema")
+    if word == "none":
+        return None
+    if not word.isdecimal():
+        raise Damaged(f"SQLite cannot read {name}")
+    return int(word)
 
 
 def _is_plain(path: Path) -> bool:

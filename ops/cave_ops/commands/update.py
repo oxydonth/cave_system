@@ -100,12 +100,12 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
-from .. import alert, integrations, logins, nofollow, radio
+from .. import alert, integrations, logins, nofollow, radio, starting
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError, worded
 from ..ha import read_token
-from ..health import Health, check_health, wait_healthy
+from ..health import NOT_FOR_THE_HEATING, Health, check_health, wait_healthy
 from ..heating import validation_result
 from ..lock import CHECK_NAME, Lock, LockBusy, holder_text, holder_words
 from ..notify import INSTALLED_WAITS, can_wait, notify
@@ -115,7 +115,7 @@ from ..records import clear_stopped, stopped
 from ..runner import Result
 from ..runner import tail as _tail
 from ..texts import Text, join, msg, when, word
-from . import _images, _releases, _server
+from . import _databases, _images, _releases, _server
 from . import _update_button as button
 from . import _update_dashboard as dashboard
 from . import _update_plan as planning
@@ -205,6 +205,12 @@ Assistant's own check probes every 5 seconds while it starts (compose.yaml)."""
 RECOVER_WAIT = 4 * 3600.0
 """How long ``--recover`` waits for the lock (a backup may hold it at boot)."""
 DISK_MARGIN = 256 * 1024 * 1024
+RECORDER_DIR = "recorder"
+"""``CAVE_DATA/.cave/ops/recorder``, root's alone: where the recorder's database is looked at."""
+SCHEMA_KNOWN = (
+    "from homeassistant.components.recorder.db_schema import SCHEMA_VERSION; print(SCHEMA_VERSION)"
+)
+"""Run in a release's image: the newest schema of the recorder's database that it reads."""
 OPERATIONS = "docs/operations.md"
 DOCKER_TIMEOUT = 120.0
 COULD_NOT_RUN = {
@@ -612,7 +618,7 @@ def _check_releases(ctx: Context) -> int:
     if not fetched.ok:
         ctx.warn(f"Release check: could not fetch the releases: {_tail(fetched)}.")
     try:
-        offered = button.offer(ctx, _server.git, record.failed)
+        offered = button.offer(ctx, _server.git, still_failed(ctx, record.failed))
     except CaveError as error:
         ctx.warn(f"Release check: could not list the releases: {error}. Nothing was written.")
         return CHECK_FAILED
@@ -645,6 +651,15 @@ def _check_releases(ctx: Context) -> int:
             f"Release check: no newer release ({offered.installed or 'no release'} is installed)."
         )
     return CHECKED
+
+
+def still_failed(ctx: Context, failed: dict[str, Any]) -> dict[str, Any]:
+    """``failed`` without the releases that failed while the installed one was not healthy, once it
+    is: that said little about them, so each is worth another try, like any release."""
+    over = {tag for tag, why in failed.items() if why.get("over") == _releases.OVER_UNHEALTHY}
+    if not over or not check_health(ctx).heating:
+        return failed
+    return {tag: why for tag, why in failed.items() if tag not in over}
 
 
 class _RequestRun:
@@ -888,7 +903,8 @@ def judge_release(ctx: Context, request: button.Request) -> None:
         asked = _releases.parse_tag(release)
         if installed is not None and asked is not None and asked <= installed:
             raise button.Refused("its release is not newer than the installed one", **known)
-        if release in record.failed:
+        failed = still_failed(ctx, record.failed)
+        if release in failed:
             raise button.Refused("its release failed before and is skipped", **known)
         newer = button.newer_on_main(ctx, _server.git, installed)
         listed = [version.tag for version in newer]
@@ -898,7 +914,7 @@ def judge_release(ctx: Context, request: button.Request) -> None:
         ) from None
     if release not in listed:
         raise button.Refused("its release is not a release on main that is listed here", **known)
-    chosen = _releases.installable(newer, record.failed)
+    chosen = _releases.installable(newer, failed)
     if chosen is None:
         raise button.Refused(
             "a newer release failed while the installed one was not healthy, so only one newer "
@@ -997,10 +1013,15 @@ class _Update:
         """What a way back does about the state (``--state``); ``None`` for an update."""
         self.put_back: str | None = None
         """The snapshot it puts back, with ``--state snapshot``."""
+        self.can_put_back = False
+        """Whether there is such a snapshot, with either choice."""
         self.after = Health(True)
         """The stack when the switch had ended well."""
         self.skipped: list[str] = []
         """The releases that a way back leaves behind: skipped from now on."""
+        self.unfinished: state.Switch | None = None
+        """An earlier switch whose way back put everything back but cannot start the stack: in
+        flight until this run replaces it by a switch of its own."""
 
     def tell(self, stage: str | None) -> None:
         """Write the release file: this run at ``stage``, or with ``None`` its end. While an update
@@ -1078,7 +1099,10 @@ class _Update:
                 keep_switch=True,
             )
         if record.switch is not None:
-            return self.finish_interrupted()
+            status = self.finish_interrupted()
+            if args.recover or not self.only_the_start_is_left():
+                return status
+            return self.leave_what_does_not_start(status)
         if args.recover:
             self.refresh_dashboard()
             ctx.say("No interrupted update: nothing to recover.")
@@ -1087,9 +1111,14 @@ class _Update:
             self.clean_leftovers()
             return self.go_back(args.state)
         if args.auto and button.auto_updates_off(ctx.env):
+            self.forget_repairs()  # the Install button may have failed over an unhealthy one
             return self.no_op("Automatic updates are off (CAVE_AUTO_UPDATE=0); nothing was done.")
         self.clean_leftovers()
+        return self.look_for_a_newer_one()
 
+    def look_for_a_newer_one(self) -> int:
+        """Fetch the releases, choose one as step 1 says, and install it."""
+        ctx, args, record = self.ctx, self.args, self.record
         # --force and --prune-tags: the server's tags follow GitHub's, so a tag that was moved
         # or deleted there (a withdrawn release) neither blocks the fetch nor stays installable.
         fetched = _server.git(
@@ -1213,7 +1242,9 @@ class _Update:
             )
 
         ctx.say(f"Checking the running stack before updating {from_label} to {tag} ...")
-        self.before = health = self.settled_health()
+        # What an earlier way back could not start needs no time to settle.
+        settle = self.unfinished is None
+        self.before = health = self.settled_health() if settle else check_health(ctx)
         if not health.heating:
             if self.beyond_repair(health):
                 return self.not_updated(
@@ -1297,7 +1328,8 @@ class _Update:
         older = _server.git(ctx, "merge-base", "--is-ancestor", commit, from_commit)
         if commit == from_commit or not older.ok:
             return self.no_way_back(msg("back.not_older", release=tag))
-        snapshot = state.snapshot_before(ctx, tag, from_label)
+        snapshot = state.snapshot_before(ctx, (commit, from_commit), f"{tag}-to-{from_label}")
+        self.can_put_back = snapshot is not None
         self.describe_way_back(tag, from_label, snapshot)
         if choice is None:
             ctx.say("Nothing was changed. Choose one of the two, or stay on this release.")
@@ -1391,10 +1423,12 @@ class _Update:
         return None
 
     def settled_health(self) -> Health:
-        """The running stack; one that something is wrong with gets ``SETTLE`` seconds first,
-        unless nothing runs or Docker does not say what does."""
+        """The running stack; one that something is wrong with gets ``SETTLE`` seconds first, also
+        when nothing runs yet (the server has just started), unless it was stopped on purpose or
+        Docker does not say what runs."""
         health = check_health(self.ctx)
-        if health.heating or not health.running:
+        on_purpose = health.stopped and stopped(self.ctx.paths) is not None
+        if health.heating or health.running is None or on_purpose:
             return health
         return wait_healthy(self.ctx, timeout=SETTLE, enough=lambda found: found.heating)
 
@@ -1411,14 +1445,13 @@ class _Update:
     def forget_repairs(self) -> None:
         """The installed release is healthy (again): what failed while it was not is worth another
         try, once, like any release. Saved with the run's outcome."""
-        failed = self.record.failed
-        over = [tag for tag, why in failed.items() if why.get("over") == _releases.OVER_UNHEALTHY]
-        if over and check_health(self.ctx).heating:
-            for tag in over:
-                del failed[tag]
+        failed = still_failed(self.ctx, self.record.failed)
+        over = sorted(set(self.record.failed) - set(failed))
+        if over:
+            self.record.failed = failed
+            self.offered = None
             self.ctx.say(
-                f"The installed release is healthy again: {', '.join(sorted(over))} is no longer "
-                "skipped."
+                f"The installed release is healthy again: {', '.join(over)} is no longer skipped."
             )
 
     def note_failed(self, tag: str, reason: Text) -> None:
@@ -1516,6 +1549,9 @@ class _Update:
                 "check-failed",
                 msg("update.compose_config", release=tag, cause=_tail(configured)),
             )
+        refused = self.no_device(tag, release_ctx, release_dir)
+        if refused is not None:
+            return refused
         pulled = None
         if self.back is None or not planning.images_here(release_ctx, release_dir):
             ctx.say(f"Pulling the images of {tag} ...")
@@ -1563,10 +1599,89 @@ class _Update:
         ctx.say(f"What the switch to {tag} restarts: {self.plan.describe()}")
         return None
 
+    def no_device(self, tag: str, release_ctx: Context, release_dir: Path) -> int | None:
+        """Refused: the device of a service that the heating needs is not there. No release starts
+        that service, and the switch would stop the others for nothing. A device of another
+        service does not count: that service is started by itself (``starting``)."""
+        try:
+            config = planning.configuration(release_ctx, release_dir)
+        except planning.Unknown:
+            return None  # the plan finds the same and restarts everything
+        for service, device in starting.missing_devices(self.ctx, config).items():
+            if service not in NOT_FOR_THE_HEATING:
+                return self.not_updated(
+                    tag,
+                    "refused",
+                    msg(
+                        "update.no_device",
+                        release=tag,
+                        service=service,
+                        device=device,
+                        operations=OPERATIONS,
+                    ),
+                )
+        return None
+
+    def check_recorder(self, tag: str, release_ctx: Context) -> int | None:
+        """A way back that keeps the state: whether the older release's recorder reads the
+        database as the installed one left it. With a newer schema than it knows it records
+        nothing, and nothing in the health check says so."""
+        ctx = self.ctx
+        ctx.say(f"Checking whether {tag} reads the database as it is now ...")
+        try:
+            found = self.recorder_schema()
+        except _databases.Damaged as error:
+            # No release reads it, so none is better off: Home Assistant starts a new one.
+            self.notes.append(msg("back.recorder_unread", cause=worded(error)))
+            return None
+        except (CaveError, OSError) as error:
+            return self.not_updated(
+                tag, "check-could-not-run", msg("back.recorder_unknown", cause=worded(error))
+            )
+        if found is None:
+            return None
+        # -P: nothing in the container's working directory, the state, is imported.
+        asked = run_in_homeassistant(release_ctx, ["-P", "-c", SCHEMA_KNOWN])
+        said = asked.stdout.split()
+        if not asked.ok or not said or not said[-1].isdecimal():
+            return self.not_updated(
+                tag, "check-could-not-run", msg("back.recorder_unknown", cause=_tail(asked))
+            )
+        if found <= int(said[-1]):
+            return None
+        advice = msg("back.advice_snapshot" if self.can_put_back else "back.advice_backup")
+        return self.not_updated(
+            tag,
+            "refused",
+            msg("back.recorder_newer", release=tag, found=found, known=said[-1], advice=advice),
+        )
+
+    def recorder_schema(self) -> int | None:
+        """The schema of the recorder's database, ``None`` when there is no database or no schema
+        in it. Its bytes are read as the backup reads them, SQLite opens a copy without root."""
+        ctx = self.ctx
+        work = _server.ops_dir(ctx) / RECORDER_DIR
+        try:
+            directory = nofollow.open_directory(ctx.paths.data / "homeassistant", ctx.paths.data)
+        except FileNotFoundError:
+            return None
+        try:
+            if precheck.DATABASE not in os.listdir(directory):
+                return None
+            _server.require_own_directory(work, create=0o700)
+            return _databases.schema_version(ctx.runner, precheck.DATABASE, directory, work)
+        finally:
+            os.close(directory)
+            _server.remove(work)
+
     def check_state(self, tag: str, release_ctx: Context) -> int | None:
         """The release's Home Assistant and validators on the configuration and the applied files
         that are here; ``None`` when all passed."""
         ctx = self.ctx
+        if self.back is not None:
+            failure = self.check_recorder(tag, release_ctx)
+            if failure is not None:
+                return failure
         ctx.say(f"Checking the Home Assistant configuration with {tag}, on a copy of the state ...")
         try:
             checked = self.check_config(release_ctx)
@@ -1600,7 +1715,12 @@ class _Update:
                 continue
             ctx.say(f"Validating the applied {row.name} with {tag} ...")
             validated, messages = row.validation_result(release_ctx)
-            if not validated.ok:
+            if not validated.ok and self.decides_nothing(row.component):
+                lines = [line.strip() for line in messages if line.strip()] or [_tail(validated)]
+                cause = " / ".join(lines[-10:])
+                ctx.warn(f"{tag} does not accept the applied {row.name}: {cause}. Going on.")
+                self.notes.append(msg("update.optional_refused", name=row.name, cause=cause))
+            elif not validated.ok:
                 return self.check_failed(
                     tag,
                     validated,
@@ -1609,6 +1729,12 @@ class _Update:
                     messages,
                 )
         return None
+
+    def decides_nothing(self, component: str | None) -> bool:
+        """Whether a file that the release does not accept is only told: when the release may
+        repair the heating, which needs none of the optional files, or when the file's integration
+        was not in order before either (``blocking`` counts it the same way)."""
+        return not self.before.heating or component in self.before.parts
 
     def check_config(self, release_ctx: Context) -> Result:
         """The release's ``check_config`` in a one-off container whose ``/config`` is a copy of
@@ -1686,6 +1812,7 @@ class _Update:
             repairs=not self.before.heating,
             back=self.back is not None,
             put_back=self.put_back,
+            ran=sorted({*self.before.up, *((self.unfinished and self.unfinished.ran) or [])}),
         )
         record.switch = switch
         record.last_switch = {"release": from_label, "commit": from_commit}
@@ -1802,7 +1929,12 @@ class _Update:
             if restarts is not None and self.plan is not None and self.plan.entries is not None:
                 entries = list(self.plan.entries)
             try:
-                name = state.take_snapshot(ctx, f"{switch.from_label}-to-{tag}", entries)
+                name = state.take_snapshot(
+                    ctx,
+                    f"{switch.from_label}-to-{tag}",
+                    entries,
+                    (switch.from_commit, switch.to_commit),
+                )
             except OSError as error:
                 return msg("reason.snapshot_failed", cause=worded(error))
             switch.snapshot = name
@@ -1824,8 +1956,8 @@ class _Update:
             ctx.say(f"Starting {tag} ...")
             clear_stopped(ctx.paths, ctx.wall())  # a way back starts a stack stopped on purpose
             radio.prepare(ctx)
-            which = [] if restarts is None else ["--no-deps", *restarts]
-            started = ctx.compose("up", "--detach", "--force-recreate", *which, timeout=UP_TIMEOUT)
+            started, not_started = starting.up(ctx, restarts, timeout=UP_TIMEOUT)
+            self.tell_not_started(not_started)
             if not started.ok:
                 return msg("reason.start_failed", release=tag, cause=_tail(started))
         self.tell("starting")
@@ -1855,6 +1987,35 @@ class _Update:
         switch = self._switch()
         return health.blocking(None if switch.repairs else switch.unwell)
 
+    def tell_not_started(self, not_started: starting.NotStarted) -> None:
+        """Services that the heating does not need whose container did not start, on the new
+        release or on the way back: told, and nothing is decided by them."""
+        switch = self.record.switch
+        for name, cause in not_started.items():
+            self.ctx.warn(f"{name} did not start: {cause}. The heating does not need it.")
+            note = msg("update.not_started", service=name, cause=cause)
+            if note not in self.notes:
+                self.notes.append(note)
+            if switch is not None and name not in switch.unwell:
+                switch.unwell.append(name)
+
+    def lost(self, health: Health) -> list[str]:
+        """The services that ran before the switch and do not after the way back; not one that the
+        owner has taken out of the stack since."""
+        gone = [name for name in self._switch().ran or [] if name not in health.up]
+        if not gone:
+            return []
+        there = starting.services(self.ctx)
+        return [name for name in gone if name in there or not there]
+
+    def owes_the_start(self, started: bool, health: Health) -> bool:
+        """Whether the way back has still to start something that ran before the switch: then the
+        update stays in flight, and every run tries again."""
+        ran = self._switch().ran
+        if not started:
+            return ran is None or bool(ran)
+        return bool(self.lost(health))
+
     def note_unwell(self, health: Health) -> None:
         """Tell what is not in order although the update ended well."""
         if not health.healthy:
@@ -1876,7 +2037,7 @@ class _Update:
         except OSError as error:
             ctx.warn(f"The partial snapshot could not be removed: {error}")
         problems = self.check_out_previous()
-        started, health = self.start()
+        started, health = self.start(way_back=True)
         head = self.head("stopped.head", reason)
         if started and not self.blocking(health) and not problems:
             self.note_unwell(health)
@@ -1884,16 +2045,17 @@ class _Update:
             if switch.back:
                 said = msg("back.undone", head=head, before=switch.from_label)
             return self.conclude(switch.to_release, "not-updated", NOT_UPDATED, said)
+        if switch.repairs and not switch.back:
+            self.note_failed(switch.to_release, reason)  # not again every night
         if self.as_before(started, health, problems):
-            if not switch.back:
-                self.note_failed(switch.to_release, reason)
             return self.conclude(
                 switch.to_release,
                 "not-updated",
                 NOT_UPDATED,
                 self.not_repaired(head, health),
             )
-        return self.broken(head, started, health, problems, retry=not started)
+        retry = self.owes_the_start(started, health)
+        return self.broken(head, started, health, problems, retry=retry)
 
     def roll_back(self, reason: Text) -> int:
         """Stop, put back the snapshot and the previous release, start it and wait."""
@@ -1961,12 +2123,12 @@ class _Update:
             # Removed only once the outcome is recorded (see conclude).
             self.cleanup = lambda: self.used_up(switch)
         problems += self.check_out_previous()
-        started, health = self.start()
+        started, health = self.start(way_back=True)
         # Keep the update in flight, so that the next run (boot, ExecStopPost, the next night,
         # `--recover`) tries the way back again, when the snapshot is still to be put back or
-        # nothing runs. After an attempt to repair, a release that does not start does not keep it
-        # in flight: that is where it was, and a newer release may be what starts.
-        retry = (not started and not switch.repairs) or (
+        # something that ran before does not. A run that installs then also looks for a newer
+        # release, which may be what starts (leave_what_does_not_start).
+        retry = self.owes_the_start(started, health) or (
             switch.snapshot is not None and not switch.restored
         )
         head = self.head("failed.head", reason)
@@ -1997,8 +2159,15 @@ class _Update:
 
     def as_before(self, started: bool, health: Health, problems: list[Text]) -> bool:
         """The way back of an attempt to repair is complete, and the release from before runs as
-        it did: not healthy."""
-        return self._switch().repairs and started and not health.stopped and not problems
+        it did: not healthy, and with every service that ran before."""
+        switch = self._switch()
+        return (
+            switch.repairs
+            and started
+            and bool(health.running)
+            and not self.lost(health)
+            and not problems
+        )
 
     def head(self, key: str, reason: Text) -> Text:
         """How the message about a switch that failed begins: ``key``, or a way back's own."""
@@ -2070,11 +2239,7 @@ class _Update:
         the way back has to run: a forward checkout cut off half-way leaves HEAD at the previous
         release and the files changed, which only the way back's checkout puts right."""
         ctx, switch = self.ctx, self._switch()
-        head = _server.git(ctx, "rev-parse", "--verify", "HEAD")
-        if not head.ok or head.stdout.strip() != switch.from_commit:
-            return None
-        dirty = _server.git(ctx, "status", "--porcelain", "--untracked-files=no")
-        if not dirty.ok or dirty.stdout.strip():
+        if not self.previous_is_checked_out():
             return None
         health = check_health(ctx)
         if self.blocking(health):
@@ -2088,6 +2253,50 @@ class _Update:
             begins = self.head("failed.head", msg("reason.earlier_way_back"))
             said = msg("back.undone", head=begins, before=switch.from_label)
         return self.conclude(switch.to_release, "rolled-back", ROLLED_BACK, said)
+
+    def previous_is_checked_out(self) -> bool:
+        """The release the switch in flight started from is checked out, without local changes."""
+        ctx = self.ctx
+        head = _server.git(ctx, "rev-parse", "--verify", "HEAD")
+        if not head.ok or head.stdout.strip() != self._switch().from_commit:
+            return False
+        dirty = _server.git(ctx, "status", "--porcelain", "--untracked-files=no")
+        return dirty.ok and not dirty.stdout.strip()
+
+    def only_the_start_is_left(self) -> bool:
+        """The way back in flight has put back the state and the release, and something that ran
+        before still does not start: nothing of it is lost when another release takes its place."""
+        switch = self.record.switch
+        if switch is None:
+            return False
+        needs_none = switch.restarts is not None and not switch.restarts
+        state_is_back = switch.phase == state.BEFORE_SWITCH or switch.restored or needs_none
+        return state_is_back and self.previous_is_checked_out()
+
+    def leave_what_does_not_start(self, status: int) -> int:
+        """After ``only_the_start_is_left``: a newer release may be what starts, and with
+        ``--back`` the one before. Until its switch begins the earlier one stays in flight, and
+        without one the run ends as its way back did."""
+        ctx, args, record = self.ctx, self.args, self.record
+        if args.auto and button.auto_updates_off(ctx.env):
+            return status
+        switch, result, message = self._switch(), record.last_result, self.message
+        self.unfinished, self.notes, self.cleanup = switch, [], None
+        if switch.restored:
+            self.used_up(switch)
+        self.clean_leftovers()
+        if args.back:
+            ended = self.go_back(args.state)
+        else:
+            ctx.say("The installed release does not start: looking for a newer one ...")
+            ended = self.look_for_a_newer_one()
+        if self.attempted:
+            return ended
+        record.last_result = result
+        self.save_quietly()
+        if self.outcome == "no-op":
+            self.outcome, self.message = "broken", message
+        return ended if args.back else status
 
     def finish_owed_start(self, what: str) -> int:
         """A restore or ``--undo`` put the state in place but was cut off before it started the
@@ -2165,20 +2374,34 @@ class _Update:
     def remove_stale_git_locks(self) -> None:
         _server.remove_stale_git_locks(self.ctx)
 
-    def start(self) -> tuple[bool, Health]:
-        """Start the checkout (one retry) and wait until healthy."""
+    def start(self, way_back: bool = False) -> tuple[bool, Health]:
+        """Start the checkout (one retry) and wait until healthy. On a switch's ``way_back`` what
+        cannot be started together is started one by one, so that no service stays down because of
+        another; and the wait ends once nothing that counts is wrong (``blocking``)."""
         ctx = self.ctx
         ctx.say("Starting the stack ...")
         clear_stopped(ctx.paths, ctx.wall())
         radio.prepare(ctx)
-        result = ctx.compose("up", "--detach", "--force-recreate", timeout=UP_TIMEOUT)
+        result, not_started = starting.up(ctx, timeout=UP_TIMEOUT)
         if not result.ok:
             ctx.sleep(10)
-            result = ctx.compose("up", "--detach", "--force-recreate", timeout=UP_TIMEOUT)
-        if not result.ok:
+            result, not_started = starting.up(ctx, timeout=UP_TIMEOUT)
+        started = result.ok
+        if not started and way_back:
+            ctx.warn(f"The stack did not start: {_tail(result)}. Starting each service by itself.")
+            started, not_started = starting.each(ctx, timeout=UP_TIMEOUT)
+        if not way_back:
+            if not started:
+                return False, Health(False, (msg("start.up_failed", cause=_tail(result)),))
+            ctx.say("Waiting until healthy ...")
+            return True, starting.wait(ctx, not_started, self.args.timeout)
+        self.tell_not_started(not_started)
+        if not started:
             return False, Health(False, (msg("start.up_failed", cause=_tail(result)),))
         ctx.say("Waiting until healthy ...")
-        return True, wait_healthy(ctx, timeout=self.args.timeout)
+        return True, wait_healthy(
+            ctx, timeout=self.args.timeout, enough=lambda found: not self.blocking(found)
+        )
 
     def broken(
         self,
@@ -2243,6 +2466,8 @@ class _Update:
         self, tag: str | None, outcome: str, status: int, message: Text, keep_switch: bool = False
     ) -> int:
         record = self.record
+        if record.switch is not None and record.switch is self.unfinished:
+            keep_switch = True  # nothing was switched since: it is still to be finished
         if not keep_switch:
             record.switch = None
         if self.notes:
@@ -2323,7 +2548,7 @@ class _Update:
         state.remove_partial_snapshots(self.ctx)
         # A copy left behind is removed through open directories as well (nofollow.remove_tree).
         try:
-            for name in ("tmp", "discard", precheck.PRECHECK_DIR, _server.CHECK_DIR):
+            for name in ("tmp", "discard", RECORDER_DIR, precheck.PRECHECK_DIR, _server.CHECK_DIR):
                 nofollow.remove_tree(_server.ops_dir(self.ctx) / name, self.ctx.paths.data)
         except nofollow.NotRegularFile as error:
             raise CaveError(f"Not updating: {error}.") from error

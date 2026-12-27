@@ -12,6 +12,9 @@ import pytest
 
 from cave_ops import records
 from cave_ops.commands import _update_state as state
+from cave_ops.commands import update
+
+from .conftest import git, recorder_database
 
 FIRST = "v2026.11.14.1"
 MIDDLE = "v2026.11.15.1"
@@ -339,3 +342,106 @@ def test_a_record_that_names_no_snapshot_never_reaches_the_disk(bad, run_cave):
 
     assert "switch.put_back is not the name of a snapshot" in result.err
     assert (bad.data / "homeassistant").is_dir()
+
+
+# --------------------------------------------------------------------- the recorder's database
+@pytest.fixture
+def recorded(server, run_cave):
+    """As ``bad``, with a real recorder's database, whose schema BAD raised."""
+    recorder_database(server.data, 52)
+    server.stack.recorder.update({FIRST: 52, BAD: 53})
+    server.release(BAD)
+    assert run_cave("update").code == 0
+    server.stack.ops.clear()
+    return server
+
+
+def test_a_database_the_older_release_does_not_read_is_not_kept(recorded, run_cave):
+    """It would start, look healthy and record nothing."""
+    result = run_cave("update", "--back", "--state", "keep")
+
+    refused(recorded, result, "the database has the schema 53")
+    assert "`sudo ./cave update --back --state snapshot` goes back" in result.err
+    assert not (recorded.data / ".cave/ops/recorder").exists()
+
+    assert run_cave("update", "--back", "--state", "snapshot").code == 0
+    assert recorded.stack.running == FIRST
+    assert recorded.stack.recording
+
+
+def test_without_a_snapshot_the_advice_is_a_backup(recorded, run_cave):
+    [name] = snapshots(recorded)
+    (recorded.data / ".cave/ops/snapshots" / name / "snapshot.json").unlink()
+
+    result = run_cave("update", "--back", "--state", "keep")
+
+    refused(recorded, result, "`sudo ./cave restore` puts back a backup")
+
+
+def test_a_database_with_the_same_schema_is_kept(recorded, run_cave):
+    recorded.stack.recorder[FIRST] = 53
+
+    assert run_cave("update", "--back", "--state", "keep").code == 0
+
+    assert recorded.stack.running == FIRST
+    assert recorded.stack.recording
+    assert ("recorder_schema", FIRST) in recorded.stack.ops
+
+
+def test_the_fake_older_release_records_nothing_in_a_newer_database(recorded):
+    recorded.stack.start(FIRST)
+    assert not recorded.stack.recording
+
+
+@pytest.mark.parametrize("why", ["release", "database"])
+def test_when_the_schema_cannot_be_found_out_nothing_changes(recorded, run_cave, monkeypatch, why):
+    if why == "release":
+        recorded.stack.fail["recorder_schema"] = 1
+    else:
+
+        def refuse(*args):
+            raise update._databases.NotCopied("home-assistant_v2.db was in use")
+
+        monkeypatch.setattr(update._databases, "schema_version", refuse)
+
+    refused(
+        recorded,
+        run_cave("update", "--back", "--state", "keep"),
+        "Whether its Home Assistant reads the database as it is now could not be found out",
+    )
+
+
+def test_a_damaged_database_is_told_and_holds_nothing(bad, run_cave, notifications):
+    """The fake's database is no database: no release reads it."""
+    assert run_cave("update", "--back", "--state", "keep").code == 0
+
+    assert "the database cannot be read" in notifications()[-1]
+
+
+# ------------------------------------------------------------------------ a withdrawn release
+def test_the_snapshot_is_found_when_the_release_was_withdrawn(bad, run_cave):
+    git("tag", "--delete", BAD, cwd=bad.root)
+
+    assert run_cave("update", "--back", "--state", "snapshot").code == 0
+
+    assert bad.stack.running == bad.schema() == FIRST
+
+
+def test_a_snapshot_from_before_its_commits_were_recorded_is_found_by_its_name(bad, run_cave):
+    [name] = snapshots(bad)
+    path = bad.data / ".cave/ops/snapshots" / name / "snapshot.json"
+    manifest = json.loads(path.read_text())
+    del manifest["commits"]
+    path.write_text(json.dumps(manifest))
+
+    assert run_cave("update", "--back", "--state", "snapshot").code == 0
+
+
+def test_a_snapshot_of_other_commits_is_not_offered(bad, run_cave):
+    [name] = snapshots(bad)
+    path = bad.data / ".cave/ops/snapshots" / name / "snapshot.json"
+    manifest = json.loads(path.read_text())
+    manifest["commits"].reverse()
+    path.write_text(json.dumps(manifest))
+
+    assert "There is no whole snapshot" in run_cave("update", "--back").out

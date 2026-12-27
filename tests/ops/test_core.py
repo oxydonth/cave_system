@@ -226,6 +226,19 @@ def test_not_healthy_names_the_failing_service(ctx, fake_runner, listing, proble
     assert problem in health.problems
 
 
+def test_the_services_that_run_are_those_the_heating_needs_and_docker_keeps_up(ctx, fake_runner):
+    names = ["a", "b", "c", "d", "wmbusmeters"]
+    listing = ps(
+        a=("running", "unhealthy"),
+        b=("restarting", ""),
+        c=("exited", ""),
+        wmbusmeters=("running", "healthy"),
+    )
+    stack(fake_runner, names, listing)
+
+    assert check_health(ctx).up == ("a", "b")
+
+
 def test_only_services_of_the_active_profiles_are_expected(ctx, fake_runner):
     # `config --services` omits zigbee2mqtt without the profile, so it is not required.
     stack(fake_runner, ["a"], ps(a=("running", "healthy")))

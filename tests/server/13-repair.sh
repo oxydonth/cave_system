@@ -6,10 +6,15 @@
 # at the next restart. The part writes that file and restarts Home Assistant.
 #
 # 1. The way back: `sudo ./cave update --back` says what the choices mean and changes nothing; with
+#    `--state keep` it refuses a database whose schema is newer than the older release reads; with
 #    `--state snapshot` release 5 runs again, healthy, with the state from before release 8, and
 #    the next nightly update does not bring release 8 back.
-# 2. The repair: release 9 has the same fault, which shows after its install too; the nightly
-#    update then installs release 10 over it, although the stack is not healthy, and it is.
+# 2. The repair that fails: release 9 has the same fault, which shows after its install too, and
+#    release 9b, tried over it, has a broker that is never healthy. Release 9 runs again as it did,
+#    every service that ran before included. Meanwhile the allocators' receiver is in the stack and
+#    not plugged in: its service does not start and keeps nothing else from starting.
+# 3. The repair: the nightly update installs release 10 over release 9, although the stack is not
+#    healthy, and it is.
 
 . "$(dirname "$0")/lib.sh"
 part repair
@@ -47,6 +52,10 @@ journal_since() {
   vm "sudo journalctl -u cave-update.service --since @$1 --no-pager -o cat"
 }
 
+running_services() {
+  vm "sudo docker ps --format '{{.Label \"com.docker.compose.service\"}}' | sort | xargs"
+}
+
 newest_snapshot() {
   vm "sudo ls ${DATA}/.cave/ops/snapshots" | tail -n 1
 }
@@ -68,6 +77,20 @@ check "and the snapshot of Home Assistant's state" \
   contains "puts back the state of homeassistant from before the update \\([0-9]{4}-${before}-to-$(recall tag8), " \
   vm 'cat ~/back.log'
 check "and changed nothing: release 8 is checked out" equals "$(recall tag8)" checkout
+# As a newer Home Assistant would leave it; the running one reads the number at its start only, and
+# the state from before, put back below, does not have it.
+step "raise the number of the database's schema" \
+  vm "sudo python3 -c 'import sqlite3, sys
+database = sqlite3.connect(sys.argv[1], timeout=60)
+with database:
+    database.execute(\"INSERT INTO schema_changes (schema_version, changed) VALUES (999, CURRENT_TIMESTAMP)\")
+' ${DATA}/homeassistant/home-assistant_v2.db"
+check "sudo ./cave update --back --state keep exits 1" \
+  exits 1 vm 'cd /opt/cave && sudo ./cave update --back --state keep > ~/back.log 2>&1; status=$?; cat ~/back.log; exit $status'
+check "it says that the older release would record nothing" \
+  contains "${before} would record no history: the database has the schema 999 " vm 'cat ~/back.log'
+check "nothing was stopped" lacks '^Stopping the stack' vm 'cat ~/back.log'
+check "nothing of the look at the database is left" vm "sudo test ! -e ${DATA}/.cave/ops/recorder"
 step "sudo ./cave update --back --state snapshot" \
   vm 'cd /opt/cave && sudo ./cave update --back --state snapshot > ~/back.log 2>&1; status=$?; cat ~/back.log; exit $status'
 check "it says that it went back, and with which state" \
@@ -86,12 +109,32 @@ check "it skips release 8" \
   contains "^$(recall tag8) failed on .* and is skipped until a newer release appears" journal_since "${night}"
 check "and the release from before stays" equals "${before}" checkout
 
-# --- 2. The repair
+# --- 2. The repair that fails
 step "publish release 9" publish 9
 step "the nightly update installs release 9" run_the_nightly_update
 check "release 9 is checked out" equals "$(recall tag9)" checkout
 check "and healthy" exits 0 cave status
 step "its fault shows at a restart of Home Assistant" the_fault_shows
+step "publish release 9b" publish 9b
+step "the allocators' receiver in the stack, not plugged in" \
+  vm "sudo -u cave sed -i 's|^COMPOSE_PROFILES=.*|COMPOSE_PROFILES=radio|; s|^CAVE_WMBUS_RECEIVER=.*|CAVE_WMBUS_RECEIVER=im871a|; s|^CAVE_WMBUS_DEVICE=.*|CAVE_WMBUS_DEVICE=/dev/serial/by-id/not-there|' /opt/cave/.env"
+# The heating of release 9 does not become healthy: a minute is enough to see that it runs again.
+check "sudo ./cave update, by hand, exits 2" exits 2 vm \
+  'cd /opt/cave && sudo ./cave update --timeout 60 > ~/not-repaired.log 2>&1; status=$?; cat ~/not-repaired.log; exit $status'
+check "it says that release 9 runs again as it did" \
+  contains "The release before it, $(recall tag9), was not healthy either and runs again as it did" \
+  vm 'cat ~/not-repaired.log'
+check "and that the receiver's service did not start" \
+  contains 'wmbusmeters did not start' vm 'cat ~/not-repaired.log'
+check "release 9 is checked out" equals "$(recall tag9)" checkout
+check "every service that ran before runs" equals "homeassistant mosquitto" running_services
+check "no way back is left to finish" \
+  contains '^No interrupted update: nothing to recover\.' sudo_cave update --recover
+step "the receiver out of the stack again" \
+  vm "sudo -u cave sed -i 's|^COMPOSE_PROFILES=.*|COMPOSE_PROFILES=|; s|^CAVE_WMBUS_RECEIVER=.*|CAVE_WMBUS_RECEIVER=|; s|^CAVE_WMBUS_DEVICE=.*|CAVE_WMBUS_DEVICE=|' /opt/cave/.env
+      sudo docker rm --force cave-wmbusmeters-1"
+
+# --- 3. The repair
 step "publish release 10" publish 10
 night=$(vm 'date +%s')
 step "the nightly update, over a stack that is not healthy" run_the_nightly_update
@@ -104,4 +147,5 @@ check "the stack is healthy" exits 0 cave status
 check "the state is today's: the file is still there" vm "sudo test -e ${FAULT}"
 step "the file is removed" vm "sudo rm ${FAULT}"
 check "the service user can apply" exits 0 cave apply
-check "none of it sent an alert" equals "${alerts_before}" alert_count
+check "the only alert is that of the repair that failed" \
+  equals "cave-server: an update did not repair the stack (token: true)" alert_titles_after "${alerts_before}"

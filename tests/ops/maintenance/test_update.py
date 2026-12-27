@@ -378,6 +378,7 @@ def test_a_release_whose_heating_refuses_the_applied_copy_is_rolled_back(
     but without rooms, because it refuses the applied heating.yaml."""
     server.release(NEW)
     server.stack.refusing[NEW] = {("cave_heating", "applied_file_invalid")}
+    server.stack.disagreeing.add(NEW)
 
     result = run_cave("update")
 
@@ -488,8 +489,8 @@ def test_when_nothing_can_be_started_it_says_so(server, run_cave, journal):
     # Home Assistant is down, so only the journal and the record have it.
     assert any("NOTHING IS RUNNING" in line for line in journal)
     assert "NOTHING IS RUNNING" in server.record()["last_result"]["message"]
-    # One retry of the start, then it gave up.
-    assert server.stack.names()[-3:] == ["down", "up", "up"]
+    # One retry of the start, then each service by itself, then it gave up.
+    assert server.stack.names()[-5:] == ["down", "up", "up", "up", "up"]
 
 
 def test_a_stack_that_cannot_be_stopped_is_started_again_unchanged(server, run_cave, notifications):

@@ -360,6 +360,7 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
   **Two levels.** All of this is "healthy", for `status`, `watch`, `up`, `restart`, `bootstrap` and a restore.
   An update decides by less: *what the heating needs*, which is all of it except the optional integrations (an entry that is not loaded, an applied copy refused) and the service `wmbusmeters`, which only reads for the costs.
   A part the heating does not need is told like any other problem, and in an update it counts only when it was in order before (section 9).
+  `up`, `update` and a restore start the services the heating needs first and by themselves, then `wmbusmeters` alone, so that a receiver that is not plugged in keeps nothing else down; that it did not start is told and decides nothing.
 - **Notifications from scripts.** A call to `script.cave_notify` (section 6) over Home Assistant's REST API; if that script does not exist yet, `persistent_notification.create`.
   The script's fields are `title` and `message`, and, optional, `notification_id`, `copy`, `actions` (the buttons of section 6), `tag` (the phone app's tag, section 6) and `later` (the copy may wait for the daily summary, section 6); `script.cave_notify_clear`, with the optional fields `notification_id`, `tag` and `notify_service`, removes such a notification again (section 6); `cave` uses `title` and `message`, and `later: true` for two results only: a backup whose message is made of nothing but `backup.written` and, where they apply, `backup.pruned`, `backup.copied` and `backup.same_directory`, and an update that ended as installed with neither a note nor an unwritten record.
   Every other message of `cave`, and `persistent_notification.create`, is sent without it; a script that does not know the field ignores it.
@@ -2746,8 +2747,9 @@ flowchart LR
   1. *Before anything is touched.*
      It looks at the running stack.
      An installed release that is not healthy, in what the heating needs (4.5, "Two levels") and after two more minutes, does not hold a newer one back, which may be what repairs it: the update goes on as always, and the whole stack restarts.
-     It stops only at what no release changes: Docker does not say what runs, the stack was stopped on purpose, or the applied `heating.yaml` is missing.
+     It stops only at what no release changes: Docker does not say what runs, the stack was stopped on purpose, the applied `heating.yaml` is missing, or the host does not have the device of a service the heating needs.
      It exports the new release into a temporary directory, pulls the new images named there, and validates both the Home Assistant configuration and the applied `heating.yaml` with the new release in the new image.
+     An applied optional file that the new release does not accept refuses it too, but is only told when the installed release is not healthy or did not accept it either.
      A failure here costs no downtime.
      Last, it asks whether a thermostat is held (section 5.5) and then waits for the next run, so that the switch does not stop Home Assistant under a `cave device-check`; when every run has found one held for more than three days, which no check lasts, it goes on and says so: the restart ends the hold and the controller sends the room's target.
   2. *The switch.*
@@ -2760,16 +2762,18 @@ flowchart LR
   3. *If the switch fails.*
      It stops the whole stack, restores the snapshot, if one was taken, and the previous release, and starts that.
      A service that kept running ran the previous release's content all along, and its state is its own, current one; every other service's is the state from before the update.
+     If the stack does not start as a whole, it starts each service by itself.
      If even that is not healthy, it leaves the previous release running and says so.
+     No service that ran before is to be down afterwards: while one is, the update stays in flight and every run tries the way back again, and a run that installs then also tries a newer release (and `--back` the one before).
      A previous release that was not healthy before the update either runs again as it did (exit status 2): that is where the server was.
      The release is then recorded as failed over one that is not healthy, and while that is so, only a release newer than it is tried, not those before it; once the installed release is healthy, the record goes and the release gets one more try.
 
   `cave update --back` is the owner's way back from an installed release that turned out not to work: to the release the last update came from, with its kept images.
   Before anything changes it says what the two choices about the state mean, and without `--state` it stops there.
-  `--state keep` keeps today's state, once the older release has validated it as step 1 does; `--state snapshot` puts back the snapshot the update took.
+  `--state keep` keeps today's state, once the older release has validated it as step 1 does and its recorder reads the database's schema (with a newer schema it would record nothing while the stack is healthy); `--state snapshot` puts back the snapshot the update took.
   It is a switch as above, of the whole stack, with a snapshot of today's state and the same way back if the older release is not healthy.
   Then the releases it left behind count as failed, so that no run brings them back, and there is no second step back.
-  It refuses, changing nothing, when no older release is recorded, its images cannot be had, or the chosen snapshot is not there whole.
+  It refuses, changing nothing, when no older release is recorded, its images cannot be had, it does not read the state to be kept, or the chosen snapshot is not there whole.
 
   Every outcome is reported as a notification.
   A release that failed is remembered and not tried again until a newer one appears or `cave update --force` is run.

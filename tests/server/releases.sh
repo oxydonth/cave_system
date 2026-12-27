@@ -35,6 +35,8 @@
 #       rehearsal-fault is in Home Assistant's directory: a release that is healthy when it is
 #       installed and stops working later (part repair)
 #   r9  r8 and a file of its own: the same fault again
+#   r9b r9 with r3's broker: a release that does not become healthy either, so that it repairs
+#       nothing and is rolled back
 #   r10 r5's cave_heating and a file of its own: the release that repairs it
 #
 # Usage: releases.sh BUNDLE. Prints the commits. Each edit is checked to have changed exactly what
@@ -147,7 +149,10 @@ commit r8 "Rehearsal release 8: a heating that does not start while a file is th
 git mv rehearsal-release-8.txt rehearsal-release-9.txt
 commit r9 "Rehearsal release 9: release 8 under another name, with its fault"
 
-git checkout --quiet refs/rehearsal/r5 -- custom_components/cave_heating
+break_the_broker "${older[0]}" "${older[1]}"
+commit r9b "Rehearsal release 9b: release 9 with release 3's broker, which cannot log in"
+
+git checkout --quiet refs/rehearsal/r5 -- compose.yaml custom_components/cave_heating
 git mv rehearsal-release-9.txt rehearsal-release-10.txt
 commit r10 "Rehearsal release 10: release 5's heating again, which has no such fault"
 # Nothing that a service runs differs from release 5's.
@@ -156,5 +161,5 @@ git diff --quiet refs/rehearsal/r5 refs/rehearsal/r10 -- \
 
 git bundle create --quiet "${bundle}" refs/rehearsal/r1 refs/rehearsal/r1n refs/rehearsal/r1h \
   refs/rehearsal/r2 refs/rehearsal/r3 refs/rehearsal/r4 refs/rehearsal/r5 refs/rehearsal/r6 \
-  refs/rehearsal/r7 refs/rehearsal/r8 refs/rehearsal/r9 refs/rehearsal/r10
-git log --oneline --no-decorate -12
+  refs/rehearsal/r7 refs/rehearsal/r8 refs/rehearsal/r9 refs/rehearsal/r9b refs/rehearsal/r10
+git log --oneline --no-decorate -13
