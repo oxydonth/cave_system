@@ -227,6 +227,23 @@ async def test_costs_unloaded_before_home_assistant_has_started_do_not_start_wit
     assert problems(caplog) == []
 
 
+async def test_the_event_alone_starts_no_start_up_work(
+    hass: HomeAssistant, held: HeldCheck
+) -> None:
+    """The core's state says whether Home Assistant has started; the work begins once it has."""
+    hass.set_state(CoreState.starting)
+    await start_costs(hass, config_data())
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    assert held.looked_up == []
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await held.wait_entered(hass)
+    held.release()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert LIVING in held.looked_up
+
+
 async def test_a_runtime_error_while_nothing_stops_ends_the_start_up_work_with_it(
     hass: HomeAssistant,
 ) -> None:

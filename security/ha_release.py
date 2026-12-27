@@ -3,7 +3,8 @@ Assistant").
 
     python3 -m security.ha_release
 
-Run weekly by .github/workflows/security-scan.yml. It compares the version compose.yaml pins with
+Run by .github/workflows/security-scan.yml: of its daily runs those of a Monday, and a run on
+demand. It compares the version compose.yaml pins with
 the newest release of Home Assistant on GitHub and keeps one issue of this repository (whose name
 gh takes from ``GH_REPO``) that says so: opened, updated when a newer one still is out, and closed
 when the pin has caught up. It raises no version. Standard library and ``gh`` only.
@@ -15,10 +16,12 @@ a release's tag is used only when it is a version and nothing else.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,7 +60,7 @@ def body(pinned: str, newest: str) -> str:
         f"Home Assistant {newest} is out; this repository pins {pinned}.\n\n"
         f"Release notes: https://github.com/{UPSTREAM}/releases/tag/{newest}\n\n"
         "No version is raised by itself. A bump is one pull request: the places are listed in "
-        "CLAUDE.md, and `make versions` holds them together. Written by the weekly security scan "
+        "CLAUDE.md, and `make versions` holds them together. Written by the security scan "
         '(docs/operations.md, "A new Home Assistant"), which closes this issue once the pin '
         "has caught up.\n"
     )
@@ -100,7 +103,15 @@ def run(run_gh: Gh, pinned: str) -> str:
     return f"Opened an issue: {newest} is out."
 
 
+def due(event: str, today: date) -> bool:
+    """Whether this run asks: the scan of main runs every day, and Monday is often enough."""
+    return event != "schedule" or today.weekday() == 0
+
+
 def main() -> int:
+    if not due(os.environ.get("GITHUB_EVENT_NAME", ""), datetime.now(UTC).date()):
+        sys.stdout.write("The daily scan asks for a newer Home Assistant on Mondays.\n")
+        return 0
     try:
         said = run(gh, pinned_version((ROOT / "compose.yaml").read_text(encoding="utf-8")))
     except Unusable as error:

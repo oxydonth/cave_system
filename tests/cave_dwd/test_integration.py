@@ -415,6 +415,10 @@ async def test_nothing_is_judged_before_home_assistant_has_started(home: Home) -
     await home.poll(storm(3, 9, 20))
     assert home.calls == []
     assert home.state == "unknown"
+    home.hass.bus.async_fire("homeassistant_started")  # the event alone is no start
+    await home.hass.async_block_till_done(wait_background_tasks=True)
+    assert home.calls == []
+    assert home.state == "unknown"
     home.hass.set_state(CoreState.running)
     home.hass.bus.async_fire("homeassistant_started")
     await home.hass.async_block_till_done(wait_background_tasks=True)

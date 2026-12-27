@@ -251,6 +251,10 @@ views:
         **Floor plan** · Not set up
         Draws the home's rooms, lamps and machines.
         `cave/plan.yaml` · Guide: `docs/dashboard-and-notifications.md`
+
+        **Shopping list and appointments** · Not set up
+        The file for the shopping list and the appointments.
+        `cave/household.yaml` · Guide: `docs/shopping-list.md`
   - type: grid
     cards:
     - type: markdown

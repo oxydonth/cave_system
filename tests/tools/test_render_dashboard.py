@@ -82,6 +82,8 @@ REPO = Path(__file__).parents[2]
 # the generator by mistake must fail this test, not silently extend both lists.
 BUILT_IN_CARDS = {
     "entities",
+    "todo-list",
+    "calendar",
     "heading",
     "history-graph",
     "markdown",
@@ -123,7 +125,8 @@ BUILT_IN_VIEW_OPTIONS = {
     "max_columns",
 }
 # The size of a card in a section, as the card editor's Layout tab writes it.
-BUILT_IN_GRID_OPTIONS = {"columns"}
+# ``rows`` is the calendar card's alone.
+BUILT_IN_GRID_OPTIONS = {"columns", "rows"}
 OWN_NAME = {"type": "entity"}
 
 
@@ -689,6 +692,14 @@ def _all_used_types() -> set[tuple[str, str]]:
     # The TV's cards are pinned in golden_tv/ (test_tv.py), beside the golden homes.
     tv = GOLDEN.parent / "golden_tv"
     used.update(_walk_types(yaml.safe_load(render_file(tv / "heating.yaml", tv=tv / "tv.yaml"))))
+    # The shopping list's card is pinned in golden_household/ (test_shopping_card.py).
+    home_dir = GOLDEN.parent / "golden_household"
+    listed = render_file(home_dir / "heating.yaml", household=home_dir / "household.yaml")
+    used.update(_walk_types(yaml.safe_load(listed)))
+    # And the calendar card in golden_appointments/ (test_appointments_card.py).
+    days = GOLDEN.parent / "golden_appointments"
+    shown = render_file(days / "heating.yaml", household=days / "household.yaml")
+    used.update(_walk_types(yaml.safe_load(shown)))
     # The card of what is in the parcels needs ``details_for``, which no golden home has.
     parcels = GOLDEN.parent / "golden_parcels"
     with tempfile.TemporaryDirectory() as folder:
@@ -732,7 +743,8 @@ def test_the_generators_allow_list_is_the_written_out_list() -> None:
     assert set(render_dashboard.ALLOWED_SPECIAL_ROW_OPTIONS) == BUILT_IN_SPECIAL_ROWS
     assert set(render_dashboard.ALLOWED_CONDITION_OPTIONS) == BUILT_IN_CONDITIONS
     assert render_dashboard.ALLOWED_VIEW_OPTIONS == BUILT_IN_VIEW_OPTIONS
-    assert render_dashboard.ALLOWED_GRID_OPTIONS == BUILT_IN_GRID_OPTIONS
+    assert render_dashboard.CALENDAR_GRID_OPTIONS == BUILT_IN_GRID_OPTIONS
+    assert frozenset({"columns"}) == render_dashboard.ALLOWED_GRID_OPTIONS
 
 
 def test_the_allow_list_is_not_wider_than_what_is_used() -> None:

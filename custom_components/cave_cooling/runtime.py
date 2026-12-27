@@ -32,7 +32,14 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    CoreState,
+    Event,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
@@ -321,7 +328,10 @@ class CoolingRuntime:
         for listener in list(self._listeners):
             listener()
 
-    async def _on_started(self, _hass: HomeAssistant) -> None:
+    async def _on_started(self, hass: HomeAssistant) -> None:
+        if hass.state is not CoreState.running:  # the event alone is no start: wait for it
+            self._unsubs.append(async_at_started(hass, self._on_started))
+            return
         now = self._now()
         for room_id, logic in self.rooms.items():
             logic.home_assistant_started(now)
@@ -458,6 +468,8 @@ class CoolingRuntime:
     @callback
     def _on_care_stop(self, _event: Event[Any]) -> None:
         """Home Assistant stops, which does not unload the entry: write the hours (L14)."""
+        if not self.hass.is_stopping:  # the event alone is no stop
+            return
         for room_id in self._looks:
             self._look(room_id)
         self._save_care()
@@ -489,13 +501,16 @@ class CoolingRuntime:
         assert self._care is not None  # noqa: S101
         action = event.data.get("action")
         for (room_id, entry_id), state in self._care.states.items():
-            if action == care.phone_action(CARE_ACTION, room_id, entry_id, state.since):
+            if care.pressed(action, CARE_ACTION, room_id, entry_id, state):
                 _LOGGER.info("%s: %s done, by the phone's button", room_id, entry_id)
                 self.care_done(room_id, entry_id)
                 return
 
     @callback
-    def _on_care_started(self, _hass: HomeAssistant) -> None:
+    def _on_care_started(self, hass: HomeAssistant) -> None:
+        if hass.state is not CoreState.running:  # the event alone is no start: wait for it
+            self._unsubs.append(async_at_started(hass, self._on_care_started))
+            return
         self._care_started = True
         self._care_check()
 

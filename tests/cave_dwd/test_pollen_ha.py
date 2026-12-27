@@ -171,6 +171,9 @@ async def test_no_request_before_home_assistant_has_started(home: Home, dwd_serv
     await begin(home, at(1, 12))
     await go(home, at(1, 14))
     assert dwd_server.requests == []
+    home.hass.bus.async_fire("homeassistant_started")  # the event alone is no start
+    await settle(home)
+    assert dwd_server.requests == []
     home.hass.set_state(CoreState.running)
     home.hass.bus.async_fire("homeassistant_started")
     await settle(home)

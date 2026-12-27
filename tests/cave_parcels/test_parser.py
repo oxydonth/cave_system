@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from custom_components.cave_parcels.parser import Report, normalise, parse
+from custom_components.cave_parcels.parser import MAX_SOURCE, Report, normalise, parse
 
 from . import messages as m
 
@@ -316,6 +316,13 @@ def test_only_a_listed_sender_is_read(mail: m.Mail) -> None:
 )
 def test_a_message_without_its_number_is_left_alone(mail: m.Mail, number: str) -> None:
     assert read(mail.changed(number, "")) is None
+
+
+def test_a_text_is_read_up_to_its_limit_and_not_beyond() -> None:
+    mail = m.HERMES_TODAY
+    fits = " " * (MAX_SOURCE - len(mail.text)) + mail.text
+    assert read(m.Mail(mail.sender, mail.subject, fits)) is not None
+    assert read(m.Mail(mail.sender, mail.subject, " " * MAX_SOURCE + mail.text)) is None
 
 
 def test_a_message_that_no_pattern_fits_is_left_alone() -> None:

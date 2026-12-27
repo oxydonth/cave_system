@@ -1,5 +1,5 @@
-"""Archives, links and killed runs that a restore or rollback must cope with (from the review of
-PR #10)."""
+"""``cave restore`` against archives built to reach outside the state, and runs cut in the middle
+(third review of pull request #10)."""
 
 from __future__ import annotations
 

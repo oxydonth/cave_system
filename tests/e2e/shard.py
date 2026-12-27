@@ -59,7 +59,7 @@ SECONDS: Final[dict[str, float]] = {
     "test_home_assistants_check_for_updates_writes_one_check_request": 12,
     "test_a_user_who_is_not_an_administrator_may_check_but_not_install": 25,
     "test_home_assistant_cannot_make_a_device_node": 1,
-    "test_readings_from_the_dashboard_and_the_notification_change_the_costs": 1,
+    "test_readings_from_the_dashboard_change_the_costs": 1,
     "test_the_estimate_and_the_calculator_on_the_demo": 1,
     "test_the_allocator_received_by_radio_reaches_the_costs": 2,
     "test_the_cooling_costs_on_the_demo": 1,

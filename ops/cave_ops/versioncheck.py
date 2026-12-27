@@ -26,7 +26,7 @@ and wmbusmeters, ``PINNED_IMAGES``) is pinned by tag and digest (work package 53
 image a server pulls is the image the security scan scanned, and no two of them share a digest.
 Whether a digest is the tag's, and whether it names the multi-platform index (x86-64 and ARM64)
 rather than one platform's image, cannot be told without asking the registry: ``make scan``
-(``security/scan.py digests``) and the weekly scan check that.
+(``security/scan.py digests``) and the daily scan check that.
 
 Run it with ``PYTHONPATH=ops python -m cave_ops.versioncheck``. Standard library only.
 """

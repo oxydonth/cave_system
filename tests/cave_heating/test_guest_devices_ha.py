@@ -15,7 +15,11 @@ from typing import Any
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.device_tracker import ScannerEntity
-from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
+from homeassistant.const import (
+    EVENT_CALL_SERVICE,
+    EVENT_HOMEASSISTANT_STOP,
+    EVENT_STATE_CHANGED,
+)
 from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -188,6 +192,18 @@ async def test_one_new_client_is_asked_about_after_ten_minutes(
     assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
     assert hass.states.get(entity_id) is None
     assert home.hass.states.get("input_boolean.guest_mode").state == "off"
+
+
+async def test_a_stop_event_while_home_assistant_runs_ends_no_question(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The core's state says whether Home Assistant stops, not the event."""
+    router = await ready(hass, home)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    await router.lists(ADDRESS)
+    await home.advance(freezer, 11 * MIN)
+    assert asked(notes) == [ASKED]
 
 
 async def test_three_within_ten_minutes_and_those_while_it_stands_are_one_question(

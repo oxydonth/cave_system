@@ -32,6 +32,12 @@ TEXTS: Final = {
         "{name}: {reason}. Confirm or correct it on the costs view.",
         "{name}: {reason}. Bestätige oder korrigiere den Wert in der Kostenansicht.",
     ),
+    "not_asked": both(
+        "{name}: not recorded, because the value is there already or the phone was not asked for "
+        "it. See the costs view.",
+        "{name}: Nicht gespeichert, weil der Wert schon da ist oder das Handy nicht danach gefragt "
+        "wurde. Siehe Kostenansicht.",
+    ),
     "reference": both(
         "{name}: a reference date lies between this reading and the one before. Enter the "
         'reference-date value, the one the display shows after "M".',

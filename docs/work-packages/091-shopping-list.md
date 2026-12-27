@@ -1,12 +1,26 @@
 # WP91 — A shared shopping list and the day's appointments
 
-**State:** planned, waits for the owner's go-ahead. A guide that works without any code, and two steps, each one pull request.
+**State:** built. Steps 0 to 2; the appointments are off until `household.yaml` names a calendar.
 
-**Depends on:** 58, 70, 79; the owner's trial of the list
+**Depends on:** 58, 70, 79
 
 **Reads:** 4.2, 4.4, 4.5, 5.11, 6, 10, 11, 21, 23.2
 
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of what a visitor at the wall can see and do, and of every place an entry's text can end up. **Why this level:** Home Assistant has the list; what is left is what a visitor at the wall can see and do, and where an entry's text ends up
+
+**Decided by the owner on 27 December 2026:** build the whole package without waiting for the trial of step 0. The plan's recommendations answer the open questions 1 to 4: a local list, visitors may open it from the wall, nothing from a phone's "Share" is put on it. The appointments (step 2) are built off by default, with nothing on the wall until the file says so. The trial and the steps on the phones remain the owner's to do.
+
+**As built, where it differs from the acceptance tests below.** Not in the test suite:
+
+- a real local list with two users (an entry that appears on the other's page, one entry ticked twice);
+- hostile names and notes on Home Assistant's own list card;
+- the database after ten appointments, which holds no title;
+- a calendar server that fails or returns 10 MB, and what a backup and a log hold of the address;
+- the list through `cave backup` and `cave restore`, and a list file cut off in the middle.
+
+The reviewer tried the first four by hand on 27 December 2026 in the pinned image without a network, except the backup. Names stayed text, the database and the log held neither a title nor the address, and a calendar of 11 MB took about two seconds. One thing showed: a picture in an entry's note is asked for by the browser, which X4 and the guide now say. The address is in Home Assistant's `.storage`, which a backup copies. Backup and restore of the list, the phones and the VPN belong to the owner's trial. A list file cut off in the middle usually loads as empty, which X7 does not recognise.
+
+**In an existing home,** the first nightly clean-up after the update removes the recorded history of every calendar and to-do list (`cave_history.yaml` purges both domains).
 
 **Is it worth it?** In three parts:
 
@@ -98,7 +112,7 @@ Decided against: a fixed entity id without a file. Every home would get the tile
 **Risks**
 
 - **The list is not reachable in the shop.** Then nobody uses it, however good the tile is. That is why the trial comes first.
-- **A power cut while it is saved.** Home Assistant writes the list's file in place (`local_todo/store.py`), so a cut at that moment can leave half a file, and the list then fails to load. The way back is the file from the last backup; the guide says how.
+- **A power cut while it is saved.** Home Assistant writes the list's file in place (`local_todo/store.py`), so a cut at that moment can leave half a file. Such a list usually loads as empty (state 0, "Nothing to buy"), and the next entry overwrites what was left. The way back is the file from the last backup; the guide says to add nothing and restore it.
 - **Somebody empties the list by mistake.** There is no undo but the backup.
 
 **Paths**
@@ -169,7 +183,7 @@ Not recommended now (above). It is off until `household.yaml` names a calendar.
 **Open questions for the owner**
 
 1. Try the list with the guide first, and build step 1 only if both use it? *Recommended: yes.*
-2. Local, or a cloud list with an app of its own? *Recommended: local, if the VPN on both phones switches itself on outside the home. If not, a cloud app is the better choice, and nothing needs building.*
+2. Local, or a cloud list with an app of its own? *Recommended: local, if the VPN on both phones comes on automatically outside the home. If not, a cloud app is the better choice, and nothing needs building.*
 3. May visitors open the list from the wall? *Recommended: yes.*
 4. Should "Share" on the phone put a text on the list? *Recommended: no. It would need an automation that takes any text, and typing the entry is as quick.*
 5. Are the appointments wanted on the wall at all? *Recommended: not now.*

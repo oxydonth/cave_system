@@ -6,10 +6,12 @@ button. Home Assistant provides the device support, the web UI and the phone app
 provides the deployment, the heating logic, the heating dashboard, simulated devices for testing,
 and the pipeline that ships tested changes to the server.
 
-Everything runs on a small server at home. Every control path works with the internet unplugged: the
-internet is used only to fetch updates and, if you want them, push notifications to a phone away
-from home. No vendor cloud is involved. The reasons for each decision are in the
-[concept](docs/concept.md).
+Everything runs on a small server at home, and heating, garage door, cooling and lamps are controlled
+without the internet. The server fetches its updates over it; push notifications and some optional
+parts use it too, a few of them a maker's cloud, and each is off until you set it up. What leaves the
+home, and who learns it, is in one table:
+[what leaves the home](docs/concept.md#101-what-leaves-the-home-and-what-comes-in). The reasons for
+each decision are in the [concept](docs/concept.md).
 
 ## What it needs
 
@@ -68,6 +70,7 @@ the dryer is done, from the power its smart plug measures, which nothing ever sw
 own checklist; a home without a laundry configuration has none of it.
 Optional, after step 6: [parcels](docs/parcels.md), the dashboard shows which parcels are on their
 way, from the carriers' e-mails; a home without a parcels configuration has none of it. And
+[a shopping list](docs/shopping-list.md): one list for both, on the phones and, if you like, the dashboards, with the day's appointments as a further option. And
 [bin days](docs/bins.md): a message the evening before a collection, from the city's calendar file. And
 [weather warnings](docs/weather-warnings.md): the German weather service's warnings on the phone and the
 dashboard, with the open windows before a storm, and, if you like, the pollen forecast;

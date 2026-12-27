@@ -32,7 +32,7 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, State, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
@@ -372,7 +372,7 @@ class LaundryRuntime:
         now = self._now()
         if self._care is not None:
             for (owner, entry_id), state in self._care.states.items():
-                if action == care.phone_action(CARE_ACTION, owner, entry_id, state.since):
+                if care.pressed(action, CARE_ACTION, owner, entry_id, state):
                     _LOGGER.info("Laundry: %s %s done, by the phone's button", owner, entry_id)
                     self.care_done(owner, entry_id)
                     return
@@ -422,7 +422,10 @@ class LaundryRuntime:
             )
 
     @callback
-    def _on_started(self, _hass: HomeAssistant) -> None:
+    def _on_started(self, hass: HomeAssistant) -> None:
+        if hass.state is not CoreState.running:  # the event alone is no start: wait for it
+            self._unsubs.append(async_at_started(hass, self._on_started))
+            return
         self._started = True
         self._care_check()
         self._reschedule()

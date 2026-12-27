@@ -1,4 +1,5 @@
-"""Restores that are repeated, stop half-way or are undone (from the review of PR #10)."""
+"""``cave restore`` repeated after a failure or a cut, and a quoted value in ``.env`` (fourth review
+of pull request #10)."""
 
 from __future__ import annotations
 

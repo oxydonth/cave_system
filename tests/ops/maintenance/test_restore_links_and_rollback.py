@@ -1,4 +1,5 @@
-"""Restore and rollback of hostile or interrupted states (from the review of PR #10)."""
+"""``cave restore`` and the way back of an update: links in an archive, what a rollback deletes, and
+runs cut in the middle (second review of pull request #10)."""
 
 from __future__ import annotations
 

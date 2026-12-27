@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ import pytest
 import yaml
 
 from security import ha_release
-from security.ha_release import TITLE, Unusable, body, parse, pinned_version, run
+from security.ha_release import TITLE, Unusable, body, due, parse, pinned_version, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -34,6 +35,21 @@ class FakeGh:
 
 def issue(state: str, text: str, number: int = 7, title: str = TITLE) -> dict[str, Any]:
     return {"number": number, "title": title, "state": state, "body": text}
+
+
+def test_of_the_daily_runs_only_mondays_ask() -> None:
+    week = [date(2026, 11, day) for day in range(2, 9)]  # Monday to Sunday
+
+    assert [due("schedule", day) for day in week] == [
+        True,
+        False,
+        False,
+        False,
+        False,
+        False,
+        False,
+    ]
+    assert all(due("workflow_dispatch", day) for day in week)
 
 
 def test_versions_are_compared_as_numbers() -> None:

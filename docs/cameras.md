@@ -27,7 +27,9 @@ been tried with a real camera yet: the checklist in part 7 is where that happens
 - **Presence** has to work: the system needs `presence` in `heating.yaml`, and the camera follows
   it. Watch it for a few days first ([hardware-acceptance.md](hardware-acceptance.md#4-presence-through-the-fritzbox)).
 - **Messages on the phones**: the Home Assistant app, set up as in
-  [sending a copy to the phone](dashboard-and-notifications.md#sending-a-copy-to-the-phone).
+  [sending a copy to the phone](dashboard-and-notifications.md#sending-a-copy-to-the-phone), with the
+  texts hidden while a phone is locked
+  ([what a locked phone shows](dashboard-and-notifications.md#what-a-locked-phone-shows)).
 - A Ring subscription is not needed for what this guide describes.
 
 ## 2. From the box into Home Assistant
