@@ -2573,7 +2573,7 @@ def test_a_finger_held_on_a_camera_switches_nothing(browser: Browser, name: str)
     card.wait(400)
 
     assert card.calls() == []
-    assert set(card.js("events")) <= {LIVE}
+    assert card.js("events") == [LIVE]
 
 
 @pytest.mark.parametrize("name", LOOKS)

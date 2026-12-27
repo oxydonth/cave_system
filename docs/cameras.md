@@ -191,6 +191,8 @@ through with a dashed edge and the words "not reachable" under it (on a phone wi
 tap opens the live picture, as on the card, and never switches the detection or the pause; without
 `live` a tap does nothing. The Plan tab and the page **Plan** in the sidebar always show it, as More
 does. The neon look, which is made for a wall, shows it only when the wall dashboard would.
+Keep the camera at least a sixth of the floor's width away from a lamp or another button: on a small
+phone they overlap otherwise, and a tap on the shared strip opens the live picture.
 
 **Every user of your dashboard can see the live picture, at any time**, also while you are at home:
 Home Assistant has no rights per device. Give accounts only to people you would give that to, and
