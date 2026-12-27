@@ -123,6 +123,21 @@ def test_only_the_last_two_snapshots_are_kept(server, run_cave):
     ]
 
 
+def test_a_rollback_keeps_the_snapshots_of_the_last_two_installs(server, run_cave):
+    """The one it used up does not count as one of the two."""
+    for tag in (NEW, NEWER):
+        server.release(tag)
+        assert run_cave("update").code == 0
+    kept = sorted(p.name for p in (server.data / ".cave/ops/snapshots").iterdir())
+    server.release("v2026.11.17.1")
+    server.stack.unhealthy.add("v2026.11.17.1")
+
+    assert run_cave("update").code == 2
+
+    assert len(kept) == 2
+    assert sorted(p.name for p in (server.data / ".cave/ops/snapshots").iterdir()) == kept
+
+
 # --------------------------------------------------------------------- before anything is touched
 MISSING_HEATING = (
     "cave_heating has no applied file cave/.applied/heating.yaml, so the heating runs no room: "
