@@ -2753,6 +2753,7 @@ flowchart LR
   1. *Before anything is touched.*
      It looks at the running stack.
      An installed release that is not healthy, in what the heating needs (4.5, "Two levels") and after two more minutes, does not hold a newer one back, which may be what repairs it: the update goes on as always, and the whole stack restarts.
+     When the update's record cannot be written, nothing is stopped either: an update that was cut off could not be finished without it.
      It stops only at what no release changes: Docker does not say what runs, the stack was stopped on purpose, the applied `heating.yaml` is missing, or the host does not have the device of a service the heating needs.
      It exports the new release into a temporary directory, pulls the new images named there, and validates both the Home Assistant configuration and the applied `heating.yaml` with the new release in the new image.
      An applied optional file that the new release does not accept refuses it too, but is only told when the installed release is not healthy or did not accept it either.
@@ -2770,7 +2771,11 @@ flowchart LR
      A service that kept running ran the previous release's content all along, and its state is its own, current one; every other service's is the state from before the update.
      If the stack does not start as a whole, it starts each service by itself.
      If even that is not healthy, it leaves the previous release running and says so.
-     No service that ran before is to be down afterwards: while one is, the update stays in flight and every run tries the way back again, and a run that installs then also tries a newer release (and `--back` the one before).
+     No service that ran before is to be down afterwards: while one is, the update stays in flight and a later run goes on with the way back, and a run that installs then also tries a newer release (and `--back` the one before).
+     Once the state and the release are back, going on means to start what does not run, by itself: what runs is never stopped for it.
+     Each nightly run tries that once, the recovery only when something has changed (another service lost, a missing device there again); until then backups are made as usual, since the state is whole.
+     Docker gets up to ten minutes to answer before the way back stops or starts anything.
+     A service the heating does not need (`wmbusmeters`) decides nothing here, whether it does not start or exits after every start.
      A previous release that was not healthy before the update either runs again as it did (exit status 2): that is where the server was.
      The release is then recorded as failed over one that is not healthy, and while that is so, only a release newer than it is tried, not those before it; once the installed release is healthy, the record goes and the release gets one more try.
 

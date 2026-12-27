@@ -53,6 +53,10 @@ PARTIAL = ".partial"
 
 SUPERSEDED = "superseded by a restore"
 """In the reason of a release in ``UpdateRecord.failed`` whose update a restore ended."""
+LEFT_BEHIND = "went back"
+"""``failed[tag]["by"]`` of a release that ``cave update --back`` left."""
+BROKEN = "broken"
+"""The outcome of a run whose way back did not bring back all of what was there."""
 
 # The phases of an update in flight. See docs/operations.md, "Interrupted updates".
 BEFORE_SWITCH = "before-switch"
@@ -99,6 +103,12 @@ class Switch:
     ran: list[str] | None = None
     """The services the heating needs that ran before (``Health.up``): the way back is not over
     while one of them does not. ``None``: a record from before this was written."""
+    unsteady: list[str] = field(default_factory=list)
+    """Those of ``ran`` that Docker was starting again, or that had not passed their health check
+    since their start: only of these is it as before when Docker starts them again afterwards."""
+    waits_for: dict[str, str] | None = None
+    """The way back is complete but for these services, which did not start again, each with the
+    device it misses (or empty). While nothing of that changes, ``--recover`` does not try again."""
 
 
 @dataclass
@@ -156,14 +166,47 @@ def load(ctx: Context) -> UpdateRecord:
 
 def passed_over(record: UpdateRecord) -> set[str]:
     """The releases that this server leaves out by its owner's decision, by tag, which nobody
-    waits for (``cave watch``): those whose interrupted update a restore took the place of. The
-    others in ``failed`` are not among them: nobody decided that, and the server is behind as long
-    as nothing newer is installed. Another way to pass over a release adds its own here."""
+    waits for (``cave watch``): those whose interrupted update a restore took the place of, and
+    those that ``cave update --back`` left behind (``LEFT_BEHIND``). The others in ``failed`` are
+    not among them: nobody decided that, and the server is behind as long as nothing newer is
+    installed. Another way to pass over a release adds its own here."""
     return {
         tag
         for tag, failure in record.failed.items()
-        if isinstance(failure, dict) and SUPERSEDED in str(failure.get("reason", ""))
+        if isinstance(failure, dict)
+        and (SUPERSEDED in str(failure.get("reason", "")) or failure.get("by") == LEFT_BEHIND)
     }
+
+
+def only_the_start_is_left(ctx: Context, record: UpdateRecord) -> bool:
+    """The way back in flight has put back the state and the release from before, whole, and what
+    is left of it is to start something. Only the record of a run that ended says so, never that
+    of one that was cut off."""
+    switch, last = record.switch, record.last_result or {}
+    if switch is None or last.get("outcome") != BROKEN:
+        return False
+    if last.get("release") != switch.to_release:
+        return False
+    needs_none = switch.restarts is not None and not switch.restarts
+    if not (switch.phase == BEFORE_SWITCH or switch.restored or needs_none):
+        return False
+    return checked_out(ctx, switch.from_commit)
+
+
+def waits_for_a_start(ctx: Context, record: UpdateRecord) -> bool:
+    """``only_the_start_is_left``, of some services while the others run: the state is a running
+    home's like any other, so it is backed up."""
+    waits = record.switch is not None and bool(record.switch.waits_for)
+    return waits and only_the_start_is_left(ctx, record)
+
+
+def checked_out(ctx: Context, commit: str) -> bool:
+    """``commit`` is checked out, without local changes."""
+    head = _server.git(ctx, "rev-parse", "--verify", "HEAD")
+    if not head.ok or head.stdout.strip() != commit:
+        return False
+    dirty = _server.git(ctx, "status", "--porcelain", "--untracked-files=no")
+    return dirty.ok and not dirty.stdout.strip()
 
 
 def _postponed(raw: Any) -> dict[str, float] | None:

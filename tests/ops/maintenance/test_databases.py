@@ -776,3 +776,37 @@ def test_the_schema_of_what_is_no_database_is_not_guessed(home):
 
     with pytest.raises(_databases.Damaged):
         schema(home)
+
+
+@pytest.mark.parametrize("schema_version", ["NULL", "'fifty'"])
+def test_a_schema_that_is_no_number_is_not_known(home, schema_version):
+    con = recorder(home / "config" / NAME)
+    con.execute(f"INSERT INTO schema_changes (schema_version) VALUES ({schema_version})")  # noqa: S608
+    con.commit()
+    con.close()
+
+    with pytest.raises(_databases.NotCopied) as raised:
+        schema(home)
+    assert not isinstance(raised.value, _databases.Damaged)
+
+
+def test_a_table_of_another_form_is_no_damage(home):
+    con = sqlite3.connect(home / "config" / NAME)
+    con.execute("CREATE TABLE schema_changes (change_id INTEGER PRIMARY KEY, version INTEGER)")
+    con.close()
+
+    with pytest.raises(_databases.NotCopied) as raised:
+        schema(home)
+    assert not isinstance(raised.value, _databases.Damaged)
+
+
+@pytest.mark.parametrize("answer", [(-9, "confined\n"), (0, "confined\nunknown\n")])
+def test_a_child_that_does_not_say_leaves_the_schema_unknown(home, answer):
+    recorder(home / "config" / NAME, 50).close()
+    directory = os.open(home / "config", os.O_RDONLY)
+    try:
+        with pytest.raises(_databases.NotCopied) as raised:
+            _databases.schema_version(Answers(*answer), NAME, directory, home / "work")
+    finally:
+        os.close(directory)
+    assert not isinstance(raised.value, _databases.Damaged)

@@ -191,6 +191,15 @@ def assess(ctx: Context) -> Finding:
     """Whether there is an incident, as described in the module's documentation."""
     record = state.load(ctx)
     health = check_health(ctx)
+    if state.waits_for_a_start(ctx, record):
+        return Finding(
+            "incident",
+            health,
+            "a service did not start again after an update",
+            "An update did not go through, and the state and the release from before it are back, "
+            "but something that ran before does not start. The nightly update tries again. "
+            "`./cave status` says what is not running.",
+        )
     if record.switch is not None:
         return Finding(
             "incident",

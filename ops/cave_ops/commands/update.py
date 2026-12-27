@@ -95,7 +95,7 @@ import os
 import re
 import signal
 import tarfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
@@ -198,6 +198,8 @@ PULL_TIMEOUT = 3600.0
 DOWN_TIMEOUT = 300.0
 UP_TIMEOUT = 900.0
 SETTLE = 120.0
+STOPPING = 15.0
+"""Seconds until Docker has finished a stop whose command was cut off: it kills after ten."""
 """How long a stack that is not healthy gets before a newer release is installed over it: a Home
 Assistant that has just started needs no repair."""
 HEALTH_POLL = 2.0
@@ -213,6 +215,7 @@ SCHEMA_KNOWN = (
 )
 """Run in a release's image: the newest schema of the recorder's database that it reads."""
 OPERATIONS = "docs/operations.md"
+HOME_ASSISTANT = "homeassistant"
 DOCKER_TIMEOUT = 120.0
 COULD_NOT_RUN = {
     124: msg("check.timeout"),
@@ -1100,8 +1103,10 @@ class _Update:
                 keep_switch=True,
             )
         if record.switch is not None:
+            if args.recover and self.waits_unchanged():
+                return BROKEN
             status = self.finish_interrupted()
-            if args.recover or not self.only_the_start_is_left():
+            if args.recover or not state.only_the_start_is_left(ctx, record):
                 return status
             return self.leave_what_does_not_start(status)
         if args.recover:
@@ -1810,14 +1815,24 @@ class _Update:
             to_commit,
             restarts=restarts,
             unwell=self.before.parts,
+            unsteady=sorted({*self.before.restarting, *self.before.starting}),
             repairs=not self.before.heating,
             back=self.back is not None,
             put_back=self.put_back,
             ran=sorted({*self.before.up, *((self.unfinished and self.unfinished.ran) or [])}),
         )
+        before = record.switch, record.last_switch
         record.switch = switch
         record.last_switch = {"release": from_label, "commit": from_commit}
-        state.save(ctx, record)
+        try:
+            state.save(ctx, record)
+        except OSError as error:
+            # Without the record a cut-off run could not be finished, so nothing is stopped.
+            record.switch, record.last_switch = before
+            self.attempted = False
+            return self.not_updated(
+                tag, "check-could-not-run", msg("update.no_record", cause=worded(error))
+            )
         try:
             reason = self.do_switch(switch)
         except (Exception, KeyboardInterrupt, SystemExit) as error:
@@ -1868,7 +1883,11 @@ class _Update:
         record, tag = self.record, switch.to_release
         reason = msg("reason.went_back", release=tag)
         for left in self.skipped:
-            record.failed[left] = {"time": state.now(), "reason": reason}
+            record.failed[left] = {
+                "time": state.now(),
+                "reason": reason,
+                "by": state.LEFT_BEHIND,
+            }
         record.previous = None
         if switch.put_back is None:
             what = msg("back.kept", snapshot=switch.snapshot)
@@ -1980,30 +1999,36 @@ class _Update:
         self.after = health
         return None
 
-    def blocking(self, health: Health) -> tuple[Text, ...]:
+    def blocking(self, health: Health, without: Collection[str] = ()) -> tuple[Text, ...]:
         """What is wrong with the stack that the switch in flight may not end with, on the new
-        release or on the way back (``Health.blocking``). When the release from before was not
-        healthy, only what the heating needs counts: which of the other parts were in order is
-        not known then."""
+        release or on the way back (``Health.blocking``), but for the services ``without``. A
+        service that the heating does not need never counts, whether it does not start or starts
+        and exits again: only the message tells it. When the release from before was not healthy,
+        no part the heating does not need counts: which of them were in order is not known."""
         switch = self._switch()
-        return health.blocking(None if switch.repairs else switch.unwell)
+        if switch.repairs:
+            return health.blocking(None)
+        return health.blocking({*switch.unwell, *NOT_FOR_THE_HEATING, *without})
 
     def tell_not_started(self, not_started: starting.NotStarted) -> None:
         """Services that the heating does not need whose container did not start, on the new
-        release or on the way back: told, and nothing is decided by them."""
-        switch = self.record.switch
+        release or on the way back: told, and nothing is decided by them (``blocking``)."""
         for name, cause in not_started.items():
             self.ctx.warn(f"{name} did not start: {cause}. The heating does not need it.")
             note = msg("update.not_started", service=name, cause=cause)
             if note not in self.notes:
                 self.notes.append(note)
-            if switch is not None and name not in switch.unwell:
-                switch.unwell.append(name)
 
     def lost(self, health: Health) -> list[str]:
         """The services that ran before the switch and do not after the way back; not one that the
-        owner has taken out of the stack since."""
-        gone = [name for name in self._switch().ran or [] if name not in health.up]
+        owner has taken out of the stack since. One that Docker keeps starting again does not run,
+        unless it may have been so before."""
+        switch = self._switch()
+        gone = [
+            name
+            for name in switch.ran or []
+            if name not in health.up or (name in health.restarting and name not in switch.unsteady)
+        ]
         if not gone:
             return []
         there = starting.services(self.ctx)
@@ -2011,11 +2036,41 @@ class _Update:
 
     def owes_the_start(self, started: bool, health: Health) -> bool:
         """Whether the way back has still to start something that ran before the switch: then the
-        update stays in flight, and every run tries again."""
-        ran = self._switch().ran
+        update stays in flight, and a later run tries again (``waits_unchanged``)."""
+        switch = self._switch()
+        switch.waits_for = None
         if not started:
-            return ran is None or bool(ran)
-        return bool(self.lost(health))
+            return switch.ran is None or bool(switch.ran)
+        if health.running is None:
+            return True  # Docker does not say
+        lost = self.lost(health)
+        if lost and health.up:
+            switch.waits_for = self.causes(lost)
+        return bool(lost)
+
+    def causes(self, lost: list[str]) -> dict[str, str]:
+        """``Switch.waits_for``: these services, each with the device it misses."""
+        missing = starting.missing_now(self.ctx)
+        return {name: missing.get(name, "") for name in sorted(lost)}
+
+    def waits_unchanged(self) -> bool:
+        """The way back is complete but for services that did not start when it was tried last, and
+        nothing of that has changed: not another one lost, no device that is there again. The
+        recovery runs after every run of the update's units and at boot, and leaves it at that;
+        the next nightly update tries again, and ``cave update`` by hand."""
+        switch = self._switch()
+        if not state.waits_for_a_start(self.ctx, self.record):
+            return False
+        health = check_health(self.ctx)
+        if not health.up or self.causes(self.lost(health)) != switch.waits_for:
+            return False
+        self.ctx.warn(
+            f"The way back to {switch.from_label} is complete but for "
+            f"{', '.join(switch.waits_for)}, which did not start when it was tried last, and "
+            "nothing has changed since. The rest of the stack is left alone. The next nightly "
+            "update tries again, or `sudo ./cave update` now."
+        )
+        return True
 
     def note_unwell(self, health: Health) -> None:
         """Tell what is not in order although the update ended well."""
@@ -2023,13 +2078,13 @@ class _Update:
             self.notes.append(msg("update.unwell", problems=join(health.problems, "; ")))
 
     # ------------------------------------------------------------------------- the way back
-    def restart_previous(self, reason: Text) -> int:
+    def restart_previous(self, reason: Text, start_only: bool = False) -> int:
         """Nothing changed yet (the snapshot is incomplete or not taken): start the previous
-        release again."""
+        release again. ``start_only``: an earlier way back did all but that (``start_the_rest``)."""
         with _shielded():
-            return self._restart_previous(reason)
+            return self._restart_previous(reason, start_only)
 
-    def _restart_previous(self, reason: Text) -> int:
+    def _restart_previous(self, reason: Text, start_only: bool) -> int:
         ctx, switch = self.ctx, self._switch()
         self.tell("rolling-back")
         ctx.warn(f"Update to {switch.to_release} stopped: {reason}. Starting {switch.from_label}.")
@@ -2037,8 +2092,12 @@ class _Update:
             state.remove_partial_snapshots(ctx)
         except OSError as error:
             ctx.warn(f"The partial snapshot could not be removed: {error}")
-        problems = self.check_out_previous()
-        started, health = self.start(way_back=True)
+        if start_only:
+            problems: list[Text] = []
+            started, health = self.start_the_rest()
+        else:
+            problems = self.check_out_previous()
+            started, health = self.start(way_back=True)
         head = self.head("stopped.head", reason)
         if started and not self.blocking(health) and not problems:
             self.note_unwell(health)
@@ -2058,12 +2117,13 @@ class _Update:
         retry = self.owes_the_start(started, health)
         return self.broken(head, started, health, problems, retry=retry)
 
-    def roll_back(self, reason: Text) -> int:
-        """Stop, put back the snapshot and the previous release, start it and wait."""
+    def roll_back(self, reason: Text, start_only: bool = False) -> int:
+        """Stop, put back the snapshot and the previous release, start it and wait.
+        ``start_only``: an earlier way back did all but the last (``start_the_rest``)."""
         with _shielded():
-            return self._roll_back(reason)
+            return self._roll_back(reason, start_only)
 
-    def _roll_back(self, reason: Text) -> int:
+    def _roll_back(self, reason: Text, start_only: bool) -> int:
         ctx, record, switch = self.ctx, self.record, self._switch()
         self.tell("rolling-back")
         ctx.warn(f"Update to {switch.to_release} failed: {reason}. Rolling back.")
@@ -2071,14 +2131,61 @@ class _Update:
         if switch.to_release not in record.failed and not switch.back:
             self.note_failed(switch.to_release, reason)
         self.save_quietly()
+        if start_only:
+            switch.restored = switch.restored or switch.snapshot is not None
+            problems: list[Text] = []
+            started, health = self.start_the_rest()
+        else:
+            problems = self.undo_the_switch()
+            started, health = self.start(way_back=True)
+        if switch.restored and switch.snapshot is not None:
+            # Removed only once the outcome is recorded (see conclude).
+            self.cleanup = lambda: self.used_up(switch)
+        # Keep the update in flight, so that a later run (the next night, `--recover` once
+        # something has changed) goes on with the way back, when the snapshot is still to be put
+        # back or something that ran before does not. A run that installs then also looks for a
+        # newer release, which may be what starts (leave_what_does_not_start).
+        retry = self.owes_the_start(started, health) or (
+            switch.snapshot is not None and not switch.restored
+        )
+        head = self.head("failed.head", reason)
+        if started and not self.blocking(health) and not problems:
+            self.note_unwell(health)
+            if switch.snapshot is None:
+                what = msg("rollback.no_snapshot", previous=switch.from_label)
+            else:
+                what = msg(
+                    "rollback.snapshot", previous=switch.from_label, snapshot=switch.snapshot
+                )
+            return self.conclude(
+                switch.to_release,
+                "rolled-back",
+                ROLLED_BACK,
+                msg("back.undone", head=head, before=switch.from_label)
+                if switch.back
+                else msg("rollback.done", head=head, what=what, release=switch.to_release),
+            )
+        if self.as_before(started, health, problems):
+            return self.conclude(
+                switch.to_release,
+                "not-repaired",
+                ROLLED_BACK,
+                self.not_repaired(head, health),
+            )
+        return self.broken(head, started, health, problems, retry=retry)
 
+    def undo_the_switch(self) -> list[Text]:
+        """Stop the stack, put back the snapshot and check out the previous release. What went
+        wrong."""
+        ctx, switch = self.ctx, self._switch()
         problems: list[Text] = []
+        starting.await_docker(ctx)  # it may be starting again (after a power cut)
         # The whole stack is stopped and started again, whatever the switch restarted: what kept
         # running ran nothing the release changes, so starting it again changes nothing, and
         # the way back does not depend on which services the switch had reached.
         down = ctx.compose("down", timeout=DOWN_TIMEOUT)
         if not down.ok:
-            ctx.sleep(10)  # Docker may still be starting (after a power cut)
+            ctx.sleep(10)
             down = ctx.compose("down", timeout=DOWN_TIMEOUT)
         if switch.restarts is not None and not switch.restarts:
             # The switch restarted nothing, so it took no snapshot and changed no state: the
@@ -2120,43 +2227,7 @@ class _Update:
             else:
                 switch.restored = True
                 self.save_quietly()
-        if switch.restored and switch.snapshot is not None:
-            # Removed only once the outcome is recorded (see conclude).
-            self.cleanup = lambda: self.used_up(switch)
-        problems += self.check_out_previous()
-        started, health = self.start(way_back=True)
-        # Keep the update in flight, so that the next run (boot, ExecStopPost, the next night,
-        # `--recover`) tries the way back again, when the snapshot is still to be put back or
-        # something that ran before does not. A run that installs then also looks for a newer
-        # release, which may be what starts (leave_what_does_not_start).
-        retry = self.owes_the_start(started, health) or (
-            switch.snapshot is not None and not switch.restored
-        )
-        head = self.head("failed.head", reason)
-        if started and not self.blocking(health) and not problems:
-            self.note_unwell(health)
-            if switch.snapshot is None:
-                what = msg("rollback.no_snapshot", previous=switch.from_label)
-            else:
-                what = msg(
-                    "rollback.snapshot", previous=switch.from_label, snapshot=switch.snapshot
-                )
-            return self.conclude(
-                switch.to_release,
-                "rolled-back",
-                ROLLED_BACK,
-                msg("back.undone", head=head, before=switch.from_label)
-                if switch.back
-                else msg("rollback.done", head=head, what=what, release=switch.to_release),
-            )
-        if self.as_before(started, health, problems):
-            return self.conclude(
-                switch.to_release,
-                "not-repaired",
-                ROLLED_BACK,
-                self.not_repaired(head, health),
-            )
-        return self.broken(head, started, health, problems, retry=retry)
+        return problems + self.check_out_previous()
 
     def as_before(self, started: bool, health: Health, problems: list[Text]) -> bool:
         """The way back of an attempt to repair is complete, and the release from before runs as
@@ -2209,6 +2280,8 @@ class _Update:
             f"An update from {switch.from_label} to {switch.to_release}, started "
             f"{switch.started}, was interrupted ({switch.phase}). Finishing it first."
         )
+        starting.await_docker(self.ctx)
+        start_only = False
         snapshot_back = switch.snapshot is not None and state.snapshot_put_back(
             self.ctx, switch.snapshot
         )
@@ -2221,17 +2294,21 @@ class _Update:
             done = self.way_back_already_done()
             if done is not None:
                 return done
+            # The containers were stopped before the snapshot went back, so what runs runs the
+            # previous release; a run cut off since may have left Docker stopping one of them.
+            start_only = state.checked_out(self.ctx, switch.from_commit)
         last = self.record.last_result or {}
-        if last.get("outcome") == "broken" and last.get("release") == switch.to_release:
+        if last.get("outcome") == state.BROKEN and last.get("release") == switch.to_release:
             # Not an interruption: the way back of an earlier run could not finish.
-            return (
-                self.restart_previous(msg("reason.earlier_start"))
-                if switch.phase == state.BEFORE_SWITCH
-                else self.roll_back(msg("reason.earlier_way_back"))
-            )
+            start_only = state.only_the_start_is_left(self.ctx, self.record)
+            if switch.phase == state.BEFORE_SWITCH:
+                return self.restart_previous(msg("reason.earlier_start"), start_only)
+            return self.roll_back(msg("reason.earlier_way_back"), start_only)
         if switch.phase == state.BEFORE_SWITCH:
             return self.restart_previous(msg("reason.killed_before"))
-        return self.roll_back(msg("reason.killed_during"))
+        if start_only:
+            self.ctx.sleep(STOPPING)
+        return self.roll_back(msg("reason.killed_during"), start_only)
 
     def way_back_already_done(self) -> int | None:
         """The snapshot is back (or none was needed), the previous release checked out without
@@ -2240,7 +2317,7 @@ class _Update:
         the way back has to run: a forward checkout cut off half-way leaves HEAD at the previous
         release and the files changed, which only the way back's checkout puts right."""
         ctx, switch = self.ctx, self._switch()
-        if not self.previous_is_checked_out():
+        if not state.checked_out(ctx, switch.from_commit):
             return None
         health = check_health(ctx)
         if self.blocking(health):
@@ -2255,27 +2332,9 @@ class _Update:
             said = msg("back.undone", head=begins, before=switch.from_label)
         return self.conclude(switch.to_release, "rolled-back", ROLLED_BACK, said)
 
-    def previous_is_checked_out(self) -> bool:
-        """The release the switch in flight started from is checked out, without local changes."""
-        ctx = self.ctx
-        head = _server.git(ctx, "rev-parse", "--verify", "HEAD")
-        if not head.ok or head.stdout.strip() != self._switch().from_commit:
-            return False
-        dirty = _server.git(ctx, "status", "--porcelain", "--untracked-files=no")
-        return dirty.ok and not dirty.stdout.strip()
-
-    def only_the_start_is_left(self) -> bool:
-        """The way back in flight has put back the state and the release, and something that ran
-        before still does not start: nothing of it is lost when another release takes its place."""
-        switch = self.record.switch
-        if switch is None:
-            return False
-        needs_none = switch.restarts is not None and not switch.restarts
-        state_is_back = switch.phase == state.BEFORE_SWITCH or switch.restored or needs_none
-        return state_is_back and self.previous_is_checked_out()
-
     def leave_what_does_not_start(self, status: int) -> int:
-        """After ``only_the_start_is_left``: a newer release may be what starts, and with
+        """After ``state.only_the_start_is_left``: nothing of the way back is lost when another
+        release takes its place. A newer release may be what starts, and with
         ``--back`` the one before. Until its switch begins the earlier one stays in flight, and
         without one the run ends as its way back did."""
         ctx, args, record = self.ctx, self.args, self.record
@@ -2378,8 +2437,11 @@ class _Update:
     def start(self, way_back: bool = False) -> tuple[bool, Health]:
         """Start the checkout (one retry) and wait until healthy. On a switch's ``way_back`` what
         cannot be started together is started one by one, so that no service stays down because of
-        another; and the wait ends once nothing that counts is wrong (``blocking``)."""
+        another; and the wait ends once nothing that counts is wrong (``blocking``) with those
+        that did start."""
         ctx = self.ctx
+        if way_back:
+            starting.await_docker(ctx)
         ctx.say("Starting the stack ...")
         clear_stopped(ctx.paths, ctx.wall())
         radio.prepare(ctx)
@@ -2387,10 +2449,10 @@ class _Update:
         if not result.ok:
             ctx.sleep(10)
             result, not_started = starting.up(ctx, timeout=UP_TIMEOUT)
-        started = result.ok
+        started, failed = result.ok, starting.NotStarted()
         if not started and way_back:
             ctx.warn(f"The stack did not start: {_tail(result)}. Starting each service by itself.")
-            started, not_started = starting.each(ctx, timeout=UP_TIMEOUT)
+            started, failed, not_started = starting.each(ctx, timeout=UP_TIMEOUT)
         if not way_back:
             if not started:
                 return False, Health(False, (msg("start.up_failed", cause=_tail(result)),))
@@ -2399,10 +2461,43 @@ class _Update:
         self.tell_not_started(not_started)
         if not started:
             return False, Health(False, (msg("start.up_failed", cause=_tail(result)),))
+        return True, self.wait_for_the_rest(failed, self.args.timeout)
+
+    def start_the_rest(self) -> tuple[bool, Health]:
+        """The state and the release are back, and an earlier run left something not started:
+        start that, without stopping or touching anything that runs."""
+        ctx = self.ctx
+        health = check_health(ctx)
+        if health.running is None:
+            return True, health  # Docker does not say what runs, so nothing is touched
+        if not health.up:
+            return self.start(way_back=True)
+        clear_stopped(ctx.paths, ctx.wall())
+        lost = self.lost(health)
+        if not lost:
+            return True, self.wait_for_the_rest((), self.args.timeout)
+        ctx.say(f"Starting {', '.join(lost)}; what runs is left alone ...")
+        failed = starting.alone_each(ctx, lost, timeout=UP_TIMEOUT)
+        for name, cause in failed.items():
+            ctx.warn(f"{name} did not start: {cause}.")
+        if len(failed) == len(lost):
+            return True, check_health(ctx)
+        # What starts and exits again is found every night: no long wait for it.
+        patience = self.args.timeout if HOME_ASSISTANT in lost else SETTLE
+        return True, self.wait_for_the_rest(failed, min(patience, self.args.timeout))
+
+    def wait_for_the_rest(self, failed: Collection[str], timeout: float) -> Health:
+        """Wait until nothing that counts is wrong with the services that did start; the verdict
+        is then on all of them."""
+        ctx = self.ctx
         ctx.say("Waiting until healthy ...")
-        return True, wait_healthy(
-            ctx, timeout=self.args.timeout, enough=lambda found: not self.blocking(found)
+        health = wait_healthy(
+            ctx,
+            timeout=timeout,
+            enough=lambda found: not self.blocking(found, failed),
+            without=failed,
         )
+        return check_health(ctx) if failed else health
 
     def broken(
         self,
@@ -2444,7 +2539,12 @@ class _Update:
                 problems=listed,
                 operations=OPERATIONS,
             )
-        if retry:
+        if problems:
+            switch.waits_for = None  # not only the start is left
+        if retry and switch.waits_for:
+            services = ", ".join(switch.waits_for)
+            message = join([message, msg("broken.retry_start", services=services)])
+        elif retry:
             message = join([message, msg("broken.retry")])
         return self.conclude(switch.to_release, "broken", BROKEN, message, keep_switch=retry)
 
@@ -2524,7 +2624,8 @@ class _Update:
         """Nothing to do: the journal and the record, but no notification (docs/operations.md).
         ``make_dashboard``: a run that found nothing to install makes an owed heating dashboard."""
         self.record.last_check = {"time": state.now(), "message": message}
-        state.save(self.ctx, self.record)
+        if not self.save_quietly():
+            message = join([message, msg("update.record_unwritten")])
         self.outcome, self.message = "no-op", message
         self.ctx.say(message)
         self.ctx.journal(f"{TITLE}: {message}")

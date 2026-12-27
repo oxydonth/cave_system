@@ -363,6 +363,13 @@ _add(
     "veraltet.)",
 )
 _add(
+    "update.no_record",
+    "The update record could not be written ({cause}), and without it an update that is cut off "
+    "could not be finished. Nothing was changed.",
+    "Das Update-Protokoll ließ sich nicht schreiben ({cause}), und ohne es ließe sich ein "
+    "abgebrochenes Update nicht abschließen. Nichts wurde geändert.",
+)
+_add(
     "update.restore_unfinished",
     "Not updating: a restore of {archive} was interrupted, and the state may be half "
     "restored. {way_out} Nothing was changed.",
@@ -971,6 +978,15 @@ _add(
     "or now with `sudo ./cave update --recover`; until then no backup is made.",
     " Der Rückweg wird beim nächsten Serverstart, nach dem nächsten Update-Lauf oder sofort "
     "mit `sudo ./cave update --recover` erneut versucht; bis dahin gibt es keine Sicherung.",
+)
+_add(
+    "broken.retry_start",
+    " The state and the release are back; what is left is to start {services}. Every nightly "
+    "update tries that again and leaves the rest running, and so does `sudo ./cave update` now. "
+    "Backups go on.",
+    " Der Stand und die Version sind zurück, es fehlt nur der Start von {services}. Jedes "
+    "nächtliche Update versucht ihn erneut und lässt den Rest laufen, `sudo ./cave update` auch "
+    "sofort. Sicherungen laufen weiter.",
 )
 
 # -------------------------------------------------- a start that a restore still owed (update)

@@ -117,6 +117,10 @@ class Health:
     up: tuple[str, ...] = ()
     """The services the heating needs whose container runs, one that Docker is starting again
     after an exit among them: whether that shows as running is chance."""
+    restarting: tuple[str, ...] = ()
+    """Those of ``up`` that Docker is starting again after an exit."""
+    starting: tuple[str, ...] = ()
+    """Those of ``up`` that have not passed their health check since their start."""
 
     @property
     def heating(self) -> bool:
@@ -173,11 +177,12 @@ def parse_compose_ps(text: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in text.splitlines() if line.strip().startswith("{")]
 
 
-def check_health(ctx: Context, *, api: bool = True) -> Health:
+def check_health(ctx: Context, *, api: bool = True, without: Collection[str] = ()) -> Health:
     """Ask Docker, and Home Assistant if a script token exists, whether the stack is healthy.
 
     ``api=False`` asks Docker only. ``cave bootstrap`` waits that way, because it must be able to
-    repair a script token that Home Assistant no longer accepts.
+    repair a script token that Home Assistant no longer accepts. ``without`` names services that
+    are known not to run: they count as parts apart, so that the verdict on the rest is a whole one.
     """
     problems: list[Problem] = []
 
@@ -195,17 +200,21 @@ def check_health(ctx: Context, *, api: bool = True) -> Health:
         return Health(False, (msg("health.compose_json"),))
 
     running = 0
-    up = []
+    up, restarting, starting = [], [], []
     for service in services:
-        part = service if service in NOT_FOR_THE_HEATING else None
+        part = service if service in NOT_FOR_THE_HEATING or service in without else None
         container = containers.get(service)
         if container is None:
             problems.append((part, msg("health.no_container", service=service)))
             continue
         state = container.get("State", "")
         health = container.get("Health", "")
-        if part is None and state in ("running", "restarting"):
+        if service not in NOT_FOR_THE_HEATING and state in ("running", "restarting"):
             up.append(service)
+            if state == "restarting":
+                restarting.append(service)
+            elif health == "starting":
+                starting.append(service)
         if state != "running":
             said = (
                 msg("health.state", service=service, state=word("docker", state))
@@ -227,6 +236,8 @@ def check_health(ctx: Context, *, api: bool = True) -> Health:
         running,
         tuple(part for part, _said in problems),
         tuple(up),
+        tuple(restarting),
+        tuple(starting),
     )
 
 
@@ -316,12 +327,13 @@ def wait_healthy(
     interval: float = 5.0,
     api: bool = True,
     enough: Callable[[Health], bool] | None = None,
+    without: Collection[str] = (),
 ) -> Health:
     """Poll ``check_health`` until it passes, or ``enough`` says that the verdict will do, or
     ``timeout`` seconds pass; return the verdict."""
     deadline = ctx.monotonic() + timeout
     while True:
-        health = check_health(ctx, api=api)
+        health = check_health(ctx, api=api, without=without)
         done = health.healthy or (enough is not None and enough(health))
         if done or ctx.monotonic() >= deadline:
             return health

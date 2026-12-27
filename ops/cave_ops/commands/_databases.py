@@ -291,14 +291,17 @@ def copy(runner: Runner, name: str, directory: int, work: Path, target: Path) ->
 
 def schema_version(runner: Runner, name: str, directory: int, work: Path) -> int | None:
     """The version of the recorder's schema in the database ``name`` in the opened ``directory``,
-    while others write to it; ``None``: it has none. ``Damaged``: SQLite cannot read it."""
+    while others write to it; ``None``: it has none. ``Damaged``: SQLite says that it is no whole
+    database; ``NotCopied``: that could not be found out."""
     with _cell(work) as cell:
         _live_copy(name, directory, cell)
         word = _child(runner, cell, "schema")
     if word == "none":
         return None
-    if not word.isdecimal():
+    if word == "damaged":
         raise Damaged(f"SQLite cannot read {name}")
+    if not word.isdecimal():
+        raise NotCopied(f"SQLite did not say which schema {name} has")
     return int(word)
 
 

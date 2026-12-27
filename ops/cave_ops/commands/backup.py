@@ -41,6 +41,7 @@ from . import _archives, _places, _releases, _server
 from . import _update_button as button
 from ._common import require_initialised
 from ._update_state import load as load_update_record
+from ._update_state import waits_for_a_start
 
 HELP = "Archive the state and .env without stopping anything"
 
@@ -87,8 +88,9 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     _server.require_state_access(ctx, "backup")
     try:
         with ctx.lock("backup"):
-            switch = load_update_record(ctx).switch
-            if switch is not None:
+            record = load_update_record(ctx)
+            switch = record.switch
+            if switch is not None and not waits_for_a_start(ctx, record):
                 # The state may be half switched or half put back: archiving it now would keep a
                 # broken state and, through the retention, push out a good one.
                 message = msg(

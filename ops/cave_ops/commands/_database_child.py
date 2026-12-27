@@ -18,7 +18,8 @@ standard output, works on the files there, and says one word more:
     ``PRAGMA integrity_check`` on ``db``, which nothing writes: ``ok`` or ``damaged``.
 ``schema``
     The version of the schema that Home Assistant's recorder left ``db`` with, a number; ``none``
-    when it has none, ``damaged`` when that cannot be read.
+    when it has none, ``damaged`` when SQLite says it is no whole database,
+    and ``unknown`` when that could not be found out.
 
 ``ROOM`` is the most bytes a file it writes may have. Standard library only, and nothing is
 imported from this repository: its files are out of reach by then.
@@ -135,8 +136,11 @@ def schema() -> str:
             "SELECT schema_version FROM schema_changes ORDER BY change_id DESC LIMIT 1"
         ).fetchone()
         return str(int(row[0])) if row else "none"
-    except (sqlite3.Error, TypeError, ValueError):
-        return "damaged"
+    except sqlite3.Error as error:
+        code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+        return "damaged" if code in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB) else "unknown"
+    except (TypeError, ValueError):
+        return "unknown"
     finally:
         database.close()
 

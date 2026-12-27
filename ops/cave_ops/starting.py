@@ -12,6 +12,7 @@ itself, without waiting for those it depends on, so that whatever can run does.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -23,9 +24,32 @@ if TYPE_CHECKING:
 
 UP = ("up", "--detach", "--force-recreate")
 BROKER = "mosquitto"
+DOCKER_WAIT = 600.0
+"""How long ``await_docker`` waits for Docker's daemon, which may be starting again."""
+DOCKER_POLL = 5.0
 
 NotStarted = dict[str, str]
-"""The services the heating does not need whose container did not start, and why."""
+"""Services whose container did not start, and why."""
+
+
+def await_docker(ctx: Context) -> bool:
+    """Wait until Docker's daemon answers, at most ``DOCKER_WAIT``. Whether it does: what is
+    stopped or started while it is away is not, and nothing would do it once it is back."""
+    deadline = ctx.monotonic() + DOCKER_WAIT
+    told = False
+    while True:
+        asked = ctx.runner.run(
+            ["docker", "version", "--format", "{{.Server.Version}}"], timeout=DOCKER_TIMEOUT
+        )
+        if asked.ok:
+            return True
+        if ctx.monotonic() >= deadline:
+            ctx.warn(f"Docker did not answer for {DOCKER_WAIT:.0f} seconds: {tail(asked)}.")
+            return False
+        if not told:
+            ctx.warn(f"Docker does not answer ({tail(asked)}). Waiting for it ...")
+            told = True
+        ctx.sleep(DOCKER_POLL)
 
 
 def services(ctx: Context) -> list[str]:
@@ -58,23 +82,26 @@ def up(
             return started, {}
     else:
         started = Result((), 0)
-    return started, _alone(ctx, aside, capture=capture, timeout=timeout)
+    return started, alone_each(ctx, aside, capture=capture, timeout=timeout)
 
 
-def each(ctx: Context, *, timeout: float | None = None) -> tuple[bool, NotStarted]:
-    """Every service by itself, the broker first. Whether any that the heating needs started."""
+def each(ctx: Context, *, timeout: float | None = None) -> tuple[bool, NotStarted, NotStarted]:
+    """Every service by itself. Whether any that the heating needs started, those of them that did
+    not, and the others that did not."""
     names = services(ctx)
-    needed = sorted((n for n in names if n not in NOT_FOR_THE_HEATING), key=lambda n: n != BROKER)
-    failed = _alone(ctx, needed, timeout=timeout)
+    needed = [name for name in names if name not in NOT_FOR_THE_HEATING]
+    failed = alone_each(ctx, needed, timeout=timeout)
     aside = [name for name in names if name in NOT_FOR_THE_HEATING]
-    return len(failed) < len(needed), _alone(ctx, aside, timeout=timeout)
+    return len(failed) < len(needed), failed, alone_each(ctx, aside, timeout=timeout)
 
 
-def _alone(
+def alone_each(
     ctx: Context, names: Sequence[str], *, capture: bool = True, timeout: float | None = None
 ) -> NotStarted:
+    """These services one after the other, the broker first, leaving every other container as it
+    is. Those that did not start."""
     failed = {}
-    for name in names:
+    for name in sorted(names, key=lambda name: name != BROKER):
         started = ctx.compose(*UP, "--no-deps", name, capture=capture, timeout=timeout)
         if not started.ok:
             failed[name] = tail(started, 2)
@@ -89,6 +116,17 @@ def wait(ctx: Context, not_started: NotStarted, timeout: float) -> Health:
     return wait_healthy(
         ctx, timeout=timeout, enough=lambda found: bool(not_started) and found.heating
     )
+
+
+def missing_now(ctx: Context) -> dict[str, str]:
+    """``missing_devices`` of the checkout as it is; none when Compose does not say."""
+    asked = ctx.compose("config", "--format", "json", timeout=DOCKER_TIMEOUT)
+    try:
+        config = json.loads(asked.stdout) if asked.ok else {}
+    except ValueError:
+        return {}
+    known = isinstance(config, dict) and isinstance(config.get("services"), dict)
+    return missing_devices(ctx, config) if known else {}
 
 
 def missing_devices(ctx: Context, config: Mapping[str, Any]) -> dict[str, str]:

@@ -144,9 +144,13 @@ class FakeContainer:
     up: bool = True
     made: bool = True
     """Whether it was ever started: ``created``, not ``exited``, says Docker of one that was not."""
+    loops: bool = False
+    """It exits soon after every start, and Docker starts it again."""
 
     @property
     def state(self) -> str:
+        if self.loops:
+            return "restarting"
         return "running" if self.up else "exited" if self.made else "created"
 
 
@@ -223,6 +227,8 @@ class FakeStack:
     host: Path = Path("/")
     failing: dict[str, set[str]] = field(default_factory=dict)
     """Service -> the releases whose container of it does not start."""
+    looping: dict[str, set[str]] = field(default_factory=dict)
+    """Service -> the releases whose container of it starts, and exits again and again."""
     sick_broker: set[str] = field(default_factory=set)
     disagreeing: set[str] = field(default_factory=set)
     recorder: dict[str, int] = field(default_factory=dict)
@@ -322,6 +328,7 @@ class FakeStack:
                     _hash(config[service]),
                     up=up,
                     made=up,
+                    loops=up and release in self.looping.get(service, set()),
                 )
         if "homeassistant" not in services:
             return
@@ -329,7 +336,7 @@ class FakeStack:
             self.ha.down = True
             return
         self.record(release)
-        self.ha.down = False
+        self.ha.down = release in self.looping.get("homeassistant", set())
         self._entry_left = list(self.entry_states.get(release, []))
         if self._entry_left:
             self.ha.entries["cave_heating"] = self._entry_left[:1]
@@ -473,6 +480,15 @@ class FakeStack:
             return Result(args, 1, "", f"Error: No such image: {args[5]}\n")
         return Result(args, 0, self.image_id(args[5]) + "\n")
 
+    def version(self, args: tuple[str, ...]) -> Result:
+        """``docker version``: whether the daemon answers."""
+        assert args[2:] == ("--format", "{{.Server.Version}}"), args
+        if "version" in self.before:
+            self.before["version"](self.running)
+        if self.docker_down:
+            return Result(args, 1, "", "Cannot connect to the Docker daemon. Is it running?\n")
+        return Result(args, 0, "29.0.1\n")
+
     def handle(self, args: tuple[str, ...], cwd: Path | None, env: Mapping[str, str]) -> Result:
         if self.docker_down:
             return Result(args, 1, "", "Cannot connect to the Docker daemon. Is it running?\n")
@@ -536,7 +552,7 @@ class FakeStack:
                     "ID": container.id if container is not None else f"cave-{service}",
                     "Service": service,
                     "State": container.state if container is not None else "running",
-                    "Health": health if up else "",
+                    "Health": health if up and not (container and container.loops) else "",
                 }
                 lines.append(json.dumps(item))
             for service, container in self.extra:
@@ -804,7 +820,7 @@ class ServerRunner:
                 RecordedCall(argv, cwd, capture, check, input_text, env, timeout)
             )
             return SubprocessRunner().run(argv, cwd=cwd, input_text=input_text, timeout=timeout)
-        routed = (("docker", "compose"), ("docker", "image"), ("docker", "inspect"))
+        routed = tuple(("docker", word) for word in ("compose", "image", "inspect", "version"))
         if argv[:1] == ("git",) or argv[:2] in routed:
             self.fake.calls.append(
                 RecordedCall(argv, cwd, capture, check, input_text, env, timeout)
@@ -817,6 +833,8 @@ class ServerRunner:
                 result = self.images.handle(argv)
             elif argv[1] == "inspect":
                 result = self.stack.inspect(argv)
+            elif argv[1] == "version":
+                result = self.stack.version(argv)
             else:
                 result = self.stack.handle(argv, cwd, env or {})
             if check and not result.ok:
