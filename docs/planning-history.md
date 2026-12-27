@@ -16,7 +16,7 @@ These are defined so that they can be started without another round of planning.
 
 ## Work packages 57 to 61, from the architecture review
 
-**Wait for:** the owner's decision on each. They are the recommendations of the architecture review (work package 52, [docs/reviews/architecture.md](reviews/architecture.md)) for five of its findings, written down so that each can be started without another round of planning. None is scheduled, none is decided, and the numbers are proposals. The review's other findings of its two higher severities are issues of the repository.
+**Wait for:** the owner's decision on each. They are the recommendations of the architecture review (work package 52, [docs/reviews/architecture.md](reviews/architecture.md)) for five of its findings, written down so that each can be started without another round of planning. None is scheduled, none is decided, and the numbers are proposals. The review's other findings of its two higher severities are issues of the repository. What became of all of them is in the [second review](reviews/architecture-2.md#the-first-reports-findings).
 
 ## What stood in the concept
 
