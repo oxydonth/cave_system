@@ -2,7 +2,8 @@
    drawn from the card's configuration, which tools/render_dashboard.py makes from cave/plan.yaml
    and the other applied files. No dependencies and no connection of its own. It switches only the
    lamps and the guest-mode switches of its configuration, and the TV through its two buttons
-   (_may); everything else only shows. */
+   (_may); everything else only shows. A camera's button opens Home Assistant's live view, asks for
+   no picture before, and says what the configuration's `states` say: the rule is the generator's. */
 const TEXT = {
   en: {target: "Target", off: "Off", on: "on", offWord: "off", running: "running", done: "done", stopped: "interrupted", idle: "off",
     unreachable: "Not reachable", noTv: "The TV cannot be reached. Switch it on with its remote.", tvStarting: "The TV is being switched on. If it stays off, tap again in half a minute.", home: "home", out: "out", unknown: "unknown", outside: "Outside", guest: "Guest mode", minutes: "min", hours: "h",
@@ -67,6 +68,8 @@ button.r{pointer-events:auto}
 @container (max-width:520px){.r.up .v{justify-content:flex-start}.r.down .v{justify-content:flex-end}}   /* clear of a machine in the room */
 @media (max-width:600px){.sw.pill{padding:0 10px;gap:5px;font-size:12px}.sw.pill ha-icon{--mdc-icon-size:20px}}
 .tvl{position:absolute;transform:translate(-50%,max(24px,3cqw));font-size:clamp(10px,1.7cqw,13px);white-space:nowrap;color:var(--ink2);background:rgba(20,16,38,.85);padding:0 .35em;border-radius:.4em;pointer-events:none}.tvl[hidden]{display:none}@container (max-width:520px){.tvl{display:none}}   /* no room for the word: the struck icon and a tap say it */
+.sw[hidden]{display:none}.cam.na{opacity:1;border:2px dashed #ff9ea6}   /* a camera: watching filled with an eye, paused with a pause sign, lost struck out and dashed */
+.cam i{position:absolute;right:-9px;bottom:-9px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#f4f1fa;border:2px solid #14102a}.cam i ha-icon,.cam.on i ha-icon{--mdc-icon-size:14px;color:#14102a}
 .dev{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:4px;min-width:44px;font-size:clamp(11px,2cqw,15px);line-height:1.2;color:var(--ink2);white-space:nowrap;text-align:center}
 .dev i{width:max(48px,7cqw);height:max(48px,7cqw);border-radius:50%;display:grid;place-items:center;background:rgba(20,16,38,.75);border:1px solid rgba(255,255,255,.22)}.dev ha-icon{--mdc-icon-size:max(28px,4cqw)}
 .dev b{display:block;font-weight:600;color:var(--ink)}.dev.running i{border-color:#ffb45c;box-shadow:0 0 18px rgba(255,180,92,.6)}.dev.running ha-icon{color:#ffb45c;animation:turn 3s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
@@ -88,6 +91,7 @@ class CavePlanCard extends HTMLElement {
       if (f.tv) { const t = f.tv;
         if (!/^media_player\.[a-z0-9_]+$/.test(t.entity) || t.on !== "input_button.cave_tv_on" || t.off !== "input_button.cave_tv_off") throw new Error(`not a TV this card may switch: ${t.entity}`);
         press.push(t.on, t.off); this._tv = t; }
+      for (const k of f.cameras || []) if (k.live && !/^camera\.[a-z0-9_]+$/.test(k.live)) throw new Error(`not a camera: ${k.live}`);
     }
     this._may = {"homeassistant.toggle": may, "input_button.press": press}; this._c = c; this._sig = {};
     if (!this.shadowRoot) { this.attachShadow({mode: "open"}); this._listen(); }
@@ -121,7 +125,7 @@ class CavePlanCard extends HTMLElement {
     const floor = (f, i) => {
       const [vx, vy, vw, vh] = f.view_box.map(Number), pos = (x, y) => `left:${(x - vx) / vw * 100}%;top:${(y - vy) / vh * 100}%`;
       const shape = (s, cls, more = "") => s.polygon ? `<polygon class="${cls}" points="${s.polygon.map(p => `${+p[0]},${+p[1]}`).join(" ")}" ${more}/>` : `<rect class="${cls}" x="${+s.rect[0]}" y="${+s.rect[1]}" width="${+s.rect[2]}" height="${+s.rect[3]}" ${more}/>`;
-      const id = j => `${i}-${j}`, rooms = f.rooms || [], outside = f.outside || [], lamps = f.lamps || [];
+      const id = j => `${i}-${j}`, rooms = f.rooms || [], outside = f.outside || [], lamps = f.lamps || [], cams = f.cameras || [];
       const tap = r => r.page ? `data-go="${esc(r.page)}"` : r.temperature ? `data-more="${esc(r.temperature)}"` : "";
       const glows = lamps.map((l, k) => { const room = rooms.find(r => inside(r.shape, [+l.at[0], +l.at[1]]));
         return room ? `<clipPath id="c${i}-${k}">${shape(room.shape, "")}</clipPath><circle data-glow="${esc(l.entity)}" clip-path="url(#c${i}-${k})" cx="${+l.at[0]}" cy="${+l.at[1]}" r="230" fill="url(#glow)" opacity="0"/>` : ""; }).join("");
@@ -131,7 +135,7 @@ class CavePlanCard extends HTMLElement {
         (f.arrows || []).map(a => `<path class="mk" d="${arrow(a.points)}"/>`).join("");
       const tile = (box, name, extra, cls, attrs, tag) => `<${tag} class="r ${cls} ${box[2] / vw < .15 ? "narrow slim" : box[2] / vw < .2 ? "narrow" : ""}" style="${pos(box[0], box[1])};width:${box[2] / vw * 100}%;height:${box[3] / vh * 100}%" ${attrs}><span class="n">${esc(name).replace(/\|/g, "&shy;")}</span>${extra}</${tag}>`;
       const swAt = r => { const b = r.label_box || boxOf(r.shape); return r.switch.at || [b[0] + b[2] / 2, b[1] + b[3] - 30]; };
-      const things = [...(f.machines || []), ...lamps, ...(f.tv ? [f.tv] : [])].map(x => x.at).concat(rooms.filter(r => r.switch).map(swAt));
+      const things = [...(f.machines || []), ...lamps, ...cams, ...(f.tv ? [f.tv] : [])].map(x => x.at).concat(rooms.filter(r => r.switch).map(swAt));
       // A room with a machine moves its values to a half that has no symbol in or near it, if there is one.
       const aside = r => { const [x, y, w, h] = r.label_box || boxOf(r.shape), near = vw / 12;
         const free = (a, b) => !things.some(([p, q]) => +p > x - near && +p < x + w + near && +q >= a && +q <= b);
@@ -141,6 +145,8 @@ class CavePlanCard extends HTMLElement {
         rooms.filter(r => r.switch).map(r => `<button class="sw pill" style="${pos(...swAt(r))}" data-switch="${esc(r.switch.entity)}"><ha-icon icon="mdi:account-group"></ha-icon><span></span></button>`).join("") +
         lamps.map(l => `<button class="sw" style="${pos(l.at[0], l.at[1])}" data-switch="${esc(l.entity)}" aria-label="${esc(l.name)}" title="${esc(l.name)}"><ha-icon icon="mdi:floor-lamp"></ha-icon></button>`).join("") +
         (f.tv ? `<button class="sw tv" style="${pos(f.tv.at[0], f.tv.at[1])}" data-tv="1"><ha-icon icon="mdi:television"></ha-icon></button><span class="tvl" style="${pos(f.tv.at[0], f.tv.at[1])}" data-tvl="1" hidden></span>` : "") +
+        cams.map((k, j) => { const [tag, more] = k.live ? ["button", `data-more="${esc(k.live)}"`] : ["div", `role="img"`], at = pos(k.at[0], k.at[1]);   // without a live picture there is nothing to tap, as on its card
+          return `<${tag} class="sw cam" style="${at}" data-cam="${id(j)}" ${more}></${tag}><span class="tvl" style="${at}" data-caml="${id(j)}" hidden></span>`; }).join("") +
         (f.machines || []).map(m => `<button class="dev" style="${pos(m.at[0], m.at[1])}" data-machine="${esc(m.entity)}" data-more="${esc(m.entity)}"><i><ha-icon icon="${esc(m.icon)}"></ha-icon></i><span></span></button>`).join("") +
         (f.labels || []).map(l => `<span class="lab" style="${pos(l.at[0], l.at[1])}">${esc(l.text)}</span>`).join("");
       return `<section class="fl"><h2>${esc(f.name)}${i ? "" : `<span class="scale">${COLD}°<i></i>${WARM}°</span>`}</h2><div class="draw"><svg viewBox="${[vx, vy, vw, vh].join(" ")}" aria-hidden="true"><defs>
@@ -189,6 +195,15 @@ class CavePlanCard extends HTMLElement {
       this._put("tvi", b, `<ha-icon icon="${on ? "mdi:television-play" : na ? "mdi:television-off" : "mdi:television"}"></ha-icon>`);   // struck through: lost
       const word = this.$("[data-tvl]"); word.hidden = !na; this._put("tvl", word, esc(this._t("unreachable")));
     }
+    c.floors.forEach((f, i) => (f.cameras || []).forEach((k, j) => {
+      const id = `${i}-${j}`, holds = ([entity, state]) => this._st(entity)?.state === state, b = this.$(`[data-cam="${id}"]`), word = this.$(`[data-caml="${id}"]`);
+      const is = (k.states || []).find(s => (s.when || []).every(holds)) || {state: "not_reachable", word: this._t("unreachable")};
+      const shown = !k.shown_while || k.shown_while.some(holds), lost = is.state === "not_reachable", said = `${k.name}: ${is.word}`;
+      const sign = is.state === "watching" ? "mdi:eye" : is.state === "paused" ? "mdi:pause" : "";
+      b.hidden = !shown; b.classList.toggle("on", is.state === "watching"); b.classList.toggle("na", lost); b.setAttribute("aria-label", said); b.title = said;
+      this._put("cam" + id, b, `<ha-icon icon="${lost ? "mdi:cctv-off" : "mdi:cctv"}"></ha-icon>${sign ? `<i><ha-icon icon="${sign}"></ha-icon></i>` : ""}`);
+      word.hidden = !shown || !lost; this._put("caml" + id, word, esc(is.word));
+    }));
     for (const x of this.$$("[data-glow]")) x.setAttribute("opacity", this._st(x.dataset.glow)?.state === "on" ? 1 : 0);
   }
 

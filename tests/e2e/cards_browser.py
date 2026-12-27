@@ -15,6 +15,7 @@ from typing import Any
 import yaml
 from playwright.sync_api import Browser, Page
 
+from tools import cameras as camera_file
 from tools import lamps as lamp_file
 from tools import plan as plan_file
 from tools import tv as tv_file
@@ -166,16 +167,60 @@ def tv_plan_config(floors: int = 2, at: list[int] | None = None) -> dict[str, An
     return without_language(plan_card(plan, home(), lamps(1), machines, TV))
 
 
+CAMERAS = camera_file.Cameras(
+    (
+        camera_file.Camera(
+            id="hall",
+            name="Hall camera",
+            motion="event.hall_motion",
+            detection="switch.hall_detection",
+            live="camera.hall_live_view",
+            network="device_tracker.hall_camera",
+        ),
+        camera_file.Camera(  # without a live picture and without the router's tracker
+            id="cellar", name="Cellar camera", motion="event.cellar", detection="switch.cellar"
+        ),
+    )
+)
+CAMERA_PLACES = {0: plan_file.Placed("hall", (640, 640)), 1: plan_file.Placed("cellar", (450, 90))}
+
+
+def with_cameras(floors: int = 2) -> plan_file.Plan:
+    """The invented plan with a camera on each of its first two floors."""
+    plan = floor_plan(floors)
+    placed = (
+        replace(floor, cameras=(CAMERA_PLACES[n],) if n in CAMERA_PLACES else ())
+        for n, floor in enumerate(plan.floors)
+    )
+    return replace(plan, floors=tuple(placed))
+
+
+def camera_plan_config(name: str = "plan", language: str = "en") -> dict[str, Any]:
+    """The plan card with two cameras (concept section 20.4), on the Plan tab or, for
+    ``neon-plan``, on the neon look; the words are the generator's, in ``language``."""
+    machines = parse_laundry(yaml.safe_load(LAUNDRY))
+    with speaking(language):
+        if name == "neon-plan":
+            return neon_dashboard(with_cameras(), CAMERAS)["views"][1]["cards"][0]
+        return plan_card(with_cameras(), home(), lamps(1), machines, cameras=CAMERAS)
+
+
+def camera_wall_config() -> dict[str, Any]:
+    """The wall card of the same home."""
+    return wall_card(home(), lamps(1), cameras=CAMERAS)
+
+
+def neon_dashboard(
+    plan: plan_file.Plan, cameras: camera_file.Cameras | None = None
+) -> dict[str, Any]:
+    machines = parse_laundry(yaml.safe_load(LAUNDRY))
+    return wall_dashboard(home(), lamps(1), machines, cameras=cameras, look=NEON, plan=plan)
+
+
 def neon_views(floors: int = 2) -> dict[str, dict[str, Any]]:
     """The cards of the neon dashboard of a home with a plan, by their views' addresses, as the
     generator writes them."""
-    dashboard = wall_dashboard(
-        home(),
-        lamps(1),
-        parse_laundry(yaml.safe_load(LAUNDRY)),
-        look=NEON,
-        plan=floor_plan(floors),
-    )
+    dashboard = neon_dashboard(floor_plan(floors))
     return {
         f"/cave-neon/{view['path']}": without_language(view["cards"][0])
         for view in dashboard["views"]

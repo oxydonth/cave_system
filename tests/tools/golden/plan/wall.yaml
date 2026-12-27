@@ -68,5 +68,14 @@ views:
       kind: battery
     - entity: sensor.cave_attention_unavailable
       kind: unavailable
+    occupied: binary_sensor.cave_home_occupied
+    camera_pause: input_boolean.cave_camera_pause
+    cameras:
+    - name: Door camera
+      detection: switch.door_camera_motion_detection
+      live: camera.door_camera_live_view
+      network: device_tracker.door_camera
+    - name: Cellar camera
+      detection: switch.cellar_camera_motion_detection
     home_mode: select.cave_home_mode
     everything_off: input_button.cave_everything_off

@@ -392,6 +392,55 @@ views:
       text_only: true
   - type: grid
     cards:
+    - type: markdown
+      content: |
+        **{{ "Door camera" }}**: {% if is_state("device_tracker.door_camera", 'not_home') -%}
+        not reachable
+        {%- elif is_state("switch.door_camera_motion_detection", 'on') -%}
+        watching
+        {%- elif is_state("switch.door_camera_motion_detection", 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
+        paused
+        {%- elif is_state("switch.door_camera_motion_detection", 'off') -%}
+        not watching
+        {%- else -%}
+        not reachable
+        {%- endif %}
+
+        Tap for the live picture.
+      tap_action:
+        action: more-info
+        entity: camera.door_camera_live_view
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: binary_sensor.cave_home_occupied
+          state: 'off'
+        - condition: state
+          entity: switch.door_camera_motion_detection
+          state: 'on'
+    - type: markdown
+      content: |
+        **{{ "Cellar camera" }}**: {% if is_state("switch.cellar_camera_motion_detection", 'on') -%}
+        watching
+        {%- elif is_state("switch.cellar_camera_motion_detection", 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
+        paused
+        {%- elif is_state("switch.cellar_camera_motion_detection", 'off') -%}
+        not watching
+        {%- else -%}
+        not reachable
+        {%- endif %}
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: binary_sensor.cave_home_occupied
+          state: 'off'
+        - condition: state
+          entity: switch.cellar_camera_motion_detection
+          state: 'on'
+  - type: grid
+    cards:
     - type: tile
       entity: sensor.cave_laundry_dryer
       name: Dryer
@@ -422,7 +471,7 @@ views:
       content: |
         **More** ›
 
-        Settings, laundry, temperatures and maintenance.
+        Settings, laundry, cameras, temperatures and maintenance.
       tap_action:
         action: navigate
         navigation_path: /cave-heating/more
@@ -520,6 +569,37 @@ views:
           at:
           - 330
           - 420
+        cameras:
+        - name: Door camera
+          at:
+          - 600
+          - 60
+          live: camera.door_camera_live_view
+          states:
+          - state: not_reachable
+            word: not reachable
+            when:
+            - - device_tracker.door_camera
+              - not_home
+          - state: watching
+            word: watching
+            when:
+            - - switch.door_camera_motion_detection
+              - 'on'
+          - state: paused
+            word: paused
+            when:
+            - - switch.door_camera_motion_detection
+              - 'off'
+            - - input_boolean.cave_camera_pause
+              - 'on'
+          - state: not_watching
+            word: not watching
+            when:
+            - - switch.door_camera_motion_detection
+              - 'off'
+          - state: not_reachable
+            word: not reachable
         labels:
         - at:
           - 60
@@ -568,6 +648,31 @@ views:
           - 20
           - 300
           - 360
+        cameras:
+        - name: Cellar camera
+          at:
+          - 450
+          - 80
+          states:
+          - state: watching
+            word: watching
+            when:
+            - - switch.cellar_camera_motion_detection
+              - 'on'
+          - state: paused
+            word: paused
+            when:
+            - - switch.cellar_camera_motion_detection
+              - 'off'
+            - - input_boolean.cave_camera_pause
+              - 'on'
+          - state: not_watching
+            word: not watching
+            when:
+            - - switch.cellar_camera_motion_detection
+              - 'off'
+          - state: not_reachable
+            word: not reachable
       people:
       - entity: device_tracker.phone
       weather: weather.cave_outdoor
@@ -678,6 +783,57 @@ views:
           #}{{ ', ' ~ cave_number(s.attributes.energy) ~ ' kWh' }}
           {%- endif %})
           {%- endif %}
+  - type: grid
+    cards:
+    - type: heading
+      heading: Cameras
+      icon: mdi:cctv
+    - type: markdown
+      content: |
+        **{{ "Door camera" }}**: {% if is_state("device_tracker.door_camera", 'not_home') -%}
+        not reachable
+        {%- elif is_state("switch.door_camera_motion_detection", 'on') -%}
+        watching
+        {%- elif is_state("switch.door_camera_motion_detection", 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
+        paused
+        {%- elif is_state("switch.door_camera_motion_detection", 'off') -%}
+        not watching
+        {%- else -%}
+        not reachable
+        {%- endif %}
+
+        Tap for the live picture.
+      tap_action:
+        action: more-info
+        entity: camera.door_camera_live_view
+    - type: markdown
+      content: |
+        **{{ "Cellar camera" }}**: {% if is_state("switch.cellar_camera_motion_detection", 'on') -%}
+        watching
+        {%- elif is_state("switch.cellar_camera_motion_detection", 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
+        paused
+        {%- elif is_state("switch.cellar_camera_motion_detection", 'off') -%}
+        not watching
+        {%- else -%}
+        not reachable
+        {%- endif %}
+    - type: tile
+      entity: input_boolean.cave_camera_pause
+      name: Camera paused
+      icon: mdi:cctv-off
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+      double_tap_action:
+        action: none
+      grid_options:
+        columns: full
+    - type: markdown
+      content: 'Not an alarm system: without power, internet or the camera maker''s servers it sees nothing and says nothing.'
+      text_only: true
   - type: grid
     cards:
     - type: history-graph

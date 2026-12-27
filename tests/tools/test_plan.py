@@ -2,7 +2,7 @@
 generator makes of the file.
 
 The golden home ``plan`` has invented rooms on two floors (a guest room, a room without a
-thermostat, a room with only a name), lamps, a dryer and a neighbour's shape; its
+thermostat, a room with only a name), lamps, a dryer, two cameras and a neighbour's shape; its
 ``dashboard.yaml`` and ``wall.yaml`` are compared byte for byte by ``test_render_dashboard.py``.
 No real geometry is in the repository. These tests do not use Home Assistant.
 """
@@ -19,13 +19,20 @@ import yaml
 from tests.tools.parts import view
 from tools import lamps as lamp_file
 from tools import plan
-from tools.render_dashboard import DashboardError, check_dashboard, main, render_file
+from tools.render_dashboard import (
+    DashboardError,
+    check_dashboard,
+    main,
+    render_file,
+    render_plan_file,
+)
 
 GOLDEN = Path(__file__).parent / "golden"
 HOME = GOLDEN / "plan"
 REPO = Path(__file__).parents[2]
 LAMPS = ("desk_lamp", "pantry_lamp")
 MACHINES = ("dryer",)
+CAMERAS = ("door_camera", "cellar_camera")
 
 
 def _data() -> dict[str, Any]:
@@ -40,6 +47,7 @@ def _heating() -> lamp_file.Heating:
 def _parse(data: object, **options: Any) -> plan.Plan:
     lamps = options.pop("lamps", LAMPS)
     machines = options.pop("machines", MACHINES)
+    options.setdefault("cameras", CAMERAS)
     return plan.parse(data, _heating(), lamps, machines, **options)
 
 
@@ -249,12 +257,13 @@ def _validate(tmp_path: Path, text: str, *extra: str) -> subprocess.CompletedPro
 
 def test_the_command_says_valid_or_names_every_problem(tmp_path: Path) -> None:
     files = ("--lamps", str(HOME / "lamps.yaml"), "--laundry", str(HOME / "laundry.yaml"))
+    files += ("--cameras", str(HOME / "cameras.yaml"))
     valid = _validate(tmp_path, (HOME / "plan.yaml").read_text(), *files, "--edited")
     assert valid.returncode == 0, valid.stderr
     assert valid.stdout.endswith("is valid: version 2, 2 floors, 5 rooms, 2 lamps and 1 machine.\n")
     invalid = _validate(tmp_path, (HOME / "plan.yaml").read_text())
     assert invalid.returncode == 1
-    assert "is not valid (2 problems):" in invalid.stderr
+    assert "is not valid (4 problems):" in invalid.stderr
     old = "version: 1\npicture: x.png\n"
     assert "not drawn any more" in _validate(tmp_path, old).stdout
     assert _validate(tmp_path, old, "--edited").returncode == 1
@@ -272,6 +281,7 @@ def _render(plan_file: Path | None = HOME / "plan.yaml", heating: Path | None = 
             lamps=HOME / "lamps.yaml",
             laundry=HOME / "laundry.yaml",
             plan=plan_file,
+            cameras=HOME / "cameras.yaml",
         )
     )
 
@@ -357,6 +367,7 @@ def test_a_plan_the_generator_cannot_use_is_refused_in_one_line(
     output.write_text("before\n")
     arguments = [str(HOME / "heating.yaml"), str(output), "--lamps", str(HOME / "lamps.yaml")]
     arguments += ["--laundry", str(HOME / "laundry.yaml")]
+    arguments += ["--cameras", str(HOME / "cameras.yaml")]
 
     assert main([*arguments, "--plan", str(source)]) == 1
 
@@ -423,6 +434,7 @@ def test_the_tv_stands_once_in_the_file() -> None:
 def test_the_command_takes_the_tv_yaml_as_the_proof_that_there_is_a_tv(tmp_path: Path) -> None:
     text = yaml.safe_dump(_with_tv())
     other = ["--lamps", str(HOME / "lamps.yaml"), "--laundry", str(HOME / "laundry.yaml")]
+    other += ["--cameras", str(HOME / "cameras.yaml")]
     tv_file = tmp_path / "tv.yaml"
     tv_file.write_text("version: 1\n", encoding="utf-8")
 
@@ -432,3 +444,164 @@ def test_the_command_takes_the_tv_yaml_as_the_proof_that_there_is_a_tv(tmp_path:
     assert without.returncode == 1
     assert "no tv.yaml" in without.stderr
     assert with_it.returncode == 0, with_it.stderr
+
+
+# --- The cameras (work package 114) ---------------------------------------------------------------
+
+
+def _placed_cameras(*cameras: Any) -> dict[str, Any]:
+    """The golden plan with exactly these cameras, all on its first floor."""
+    data = _data()
+    del data["floors"][1]["cameras"]
+    data["floors"][0]["cameras"] = list(cameras)
+    return data
+
+
+def test_a_camera_is_placed_by_its_id_and_only_where_there_is_a_cameras_yaml() -> None:
+    ground, cellar = _parse(_data()).floors
+    assert ground.cameras == (plan.Placed("door_camera", (600, 60)),)
+    assert cellar.cameras == (plan.Placed("cellar_camera", (450, 80)),)
+
+    assert _errors(_placed_cameras({"id": "door_camera", "at": [600, 60]}), cameras=None) == [
+        'Floor "ground", field "cameras": the home has no cameras.yaml, so there is nothing to '
+        "place; leave it out."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("camera", "said"),
+    [
+        ("door_camera", 'field "cameras[0]": must be a mapping with id and at'),
+        ({"at": [600, 60]}, 'field "cameras[0].id": must be an id'),
+        ({"id": "door_camera"}, 'field "cameras[0].at": must be a point'),
+        ({"id": "door_camera", "at": [-900, 60]}, "lies outside the floor's view_box"),
+        (
+            {"id": "door_camera", "at": [600, 60], "live": "camera.x"},
+            'field "cameras[0].live": is not a known field',
+        ),
+        (
+            {"id": "gone_camera", "at": [600, 60]},
+            '"gone_camera" is not a camera of cameras.yaml; its cameras are: "door_camera", '
+            '"cellar_camera"',
+        ),
+    ],
+)
+def test_a_wrong_camera_is_named(camera: object, said: str) -> None:
+    (error,) = _errors(_placed_cameras(camera))
+    assert said in error
+
+
+def test_a_camera_stands_once_in_the_file() -> None:
+    data = _data()
+    data["floors"][1]["cameras"][0]["id"] = "door_camera"
+
+    assert _errors(data) == [
+        'Floor "cellar", field "cameras[0].id": "door_camera" is already placed by floor '
+        '"ground", cameras[0].'
+    ]
+
+
+def test_the_command_takes_the_cameras_of_the_cameras_yaml(tmp_path: Path) -> None:
+    text = (HOME / "plan.yaml").read_text()
+    other = ["--lamps", str(HOME / "lamps.yaml"), "--laundry", str(HOME / "laundry.yaml")]
+    fewer = yaml.safe_load((HOME / "cameras.yaml").read_text())
+    del fewer["cameras"][1]
+    one = tmp_path / "cameras.yaml"
+    one.write_text(yaml.safe_dump(fewer))
+
+    without = _validate(tmp_path, text, *other)
+    removed = _validate(tmp_path, text, *other, "--cameras", str(one))
+
+    assert without.returncode == removed.returncode == 1
+    assert "no cameras.yaml" in without.stderr
+    assert '"cellar_camera" is not a camera of cameras.yaml' in removed.stderr
+
+
+OCCUPIED = "binary_sensor.cave_home_occupied"
+PAUSE = "input_boolean.cave_camera_pause"
+
+
+def test_a_cameras_button_has_its_states_from_the_ids_the_files_name() -> None:
+    card = _cards(_render())[0]
+    ((door,), (cellar,)) = (floor["cameras"] for floor in card["floors"])
+
+    detection = "switch.door_camera_motion_detection"
+    assert door == {
+        "name": "Door camera",
+        "at": [600, 60],
+        "live": "camera.door_camera_live_view",
+        "states": [
+            {
+                "state": "not_reachable",
+                "word": "not reachable",
+                "when": [["device_tracker.door_camera", "not_home"]],
+            },
+            {"state": "watching", "word": "watching", "when": [[detection, "on"]]},
+            {"state": "paused", "word": "paused", "when": [[detection, "off"], [PAUSE, "on"]]},
+            {"state": "not_watching", "word": "not watching", "when": [[detection, "off"]]},
+            {"state": "not_reachable", "word": "not reachable"},
+        ],
+    }
+    # Without `live` nothing to open, without `network` no tracker, as on the camera's own card.
+    assert "live" not in cellar
+    assert [state["state"] for state in cellar["states"]] == [
+        "watching",
+        "paused",
+        "not_watching",
+        "not_reachable",
+    ]
+
+
+def test_only_the_neon_looks_plan_hides_a_camera_while_somebody_is_home(tmp_path: Path) -> None:
+    """As the camera's cards: always on More, on the wall only while nobody is home or while it
+    still watches."""
+    output = tmp_path / "heating.yaml"
+    arguments = [str(HOME / "heating.yaml"), str(output)]
+    for name in ("lamps", "laundry", "cameras", "plan"):
+        arguments += [f"--{name}", str(HOME / f"{name}.yaml")]
+    assert main(arguments) == 0
+
+    def cameras(card: dict[str, Any]) -> list[dict[str, Any]]:
+        return [camera for floor in card["floors"] for camera in floor["cameras"]]
+
+    tab = _cards(yaml.safe_load(output.read_text()))[0]
+    alone = yaml.safe_load((tmp_path / "floor_plan.yaml").read_text())["views"][0]["cards"][0]
+    neon = yaml.safe_load((tmp_path / "neon.yaml").read_text())["views"][1]["cards"][0]
+    assert [camera.get("shown_while") for camera in cameras(tab) + cameras(alone)] == [None] * 4
+    assert [camera["shown_while"] for camera in cameras(neon)] == [
+        [[OCCUPIED, "off"], ["switch.door_camera_motion_detection", "on"]],
+        [[OCCUPIED, "off"], ["switch.cellar_camera_motion_detection", "on"]],
+    ]
+
+
+def test_without_the_key_the_cameras_change_nothing_on_the_plan(tmp_path: Path) -> None:
+    data = _data()
+    for floor in data["floors"]:
+        del floor["cameras"]
+    source = tmp_path / "plan.yaml"
+    source.write_text(yaml.safe_dump(data))
+    files = {"lamps": HOME / "lamps.yaml", "laundry": HOME / "laundry.yaml", "plan": source}
+
+    with_them = render_plan_file(HOME / "heating.yaml", cameras=HOME / "cameras.yaml", **files)
+
+    assert with_them == render_plan_file(HOME / "heating.yaml", **files)
+    assert "cameras" not in with_them
+
+
+def test_the_buttons_words_are_those_of_the_file_language() -> None:
+    text = render_plan_file(
+        HOME / "heating.yaml",
+        lamps=HOME / "lamps.yaml",
+        laundry=HOME / "laundry.yaml",
+        cameras=HOME / "cameras.yaml",
+        plan=HOME / "plan.yaml",
+        language="de",
+    )
+    (card,) = yaml.safe_load(text)["views"][0]["cards"]
+
+    assert [state["word"] for state in card["floors"][1]["cameras"][0]["states"]] == [
+        "beobachtet",
+        "pausiert",
+        "beobachtet nicht",
+        "nicht erreichbar",
+    ]

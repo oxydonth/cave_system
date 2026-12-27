@@ -8,13 +8,18 @@ here imports Home Assistant.
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from cave_ops.runner import Result
+
 CONTAINER = ["docker", "compose", "run"]
 GENERATOR = "/cave/tools/render_dashboard.py"
 VALIDATOR = "/cave/tools/plan.py"
+REAL_VALIDATOR = Path(__file__).resolve().parents[2] / "tools" / "plan.py"
 LAMPS_VALIDATOR = "/cave/tools/lamps.py"
 HEAD = "0123456789abcdef0123456789abcdef01234567"
 HEATING = (
@@ -257,3 +262,97 @@ def test_the_plans_validator_gets_the_tv_yaml_it_is_applied_with(
     validator = next(args for args in seen if VALIDATOR in args)
     assert "--tv" in validator
     assert tv_yaml in seen[seen.index(validator) + 1]
+
+
+CAMERAS = (
+    "version: 1\ncameras:\n  - id: hall\n    name: Hall\n    motion: event.hall\n"
+    "    detection: switch.hall\n"
+)
+
+
+def test_the_plans_validator_gets_the_cameras_yaml_it_is_applied_with(
+    ctx, home, run_cave, fake_runner, fake_ha, write_token
+):
+    """At `apply` the edited file; for the check of an update and a restore the applied copy."""
+    from cave_ops import plan
+
+    write_token()
+    home.cameras.write_text(CAMERAS)
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 0, 0], seen)
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+    validator = next(args for args in seen if VALIDATOR in args)
+    assert validator[-3] == "--cameras"
+    assert seen[seen.index(validator) + 1] == (PLAN, HEATING, CAMERAS)
+
+    home.cameras.write_text("edited since\n")
+    seen.clear()
+    one_offs(fake_runner, home, [0], seen)
+    checked, _ = plan.validation_result(ctx)
+
+    assert checked.ok
+    assert seen[0][-2] == "--cameras"
+    assert seen[1] == (PLAN, HEATING, CAMERAS)
+
+
+@pytest.fixture
+def real_validator(home, fake_runner, monkeypatch):
+    """The plan's validator is the real ``tools/plan.py``, run on the files the command staged."""
+    fake_runner.on(CONTAINER)
+    fake = fake_runner.run
+
+    def run(args, **options):
+        answer = fake(args, **options)
+        if VALIDATOR not in args:
+            return answer
+        config = str(home.ha_config)
+        given = [
+            config + arg.removeprefix("/config") if arg.startswith("/config/") else arg
+            for arg in args[list(args).index(VALIDATOR) + 1 :]
+        ]
+        done = subprocess.run(
+            [sys.executable, "-I", str(REAL_VALIDATOR), *given],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        out, err = (text.replace(config, "/config") for text in (done.stdout, done.stderr))
+        return Result(tuple(args), done.returncode, out, err)
+
+    monkeypatch.setattr(fake_runner, "run", run)
+
+
+@pytest.mark.usefixtures("real_validator")
+@pytest.mark.parametrize("change", ["the file", "one camera"])
+def test_a_camera_taken_out_while_the_plan_still_places_it_changes_nothing(
+    home, run_cave, fake_runner, fake_ha, write_token, change
+):
+    """As for a machine or the TV."""
+    write_token()
+    home.cameras.write_text(CAMERAS)
+    home.plan.write_text(PLAN + "    cameras: [{id: hall, at: [20, 20]}]\n")
+    result = run_cave("apply")
+    assert result.code == 0, result.err
+    applied = [home.plan_applied.read_bytes(), home.cameras_applied.read_bytes()]
+
+    if change == "the file":
+        home.cameras.unlink()
+        said = 'field "cameras": the home has no cameras.yaml, so there is nothing to place'
+    else:
+        home.cameras.write_text(CAMERAS.replace("id: hall", "id: door"))
+        said = '"hall" is not a camera of cameras.yaml; its cameras are: "door"'
+    calls = len(fake_runner.calls)
+    refused = run_cave("apply")
+
+    assert refused.code == 1
+    assert said in refused.err
+    assert "Nothing was changed" in refused.err
+    assert [home.plan_applied.read_bytes(), home.cameras_applied.read_bytes()] == applied
+    assert not any(GENERATOR in call.args for call in fake_runner.calls[calls:])
+
+    home.plan.write_text(PLAN)
+    assert run_cave("apply").code == 0
+    assert home.cameras_applied.exists() == (change != "the file")

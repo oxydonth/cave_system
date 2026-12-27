@@ -304,11 +304,11 @@ PLAN = Integration(
     edited=lambda paths: paths.plan,
     applied=lambda paths: paths.plan_applied,
     demo_source=Path("sim") / "demo" / "plan.yaml",
-    # It places the heating's rooms, the lamps, the machines and the TV.
+    # It places the heating's rooms, the lamps, the machines, the TV and the cameras.
     validate=_validator("plan", with_heating=True),
     validation_result=_result("plan"),
     store_applied=_store("plan"),
-    needs=("lamps", "laundry", "tv"),
+    needs=("lamps", "laundry", "tv", "cameras"),
     stay="the plan's rooms stay",
     note=lambda ctx: cast("str | None", _module("plan").note(ctx)),
     generator_flag="--plan",

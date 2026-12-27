@@ -1578,33 +1578,69 @@ def remote_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
 # The indoor camera (work package 74, concept section 20). A tile cannot say "watching", so each
 # camera is a markdown card that does; a tap opens Home Assistant's own live view. Nothing here
 # names a picture: no card asks for one before the tap.
-CAMERA_LINE = """\
-**{{ @NAME@ }}**: {% @GONE@if is_state(@SWITCH@, 'on') -%}
-@camera_watching@
-{%- elif is_state(@SWITCH@, 'off') and is_state('input_boolean.cave_camera_pause', 'on') -%}
-@camera_paused_state@
-{%- elif is_state(@SWITCH@, 'off') -%}
-@camera_not_watching@
-{%- else -%}
-@camera_not_reachable@
-{%- endif %}
-"""
+CameraState = tuple[str, tuple[tuple[str, str], ...]]
+CAMERA_STATES: tuple[CameraState, ...] = (
+    # A camera off the network is not reachable whatever its switch still says.
+    ("not_reachable", (("network", "not_home"),)),
+    ("watching", (("detection", "on"),)),
+    ("paused", (("detection", "off"), ("pause", "on"))),
+    ("not_watching", (("detection", "off"),)),
+    ("not_reachable", ()),
+)
+"""What a camera is and when: the first of these whose every condition holds, each a part of the
+camera and its state. The camera's card and its button on the floor plan are both made from this
+table; the wall card has the rule in its own code, and a test compares the two."""
+CAMERA_WORDS = {
+    "not_reachable": "camera_not_reachable",
+    "watching": "camera_watching",
+    "paused": "camera_paused_state",
+    "not_watching": "camera_not_watching",
+}
+"""The text of each."""
+
+
+def camera_states(camera: camera_file.Camera) -> list[CameraState]:
+    """``CAMERA_STATES`` with this camera's entities, without what it has no entity for."""
+    entities = {
+        "network": camera.network,
+        "detection": camera.detection,
+        "pause": camera_file.PAUSE,
+    }
+    return [
+        (kind, tuple((str(entities[part]), state) for part, state in when))
+        for kind, when in CAMERA_STATES
+        if all(entities[part] is not None for part, _ in when)
+    ]
+
+
+def _camera_words(camera: camera_file.Camera) -> str:
+    """The template that says what the camera is."""
+
+    def holds(entity: str, state: str) -> str:
+        name = f"'{entity}'" if entity == camera_file.PAUSE else json.dumps(entity)
+        return f"is_state({name}, '{state}')"
+
+    words = ""
+    for kind, when in camera_states(camera):
+        test = " and ".join(holds(*one) for one in when)
+        opening = ("{%- elif " if words else "{% if ") + test if when else "{%- else"
+        words += f"{opening} -%}}\n@{CAMERA_WORDS[kind]}@\n"
+    return words + "{%- endif %}\n"
+
+
+def _away_or_watching(camera: camera_file.Camera) -> tuple[tuple[str, str], ...]:
+    """When the start view, the wall and the neon look show a camera: while one of these holds.
+    Nobody is home, or its detection is on although somebody is, so that a camera that could not
+    be switched off is not hidden (rules C3 and C8)."""
+    return ((OCCUPIED, "off"), (camera.detection, "on"))
 
 
 def camera_card(camera: camera_file.Camera) -> Card:
     """One camera: its name, whether its detection is watching, and, with ``live``, a tap to Home
     Assistant's own view of the live picture."""
-    # With ``network``, a camera off the network is not reachable whatever its switch still says.
-    gone = (
-        ""
-        if camera.network is None
-        else f"if is_state({json.dumps(camera.network)}, 'not_home') -%}}\n"
-        "@camera_not_reachable@\n{%- el"
-    )
     content = _fill(
-        CAMERA_LINE.replace("@GONE@", gone),
+        "**{{ @NAME@ }}**: " + _camera_words(camera),
         NAME=json.dumps(markdown_text(camera.name), ensure_ascii=False),
-        SWITCH=json.dumps(camera.detection),
     )
     card: Card = {"type": "markdown", "content": content}
     if camera.live is None:
@@ -1642,9 +1678,7 @@ def camera_cards(cameras: Sequence[camera_file.Camera]) -> list[Card]:
 
 
 def away_camera_cards(cameras: Sequence[camera_file.Camera]) -> list[Card]:
-    """The cameras on the start view: each while nobody is home, and also while somebody is home
-    as long as its detection is on, so that a camera that could not be switched off is not hidden
-    (rules C3 and C8)."""
+    """The cameras on the start view, each only while ``_away_or_watching``."""
     return [
         camera_card(camera)
         | {
@@ -1652,8 +1686,8 @@ def away_camera_cards(cameras: Sequence[camera_file.Camera]) -> list[Card]:
                 {
                     "condition": "or",
                     "conditions": [
-                        {"condition": "state", "entity": OCCUPIED, "state": "off"},
-                        {"condition": "state", "entity": camera.detection, "state": "on"},
+                        {"condition": "state", "entity": entity, "state": state}
+                        for entity, state in _away_or_watching(camera)
                     ],
                 }
             ]
@@ -5829,7 +5863,7 @@ def wall_dashboard(
             {"kind": "plan", "path": f"{url}/{PLAN_PATH}"},
         ]
         card["tabs"] = tabs
-        floors = plan_card(plan, home, lamps, laundry, tv) | {
+        floors = plan_card(plan, home, lamps, laundry, tv, cameras, on_wall=True) | {
             "type": look.plan_card,
             "tabs": tabs,
         }
@@ -5860,19 +5894,39 @@ def _numbers(values: Sequence[float]) -> list[int | float]:
     return [_plain(value) for value in values]
 
 
+def plan_camera(camera: camera_file.Camera, at: plan_file.Point, on_wall: bool) -> Card:
+    """A camera's button on the floor plan: what it can be, in words and with the conditions of
+    the camera's card, and what a tap opens (nothing without ``live``, as on that card). On the
+    neon look, a wall's screen, it is there only while the wall card shows the camera."""
+    found: Card = {"name": camera.name, "at": _numbers(at)}
+    if camera.live is not None:
+        found["live"] = camera.live
+    found["states"] = [
+        {"state": kind, "word": _t(CAMERA_WORDS[kind])}
+        | ({"when": [list(one) for one in when]} if when else {})
+        for kind, when in camera_states(camera)
+    ]
+    if on_wall:
+        found["shown_while"] = [list(one) for one in _away_or_watching(camera)]
+    return found
+
+
 def plan_card(
     plan: plan_file.Plan,
     home: Home,
     lamps: lamp_file.Lamps | None = None,
     laundry: Laundry | None = None,
     tv: tv_file.Tv | None = None,
+    cameras: camera_file.Cameras | None = None,
+    on_wall: bool = False,
 ) -> Card:
     """The plan card's configuration: the file's geometry with every entity derived from the ids
-    it names."""
+    it names. ``on_wall`` for the neon look's plan (``plan_camera``)."""
     heated = {room.id: room for room in home.rooms}
     watched = {room.id: room for room in home.watched_rooms}
     lit = {lamp.id: lamp for lamp in (lamps.lamps if lamps is not None else ())}
     washed = {machine.id: machine for machine in (laundry.machines if laundry is not None else ())}
+    seen = {camera.id: camera for camera in (cameras.cameras if cameras is not None else ())}
     floors: list[Card] = []
     for floor in plan.floors:
         rooms: list[Card] = []
@@ -5931,6 +5985,10 @@ def plan_card(
                 "on": tv_file.ON_BUTTON,
                 "off": tv_file.OFF_BUTTON,
             }
+        if floor.cameras:
+            entry["cameras"] = [
+                plan_camera(seen[item.id], item.at, on_wall) for item in floor.cameras
+            ]
         if floor.labels:
             entry["labels"] = [
                 {"at": _numbers(item.at), "text": item.text} for item in floor.labels
@@ -5959,10 +6017,11 @@ def _plan_or_note(
     lamps: lamp_file.Lamps | None,
     laundry: Laundry | None,
     tv: tv_file.Tv | None = None,
+    cameras: camera_file.Cameras | None = None,
 ) -> Card:
     """The floor plan card; for a file of an old version, what to do about it."""
     if not plan.outdated:
-        return plan_card(plan, home, lamps, laundry, tv)
+        return plan_card(plan, home, lamps, laundry, tv, cameras)
     return {
         "type": "markdown",
         "content": _as_is(_t("plan_outdated")),
@@ -5975,11 +6034,12 @@ def plan_dashboard(
     lamps: lamp_file.Lamps | None = None,
     laundry: Laundry | None = None,
     tv: tv_file.Tv | None = None,
+    cameras: camera_file.Cameras | None = None,
 ) -> dict[str, Any]:
     """The floor plan's own dashboard: the plan card alone, filling the view, or without a
     ``plan.yaml`` what is missing."""
     card = (
-        _plan_or_note(plan, home, lamps, laundry, tv)
+        _plan_or_note(plan, home, lamps, laundry, tv, cameras)
         if plan is not None
         else {"type": "markdown", "content": _as_is(_t("plan_missing"))}
     )
@@ -6001,10 +6061,11 @@ def _plan_view(
     lamps: lamp_file.Lamps | None,
     laundry: Laundry | None,
     tv: tv_file.Tv | None = None,
+    cameras: camera_file.Cameras | None = None,
 ) -> dict[str, Any]:
     """The floor plan card, with Home Assistant's map card where someone can be on a map; for a
     file of an old version, what to do about it."""
-    cards: list[Card] = [_plan_or_note(plan, home, lamps, laundry, tv)]
+    cards: list[Card] = [_plan_or_note(plan, home, lamps, laundry, tv, cameras)]
     if not plan.outdated:
         located = [
             entity
@@ -6099,7 +6160,7 @@ def build_dashboard(
     if costs is not None:
         views.append(_costs_view(costs, cooling))
     if plan is not None:
-        views.append(_plan_view(plan, home, lamps, laundry, tv))
+        views.append(_plan_view(plan, home, lamps, laundry, tv, cameras))
     views.append(
         _more_view(
             home, garage, cooling, laundry, parcels, cameras, bins, lamps, warnings, tv, pollen
@@ -6393,15 +6454,17 @@ def load_plan(
     lamps: Path | None = None,
     laundry: Path | None = None,
     tv: Path | None = None,
+    cameras: Path | None = None,
 ) -> plan_file.Plan:
     """Read and validate a ``plan.yaml`` against the ``heating.yaml`` at ``source`` and the
-    ``lamps.yaml`` and ``laundry.yaml``, if any, with the validator's own rules
-    (``tools/plan.py``). A problem is one line."""
+    ``lamps.yaml``, ``laundry.yaml``, ``tv.yaml`` and ``cameras.yaml``, if any, with the
+    validator's own rules (``tools/plan.py``). A problem is one line."""
     try:
         lit = plan_file.load_lamp_ids(lamps) if lamps is not None else None
         washed = plan_file.load_machine_ids(laundry) if laundry is not None else None
+        watching = plan_file.load_camera_ids(cameras) if cameras is not None else None
         heating = plan_file.load_heating(source)
-        return plan_file.load(path, heating, lit, washed, has_tv=tv is not None)
+        return plan_file.load(path, heating, lit, washed, has_tv=tv is not None, cameras=watching)
     except plan_file.PlanError as err:
         raise DashboardError(" ".join(err.errors)) from None
 
@@ -6432,7 +6495,7 @@ def render_file(
     cooled = load_cooling(cooling) if cooling is not None else None
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
-    placed = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
+    placed = load_plan(plan, source, lamps, laundry, tv, cameras) if plan is not None else None
     read = load_parcels(parcels) if parcels is not None else None
     mail, named = read is not None, bool(read and read.get("details_for"))
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
@@ -6489,7 +6552,7 @@ def render_wall_file(
     warned = load_dwd(dwd) if dwd is not None else False
     home = load_home(source)
     # Read for every look: a place on the plan gives the TV "Switch on" on the wall too.
-    placed = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
+    placed = load_plan(plan, source, lamps, laundry, tv, cameras) if plan is not None else None
     screen = load_tv(tv, source, placed, lamps) if tv is not None else None
     shared = load_household(household, source) if household is not None else None
     with speaking(language):
@@ -6507,15 +6570,17 @@ def render_plan_file(
     plan: Path | None = None,
     language: str = texts.ENGLISH,
     tv: Path | None = None,
+    cameras: Path | None = None,
 ) -> str:
     """The text of ``dashboards/floor_plan.yaml`` for the same files."""
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
-    placed = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
+    placed = load_plan(plan, source, lamps, laundry, tv, cameras) if plan is not None else None
     home = load_home(source)
     screen = load_tv(tv, source, placed, lamps) if tv is not None else None
+    seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
     with speaking(language):
-        return render(plan_dashboard(home, placed, lit, machines, screen), WALL_HEADER)
+        return render(plan_dashboard(home, placed, lit, machines, screen, seen), WALL_HEADER)
 
 
 def month_dashboard(home: Home, costs: bool = False, laundry: bool = False) -> dict[str, Any]:
@@ -6834,7 +6899,7 @@ def automation_files(
             files[camera_file.AUTOMATIONS_FILE] = camera_file.render_automations(items)
     if tv is not None:
         at_home = tv_file.household_of(tv_file.read_file(source))
-        floors = load_plan(plan, source, lamps, laundry, tv) if plan is not None else None
+        floors = load_plan(plan, source, lamps, laundry, tv, cameras) if plan is not None else None
         screen = tv_file.automations(
             load_tv(tv, source, floors, lamps), at_home, switched, looked, applied
         )
@@ -6939,7 +7004,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--cameras",
         type=Path,
-        help="the applied cameras.yaml: adds a card per camera, and with --automations the "
+        help="the applied cameras.yaml: adds a card per camera and the buttons of the plan's "
+        "cameras, and with --automations the "
         "automations of concept section 20",
     )
     parser.add_argument(
@@ -7066,6 +7132,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.plan),
                 language,
                 cast(Path | None, args.tv),
+                cast(Path | None, args.cameras),
             )
             month = render_month_file(
                 source,
