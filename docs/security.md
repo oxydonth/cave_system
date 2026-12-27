@@ -43,18 +43,49 @@ The map is the architecture review's
 | Home Assistant's container to the server | Besides its own state, one request directory: the server takes a request by renaming it, opens only a regular file, checks it strictly and runs nothing named in it |
 | A person's edits to the integrations | The integrations read only the applied copy, which a validator accepted |
 
+### Sources outside the system
+
+What somebody or something outside the system can write into it, and what follows from that at most.
+How each is checked is in the second table of
+[concept section 10.1](concept.md#101-what-leaves-the-home-and-what-comes-in). A package that adds a
+source, or an optional file, adds its row.
+
+| Source | Who can write to it | What it can change at most | What bounds it |
+|---|---|---|---|
+| The parcels' mailbox (`parcels.yaml`) | Whoever sends a mail to it or forwards one | The list of parcels, and its line on the TV | Known senders, closed patterns, a fixed vocabulary; it opens no link and is the condition of nothing else (P2 to P5) |
+| The calendar of the holidays (`heating.yaml`) | Whoever has the calendar, or may write to it | The holiday: rooms at the holiday temperature, and the warm-up | A title that must match, a calendar of its own, a message when one begins with somebody home, the end button, frost and mould protection as ever (H1 to H7) |
+| The calendar of the public holidays (`heating.yaml`) | Home Assistant's own Holiday integration, on the server | On a weekday the rooms follow the Sunday of their schedule | All-day events only, sixty days ahead (DO1, DO2) |
+| The bin days' calendar and the city's form (`bins.yaml`) | The city | The dates in the messages about the bins | One host, bounds on time and size, a complete calendar that agrees with the dates before it (T2, T5, T8, T10) |
+| Weather warnings and pollen (`dwd.yaml`) | The German weather service | A message, a chip and a line in two other messages | A table of codes and regions, plausible times; nothing that switches reads them (U1, U9, U11, U13 to U19) |
+| The outdoor temperature and the forecast (`heating.yaml`) | Met.no, or a sensor of the home | The season: the heating goes off for summer | A sustained warm spell, a reading that is not old, a change by hand that holds, frost protection of the thermostats (section 5.7) |
+| The camera maker's cloud (`cameras.yaml`) | The maker, and whoever has the account | A message about a movement; the system switches its detection there | A movement decides nothing else and never counts as somebody home (C5 to C7) |
+| The TV and its app for messages (`tv.yaml`) | The TV; the app takes messages from every device on the home network | A title on the dashboards; the lamp that a film dims | Titles are cut and shown as text, the TV decides nothing about who is home (F4, F6, F13); the screen shows only a closed list of texts of this system (F14) |
+| The Wi-Fi's list of devices (`heating.yaml`) | Whoever joins the Wi-Fi | One question a day, whether a guest is staying | It switches nothing; only listed entities count as presence (G13 to G17) |
+| The phones' app (`heating.yaml`, `garage.yaml`) | Whoever has a phone that is signed in | Who counts as at home; the answer to a message; and whatever its login may do (concept 10.1) | The phone's login, which Home Assistant can end; the door opens by itself only under every condition of its rule (sections 5.4 and 13.4); an answer counts only for a message that was sent (15.3) |
+| The ntfy servers (`CAVE_ALERT_URL`, `CAVE_SILENCE_URL`, the plug's script) | Whoever knows the topic | What the ntfy app shows; nothing in the system | A long random topic or a token; of an answer only two values are used (section 10) |
+| The lamps' remote and plugs (`lamps.yaml`) | Whoever has the remote, or the plugs' password | The lamps | The remote's key, the plugs' password; a lamp is never the garage door (B4, B6) |
+| The door's relay and contact (`garage.yaml`) | Whoever has the relay's password | The door | A password, no cloud; the rules sit in the controller (sections 13.3 and 13.4) |
+| The air conditioner (`cooling.yaml`) | Whoever has the unit's key or stands at it | What the unit does | The key; a change at the unit holds for a bounded time (section 14.3) |
+| The plugs of the machines (`laundry.yaml`) | Whoever has the plugs' password | The laundry's messages | The laundry only reads and never switches a plug (L1) |
+| The allocators' radio and their readings (`costs.yaml`) | Every transmitter in range; whoever types a reading | The costs shown | Only the flat's own numbers with their key, plausible readings; the costs write nothing to the heating (K1) |
+| Batteries' levels (`batteries.yaml`) | The devices | A message and a list | It only reads |
+| The shopping list and the appointments (`household.yaml`) | Everybody with a login; for an appointment whoever may write to the calendar or send an invitation to it | An entry or an appointment on the dashboards; a picture in a note is fetched by the browser | Shown as text, nothing on the wall unless the file says so, no calendar of the heating; it decides nothing (section 24) |
+| The floor plan (`plan.yaml`) | Nobody but the household | What the page shows | It has no source outside |
+
 ## What the design trusts
 
 | Trusted | Source |
 |---|---|
 | Every logged-in user with the heating | The owner's decision; concept section 10 |
 | Every logged-in user with the garage door | By design, concept section 10 |
+| Every logged-in user with every other entity: cooling, lamps, the TV, the camera's live picture | By design, concept section 10.1: Home Assistant has no rights per entity |
 | Home Assistant and Zigbee2MQTT with the Zigbee topics and the discovery prefix they share | By design, concept section 10 |
 | The server's service user, like root | By design, [operations.md](operations.md), "What this means for security" |
 | Home Assistant's container, like root, where the owner links the Bluetooth override | By design, concept section 10 |
 | The owner's account at GitHub | It is protected by its own login ([your checklist](hardware-acceptance.md#security)) |
 
-Which service outside the home learns what is listed in concept section 10.
+Which service outside the home learns what is listed in
+[concept section 10.1](concept.md#101-what-leaves-the-home-and-what-comes-in).
 
 Which services of the integrations require an administrator is the table
 `security/service-access.yaml`; a test compares it with the code. The table also holds the actions

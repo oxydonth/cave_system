@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, CoreState, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
@@ -197,7 +197,10 @@ class PollenRuntime:
         return remove
 
     @callback
-    def _on_started(self, _hass: HomeAssistant) -> None:
+    def _on_started(self, hass: HomeAssistant) -> None:
+        if hass.state is not CoreState.running:  # the event alone is no start: wait for it
+            self._unsubs.append(async_at_started(hass, self._on_started))
+            return
         self._started = True
         self._request_step()
 

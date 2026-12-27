@@ -1299,8 +1299,9 @@ class Bootstrap:
     ) -> None:
         """Remove Home Assistant's own discovery of the box in .env, and only of that box.
 
-        Home Assistant runs on the host network and finds a FRITZ!Box by SSDP by itself, often
-        before the first bootstrap, and shows it under Settings, Devices & services as
+        homeassistant/configuration.yaml leaves SSDP out, but some integrations an owner may add
+        bring it with them (those of several televisions and loudspeakers). Home Assistant then
+        finds a FRITZ!Box by itself and shows it under Settings, Devices & services as
         "Discovered". The flow the bootstrap starts sets no unique ID (fritzbox/config_flow.py
         and fritz/config_flow.py, async_step_user), so Home Assistant does not end that discovery
         when the entry is made, and setting it up as well would make a second entry for the same

@@ -1533,14 +1533,14 @@ def newest(api: Any, radiator: str) -> float:
         return 0.0
 
 
-def test_readings_from_the_dashboard_and_the_notification_change_the_costs(home: Home) -> None:
-    """Concept section 15.10: ``./cave demo`` applied ``sim/demo/costs.yaml`` with four
-    allocators and one bill. A reading entered through the dashboard's form and one answered to
-    the phone notification's action reach the costs, sent as the frontend and the companion app
-    send them. Each reading is the radiator's newest plus a little, so that a demo whose state
-    holds readings from an earlier run passes too. The fourth allocator, the hall's, is received
-    by radio: its reading of today is there first, so that every radiator has a reading in this
-    period and the costs are priced."""
+def test_readings_from_the_dashboard_change_the_costs(home: Home) -> None:
+    """Concept section 15.10: ``./cave demo`` applied ``sim/demo/costs.yaml`` with four allocators
+    and one bill. A reading entered through the dashboard's form reaches the costs, sent as the
+    frontend sends it. An answer from a phone does not, because no phone was asked here; one that
+    was is in tests/fritz_home/test_costs.py. Each reading is the radiator's newest plus a little,
+    so that a demo whose state holds readings from an earlier run passes too. The fourth allocator,
+    the hall's, is received by radio: its reading of today is there first, so that every radiator
+    has a reading in this period and the costs are priced."""
     api, wait_until = home.api, home.wait_until
     radio_reading_of_today(home)
     # A reading of every radiator a few minutes ago, so that this period has a start for each.
@@ -1577,24 +1577,23 @@ def test_readings_from_the_dashboard_and_the_notification_change_the_costs(home:
         "dashboard"
     )
 
-    # Through the phone notification's text field, as the companion app reports the answer.
+    # An answer to a phone notification that was never sent, as the companion app would report it.
+    # Recorded, it would be higher than the reading after it, which would then be refused.
     month = datetime.now(UTC).strftime("%Y-%m")
     api.request(
         "POST",
         "/api/events/mobile_app_notification_action",
         {
             "action": f"CAVE_COSTS_READING:bedroom_wall|{month}",
-            "reply_text": str(int(start["bedroom_wall"] + 30)),
+            "reply_text": str(int(start["bedroom_wall"] + 40)),
         },
     )
-    wait_until(
-        lambda: newest(api, "bedroom_wall") == start["bedroom_wall"] + 30,
-        "the reading answered to the notification",
-        30,
+    api.call_service(
+        "cave_costs",
+        "record_reading",
+        {"radiator": "bedroom_wall", "value": start["bedroom_wall"] + 30},
     )
-    assert api.get_state("sensor.cave_costs_bedroom_wall_reading")["attributes"]["source"] == (
-        "phone"
-    )
+    assert newest(api, "bedroom_wall") == start["bedroom_wall"] + 30
     api.call_service(
         "cave_costs",
         "record_reading",

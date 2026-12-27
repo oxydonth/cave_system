@@ -125,6 +125,7 @@ table, then this page.
 | {more} more room is dry too. | Auch {more} weiterer Raum ist trocken. |
 | {more} more rooms are dry too. | Auch {more} weitere Räume sind trocken. |
 | The air has been dry for days: {rooms}.{more} When it is cold outside, air only briefly, with the window wide open: long airing makes the rooms drier. A degree cooler, or laundry drying in the room, raises the humidity a little. | Seit Tagen ist die Luft trocken: {rooms}.{more} Lüfte bei Kälte nur kurz und mit weit geöffnetem Fenster: Langes Lüften macht die Räume trockener. Ein Grad weniger oder Wäsche, die im Raum trocknet, erhöht die Feuchte etwas. |
+| Somebody is home, but the rooms are being kept cooler. If you do not want that, end it on the heating dashboard under "More". | Es ist jemand zu Hause, aber die Räume werden kühler gehalten. Möchtest du das nicht, beende es im Heizungs-Dashboard unter „Mehr“. |
 | The rooms follow their schedule again. | Die Räume folgen wieder ihrem Zeitplan. |
 | The warm-up has begun. | Das Aufheizen hat begonnen. |
 | Guest mode | Gastmodus |
@@ -439,6 +440,7 @@ table, then this page.
 | {request} Its last reading is from {day}. | {request} Letzte Ablesung am {day}. |
 | Not recorded: {why}. {message} | Nicht gespeichert: {why}. {message} |
 | {name}: {reason}. Confirm or correct it on the costs view. | {name}: {reason}. Bestätige oder korrigiere den Wert in der Kostenansicht. |
+| {name}: not recorded, because the value is there already or the phone was not asked for it. See the costs view. | {name}: Nicht gespeichert, weil der Wert schon da ist oder das Handy nicht danach gefragt wurde. Siehe Kostenansicht. |
 | {name}: a reference date lies between this reading and the one before. Enter the reference-date value, the one the display shows after "M". | {name}: Zwischen dieser und der letzten Ablesung liegt ein Stichtag. Gib den Stichtagswert ein (den das Display nach „M“ zeigt). |
 | {name}: the reading after the reference date ({days}) needs the reference-date value, the one the display shows after "M". Enter it with the form on the costs view: [Enter it]\({path}). | {name}: Für die Ablesung nach dem Stichtag ({days}) fehlt der Stichtagswert (den das Display nach „M“ zeigt). Gib ihn im Formular der Kostenansicht ein: [Eingeben]\({path}). |
 | Note the current value of each allocator (the value without a letter, shown for two seconds) and enter it on the costs view: [Enter the readings]\({path}). {lines} | Lies den aktuellen Wert jedes Heizkostenverteilers ab (den Wert ohne Buchstaben, zwei Sekunden sichtbar) und gib ihn in der Kostenansicht ein: [Werte eingeben]\({path}). {lines} |

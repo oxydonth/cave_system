@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import persistent_notification as pn
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -593,4 +594,19 @@ async def test_a_sensor_of_the_file_that_is_unknown_is_named_in_the_log(
 ) -> None:
     await home.start()
 
+    assert "sensor.hall_motion_battery, which is unknown" in caplog.text
+
+
+async def test_nothing_is_read_before_home_assistant_has_started(
+    home: Home, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The core's state says whether it has, not the event."""
+    home.hass.set_state(CoreState.starting)
+    await home.start()
+    home.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await home.hass.async_block_till_done()
+    assert "which is unknown" not in caplog.text
+    home.hass.set_state(CoreState.running)
+    home.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await home.hass.async_block_till_done()
     assert "sensor.hall_motion_battery, which is unknown" in caplog.text

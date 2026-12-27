@@ -338,6 +338,10 @@ async def test_the_mailbox_is_read_once_home_assistant_has_started(
     home.hass.bus.async_fire("imap_content", {"entry_id": home.entry.entry_id, "uid": "1"})
     await home.settle()
     assert home.parcels() == ("0", "ok")
+    # The event alone is no start.
+    home.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await home.settle()
+    assert home.parcels() == ("0", "ok")
     home.hass.set_state(CoreState.running)
     home.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
     await home.settle()

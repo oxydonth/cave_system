@@ -258,12 +258,41 @@ async def test_an_old_requests_later_and_typed_value_still_work(home: Home) -> N
 async def test_later_on_an_old_request_is_answered_also_while_the_one_message_is_out(
     home: Home,
 ) -> None:
+    await begin(home, summary="")
+    await home.at("09:05")  # January's, one for each radiator
+    await home.helper("10:30")
+    home.relay.posts.clear()
+    await home.at("09:05", 32)
+    await home.chosen("10:30", 32)
+    await press(home, "CAVE_COSTS_LATER:bedroom_wall|2026-01")
+    await home.at("13:40", 32)
+    assert [p["data"]["tag"] for p in asked(home)] == [ID, "cave_costs_bedroom_wall"]
+
+
+async def test_an_older_request_is_answered_while_the_one_message_is_out(home: Home) -> None:
+    """January's request of the radiator's own is still on the phone in February."""
+    await begin(home, summary="")
+    await home.at("09:05")
+    await home.helper("10:30")
+    await home.at("09:05", 32)
+    await home.chosen("10:30", 32)
+    assert [p["data"]["tag"] for p in asked(home)][-1] == ID
+    await press(home, "CAVE_COSTS_READING:living_window|2026-01", "100")
+    assert home.hass.states.get("sensor.cave_costs_living_window_reading").state == "100.0"
+    assert listed(home) == ["Schlafzimmer", "Bad"]
+
+
+async def test_the_one_message_asks_for_each_radiator_it_stands_for(home: Home) -> None:
+    """An answer counts as one to a radiator's own request; a month it did not ask for does not."""
     await begin(home)
+    await press(home, "CAVE_COSTS_READING:living_window|2026-01", "100")
+    assert home.hass.states.get("sensor.cave_costs_living_window_reading").state == "unknown"
     await home.at("09:05")
     await home.chosen("10:30")
-    await press(home, "CAVE_COSTS_LATER:bedroom_wall|2025-12")
-    await home.at("13:40")
-    assert [p["data"]["tag"] for p in asked(home)] == [ID, "cave_costs_bedroom_wall"]
+    await press(home, "CAVE_COSTS_READING:living_window|2026-02", "100")
+    assert home.hass.states.get("sensor.cave_costs_living_window_reading").state == "unknown"
+    await press(home, "CAVE_COSTS_READING:living_window|2026-01", "100")
+    assert home.hass.states.get("sensor.cave_costs_living_window_reading").state == "100.0"
 
 
 @pytest.mark.parametrize("value", ["", "unknown", "22:00", "05:59"])
@@ -364,7 +393,7 @@ async def test_the_waiting_requests_list_is_not_stored_where_an_earlier_release_
     assert listed(home) == ["Schlafzimmer", "Bad"]
     assert home.waiting() == [TEXT]
     await read(home, "bedroom_wall", "bathroom_towel")
-    assert set(stored(hass_storage)) == BEFORE
+    assert set(stored(hass_storage)) == BEFORE | {"asked"}
 
 
 async def test_without_the_summarys_time_the_stored_reminders_are_as_before(
@@ -373,7 +402,7 @@ async def test_without_the_summarys_time_the_stored_reminders_are_as_before(
     await begin(home, summary="")
     await home.at("09:05")
     await read(home, "living_window")
-    assert set(stored(hass_storage)) == BEFORE
+    assert set(stored(hass_storage)) == BEFORE | {"asked"}
 
 
 async def test_a_radiator_new_to_the_month_joins_the_request_that_is_out(home: Home) -> None:

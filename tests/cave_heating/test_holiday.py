@@ -335,6 +335,126 @@ def test_the_warmups_notification_says_nothing_of_a_holiday_or_a_time(
     assert [written(note.message, language) for language in ("en", "de")] == [english, german]
 
 
+BEGUN = (
+    "Somebody is home, but the rooms are being kept cooler. If you do not want that, "
+    'end it on the heating dashboard under "More".'
+)
+
+
+def test_a_calendar_holiday_that_begins_with_someone_home_is_told_once() -> None:
+    """H7: with where to end it; it holds all the same (H2)."""
+    holiday = _calendar(Span(START, END))
+    assert holiday.step(START - MIN, home=True) == [], "it has not begun"
+    (note,) = holiday.step(START, home=True)
+    assert (note.key, note.title, note.message) == ("holiday", "Heating", BEGUN)
+    assert written(note.message, "de") == (
+        "Es ist jemand zu Hause, aber die Räume werden kühler gehalten. Möchtest du das "
+        "nicht, beende es im Heizungs-Dashboard unter „Mehr“."
+    )
+    assert holiday.target(START) == HOLIDAY
+    assert holiday.step(START + MIN, home=True) == []
+    again = Holiday(holiday.config, ZONE)
+    again.restore(holiday.to_dict())
+    assert again.step(START + timedelta(hours=1), home=True) == [], "also not after a restart"
+    assert [note.message for note in again.step(WARMUP_FROM, home=False)] == [
+        "The warm-up has begun."
+    ], "the return is told as before"
+
+
+@pytest.mark.parametrize("home", [False, None])
+def test_one_that_begins_with_nobody_home_is_not_told_later_either(home: bool | None) -> None:
+    """Somebody who comes during the holiday did not see it begin; it is not told days later."""
+    holiday = _calendar(Span(START, END))
+    assert holiday.step(START, home=home) == []
+    assert holiday.step(START + timedelta(days=2), home=True) == []
+
+
+NIGHT = datetime(2030, 1, 9, 0, 0, tzinfo=ZONE)  # where an all-day event begins
+MORNING = NIGHT.replace(hour=8)
+
+
+def test_one_that_begins_in_the_night_is_told_at_8() -> None:
+    """H7: an all-day event begins at midnight. It acts then, and is told from 08:00 on, also
+    after a restart in the night."""
+    holiday = _calendar(Span(NIGHT, END))
+    assert holiday.step(NIGHT, home=True) == []
+    assert holiday.target(NIGHT) == HOLIDAY
+    assert holiday.next_deadline(NIGHT) == MORNING
+    again = Holiday(holiday.config, ZONE)
+    again.restore(holiday.to_dict())
+    assert again.step(NIGHT + timedelta(hours=3), home=True) == [], "nothing is known of it yet"
+    again.read((Span(NIGHT, END),), NIGHT + timedelta(hours=3))
+    assert again.step(MORNING - MIN, home=True) == []
+    assert again.next_deadline(MORNING - MIN) == MORNING
+    assert [note.message for note in again.step(MORNING, home=True)] == [BEGUN]
+    assert again.step(MORNING + MIN, home=True) == []
+    assert again.next_deadline(MORNING) == END - EARLIEST
+
+
+@pytest.mark.parametrize("home", [False, None])
+def test_one_that_began_in_the_night_is_not_told_with_nobody_home_at_8(home: bool | None) -> None:
+    holiday = _calendar(Span(NIGHT, END))
+    assert holiday.step(NIGHT, home=True) == []
+    assert holiday.step(MORNING, home=home) == []
+    assert holiday.step(MORNING + timedelta(hours=4), home=True) == [], "it is decided at 08:00"
+
+
+def test_one_that_no_longer_acts_at_8_is_not_told() -> None:
+    holiday = _calendar(Span(NIGHT, END))
+    assert holiday.step(NIGHT, home=True) == []
+    holiday.end_now(NIGHT + timedelta(hours=1))
+    assert holiday.step(MORNING, home=True) == []
+
+
+@pytest.mark.parametrize(
+    ("clock", "told"), [((21, 59), 1), ((22, 0), 0), ((23, 30), 0), ((7, 59), 0), ((8, 0), 1)]
+)
+def test_the_night_is_from_22_to_8(clock: tuple[int, int], told: int) -> None:
+    """Also for one that has run for days when a version that tells it is installed."""
+    now = datetime(2030, 1, 9, *clock, tzinfo=ZONE)
+    holiday = _calendar(Span(START - timedelta(days=3), END))
+    assert len(holiday.step(now, home=True)) == told
+    if not told:
+        morning = datetime(2030, 1, 9 + (clock[0] >= 22), 8, 0, tzinfo=ZONE)
+        assert holiday.next_deadline(now) == morning
+        assert len(holiday.step(morning, home=True)) == 1
+
+
+def test_the_dashboards_holiday_is_not_told_as_it_begins() -> None:
+    """Whoever switched it on knows. One from the calendar under it is told when it takes over."""
+    holiday = _armed()
+    holiday.spans = (Span(START, END),)
+    assert holiday.step(START, home=True) == []
+    holiday.armed = False
+    assert [note.message for note in holiday.step(START + MIN, home=True)] == [BEGUN]
+
+
+def test_a_calendar_holiday_that_waited_is_told_when_it_begins_to_act() -> None:
+    """G6 of section 5.19: guest mode holds it back, so nothing begins and nothing is told."""
+    holiday = _calendar(Span(START, END))
+    holiday.waiting = True
+    assert holiday.step(START, home=True) == []
+    holiday.waiting = False
+    assert [note.message for note in holiday.step(START + MIN, home=True)] == [BEGUN]
+
+
+def test_a_calendar_holiday_first_seen_in_its_warmup_only_tells_the_warmup() -> None:
+    holiday = _calendar(Span(START, END))
+    assert [note.message for note in holiday.step(WARMUP_FROM, home=True)] == [
+        "The rooms follow their schedule again."
+    ]
+
+
+def test_a_calendar_holiday_is_told_again_only_when_its_end_moves() -> None:
+    """It is known by its end (H5): an event merged into its start changes nothing."""
+    holiday = _calendar(Span(START, END))
+    assert len(holiday.step(START, home=True)) == 1
+    holiday.read((Span(START - timedelta(days=1), END),), START + MIN)
+    assert holiday.step(START + MIN, home=True) == []
+    holiday.read((Span(START, END + timedelta(days=1)),), START + 2 * MIN)
+    assert len(holiday.step(START + 2 * MIN, home=True)) == 1
+
+
 def test_someone_home_during_the_warmup_ends_the_holiday_for_good() -> None:
     """H5: each room returns to its schedule; nobody home again later changes nothing."""
     holiday = _armed()
@@ -721,6 +841,7 @@ def test_everything_set_survives_a_restart() -> None:
     holiday.warmup_lead = timedelta(hours=3, minutes=30)
     holiday.done = {Span(START, END)}
     holiday.told = {Span(START, END)}
+    holiday.entered = {Span(START, END)}
     holiday.begun = {Span(WARMUP_FROM, END)}
     again = Holiday(holiday.config, ZONE)
     again.restore(holiday.to_dict())
@@ -762,10 +883,11 @@ def test_stored_temperatures_are_kept_as_they_were() -> None:
 
 
 def test_a_state_file_of_the_release_before_is_read() -> None:
-    """It holds a warm-up temperature, which is no more, and not that a warm-up has begun."""
+    """It holds a warm-up temperature, which is no more, and not that a holiday or a warm-up has
+    begun."""
     holiday = _armed()
     before = {**holiday.to_dict(), "warmup_temperature": 26.0, "temperature": 12.0}
-    del before["begun"]
+    del before["begun"], before["entered"]
     again = Holiday(HolidayConfig(), ZONE)
     again.restore(before)
     assert again.to_dict() == {**holiday.to_dict(), "temperature": 12.0}
@@ -781,6 +903,21 @@ def test_what_was_read_of_another_calendar_is_not_restored() -> None:
     same = Holiday(HolidayConfig(calendar="calendar.holidays"), ZONE)
     same.restore(data)
     assert same.spans == (Span(START, END),)
+
+
+def test_which_holidays_have_begun_is_forgotten_with_their_calendar_and_their_age() -> None:
+    holiday = _calendar(Span(START, END))
+    holiday.step(START, home=True)
+    holiday.configure(HolidayConfig(calendar="calendar.holidays", wait_after_end=MIN))
+    assert holiday.entered == {Span(START, END)}, "the same calendar"
+    other = Holiday(HolidayConfig(calendar="calendar.other"), ZONE)
+    other.restore(holiday.to_dict())
+    assert other.entered == set()
+    holiday.step(END + MIN + FORGET_AFTER, home=False)
+    assert holiday.entered == set()
+    holiday.entered = {Span(START, END)}
+    holiday.configure(HolidayConfig(calendar="calendar.other"))
+    assert holiday.entered == set()
 
 
 def test_holidays_long_over_are_forgotten() -> None:

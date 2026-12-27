@@ -21,15 +21,10 @@ udp [::]:5355 systemd-resolve
 tcp 127.0.0.1:8090 python3
 tcp 127.0.0.1:9418 git-daemon
 # The stack: Home Assistant on the host network, its web server on every address, zeroconf
-# (5353) and SSDP (1900) with the ports they choose, and the broker on 127.0.0.1 only
-# (compose.yaml).
+# (5353), and the broker on 127.0.0.1 only (compose.yaml).
 tcp 0.0.0.0:8123 python3
 tcp [::]:8123 python3
 udp *:5353 python3
 udp 10.0.2.15:5353 python3
 udp [fe80::5054:ff:fe12:3456]%enp0s2:5353 python3
-udp *:1900 python3
-udp 0.0.0.0:1900 python3
-udp *:ephemeral python3
-udp 0.0.0.0:ephemeral python3
 tcp 127.0.0.1:1883 docker-proxy
