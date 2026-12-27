@@ -24,6 +24,8 @@ table, then this page.
 | High humidity | Hohe Luftfeuchte |
 | Heating problem | Heizungsproblem |
 | Open dashboard | Dashboard öffnen |
+| Check not working | Prüfung gestört |
+| The check behind "%(title)s" no longer runs, so nothing new is told there. The log says why. | Die Prüfung für „%(title)s“ läuft nicht mehr, dort wird nichts Neues gemeldet. Das Protokoll nennt den Grund. |
 | %(name)s is at %(number)s %(unit)s | %(name)s: nur noch %(number)s %(unit)s |
 | %(name)s reports a low battery | %(name)s meldet eine schwache Batterie |
 | %(name)s has been unavailable for more than %(minutes)s minutes | %(name)s ist seit mehr als %(minutes)s Min. nicht erreichbar |
@@ -125,6 +127,7 @@ table, then this page.
 | {more} more room is dry too. | Auch {more} weiterer Raum ist trocken. |
 | {more} more rooms are dry too. | Auch {more} weitere Räume sind trocken. |
 | The air has been dry for days: {rooms}.{more} When it is cold outside, air only briefly, with the window wide open: long airing makes the rooms drier. A degree cooler, or laundry drying in the room, raises the humidity a little. | Seit Tagen ist die Luft trocken: {rooms}.{more} Lüfte bei Kälte nur kurz und mit weit geöffnetem Fenster: Langes Lüften macht die Räume trockener. Ein Grad weniger oder Wäsche, die im Raum trocknet, erhöht die Feuchte etwas. |
+| Somebody is home, but the rooms are being kept cooler. If you do not want that, end it on the heating dashboard under "More". | Es ist jemand zu Hause, aber die Räume werden kühler gehalten. Möchtest du das nicht, beende es im Heizungs-Dashboard unter „Mehr“. |
 | The rooms follow their schedule again. | Die Räume folgen wieder ihrem Zeitplan. |
 | The warm-up has begun. | Das Aufheizen hat begonnen. |
 | Guest mode | Gastmodus |
@@ -439,6 +442,7 @@ table, then this page.
 | {request} Its last reading is from {day}. | {request} Letzte Ablesung am {day}. |
 | Not recorded: {why}. {message} | Nicht gespeichert: {why}. {message} |
 | {name}: {reason}. Confirm or correct it on the costs view. | {name}: {reason}. Bestätige oder korrigiere den Wert in der Kostenansicht. |
+| {name}: not recorded, because the value is there already or the phone was not asked for it. See the costs view. | {name}: Nicht gespeichert, weil der Wert schon da ist oder das Handy nicht danach gefragt wurde. Siehe Kostenansicht. |
 | {name}: a reference date lies between this reading and the one before. Enter the reference-date value, the one the display shows after "M". | {name}: Zwischen dieser und der letzten Ablesung liegt ein Stichtag. Gib den Stichtagswert ein (den das Display nach „M“ zeigt). |
 | {name}: the reading after the reference date ({days}) needs the reference-date value, the one the display shows after "M". Enter it with the form on the costs view: [Enter it]\({path}). | {name}: Für die Ablesung nach dem Stichtag ({days}) fehlt der Stichtagswert (den das Display nach „M“ zeigt). Gib ihn im Formular der Kostenansicht ein: [Eingeben]\({path}). |
 | Note the current value of each allocator (the value without a letter, shown for two seconds) and enter it on the costs view: [Enter the readings]\({path}). {lines} | Lies den aktuellen Wert jedes Heizkostenverteilers ab (den Wert ohne Buchstaben, zwei Sekunden sichtbar) und gib ihn in der Kostenansicht ein: [Werte eingeben]\({path}). {lines} |
@@ -785,6 +789,7 @@ table, then this page.
 | Restored {archive} (taken {created} with {release}) into {data}. | {archive} nach {data} wiederhergestellt (erstellt {created} mit {release}). |
 | The interrupted update to {release} was abandoned: {previous} is checked out. | Das unterbrochene Update auf {release} wurde verworfen: Es gilt wieder {previous}. |
 | No copy of the .env from before was kept ({cause}). | Die bisherige .env wurde nicht aufbewahrt ({cause}). |
+| It brought back the passwords and sign-ins of the backup's day: change again what you changed in Home Assistant or on the server since, enter again what you changed at the FRITZ!Box, a device or a provider, and end a lost phone's sign-in again (docs/when-a-secret-leaks.md). | Damit gelten wieder die Passwörter und Anmeldungen vom Tag der Sicherung: Passwörter, die du seitdem in Home Assistant oder am Server geändert hast, ändere noch einmal. Passwörter, die du an der FRITZ!Box, an einem Gerät oder bei einem Anbieter geändert hast, änderst du nicht noch einmal, sondern trägst sie hier wieder ein. Beende die Anmeldung eines verlorenen Handys erneut (docs/when-a-secret-leaks.md). |
 | The state directory changed from {before} to {data}, so the host's files that name it (cave-update-request.path) now differ from the checkout's: `sudo /opt/cave/scripts/provision-host.sh` makes them agree. | Das Datenverzeichnis ist von {before} nach {data} gewechselt. Einige Dateien des Servers nennen noch das alte (cave-update-request.path). Führe `sudo /opt/cave/scripts/provision-host.sh` aus, um sie anzupassen. |
 | Variables in the archive's .env that cave does not know were left out: {names}. | Unbekannte Variablen aus der .env des Archivs wurden ausgelassen: {names}. |
 | From the archive's .env, check: {settings}. | Prüfe diese Werte, sie kommen aus der .env des Archivs: {settings}. |
@@ -862,6 +867,7 @@ table, then this page.
 | bins validator | der Mülltonnendatei |
 | batteries validator | der Batteriedatei |
 | dwd validator | der Wetterwarnungsdatei |
+| household validator | der Haushaltsdatei |
 | plan validator | der Grundrissdatei |
 | CAVE_BACKUP_KEEP={value} in .env must be a whole number of at least 1 | CAVE_BACKUP_KEEP={value} in .env muss eine ganze Zahl ab 1 sein |
 | CAVE_BACKUP_KEEP_WEEKS={value} in .env must be a whole number of at least 0 | CAVE_BACKUP_KEEP_WEEKS={value} in .env muss eine ganze Zahl ab 0 sein |
@@ -1105,6 +1111,16 @@ table, then this page.
 | Says weeks ahead which battery to buy. | Sagt Wochen vorher, welche Batterie zu kaufen ist. |
 | Battery types | Batterietypen |
 | Names each battery's type, so the forecast says what to buy. | Nennt den Typ jeder Batterie, damit die Vorschau sagt, was zu kaufen ist. |
+| Shopping list and appointments | Einkaufsliste und Termine |
+| The file for the shopping list and the appointments. | Die Datei für die Einkaufsliste und die Termine. |
+| Appointments | Termine |
+| Shows the next 7 days of named calendars, on a page of their own. | Zeigt die nächsten 7 Tage benannter Kalender auf einer eigenen Seite. |
+| Appointments on the wall | Termine an der Wand |
+| The next one of today on the wall: its time, or time and title. | Der nächste von heute an der Wand: die Uhrzeit, oder Uhrzeit und Titel. |
+| Shopping list | Einkaufsliste |
+| Shows how much is on the list, with a page that opens it. | Zeigt, wie viel auf der Liste steht, mit einer Seite, die sie öffnet. |
+| Shopping list on the wall | Einkaufsliste an der Wand |
+| The number on the wall dashboard. A tap opens the list. | Die Anzahl auf der Wandübersicht. Ein Tipp öffnet die Liste. |
 | TV | Fernseher |
 | Shows the TV's state and lets you switch it off. | Zeigt den Zustand des Fernsehers und lässt ihn ausschalten. |
 | Messages on the TV | Meldungen am Fernseher |
@@ -1345,6 +1361,12 @@ table, then this page.
 | {task}: {count} of {every} hours since {day} | {task}: {count} von {every} Stunden seit {day} |
 | due now | jetzt fällig |
 | Is it done? The count begins at zero again. | Ist es erledigt? Die Zählung beginnt wieder bei null. |
+| Shopping list | Einkaufsliste |
+| {count} to buy | {count} offen |
+| Nothing to buy | Nichts offen |
+| List not reachable. Look under Settings, Devices & services. | Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+| Appointments | Termine |
+| Calendar not reachable. Look under Settings, Devices & services. | Kalender nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
 | Parcels | Pakete |
 | ready for pickup | abholbereit |
 | could not be delivered | nicht zugestellt |
@@ -1635,6 +1657,11 @@ table, then this page.
 | UPS | UPS |
 | Amazon | Amazon |
 | No bin dates left | Keine Abholtermine mehr |
+| to buy | offen |
+| Nothing to buy | Nichts offen |
+| List not reachable. Look under Settings, Devices & services. | Liste nicht erreichbar. Sieh unter Einstellungen, Geräte & Dienste nach. |
+| Next at %s | Nächster um %s Uhr |
+| Next today, all day | Heute, ganztägig |
 | Storm | Sturm |
 | Thunderstorm | Gewitter |
 | Heavy rain | Starkregen |

@@ -355,7 +355,7 @@ def _failed(ctx: Context, title: Text, commit: str, label: str, reason: Text) ->
         # notify writes the journal line too. Only a notification that reached Home Assistant
         # counts as told: one that reached the journal alone (Home Assistant down, as it can be
         # at a boot's recovery) is tried again by the next run that fails.
-        if not notify(ctx, title, message).delivered:
+        if not notify(ctx, title, message, notification_id="cave_dashboard_failed").delivered:
             return message
         stamp.notified = commit
         save(ctx, stamp)

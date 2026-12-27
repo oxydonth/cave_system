@@ -339,3 +339,25 @@ def test_the_package_removes_the_rows_of_exactly_what_the_recorder_leaves_out() 
     ]
     assert exclude["entities"] == [PUSHING, *tv]
     assert removal["entity_id"] == tv
+
+
+async def test_the_shopping_list_and_the_calendars_leave_no_state(hass: HomeAssistant) -> None:
+    """Rules X5 and X12: a list's state is the number of its entries and a calendar's attributes
+    name the appointment, so neither is written. The action that added an entry is."""
+    bus = Bus(hass)
+    for number in range(10):
+        hass.states.async_set("todo.shopping_list", str(number), {"friendly_name": "Zz"})
+        hass.states.async_set("calendar.home", "off", {"message": f"Zz appointment {number}"})
+        hass.bus.async_fire("call_service", {"domain": "todo", "service": "add_item"})
+    hass.states.async_set("sensor.hall_temperature", "20")
+    # The older "Shopping list" integration's event, with the entry's text.
+    hass.bus.async_fire("shopping_list_updated", {"action": "add", "item": {"name": "Zz"}})
+    await hass.async_block_till_done()
+
+    assert "shopping_list_updated" in str(bus.fired)
+    assert "shopping_list_updated" not in str(bus.written)
+    written = [event for event in bus.written if "todo." in event or "calendar." in event]
+
+    assert written == []
+    assert bus.written.count("call_service") == 10
+    assert "state_changed sensor.hall_temperature" in bus.written

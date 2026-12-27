@@ -116,7 +116,7 @@ VARIABLES: tuple[Variable, ...] = (
     Variable(
         "CAVE_FRITZ_HOST",
         "",
-        "Optional: FRITZ!Box address (for example fritz.box) for the FRITZ! integrations.",
+        "Optional: the FRITZ!Box's address for the FRITZ! integrations, best its name, fritz.box.",
     ),
     Variable("CAVE_FRITZ_USER", "", "Optional: FRITZ!Box user for the FRITZ! integrations."),
     Variable(
@@ -198,8 +198,8 @@ VARIABLES: tuple[Variable, ...] = (
         "costs): <latitude>,<longitude>,<elevation in metres>, all three, for example\n"
         "52.52,13.40,34. `./cave bootstrap` rounds it to two decimals (about a kilometre) and\n"
         "to 10 m before Home Assistant stores it; Met.no then receives the rounded values about\n"
-        "once an hour, with this home's public IP address. Empty: no weather, nothing is sent.\n"
-        'See docs/install.md, "The weather location".',
+        "every three to four hours, with this home's public IP address. Empty: no weather,\n"
+        'nothing is sent. See docs/install.md, "The weather location".',
     ),
     Variable(
         "CAVE_WMBUS_RECEIVER",

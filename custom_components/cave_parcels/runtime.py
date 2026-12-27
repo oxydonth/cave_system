@@ -362,7 +362,10 @@ class ParcelsRuntime:
             self.async_request_step()
 
     @callback
-    def _on_started(self, _hass: HomeAssistant) -> None:
+    def _on_started(self, hass: HomeAssistant) -> None:
+        if hass.state is not CoreState.running:  # the event alone is no start: wait for it
+            self._unsubs.append(async_at_started(hass, self._on_started))
+            return
         self._check_people()
         self.async_request_step()
 
@@ -461,6 +464,7 @@ class ParcelsRuntime:
                 frozenset(self._hashes),
                 fetch,
                 fetch_part,
+                self.hass.async_add_executor_job,
                 first_start=not self._started,
                 now=dt_util.utcnow(),
                 zone=self._zone(),

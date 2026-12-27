@@ -18,7 +18,7 @@ from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, EVENT_STATE_CHANGED
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, State, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
@@ -373,7 +373,10 @@ class BatteriesRuntime:
             listener()
 
     @callback
-    def _on_started(self, _hass: HomeAssistant) -> None:
+    def _on_started(self, hass: HomeAssistant) -> None:
+        if hass.state is not CoreState.running:  # the event alone is no start: wait for it
+            self._unsubs.append(async_at_started(hass, self._on_started))
+            return
         self._started = True
         self._warn_unknown()
         self._sample()

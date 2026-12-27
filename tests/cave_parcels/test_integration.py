@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import Coroutine
 from datetime import timedelta
@@ -19,7 +20,8 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import async_fire_time_changed
 
-from custom_components.cave_parcels.parser import CARRIERS, STATUSES
+from custom_components.cave_parcels import reader
+from custom_components.cave_parcels.parser import CARRIERS, MAX_SOURCE, STATUSES
 
 from . import messages as m
 from .rig import CONFIG, PARCELS, SENSOR, Home, raw, server, write_applied
@@ -75,6 +77,35 @@ async def test_a_stub_of_a_text_part_is_read_from_the_html(home: Home) -> None:
     home.server.folder = [raw(stub, html=html)]
     await home.start()
     assert home.listed() == [("dhl", "out_for_delivery")]
+
+
+async def test_what_a_message_says_is_worked_out_away_from_the_event_loop(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its text and its HTML part, also one of the most that is read; the list is as ever."""
+    threads: list[tuple[str, int]] = []
+
+    def watched(name: str) -> None:
+        real = getattr(reader, name)
+
+        def called(*args: Any, **kwargs: Any) -> Any:
+            threads.append((name, threading.get_ident()))
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(reader, name, called)
+
+    for name in ("digest", "parse", "decode_part"):
+        watched(name)
+    stub = m.Mail(m.DHL, "Ihre Sendung kommt heute", "Ihr Programm zeigt kein HTML.")
+    html = f"<p>Ihre Sendungsnummer</p><p>{m.DHL_NUMBER}</p>" + "<i> </i>\n" * (MAX_SOURCE // 9)
+    home.server.folder = [raw(m.HERMES_TODAY), raw(stub, html=html)]
+    await home.start()
+    assert home.state == "2"
+    assert [name for name, _ in threads] == [
+        *("digest", "parse", "decode_part", "parse"),
+        *("digest", "parse"),
+    ]
+    assert threading.get_ident() not in {thread for _, thread in threads}
 
 
 MALFORMED = {

@@ -278,7 +278,8 @@ sudo -u cave ./cave init
 The restored `.env` holds `CAVE_OFFSITE_TO`, so from the next 04:15 the server uploads again.
 
 **8. After a theft**, before that night: make a new key (`sudo ./cave offsite --new-key`, then
-`--confirm-key`), change the passwords the old disk held, and delete at the provider, by hand,
+`--confirm-key`), change [the passwords the old disk
+held](when-a-secret-leaks.md#after-a-stolen-disk-or-backup), and delete at the provider, by hand,
 every file that was made there after the theft.
 
 The keys and rclone's settings are not part of any backup. Try steps 4 to 6 once on a spare

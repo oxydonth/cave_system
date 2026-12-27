@@ -1082,10 +1082,12 @@ def test_the_phone_gets_german_and_the_alert_english(home, alerts, fake_ha, writ
             "title": "cave: Sicherung außer Haus",
             "message": "Der Test der Sicherung außer Haus ist fehlgeschlagen: die zuletzt "
             "hochgeladene Datei liegt nicht mehr beim Anbieter.",
+            "notification_id": "cave_offsite_test_failed",
         },
         {
             "title": "cave: Sicherung außer Haus",
             "message": "Der Test der Sicherung außer Haus ist wieder erfolgreich.",
+            "notification_id": "cave_offsite_test_passes_again",
         },
     ]
     assert [body.partition("\n\n")[0] for _headline, body in alerts] == [

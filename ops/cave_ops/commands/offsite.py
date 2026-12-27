@@ -780,6 +780,7 @@ class _Night:
         """Tell the owner, in the household's language through Home Assistant and in English through
         the alert; whether it arrived, so that it is tried again if not."""
         ctx = self.ctx
-        notification = notify(ctx, TITLE, happened)
+        of_this_kind = f"cave_{headline.replace(' ', '_')}"  # a new try replaces the last one
+        notification = notify(ctx, TITLE, happened, notification_id=of_this_kind)
         sent = alert.warn_owner(ctx, "offsite", headline, happened)
         return sent.delivered if alert.configured(ctx) else notification.delivered

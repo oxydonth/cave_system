@@ -6,7 +6,8 @@ its sender, date, subject and text, never by its number.
 
 Two failures are told apart. The callables raise ``Unreachable`` when the mailbox does not
 answer: it ends the step, and the caller stores nothing. Anything else that goes wrong with one
-message leaves out that message alone. When the mailbox does not answer for one message but does
+message leaves out that message alone. What a message says is worked out through a third
+callable, ``run``, in another thread. When the mailbox does not answer for one message but does
 for another, the step ends with ``Stuck``, which names the message, so that the caller can leave
 it out after some tries.
 """
@@ -23,7 +24,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from .parser import Report, carrier_of, parse
 
@@ -40,6 +41,12 @@ AHEAD: Final = timedelta(days=2)
 
 Fetch = Callable[[int], Awaitable[Mapping[str, Any]]]
 FetchPart = Callable[[int, str], Awaitable[Mapping[str, Any]]]
+
+
+class Run(Protocol):
+    """Calls a function that waits for nothing in another thread."""
+
+    def __call__[*Ts, T](self, work: Callable[[*Ts], T], /, *args: *Ts) -> Awaitable[T]: ...
 
 
 class Unreachable(Exception):
@@ -113,28 +120,29 @@ def _html_part(message: Mapping[str, Any]) -> str | None:
     )
 
 
-async def _judge(
+def _judge(
     message: Mapping[str, Any],
-    number: int,
-    fetch_part: FetchPart,
+    part: Mapping[str, Any] | None,
     now: datetime,
     zone: tzinfo,
     details: bool,
-) -> Report | None:
+) -> tuple[Report | None, str | None]:
+    """What a message says, by its text or by ``part``, its HTML one. Without a report by its text
+    the second value names the HTML part, if it has one."""
     sender = str(message.get("sender") or "")
     sent = _sent(message.get("date"))
     if carrier_of(sender) is None or sent is None or sent > now + AHEAD:
-        return None
+        return None, None
     subject = str(message.get("subject") or "")
-    report = parse(sender, subject, str(message.get("text") or ""), sent, zone, details=details)
-    if report is None and (part := _html_part(message)) is not None:
+    text = str(message.get("text") or "") if part is None else decode_part(part)
+    report = parse(sender, subject, text, sent, zone, details=details, plain=part is None)
+    if report is None:
         # The text part may be a stub; the content is then in the HTML one only (P1).
-        html = decode_part(await fetch_part(number, part))
-        report = parse(sender, subject, html, sent, zone, details=details, plain=False)
-    if report is not None and sent > now:
+        return None, _html_part(message) if part is None else None
+    if sent > now:
         # Its days count from the written date; its place among the messages does not (P3).
         report = replace(report, sent=now, ahead=True)
-    return report
+    return report, None
 
 
 async def _answers(fetch: Fetch, number: int) -> bool:
@@ -162,6 +170,7 @@ async def read_new(
     known: frozenset[str],
     fetch: Fetch,
     fetch_part: FetchPart,
+    run: Run,
     *,
     first_start: bool,
     now: datetime,
@@ -194,7 +203,7 @@ async def read_new(
             continue
         try:
             message = await fetch(number)
-            key = digest(message)
+            key = await run(digest, message)
             if key in seen:  # the numbers shifted: a message was removed meanwhile
                 number -= 1
                 continue
@@ -202,7 +211,10 @@ async def read_new(
                 in_a_row += 1
             else:
                 in_a_row = 0
-                report = await _judge(message, number, fetch_part, now, zone, details)
+                report, html = await run(_judge, message, None, now, zone, details)
+                if html is not None:
+                    part = await fetch_part(number, html)
+                    report, _ = await run(_judge, message, part, now, zone, details)
                 if report is None:
                     _LOGGER.debug("A message was left alone")
                 found.append((key, report))

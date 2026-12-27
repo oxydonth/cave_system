@@ -41,6 +41,10 @@ services:
     depends_on:
       mosquitto:
         condition: service_healthy
+    # Its image runs it as a user of its own, on ports above 1024, and it writes no file.
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
     healthcheck:
       test:
         - CMD

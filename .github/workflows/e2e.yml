@@ -130,7 +130,8 @@ jobs:
         run: |
           (
             status=0
-            uv run --locked playwright install --with-deps --only-shell chromium || status=$?
+            .github/actions/retry.sh uv run --locked playwright install \
+              --with-deps --only-shell chromium || status=$?
             echo "${status}" > "${RUNNER_TEMP}/browser.status"
           ) > "${RUNNER_TEMP}/browser.log" 2>&1 < /dev/null &
 
@@ -342,7 +343,8 @@ jobs:
         run: |
           (
             status=0
-            uv run --locked playwright install --with-deps --only-shell chromium || status=$?
+            .github/actions/retry.sh uv run --locked playwright install \
+              --with-deps --only-shell chromium || status=$?
             echo "${status}" > "${RUNNER_TEMP}/browser.status"
           ) > "${RUNNER_TEMP}/browser.log" 2>&1 < /dev/null &
 
@@ -453,6 +455,11 @@ jobs:
         run: |
           tests/e2e/check-ha-log.sh -p cave-demo -f compose.yaml -f compose.sim.yaml \
             --env-file "${DEMO_DATA}/demo.env"
+
+      - name: Every container has the rights the Compose files ask for, and was refused nothing (demo)
+        run: |
+          mapfile -t containers < <(docker ps --quiet --filter label=com.docker.compose.project=cave-demo)
+          python3 tests/server/container_rights.py "${containers[@]}"
 
       - name: Each client logged in to the broker under its own login (demo)
         run: |

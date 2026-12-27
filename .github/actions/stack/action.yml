@@ -359,6 +359,43 @@ runs:
         sha256sum --check "${RUNNER_TEMP}/locked.sha"
         wait
 
+    - name: Zigbee2MQTT starts as far as its coordinator, with the rights it has
+      shell: bash -e {0}
+      # There is no coordinator here, so it ends with that error and Compose starts it again. By then
+      # it has written its settings, with a network key of its own, into the state directory and
+      # opened its log there; what its rights kept it from would stop it earlier or be in its log.
+      run: |
+        zigbee() { docker compose --profile zigbee "$@"; }
+        logs() { zigbee logs --no-color --no-log-prefix zigbee2mqtt; }
+        zigbee up --detach zigbee2mqtt
+        for _ in $(seq 1 60); do
+          if logs | grep -q 'Error while starting zigbee-herdsman'; then
+            break
+          fi
+          sleep 1
+        done
+        zigbee stop zigbee2mqtt
+        logs | sed 's/\x1b\[[0-9;]*m//g' | tee "${RUNNER_TEMP}/zigbee2mqtt.log"
+        grep -q 'Error while starting zigbee-herdsman' "${RUNNER_TEMP}/zigbee2mqtt.log"
+        if grep -qE 'EACCES|EPERM|EROFS|ermission denied|not permitted' "${RUNNER_TEMP}/zigbee2mqtt.log"; then
+          echo "::error::Zigbee2MQTT was refused an operation"
+          exit 1
+        fi
+        if grep -q GENERATE data/zigbee2mqtt/configuration.yaml; then
+          echo "::error::Zigbee2MQTT did not write its settings"
+          exit 1
+        fi
+        test -n "$(find data/zigbee2mqtt/log -name log.log -size +0)"
+        zigbee rm --force zigbee2mqtt
+
+    - name: Every container has the rights the Compose file asks for, and was refused nothing
+      shell: bash -e {0}
+      # What each may do is the table of tests/server/test_compose_grants.py; this asks the kernel
+      # and the logs of the containers that ran the steps above.
+      run: |
+        mapfile -t containers < <(docker compose ps --quiet)
+        python3 tests/server/container_rights.py "${containers[@]}"
+
     - name: The broker logged no warning or error
       shell: bash -e {0}
       # Mosquitto 2.0 warns about a password file with wrong ownership or permissions, and
