@@ -4,14 +4,15 @@ The other tests of ``cave apply`` give invented answers for the one-off Home Ass
 Here ``cave apply`` and the check of ``update`` and ``restore`` run each validator as a process,
 with the command line ops builds, so that a validator that crashes on a real file, or that ops
 calls wrongly, fails a test instead of holding a home's updates. The container is stood in for by
-a directory that holds what ``compose.yaml`` mounts, and the test environment's Python. The
-validators need Home Assistant's Python, so ``make test-py311`` skips this file. Nothing here
-imports Home Assistant.
+a directory that holds what ``compose.yaml`` mounts, and the test environment's Python, so a
+validator that imports a package only the tests have is not found here. The validators need Home
+Assistant's Python, so ``make test-py311`` skips this file. Nothing here imports Home Assistant.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from importlib.util import find_spec
@@ -127,6 +128,16 @@ HOMES: dict[str, tuple[dict[str, Path], tuple[str, ...]]] = {
     ),
 }
 
+# The same files judged in a home without any file in ``needs``: the exit code, and what the
+# validator says, which for a refusal names the missing file.
+ALONE: dict[str, tuple[int, str]] = {
+    "costs": (1, "no cooling.yaml is applied with the costs"),
+    "lamps": (0, "is valid: version 1, 2 lamps"),
+    "cameras": (0, "is valid: version 1, 2 cameras"),
+    "tv": (1, "needs a cave/lamps.yaml with the lamp"),
+    "plan": (1, "the home has no laundry.yaml"),
+}
+
 
 class Container:
     """The runner of the test: a one-off Python of the Home Assistant container is really run,
@@ -145,7 +156,8 @@ class Container:
                 link.parent.mkdir(parents=True, exist_ok=True)
                 if link.is_dir():
                     link.rmdir()  # the empty mount point `init` made
-                link.symlink_to(REPO / source, target_is_directory=True)
+                # A copy: through a link a tool that resolves its own path would find the checkout.
+                shutil.copytree(REPO / source, link, ignore=shutil.ignore_patterns("__pycache__"))
 
     def on_host(self, text: str) -> Path:
         for inside, outside in self.places.items():
@@ -246,3 +258,31 @@ def test_the_rows_real_validator_judges_its_file(
     assert checked.returncode == 1, messages
     assert messages[0] == f"{applied} is not valid (1 problem):"
     assert "bogus" in messages[1]
+
+
+@pytest.mark.parametrize(
+    "row", [row for row in integrations.ROWS if row.needs], ids=lambda row: row.key
+)
+def test_the_rows_real_validator_runs_without_the_files_it_needs(
+    row, ctx, run_cave, fake_runner, tmp_path
+):
+    """A home need not have the files in ``needs``: ops says so on the command line instead."""
+    assert row.key in ALONE, (
+        f"integrations.ROWS has the row {row.key!r} with needs: add it to ALONE"
+    )
+    assert run_cave("init").code == 0
+    container = Container(fake_runner, tmp_path / "container", ctx.paths.ha_config)
+    ctx.runner = container
+    files, _said = HOMES[row.key]
+
+    checked, messages = row.validate(
+        ctx,
+        (REPO / files[row.key]).read_bytes(),
+        "the file",
+        (REPO / files["heating"]).read_bytes(),
+        dict.fromkeys(row.needs),
+    )
+
+    code, said = ALONE[row.key]
+    assert checked.returncode == code, messages
+    assert said in "\n".join(messages)
