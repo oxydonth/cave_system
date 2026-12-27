@@ -54,6 +54,7 @@ from tests.cave_heating.test_clock_watch import NOON, ONE, Clocks
 from tests.cave_heating.test_clock_watch import clocks as clocks
 from tests.cave_heating.test_driver import report
 from tests.cave_heating.test_features import raising
+from tests.cave_heating.test_sensor_freshness import _iso, _sensor_device
 from tests.cave_heating.test_stored_state_ha import LIVING, every_feature, thermostats
 from tests.cave_heating.test_window_guess import MIN, SEC
 from tests.cave_heating.test_window_guess import Home as GuessHome
@@ -190,6 +191,35 @@ async def test_a_change_at_the_dial_settles(
 
 
 @ahead_or_right
+async def test_a_turn_after_the_step_counts(
+    hass: HomeAssistant, home: FakeHome, clocks: Clocks, ahead: timedelta
+) -> None:
+    """The first minutes after a start, in which no report is a turn, were long over."""
+    living = await start(home, clocks, ahead)
+    await home.advance(clocks.freezer, 2 * HOUR)
+    await set_right(clocks, ahead)
+    await home.advance(clocks.freezer, 10 * ONE)
+    living.turn_dial(24.0)
+    await home.advance(clocks.freezer, ONE)
+    assert home.state(ROOM).attributes["reason"] == "override"
+    assert living.target_temperature == 24
+
+
+async def test_a_clock_set_forward_moves_nothing(
+    hass: HomeAssistant, home: FakeHome, clocks: Clocks
+) -> None:
+    """The boost ends when the clock says so: early by the step, and not by twice the step."""
+    await start(home, clocks, timedelta(0))
+    await call(hass, DOMAIN, "boost", duration={"hours": 1})
+    await clocks.pass_interval(20 * ONE)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "clock_step") is not None
+    await home.advance(clocks.freezer, 38 * ONE)
+    assert home.state(ROOM).attributes["reason"] == "boost"
+    await home.advance(clocks.freezer, 2 * ONE)
+    assert home.state(ROOM).attributes["reason"] == "comfort"
+
+
+@ahead_or_right
 async def test_a_hold_ends_in_time(
     hass: HomeAssistant, home: FakeHome, clocks: Clocks, ahead: timedelta
 ) -> None:
@@ -224,6 +254,22 @@ async def test_a_window_pause_begins_and_ends_in_time(
     home.set("binary_sensor.window", "off")
     await home.advance(clocks.freezer, 5 * ONE)
     assert living.hvac_mode == "heat"
+
+
+@ahead_or_right
+async def test_a_window_that_the_file_names_after_the_step_pauses_in_time(
+    hass: HomeAssistant, home: FakeHome, clocks: Clocks, ahead: timedelta
+) -> None:
+    """Home Assistant says of the contact that it changed at a time still to come."""
+    home.set("binary_sensor.window", "on")
+    living = await start(home, clocks, ahead)
+    home.set("binary_sensor.window", "off")
+    home.set("binary_sensor.window", "on")
+    await set_right(clocks, ahead)
+    windows = {"windows": ["binary_sensor.window"], "window_open_delay": "00:05:00"}
+    await home.reload(config(room("living", TRV, comfort_temperature=21, **windows)))
+    await home.advance(clocks.freezer, 6 * ONE)
+    assert living.hvac_mode == "off"
 
 
 @ahead_or_right
@@ -281,6 +327,27 @@ async def test_a_sensor_that_fell_silent_counts_as_stale_in_time(
     home.set("sensor.living", "18.1")
     await home.advance(clocks.freezer, ONE)
     assert fresh()
+
+
+@ahead_or_right
+async def test_a_zigbee_sensor_that_fell_silent_counts_as_stale_in_time(
+    hass: HomeAssistant, home: FakeHome, clocks: Clocks, ahead: timedelta
+) -> None:
+    """What its ``last_seen`` shows is a time of the clock that was ahead too."""
+    clocks.freezer.move_to(NOON + ahead)
+    temperature, humidity, seen = _sensor_device(hass)
+    home.set(temperature, "18.0")
+    home.set(humidity, "50")
+    home.set(seen, _iso(home.now() - 30 * ONE))
+    await start(home, clocks, ahead, temperature_sensor=temperature)
+    await home.advance(clocks.freezer, 20 * ONE)
+    await set_right(clocks, ahead)
+    living = home.runtime().rooms["living"]
+    assert Timing().sensor_stale == 3 * HOUR
+    await home.advance(clocks.freezer, 118 * ONE)
+    assert living.sensor_fresh
+    await home.advance(clocks.freezer, 2 * ONE)
+    assert not living.sensor_fresh
 
 
 EMPTY_BLOCKS: Final = (
@@ -370,6 +437,13 @@ async def test_the_calendars_are_read_and_the_checkpoints_kept_in_time(
         assert getattr(feature, name) == now - ahead + 20 * ONE, (feature.name, name)
     for feature, name in starts:
         assert getattr(feature, name) == now - ahead - 20 * ONE, feature.name
+    # While Home Assistant starts, a calendar is due and is not read: it is no later due then.
+    calendars = [feature for feature, name in ends if name == "calendar_due"]
+    assert len(calendars) == 2
+    for feature in calendars:
+        feature.calendar_due = now - 3 * ONE
+        feature.clock_stepped(step)
+        assert feature.calendar_due == now - ahead - 3 * ONE, feature.name
     # And the controller's own: a setting that is owed, the feed, what fails.
     living = controller.rooms["living_room"]
     living.settings_due[LIVING] = now + 20 * ONE
@@ -460,6 +534,47 @@ def test_a_thermostat_that_came_back_is_heard_again_in_time(ahead: timedelta) ->
         driver = driven(now)
         driver.clock_stepped(step_at(now, ahead))
         assert driver.on_report(report(24.0), NOON + later, adopt=True).hand_target == turned
+
+
+@ahead_or_right
+def test_a_target_held_back_during_the_start_is_sent_after_it(ahead: timedelta) -> None:
+    now = NOON + ahead
+    driver = driven(now - HOUR)
+    driver.set_want(Want(heat=True, target=22.0), now - 3 * ONE)
+    assert driver.tick(now - ONE, may_send=False) is None
+    driver.clock_stepped(step_at(now, ahead))
+    assert driver.tick(NOON, may_send=False) is None
+    command = driver.tick(NOON + ONE)
+    assert command is not None
+    assert command.target == 22.0
+
+
+@ahead_or_right
+def test_a_turn_counts_where_nothing_was_evaluated_since_the_exemption(ahead: timedelta) -> None:
+    now = NOON + ahead
+    driver = driven(now - HOUR)
+    driver.clock_stepped(step_at(now, ahead))
+    assert driver.on_report(report(24.0), NOON + ONE, adopt=True).hand_target == 24.0
+    driver.tick(NOON + ONE)
+    assert driver.exempt_until is None
+
+
+@ahead_or_right
+def test_a_reminder_that_was_held_back_comes_when_nothing_holds_it(ahead: timedelta) -> None:
+    now = NOON + ahead
+    found, _due = reminder(now - HOUR)
+    assert found.step(now, Conditions(summer_off=True)) == []
+    found.clock_stepped(step_at(now, ahead))
+    [message] = found.step(NOON + ONE, Conditions())
+    assert "for 1 hour and 6 minutes" in str(message.message)
+
+
+@ahead_or_right
+def test_a_silent_sensor_is_not_trusted_anew(ahead: timedelta) -> None:
+    """A full target needs a report of the last half hour; the end of the trust stays."""
+    full = FullWarmup(trusted_until=NOON + ahead - 10 * ONE)
+    full.clock_stepped(step_at(NOON + ahead, ahead))
+    assert full.trusted_until == NOON - 10 * ONE
 
 
 @ahead_or_right
@@ -937,6 +1052,9 @@ def test_what_was_set_after_the_step_stays(ahead: timedelta) -> None:
         assert getattr(step, name)(moment) == moment
     assert step.end(None) is None
     assert step.start(None) is None
+    # What may be long over cannot be told from it: it comes early, never late.
+    assert step.due(NOON + 2 * SEC) == NOON + 2 * SEC - ahead
+    assert step.due(None) is None
 
 
 @ahead_or_right

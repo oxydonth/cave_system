@@ -1170,7 +1170,8 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
 
     def clock_stepped(self, step: ClockStep) -> None:
         """The holiday's own moments were chosen on the calendar and stay (H10)."""
-        step.ends(self, "calendar_due", "retry")
+        step.dues(self, "calendar_due")  # not read while Home Assistant starts
+        step.ends(self, "retry")
 
     def step_failed(self, now: datetime) -> None:
         """Its moments may now lie in the past; the timer must not fire again at once."""

@@ -25,6 +25,7 @@
 - The notice does not make the update's health check fail. Rejected for now: the owner decides whether a feature that fails should take a release back.
 - The kept moments move with the clock. Rejected: counting with the monotonic clock everywhere, which changes every rule and cannot be stored; bounding each moment at each evaluation, which cuts a hold or a boost only to its longest length; a reload of the integration after a step, which loses what is not stored (the confirmations, the hour's commands).
 - A clock set forward moves nothing. What is waited for ends early, never late, and a server that slept looks the same: its hours have passed.
+- An end that can stay overdue always moves (a command held back during a start, the minutes in which no report is a turn, a window reminder, the reading of a calendar, the trust in a silent sensor). Rejected: the rule of the other ends, which takes one that was over before the step for one set after it, so that a turn at the dial was undone for days.
 - Figures that count each time once (the insights, the outdoor day) stand still until the clock has passed them. Rejected: moving them, which counts an hour twice.
 - `Feature.after` names the other feature by its name. Rejected: sorting the list by it at the start, an order nobody can read in the code.
 - A turn is counted from the correction in the target the thermostat last reported back. Rejected: from the correction wanted at the moment of the turn, which is wrong while a command is on its way; from the last command sent, which the person never saw if it was late or refused.
@@ -40,7 +41,7 @@
 **Acceptance**
 
 1. A feature, a display or a listener that raises leaves the start, every other feature, every room and every other entity as they are; the test runs through each hook.
-2. The notice comes after ten minutes, in English and German, once, and goes when what failed works again or is no longer configured.
-3. With a clock 8 minutes, 13 hours or 3 days ahead that is set right, a refused thermostat, the hour's commands, a hold, a boost, an override, a window pause, the away delay, a silent phone and a silent sensor take exactly as long as with a clock that is right.
+2. The notice comes after ten minutes, in English and German, once, and goes when what failed works again or is no longer configured. A room whose own evaluation fails is logged once and named; what failed once on an occasion is not.
+3. With a clock 8 minutes, 13 hours or 3 days ahead that is set right, a refused thermostat, the hour's commands, a hold, a boost, an override, a window pause, the away delay, a silent phone and a silent sensor take exactly as long as with a clock that is right, and a turn at the dial after the step counts.
 4. Without an error and with a clock that runs true, the commands sent in a played home with every feature are the same as before, to the second.
 5. The room's target after a turn is the dial's value less the correction that was shown: after several turns, with a command on its way, with the target clamped at the thermostat's maximum, with a negative correction and after a restart; any turns that end at the first figure end at the first target, at both ends of the range too. The display stays where it was turned to, a late report of a command and a step of the correction are no turns, and a home without a correction gets the same commands as before.

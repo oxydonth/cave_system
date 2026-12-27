@@ -158,7 +158,7 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
 
     def clock_stepped(self, step: ClockStep) -> None:
         """The days are dates and stay; the calendar is read no later."""
-        step.ends(self, "calendar_due")
+        step.dues(self, "calendar_due")  # not read while Home Assistant starts
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         instance = self.instance

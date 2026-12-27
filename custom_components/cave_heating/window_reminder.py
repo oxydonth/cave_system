@@ -525,7 +525,7 @@ class WindowReminder:
         then belong to no opening, until the next reminder replaces it."""
         for opening in self.openings.values():
             step.starts(opening, "start")
-            step.ends(opening, "due")
+            step.dues(opening, "due")  # it may be held back for days
         for detected in self.detected.values():
             step.starts(detected, "start")
 

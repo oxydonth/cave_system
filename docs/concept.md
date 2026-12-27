@@ -1173,6 +1173,7 @@ Without that, a clock that was three days ahead would leave a refused thermostat
 Not moved is what a person chose on the calendar (a holiday, a schedule, the first and last day of the summer mode), and what the insights and the days of the outdoor temperature had already counted: they stand still until the clock has passed it (section 5.8, I8), so that nothing counts twice.
 A clock set forward ends what is waited for early, never late, so nothing moves then; only a warm-up that somebody on the way asked for is reckoned anew at once (section 5.21, Z8).
 Two limits: a step of at most five minutes is not seen and lengthens a wait by as much; and what is set in the minute between the step and the check, and lasts at least as long as the step, ends early by the step.
+Early too comes what may be long due and was held back (a command during a start, a window reminder, the reading of a calendar): nothing tells one that is overdue from one set in that minute, and early is harmless where days late is not.
 It is no refusal of an applied copy and leaves the stack healthy (4.5).
 
 ### 5.5 How thermostats are driven

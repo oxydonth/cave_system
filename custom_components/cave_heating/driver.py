@@ -472,6 +472,8 @@ class ThermostatDriver:
         """
         if self.hold_until is not None and now >= self.hold_until:
             self.release(now)
+        if self.exempt_until is not None and now >= self.exempt_until:
+            self.exempt_until = None
         if not self.available or self.held(now) or self.report is None or self.want is None:
             return None
         if self.deadline is not None and now >= self.deadline:
@@ -559,7 +561,9 @@ class ThermostatDriver:
 
     def clock_stepped(self, step: ClockStep) -> None:
         """The clock was set back: nothing waits longer for it (section 5.4)."""
-        step.ends(self, "deadline", "send_due", "exempt_until", "hold_until")
+        step.ends(self, "deadline", "hold_until")
+        # A send waits while Home Assistant starts, and nothing looks at the exemption on time.
+        step.dues(self, "send_due", "exempt_until")
         step.starts(self, "budget_streak_start", "budget_last_exhausted")
         self.budget = deque(sorted(step.start(sent) for sent in self.budget))
 

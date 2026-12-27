@@ -1547,7 +1547,8 @@ guard, the airing reminder and the sensor correction are built this way.
      `store` and `store_home` (the state file), `started`, `read_home` (first in an evaluation,
      before the home's away is worked out), `before_rooms` and `after_rooms` (around the rooms'
      decisions), `step_failed` and `step_ok`, `clock_stepped` (the server's clock was changed: move
-     each moment kept in memory with `ClockStep.ends` and `starts`), and `stopping`;
+     each moment kept in memory with `ClockStep.ends` and `starts`, an end that can stay overdue
+     with `dues`), and `stopping`;
    - of one room: `room_configured` (the room is made, at the start or on reload),
      `room_preheat` (heat to comfort early), `room_decided` (what the room does),
      `room_target_offset` (what is added to the target sent), `room_hand_settled` (a change at a

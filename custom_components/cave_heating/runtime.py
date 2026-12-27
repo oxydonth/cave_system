@@ -3159,9 +3159,6 @@ class HeatingRuntime:
         self._failing.clock_stepped(step)
         if step.back:
             self._restamp(step)
-            if self._unsub_timer is not None:  # it waits for the old time
-                self._unsub_timer()
-                self._unsub_timer = None
         elif self.on_our_way is None or self.on_our_way.run is None:
             return
         self._evaluate()

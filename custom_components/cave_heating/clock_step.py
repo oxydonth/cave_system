@@ -33,6 +33,13 @@ class ClockStep:
             return moment
         return moment - self.back
 
+    def due[T: (datetime, datetime | None)](self, moment: T) -> T:
+        """An end that may be long over, because what is to happen then is held back or because
+        nothing clears it. Nothing tells such a one from an end set after the step, which would
+        be over by its old clock too, so it always moves: a moment set since the step comes early
+        by it, never late."""
+        return moment if moment is None else moment - self.back
+
     def start[T: (datetime, datetime | None)](self, moment: T) -> T:
         """A moment since when something counts. One since the last check was kept after the
         step and stays."""
@@ -44,6 +51,11 @@ class ClockStep:
         """``end`` for each of these attributes."""
         for name in names:
             setattr(owner, name, self.end(getattr(owner, name)))
+
+    def dues(self, owner: object, *names: str) -> None:
+        """``due`` for each of these attributes."""
+        for name in names:
+            setattr(owner, name, self.due(getattr(owner, name)))
 
     def starts(self, owner: object, *names: str) -> None:
         """``start`` for each of these attributes."""
