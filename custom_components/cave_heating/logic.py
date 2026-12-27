@@ -14,6 +14,8 @@ from datetime import datetime, timedelta
 from enum import Enum, StrEnum
 from typing import Any, Final
 
+from .clock_step import ClockStep
+
 UNAVAILABLE_STATES: Final = frozenset({"unavailable", "unknown"})
 # A stored temperature outside this window is damage, not a setting (issue #133).
 PLAUSIBLE_MINIMUM: Final = -50.0
@@ -176,6 +178,11 @@ class PresenceReadings:
             self.last[entity_id] = reading
             self.lost_at.pop(entity_id, None)
 
+    def forget(self, entity_id: str) -> None:
+        """Its readings are not known any more: it counts as home until it is heard again."""
+        self.last.pop(entity_id, None)
+        self.lost_at.pop(entity_id, None)
+
     def effective(self, entity_id: str, now: datetime) -> Presence:
         """The reading that counts now."""
         last = self.last.get(entity_id)
@@ -198,6 +205,10 @@ class PresenceReadings:
             if entity_id in self.last and lost + self.grace > now
         ]
         return min(ends) if ends else None
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: a lost reading is kept no longer for it."""
+        self.lost_at = {entity_id: step.start(lost) for entity_id, lost in self.lost_at.items()}
 
     def to_dict(self) -> dict[str, str]:
         """The last readings, for the state file."""
@@ -397,6 +408,11 @@ class WindowPause:
             )
         return self.paused
 
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: a pause begins and ends no later for it."""
+        for track in self._contacts.values():
+            step.starts(track, "changed", "open_since", "closed_since")
+
     def silent_open(self, now: datetime) -> list[str]:
         """Contacts that went silent while open and whose grace has run out."""
         return sorted(
@@ -545,6 +561,14 @@ class RoomState:
     def resume(self) -> None:
         """Resume the schedule: the button, the service, or the preset ``none``."""
         self.hand = None
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: a boost or override lasts no longer for it."""
+        hand = self.hand
+        if isinstance(hand, Boost):
+            self.hand = replace(hand, until=step.end(hand.until), since=step.start(hand.since))
+        elif hand is not None:
+            self.hand = replace(hand, until=step.end(hand.until))
 
     def expire(self, now: datetime) -> bool:
         """End a boost or override whose time is up. True if one ended."""

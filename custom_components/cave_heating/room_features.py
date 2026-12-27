@@ -14,10 +14,11 @@ from typing import TYPE_CHECKING, Any, Final
 from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 
+from .clock_step import ClockStep
 from .const import SENSOR_CORRECTION
 from .correction import CLOSED_ABOVE, Correction, Hold
 from .driver import Status
-from .features import Feature
+from .features import DialTurn, Feature
 from .logic import UNAVAILABLE_STATES, Decision, HomeMode, Override, Preset, Reason, RoomMode
 from .preheat import Basis, Observation, Preheat, RoomSetup, Situation
 from .values import moment
@@ -157,6 +158,11 @@ class PreheatFeature(Feature[Preheat]):
             self.instance.stop(now)
         finally:  # what was recorded is still taken
             self._take(now)
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.instance is not None:
+            self.instance.clock_stepped(step)
+        step.starts(self, "checkpoint")
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         preheat = self.instance
@@ -338,7 +344,7 @@ class CorrectionFeature(Feature[None]):
         room.correction = self._of(room.config, previous)
         hand = room.state.hand
         if previous is None and isinstance(hand, Override):
-            # An override cut at the restore keeps the correction giving way until its new
+            # An override cut at the restore keeps what a turn at the dial left until its new
             # end (issue #188, concept section 5.13).
             stored = self.host.stored_room(room.config.id)
             kept = stored.get("hand") if stored is not None else None
@@ -410,11 +416,24 @@ class CorrectionFeature(Feature[None]):
         room.correction_failed = False
         return applied
 
-    def room_hand_settled(self, room: RoomRuntime, until: datetime) -> None:
-        """The hand change wins: the correction is zero while its override lasts (5.13)."""
-        if room.correction is not None:
-            room.correction.give_way(until)
-            room.correction_applied = 0.0
+    def room_hand_settled(self, room: RoomRuntime, until: datetime, turned: DialTurn) -> None:
+        """The correction goes on, and the display stays where it was turned to (5.13)."""
+        hand = room.state.hand
+        if room.correction is not None and isinstance(hand, Override) and hand.target is not None:
+            room.correction.turned(
+                until,
+                dial=turned.dial,
+                meant=turned.meant,
+                target=hand.target,
+                before=turned.before,
+                distance=turned.distance,
+                limits=room.limits,
+            )
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        for room in self.host.rooms.values():
+            if room.correction is not None:
+                room.correction.clock_stepped(step)
 
     def room_moments(self, room: RoomRuntime, now: datetime) -> Iterable[datetime | None]:
         return () if room.correction is None else (room.correction.next_deadline(),)

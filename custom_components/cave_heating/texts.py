@@ -619,6 +619,33 @@ TEXTS: Final = {
         "setting {entity} was refused: {error}",
         "die Einstellung {entity} wurde abgelehnt: {error}",
     ),
+    # --- the repair notice about what keeps failing (section 11, ``failing.py``) ---
+    "failing_outdoor": both("Outdoor temperature", "Außentemperatur"),
+    "failing_summer": both("Summer mode", "Sommermodus"),
+    "failing_guests": both("Guest mode", "Gastmodus"),
+    "failing_presence": both("Presence", "Anwesenheit"),
+    "failing_on_our_way": both("On our way", "Wir sind unterwegs"),
+    "failing_days_off": both("Day off", "Freier Tag"),
+    "failing_radiator_check": both("Radiator check", "Heizkörper-Prüfung"),
+    "failing_preheat": both("Pre-heat", "Vorheizen"),
+    "failing_insights": both("Insights", "Auswertung"),
+    "failing_optional": both("An optional message", "Eine optionale Nachricht"),
+    "failing_window_reminder": both("Window reminder", "Fenster-Erinnerung"),
+    "failing_window_guess": both(
+        "Window guess from a room sensor", "Fenstervermutung per Raumsensor"
+    ),
+    "failing_holiday": both("Holiday", "Urlaub"),
+    "failing_mould": both("Mould protection", "Schimmelschutz"),
+    "failing_new_phone": both("Question about a new phone", "Frage bei einem neuen Handy"),
+    "failing_summer_hints": both("Summer hints", "Sommerhinweise"),
+    "failing_airing": both("Airing reminder", "Lüftungs-Erinnerung"),
+    "failing_dry_air": both("Dry air", "Hinweis bei trockener Luft"),
+    "failing_book": both("Book of days", "Tagebuch"),
+    "failing_correction": both("Room sensor correction", "Fühler-Korrektur"),
+    "failing_ranges": both("The thermostats' ranges", "Die Bereiche der Thermostate"),
+    "failing_display": both("What {entity} shows", "Anzeige von {entity}"),
+    "failing_room": both("Room {room}", "Raum {room}"),
+    "failing_other": both("Something else: {name}", "Etwas anderes: {name}"),
     # --- the line about pollen (concept section 22.7, U18) ---
     "with_pollen": both("{text} {pollen}", "{text} {pollen}"),
     "pollen_airing": both(

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.weather import WeatherEntityFeature
@@ -17,12 +17,14 @@ from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import CoreState, State
 from homeassistant.util import dt as dt_util
 
+from .clock_step import ClockStep
 from .const import DOMAIN
 from .features import Feature
 from .logic import (
     UNAVAILABLE_STATES,
     AwayTracker,
     PresenceReadings,
+    presence_of,
     restored_start,
     sensor_fresh,
     someone_home,
@@ -53,6 +55,11 @@ _TEMPERATURE_UNITS: Final[dict[object, Callable[[float], float]]] = {
 }
 
 
+# How often the outdoor temperature's running day is stored at least (S8); a crash loses at most
+# what was counted since.
+DAY_CHECKPOINT: Final = timedelta(hours=1)
+
+
 def _outdoor_celsius(source: str, state: State | None) -> float | None:
     """The outdoor temperature's source's temperature in °C, however old: a weather entity's
     attribute ``temperature``, a sensor's state; ``None`` while it is missing, unavailable, not
@@ -72,13 +79,12 @@ def _outdoor_celsius(source: str, state: State | None) -> float | None:
 
 class PresenceFeature(Feature[None]):
     """Who is at home (concept section 5.5): the readings of the presence entities and since
-    when nobody is home. It always exists; its two keys are in the state file's ``home``.
-
-    The controller tells it of each change of a presence entity, as it does for the other states
-    it listens to.
-    """
+    when nobody is home. It always exists; its two keys are in the state file's ``home``."""
 
     name = "the presence"
+    # The home's away is worked out under the mode the summer mode sets; and guest mode counts the
+    # residents from what stood before (G3 of section 5.19).
+    after = ("the summer mode", "guest mode")
     home_keys = ("nobody_home_since", "presence")
     host: HeatingRuntime
 
@@ -107,6 +113,19 @@ class PresenceFeature(Feature[None]):
         self.away.delay = config.away_delay
         self.readings.grace = config.timing.presence_unavailable_grace
 
+    def hears(self) -> Iterable[str]:
+        return self.host.config.presence
+
+    def heard(self, entity_id: str, state: State | None, now: datetime) -> None:
+        if state is None and not self.host.started:
+            return  # not loaded yet: a restored reading stands meanwhile
+        try:
+            reading = presence_of(entity_id, state.state if state else None)
+            self.readings.update(entity_id, reading, now)
+        except Exception:  # fails warm: what it said before says nothing of now
+            self.readings.forget(entity_id)
+            raise
+
     def residents(self, now: datetime) -> bool:
         """Whether the entities of ``presence`` count as somebody at home (section 5.4)."""
         return someone_home(
@@ -117,7 +136,16 @@ class PresenceFeature(Feature[None]):
         # G2 of concept section 5.19, and the one place guest mode counts as presence. Without
         # ``presence`` somebody is home either way: the helper is never one reading beside an
         # empty list.
-        self.away.update(self.host.guest_on or self.residents(now), now)
+        try:
+            home = self.host.guest_on or self.residents(now)
+        except Exception:  # fails warm (section 5.4): somebody is home until it can be read
+            self.away.update(True, now)
+            raise
+        self.away.update(home, now)
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        step.starts(self.away, "nobody_home_since")
+        self.readings.clock_stepped(step)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         return [self.away.next_deadline(now), self.readings.next_deadline(now)]
@@ -137,6 +165,8 @@ class SummerFeature(Feature[None]):
     """
 
     name = "the summer mode"
+    # It judges the outdoor temperature's days.
+    after = ("the outdoor temperature",)
     key = "summer"
     home_keys = ("set_by", "held", "held_season")
     host: HeatingRuntime
@@ -299,7 +329,8 @@ class SummerFeature(Feature[None]):
 class OutdoorFeature(Feature[None]):
     """The outdoor temperature (concept section 5.7, S1 and S8): the source's reading and its
     days, which the summer mode judges. It always exists and has days while the file names a
-    source. Its part of the state file is the running day, ``summer_day``.
+    source. Its part of the state file is the running day, ``summer_day``, taken at checkpoints:
+    what was counted moves on with every evaluation, and would have the file written at each.
     """
 
     name = "the outdoor temperature"
@@ -313,6 +344,9 @@ class OutdoorFeature(Feature[None]):
         self.days: DayMeans | None = None
         #: The running day as stored, kept until a valid file names a source.
         self.stored_day = stored_day
+        #: What the state file holds of the running day, and up to when it is counted there.
+        self._taken: Mapping[str, Any] | None = None
+        self._taken_at: datetime | None = None  # None: taken again at once
         # While the source has no temperature, it is asked to update every five minutes.
         self.retry = SourceRetry(host.hass, host.entry, self._to_ask)
 
@@ -332,6 +366,7 @@ class OutdoorFeature(Feature[None]):
         if old is None or old.clock.length != clock.length or old.clock.zone != clock.zone:
             stored = self.stored_day
             self.stored_day = None
+            self._taken_at = None
 
             def new() -> DayMeans:
                 return DayMeans(clock, coverage, now)
@@ -358,6 +393,10 @@ class OutdoorFeature(Feature[None]):
             err.add_note("Counting the outdoor temperature failed; it counts as missing")
             raise
 
+    def clock_stepped(self, step: ClockStep) -> None:
+        if self.days is not None:
+            self.days.clock_stepped(step)
+
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         host = self.host
         if self.days is None or not host.started:
@@ -370,15 +409,31 @@ class OutdoorFeature(Feature[None]):
         return moments
 
     def store(self) -> Any:
-        if (days := self.days) is not None:
-            return self.host.part("the outdoor day", days.to_dict, "summer_day")
-        return self.stored_day
+        """The running day as counted up to its last checkpoint (S8): at least every
+        ``DAY_CHECKPOINT``, at once when a day begins, at a clean stop up to the stop."""
+        days = self.days
+        if days is None:
+            return self.stored_day
+
+        def running_day() -> Mapping[str, Any]:
+            at = self._taken_at
+            if (
+                self._taken is None
+                or at is None
+                or not days.day_start <= at <= days.last_advanced < at + DAY_CHECKPOINT
+            ):
+                self._taken = days.to_dict()
+                self._taken_at = days.last_advanced
+            return self._taken
+
+        return self.host.part("the outdoor day", running_day, "summer_day")
 
     def stopping(self, now: datetime) -> None:
         """Count the running day up to now: the time until the next start counts as without a
         value (S1, S8)."""
         if self.days is not None:
             self.days.stop(now)
+            self._taken_at = None
 
     def _read(self, now: datetime) -> tuple[float | None, datetime | None]:
         """The source's temperature in °C, or ``None``, and until when it is valid: its newest

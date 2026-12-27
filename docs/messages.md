@@ -215,6 +215,30 @@ table, then this page.
 | {entity} ({field}) does not exist | {entity} ({field}) existiert nicht |
 | window contact {entity} stopped reporting while open; the window pause has ended | Fensterkontakt {entity} meldet seit dem Öffnen nichts mehr; die Fensterpause ist beendet |
 | setting {entity} was refused: {error} | die Einstellung {entity} wurde abgelehnt: {error} |
+| Outdoor temperature | Außentemperatur |
+| Summer mode | Sommermodus |
+| Guest mode | Gastmodus |
+| Presence | Anwesenheit |
+| On our way | Wir sind unterwegs |
+| Day off | Freier Tag |
+| Radiator check | Heizkörper-Prüfung |
+| Pre-heat | Vorheizen |
+| Insights | Auswertung |
+| An optional message | Eine optionale Nachricht |
+| Window reminder | Fenster-Erinnerung |
+| Window guess from a room sensor | Fenstervermutung per Raumsensor |
+| Holiday | Urlaub |
+| Mould protection | Schimmelschutz |
+| Question about a new phone | Frage bei einem neuen Handy |
+| Summer hints | Sommerhinweise |
+| Airing reminder | Lüftungs-Erinnerung |
+| Dry air | Hinweis bei trockener Luft |
+| Book of days | Tagebuch |
+| Room sensor correction | Fühler-Korrektur |
+| The thermostats' ranges | Die Bereiche der Thermostate |
+| What {entity} shows | Anzeige von {entity} |
+| Room {room} | Raum {room} |
+| Something else: {name} | Etwas anderes: {name} |
 | {text} {pollen} | {text} {pollen} |
 | Pollen load today: {level}. Shut the windows fully afterwards. | Pollenbelastung heute: {level}. Schließe die Fenster danach ganz. |
 | Pollen load today: {level}. | Pollenbelastung heute: {level}. |

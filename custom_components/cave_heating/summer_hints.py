@@ -23,6 +23,7 @@ from datetime import time as clock
 from typing import Any, Final
 
 from .airing import outdoor_dew_point
+from .clock_step import ClockStep
 from .language import Joined, Said
 from .mould import TEMPERATURE_RANGE, celsius_text, dew_point, open_room
 from .open_windows import CONTACT
@@ -363,6 +364,13 @@ class SummerHints:
             key: at for key, at in self.units_cooled.items() if now < at + COOLED_FOR
         }
         return [unit for unit in units if unit.on and unit.id in self.units_cooled]
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back: what has held goes on holding, and no unit counts as cooling
+        for longer. The days of the messages are bounded where they are read (``_clamp``)."""
+        step.starts(self, "cooled_at")
+        self.units_cooled = {key: step.start(at) for key, at in self.units_cooled.items()}
+        self._since = {key: step.start(since) for key, since in self._since.items()}
 
     # --- An evaluation --------------------------------------------------------------------------
 

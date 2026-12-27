@@ -107,7 +107,7 @@ class LinkWatch:
     def start(self, runtime: HeatingRuntime) -> None:
         """Follow the controller's rooms from now on."""
         self._runtime = runtime
-        self._unsub.append(runtime.async_add_listener(self._sync))
+        self._unsub.append(runtime.async_add_listener(self._sync, "the link losses"))
         self._unsub.append(
             self.hass.bus.async_listen(
                 er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry, event_filter=self._watches

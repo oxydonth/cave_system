@@ -1036,6 +1036,30 @@ sudo -u cave ./cave up
 Stopped, Home Assistant writes its files one last time; the copy goes over them after that, so
 nothing overwrites it before the start reads it.
 
+### A part of the heating keeps failing
+
+Home Assistant shows the repair notice "Parts of the heating keep failing" (`feature_failing`,
+concept section 11). An error inside Cave Heating has kept the parts it names from working for at
+least ten minutes; they stand still, and everything else goes on: the schedules, hand changes, the
+window contacts and the other features. The stack stays healthy, so an update that brought the
+error is not undone. While the presence is among them, somebody counts as home: nothing is set back
+when everybody leaves, unless the home is set to away by hand. The rest of the home believes it
+too: the cameras' automatic detection is off while you are out, no lamp of the lived-in look goes
+on, and the cooling runs as if somebody were home. A room among them keeps what its thermostats
+were sent last, and its problem sensor is on.
+
+The notice goes away by itself when all of it works again. If it stays, restart Home Assistant
+(`sudo -u cave ./cave restart homeassistant`). If it comes back, the log says what failed, once for
+each part:
+
+```sh
+sudo -u cave ./cave logs --tail all homeassistant | grep -A 30 'custom_components.cave_heating'
+```
+
+Report it with those lines, after taking out names of the home; the error is in the code, not in
+your files. Until a release fixes it, the feature can be left out of `heating.yaml`
+(`sudo -u cave ./cave apply`).
+
 ### A device is blocked after wrong passwords
 
 With a limit set for wrong logins ([the checklist](hardware-acceptance.md#security)), Home Assistant

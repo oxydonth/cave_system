@@ -234,7 +234,8 @@ a home of FRITZ! thermostats (8 to 28 °C), is used as the nearest they accept.
 ## Turning a dial
 
 A dial turned on a radiator thermostat becomes the room's override `manual_settle` after the last
-turn, and the room's other thermostats follow.
+turn, and the room's other thermostats follow. In a room with a sensor correction the turn counts
+from what the thermostat showed ([Room sensor correction](#the-room-sensor-correction)).
 
 For `confirm_timeout` (5 minutes) after Home Assistant or the integration starts, after a
 thermostat returns from being unavailable, and after a hold ends, a dial turn is not taken over:
@@ -424,6 +425,14 @@ diagnostics show the same parts under `stored_state_unreadable`, and under `fail
 whose next moment or part of the state file fails while the controller runs: it is logged once,
 asked again five minutes later or kept as written last (before the first write of a run, as the
 file held it; never written as null), and the timer runs for everything else.
+
+`feature_failing` names what has been failing for ten minutes (`failing.py`, concept section 11):
+one notice, whatever fails, with a feature by the name the dashboard has for it, an entity whose
+display fails, a room, or the thermostats' ranges. A hook that is asked only when something happens
+counts once its tries have failed for that long, from the first to the last. It changes with what
+fails and goes once all of it works again; a reload forgets what the file no longer has. While the
+presence is in it, somebody counts as home. It leaves the stack healthy. What to do:
+[docs/operations.md](../../docs/operations.md#a-part-of-the-heating-keeps-failing).
 
 `clock_step` says that the server's clock was changed, or that the server slept, since the check a
 minute before (by more than five minutes): timers, the weekly schedules among them, may switch at
@@ -1456,16 +1465,23 @@ section 5.13):
   pre-heat, a command in flight or a thermostat held or one that cannot be reached, the target just
   changed, the room on its way to its target, the room too warm with the valves shut, or the room
   sensor quiet for two intervals or unavailable for less than 30 minutes), `no_sensor` (zero: no
-  fresh reading), `hand` (zero: a target set at the thermostat) or `failed` (zero: an error in the
+  fresh reading) or `failed` (zero: an error in the
   correction itself, logged once; the room heats to its own target, and the correction goes on
   when the error is gone). The state and the reason for a hold are those of the last step, which
   comes every interval; the diagnostics show its state, with `failed` true while it fails,
   except the reason for a hold, what is remembered while the home is away or on holiday and the
   target it saw last, which would tell of it ([Diagnostics](#diagnostics)).
-- A target set at the thermostat's dial wins: it becomes the room's override, stays at the
-  thermostat, and the correction is zero until the override ends; then it starts from zero
-  (with `full_warmup: true` from what it remembers, below). A
-  temperature set in the app keeps the correction, since it is meant on the room sensor.
+- A turn at the thermostat's dial (or in the FRITZ! app, which looks the same) counts from what the
+  thermostat showed: with 21 °C wanted and 26 °C shown, a turn to 24 °C makes the room's target
+  19 °C. That is the room's override; the display stays where it was turned to, and the correction
+  goes on from there. After a start or an outage, before the thermostat has answered, the
+  correction wanted at that moment is taken off. A temperature set in Home Assistant is the room's
+  target itself, and the correction goes on too.
+- No figure on the dial is special: from 26 °C to 8 or 28 °C and back to 26 °C the room is wanted at
+  21 °C again, also after a restart in between. Only `off` and `on`, which Home Assistant reports as
+  a mode and as no target, are put back.
+- The timetable of the FRITZ!Box has to be empty in such a room, and the comfort and setback buttons
+  of the FRITZ! app must not be used: a fixed temperature set there counts as a turn.
 - A room sensor that has not reported for two intervals may have a frozen reading: the
   correction holds until it reports again. Once its reading is stale (silent for `sensor_stale`)
   the correction is zero at once, and the thermostat regulates on its own reading as without it.
@@ -1497,12 +1513,13 @@ The correction needs hours to climb, each morning anew. `full_warmup: true` besi
 - **It remembers** the correction that last held the room, and begins with it after eco, away, a
   holiday or the mould protection. The first day with the key is therefore as without it: the
   controller learns that value first. It also begins with it when a room sensor that was gone
-  reports again, or a target set at the dial has ended, instead of from zero. It forgets it when
+  reports again, instead of from zero. It forgets it when
   the room's sensor or thermostats change.
 - **It stops** when the room sensor has not reported for 30 minutes, when its reading falls by
   0.5 K within 30 minutes (a window without a contact), with a window pause, a lower target, a
-  target set at the dial or in the app, or the room switched off. After it ended because the room
-  is warm or falls, it waits an hour.
+  target set in Home Assistant, or the room switched off. A turn at the dial ends it only when the
+  room is then warm enough; the display falls by itself then, and turned back to the figure of
+  before the room is wanted as before. After it ended because the room is warm or falls, it waits an hour.
 - **If the server stops meanwhile,** the thermostat keeps the last target, at most
   `sensor_correction_max` above the room's, until the server is back or someone turns the dial. In
   a simulation the room then became up to 3.3 K too warm with a maximum of 5 and 1.8 K with 3
@@ -1536,19 +1553,26 @@ guard, the airing reminder and the sensor correction are built this way.
    its `name`, as the log and the diagnostics name it, what it keeps in the state file (`key` for
    a part of its own, `home_keys` for keys of `home`, `room_keys` for keys of a room's entry) and
    overrides the hooks it needs:
-   - of the home: `configure` (from the applied file), `next_moments` (what arms the timer),
+   - of the home: `configure` (from the applied file), `hears`, `heard` and `read` (the entities
+     whose states it is told, a new state, and the state at a start or on a reload; each entity
+     guarded on its own), `next_moments` (what arms the timer),
      `store` and `store_home` (the state file), `started`, `read_home` (first in an evaluation,
      before the home's away is worked out), `before_rooms` and `after_rooms` (around the rooms'
-     decisions), `step_failed` and `step_ok`, and `stopping`;
+     decisions), `step_failed` and `step_ok`, `clock_stepped` (the server's clock was changed: move
+     each moment kept in memory with `ClockStep.ends` and `starts`, an end that can stay overdue
+     with `dues`, or with `until` when it is known how long it lasts), and `stopping`;
    - of one room: `room_configured` (the room is made, at the start or on reload),
      `room_preheat` (heat to comfort early), `room_decided` (what the room does),
      `room_target_offset` (what is added to the target sent), `room_hand_settled` (a change at a
-     thermostat became the override), `room_moments` and `room_store`.
+     thermostat became the override, with what the dial shows and stands for),
+     `room_moments` and `room_store`.
 
    A stored part is restored once, when it first exists, through the rule for stored state that
    cannot be read ([concept section 11](../../docs/concept.md)).
 2. Add it to `HeatingRuntime._features` in `runtime.py`. The order of the list is the order in
-   which the features are configured and stepped.
+   which the features are configured and stepped. One that reads what another says in the same
+   evaluation names that one in `after`, with the reason; `tests/cave_heating/test_features.py`
+   fails when the list does not respect it.
 3. Test it as `tests/cave_heating/test_features.py` tests a probe: that it takes part in every
    hook, and that its error in each stops nothing.
 4. Add its row to the table of the page "Extras" (`tools/features.py`), its name and sentence to
@@ -1557,22 +1581,32 @@ guard, the airing reminder and the sensor correction are built this way.
 
 The controller calls every hook through one guarded helper, `HeatingRuntime.hook`, and a room's
 hooks through `HeatingRuntime.room_hook`, so that an error in one room leaves the feature's other
-rooms as they are. A hook that raises is logged once until it works again, shown under `failing`
-in the diagnostics as `<feature>: <hook>` (`<feature>: <hook> of room <room>`), and replaced by
-its first-start value: for the next moments a retry after five minutes (so the timer comes back to
-the feature), for the state file the part or keys as written last (or as the file held them at the
+rooms as they are. A hook that raises is logged once until it works again, shown under `failing` in
+the diagnostics as `<feature>: <hook>` (`<feature>: <hook> of room <room>`), and replaced by its
+first-start value: for the next moments a retry after five minutes (so the timer comes back to the
+feature), for the state file the part or keys as written last (or as the file held them at the
 start), for `room_preheat` the plain schedule, for `room_target_offset` nothing added, for the
 others nothing. The timer, the state file, the other features and the start of the integration go
-on.
+on. A feature for which "nothing" would mean a colder room says so itself, as the presence does. A
+hook that fails at each try for ten minutes is told in the repair notice `feature_failing`, also one
+that could not take its configuration or an entity's state, or say what it listens to, and is not
+asked again (`LASTS` in `failing.py`). A new feature gets its words in `failing.py` (`WORDS`) and
+`texts.py`, or `tests/cave_heating/test_failing.py` fails.
+
+An entity that shows what a feature says is told after every evaluation on its own: one whose
+display raises keeps what it showed, is logged once and stands under `failing` as `what <entity>
+shows`. What a feature adds to a room's snapshot (rule V1: `climate.cave_<room>`, the temperature
+and the mould risk) goes through a hook in `runtime.py` (`mould_shown`, `correction_attributes`),
+because the three share it. `failing` never names the entity a feature could not be told of; the
+log does.
 
 A feature that reads sensors of its own gives them in `sensors()`: the controller evaluates when
 one changes and judges each by its device's reports as a room sensor is (concept section 5.4),
 and `awaits_report()` says that a report of a stale one is worth an evaluation (the airing
 reminder, work package 71, the first feature added this way; its entity, the switch, is added
 through the home's entities in `switch.py` and `runtime.wanted_home_extras`). What is not behind
-the interface: the entities a feature adds and what they show, the other states it listens to
-(the presence entities among them), what a room's decision asks of the holiday mode and the mould
-guard, and the report of a stale outdoor sensor.
+the interface: the entities a feature adds, what a room's decision asks of the holiday mode and
+the mould guard, and the report of a stale outdoor sensor.
 
 ## Diagnostics
 
@@ -1609,7 +1643,8 @@ began that a day was a day off, so read the file before you share it.
 The state file keeps each room's mode, temperatures, boost and override (with the schedule state
 it was set under), whether its window pause is in effect, since when nobody has been home, and the
 presence entities' last readings, and for the summer mode the season and since when, the
-streaks, the last seven days, the running day's weighted sum and the time it had a value, who set
+streaks, the last seven days, the running day's weighted sum and the time it had a value (stored when
+it begins, every hour and when Home Assistant stops), who set
 the home mode and the hold, and for the insights the running day's counts, the last 21 days (14 are
 shown, the rest serve a summary sent late in its week) and
 the week last summarised, and for the window reminder its switch, each room's opening, the
@@ -1623,8 +1658,8 @@ somebody is on the way home until when, the ends of the holidays in effect at th
 presence entities arrive with their next "home", and for
 the airing reminder its switch, the date of its last judgement, the date of a day that waits and
 what it found last (a morning that passed while Home Assistant was down is not made up). For a room with the
-sensor correction it keeps the correction, what it was before the home went away or on holiday, the
-override a turned dial made it give way to, and when
+sensor correction it keeps the correction, what it was before the home went away or on holiday,
+while the override from a turn at the dial lasts what the display stands for (`turn`), and when
 it last moved or was confirmed by a fresh reading (renewed at least every hour); it is applied again
 at the start, also before the room sensor has reported, and dropped when that time lies more than
 `sensor_stale` back or no fresh reading comes within it. With `full_warmup: true` it also keeps the
@@ -1671,11 +1706,14 @@ forgotten. The window-open reminder and the mould guard bound their kept moments
 Nothing is sent to the thermostats until Home Assistant has finished starting, so a restart sends
 nothing to a thermostat that is where it should be.
 
-**A clock put back while Home Assistant runs** (issue #255). A timer waits for the moment it was set
-to. A moment reckoned from the clock that was ahead therefore comes later by the step. Home
-Assistant's own `schedule` helpers wait the same way, so a room can stay on the period of the wrong
-time until the next start or end of a period that the wrong clock expected. A step forward delays
-too, by what the old period had left. This is accepted: a shorter timer alone would not help, since
-the rules compare their moments with the same clock. Restart Home Assistant after a large
-correction, as the repair notice `clock_step` asks. The restart sets every timer anew and cuts the
-kept moments as above.
+**A clock put back while Home Assistant runs** (issue #255, work package 113). A timer waits for the
+moment it was set to, so a moment reckoned from the clock that was ahead would come later by the
+step. The heating's own moments do not: within a minute of the step they are moved back by it and
+the timer is set anew (`clock_step.py`, `HeatingRuntime.clock_stepped`), so that a refused
+thermostat, a boost or a delay waits as long as it would have. Home Assistant's own `schedule`
+helpers still wait for the old time, so a room can stay on the period of the wrong time until the
+next start or end of a period that the wrong clock expected; a step forward delays them too, by
+what the old period had left. So restart Home Assistant after a large correction, as the repair
+notice `clock_step` asks. The restart sets every timer anew and cuts the kept moments as above. The
+figures of the insights and the outdoor temperature's running day do not move: they stand still
+until the clock has passed what they had counted.

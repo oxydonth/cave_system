@@ -30,6 +30,7 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any, Final
 
+from .clock_step import ClockStep
 from .language import Joined, Num
 from .summer import Notification
 from .texts import say
@@ -1262,6 +1263,17 @@ class Preheat:
             if not no_heat and (hours is None or hours[0] <= minute < hours[1]):
                 lead -= ROUNDING
         return moment
+
+    def clock_stepped(self, step: ClockStep) -> None:
+        """The clock was set back. A comfort start is a time of the schedule and does not move:
+        one further off than a pre-heat can begin holds nothing any more (P3). A warm-up that runs
+        is ended by the next reading (``_jumped``)."""
+        for room in self.rooms.values():
+            step.starts(room, "window_at")
+            for name in ("held_for", "held_back"):
+                moment = getattr(room, name)
+                if moment is not None and moment - step.now > self.config.max_lead:
+                    setattr(room, name, None)
 
     # --- Recording (P4, P5) ---------------------------------------------------------------------
 
