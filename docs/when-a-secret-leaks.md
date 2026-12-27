@@ -42,9 +42,9 @@ was signed in to. In the table:
 
 1. **Change it.** Find it in [the table](#every-secret-and-how-to-change-it): it says where, and what
    to do afterwards.
-2. **If it is a login of Home Assistant, end its sign-ins too.** A new password does not sign anybody
-   out: [end the logins](#end-the-login-of-a-phone-or-tablet) of that person, on every device you do
-   not know. In the table: [row "Home Assistant login"](#every-secret-and-how-to-change-it).
+2. **If it is a login of Home Assistant, end its sign-ins too.** A new password alone does not sign anybody
+   out. Home Assistant asks about it afterwards: [what to answer](#after-a-new-password). In the table:
+   [row "Home Assistant login"](#every-secret-and-how-to-change-it).
 
 ### The server or its disk is gone
 
@@ -85,38 +85,47 @@ If a whole `.env` was shown, change every row of the table with a name that begi
 ## End the login of a phone or tablet
 
 Do this in a browser on another device, at `http://<server>:8123`. The names are Home Assistant's
-English ones, with the German ones in brackets. **Not confirmed:** the exact names of the pages, which
-can differ a little in your version. What each step does was checked in Home Assistant 2026.12.2.
+English ones, with the German ones in brackets. The names, and what each step does, were read in Home
+Assistant 2026.12.2.
 
 **Part 1: the sign-in.** Sign in as the person whose phone it is.
 
-1. Click your name at the bottom left, then the tab **Security** (**Sicherheit**).
-2. Find the list of sign-ins, **Refresh tokens**. Each line says when it was last used and from which
-   address. Delete the phone's line. If you are not sure which it is, delete all but the one you are using:
-   the other devices then have to sign in again, nothing more.
-3. Look at the list below it, **Long-lived access tokens**. Delete what you do not know. **Leave
-   `cave-scripts`**: that is the server's own ([row "Script token"](#every-secret-and-how-to-change-it)).
+1. Click your name at the bottom left, then **Security** (**Sicherheit**).
+2. Find the list of sign-ins, **Refresh tokens** (**Refresh-Token**). The app's lines are called **Android
+   app** or **iOS app** (**Android-App**, **iOS-App**). Each line says when it was last used and from which
+   address. Delete the phone's line. If you are not sure which it is, press **Delete all tokens** (**Alle Token
+   löschen**): it ends all but the browser you are using. The other devices then have to sign in again,
+   nothing more.
+3. Look at the list below it, **Long-lived access tokens** (**Langlebige Zugriffstoken**). Delete what you do
+   not know. **Leave `cave-scripts`**: that is the server's own
+   ([row "Script token"](#every-secret-and-how-to-change-it)).
 
-*You cannot sign in as this person?* An administrator can: **Settings** (**Einstellungen**), **People**
-(**Personen**), the person's user, switch the login off (**Active**, **Aktiv**), save, and switch it on
-again. That ends all sign-ins of this person; the password stays. It does not work for the owner's
-account: sign in as the owner.
+*You cannot sign in as this person?* An administrator can end all sign-ins of this person; the password
+stays:
+
+1. **Settings** (**Einstellungen**), **People** (**Personen**), tab **Users** (**Benutzer**), the person's user.
+2. Switch **Active** (**Aktiv**) off, **Save** (**Speichern**). Open the user again, switch it on, save.
+
+Do not use the switch **Allow login** (**Anmeldung erlauben**) of the tab **People** for this: it deletes the
+user. The owner's account cannot be switched off: sign in as the owner.
 
 **Part 2: the phone's own entry.** The phone app has a connection of its own, which part 1 does **not**
 end, also not with the login switched off. As an administrator:
 
 1. **Settings** (**Einstellungen**), **Devices & services** (**Geräte & Dienste**), **Mobile App**
    (**Mobile-App**).
-2. The entry with the phone's name, its three-dot menu, **Delete** (**Löschen**).
+2. The entry with the phone's name, its three-dot menu, **Delete** (**Löschen**), and once more to confirm.
 
 If the phone turns up again, sign in with the app as on the first day
 ([phone-and-remote.md](phone-and-remote.md#1-install-the-app)).
 
 **The code for signing in was on the lost phone?** With a second factor, Home Assistant asks for the code
-of an app. If another browser is still signed in as you, open your profile's **Security** page there and
-switch the second factor off, then set it up anew. If none is, take it off on the server. It takes it off
-for **everybody**; each person sets it up again. The heating is not controlled for these few minutes, and
-the radiators keep what was last set. (From Home Assistant's code; not tried yet.)
+of an app. If the code app is on a second device too, or you printed its setup code, use that. If another
+browser is still signed in as you, open your profile's **Security** page there, **Multi-factor
+authentication modules** (**Multi-Faktor-Authentifizierungsmodule**), **Disable** (**Deaktivieren**), then set
+it up anew. If neither helps, take it off on the server. That takes it off for **everybody**; each person
+sets it up again. The heating is not controlled for these few minutes, and the radiators keep what was last
+set. (From Home Assistant's code; not tried yet.)
 
 ```sh
 cd /opt/cave
@@ -124,6 +133,24 @@ sudo -u cave ./cave down
 sudo rm /var/lib/cave/homeassistant/.storage/auth_module.totp
 sudo -u cave ./cave up
 ```
+
+### After a new password
+
+You change your own password in the profile, **Security**, **Change password** (**Passwort ändern**). Then
+Home Assistant asks: **Do you want to log out from all devices?** (**Möchtest du dich von allen Geräten
+abmelden?**)
+
+- **Yes** (**Ja**) ends every sign-in of this person, also the one you are using, and all the person's
+  long-lived access tokens, which the question does not say. Right for everybody but the owner.
+- **You are the owner: answer No** (**Nein**). Yes would also end `cave-scripts`, the server's own. Press
+  **Delete all tokens** (**Alle Token löschen**) on the same page instead: it leaves `cave-scripts` alone. Then
+  look through the long-lived access tokens yourself, as in part 1. You said yes already? Make
+  [a new script token](#the-script-token).
+
+**Neither ends the phone app's own entry.** For each phone you do not trust, do part 2 as well.
+
+If the owner changes another person's password, Home Assistant does not ask: end that person's sign-ins as
+under "You cannot sign in as this person?".
 
 ## The rest for a lost phone
 
@@ -186,9 +213,9 @@ the old value is still in there, but opens nothing once you have changed it.
 
 | Secret | Where it lies | What it opens | How to change it | What stops meanwhile, what to restart | In old backups and the outside copy? |
 |---|---|---|---|---|---|
-| **Home Assistant login**, the owner's (`CAVE_HA_OWNER_PASSWORD`) and each person's | In your head or password manager; the owner's also on the server | Everything this person may do in Home Assistant; an administrator's: all of it | Your own: profile, **Security**, **Change password**. Another person's: the owner, under **Settings**, **People**. The owner's: [also into `.env`](#the-owners-password). Then [end the sign-ins](#end-the-login-of-a-phone-or-tablet) | Nothing; no restart | Yes, of no use |
+| **Home Assistant login**, the owner's (`CAVE_HA_OWNER_PASSWORD`) and each person's | In your head or password manager; the owner's also on the server | Everything this person may do in Home Assistant; an administrator's: all of it | Your own: profile, **Security**, **Change password** (**Passwort ändern**). Another person's: the owner, under **Settings**, **People**, tab **Users**. The owner's: [also into `.env`](#the-owners-password). Then [end the sign-ins](#after-a-new-password) | Nothing; no restart | Yes, of no use |
 | **Signed-in phone, tablet or browser** | On the device, and on the server | The same as its login, without the password | [End its login](#end-the-login-of-a-phone-or-tablet), both parts | Only this device; no restart | Yes; a restore of an older backup brings it back: end it again |
-| **Second factor** of a login | In the code app on your phone, and on the server | Nothing alone; it is asked for beside the password | Profile, **Security**: switch it off and on again. [If the phone is lost](#end-the-login-of-a-phone-or-tablet) | Nothing; no restart | Yes, of no use |
+| **Second factor** of a login | In the code app on your phone, and on the server | Nothing alone; it is asked for beside the password | Profile, **Security**, **Multi-factor authentication modules**: **Disable** (**Deaktivieren**), then **Enable** (**Aktivieren**). [If the phone is lost](#end-the-login-of-a-phone-or-tablet) | Nothing; no restart | Yes, of no use |
 | **Script token** (`cave-scripts`) | On the server, `/var/lib/cave/homeassistant/.cave/token` | Home Assistant, as the owner | [Two commands](#the-script-token) | For a minute no messages from the server's own commands; no restart | Yes, of no use |
 | **Broker passwords**: Home Assistant's (`CAVE_MQTT_PASSWORD`), Zigbee2MQTT's (`CAVE_MQTT_Z2M_PASSWORD`), the radio receiver's (`CAVE_MQTT_WMBUS_PASSWORD`), the health check's (`CAVE_MQTT_HEALTH_PASSWORD`) | On the server | The messages of the Zigbee devices and the allocators; only on the server itself, the broker is not on your network | [All at once](#the-passwords-the-server-made-for-itself) | All services start anew: some minutes | Yes, of no use |
 | **Zigbee2MQTT token** (`CAVE_Z2M_FRONTEND_TOKEN`) | On the server | Zigbee2MQTT's page on the home network: its devices and settings | [With the broker's](#the-passwords-the-server-made-for-itself) | As above | Yes, of no use |
@@ -233,8 +260,9 @@ At the very end make a fresh backup with the new passwords: `sudo ./cave backup`
 
 ### The owner's password
 
-Change it in Home Assistant, in the profile. Then write the same into `.env` as `CAVE_HA_OWNER_PASSWORD`:
-the server signs in with it when it needs a new script token. No restart.
+Change it in Home Assistant, in the profile. Answer **No** when it asks about all devices, and end the
+sign-ins [as described above](#after-a-new-password). Then write the same password into `.env` as
+`CAVE_HA_OWNER_PASSWORD`: the server signs in with it when it needs a new script token. No restart.
 
 ### The script token
 
@@ -275,7 +303,7 @@ Assistant its new one; until then the Zigbee devices are missing there. The new 
 2. The same into `.env`, as `CAVE_FRITZ_PASSWORD`.
 3. `cd /opt/cave && sudo -u cave ./cave restart homeassistant`
 4. In Home Assistant: **Settings**, **Devices & services**. **FRITZ!Box Tools** and **FRITZ!SmartHome** each
-   ask to sign in again. Enter the new password in both. `./cave bootstrap` does not do this for you.
+   ask to sign in again: **Reconfigure** (**Neu konfigurieren**). Enter the new password in both. `./cave bootstrap` does not do this for you.
 
 ### The Zigbee network key
 
