@@ -1,6 +1,5 @@
-"""Tests added for the third review of pull request #10, beyond the reviewer's own
-(test_zz_review3.py): what the archive may and may not decide in `cave restore`, the guards of a
-way back found done, and the validator's answers."""
+"""Added for the third review of pull request #10: what the archive may and may not decide in `cave
+restore`, the guards of a way back found done, and the validator's answers."""
 
 from __future__ import annotations
 

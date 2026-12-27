@@ -2409,7 +2409,7 @@ gh run list --repo oxydonth/cave_system --workflow ci.yml --branch main --limit 
 ## The security scan
 
 Known vulnerabilities and insecure patterns in what the system is made of are looked for by
-tools, every week and on every pull request that changes what they read (work package 53). A
+tools, every day and on every pull request that changes what they read (work package 53). A
 scan that asks a vulnerability database changes its answer without the repository changing, so
 it never decides `ci-ok` or the release: a vulnerability published overnight must not stop an
 unrelated pull request.
@@ -2425,24 +2425,53 @@ unrelated pull request.
 | the same, job `codeql` | GitHub's CodeQL over the Python code and the workflows | Yes |
 | the server rehearsal, part `install` | The sockets that listen, the owners and modes, each unit's exposure, the machine's own updates set up as [The server's own updates](#the-servers-own-updates) says ("The server rehearsal", above) | No |
 
-The workflow runs on Mondays, on demand (`gh workflow run security-scan.yml`), and on a pull
-request that changes `uv.lock`, `pyproject.toml`, a Compose file, `sim/Dockerfile`, Python code,
-`cave`, `scripts/`, `.github/` or `security/`. It uses the event `pull_request` only, never
+The workflow runs every day on `main`, on demand (`gh workflow run security-scan.yml`), and on a
+pull request that changes `uv.lock`, `pyproject.toml`, a Compose file, `sim/Dockerfile`, Python
+code, `cave`, `scripts/`, `.github/` or `security/`. It uses the event `pull_request` only, never
 `pull_request_target`, and no secrets; only the job `codeql` may write, and only its results
 into the repository's code scanning. Each job ends with the verdict against the accepted list
-(`python -m security.scan verdict`, `security/scan.py`). `make scan` runs the job `dependencies`
-on a development machine; the image scan and CodeQL need Docker or CodeQL's own tools and run in
-the workflow.
+(`security/scan.py`). On a development machine `make scan` runs the job `dependencies` and `make
+scan-images` (Docker) the job `images`, and both name every finding; CodeQL is below.
+
+**What fails a pull request.** Only what it brings. When the verdict would fail, the same verdict
+is taken of the pull request's base, the first parent of the merge commit that GitHub checks out,
+and what the base's verdict says as well is counted ("main has too") and does not fail:
+
+| Job | The base's findings |
+|---|---|
+| `dependencies` | pip-audit over the base's `uv.lock`, when its packages differ; a digest pin that the base has too does not fail either |
+| `images` | For a pinned image that the base names too, what was just found. Another image of the base is pulled and scanned, and the base's simulator image is built from the base's files and scanned. A pull request that changes none of `compose.yaml`, `compose.sim.yaml`, `sim/`, `pyproject.toml`, `uv.lock`, `security/` and `.github/` is not scanned at all: its images are `main`'s |
+| `codeql` | `main`'s alerts in code scanning, open and dismissed |
+
+Only `main` counts as a base: a pull request into another branch is judged in full, since moving
+it to `main` later starts no new run. A finding is the base's only if the pull request adds
+nothing to it: CodeQL's rule at more places of a file than `main` has alerts there, or a known
+vulnerability in a package of an image that did not have it there, is the pull request's. The
+places are counted, not compared: where `main` has an alert that is not accepted, a pull request
+that removes one place of that rule and adds another in the same file passes. A rule
+that the accepted list names for a file is accepted at every place of that file, and a
+vulnerability named for an image in every package of it. `main`'s alerts are as old as its last
+daily run, so a finding fixed on `main` that day and brought back before the next run passes.
+
+The base's accepted list judges the base: a finding taken off the list, an entry left behind by a
+fix and a new review date in the past are the pull request's. An entry that is past its review
+date on `main` is `main`'s. When the base cannot be told (the checkout is not that merge commit,
+an image of the base cannot be pulled, the alerts cannot be read), every finding fails. So does a
+registry that does not answer about a digest. A run of `main`, daily or on demand, fails for
+every finding that is not accepted.
 
 **Where the results are, and who sees them.** The log and the summary of a run are public. A
-known vulnerability of a public package or image is public already: anyone can run the same scan
-on the public lock file, so the log names each finding that the accepted list does not name. A
-finding in the system's own code (CodeQL) goes to the repository's code scanning (**Security**,
-**Code scanning**), which only people with write access see; the log gives its count only. A
-finding that a pull request brings in its own new lines is shown on that pull request; that code
-runs nowhere yet. A weakness that someone could use against a running server is reported and
-fixed privately ([SECURITY.md](../SECURITY.md)), never written into an issue, a pull request or a
-log while it works.
+known vulnerability of a public package or image is public already, and a pull request's run names
+those the pull request brings. Findings that are not accepted and are `main`'s, or whose origin
+cannot be told, are counted only: there is no private place for pip-audit's and Grype's results,
+so the owner reads them by running `make scan` or `make scan-images` on their own machine (which
+scans that machine's processor: an ARM64 Mac gets the ARM64 images, the workflow the x86-64
+ones). A finding in the system's own code (CodeQL) goes to the repository's code scanning
+(**Security**, **Code scanning**), which only people with write access see; the log gives its
+count only. A finding that a pull request brings in its own new lines is shown on that pull
+request; that code runs nowhere yet. A weakness that someone could use against a running server is
+reported and fixed privately ([SECURITY.md](../SECURITY.md)), never written into an issue, a pull
+request or a log while it works.
 
 **Accepting a finding.** `security/accepted.yaml` holds the findings that stay, one entry per
 reason: the scanner, where the finding is (a package, an image's repository, a file), its
@@ -2453,7 +2482,8 @@ matches nothing any more (the finding was fixed: remove it, as with
 names the upgrade it waits for and is renewed with new dates while that upgrade has not come.
 Ruff and zizmor keep their exceptions where they live, each with its reason.
 
-**When the weekly run is red.** Open the run's summary. For a new finding of a package or an
+**When the daily run is red.** Open the run's summary for the counts, and run `make scan` or `make
+scan-images` for the names. For a new finding of a package or an
 image: update it if a fixed version exists and the update is ours to make (Dependabot proposes
 the tools, the Actions, Mosquitto, wmbusmeters and the simulator's base image), or accept it
 with a reason in a pull request. A finding of Home Assistant's image or of a library it pins

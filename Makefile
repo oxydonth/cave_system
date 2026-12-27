@@ -35,7 +35,7 @@ SHELL_FILES = $(strip $(shell find . $(PRUNE) -type f -name '*.sh' -print) $(she
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup lint format typecheck test test-py311 versions scan check
+.PHONY: help setup lint format typecheck test test-py311 versions scan scan-images check
 
 help: ## List the targets
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z]+):.*## (.*)/  make \1\t\2/'
@@ -72,12 +72,12 @@ test: ## pytest with coverage, in parallel (PYTEST_WORKERS processes, default on
 # isolated environment with only pytest, pytest-xdist to run them in parallel like `make test`, and
 # PyYAML for the checks of the YAML files, so that nothing from Home Assistant can creep in. The
 # configuration file is not named pytest.ini; see the note in pyproject.toml. uv downloads
-# Python 3.11 when it is missing. pytest-xdist is the version uv.lock holds (pinned by the test
-# library), so that a new release cannot change how this run distributes the tests; pytest and
-# PyYAML are left to resolve as before.
-XDIST_VERSION := $(shell sed -n '/^name = "pytest-xdist"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' uv.lock)
+# Python 3.11 when it is missing. All three are the versions uv.lock holds, so that a new release
+# cannot make this run fail on a commit that passed.
+locked = $(shell sed -n '/^name = "$(1)"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' uv.lock)
 test-py311: ## The tests of tests/ops on Python 3.11, without Home Assistant
-	$(UV) run --isolated --no-project --python 3.11 --with pytest --with pytest-xdist==$(XDIST_VERSION) --with pyyaml \
+	$(UV) run --isolated --no-project --python 3.11 --with pytest==$(call locked,pytest) --with pytest-xdist==$(call locked,pytest-xdist) \
+		--with pyyaml==$(call locked,pyyaml) \
 		pytest $(XDIST_ARGS) -c tests/ops/py311.ini --confcutdir=tests/ops tests/ops
 
 versions: ## Home Assistant's version in uv.lock, compose.yaml and ci.yml, and its client libraries, agree
@@ -89,5 +89,8 @@ versions: ## Home Assistant's version in uv.lock, compose.yaml and ci.yml, and i
 scan: ## pip-audit over uv.lock and the digest pins against the registries (network)
 	$(RUN) python -m security.scan dependencies --output $(or $(TMPDIR),/tmp)/cave-pip-audit.json
 	$(RUN) python -m security.scan digests
+
+scan-images: ## Grype over the images of compose.yaml and the simulator image (Docker, network)
+	$(RUN) python -m security.scan images
 
 check: lint typecheck test test-py311 versions ## Everything that can run locally; hassfest and the stack run only in the pipeline

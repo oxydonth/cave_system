@@ -1,6 +1,5 @@
-"""Tests added for the second review of pull request #10, beyond the reviewer's own
-(test_zz_review2.py): archives at the level of `cave restore`, backups that stay restorable, the
-breakages the suite did not notice, and the optional items."""
+"""Added for the second review of pull request #10: archives at the level of `cave restore`, backups
+that stay restorable, the breakages the suite did not notice, and the optional items."""
 
 from __future__ import annotations
 
