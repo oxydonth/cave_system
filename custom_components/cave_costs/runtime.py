@@ -1210,8 +1210,11 @@ class CostsRuntime:
                     continue
                 if again is None and self.memory.sent.get(radiator) == month:
                     continue
-                if again is None and summary:
-                    if self._tries(radiator, month, now) is not None:
+                # While the month's one request is out, it stands for every radiator, also one
+                # that waits for a retry and with the summary's time emptied since (K11).
+                out = self.memory.together == month
+                if again is None and (summary or out):
+                    if out or self._tries(radiator, month, now) is not None:
                         new.append(radiator)
                     continue
                 changed |= await self._async_request(target, radiator, month, again, now)

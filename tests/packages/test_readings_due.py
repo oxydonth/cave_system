@@ -396,6 +396,36 @@ async def test_a_script_that_keeps_failing_is_tried_four_times_and_then_listed(
     assert home.waiting() == [TEXT]
 
 
+async def test_the_one_request_that_is_out_stands_for_those_waiting_for_a_retry(
+    home: Home,
+) -> None:
+    await begin(home)
+    _calls, mend = break_the_script(home)
+    for clock in ("09:05", "09:35", "11:35"):
+        await home.at(clock)
+    mend()
+    await home.hass.async_add_executor_job(write_applied, home.hass, "costs.yaml", costs(4))
+    await home.at("12:00")
+    await reload(home)
+    assert len(listed(home)) == 4
+    await home.helper("")
+    await home.at("17:40")
+    await home.minutes(6)
+    assert [p["data"]["tag"] for p in asked(home) if p["data"]["tag"] != ID] == []
+
+
+async def test_no_retry_of_the_one_request_runs_at_night(home: Home) -> None:
+    await begin(home, costs(reminder={"day": 28, "time": "21:00"}))
+    calls, _mend = break_the_script(home)
+    await home.at("21:05", 14)  # the 28th: day 1 is the 15th
+    await home.at("21:40", 14)
+    await home.at("23:50", 14)
+    await home.at("05:55", 15)
+    assert calls == [(28, 21, 5), (28, 21, 40)]
+    await home.at("06:01", 15)
+    assert calls == [(28, 21, 5), (28, 21, 40), (29, 6, 1)]
+
+
 async def test_a_dismissed_request_counts_as_read(home: Home) -> None:
     await begin(home)
     await home.at("09:05")
