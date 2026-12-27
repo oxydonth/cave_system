@@ -202,15 +202,19 @@ silent** (power or internet gone), only something outside it can: [the alarm of 
   so, with no all-clear.
 * `cave watch`, also at every run that is not skipped: once, at once, when the server **no longer
   follows the releases**, which Home Assistant alone tells otherwise. Either a newer release has
-  been waiting for more than three days, whatever the reason: a run postponed or refused it, it
-  failed, or the nightly timer does not run. Not with `CAVE_AUTO_UPDATE=0`, where it waits because
-  you decided so. Or nobody has been able to look for a release for more than three days, also
+  been waiting on this server for more than three days, whatever the reason: a run postponed or
+  refused it, it failed, or the nightly timer does not run. The three days begin when the watch
+  first sees the release here, not at the date in its tag, so releases that come after days
+  without the internet have their three days; of several, the one that has waited longest counts.
+  A release whose interrupted update you ended with a restore is not waited for. Not with
+  `CAVE_AUTO_UPDATE=0`, where a release waits because you decided so; switched on again, the three
+  days begin then. Or nobody has been able to look for a release for more than three days, also
   with `CAVE_AUTO_UPDATE=0`: GitHub does not answer, or neither the nightly update nor the release
-  check runs. And once each when that is over. A release is measured from the end (UTC) of the day
-  in its tag, and both from no earlier than the watch's first run with this release, or its first
-  after a break of more than six hours. The watch asks the checkout and the release file only; it
-  fetches nothing. While the memory cannot be written, those times alone decide, and an alert that
-  is due goes out at every run, saying so, with no all-clear.
+  check runs. And once each when that is over. Both are measured from no earlier than the watch's
+  first run with this release, or its first after a break of more than six hours. The watch asks
+  the checkout and the release file only; it fetches nothing. While the memory cannot be written,
+  what it held before and the release file decide, and an alert that is due goes out at every run,
+  saying so, with no all-clear.
 * `cave update`, `cave backup` and `cave restore`, at once, for each outcome whose message is a
   warning, in addition to the notification: an update rolled back (exit status 2) or left not
   healthy or not running (3); a backup that failed (also for a value in `.env` that cannot be
@@ -327,7 +331,7 @@ What `cave watch` prints (its journal is `journalctl -u cave-watch.service`), an
 | `Host files: the installed units and scripts are the checkout's (N compared)` / `Host files: N of M installed differ from the checkout's: …` | On Debian or Raspberry Pi OS run by systemd only: what `cave status` shows in its line `Host files` ([The host's files](#the-hosts-files)). Differences are alerted once, at once. | Nothing, or the provisioning. |
 | `Alert sent: installed units or scripts differ from the checkout's.` / `…: alerted already.` | Some installed units or scripts are not the checkout's: the alert went out now / earlier. | That alert open, until they are the checkout's (`Alert sent: the host's files are the checkout's again.`). |
 | `Alert sent: a reboot is pending for 3 days.`, `… OS updates are not switched on.`, `… no OS updates for 3 days.` / `…: alerted already.` | The operating system's updates are stuck: the alert went out now / earlier. | That alert open, until the machine has booted (`Alert sent: the pending reboot was made.`) or a run has finished (`Alert sent: OS updates run again.`). |
-| `Releases: v… is newer than the installed v….` / `Releases: no newer one is known here.` | What the fetched tags show. A release that waits is alerted only after three days. | Nothing. |
+| `Releases: v… is newer than the installed v….` / `Releases: no newer one is known here.` | What the fetched tags show. A release that waits is alerted only after three days. With `, and passed over` at its end: a restore ended its interrupted update, and it is not waited for. | Nothing. |
 | `Alert sent: a newer release has waited for 3 days.`, `… no look for a new release for 3 days.` / `…: alerted already.` | The server does not follow the releases: the alert went out now / earlier. | That alert open, until none waits (`Alert sent: no newer release waits any more.`) or somebody looked (`Alert sent: new releases are looked for again.`). |
 | `Whether a newer release waits could not be found out: ….` / `When a release was last looked for could not be judged: ….` | Git, or the release file, could not be read. | The rest of the run goes on. |
 
@@ -512,7 +516,7 @@ share (concept section 4.5):
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
    an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml`,
    `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`,
-   `bins.yaml`, `dwd.yaml` and `tv.yaml` where they exist), never an edit of `cave/heating.yaml`
+   `bins.yaml`, `dwd.yaml`, `tv.yaml` and `household.yaml` where they exist), never an edit of `cave/heating.yaml`
    that was not applied, and applies nothing. The same run makes the wall's, the neon look's, the
    floor plan's and the month's files beside it (`dashboards/wall.yaml`, `dashboards/neon.yaml`, `dashboards/floor_plan.yaml`,
    `dashboards/month.yaml`) and the page "Extras" (`dashboards/extras.yaml`). Each file is replaced in one step, and left untouched when it comes out
@@ -755,7 +759,7 @@ reported.
 
 | Command | Does |
 |---|---|
-| `sudo -u cave ./cave status` | Shows what is installed, health, the last update, failed releases, the last backup, unapplied `heating.yaml` changes, why the stack does not run if it was stopped on purpose, the Install button in Home Assistant: the release it offers, whether it is set up, the last request, the server's own operating-system updates ([The server's own updates](#the-servers-own-updates)), and whether the units and host scripts that the provisioning installed are the checkout's (`Host files`, [The host's files](#the-hosts-files)). Changes nothing. Exit status 1 if unhealthy or an update was interrupted. |
+| `sudo -u cave ./cave status` | Shows what is installed, health, the last update, failed releases, the last backup, unapplied `heating.yaml` changes, why the stack does not run if it was stopped on purpose, the Install button in Home Assistant: the release it offers, whether it is set up, the last request, the server's own operating-system updates ([The server's own updates](#the-servers-own-updates)), whether the units and host scripts that the provisioning installed are the checkout's (`Host files`, [The host's files](#the-hosts-files)), and, only when they differ, which address the FRITZ! integrations have in Home Assistant and which is in `.env` (`FRITZ!Box`; a name and the number it resolves to do not differ). Changes nothing. Exit status 1 if unhealthy or an update was interrupted. |
 | `sudo -u cave ./cave check` | Validates `compose.yaml`, the radio receiver's settings in `.env` where the radio is used, and Home Assistant's configuration with the checked-out release's Home Assistant. That check runs on a copy of `/var/lib/cave/homeassistant`, made as the update makes its own ([How an update works](#how-an-update-works), step 2), never on the live directory, and removed when the check is over. It holds the lock meanwhile, so it refuses while an update, a backup or `apply` runs. As the service user it makes the copy in `/var/lib/cave/.cave/check`, giving itself read, write and search on every directory of it, and cannot read the files that only root may read (Home Assistant's `.storage/auth`, for example): it leaves them out and names them ("Left out of the copy for the configuration check, as this user may not read them …"), so Home Assistant checks without such stored files, its core settings (`.storage/core.config`: location, units, time zone) among them. `sudo ./cave check` copies them too and checks with them, into root's own `/var/lib/cave/.cave/ops/check`. A copy left by a kill is removed by the next `cave check` of the same user; root's also by the next update. If the service user's copy cannot be removed (a file the check wrote there as root, in a directory of its own), the check says so and `sudo rm -r /var/lib/cave/.cave/check` removes it. Changes nothing else. Exit status 1 if anything is invalid. |
 | `sudo -u cave ./cave watch` | What `cave-watch.timer` runs every five minutes: alerts through `CAVE_ALERT_URL` ([Alerts](#alerts-without-home-assistant)), also when the server's own operating-system updates are stuck, and once when installed units or scripts differ from the checkout's. Does nothing while it is unset. |
 | `sudo ./cave update` | Installs the newest release now, as described above. |
@@ -1348,7 +1352,7 @@ with its reason; `homeassistant/packages/cave_history.yaml` thins it.
 | Measured numbers: every sensor with a state class, and the mould risk sensors | 30 days |
 | Every other recorded state, the events and the logbook, `climate.cave_<room>` among them | 90 days |
 | Hourly long-term statistics | for good |
-| Cameras, trackers (`device_tracker`), media players, remotes, `notify` entities (only the time of their last message), radio quality, the router's throughput, "Last seen" sensors | not recorded |
+| Cameras, trackers (`device_tracker`), media players, remotes, `notify` entities (only the time of their last message), to-do lists and calendars, radio quality, the router's throughput, "Last seen" sensors | not recorded |
 
 The automation "Cave: thin the history" runs at 04:05 every night, before Home Assistant's own
 purge. A night missed is made up the next. After the server's clock was put back, both wait until
@@ -1392,7 +1396,9 @@ archived as it is and named in the notification, so that it cannot stop the
 backup of everything else. The backup runs as root, but SQLite does not: root only copies the
 bytes of the database's files, while it holds the locks of a reader, and a process of its own
 makes and checks the copy, as the user `nobody`, without capabilities, without the network and
-with nothing but a new directory in `CAVE_BACKUP_DIR` for its whole file system. When that process
+with nothing but a new directory in `CAVE_BACKUP_DIR` for its whole file system. Home Assistant can
+write, stop and start meanwhile, also for the first time after a power cut: what it does to put its
+database right is left to it, and a copy it got in the way of is made anew. When that process
 cannot be started (`The backup failed: the databases can only be copied by a process without root
 …`), there is no backup, and root does not do it instead: `unshare`, `setpriv` and `timeout` of
 Debian's `util-linux` and `coreutils` are what it needs. It has 30 minutes for a database; one it
@@ -1602,8 +1608,8 @@ this server.
 **The applied copies are checked.** Once the state is in place, the restore runs the validators
 that `cave apply` and `cave update` run (concept section 4.5, "Validator") on the applied
 `heating.yaml` and, where they exist, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml`,
-`cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`, `bins.yaml`, `dwd.yaml` and `tv.yaml`,
-with the release checked out here. An archive taken with an older release may hold a copy that this
+`cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`, `bins.yaml`, `dwd.yaml`, `tv.yaml` and
+`household.yaml`, with the release checked out here. An archive taken with an older release may hold a copy that this
 release's validator rejects. The restore does not refuse it beforehand: before the state is in
 place, the validator could only run against the state and `.env` from before (on a new server there
 are none), and with the release checked out before an interrupted update is put back; and a
@@ -1708,7 +1714,11 @@ stack, and offers no undo.
   starts the stack too.
 * An archive taken with a newer release than the one checked out is refused, because an older
   Home Assistant may not read a newer database. Check out that release first
-  (`sudo -u cave git -C /opt/cave checkout --detach <release>`), or pass `--force`.
+  (`sudo -u cave git -C /opt/cave checkout --detach <release>`), or pass `--force`. A release
+  dated more than a day ahead of the server's clock counts as none here too
+  ([Withdrawing a bad release](#withdrawing-a-bad-release)): when the archive names one, the
+  restore says so with the date of the clock, does not compare, and goes on. When it is the clock
+  that is wrong (`timedatectl`), set it right first.
   `--force` also allows a target directory that is neither empty nor a state directory.
 
 ### A restore that cannot finish
@@ -1919,6 +1929,14 @@ Only in a home with `cave/tv.yaml` ([tv.md](tv.md)).
 - **Going back to a release from before the TV goes off on leaving:** it refuses a `tv.yaml`
   with `off_when_leaving` in the same way.
 - **A home without a TV:** nothing of it is validated, written or generated.
+
+## The shopping list and the appointments during updates, backups and restores
+
+Only in a home with `cave/household.yaml` ([shopping-list.md](shopping-list.md)).
+
+- **What the backup contains.** The list itself and a local calendar (Home Assistant's own files in `.storage`), an external calendar's settings with its secret address, `cave/household.yaml` and its applied copy.
+- **A refused update** says `it does not accept the applied household.yaml`: fix the named field in `/var/lib/cave/homeassistant/cave/household.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
+- **A release without it** leaves `household.yaml` unread.
 
 ## The garage door during updates, backups and restores
 
@@ -2561,7 +2579,7 @@ gh run list --repo oxydonth/cave_system --workflow ci.yml --branch main --limit 
 ## The security scan
 
 Known vulnerabilities and insecure patterns in what the system is made of are looked for by
-tools, every week and on every pull request that changes what they read (work package 53). A
+tools, every day and on every pull request that changes what they read (work package 53). A
 scan that asks a vulnerability database changes its answer without the repository changing, so
 it never decides `ci-ok` or the release: a vulnerability published overnight must not stop an
 unrelated pull request.
@@ -2577,24 +2595,53 @@ unrelated pull request.
 | the same, job `codeql` | GitHub's CodeQL over the Python code and the workflows | Yes |
 | the server rehearsal, part `install` | The sockets that listen, the owners and modes, each unit's exposure, the machine's own updates set up as [The server's own updates](#the-servers-own-updates) says ("The server rehearsal", above) | No |
 
-The workflow runs on Mondays, on demand (`gh workflow run security-scan.yml`), and on a pull
-request that changes `uv.lock`, `pyproject.toml`, a Compose file, `sim/Dockerfile`, Python code,
-`cave`, `scripts/`, `.github/` or `security/`. It uses the event `pull_request` only, never
+The workflow runs every day on `main`, on demand (`gh workflow run security-scan.yml`), and on a
+pull request that changes `uv.lock`, `pyproject.toml`, a Compose file, `sim/Dockerfile`, Python
+code, `cave`, `scripts/`, `.github/` or `security/`. It uses the event `pull_request` only, never
 `pull_request_target`, and no secrets; only the job `codeql` may write, and only its results
 into the repository's code scanning. Each job ends with the verdict against the accepted list
-(`python -m security.scan verdict`, `security/scan.py`). `make scan` runs the job `dependencies`
-on a development machine; the image scan and CodeQL need Docker or CodeQL's own tools and run in
-the workflow.
+(`security/scan.py`). On a development machine `make scan` runs the job `dependencies` and `make
+scan-images` (Docker) the job `images`, and both name every finding; CodeQL is below.
+
+**What fails a pull request.** Only what it brings. When the verdict would fail, the same verdict
+is taken of the pull request's base, the first parent of the merge commit that GitHub checks out,
+and what the base's verdict says as well is counted ("main has too") and does not fail:
+
+| Job | The base's findings |
+|---|---|
+| `dependencies` | pip-audit over the base's `uv.lock`, when its packages differ; a digest pin that the base has too does not fail either |
+| `images` | For a pinned image that the base names too, what was just found. Another image of the base is pulled and scanned, and the base's simulator image is built from the base's files and scanned. A pull request that changes none of `compose.yaml`, `compose.sim.yaml`, `sim/`, `pyproject.toml`, `uv.lock`, `security/` and `.github/` is not scanned at all: its images are `main`'s |
+| `codeql` | `main`'s alerts in code scanning, open and dismissed |
+
+Only `main` counts as a base: a pull request into another branch is judged in full, since moving
+it to `main` later starts no new run. A finding is the base's only if the pull request adds
+nothing to it: CodeQL's rule at more places of a file than `main` has alerts there, or a known
+vulnerability in a package of an image that did not have it there, is the pull request's. The
+places are counted, not compared: where `main` has an alert that is not accepted, a pull request
+that removes one place of that rule and adds another in the same file passes. A rule
+that the accepted list names for a file is accepted at every place of that file, and a
+vulnerability named for an image in every package of it. `main`'s alerts are as old as its last
+daily run, so a finding fixed on `main` that day and brought back before the next run passes.
+
+The base's accepted list judges the base: a finding taken off the list, an entry left behind by a
+fix and a new review date in the past are the pull request's. An entry that is past its review
+date on `main` is `main`'s. When the base cannot be told (the checkout is not that merge commit,
+an image of the base cannot be pulled, the alerts cannot be read), every finding fails. So does a
+registry that does not answer about a digest. A run of `main`, daily or on demand, fails for
+every finding that is not accepted.
 
 **Where the results are, and who sees them.** The log and the summary of a run are public. A
-known vulnerability of a public package or image is public already: anyone can run the same scan
-on the public lock file, so the log names each finding that the accepted list does not name. A
-finding in the system's own code (CodeQL) goes to the repository's code scanning (**Security**,
-**Code scanning**), which only people with write access see; the log gives its count only. A
-finding that a pull request brings in its own new lines is shown on that pull request; that code
-runs nowhere yet. A weakness that someone could use against a running server is reported and
-fixed privately ([SECURITY.md](../SECURITY.md)), never written into an issue, a pull request or a
-log while it works.
+known vulnerability of a public package or image is public already, and a pull request's run names
+those the pull request brings. Findings that are not accepted and are `main`'s, or whose origin
+cannot be told, are counted only: there is no private place for pip-audit's and Grype's results,
+so the owner reads them by running `make scan` or `make scan-images` on their own machine (which
+scans that machine's processor: an ARM64 Mac gets the ARM64 images, the workflow the x86-64
+ones). A finding in the system's own code (CodeQL) goes to the repository's code scanning
+(**Security**, **Code scanning**), which only people with write access see; the log gives its
+count only. A finding that a pull request brings in its own new lines is shown on that pull
+request; that code runs nowhere yet. A weakness that someone could use against a running server is
+reported and fixed privately ([SECURITY.md](../SECURITY.md)), never written into an issue, a pull
+request or a log while it works.
 
 **Accepting a finding.** `security/accepted.yaml` holds the findings that stay, one entry per
 reason: the scanner, where the finding is (a package, an image's repository, a file), its
@@ -2605,7 +2652,8 @@ matches nothing any more (the finding was fixed: remove it, as with
 names the upgrade it waits for and is renewed with new dates while that upgrade has not come.
 Ruff and zizmor keep their exceptions where they live, each with its reason.
 
-**When the weekly run is red.** Open the run's summary. For a new finding of a package or an
+**When the daily run is red.** Open the run's summary for the counts, and run `make scan` or `make
+scan-images` for the names. For a new finding of a package or an
 image: update it if a fixed version exists and the update is ours to make (Dependabot proposes
 the tools, the Actions, Mosquitto, wmbusmeters and the simulator's base image), or accept it
 with a reason in a pull request. A finding of Home Assistant's image or of a library it pins

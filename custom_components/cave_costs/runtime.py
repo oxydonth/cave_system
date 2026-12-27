@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
 from fractions import Fraction
@@ -163,16 +163,26 @@ def markdown_text(text: str) -> str:
     return "".join(f"\\{char}" if char in _MARKDOWN_SPECIAL else char for char in folded)
 
 
+# A value as an allocator shows it, typed by hand, also one that ends with its point; and an
+# action's reading number.
+_TYPED = re.compile(r"-?[0-9]{1,9}(\.[0-9]{0,6})?")
+_READING_ID = re.compile(r"[0-9]{1,9}")
+REPLY_SHOWN = 40
+# How many months' requests are remembered per radiator, for an answer that comes late.
+MONTHS_ASKED = 24
+
+
 def parse_reply(text: object) -> Fraction | None:
     """A value typed into the phone: digits, with a decimal point or comma."""
     if not isinstance(text, str):
         return None
     cleaned = text.strip().replace(" ", "").replace(",", ".")
-    try:
-        value = Fraction(cleaned)
-    except ValueError, ZeroDivisionError:
-        return None
-    return value if "/" not in cleaned else None
+    return Fraction(cleaned) if _TYPED.fullmatch(cleaned) else None
+
+
+def _reply_shown(text: object) -> str:
+    """What was typed, as the message about it repeats it: text, and no more than a line."""
+    return text[:REPLY_SHOWN] if isinstance(text, str) else ""
 
 
 @dataclass
@@ -181,6 +191,9 @@ class Memory:
 
     sent: dict[str, str] = field(default_factory=dict)
     """Radiator to the month its phone notification was sent for."""
+    asked: dict[str, list[str]] = field(default_factory=dict)
+    """Radiator to the months the phone was asked for its reading, by a notification of its own or
+    by the one for all: what an answer from the phone may be for (``_was_asked``)."""
     postponed: dict[str, str] = field(default_factory=dict)
     """Radiator to when a postponed notification is due again."""
     refused: dict[str, str] = field(default_factory=dict)
@@ -199,6 +212,13 @@ def _memory(memory: Mapping[str, Any]) -> Memory:
     """What the reminders remember, as stored with the ledger."""
     return Memory(
         sent=dict(memory.get("sent", {})),
+        # A release before this key says the last month only.
+        asked={
+            radiator: list(months)
+            for radiator, months in memory.get(
+                "asked", {radiator: [month] for radiator, month in memory.get("sent", {}).items()}
+            ).items()
+        },
         postponed=dict(memory.get("postponed", {})),
         refused={
             radiator: restored(TEXTS, str(reason), memory.get("refused_said", {}).get(radiator))
@@ -323,7 +343,10 @@ class CostsRuntime:
         self._radio_lock = asyncio.Lock()
         self._radio_problem: str | None = None
         self._radio_subscribing = False
+        self._radio_topics: set[str] = set()
         self._radio_shown: list[str] = []
+        # Set by ``async_stop``: an attempt to subscribe still in flight subscribes nothing.
+        self._stopped = False
         self.cooling: CoolingCosts | None = None
         self.devices: DeviceCosts | None = None
 
@@ -426,6 +449,7 @@ class CostsRuntime:
                 "ledger": self.ledger.to_json(),
                 "memory": {
                     "sent": memory.sent,
+                    "asked": memory.asked,
                     "postponed": memory.postponed,
                     "refused": {key: str(reason) for key, reason in memory.refused.items()},
                     "refused_said": {
@@ -472,9 +496,13 @@ class CostsRuntime:
         if self.hass.state is CoreState.running:
             self._start_in_background()
         else:
-            self._unsubscribe_started = self.hass.bus.async_listen_once(
-                EVENT_HOMEASSISTANT_STARTED, self._on_started
-            )
+            self._wait_for_start()
+
+    @callback
+    def _wait_for_start(self) -> None:
+        self._unsubscribe_started = self.hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STARTED, self._on_started
+        )
 
     @callback
     def _on_language(self, _event: Event[Any]) -> None:
@@ -483,6 +511,9 @@ class CostsRuntime:
     @callback
     def _on_started(self, _event: Event) -> None:
         self._unsubscribe_started = None  # fired: nothing left to remove
+        if self.hass.state is not CoreState.running:  # the event alone is no start: wait for it
+            self._wait_for_start()
+            return
         self._start_in_background()
 
     @callback
@@ -492,23 +523,32 @@ class CostsRuntime:
         self.entry.async_create_background_task(self.hass, self._async_started(), f"{DOMAIN} start")
 
     async def _async_started(self) -> None:
-        """The start-up work. It ends quietly when Home Assistant or its recorder stops
-        meanwhile (``_stopping``): what it has not done, the next start does."""
-        try:
-            await self.async_rebuild_statistics()
-            if self.cooling is not None:
-                await self.cooling.async_sync()
-            if self.devices is not None:
-                await self.devices.async_sync()
-            await self._async_tick()
-            if self.radio is not None:
-                await self._async_subscribe_radio()
-        except RuntimeError:
-            # A stopped recorder's executor refuses new jobs: "cannot schedule new futures after
-            # shutdown". Anything else is raised.
-            if not self._stopping():
-                raise
-            _LOGGER.debug("The start-up work ended: Home Assistant or its recorder stops")
+        """The start-up work. A step that fails is logged and does not keep the others from
+        running; the first failure then ends the task with it. It ends quietly when Home
+        Assistant or its recorder stops meanwhile (``_stopping``): what it has not done, the
+        next start does."""
+        steps: list[Callable[[], Awaitable[None]]] = [self.async_rebuild_statistics]
+        if self.cooling is not None:
+            steps.append(self.cooling.async_sync)
+        if self.devices is not None:
+            steps.append(self.devices.async_sync)
+        steps.append(self._async_tick)
+        if self.radio is not None:
+            steps.append(self._async_subscribe_radio)
+        failures: list[Exception] = []
+        for step in steps:
+            try:
+                await step()
+            except Exception as err:  # raised below, after the other steps
+                # A stopped recorder's executor refuses new jobs: "cannot schedule new futures
+                # after shutdown".
+                if isinstance(err, RuntimeError) and self._stopping():
+                    _LOGGER.debug("The start-up work ended: Home Assistant or its recorder stops")
+                    return
+                _LOGGER.exception("The start-up step %s failed", step.__qualname__)
+                failures.append(err)
+        if failures:
+            raise failures[0]
 
     # --- the allocators by radio (work package 30) ----------------------------------------------
 
@@ -520,12 +560,16 @@ class CostsRuntime:
                 self.hass, self._async_subscribe_radio(), f"{DOMAIN} radio subscription"
             )
 
+    def _has_stopped(self) -> bool:
+        """``async_stop`` has begun. A call, so that it is asked anew after every ``await``."""
+        return self._stopped
+
     async def _async_subscribe_radio(self) -> None:
         """Subscribe to wmbusmeters' telegrams and problems through Home Assistant's MQTT. Without
-        it, a problem, and another attempt when MQTT's client connects (``_on_mqtt_connection``)
-        and at every check of the reminders (``_async_tick``), so that MQTT set up later needs no
-        reload of the costs."""
-        if self._radio_subscribing:
+        it, or when a subscription fails, a problem, and another attempt when MQTT's client connects
+        (``_on_mqtt_connection``) and at every check of the reminders (``_async_tick``), so that
+        MQTT set up later needs no reload of the costs."""
+        if self._radio_subscribing or self._has_stopped():
             return
         self._radio_subscribing = True
         try:
@@ -535,14 +579,6 @@ class CostsRuntime:
 
     async def _async_subscribe_radio_once(self) -> None:
         assert self.radio is not None  # noqa: S101  (checked by the callers)
-        if "mqtt" not in self.hass.config.components or not (
-            await mqtt.async_wait_for_mqtt_client(self.hass)
-        ):
-            self._radio_problem = say("mqtt_missing")
-            self.refresh()
-            return
-        self._radio_problem = None
-        self.radio.listening_since = dt_util.utcnow()
 
         @callback
         def on_message(message: Any) -> None:
@@ -552,8 +588,30 @@ class CostsRuntime:
                 f"{DOMAIN} radio",
             )
 
-        for topic in (radio.TELEGRAM_TOPIC, radio.PROBLEM_TOPIC):
-            self._unsubscribe.append(await mqtt.async_subscribe(self.hass, topic, on_message))
+        try:
+            available = "mqtt" in self.hass.config.components and (
+                await mqtt.async_wait_for_mqtt_client(self.hass)
+            )
+            if self._has_stopped():
+                return
+            if not available:
+                self._radio_problem = say("mqtt_missing")
+                self.refresh()
+                return
+            self._radio_problem = None
+            if not self._radio_topics:
+                self.radio.listening_since = dt_util.utcnow()
+            for topic in (radio.TELEGRAM_TOPIC, radio.PROBLEM_TOPIC):
+                if topic not in self._radio_topics:  # a retry: only what is missing
+                    unsubscribe = await mqtt.async_subscribe(self.hass, topic, on_message)
+                    if self._has_stopped():  # stopped meanwhile: nothing else would take it back
+                        unsubscribe()
+                        return
+                    self._unsubscribe.append(unsubscribe)
+                    self._radio_topics.add(topic)
+        except Exception:  # logged, shown as a problem and tried again; never raised to a caller
+            _LOGGER.exception("Subscribing to the allocators' telegrams failed")
+            self._radio_problem = say("radio_not_subscribed")
         self.refresh()
 
     async def _async_on_radio(self, topic: str, payload: str | bytes) -> None:
@@ -617,6 +675,7 @@ class CostsRuntime:
         self._add_finer(radiator, serial, now, decision.telegram.current)
 
     async def async_stop(self) -> None:
+        self._stopped = True
         if self._unsubscribe_started is not None:
             self._unsubscribe_started()
             self._unsubscribe_started = None
@@ -1068,9 +1127,11 @@ class CostsRuntime:
 
     async def _async_tick(self, _now: datetime | None = None) -> None:
         """Send what is due, take back what is answered; one check at a time."""
-        async with self._tick_lock:
-            await self._async_check_reminders()
-        await self._async_check_radio()
+        try:
+            async with self._tick_lock:
+                await self._async_check_reminders()
+        finally:  # reminders that fail do not keep the radio from being tried again
+            await self._async_check_radio()
 
     async def _async_check_radio(self) -> None:
         """The radio's problems that come with time alone (an allocator unheard, or sending the
@@ -1114,7 +1175,7 @@ class CostsRuntime:
                 if again is None and summary:
                     new.append(radiator)
                     continue
-                self.memory.sent[radiator] = month
+                self._remember_asked(radiator, month)
                 self.memory.postponed.pop(radiator, None)
                 changed = True
                 await self._send_request(target, radiator, month)
@@ -1186,8 +1247,14 @@ class CostsRuntime:
             self.memory.together = month
             self._listed = False
         for radiator in radiators:
-            self.memory.sent[radiator] = month
+            self._remember_asked(radiator, month)
         return True
+
+    def _remember_asked(self, radiator: str, month: str) -> None:
+        """The phone is asked for the radiator's reading of ``month``."""
+        self.memory.sent[radiator] = month
+        months = [m for m in self.memory.asked.get(radiator, []) if m != month]
+        self.memory.asked[radiator] = [*months, month][-MONTHS_ASKED:]
 
     async def _async_keep_together(self) -> bool:
         """While the one request is out: its notification lists the radiators not yet read, and
@@ -1340,8 +1407,31 @@ class CostsRuntime:
             {"tag": f"cave_costs_{radiator}", "actions": self._actions(radiator, month)},
         )
 
+    def _was_asked(self, radiator: str, month: str) -> bool:
+        """Whether the phone was asked for this radiator's reading of ``month``. An answer to that
+        counts whenever it comes and as often as it comes: a second one is a further reading,
+        which passes the same checks as one entered on the costs view."""
+        return month in self.memory.asked.get(radiator, [])
+
+    def _open_reference(self, radiator: str, reading_id: str) -> bool:
+        """Whether this reading waits for its reference-date value. One that is completed is
+        superseded by an entry of its own, so its number waits for nothing any more."""
+        assert self.config is not None  # noqa: S101  (checked by the caller)
+        found = self.config.radiator(radiator)
+        assert found is not None  # noqa: S101  (checked by the caller)
+        return _READING_ID.fullmatch(reading_id) is not None and int(reading_id) in {
+            reading.id
+            for _instant, reading in self.ledger.missing_reference_values(
+                self.config, found, self.tz
+            )
+        }
+
     async def _async_on_action(self, event: Event) -> None:
-        action = str(event.data.get("action", ""))
+        """An answer to a request on the phone. It counts for a request that was sent, and
+        enters nothing else."""
+        action = event.data.get("action")
+        if not isinstance(action, str):
+            return
         for prefix in (ACTION_READING, ACTION_LATER, ACTION_REFERENCE):
             if action.startswith(prefix):
                 break
@@ -1351,7 +1441,22 @@ class CostsRuntime:
         if self.config is None or self.config.radiator(radiator) is None:
             return
         target = self.notify_target()
+        counts = self._open_reference if prefix == ACTION_REFERENCE else self._was_asked
+        if not counts(radiator, argument):
+            _LOGGER.info("%s: an answer from the phone to no request that was sent", radiator)
+            if prefix != ACTION_LATER and target is not None:
+                await self._notify(
+                    target,
+                    say("title_reading"),
+                    say("not_asked", name=self._name(radiator)),
+                    {"tag": f"cave_costs_{radiator}", "url": VIEW_PATH, "clickAction": VIEW_PATH},
+                )
+            return
         if prefix == ACTION_LATER:
+            if radiator not in report.due_radiators(
+                self.config, self.ledger, dt_util.utcnow(), self.tz
+            ):
+                return  # read meanwhile: nothing to ask again for
             self.memory.postponed[radiator] = (dt_util.utcnow() + POSTPONE).isoformat()
             await self._save()
             return
@@ -1359,16 +1464,15 @@ class CostsRuntime:
         typed = event.time_fired
         if value is None:
             outcome = Outcome(
-                "refused", say("not_a_number", reply=event.data.get("reply_text") or "")
+                "refused", say("not_a_number", reply=_reply_shown(event.data.get("reply_text")))
             )
         elif prefix == ACTION_READING:
             outcome = await self.async_record(
-                radiator, value, at=typed, source="phone", asked_for=argument or None
+                radiator, value, at=typed, source="phone", asked_for=argument
             )
         else:
-            reading_id = int(argument) if argument.isdigit() else None
             outcome = await self.async_correct(
-                radiator, reading_id=reading_id, reference_value=value, source="phone"
+                radiator, reading_id=int(argument), reference_value=value, source="phone"
             )
         await self._answer(target, radiator, prefix, argument, outcome)
 

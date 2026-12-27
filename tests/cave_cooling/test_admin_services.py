@@ -1,8 +1,9 @@
 """Who may call the cave_cooling services (concept section 10).
 
 ``reload`` changes the applied configuration and requires an administrator. ``resume`` is comfort
-control and stays open to any logged-in user. A call with no user (each room's resume button, an
-automation or an internal call) is allowed, as Home Assistant allows for its own admin services.
+control and stays open to any logged-in user, as each room's resume button is, which does not call
+it. A call with no user (an automation or an internal call) is allowed, as Home Assistant allows
+for its own admin services.
 
 The reload refusal test fails if the admin gate is removed: a non-admin then reloads instead of
 being refused with ``Unauthorized``.

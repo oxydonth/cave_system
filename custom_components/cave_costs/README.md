@@ -571,6 +571,8 @@ set up, the problem sensor says so and everything else works.
 
 Without Home Assistant's MQTT integration the radio is a problem of its own; the check every five
 minutes subscribes once MQTT is set up, without a reload of the costs.
+A subscription that fails is a problem too: the log says why, and the same check tries again for
+what is not subscribed yet.
 
 ## Entities
 
@@ -619,9 +621,10 @@ With `electricity` (rules K12 to K16):
 
 The services that write or correct the ledger (`record_reading`, `correct_reading`,
 `confirm_reading`), `record_monthly_information` and `reload` require an administrator (Home
-Assistant enforces it); a call that carries no user, such as the form's buttons, an automation or
-`./cave apply` with the script token, is allowed, as it is for Home Assistant's own
-administrator-only services. `cave_costs.calculate` changes nothing (rule K1) and stays open to
+Assistant enforces it); a call that carries no user, such as an automation or `./cave apply` with
+the script token, is allowed, as it is for Home Assistant's own administrator-only services. The
+form's buttons are open to every login, by the owner's decision (concept section 10).
+`cave_costs.calculate` changes nothing (rule K1) and stays open to
 any logged-in user.
 
 ## Exchanges
@@ -644,10 +647,15 @@ began is due.
   `CAVE_COSTS_READING:<radiator>|<month>`) and "Later" (`CAVE_COSTS_LATER:…`, asks again after
   three hours). The answer, the event `mobile_app_notification_action` with `reply_text`, is
   recorded for the moment it was sent, with source `phone`, whatever month the notification
-  asked for; the notification is then taken back. A refused value comes back as a new
+  asked for; the notification is then taken back. It counts for a month the phone was asked
+  for, by this notification or by the one message below (`asked` in the stored `memory`, the
+  last 24 months of each radiator), also when a reading is in already: a second
+  value is a further reading, checked like any other. The value is up to nine digits, with up to
+  six after a decimal point or comma. A refused value comes back as a new
   notification that says why; a held one as a notification that says so. A reading after the
   reference date gets a notification asking for the reference-date value
-  (`CAVE_COSTS_REFERENCE:<radiator>|<reading id>`).
+  (`CAVE_COSTS_REFERENCE:<radiator>|<reading id>`), taken while that reading has none. Any other
+  answer records nothing and is told so on the phone.
 - **With a companion app and a time in `input_text.cave_notify_summary_at`** (the daily
   summary, work package 100): one message for all radiators through `script.cave_notify` with
   `later: true`, id and tag `cave_costs_readings_due`, with "Enter the value" as a link to the

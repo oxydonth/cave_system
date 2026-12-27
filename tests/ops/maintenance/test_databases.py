@@ -1,7 +1,7 @@
 """How ``cave backup`` copies a database that Home Assistant is writing, and how a copy is checked
 (``commands/_databases``, ``_database_child``): with real SQLite files, a writer in a process of
 its own as Home Assistant is one, and the real child, which here runs as the user of the tests. As
-root, with its walls, only the server rehearsal runs it (tests/server/04-backup.sh)."""
+root, with its walls, only the server rehearsal runs it (tests/server/04-backup.sh, walls.py)."""
 
 from __future__ import annotations
 
@@ -299,6 +299,196 @@ def test_a_database_opened_while_it_is_copied_is_copied_anew(home, monkeypatch):
     assert new == (400,)
 
 
+# -------------------------------------------------------------- opened while it is copied
+FILLED = """
+    import os, shutil, sqlite3, sys
+    path, index = sys.argv[1:]
+    con = sqlite3.connect(path, isolation_level=None)
+    con.execute("PRAGMA wal_autocheckpoint=0")
+    for n in range(401, 501):
+        con.execute("BEGIN IMMEDIATE")
+        for table in ("pairs", "others"):
+            con.execute(f"DELETE FROM {table} WHERE n = {n - 400}")
+            con.execute(f"INSERT INTO {table} VALUES (?, ?)", (n, os.urandom(3000)))
+        con.execute("COMMIT")
+        if n == 440:
+            shutil.copyfile(f"{path}-shm", index)
+    os._exit(0)
+"""
+OPENED = """
+    import os, sqlite3, sys
+    con = sqlite3.connect(sys.argv[1], timeout=30, isolation_level=None)
+    assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    last = con.execute("SELECT max(n) FROM pairs").fetchone()[0]
+    for n in (last + 1, last + 2):
+        con.execute("BEGIN IMMEDIATE")
+        for table in ("pairs", "others"):
+            con.execute(f"INSERT INTO {table} VALUES (?, ?)", (n, os.urandom(3000)))
+        con.execute("COMMIT")
+        if n == last + 1:
+            con.execute("PRAGMA busy_timeout=0")
+            con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    con.close()
+"""
+
+
+def run_python(code, *args):
+    done = subprocess.run(
+        [sys.executable, "-c", textwrap.dedent(code), *map(str, args)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def after_a_power_cut(home, left):
+    """The live database as a power cut may leave it, whoever had it open gone: 100 commits only
+    in the WAL, each a new row for an old one, and the ``-shm`` file of another moment than the
+    WAL, or none. Returns the rows that SQLite finds when it reads the WAL itself, as the first to
+    open the database does."""
+    path = home / "config" / NAME
+    wal, index = (path.with_name(NAME + suffix) for suffix in ("-wal", "-shm"))
+    make(path)
+    run_python(FILLED, path, home / "older-index")
+    size = wal.stat().st_size
+    if left == "wal shorter than the index":
+        os.truncate(wal, size // 2)
+    elif left == "end of the wal zeroed":
+        with wal.open("r+b") as file:
+            file.seek(size // 2)
+            file.write(bytes(size - size // 2))
+    elif left == "index older than the wal":
+        index.write_bytes((home / "older-index").read_bytes())
+    elif left == "no index":
+        index.unlink()
+    (home / "truth").mkdir()
+    for file in (path, wal):
+        (home / "truth" / file.name).write_bytes(file.read_bytes())
+    found = numbers(home / "truth" / NAME)
+    whole = left in ("index older than the wal", "no index")
+    assert found[-1] == 500 if whole else 400 < found[-1] < 500
+    return found
+
+
+STALE = ["wal shorter than the index", "end of the wal zeroed", "index older than the wal"]
+
+
+def meanwhile(monkeypatch, act, name="db"):
+    """``act()`` once, when half of the first copy of ``name`` is made."""
+    real, done = _databases._write, []
+
+    def write(fd, target):
+        if done or target.name != name:
+            real(fd, target)
+            return
+        half = os.fstat(fd).st_size // 2
+        first = os.pread(fd, half, 0)
+        done.append(target)
+        act()
+        target.write_bytes(first + os.pread(fd, os.fstat(fd).st_size, half))
+
+    monkeypatch.setattr(_databases, "_write", write)
+    return done
+
+
+@pytest.mark.parametrize("left", [*STALE, "no index"])
+def test_home_assistant_starts_after_a_power_cut_while_the_copy_is_made(home, monkeypatch, left):
+    """The first to open the database makes the index anew from the WAL, also under the locks of
+    the copy: it finds every row there is and adds its own, and the copy is whole."""
+    found = after_a_power_cut(home, left)
+    path = home / "config" / NAME
+    opened = meanwhile(monkeypatch, lambda: run_python(OPENED, path))
+
+    copy = numbers(copied(home))
+
+    assert opened
+    both = [*found, found[-1] + 1, found[-1] + 2]
+    assert copy == both
+    assert numbers(path) == both, "nothing of the live database is lost"
+
+
+@pytest.mark.parametrize("left", [*STALE, "no index"])
+def test_a_copy_made_after_a_power_cut_before_anybody_has_opened_it(home, left):
+    found = after_a_power_cut(home, left)
+    before = {file.name: file.read_bytes() for file in (home / "config").iterdir()}
+
+    assert numbers(copied(home)) == found
+
+    after = {file.name: file.read_bytes() for file in (home / "config").iterdir()}
+    assert after == before, "the live files are as they were"
+
+
+def test_an_index_exchanged_while_the_database_is_copied_is_seen(home, monkeypatch):
+    """The lock is on the file that was there; who opens the new one does not see it."""
+    found = after_a_power_cut(home, "index older than the wal")
+    path = home / "config" / NAME
+
+    def exchange():
+        path.with_name(f"{NAME}-shm").unlink()
+        run_python(OPENED, path)
+
+    opened = meanwhile(monkeypatch, exchange)
+
+    copy = numbers(copied(home))
+
+    assert opened
+    assert copy == [*found, found[-1] + 1, found[-1] + 2]
+
+
+def test_a_wal_that_begins_anew_while_it_is_copied_is_copied_anew(home, monkeypatch):
+    """Started over right before the copy, which only the index says until the commit that follows
+    writes over the ones in it. Between the two is a moment; here the WAL is emptied, and gets back
+    what it held, to stay in it."""
+    path = home / "config" / NAME
+    make(path)
+    code = """
+        import sqlite3, sys
+        con = sqlite3.connect(sys.argv[1], isolation_level=None)
+        con.execute("PRAGMA wal_autocheckpoint=0")
+        def fill(value):
+            con.execute("UPDATE pairs SET payload = ?", (bytes([value]) * 3000,))
+        for value in range(1, 6):
+            fill(value)
+        with open(sys.argv[1] + "-wal", "r+b") as wal:
+            held = wal.read()
+            assert con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+            wal.seek(0)
+            wal.write(held)
+        print("started over", flush=True)
+        sys.stdin.readline()
+        fill(6)
+        print("written", flush=True)
+        sys.stdin.readline()
+    """
+    with subprocess.Popen(
+        [sys.executable, "-c", textwrap.dedent(code), str(path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as other:
+        try:
+            assert other.stdout.readline() == "started over\n"
+
+            def write_on():
+                other.stdin.write("\n")
+                other.stdin.flush()
+                assert other.stdout.readline() == "written\n"
+
+            opened = meanwhile(monkeypatch, write_on, "db-wal")
+            con = sqlite3.connect(copied(home))
+        finally:
+            other.kill()
+    try:
+        assert opened
+        assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        [value] = {payload for (payload,) in con.execute("SELECT payload FROM pairs")}
+    finally:
+        con.close()
+    assert value == bytes([6]) * 3000
+
+
 def test_a_link_in_the_place_of_the_database_is_not_followed(home):
     make(home / "elsewhere")
     (home / "config" / NAME).symlink_to(home / "elsewhere")
@@ -352,6 +542,134 @@ def test_what_the_child_ends_with(home, answer, problem):
     assert os.listdir(home / "work") == []
 
 
+AS_ROOT = """
+import os, resource
+real, done = os.stat, []
+class Process:  # root in the file system of the machine
+    user, group, groups, root = 0, 0, [0], "/etc"
+def call(name, free):
+    def called(*args):
+        if Process.user != 0 and name not in KEPT:
+            raise PermissionError(1, name)
+        if name in done or name not in SKIPPED:
+            free(*args)
+        done.append(name)
+    return called
+os.chroot = call("chroot", lambda path: setattr(Process, "root", os.getcwd()))
+os.setgroups = call("setgroups", lambda groups: setattr(Process, "groups", groups))
+os.setgid = call("setgid", lambda group: setattr(Process, "group", group))
+os.setuid = call("setuid", lambda user: setattr(Process, "user", user))
+os.getuid = os.geteuid = lambda: Process.user
+os.getgid = os.getegid = lambda: Process.group
+os.getgroups = lambda: Process.groups
+os.chdir = lambda path: None
+os.stat = lambda path, **options: real(Process.root if path == "/" else path, **options)
+resource.setrlimit = lambda what, limits: None
+"""
+
+
+def child_as_root(home, skipped=(), kept=(), change=lambda text: text):
+    """What the child says as a root that the tests make up: a system that keeps its user, its
+    groups and its root directory. The first call of one ``skipped`` does nothing; one ``kept`` is
+    allowed to every user."""
+    make(home / "work" / "db", wal=False)
+    text = _databases.CHILD.read_text()
+    changed = change(text)
+    code = f"SKIPPED, KEPT = {tuple(skipped)!r}, {tuple(kept)!r}\n{AS_ROOT}\n{changed}"
+    return subprocess.run(
+        [sys.executable, "-I", "-S", "-B", "-", "check", str(_databases.NOBODY), "1000000"],
+        cwd=home / "work",
+        input=code,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+def test_the_child_gives_up_root_before_it_opens_anything(home):
+    done = child_as_root(home)
+
+    assert (done.stdout.split(), done.returncode) == (["confined", "ok"], 0), done.stderr
+
+
+@pytest.mark.parametrize(
+    ("system", "said"),
+    [
+        ({"skipped": ["chroot"]}, "still another file system"),
+        ({"skipped": ["setgroups"]}, "still another user"),
+        ({"skipped": ["setgid"]}, "still another user"),
+        ({"skipped": ["setuid"]}, "still another user"),
+        ({"kept": ["chroot"]}, "chroot is still allowed"),
+        ({"kept": ["setgid"]}, "setgid is still allowed"),
+        ({"kept": ["setuid"]}, "setuid is still allowed"),
+    ],
+)
+def test_a_child_that_still_has_something_of_root_opens_nothing(home, system, said):
+    done = child_as_root(home, **system)
+
+    assert done.stdout == ""
+    assert f"OSError: {said}" in done.stderr
+
+
+def test_a_child_whose_walls_were_not_made_opens_nothing(home):
+    def without(text):
+        changed = text.replace("        confine(int(uid))\n", "")
+        assert changed != text
+        return changed
+
+    assert child_as_root(home, change=without).stdout == ""
+
+
+def test_the_child_ends_where_the_system_does_not_let_it_shut_itself_in(home):
+    """Without root, as the tests run: nothing of what it is asked to give up is granted."""
+    make(home / "work" / "db", wal=False)
+    if os.geteuid() == 0:
+        pytest.skip("root may: the server rehearsal looks at that (tests/server/walls.py)")
+
+    done = subprocess.run(
+        [sys.executable, "-I", "-S", "-B", "-", "check", str(_databases.NOBODY), "1000000"],
+        cwd=home / "work",
+        input=_databases.CHILD.read_text(),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert done.stdout == ""
+    assert "PermissionError" in done.stderr
+
+
+def test_a_child_that_is_out_of_time_says_nothing_about_the_database(home, monkeypatch, tmp_path):
+    """With the real ``timeout``, as ``confined`` starts it, and a child that is not done."""
+    path = home / "config" / NAME
+    make(path)
+    text = _databases.CHILD.read_text()
+    slow = text.replace("\nmain(", "\nimport time\ncopy = check = lambda: time.sleep(60)\nmain(")
+    assert slow != text
+    child = tmp_path / "child.py"
+    child.write_text(slow)
+    monkeypatch.setattr(_databases, "CHILD", child)
+    monkeypatch.setattr(_databases, "TIMEOUT", 1.0)
+    walls = _databases.confined()
+    limit = walls[(at := walls.index("timeout")) : at + 3]
+    statuses = []
+
+    class Limited(SubprocessRunner):
+        def run(self, args, **options):
+            result = super().run([*limit, *args], **{**options, "timeout": 30.0})
+            statuses.append((result.returncode, result.stdout))
+            return result
+
+    with pytest.raises(_databases.NotCopied, match="stopped before it was done"):
+        copied(home, Limited())
+    with pytest.raises(_databases.NotCopied, match="stopped before it was done"):
+        _databases.is_whole(Limited(), path, home / "work")
+    assert [said for _, said in statuses] == ["confined\n"] * 2
+    assert {status for status, _ in statuses} <= {137, -signal.SIGKILL}
+
+
 def test_only_a_regular_file_with_one_name_is_taken_from_the_cell(home):
     make(home / "config" / NAME)
     (home / "secret").write_text("secret")
@@ -402,8 +720,14 @@ def test_a_whole_copy_passes_the_check_and_a_damaged_one_does_not(home):
     assert _databases.is_whole(runner, home / "whole", home / "work")
     assert not _databases.is_whole(runner, home / "damaged", home / "work")
     assert os.listdir(home / "work") == []
-    with pytest.raises(_databases.NotCopied):
-        _databases.is_whole(Answers(124), home / "whole", home / "work")
+    for answer in (
+        (124,),
+        (137, "confined\n"),
+        (-9, "confined\n"),
+        (1, "confined\n", "MemoryError"),
+    ):
+        with pytest.raises(_databases.NotCopied):
+            _databases.is_whole(Answers(*answer), home / "whole", home / "work")
 
 
 # ------------------------------------------------------------------------- the schema's number

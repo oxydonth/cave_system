@@ -1,6 +1,6 @@
 """A release tag dated more than a day ahead of the server's clock is no release: ``update``, the
-release check, a request, ``status`` and ``backup`` leave it out and compare the others, on a real
-checkout."""
+release check, a request, ``status``, ``backup`` and ``restore`` leave it out and compare the
+others, on a real checkout."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from cave_ops.commands import _releases
+from cave_ops.commands import _releases, backup
 
 from .conftest import git
 
@@ -139,6 +139,72 @@ def test_a_backup_names_the_real_release(server, ctx, run_cave, tmp_path):
     manifest = write_archive(ctx, tmp_path / "archive.tar.gz")
 
     assert (manifest["release"], manifest["release_tag"]) == (FIRST, FIRST)
+
+
+@pytest.fixture
+def archive(ctx, run_cave, tmp_path):
+    """``archive()`` makes a backup of the server as it is and returns its archive."""
+    ctx.env["CAVE_BACKUP_DIR"] = str(tmp_path / "backups")
+
+    def make():
+        assert run_cave("backup").code == 0
+        [made] = (tmp_path / "backups").glob("*.tar.gz")
+        return str(made)
+
+    return make
+
+
+def test_an_archive_that_names_a_tag_dated_ahead_is_restored_and_the_clock_named(
+    server, run_cave, archive, monkeypatch
+):
+    """Made by a release that still counted such a tag."""
+    monkeypatch.setattr(backup, "_release", lambda ctx: (AHEAD, AHEAD))
+    made = archive()
+    (server.data / "homeassistant" / "since").write_text("x")
+
+    result = run_cave("restore", made)
+
+    assert result.code == 0, result.err
+    assert not (server.data / "homeassistant" / "since").exists()
+    assert f"The archive names {AHEAD} as its release, which is dated more than a day" in result.err
+    assert "This server's clock says 2026-11-15; if that is wrong" in result.err
+
+
+def test_a_clock_that_is_behind_does_not_refuse_the_archive_of_the_release_checked_out(
+    server, run_cave, archive, noon
+):
+    server.release(NEW)
+    assert run_cave("update").code == 0
+    made = archive()
+    noon(-10 * 24 * HOUR)
+
+    result = run_cave("restore", made)
+
+    assert result.code == 0, result.err
+    assert "This server's clock says 2026-11-05; if that is wrong" in result.err
+
+
+@pytest.mark.parametrize("ahead", [True, False])
+def test_an_archive_from_a_newer_release_is_refused_whatever_tag_is_ahead(
+    server, run_cave, archive, ahead
+):
+    """The tag dated ahead in the checkout does not make it the newer one; the refusal names it
+    and the clock."""
+    if ahead:
+        tag_first(server)
+    server.release(NEW)
+    assert run_cave("update").code == 0
+    made = archive()
+    git("checkout", "-q", FIRST, cwd=server.root)
+
+    result = run_cave("restore", made)
+
+    assert result.code == 1
+    assert f"taken with {NEW}, but the checkout has {FIRST}:" in result.err
+    said = f"The checkout has {AHEAD} too, dated more than a day ahead, which does not count: "
+    assert (f"{said}this server's clock says 2026-11-15;" in result.err) is ahead
+    assert ("clock" in result.err) is ahead
+    assert result.err.rstrip().endswith("Nothing was changed.")
 
 
 def test_a_date_is_compared_by_its_day():

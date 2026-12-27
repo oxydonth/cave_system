@@ -27,7 +27,7 @@ from typing import Any, Final, cast
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -362,7 +362,10 @@ class ParcelsRuntime:
             self.async_request_step()
 
     @callback
-    def _on_started(self, _hass: HomeAssistant) -> None:
+    def _on_started(self, hass: HomeAssistant) -> None:
+        if hass.state is not CoreState.running:  # the event alone is no start: wait for it
+            self._unsubs.append(async_at_started(hass, self._on_started))
+            return
         self._check_people()
         self.async_request_step()
 
@@ -382,8 +385,12 @@ class ParcelsRuntime:
 
     @callback
     def async_request_step(self) -> None:
-        """Read the mailbox; steps never overlap, and a request during one starts one more."""
-        if self._stopped:
+        """Read the mailbox; steps never overlap, and a request during one starts one more.
+
+        Not before Home Assistant has started: the IMAP integration may be set up later than this
+        one (the manifest does not wait for it, ``mailbox_access.py``), and the start reads
+        whatever has arrived (``_on_started``)."""
+        if self._stopped or self.hass.state is not CoreState.running:
             return
         self._again = True
         if self._task is None or self._task.done():
@@ -457,6 +464,7 @@ class ParcelsRuntime:
                 frozenset(self._hashes),
                 fetch,
                 fetch_part,
+                self.hass.async_add_executor_job,
                 first_start=not self._started,
                 now=dt_util.utcnow(),
                 zone=self._zone(),

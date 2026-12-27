@@ -59,6 +59,7 @@ on:
       - "cave"
       - "scripts/**"
       - "compose.yaml"
+      - "compose.bluetooth.yaml"
       - "homeassistant/**"
       - "mosquitto/**"
       - "tools/**"

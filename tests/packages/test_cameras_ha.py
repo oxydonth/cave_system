@@ -134,6 +134,7 @@ async def set_up(hass: HomeAssistant, source: dict[str, Any] | None = None) -> N
     package = load_yaml_dict(str(PACKAGE))
     config = await merge_packages_config(hass, {}, {"cave_cameras": package}, _fail)
     assert await async_setup_component(hass, "input_boolean", config)
+    assert await async_setup_component(hass, "input_text", config)
     assert await async_setup_component(
         hass, "automation", {"automation": automations(source or data())}
     )
@@ -270,7 +271,7 @@ async def test_a_reload_of_the_automations_sets_what_is_wanted(camera: Camera) -
     package = load_yaml_dict(str(PACKAGE))
     with patch(
         "homeassistant.config.load_yaml_config_file",
-        return_value={"input_boolean": package["input_boolean"], "automation": automations(data())},
+        return_value={**package, "automation": automations(data())},
     ):
         await camera.hass.services.async_call("automation", "reload", blocking=True)
     await settle()
@@ -602,6 +603,37 @@ async def test_the_card_says_what_the_detection_does(
         rendered = Template(card["content"], hass).async_render(parse_result=False)
         # The name is shown as written: neither a template nor Markdown.
         assert rendered.strip().splitlines() == [rf"**{{{{ 1 }}}} \*Hall\***: {words}", "", tap]
+
+
+@pytest.mark.parametrize(
+    ("tracker", "switch", "said"),
+    [
+        ("not_home", "on", "not reachable"),
+        ("not_home", "off", "not reachable"),
+        ("home", "on", "watching"),
+        ("home", "off", "not watching"),
+        ("unavailable", "on", "watching"),
+        ("unknown", "on", "watching"),
+    ],
+)
+async def test_the_card_says_not_reachable_for_a_camera_off_the_network(
+    hass: HomeAssistant, tracker: str, switch: str, said: str
+) -> None:
+    camera = cameras.Camera(
+        id="hall", name="Hall", motion=MOTION, detection=SWITCH, network="device_tracker.hall"
+    )
+    hass.states.async_set("device_tracker.hall", tracker)
+    hass.states.async_set(SWITCH, switch)
+    hass.states.async_set(PAUSE, "off")
+
+    for language, expected in (("en", said), ("de", None)):
+        with speaking(language):
+            card = camera_card(camera)
+        rendered = Template(card["content"], hass).async_render(parse_result=False).strip()
+        if expected is None:
+            assert ("nicht erreichbar" in rendered) == (said == "not reachable")
+        else:
+            assert rendered == f"**Hall**: {expected}"
 
 
 async def test_a_name_that_holds_a_placeholder_does_not_break_the_card(

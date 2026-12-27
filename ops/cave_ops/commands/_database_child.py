@@ -6,8 +6,8 @@ It gets this text on its standard input, imports what it needs, and before it op
 gives up what it does not need (``UID`` other than ``-``): the directory it was started in becomes
 its whole file system, and it goes on as the user and group ``UID``, without capabilities. The
 network, the other processes and new privileges its parent has taken from it before it started
-(``_databases.confined``). Then it says ``confined`` on its standard output, works on the files
-there, and says one word more:
+(``_databases.confined``). When it has made sure of that (``walls``), it says ``confined`` on its
+standard output, works on the files there, and says one word more:
 
 ``copy``
     ``db`` (with its ``db-wal`` or ``db-journal``) as the database it is at that moment into
@@ -28,6 +28,7 @@ import os
 import resource
 import sqlite3
 import sys
+from collections.abc import Callable
 
 FULL, IOERR = 13, 10
 MEMORY = 1 << 30
@@ -39,16 +40,28 @@ def confine(uid: int) -> None:
     os.setgroups([])
     os.setgid(uid)
     os.setuid(uid)
-    if {os.getuid(), os.geteuid(), os.getgid(), os.getegid()} != {uid} or os.getgroups():
-        raise OSError("still another user")
-    try:
-        os.setuid(0)
-    except PermissionError:
-        pass
-    else:
-        raise OSError("the way back to root is open")
     resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
     resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+
+
+def walls(uid: int, cell: os.stat_result) -> None:
+    """That ``confine`` has done its work, by asking and by trying: ``OSError`` otherwise. The
+    three calls need the three capabilities the parent leaves (``_databases.confined``)."""
+    if {os.getuid(), os.geteuid(), os.getgid(), os.getegid()} != {uid} or os.getgroups():
+        raise OSError("still another user")
+    if not os.path.samestat(os.stat("/"), cell):
+        raise OSError("still another file system")
+    ways: dict[str, Callable[[], None]] = {
+        "setuid": lambda: os.setuid(0),
+        "setgid": lambda: os.setgid(0),
+        "chroot": lambda: os.chroot("."),
+    }
+    for name, back in ways.items():
+        try:
+            back()
+        except PermissionError:
+            continue
+        raise OSError(f"{name} is still allowed")
 
 
 def compact() -> None:
@@ -132,7 +145,9 @@ def main(task: str, uid: str, room: int) -> None:
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_FSIZE, (room, room))
     if uid != "-":
+        cell = os.stat(".")
         confine(int(uid))
+        walls(int(uid), cell)
     print("confined", flush=True)
     print({"copy": copy, "check": check, "schema": schema}[task](), flush=True)
 

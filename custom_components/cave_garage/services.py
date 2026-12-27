@@ -41,9 +41,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
     """Register ``reload`` and ``clear_problem``.
 
     Both require an administrator: they are registered as admin services, so a call made by a
-    user who is not an administrator is refused. A call with no user (the button entity, an
-    automation or an internal call) is allowed, as Home Assistant allows for its own admin
-    services.
+    user who is not an administrator is refused. A call with no user (an automation or an internal
+    call) is allowed, as Home Assistant allows for its own admin services. The button does not
+    come through here: every login may press it (concept section 10).
     """
 
     async def reload(call: ServiceCall) -> None:

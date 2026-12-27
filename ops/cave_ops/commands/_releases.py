@@ -67,13 +67,6 @@ def day(now: float) -> datetime.date:
     return datetime.datetime.fromtimestamp(now, datetime.UTC).date()
 
 
-def made_by(version: Version) -> float:
-    """The end of the day ``version`` is dated, in seconds since the epoch: it was made by then."""
-    after = datetime.date(version.year, version.month, version.day) + datetime.timedelta(days=1)
-    midnight = datetime.datetime(after.year, after.month, after.day, tzinfo=datetime.UTC)
-    return midnight.timestamp()
-
-
 def dated_ahead(version: Version, today: datetime.date) -> bool:
     """Whether ``version`` is dated more than a day ahead of ``today``. One day is allowed: the
     clocks of the pipeline and of a server may stand on two sides of midnight."""

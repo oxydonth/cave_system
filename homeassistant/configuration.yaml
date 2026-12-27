@@ -25,11 +25,15 @@ sun:
 # The phone apps: their API, and discovery (the apps find the server through mDNS).
 mobile_app:
 zeroconf:
-# The FRITZ!Box is found by SSDP.
-ssdp:
+# FFmpeg is never run (concept section 20, rule C9): the integrations that ask Home Assistant
+# where it lies, the camera's among them, get a command that ends at once and does nothing. They
+# would hand FFmpeg recordings from a camera maker's servers, and nothing here needs that: the
+# live picture goes between the browser and the maker.
+ffmpeg:
+  ffmpeg_bin: /bin/false
 # Left out of `default_config` on purpose, each for a reason:
 #   homeassistant_alerts  fetches https://alerts.home-assistant.io/alerts.json every 3 hours
-#   cloud                 Nabu Casa's cloud service; this system has no vendor cloud (concept 10)
+#   cloud                 Nabu Casa's cloud service; nothing here needs it (concept 10.1)
 #   go2rtc, stream        camera streaming on the server. An indoor camera (concept section 20)
 #                         needs neither: its live picture goes over WebRTC between the browser and
 #                         the maker's servers
@@ -42,11 +46,14 @@ ssdp:
 #                         that reads Bluetooth room sensors gives them, and the host's D-Bus,
 #                         through compose.bluetooth.yaml, and its owner adds Bluetooth in the
 #                         UI (docs/bluetooth-sensors.md); it stays out of this list
-#   dhcp                  discovery by DHCP sniffing; devices are added by name, not discovered
+#   dhcp, ssdp            discovery by DHCP sniffing and by UPnP. The FRITZ!Box is entered by its
+#                         address (CAVE_FRITZ_HOST), and its entries' address does not change by
+#                         itself. Nothing here depends on either: tests/packages/test_discovery.py
+#                         follows what the integrations of the guides bring with them
 #   conversation, assist_pipeline, media_source, file, energy, usage_prediction, my
 #                         voice, media and energy features that are out of scope
-# Push notifications to the phone apps do not need `cloud`: the apps use their own relay (the
-# one connection to the internet that concept 7 accepts). Home Assistant's built-in `brands`
+# Push notifications to the phone apps do not need `cloud`: the apps use their own relay
+# (concept 10.1 lists every connection that leaves the home). Home Assistant's built-in `brands`
 # integration still fetches an icon from brands.home-assistant.io when one is shown.
 
 # Keep the database small and its writes rare, which matters on an SSD or SD card, and the
@@ -72,6 +79,10 @@ recorder:
     domains:
       - camera
       - device_tracker
+      # The shopping list and the calendars (concept section 24, rule X5): their state is the
+      # number of entries, and a calendar's attributes name the appointment.
+      - todo
+      - calendar
       # What somebody watches is nobody's business (concept section 23.2, rule F5). These two
       # domains are left out in every home, also without a tv.yaml.
       - media_player
@@ -122,6 +133,8 @@ recorder:
       - automation.cave_tv_on
     event_types:
       - cave_attention_check
+      # Home Assistant's older "Shopping list" integration: the event holds the entry's text.
+      - shopping_list_updated
       # The parcels' mailbox (concept section 19): the event holds sender and subject, and a
       # subject names what somebody ordered.
       - imap_content
@@ -208,7 +221,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=2b99efe3f7d9
+    - url: /local/cave/cave-wall-card.js?v=44cc12c5bcd5
       type: module
     - url: /local/cave/cave-plan-card.js?v=6f0d7a098b0a
       type: module
@@ -272,8 +285,8 @@ lovelace:
 
 # The files the UI edits. Home Assistant does not create them, so `./cave init` does.
 automation: !include automations.yaml
-# The automations generated from the applied cave/lamps.yaml, cave/cameras.yaml and cave/tv.yaml
-# (concept sections 18.4, 20.4 and 23.3): written only
+# The automations generated from the applied cave/lamps.yaml, cave/cameras.yaml, cave/tv.yaml
+# and cave/household.yaml (concept sections 18.4, 20.4, 23.3 and 24.3): written only
 # by tools/render_dashboard.py, which `./cave apply` and `cave update` run, never by hand, and
 # read-only in the UI. A home without any of these files has no file there, or no directory at all, which
 # `!include_dir_merge_list` reads as an empty list: no automation.

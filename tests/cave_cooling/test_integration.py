@@ -390,6 +390,24 @@ async def test_c11_a_reload_with_the_unit_cooling_sends_nothing_and_keeps_the_ov
     assert state(hass, REASON) == "override"
 
 
+async def test_a_started_event_before_home_assistant_has_started_is_no_start(
+    hass: HomeAssistant, cooling: Cooling
+) -> None:
+    """The core's state says whether Home Assistant has started, not the event; the start that
+    follows is still heard."""
+    hass.set_state(CoreState.starting)
+    await cooling.async_start()
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await cooling.advance(900, step=60)
+    assert state(hass, REASON) == "starting"
+    assert cooling.unit.calls == []
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await cooling.advance(900, step=60)
+    assert state(hass, REASON) != "starting"
+    assert cooling.unit.calls != []
+
+
 async def restart_with_the_schedules_late(
     hass: HomeAssistant, *, schedule: str, quiet: str
 ) -> None:

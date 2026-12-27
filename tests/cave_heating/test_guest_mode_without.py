@@ -98,6 +98,7 @@ STORED: dict[str, Any] = {
         "calendar": None,
         "done": [],
         "end": None,
+        "entered": [],  # added since: holidays whose beginning is dealt with
         "spans": [],
         "start": None,
         "temperature": 8.0,

@@ -19,7 +19,8 @@ from unittest.mock import patch
 import pytest
 from homeassistant.components import persistent_notification as pn
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -747,6 +748,35 @@ async def test_a_reload_within_an_impulse_sends_its_off_and_keeps_its_check(
     assert len(problem.attributes["messages"]) == 1
     assert "was interrupted by a stop" in problem.attributes["messages"][0]
     assert garage.relay.on_commands == 1
+
+
+async def test_an_event_alone_is_neither_a_stop_nor_a_start(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    """The core's state says whether Home Assistant stops or has started. Within an impulse a stop
+    event changes nothing, a real stop sends the off (G7)."""
+    garage.relay.auto_off = None  # the off can only be the system's
+    hass.set_state(CoreState.starting)
+    await garage.async_start(BASE)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await garage.advance(60)
+    with pytest.raises(ServiceValidationError) as caught:
+        await garage.open()
+    assert caught.value.translation_key == "refused_starting"
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await garage.advance(60)
+    await garage.open()
+    assert (garage.relay.on_commands, garage.relay.off_commands) == (1, 0)
+
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    assert garage.relay.off_commands == 0
+    hass.set_state(CoreState.stopping)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    assert garage.relay.off_commands == 1
+    hass.set_state(CoreState.running)
 
 
 async def test_an_entity_that_did_not_get_its_id_raises_a_repair_notice(

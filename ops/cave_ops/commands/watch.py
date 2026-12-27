@@ -78,15 +78,27 @@ nothing. Without a memory that can be written, as for the others, the alert repe
 
 Each run that is not skipped also looks at whether this server follows the releases, which the
 update itself tells only through Home Assistant or not at all: it alerts once, at once, when a
-newer release has been waiting for more than three days, whatever the reason (postponed, refused by
-a check, failed, the nightly timer not running), unless ``CAVE_AUTO_UPDATE`` is off, where waiting
-is the owner's choice; and once when nobody has been able to look for a release for more than three
-days (GitHub does not answer, the timers do not run), whatever ``CAVE_AUTO_UPDATE`` says; and once
-each when that is over. It asks the checkout, whose tags the nightly update and the release check
-fetch, and the release file; it fetches nothing. A release is measured from the end of the day in
-its tag, a look from the release file's ``checked``, and both from no earlier than
-``Memory.release_watching``, which starts as ``Memory.os_watching`` does. Without a memory that
-can be written those times alone decide and the alert repeats, as for the others.
+newer release has been waiting here for more than three days, whatever the reason (postponed,
+refused by a check, failed, the nightly timer not running), unless ``CAVE_AUTO_UPDATE`` is off,
+where waiting is the owner's choice; and once when nobody has been able to look for a release for
+more than three days (GitHub does not answer, the timers do not run), whatever
+``CAVE_AUTO_UPDATE`` says; and once each when that is over. It asks the checkout, whose tags the
+nightly update and the release check fetch, and the release file; it fetches nothing.
+
+A release waits from the first run that sees it here with automatic updates switched on
+(``Memory.releases_waiting``), not from the date in its tag: one that comes with the internet after
+days without, or is there when automatic updates are switched on, has its three days before it.
+Each has its own time, and the one that has waited longest counts, so that a new release every day
+does not hide that none is installed. One that the owner passed over is not waited for
+(``_update_state.passed_over``); one that failed is, although the update skips it: the server does
+not follow the releases until it installs a newer one. While ``CAVE_AUTO_UPDATE`` is off, what was
+alerted about a waiting release is forgotten too.
+
+A look is measured from the release file's ``checked``. Both are measured from no earlier than
+``Memory.release_watching``, which starts as ``Memory.os_watching`` does. Without a memory that can
+be written, what it held before and the release file alone decide, and the alert repeats, as for
+the others; since when a release waits that it does not hold is not known, and the watch says
+nothing about it.
 
 With ``CAVE_OFFSITE_TO`` set, each run that is not skipped also reads the record of ``cave
 offsite`` (``offsite.py``) and tells what that command cannot tell itself: once that it has not
@@ -110,7 +122,7 @@ from ..context import Context
 from ..health import Health, check_health
 from ..lock import held_by
 from ..records import ahead_of_clock, clear_stopped, stopped
-from . import _archives, _releases, _server
+from . import _archives, _server
 from . import _host_files as host_files
 from . import _os_updates as os_updates
 from . import _update_button as button
@@ -158,8 +170,8 @@ run's own time."""
 OFFSITE_NOT_TESTED = 40 * 86400
 """The test is monthly and tried again the next night when it could not finish."""
 RELEASE_WAITS = 3 * 86400
-"""How long a newer release may wait, or nobody look for one, before the watch alerts: the update
-runs every night, so three of them have not installed it."""
+"""How long a newer release may wait here, or nobody look for one, before the watch alerts: the
+update runs every night, so three of them have not installed it."""
 GIT_TIMEOUT = 20.0
 """Seconds for each question to the checkout: the unit ends the whole run after four minutes."""
 COMMAND = "watch"
@@ -684,29 +696,39 @@ def _waiting_release(
 ) -> None:
     git = functools.partial(_server.git, timeout=GIT_TIMEOUT)
     installed = button.installed_release(ctx, git)
-    waiting = button.newer_on_main(ctx, git, installed)
-    if waiting:
-        ctx.say(f"Releases: {waiting[0]} is newer than the installed {installed or 'checkout'}.")
+    newer = button.newer_on_main(ctx, git, installed)
+    passed_over = state.passed_over(state.load(ctx))
+    waiting = [version for version in newer if version.tag not in passed_over]
+    if newer:
+        ctx.say(
+            f"Releases: {(waiting or newer)[0]} is newer than the installed "
+            f"{installed or 'checkout'}{'' if waiting else ', and passed over'}."
+        )
     else:
         ctx.say("Releases: no newer one is known here.")
-    by_choice = button.auto_updates_off(ctx.env)
-    overdue = bool(waiting) and _waited((_releases.made_by(waiting[-1]), since), now)
+    if button.auto_updates_off(ctx.env):  # the owner installs, when it suits
+        memory.releases_waiting, memory.release_alerted = {}, None
+        return
+    seen = memory.releases_waiting
+    memory.releases_waiting = {version.tag: seen.get(version.tag, now) for version in waiting}
+    longest = min(memory.releases_waiting.values(), default=None)
+    overdue = longest is not None and _waited((longest, since), now)
     _condition(
         ctx,
         memory,
         "release_alerted",
         (
             "a newer release has waited for 3 days",
-            "A newer release has been waiting for more than three days, and the nightly update "
-            "has not installed it: it was postponed, refused by a check or failed, or it does "
-            "not run. `./cave status` shows the last result.",
+            "A newer release has been waiting on this server for more than three days, and the "
+            "nightly update has not installed it: it was postponed, refused by a check or "
+            "failed, or it does not run. `./cave status` shows the last result.",
         )
-        if overdue and not by_choice
+        if overdue
         else None,
         lambda alerted: not waiting,
         (
             "no newer release waits any more",
-            "The installed release is the newest one known here.",
+            "No release waits on this server to be installed.",
         ),
         health,
         now,

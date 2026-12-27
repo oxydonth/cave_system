@@ -130,7 +130,8 @@ jobs:
         run: |
           (
             status=0
-            uv run --locked playwright install --with-deps --only-shell chromium || status=$?
+            .github/actions/retry.sh uv run --locked playwright install \
+              --with-deps --only-shell chromium || status=$?
             echo "${status}" > "${RUNNER_TEMP}/browser.status"
           ) > "${RUNNER_TEMP}/browser.log" 2>&1 < /dev/null &
 
@@ -342,7 +343,8 @@ jobs:
         run: |
           (
             status=0
-            uv run --locked playwright install --with-deps --only-shell chromium || status=$?
+            .github/actions/retry.sh uv run --locked playwright install \
+              --with-deps --only-shell chromium || status=$?
             echo "${status}" > "${RUNNER_TEMP}/browser.status"
           ) > "${RUNNER_TEMP}/browser.log" 2>&1 < /dev/null &
 

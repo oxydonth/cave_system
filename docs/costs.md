@@ -169,7 +169,9 @@ Removing `cave/costs.yaml` and applying again takes the costs out; the readings 
 each month at 09:00 (`reminder` changes both) the phone gets one notification per radiator.
 Stand at the radiator, open the notification, choose **Enter the value**, type the current value
 and send it. It is recorded for the moment you send it, also when you answer an older
-notification late. **Later** asks again after three hours. A value that cannot be right (lower
+notification late. A second value for the same month is recorded as a further reading and checked
+like any other; one that was typed too high is corrected in the costs view. **Later** asks again
+after three hours. A value that cannot be right (lower
 than the one before within a billing period) comes back as a new notification that says why; a
 value that would mean far more units a day than usual is kept but held until you confirm it on
 the dashboard. After the reference date the phone also asks for the reference-date value.
