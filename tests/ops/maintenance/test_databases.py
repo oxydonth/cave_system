@@ -1,7 +1,7 @@
 """How ``cave backup`` copies a database that Home Assistant is writing, and how a copy is checked
 (``commands/_databases``, ``_database_child``): with real SQLite files, a writer in a process of
 its own as Home Assistant is one, and the real child, which here runs as the user of the tests. As
-root, with its walls, only the server rehearsal runs it (tests/server/04-backup.sh)."""
+root, with its walls, only the server rehearsal runs it (tests/server/04-backup.sh, walls.py)."""
 
 from __future__ import annotations
 
@@ -540,6 +540,105 @@ def test_what_the_child_ends_with(home, answer, problem):
     with pytest.raises(problem):
         copied(home, Answers(*answer))
     assert os.listdir(home / "work") == []
+
+
+AS_ROOT = """
+import os, resource
+real, done = os.stat, []
+class Process:  # root in the file system of the machine
+    user, group, groups, root = 0, 0, [0], "/etc"
+def call(name, free):
+    def called(*args):
+        if Process.user != 0 and name not in KEPT:
+            raise PermissionError(1, name)
+        if name in done or name not in SKIPPED:
+            free(*args)
+        done.append(name)
+    return called
+os.chroot = call("chroot", lambda path: setattr(Process, "root", os.getcwd()))
+os.setgroups = call("setgroups", lambda groups: setattr(Process, "groups", groups))
+os.setgid = call("setgid", lambda group: setattr(Process, "group", group))
+os.setuid = call("setuid", lambda user: setattr(Process, "user", user))
+os.getuid = os.geteuid = lambda: Process.user
+os.getgid = os.getegid = lambda: Process.group
+os.getgroups = lambda: Process.groups
+os.chdir = lambda path: None
+os.stat = lambda path, **options: real(Process.root if path == "/" else path, **options)
+resource.setrlimit = lambda what, limits: None
+"""
+
+
+def child_as_root(home, skipped=(), kept=(), change=lambda text: text):
+    """What the child says as a root that the tests make up: a system that keeps its user, its
+    groups and its root directory. The first call of one ``skipped`` does nothing; one ``kept`` is
+    allowed to every user."""
+    make(home / "work" / "db", wal=False)
+    text = _databases.CHILD.read_text()
+    changed = change(text)
+    code = f"SKIPPED, KEPT = {tuple(skipped)!r}, {tuple(kept)!r}\n{AS_ROOT}\n{changed}"
+    return subprocess.run(
+        [sys.executable, "-I", "-S", "-B", "-", "check", str(_databases.NOBODY), "1000000"],
+        cwd=home / "work",
+        input=code,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+def test_the_child_gives_up_root_before_it_opens_anything(home):
+    done = child_as_root(home)
+
+    assert (done.stdout.split(), done.returncode) == (["confined", "ok"], 0), done.stderr
+
+
+@pytest.mark.parametrize(
+    ("system", "said"),
+    [
+        ({"skipped": ["chroot"]}, "still another file system"),
+        ({"skipped": ["setgroups"]}, "still another user"),
+        ({"skipped": ["setgid"]}, "still another user"),
+        ({"skipped": ["setuid"]}, "still another user"),
+        ({"kept": ["chroot"]}, "chroot is still allowed"),
+        ({"kept": ["setgid"]}, "setgid is still allowed"),
+        ({"kept": ["setuid"]}, "setuid is still allowed"),
+    ],
+)
+def test_a_child_that_still_has_something_of_root_opens_nothing(home, system, said):
+    done = child_as_root(home, **system)
+
+    assert done.stdout == ""
+    assert f"OSError: {said}" in done.stderr
+
+
+def test_a_child_whose_walls_were_not_made_opens_nothing(home):
+    def without(text):
+        changed = text.replace("        confine(int(uid))\n", "")
+        assert changed != text
+        return changed
+
+    assert child_as_root(home, change=without).stdout == ""
+
+
+def test_the_child_ends_where_the_system_does_not_let_it_shut_itself_in(home):
+    """Without root, as the tests run: nothing of what it is asked to give up is granted."""
+    make(home / "work" / "db", wal=False)
+    if os.geteuid() == 0:
+        pytest.skip("root may: the server rehearsal looks at that (tests/server/walls.py)")
+
+    done = subprocess.run(
+        [sys.executable, "-I", "-S", "-B", "-", "check", str(_databases.NOBODY), "1000000"],
+        cwd=home / "work",
+        input=_databases.CHILD.read_text(),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert done.stdout == ""
+    assert "PermissionError" in done.stderr
 
 
 def test_a_child_that_is_out_of_time_says_nothing_about_the_database(home, monkeypatch, tmp_path):
