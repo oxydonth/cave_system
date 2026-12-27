@@ -121,8 +121,9 @@ check "the broker images left are release 1h's (the previous release's) and rele
   equals "$(printf '%s\n' "$(broker_tag_of "$(recall tag-r1h)")" "$(broker_tag_of "$(recall tag2)")" | sort | xargs)" \
   broker_images
 check "the state is the one from before the update" equals "${before}" state_sum
-check "the used-up snapshot is gone, the one of the installed update is kept" \
-  equals "0002-$(recall tag-r1h)-to-$(recall tag2)" vm 'sudo ls /var/lib/cave/.cave/ops/snapshots'
+check "the used-up snapshot is gone, those of the two installed updates are kept" \
+  equals "0001-$(recall tag-r1n)-to-$(recall tag-r1h) 0002-$(recall tag-r1h)-to-$(recall tag2)" \
+  vm 'sudo ls /var/lib/cave/.cave/ops/snapshots | xargs'
 check "cave status: release 2, healthy, release 3 failed" \
   contains "^Failed: +$(recall tag3) on .*; skipped until a newer release or \`sudo \./cave update --force\`\$" \
   cave status

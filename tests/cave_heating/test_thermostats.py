@@ -10,14 +10,18 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+import requests
+from aiohttp import ClientConnectionError
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_state_change_event
 from probatio import MultipleInvalid
 
 from custom_components.cave_heating.const import DOMAIN
 from tests.cave_heating.fakes import (
+    FAKE,
     FRITZ,
     FakeHome,
     FakeNumber,
@@ -30,6 +34,7 @@ from tests.cave_heating.fakes import (
 
 SEC = timedelta(seconds=1)
 MIN = timedelta(minutes=1)
+HOUR = timedelta(hours=1)
 LIVING = "climate.cave_living_room"
 PROBLEM = "binary_sensor.cave_living_room_problem"
 
@@ -382,6 +387,168 @@ async def test_blocked_thermostat_is_retried_sooner_when_it_changes(
     await home.advance(freezer, 3 * SEC)
     assert trv.commands[1:] == [heat(22.0, "heat" if change == "mode" else None)]
     assert statuses(home) == {"climate.summer": "ok"}
+
+
+# --- Commands without an answer -----------------------------------------------------------------
+
+
+def _wrapped() -> HomeAssistantError:
+    """What an integration raises that says itself that it could not connect."""
+    err = HomeAssistantError("Could not connect")
+    err.__cause__ = ClientConnectionError()
+    return err
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        TimeoutError("no answer"),
+        ConnectionResetError("reset"),
+        requests.exceptions.ConnectionError("no connection"),
+        requests.exceptions.ReadTimeout("no answer"),
+        requests.exceptions.ChunkedEncodingError("the answer broke off"),
+        _wrapped(),
+    ],
+    ids=[
+        "timeout",
+        "reset",
+        "requests-connection",
+        "requests-timeout",
+        "requests-broken-off",
+        "wrapped",
+    ],
+)
+@pytest.mark.parametrize("integration", [FAKE, FRITZ])
+async def test_a_command_without_an_answer_is_resent_and_does_not_block(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    integration: str,
+    error: Exception,
+) -> None:
+    """No connection and no answer in time are no refusal, also not for a slow thermostat: resent
+    after confirm_timeout, and a new target is sent at once."""
+    trv = await home.thermostat(
+        "climate.away", target=18.0, integration=integration, unique_id="away"
+    )
+    trv.fail = error
+    await start(home, "climate.away")
+    await home.advance(freezer, 3 * SEC)
+    assert home.runtime().drivers["climate.away"].slow is (integration == FRITZ)
+    assert trv.commands == [heat(21.0)]
+    assert statuses(home) == {"climate.away": "pending"}
+    await home.advance(freezer, 4 * MIN)
+    assert len(trv.commands) == 1
+    await set_comfort(hass, 22.0)
+    await home.advance(freezer, 3 * SEC)
+    assert trv.commands[1:] == [heat(22.0)]
+    trv.fail = None
+    await home.advance(freezer, 5 * MIN)
+    assert trv.commands[2:] == [heat(22.0)]
+    assert statuses(home) == {"climate.away": "ok"}
+    assert home.state(PROBLEM).state == "off"
+
+
+async def test_the_second_call_in_a_row_without_an_answer_is_a_problem_until_one_is_confirmed(
+    home: FakeHome, freezer: FrozenDateTimeFactory, caplog: pytest.LogCaptureFixture
+) -> None:
+    trv = await home.thermostat("climate.away", target=18.0)
+    trv.fail = TimeoutError()
+    await start(home, "climate.away")
+    await home.advance(freezer, 4 * MIN)
+    assert len(trv.commands) == 1
+    assert home.state(PROBLEM).state == "off", "one lost answer alone"
+    assert "climate.away: no answer to set_temperature: TimeoutError" in caplog.text
+    await home.advance(freezer, 2 * MIN)
+    assert len(trv.commands) == 2
+    assert statuses(home) == {"climate.away": "pending"}
+    assert home.state(PROBLEM).state == "on"
+    assert home.state(PROBLEM).attributes["messages"] == ["climate.away does not confirm commands"]
+    trv.fail = None
+    await home.advance(freezer, 5 * MIN)
+    assert statuses(home) == {"climate.away": "ok"}
+    assert home.state(PROBLEM).state == "off"
+
+
+async def test_a_refusal_stays_a_problem_while_the_retry_gets_no_answer(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await home.thermostat("climate.locked", target=18.0)
+    trv.refuse = "Key lock enabled"
+    await start(home, "climate.locked")
+    await home.advance(freezer, 3 * SEC)
+    assert statuses(home) == {"climate.locked": "blocked"}
+    seen: list[str] = []
+
+    @callback
+    def changed(event: Event[EventStateChangedData]) -> None:
+        state = event.data["new_state"]
+        assert state is not None
+        seen.append(state.state)
+
+    async_track_state_change_event(hass, PROBLEM, changed)
+    trv.refuse, trv.fail = None, TimeoutError()
+    await home.advance(freezer, 31 * MIN)
+    assert len(trv.commands) == 2
+    assert statuses(home) == {"climate.locked": "pending"}
+    assert home.state(PROBLEM).state == "on"
+    await home.advance(freezer, 5 * MIN)
+    assert len(trv.commands) == 3, "resent after 5 minutes, not after 30"
+    assert home.state(PROBLEM).state == "on"
+    assert "off" not in seen, "not for a moment either"
+    trv.fail = None
+    await home.advance(freezer, 5 * MIN)
+    assert statuses(home) == {"climate.locked": "ok"}
+    assert home.state(PROBLEM).state == "off"
+
+
+@pytest.mark.parametrize("lost", [0, 1, 2], ids=["accepted-never-reported", "one", "two"])
+async def test_a_dial_turned_just_before_a_resend_leaves_no_thermostat_waiting(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, lost: int
+) -> None:
+    """The resend falls due while the turn is collected, and the turn is then what is wanted: the
+    thermostat matches with the lost command still awaited. It is confirmed all the same, and an
+    "off" at the thermostat is put back within minutes, not when the room's target next changes."""
+    trv = await home.thermostat("climate.away", target=21.0)
+    await start(home, "climate.away")
+    await past_start_window(home, freezer)
+    if lost:
+        trv.fail = TimeoutError()
+    else:
+        trv.deaf = True
+    await set_comfort(hass, 22.0)
+    await home.advance(freezer, max(lost - 1, 0) * 5 * MIN + 4 * MIN + 47 * SEC)
+    assert len(trv.commands) == max(lost, 1)
+    trv.turn_dial(19.0)
+    await home.advance(freezer, MIN)
+    assert home.state(LIVING).attributes["temperature"] == 19.0
+    trv.fail, trv.deaf = None, False
+    trv.report(mode="off")
+    await home.advance(freezer, 6 * MIN)
+    assert (trv.hvac_mode, trv.target_temperature) == ("heat", 19.0)
+    await home.advance(freezer, 5 * MIN)
+    assert trv.commands[max(lost, 1) :] == [heat(19.0, "heat")]
+    assert statuses(home) == {"climate.away": "ok"}
+    assert home.state(PROBLEM).state == "off"
+
+
+async def test_commands_that_never_get_an_answer_are_few_and_make_a_problem(
+    home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """Three resends, five minutes apart; then the problem sensor is on and there is one try every
+    retry_interval, as for any command that is not confirmed."""
+    trv = await home.thermostat("climate.away", target=18.0, integration=FRITZ, unique_id="away")
+    trv.fail = requests.exceptions.ReadTimeout("no answer")
+    await start(home, "climate.away")
+    await home.advance(freezer, 19 * MIN)
+    assert len(trv.commands) == 4
+    await home.advance(freezer, 2 * MIN)
+    assert statuses(home) == {"climate.away": "unresponsive"}
+    assert home.state(PROBLEM).state == "on"
+    await home.advance(freezer, 28 * MIN)
+    assert len(trv.commands) == 4
+    await home.advance(freezer, 5 * HOUR)
+    assert len(trv.commands) == 4 + 10
 
 
 # --- Changes made on the thermostat -------------------------------------------------------------

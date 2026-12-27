@@ -86,8 +86,8 @@ async def test_the_box_restarting_and_each_thermostat_brought_in_line(home: Frit
 
 async def test_a_command_sent_before_home_assistant_saw_the_box_go(home: FritzHome) -> None:
     """A command can meet the box down before the next poll shows it (up to 30 s): the request
-    fails, the controller calls the thermostat blocked (concept section 5.5, any refusal), and it
-    tries again as soon as the thermostat's availability changes, which the restart brings."""
+    fails without an answer, so the command stays pending (concept section 5.5), and it is sent
+    again as soon as the thermostat's availability changes, which the restart brings."""
     await home.start_home()
     await home.settle()
     home.mark_sent()
@@ -95,7 +95,7 @@ async def test_a_command_sent_before_home_assistant_saw_the_box_go(home: FritzHo
     home.sim.home.configure_fritzbox(down=True)
     await home.call("cave_heating", "boost", entity_id=BEDROOM.climate)
     await home.advance(5 * SEC)
-    assert home.thermostat_status(BEDROOM) == "blocked"
+    assert home.thermostat_status(BEDROOM) == "pending"
     calls = len(home.controller_calls(BEDROOM.thermostat))
     assert calls >= 1  # the command that met the box down
     await home.advance(5 * MIN)

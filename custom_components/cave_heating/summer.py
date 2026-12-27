@@ -39,6 +39,8 @@ DAYS_SHOWN: Final = 7
 # the running day and the next at the judgement just after midnight (concept section 5.7).
 FORECAST_DAYS_MOST: Final = 2
 ONE_HOUR: Final = timedelta(hours=1)
+# How often a running day is stored at least (S8); a crash loses at most what was counted since.
+DAY_CHECKPOINT: Final = ONE_HOUR
 
 
 class Season(StrEnum):
@@ -201,6 +203,8 @@ class DayMeans:
         self.value_since: datetime | None = None
         self.value_until: datetime | None = None  # None: until the next observation
         self.last_advanced = now
+        self._kept: dict[str, Any] | None = None  # as of the last checkpoint; None: taken anew
+        self._kept_at = now
 
     def next_boundary(self) -> datetime:
         """When the running day ends."""
@@ -316,6 +320,7 @@ class DayMeans:
         self._add(until)
         self._end_value()
         self.last_advanced = until
+        self._kept = None
 
     def running_hours(self) -> float:
         """The hours with a value so far in the running day."""
@@ -329,6 +334,20 @@ class DayMeans:
             "covered": self.covered,
             "at": self.last_advanced.isoformat(),
         }
+
+    def kept(self) -> dict[str, Any]:
+        """The running day as the state file holds it (S8): as counted up to its last checkpoint,
+        at least every ``DAY_CHECKPOINT``, at once when a day begins, at a clean stop up to the
+        stop. What was counted moves on with every evaluation, and would have the file written at
+        each."""
+        at = self._kept_at
+        if (
+            self._kept is None
+            or not self.day_start <= at <= self.last_advanced < at + DAY_CHECKPOINT
+        ):
+            self._kept = self.to_dict()
+            self._kept_at = self.last_advanced
+        return self._kept
 
     def restore(self, data: object) -> None:
         """The running day from before a restart. Without a value: the stop counts as none (S1).

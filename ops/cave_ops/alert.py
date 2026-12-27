@@ -296,6 +296,7 @@ def warn_owner(
     health: Health | None = None,
     *,
     about_the_stack: bool = False,
+    about_the_update: bool = False,
 ) -> Sent:
     """The alert for a command's warning (concept section 4.5), in addition to its notification.
 
@@ -303,7 +304,8 @@ def warn_owner(
     ``about_the_stack`` (an update left it not healthy or not running; a restore stopped half-way
     or did not get it started or healthy) and was delivered while the stack was not healthy is
     that incident's alert for ``cave watch`` too. Any other warning (a backup that was not made)
-    says nothing about the stack, so the watch still alerts the stack itself.
+    says nothing about the stack, so the watch still alerts the stack itself. So does one that is
+    ``about_the_update`` (it waits for a service or for its owner), an incident of its own.
     """
     if not configured(ctx):
         return Sent(False)
@@ -314,9 +316,9 @@ def warn_owner(
             health = Health(False, (msg("health.docker_unasked"),), None)
     title, body = compose(f"cave {command}", headline, happened, health.state())
     sent = send(ctx, title, body)
-    if sent.delivered and about_the_stack and not health.healthy:
+    if sent.delivered and (about_the_update or (about_the_stack and not health.healthy)):
         try:
-            mark_alerted(ctx, f"cave {command}: {headline}")
+            mark_alerted(ctx, f"cave {command}: {headline}", update=about_the_update)
         except OSError as error:
             ctx.warn(f"What was alerted could not be recorded: {error}")
     elif not sent.delivered:
@@ -382,6 +384,9 @@ class Memory:
     release_check_alerted: float | None = None
     """When the alert that nobody has looked for a release for three days was delivered; ``None``
     while none was, or once somebody looked again."""
+    update_alerted: float | None = None
+    """When the alert was delivered that an update waits for a service to start or for its owner
+    (``_update_state.at_rest``); ``None`` while none was, or once it does not any more."""
     ahead: list[str] = field(default_factory=list)
     """The names of the archives that were seen dated ahead of the clock and are still there: none
     of them counts as a backup, also once the clock has reached its date."""
@@ -436,6 +441,7 @@ def load_memory(paths: Paths, now: float) -> Memory:
         times("releases_waiting"),
         number("release_alerted"),
         number("release_check_alerted"),
+        number("update_alerted"),
         [n for n in ahead if isinstance(n, str) and retention._NAME.fullmatch(n)]
         if isinstance(ahead, list)
         else [],
@@ -458,12 +464,15 @@ def save_memory(paths: Paths, memory: Memory, keep_marked: float | None = None) 
     give_to_directory_owner(paths.watch_record)
 
 
-def mark_alerted(ctx: Context, what: str) -> None:
-    """A command's alert went out while the stack was not healthy: the watch treats that
-    incident as alerted."""
+def mark_alerted(ctx: Context, what: str, update: bool = False) -> None:
+    """A command's alert went out while the stack was not healthy, or about an ``update`` that
+    waits: the watch treats that incident as alerted."""
     now = ctx.wall()
     memory = load_memory(ctx.paths, now)
-    if memory.alerted is None:
+    if update:
+        memory.update_alerted = now
+        save_memory(ctx.paths, memory)
+    elif memory.alerted is None:
         memory.since = memory.since if memory.since is not None else now
         memory.alerted = now
         memory.what = what

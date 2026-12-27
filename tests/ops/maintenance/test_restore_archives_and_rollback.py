@@ -242,7 +242,7 @@ def test_a_finished_but_unrecorded_way_back_says_so_truthfully(
     result = run_cave("update", "--recover")
 
     assert result.code == 2
-    assert "That could not be recorded then" in notifications()[-1]
+    assert "Rolled back" in notifications()[-1]
     assert "left behind" not in notifications()[-1]
     assert list((server.data / ".cave/ops/snapshots").iterdir()) == []
 

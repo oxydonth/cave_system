@@ -36,11 +36,19 @@ refuses without it, so its snapshot holds it), so a missing copy was removed by 
 Home Assistant raises the issue when it sets the entry up, so a copy that goes missing while it
 runs counts from its next start. The optional integrations raise nothing without their file, and
 they are asked about only while their applied copy exists.
+
+**Two levels.** "Healthy" is all of the above, and what ``status``, ``watch``, ``up`` and a restore
+go by. An update decides by less, ``Health.heating``: nothing the heating needs is wrong. What it
+does not need is each optional integration (``integrations.ROWS``: a file refused, an entry that
+did not load) and the services in ``NOT_FOR_THE_HEATING``. A problem of theirs is told like every
+other, with its key in ``Health.aside``, but it neither holds an update back nor makes one fail,
+unless the part was in order before the update (``Health.blocking``).
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -64,6 +72,11 @@ HEATING_REFUSALS = ("applied_file_invalid", "reload_invalid")
 MISSING: dict[str, tuple[str, Text]] = {
     HEATING_COMPONENT: ("applied_file_missing", msg("health.no_room")),
 }
+
+
+NOT_FOR_THE_HEATING = frozenset({"wmbusmeters"})
+"""Services of the active profiles that the heating runs without: the radio reads the allocators
+for the costs, and nothing else."""
 
 
 def refusals() -> dict[str, tuple[str, ...]]:
@@ -91,11 +104,46 @@ class Health:
 
     ``running`` counts the services of the active profiles whose container runs; ``None`` when
     Docker could not be asked. ``0`` means the stack is stopped.
+
+    ``aside`` has, for each problem, the part it belongs to when the heating does not need that
+    part (the component, or the service), else ``None``; without it every problem counts as one of
+    the heating's.
     """
 
     healthy: bool
     problems: tuple[Text, ...] = ()
     running: int | None = None
+    aside: tuple[str | None, ...] = ()
+    up: tuple[str, ...] = ()
+    """The services the heating needs whose container runs, one that Docker is starting again
+    after an exit among them: whether that shows as running is chance."""
+    restarting: tuple[str, ...] = ()
+    """Those of ``up`` that Docker is starting again after an exit."""
+    starting: tuple[str, ...] = ()
+    """Those of ``up`` that have not passed their health check since their start."""
+
+    @property
+    def heating(self) -> bool:
+        """Whether nothing the heating needs is wrong (see the module, "Two levels")."""
+        return self.healthy or (bool(self.problems) and not self.blocking(None))
+
+    @property
+    def parts(self) -> list[str]:
+        """The parts the heating does not need that are not in order."""
+        return sorted({part for part in self.aside if part is not None})
+
+    def blocking(self, known: Collection[str] | None) -> tuple[Text, ...]:
+        """The problems an update may not end with: the heating's, and those of the other parts
+        that are not among ``known``, the parts that were not in order before it (``None``: none
+        of them counts, since what was in order before is not known)."""
+        aside = (
+            self.aside if len(self.aside) == len(self.problems) else (None,) * len(self.problems)
+        )
+        return tuple(
+            problem
+            for problem, part in zip(self.problems, aside, strict=True)
+            if part is None or (known is not None and part not in known)
+        )
 
     def describe(self) -> Text:
         if self.healthy:
@@ -129,13 +177,14 @@ def parse_compose_ps(text: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in text.splitlines() if line.strip().startswith("{")]
 
 
-def check_health(ctx: Context, *, api: bool = True) -> Health:
+def check_health(ctx: Context, *, api: bool = True, without: Collection[str] = ()) -> Health:
     """Ask Docker, and Home Assistant if a script token exists, whether the stack is healthy.
 
     ``api=False`` asks Docker only. ``cave bootstrap`` waits that way, because it must be able to
-    repair a script token that Home Assistant no longer accepts.
+    repair a script token that Home Assistant no longer accepts. ``without`` names services that
+    are known not to run: they count as parts apart, so that the verdict on the rest is a whole one.
     """
-    problems: list[Text] = []
+    problems: list[Problem] = []
 
     expected = ctx.compose("config", "--services", timeout=DOCKER_TIMEOUT)
     if not expected.ok:
@@ -151,43 +200,65 @@ def check_health(ctx: Context, *, api: bool = True) -> Health:
         return Health(False, (msg("health.compose_json"),))
 
     running = 0
+    up, restarting, starting = [], [], []
     for service in services:
+        part = service if service in NOT_FOR_THE_HEATING or service in without else None
         container = containers.get(service)
         if container is None:
-            problems.append(msg("health.no_container", service=service))
+            problems.append((part, msg("health.no_container", service=service)))
             continue
         state = container.get("State", "")
         health = container.get("Health", "")
+        if service not in NOT_FOR_THE_HEATING and state in ("running", "restarting"):
+            up.append(service)
+            if state == "restarting":
+                restarting.append(service)
+            elif health == "starting":
+                starting.append(service)
         if state != "running":
-            problems.append(
+            said = (
                 msg("health.state", service=service, state=word("docker", state))
                 if state
                 else msg("health.not_running", service=service)
             )
+            problems.append((part, said))
             continue
         running += 1
         if health not in ("", "healthy"):
-            problems.append(msg("health.check", service=service, health=word("docker", health)))
+            said = msg("health.check", service=service, health=word("docker", health))
+            problems.append((part, said))
 
-    if not problems and api:
+    if api and all(part is not None for part, _said in problems):
         problems.extend(_check_api(ctx))
-    return Health(not problems, tuple(problems), running)
+    return Health(
+        not problems,
+        tuple(said for _part, said in problems),
+        running,
+        tuple(part for part, _said in problems),
+        tuple(up),
+        tuple(restarting),
+        tuple(starting),
+    )
 
 
-def _check_api(ctx: Context) -> list[Text]:
+Problem = tuple[str | None, Text]
+"""A problem, after the part it belongs to when the heating does not need that part."""
+
+
+def _check_api(ctx: Context) -> list[Problem]:
     try:
         client = ctx.ha()
         if client is None:
             return []
         config = client.config()
     except CaveError as error:
-        return [msg("health.api", cause=worded(error))]
-    problems: list[Text] = []
+        return [(None, msg("health.api", cause=worded(error)))]
+    problems: list[Problem] = []
     if config.get("state") != "RUNNING":
         current = config.get("state", msg("health.unknown_state"))
-        problems.append(msg("health.starting", state=current))
+        problems.append((None, msg("health.starting", state=current)))
     if config.get("recovery_mode") or config.get("safe_mode"):
-        problems.append(msg("health.recovery"))
+        problems.append((None, msg("health.recovery")))
     if problems:
         return problems  # its integrations' entries say nothing more while it starts or recovers
     domains = [HEATING_COMPONENT]
@@ -201,22 +272,25 @@ def _check_api(ctx: Context) -> list[Text]:
         try:
             entries = client.config_entries(domain)
         except CaveError as error:
-            return [
-                *problems,
-                msg("health.api", cause=worded(error)),
-            ]  # the next would fail the same way
+            # The next would fail the same way.
+            return [*problems, (None, msg("health.api", cause=worded(error)))]
         problem = _entries_problem(domain, [entry["state"] for entry in entries])
         if problem is None:
             loaded.append(domain)
         else:
-            problems.append(problem)
+            problems.append((_part(domain), problem))
     if loaded:
         try:
             issues = client.repair_issues()
         except CaveError as error:
-            return [*problems, msg("health.api", cause=worded(error))]
-        problems.extend(copy_problems(loaded, issues))
+            return [*problems, (None, msg("health.api", cause=worded(error)))]
+        for domain in loaded:
+            problems += [(_part(domain), said) for said in copy_problems([domain], issues)]
     return problems
+
+
+def _part(domain: str) -> str | None:
+    return None if domain == HEATING_COMPONENT else domain
 
 
 def _entries_problem(domain: str, states: list[str]) -> Text | None:
@@ -247,12 +321,20 @@ def copy_problems(domains: list[str], issues: set[tuple[str, str]]) -> list[Text
 
 
 def wait_healthy(
-    ctx: Context, *, timeout: float = 300.0, interval: float = 5.0, api: bool = True
+    ctx: Context,
+    *,
+    timeout: float = 300.0,
+    interval: float = 5.0,
+    api: bool = True,
+    enough: Callable[[Health], bool] | None = None,
+    without: Collection[str] = (),
 ) -> Health:
-    """Poll ``check_health`` until it passes or ``timeout`` seconds pass; return the verdict."""
+    """Poll ``check_health`` until it passes, or ``enough`` says that the verdict will do, or
+    ``timeout`` seconds pass; return the verdict."""
     deadline = ctx.monotonic() + timeout
     while True:
-        health = check_health(ctx, api=api)
-        if health.healthy or ctx.monotonic() >= deadline:
+        health = check_health(ctx, api=api, without=without)
+        done = health.healthy or (enough is not None and enough(health))
+        if done or ctx.monotonic() >= deadline:
             return health
         ctx.sleep(interval)
