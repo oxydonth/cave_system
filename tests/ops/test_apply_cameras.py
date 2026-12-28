@@ -45,7 +45,7 @@ def home(ctx, run_cave, fake_ha, fake_runner, monkeypatch):
     fake_runner.on(["git", "rev-parse", "--verify", "HEAD"], out=HEAD + "\n")
     paths = ctx.paths
     paths.heating.write_text(HEATING)
-    paths.cameras.write_text(CAMERAS)
+    paths.edited("cameras").write_text(CAMERAS)
 
     def generate(call: Any) -> None:
         """Write a dashboard, and the cameras' automations when the command names their file."""
@@ -55,7 +55,7 @@ def home(ctx, run_cave, fake_ha, fake_runner, monkeypatch):
         target = paths.automations / "cameras.yaml"
         if "--cameras" in call.args:
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(f"# from {paths.cameras_applied.read_text()!r}\n")
+            target.write_text(f"# from {paths.applied('cameras').read_text()!r}\n")
         elif target.exists():
             target.unlink()
 
@@ -96,7 +96,7 @@ def test_valid_cameras_are_stored_and_their_automations_generated(
     home, run_cave, fake_runner, fake_ha, write_token
 ):
     write_token()
-    home.garage.write_text(GARAGE)
+    home.edited("garage").write_text(GARAGE)
 
     result = run_cave("apply")
 
@@ -106,7 +106,7 @@ def test_valid_cameras_are_stored_and_their_automations_generated(
     assert "--garage" in validator
     [generator] = calls(fake_runner, GENERATOR)
     assert generator[generator.index("--cameras") + 1] == "/config/cave/.applied/cameras.yaml"
-    assert home.cameras_applied.read_text() == CAMERAS
+    assert home.applied("cameras").read_text() == CAMERAS
     assert (home.automations / "cameras.yaml").is_file()
     assert ("automation", "reload", {}) in fake_ha.service_calls
     assert "Applied cameras: updated" in result.out
@@ -128,9 +128,9 @@ def test_cameras_the_validator_refuses_change_nothing(
     home, run_cave, fake_runner, fake_ha, write_token, heating, cameras, said
 ):
     write_token()
-    home.garage.write_text(GARAGE)
+    home.edited("garage").write_text(GARAGE)
     home.heating.write_text(heating)
-    home.cameras.write_text(cameras)
+    home.edited("cameras").write_text(cameras)
     applied_before = home.heating_applied.read_bytes()
 
     result = run_cave("apply")
@@ -139,8 +139,8 @@ def test_cameras_the_validator_refuses_change_nothing(
     assert said in result.err
     assert "Nothing was changed" in result.err
     assert home.heating_applied.read_bytes() == applied_before
-    assert not home.cameras_applied.exists()
-    assert not home.garage_applied.exists()
+    assert not home.applied("cameras").exists()
+    assert not home.applied("garage").exists()
     assert calls(fake_runner, GENERATOR) == []
     assert fake_ha.service_calls == []
 
@@ -151,13 +151,13 @@ def test_cameras_taken_out_remove_the_copy_and_their_automations(
     write_token()
     assert run_cave("apply").code == 0
     assert (home.automations / "cameras.yaml").is_file()
-    home.cameras.unlink()
+    home.edited("cameras").unlink()
     fake_ha.service_calls.clear()
 
     result = run_cave("apply")
 
     assert result.code == 0, result.err
-    assert not home.cameras_applied.exists()
+    assert not home.applied("cameras").exists()
     assert not (home.automations / "cameras.yaml").exists()
     assert "--cameras" not in calls(fake_runner, GENERATOR)[-1]
     assert ("automation", "reload", {}) in fake_ha.service_calls

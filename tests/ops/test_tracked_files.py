@@ -338,3 +338,18 @@ def test_a_failed_push_is_repeated_only_if_cave_push_is_wired_up(compose, repo_r
     assert "./custom_components/cave_push:/config/custom_components/cave_push:ro" in volumes
     assert "custom_components/cave_push" in MOUNT_DIRS
     assert "cave_push" in load(repo_root / "homeassistant/configuration.yaml")
+
+
+def test_every_mounted_integration_has_its_directory_made_by_cave(compose):
+    """Docker would otherwise make the mount point in the state directory as root."""
+    volumes = compose["services"]["homeassistant"]["volumes"]
+    prefix = "/config/"
+    mounted = [
+        volume.split(":")[1].removeprefix(prefix)
+        for volume in volumes
+        if ":/config/custom_components/" in volume
+    ]
+
+    assert sorted(mounted) == sorted(
+        directory for directory in MOUNT_DIRS if directory.startswith("custom_components/")
+    )

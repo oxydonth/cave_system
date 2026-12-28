@@ -36,4 +36,4 @@
 3. Read the older history from Home Assistant's long-term statistics, for a forecast from the first day? *Not now.*
 4. Pause the message in a holiday? *No: it goes to the phone and says nothing about who is at home.*
 
-**Paths:** `custom_components/cave_batteries/`, `tests/cave_batteries/`, `ops/cave_ops/batteries.py`, and shared: `ops/cave_ops/integrations.py`, `paths.py`, `state.py`, `texts.py`, `commands/apply.py`, `compose.yaml`, `homeassistant/configuration.yaml`, `tools/render_dashboard.py` and `dashboard_texts.py`, the concept (6.1, 4.2, 4.4, 4.5), the documents and tests that list the integrations.
+**Paths:** `custom_components/cave_batteries/`, `tests/cave_batteries/`, its validation in `ops/cave_ops/` (today `optional_file.py`), and shared: `ops/cave_ops/integrations.py`, `paths.py`, `state.py`, `texts.py`, `commands/apply.py`, `compose.yaml`, `homeassistant/configuration.yaml`, `tools/render_dashboard.py` and `dashboard_texts.py`, the concept (6.1, 4.2, 4.4, 4.5), the documents and tests that list the integrations.

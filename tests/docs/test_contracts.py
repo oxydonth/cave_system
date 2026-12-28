@@ -9,8 +9,6 @@ section 5 (D10).
 
 from __future__ import annotations
 
-import importlib
-import inspect
 import re
 import subprocess
 import sys
@@ -831,9 +829,8 @@ def table_faults(concept: str) -> list[str]:
         row = rows[name]
         if reader != (row.component or "the dashboard generator"):
             faults.append(f"{name}: read by {reader}")
-        validator = importlib.import_module(f"cave_ops.{row.key}").validate
         needs = {integrations_by_key()[key].name for key in row.needs}
-        if "heating" in inspect.signature(validator).parameters:
+        if row.against_heating:
             needs.add("heating.yaml")
         if set(judged.split(", ")) - {"—"} != needs:
             faults.append(f"{name}: judged against {judged}")

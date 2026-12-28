@@ -37,7 +37,7 @@ def home(ctx, run_cave, fake_ha, fake_runner):
     fake_ha.services["automation"] = ["reload"]
     fake_runner.on(["git", "rev-parse", "--verify", "HEAD"], out=HEAD + "\n")
     ctx.paths.heating.write_text(HEATING)
-    ctx.paths.lamps.write_text(LAMPS)
+    ctx.paths.edited("lamps").write_text(LAMPS)
     return ctx.paths
 
 
@@ -62,7 +62,7 @@ def one_offs(fake_runner, home, statuses, seen):
             target = home.automations / "lamps.yaml"
             if "--lamps" in call.args:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(f"# from {home.lamps_applied.read_text()!r}\n")
+                target.write_text(f"# from {home.applied('lamps').read_text()!r}\n")
             elif target.exists():
                 target.unlink()
 
@@ -98,7 +98,7 @@ def test_valid_lamps_are_applied_against_the_new_heating_and_the_automations_rel
         "--automations",
         "/config/cave/.automations",
     )
-    assert home.lamps_applied.read_text() == LAMPS
+    assert home.applied("lamps").read_text() == LAMPS
     assert (home.automations / "lamps.yaml").is_file()
     # The automations are reloaded after the generator wrote them, and after cave_heating.
     assert fake_ha.service_calls == [("cave_heating", "reload", {}), ("automation", "reload", {})]
@@ -122,12 +122,12 @@ def test_an_invalid_lamps_file_changes_nothing_not_even_the_valid_heating(
     result = run_cave("apply")
 
     assert result.code == 1
-    assert f"{home.lamps} is not valid:" in result.err
+    assert f"{home.edited('lamps')} is not valid:" in result.err
     assert message in result.err
     assert "Nothing was changed" in result.err
     assert home.heating_applied.read_bytes() == applied_before
     assert home.dashboard.read_bytes() == dashboard_before
-    assert not home.lamps_applied.exists()
+    assert not home.applied("lamps").exists()
     assert not home.automations.exists()
     assert not any(GENERATOR in call.args for call in fake_runner.calls)
     assert fake_ha.service_calls == []
@@ -140,14 +140,14 @@ def test_lamps_taken_out_remove_the_copy_and_their_automations_and_reload(
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 0, 0], seen)
     assert run_cave("apply").code == 0
-    home.lamps.unlink()
+    home.edited("lamps").unlink()
     seen.clear()
     fake_ha.service_calls.clear()
 
     result = run_cave("apply")
 
     assert result.code == 0, result.err
-    assert not home.lamps_applied.exists()
+    assert not home.applied("lamps").exists()
     assert "--lamps" not in seen[1]
     assert not (home.automations / "lamps.yaml").exists()
     assert fake_ha.service_calls == [("cave_heating", "reload", {}), ("automation", "reload", {})]
@@ -159,7 +159,7 @@ def test_a_home_without_lamps_reloads_no_automation_and_writes_nothing_for_them(
     home, run_cave, fake_runner, fake_ha, write_token
 ):
     write_token()
-    home.lamps.unlink()
+    home.edited("lamps").unlink()
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0], seen)
 
@@ -256,7 +256,7 @@ def test_in_a_home_with_a_garage_door_the_lamps_are_validated_against_it(
     the lamps, and names it so in its messages."""
     write_token()
     fake_ha.services["cave_garage"] = ["reload"]
-    home.garage.write_text(GARAGE)
+    home.edited("garage").write_text(GARAGE)
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 0, 0], seen)
 
@@ -276,7 +276,7 @@ def test_a_lamp_that_is_the_garage_doors_relay_changes_nothing(
 ):
     write_token()
     fake_ha.services["cave_garage"] = ["reload"]
-    home.garage.write_text(GARAGE)
+    home.edited("garage").write_text(GARAGE)
     message = (
         'Lamp "desk" (lamps[0]), field "entity": "switch.garage" is the garage door\'s relay in '
         "garage.yaml: …"
@@ -287,8 +287,8 @@ def test_a_lamp_that_is_the_garage_doors_relay_changes_nothing(
 
     assert result.code == 1
     assert message in result.err
-    assert not home.garage_applied.exists()
-    assert not home.lamps_applied.exists()
+    assert not home.applied("garage").exists()
+    assert not home.applied("lamps").exists()
     assert fake_ha.service_calls == []
 
 
@@ -327,7 +327,7 @@ def test_in_a_home_with_a_laundry_the_lamps_are_validated_against_it(
     with the lamps."""
     write_token()
     fake_ha.services["cave_laundry"] = ["reload"]
-    home.laundry.write_text(LAUNDRY)
+    home.edited("laundry").write_text(LAUNDRY)
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 0, 0], seen)
 

@@ -1,0 +1,140 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'rooms: section'
+  without:
+  - 'rooms: card markdown'
+  with:
+  - card:
+      type: tile
+      entity: cover.cave_garage_door
+      name: Garage door
+      icon: mdi:garage
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      icon_tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      hold_action:
+        action: none
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: cover.cave_garage_door
+          state_not: closed
+        - condition: state
+          entity: binary_sensor.cave_garage_problem
+          state: 'on'
+      grid_options:
+        columns: full
+  - card:
+      type: markdown
+      content: |
+        **More** ›
+
+        Settings, garage door, temperatures and maintenance.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+- after: 'more: card tile number.cave_away_temperature'
+  without: []
+  with:
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: heading
+      heading: Garage door
+      icon: mdi:garage
+      badges:
+      - type: entity
+        entity: cover.cave_garage_door
+        show_state: true
+        tap_action:
+          action: none
+      - type: entity
+        entity: binary_sensor.cave_garage_problem
+        show_state: true
+  - card:
+      type: markdown
+      content: 'Opening is for a person who sees the door: nothing but the opener''s force limit stops it.'
+  - card:
+      type: tile
+      entity: cover.cave_garage_door
+      name: Open
+      icon: mdi:garage-open
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: cover.open_cover
+        target:
+          entity_id: cover.cave_garage_door
+        confirmation:
+          text: Open the garage door? Only if you see it and nothing is in its way.
+      icon_tap_action:
+        action: perform-action
+        perform_action: cover.open_cover
+        target:
+          entity_id: cover.cave_garage_door
+        confirmation:
+          text: Open the garage door? Only if you see it and nothing is in its way.
+      hold_action:
+        action: none
+  - card:
+      type: tile
+      entity: switch.cave_garage_arrival_opening
+      name:
+        type: entity
+      tap_action:
+        action: toggle
+        confirmation:
+          text: Switch arrival opening? When on, the door opens by itself on arrival.
+      icon_tap_action:
+        action: toggle
+        confirmation:
+          text: Switch arrival opening? When on, the door opens by itself on arrival.
+      hold_action:
+        action: none
+  - card:
+      type: tile
+      entity: button.cave_garage_clear_problem
+      name:
+        type: entity
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.cave_garage_clear_problem
+        confirmation:
+          text: Clear the problem? Only after you have looked at the door.
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.cave_garage_clear_problem
+        confirmation:
+          text: Clear the problem? Only after you have looked at the door.
+      hold_action:
+        action: none
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% if is_state("binary_sensor.cave_garage_problem", 'on') -%}
+        **Problem:**
+        {% for message in state_attr("binary_sensor.cave_garage_problem", 'messages') or [] -%}
+        - {{ cave_sentence(message) }}
+        {% endfor %}
+        Look at the door, then press “Clear problem”.
+        {% else -%}
+        No problem.
+        {% endif %}
+        {% set refusal = state_attr("cover.cave_garage_door", 'last_refusal') -%}
+        {% if refusal -%}
+        **Last refused**: {{ cave_sentence(refusal) }}
+        {% endif -%}

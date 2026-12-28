@@ -1,19 +1,18 @@
 """The cooling card on the generated dashboard (concept sections 6 and 14.5).
 
-Golden files in ``tests/tools/golden/cooling/``: ``heating.yaml`` and ``cooling.yaml`` are the
-input, ``dashboard.yaml`` the expected output. Rewrite it after a deliberate change with
-``UPDATE_GOLDEN=1 uv run pytest tests/tools/test_cooling_card.py`` and review the diff.
+Golden files in ``tests/tools/golden/cooling/``, compared by ``test_golden.py``
+(``golden_files.py`` says how they are stored and rewritten).
 These tests do not use Home Assistant; ``tests/tools/templates/test_cooling_template.py``
 renders the card's template in it.
 """
 
-import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from tests.tools.golden_files import golden_dashboard
 from tests.tools.parts import home_section_index, more_view, room_sections, rooms_view
 from tools.render_dashboard import (
     DashboardError,
@@ -50,14 +49,6 @@ def cooling_cards(dashboard: dict[str, Any], name: str) -> list[dict[str, Any]]:
             cards: list[dict[str, Any]] = section["cards"]
             return cards
     raise AssertionError(f"no cooling card for {name}")
-
-
-def test_output_matches_the_golden_file() -> None:
-    actual = render_file(HOME / "heating.yaml", cooling=HOME / "cooling.yaml")
-    golden = HOME / "dashboard.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 def test_the_card_passes_the_allow_list() -> None:
@@ -178,4 +169,4 @@ def test_the_command_line_takes_the_cooling_file(tmp_path: Path) -> None:
     output = tmp_path / "dashboard.yaml"
     arguments = [str(HOME / "heating.yaml"), str(output), "--cooling", str(HOME / "cooling.yaml")]
     assert main(arguments) == 0
-    assert output.read_text() == (HOME / "dashboard.yaml").read_text()
+    assert output.read_text() == golden_dashboard("cooling")

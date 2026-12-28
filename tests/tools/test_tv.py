@@ -1,14 +1,13 @@
 """The TV's file, cards and automations (concept section 23; work package 82, step 1).
 
-Golden files in ``tests/tools/golden_tv/``. Rewrite them after a deliberate change with
-``UPDATE_GOLDEN=1 uv run pytest tests/tools/test_tv.py`` and review the diff. What the
+Golden files in ``tests/tools/golden_tv/``, compared by ``test_golden.py``
+(``golden_files.py`` says how to rewrite them). What the
 automations do is tested in a running Home Assistant (``tests/packages/test_tv_ha.py``), what
 the card says in ``tests/packages/test_tv_card.py``.
 """
 
 from __future__ import annotations
 
-import os
 import re
 from functools import partial
 from pathlib import Path
@@ -31,22 +30,6 @@ HEATING, TV_FILE = HOME / "heating.yaml", HOME / "tv.yaml"
 TV = "media_player.living_room_tv"
 FILE: dict[str, Any] = {"version": 1, "name": "Living room TV", "tv": TV}
 FULL = {**FILE, "cast": "media_player.living_room_cast", "notify": "notify.living_room_tv"}
-
-
-@pytest.mark.parametrize(
-    ("name", "render"),
-    [
-        ("dashboard.yaml", render_file),
-        ("wall.yaml", render_wall_file),
-        ("neon.yaml", partial(render_wall_file, look=NEON)),
-    ],
-)
-def test_output_matches_the_golden_file(name: str, render: Any) -> None:
-    actual = render(HEATING, tv=TV_FILE)
-    golden = HOME / name
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("data", [FILE, FULL])

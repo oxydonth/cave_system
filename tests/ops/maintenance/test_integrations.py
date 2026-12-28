@@ -154,6 +154,14 @@ def test_apply_takes_out_a_made_up_row_that_was_removed(
     assert ("cave_pump", "reload", {}) in fake_ha.service_calls
 
 
+def test_the_help_of_apply_names_every_file_and_integration(run_cave, capsys):
+    assert run_cave("apply", "--help").code == 0
+    words = " ".join(capsys.readouterr().out.split())
+    for row in integrations.ROWS:
+        assert f"cave/{row.name}" in words
+        assert row.component is None or row.component in words
+
+
 # ------------------------------------------------------------------------------------ status
 def test_status_has_a_line_for_a_made_up_row(pump, server, run_cave):
     assert "pump.yaml" not in run_cave("status").out  # neither file: no line
@@ -305,10 +313,10 @@ import os
 import sys
 sys.path.insert(0, sys.argv[1])
 importlib.import_module(sys.argv[2])
-# The checkout is replaced by another release: its validators' modules, written against helpers
+# The checkout is replaced by another release: its rows' modules, written against helpers
 # that the running code does not have (this release's code is in memory, the other's on disk).
 from cave_ops import integrations
-names = [row.key for row in integrations.ROWS]
+names = [row.module for row in integrations.ROWS]
 for name in names:
     path = os.path.join(sys.argv[1], "cave_ops", name + ".py")
     open(path, "w").write("from .heating import a_helper_of_the_other_release\\n")
@@ -353,7 +361,7 @@ def test_the_validators_are_loaded_before_a_checkout_can_replace_them(
 
 def test_every_row_of_the_table_is_loaded_early_also_a_new_one(monkeypatch: pytest.MonkeyPatch):
     """The modules come from the table itself, so a row added later cannot be left out."""
-    new = dataclasses.replace(integrations.LAUNDRY, key="pump", name="pump.yaml")
+    new = dataclasses.replace(integrations.BINS, key="pump", module="pump")
     rows = (*integrations.ROWS, new)
     loaded: list[str] = []
     monkeypatch.setattr(integrations, "ROWS", rows)
@@ -361,12 +369,13 @@ def test_every_row_of_the_table_is_loaded_early_also_a_new_one(monkeypatch: pyte
 
     integrations.load_validators()
 
-    assert loaded == [row.key for row in rows]
+    assert loaded == [row.module for row in rows]
+    assert loaded[-1] == "pump"
 
 
 @pytest.mark.parametrize("row", integrations.ROWS, ids=lambda row: row.key)
-def test_a_rows_key_names_the_module_of_its_validator(row: integrations.Integration):
-    module = integrations._module(row.key)
+def test_a_rows_module_validates_and_stores_its_file(row: integrations.Integration):
+    module = integrations._module(row.module)
     assert callable(module.validate)
     assert callable(module.validation_result)
     assert callable(module.store_applied)

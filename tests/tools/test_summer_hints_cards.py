@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +18,6 @@ from tools.render_dashboard import (
     damp_line,
     parse_home,
     render,
-    render_file,
     speaking,
 )
 
@@ -30,14 +28,6 @@ TILE = {"type": "tile", "entity": "switch.cave_summer_hints", "name": {"type": "
 def _data() -> dict[str, Any]:
     data: dict[str, Any] = yaml.safe_load((HINTS / "heating.yaml").read_text())
     return data
-
-
-def test_the_golden_home_renders_as_reviewed_byte_for_byte() -> None:
-    actual = render_file(HINTS / "heating.yaml")
-    golden = HINTS / "dashboard.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 def test_the_switch_and_the_marked_rooms_lines() -> None:

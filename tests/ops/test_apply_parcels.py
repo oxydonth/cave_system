@@ -24,7 +24,7 @@ def home(ctx, run_cave, fake_ha):
     fake_ha.services["cave_heating"] = ["reload"]
     fake_ha.services["cave_parcels"] = ["reload"]
     ctx.paths.heating.write_text(HEATING)
-    ctx.paths.parcels.write_text(PARCELS)
+    ctx.paths.edited("parcels").write_text(PARCELS)
     return ctx.paths
 
 
@@ -61,7 +61,7 @@ def test_valid_parcels_are_applied_drawn_and_reloaded(
     assert seen[2] == (PARCELS,)
     assert "/config/cave/.applied/parcels.yaml" in seen[3]
     assert seen[3][seen[3].index("/config/cave/.applied/parcels.yaml") - 1] == "--parcels"
-    assert home.parcels_applied.read_text() == PARCELS
+    assert home.applied("parcels").read_text() == PARCELS
     assert ("cave_parcels", "reload", {}) in fake_ha.service_calls
     assert "Applied parcels: updated" in result.out
     fake_runner.on(["git"], out="v1\n")
@@ -77,8 +77,8 @@ def test_invalid_parcels_change_nothing(home, run_cave, fake_runner, fake_ha, wr
     result = run_cave("apply")
 
     assert result.code == 1
-    assert f"{home.parcels} is not valid:" in result.err
-    assert not home.parcels_applied.exists()
+    assert f"{home.edited('parcels')} is not valid:" in result.err
+    assert not home.applied("parcels").exists()
     assert fake_ha.service_calls == []
 
 
@@ -92,8 +92,8 @@ def test_healthy_asks_for_cave_parcels_only_with_its_applied_copy(
     )
     write_token()
     assert check_health(ctx).healthy
-    ctx.paths.parcels_applied.parent.mkdir(parents=True, exist_ok=True)
-    ctx.paths.parcels_applied.write_text(PARCELS)
+    ctx.paths.applied("parcels").parent.mkdir(parents=True, exist_ok=True)
+    ctx.paths.applied("parcels").write_text(PARCELS)
     assert check_health(ctx).problems == (
         "Home Assistant has not set up cave_parcels: it has no config entry of it",
     )

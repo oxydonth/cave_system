@@ -77,6 +77,7 @@ Find the start of the message in the left column.
 | `Not updating to v…: it does not accept the applied batteries.yaml` | In a home with the battery forecast, the new release's validator found an error in it (concept section 6.1). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/batteries.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied dwd.yaml` | In a home with weather warnings, the new release's validator found an error in the warnings' configuration (concept section 22.5). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/dwd.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied tv.yaml` | In a home with a TV, the new release's validator found an error in the TV's file, or an entity that the applied `heating.yaml` now names. | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/tv.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
+| `Not updating to v…: it does not accept the applied household.yaml` | In a home with a shopping list or appointments, the new release's validator found an error in the household's file, or a calendar in it that the applied `heating.yaml` names too (concept section 24.3). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/household.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied plan.yaml` | In a home with a plan view, the new release's validator found an error in the plan's file, or a room, lamp, machine or camera that no longer fits the applied `heating.yaml`, `lamps.yaml`, `laundry.yaml`, `tv.yaml` or `cameras.yaml`. | Unchanged. The release is skipped from now on. | Fix the named entry and field in `/var/lib/cave/homeassistant/cave/plan.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: … heating.yaml does not exist` | The applied copy is missing. | Unchanged. | `sudo -u cave ./cave apply`. |
 | `Not updating to v…: it does not accept the applied costs.yaml` | In a home with costs ([costs.md](costs.md)), the new release's validator of the cost configuration ran and found an error in it. A home without costs has no applied `costs.yaml` and nothing to check. | Unchanged. The release is skipped from now on. | Fix the named radiator, room or bill and field in `/var/lib/cave/homeassistant/cave/costs.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
@@ -535,9 +536,8 @@ share (concept section 4.5):
 5. **After an install,** once it is recorded: the new release's dashboard generator makes the
    heating dashboard (`/var/lib/cave/homeassistant/dashboards/heating.yaml`) from the applied
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
-   an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml`,
-   `cooling.yaml`, `lamps.yaml`, `cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`,
-   `bins.yaml`, `dwd.yaml`, `tv.yaml` and `household.yaml` where they exist), never an edit of `cave/heating.yaml`
+   an apply. It reads the applied `heating.yaml` and the applied copy of every optional file the
+   home has (the table in [concept section 4.5](concept.md#45-contracts-between-components)), never an edit in `cave/`
    that was not applied, and applies nothing. The same run makes the wall's, the neon look's, the
    floor plan's and the month's files beside it (`dashboards/wall.yaml`, `dashboards/neon.yaml`, `dashboards/floor_plan.yaml`,
    `dashboards/month.yaml`) and the page "Extras" (`dashboards/extras.yaml`). Each file is replaced in one step, and left untouched when it comes out
@@ -1875,9 +1875,8 @@ this server.
 
 **The applied copies are checked.** Once the state is in place, the restore runs the validators
 that `cave apply` and `cave update` run (concept section 4.5, "Validator") on the applied
-`heating.yaml` and, where they exist, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml`,
-`cameras.yaml`, `plan.yaml`, `laundry.yaml`, `parcels.yaml`, `bins.yaml`, `dwd.yaml`, `tv.yaml` and
-`household.yaml`, with the release checked out here. An archive taken with an older release may hold a copy that this
+`heating.yaml` and on the applied copy of every optional file the home has (the table there), with
+the release checked out here. An archive taken with an older release may hold a copy that this
 release's validator rejects. The restore does not refuse it beforehand: before the state is in
 place, the validator could only run against the state and `.env` from before (on a new server there
 are none), and with the release checked out before an interrupted update is put back; and a
