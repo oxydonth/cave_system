@@ -3186,6 +3186,7 @@ Nothing removes them.
 ## 13. Garage door
 
 Added on 30 November 2026 by the owner's decision. Work packages 21 to 23 built it.
+Deprecated for the moment by the owner's decision of 28 December 2026: it is not developed further, while its code, its rules and its tests stay.
 
 ### 13.1 Hardware and path
 
