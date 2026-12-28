@@ -57,13 +57,14 @@ from .features import (
     named,
     named_each,
     refused,
+    without_anywhere,
 )
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_devices import NewDevices, names_by_hash, new_client
 from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestConfig, GuestMode
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
-from .holiday import Holiday, HolidayConfig, Span, calendar_spans
+from .holiday import Holiday, HolidayConfig, Refused, Span, calendar_spans
 from .home_features import _outdoor_celsius
 from .insights import (
     HEAT_CALL,
@@ -1187,6 +1188,18 @@ def _unheard() -> None:
     """What a registry event that failed gives: nothing."""
 
 
+_WARMUP: Final = "holiday_warmup"  # the switch beside that of the holiday itself
+#: What nobody gets to see of the holiday: whether one is set, its dates, those read from the
+#: calendar, which of these have begun, and when a warm-up for a return began; and which calendar
+#: is read, with the words it looks for in a title.
+_HOLIDAY_HIDDEN: Final = frozenset(
+    {
+        *("armed", "start", "end", "spans", "done", "told", "entered", "begun"),
+        *("calendar", "title"),
+    }
+)
+
+
 class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
     """Holiday mode (concept section 5.11, H8), kept across a reload. It also reads the holiday
     calendar (H1), whose answer the controller evaluates at once."""
@@ -1195,6 +1208,18 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
     # An arrival may end the holiday.
     after = ("the warm-up on request",)
     key = HOLIDAY
+    entities = (
+        DeclaredSwitch(key=HOLIDAY, gone_with_feature=True),
+        DeclaredSwitch(key=_WARMUP, gone_with_feature=True),
+        DeclaredEntity(platform=Platform.DATETIME, key="holiday_start"),
+        DeclaredEntity(platform=Platform.DATETIME, key="holiday_end"),
+        DeclaredEntity(platform=Platform.NUMBER, key="holiday_temperature"),
+        DeclaredEntity(platform=Platform.NUMBER, key="holiday_warmup_lead"),
+        DeclaredEntity(platform=Platform.BUTTON, key="end_holiday"),
+        DeclaredEntity(platform=Platform.SENSOR, key=HOLIDAY),
+    )
+    shows = frozenset({"temperature", "warmup", "warmup_lead", "unread_since"})
+    words = "failing_holiday"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -1205,6 +1230,43 @@ class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
 
     def block(self, config: HeatingConfig) -> HolidayConfig | None:
         return config.holiday
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """``switch.cave_holiday``: the holiday set by the dates on the dashboard acts (H1). Off
+        the first time it appears; it turns itself off once its holiday is over.
+        ``switch.cave_holiday_warmup``: every holiday, from the dashboard or the calendar, ends
+        with the warm-up for the return (H3). On the first time it appears, and kept for every
+        holiday after it."""
+        holiday = self.instance
+        if holiday is None:
+            return False
+        return holiday.warmup if key == _WARMUP else holiday.armed
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """Off ends the dashboard's holiday, also one in effect; without the warm-up the holiday
+        temperature holds until the end."""
+
+        def change(holiday: Holiday) -> None:
+            if key == _WARMUP:
+                holiday.warmup = on
+            else:
+                holiday.arm(on, now)
+
+        self.changed(change)
+
+    def changed(self, change: Callable[[Holiday], None]) -> None:
+        """A change on the dashboard, by a switch, a date, a number or the button; one that the
+        holiday refuses raises with its message (H9)."""
+        if self.instance is None:
+            raise refused("holiday_not_configured")
+        try:
+            change(self.instance)
+        except Refused as err:
+            raise refused(err.key, **err.placeholders) from None
+
+    def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
+        """Its dates and names are left out at any depth, whatever ``shows`` names."""
+        return super().download(name, without_anywhere(entry, _HOLIDAY_HIDDEN), config)
 
     def create(self, block: HolidayConfig, config: HeatingConfig, now: datetime) -> Holiday:
         holiday = Holiday(block, dt_util.get_default_time_zone())

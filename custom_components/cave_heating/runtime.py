@@ -87,7 +87,6 @@ from .const import (
     STORAGE_SAVE_DELAY_SECONDS,
     WATCHED_DEVICE_PREFIX,
 )
-from .const import HOLIDAY as HOLIDAY
 from .const import SENSOR_CORRECTION as SENSOR_CORRECTION
 from .correction import Correction, CorrectionState
 from .days_off import DaysOff
@@ -220,18 +219,6 @@ _LAST_SEEN_UNIQUE_ID: Final = re.compile(r"(0x[0-9a-f]{16})_last_seen_(.+)")
 # key -> the configuration that makes it exist. The key is the entity's unique ID after home_.
 OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
 SEASON: Final = "season"
-# Concept section 5.11: the holiday's entities, which exist while ``holiday`` is configured, each
-# as its domain and its key (the entity's unique ID after home_).
-HOLIDAY_ENTITIES: Final = (
-    ("switch", "holiday"),
-    ("datetime", "holiday_start"),
-    ("datetime", "holiday_end"),
-    ("number", "holiday_temperature"),
-    ("switch", "holiday_warmup"),
-    ("number", "holiday_warmup_lead"),
-    ("button", "end_holiday"),
-    ("sensor", "holiday"),
-)
 # Entities of the home that an earlier release had and this one does not: removed from the
 # registry at the start. Work package 107: the warm-up takes each room to its own comfort.
 RETIRED_ENTITIES: Final = (("number", "holiday_warmup_temperature"),)
@@ -540,7 +527,7 @@ class HeatingRuntime:
         self._leaving = LeavingFeature(self, stored.get(LeavingFeature.key))
         self._reminder = ReminderFeature(self, stored.get(ReminderFeature.key))
         self._guess = GuessFeature(self)
-        self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
+        self._holiday = HolidayFeature(self, stored.get(HolidayFeature.key))
         self._on_our_way = OnOurWayFeature(self, stored.get(OnOurWayFeature.key))
         self._guest_mode = GuestFeature(self, stored.get(GuestFeature.key))
         self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
@@ -1224,8 +1211,6 @@ class HeatingRuntime:
             wanted.add(OUTDOOR_TEMPERATURE)
         if self.config.summer is not None:
             wanted.add(SEASON)
-        if self.config.holiday is not None:
-            wanted.add(HOLIDAY)
         return wanted
 
     @callback
@@ -1322,13 +1307,6 @@ class HeatingRuntime:
             entity_id = entities.async_get_entity_id(domain, DOMAIN, f"{HOME_DEVICE_ID}_{key}")
             if entity_id is not None:
                 entities.async_remove(entity_id)
-        if HOLIDAY not in self.wanted_home_extras():
-            for domain, key in HOLIDAY_ENTITIES:
-                unique_id = f"{HOME_DEVICE_ID}_{key}"
-                entity_id = entities.async_get_entity_id(domain, DOMAIN, unique_id)
-                if entity_id is not None:
-                    entities.async_remove(entity_id)
-            self.home_extras.discard(HOLIDAY)
         figures = self.wanted_insight_entities()
         for room_id in self.rooms:
             for measure in MEASURES:
@@ -2292,24 +2270,8 @@ class HeatingRuntime:
 
     def _holiday_change(self, change: Callable[[Holiday], None]) -> None:
         """A change on the dashboard; a refused one raises with its message (H9)."""
-        if self.holiday is None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN, translation_key="holiday_not_configured"
-            )
-        try:
-            change(self.holiday)
-        except Refused as err:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key=err.key,
-                translation_placeholders=err.placeholders,
-            ) from None
+        self._holiday.changed(change)
         self._evaluate()
-
-    @callback
-    def set_holiday_switch(self, on: bool) -> None:
-        """``switch.cave_holiday``: on arms the dashboard's holiday, off ends it."""
-        self._holiday_change(lambda holiday: holiday.arm(on, dt_util.utcnow()))
 
     @callback
     def set_holiday_start(self, value: datetime) -> None:
@@ -2320,15 +2282,6 @@ class HeatingRuntime:
     def set_holiday_end(self, value: datetime) -> None:
         """``datetime.cave_holiday_end``."""
         self._holiday_change(lambda holiday: holiday.set_end(value))
-
-    @callback
-    def set_holiday_warmup(self, on: bool) -> None:
-        """``switch.cave_holiday_warmup``."""
-
-        def change(holiday: Holiday) -> None:
-            holiday.warmup = on
-
-        self._holiday_change(change)
 
     @callback
     def set_holiday_number(self, key: str, value: float) -> None:
@@ -3663,7 +3616,7 @@ class HeatingRuntime:
             # ``reported`` fills them.
             "preheat": None,
             "window_reminder": None,
-            "holiday": stored.get(HOLIDAY),
+            "holiday": None,
             "on_our_way": None,
             "mould": None,
             "airing_reminder": None,

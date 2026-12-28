@@ -3,15 +3,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
-from typing import TYPE_CHECKING
+from functools import partial
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.datetime import DateTimeEntity
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .entity import HomeEntity
-from .runtime import HOLIDAY
+from .features import DeclaredEntity, Feature
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime
@@ -27,12 +30,10 @@ async def async_setup_entry(
     """Add the holiday's dates while the file asks for them, also after a reload."""
     runtime = entry.runtime_data
 
-    def add_home(keys: set[str]) -> None:
-        if HOLIDAY in keys:
-            async_add_entities([HolidayDate(runtime, "start"), HolidayDate(runtime, "end")])
+    def add_declared(_feature: Feature[Any] | None, declared: DeclaredEntity) -> None:
+        async_add_entities([DECLARED_DATES[declared.key](runtime)])
 
-    add_home(runtime.wanted_home_extras())
-    runtime.register_home_adder(add_home)
+    runtime.register_declared_adder(Platform.DATETIME, add_declared)
 
 
 class HolidayDate(HomeEntity, DateTimeEntity):
@@ -66,3 +67,10 @@ class HolidayDate(HomeEntity, DateTimeEntity):
             self.runtime.set_holiday_start(value)
         else:
             self.runtime.set_holiday_end(value)
+
+
+#: The home's dates that a feature declares (``features.py``), by their key.
+DECLARED_DATES: Final[dict[str, Callable[[HeatingRuntime], DateTimeEntity]]] = {
+    "holiday_start": partial(HolidayDate, which="start"),
+    "holiday_end": partial(HolidayDate, which="end"),
+}

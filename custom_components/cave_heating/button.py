@@ -3,14 +3,16 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.button import ButtonEntity
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .entity import HomeEntity, RoomEntity
-from .runtime import HOLIDAY
+from .features import DeclaredEntity, Feature
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime, RoomRuntime
@@ -23,15 +25,14 @@ async def async_setup_entry(
     entry: CaveHeatingConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add a resume button per room."""
+    """Add a resume button per room, and the buttons the file asks for, also after a reload."""
     runtime = entry.runtime_data
 
     def add(rooms: list[RoomRuntime]) -> None:
         async_add_entities(ResumeScheduleButton(runtime, room) for room in rooms)
 
-    def add_home(keys: set[str]) -> None:
-        if HOLIDAY in keys:
-            async_add_entities([EndHolidayButton(runtime)])
+    def add_declared(_feature: Feature[Any] | None, declared: DeclaredEntity) -> None:
+        async_add_entities([DECLARED_BUTTONS[declared.key](runtime)])
 
     def add_radiator(room_ids: set[str]) -> None:
         async_add_entities(
@@ -44,9 +45,8 @@ async def async_setup_entry(
     add_radiator(runtime.wanted_radiator_rooms())
     runtime.radiator_rooms |= runtime.wanted_radiator_rooms()
     runtime.register_radiator_adder(add_radiator)
-    add_home(runtime.wanted_home_extras())
     runtime.register_room_adder(add)
-    runtime.register_home_adder(add_home)
+    runtime.register_declared_adder(Platform.BUTTON, add_declared)
 
 
 class ResumeScheduleButton(RoomEntity, ButtonEntity):
@@ -101,3 +101,9 @@ class EndHolidayButton(HomeEntity, ButtonEntity):
     async def async_press(self) -> None:
         """End the holiday."""
         self.runtime.end_holiday()
+
+
+#: The home's buttons that a feature declares (``features.py``), by their key.
+DECLARED_BUTTONS: Final[dict[str, Callable[[HeatingRuntime], ButtonEntity]]] = {
+    "end_holiday": EndHolidayButton,
+}

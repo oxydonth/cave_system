@@ -16,9 +16,6 @@ who is at home, and when the home is or was empty:
   saw last; and since when a room is sent the full target of a warm-up (concept section 5.13).
   The rooms' comfort and eco temperatures, an override's or a boost's temperature and the away
   and holiday temperatures as settings stay;
-* the holiday's moments (concept section 5.11): whether one is set, its dates, those read from
-  the calendar, which of these have begun, and when a warm-up for a return began; and which
-  calendar is read, with the words it looks for in a title;
 * whether somebody on the way home has the rooms warmed, and until when (concept section 5.21):
   ``TO_REDACT`` has its key, so that it reads the same whether it runs or not;
 * since when and until when a boost or an override lasts.
@@ -76,21 +73,6 @@ WANT_REDACT = frozenset({"target"})
 # What the correction adds now is the whole ``sensor_correction_max`` in a warm-up at full power
 # only, and depends on the room's target where the thermostats' range cuts it.
 CORRECTION_REDACT = frozenset({"holding", "applied"})
-HOLIDAY_REDACT = frozenset(
-    {
-        "armed",
-        "start",
-        "end",
-        "spans",
-        "done",
-        "told",
-        "entered",
-        "begun",
-        # Which calendar is read, and the words that a holiday's title has there.
-        "calendar",
-        "title",
-    }
-)
 # Left out of a boost and of an override: the moments, which follow from when a person set it.
 HAND_REDACT = frozenset({"since", "until"})
 
@@ -115,8 +97,6 @@ def redacted(
         result[name] = shown(result[name])
     if "home" in result:
         result["home"] = without(result["home"], HOME_REDACT)
-    if isinstance(result.get("holiday"), Mapping):
-        result["holiday"] = without_anywhere(result["holiday"], HOLIDAY_REDACT)
     rooms = result.get("rooms")
     if isinstance(rooms, Mapping):
         for room in rooms.values():

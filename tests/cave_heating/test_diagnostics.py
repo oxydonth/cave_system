@@ -15,7 +15,11 @@ from typing import Any, cast
 import pytest
 
 from custom_components.cave_heating import diagnostics
-from custom_components.cave_heating.builtin_features import MouldFeature, ReminderFeature
+from custom_components.cave_heating.builtin_features import (
+    HolidayFeature,
+    MouldFeature,
+    ReminderFeature,
+)
 from custom_components.cave_heating.days_off import DaysOffConfig
 from custom_components.cave_heating.features import Feature
 from custom_components.cave_heating.preheat import Result
@@ -32,7 +36,13 @@ def redacted(data: dict[str, Any]) -> dict[str, Any]:
     """``data`` as the download shows it: some features say themselves what is seen of them."""
     config = HeatingConfig(days_off=DaysOffConfig() if "days_off" in data else None)
     features: list[Feature[Any]] = [
-        kind(cast(Any, None)) for kind in (ReminderFeature, PreheatFeature, MouldFeature)
+        kind(cast(Any, None))
+        for kind in (
+            ReminderFeature,
+            PreheatFeature,
+            MouldFeature,
+            HolidayFeature,
+        )
     ]
     own = {
         str(feature.key): partial(feature.download, str(feature.key), config=config)
@@ -376,6 +386,7 @@ def test_a_discarded_warm_ups_cause_is_left_out(path: tuple[str | int, ...]) -> 
 @pytest.mark.parametrize(
     "path",
     [
+        ("holiday",),
         ("mould",),
         ("mould", "rooms", LIVING),
         ("preheat",),
@@ -409,6 +420,14 @@ def test_a_part_with_the_rooms_or_the_warm_ups_that_is_none_is_left_out(
 ) -> None:
     assert get(redacted(put(state(), path, "2030-01-08")), path) == REDACTED
     assert get(redacted(put(state(), path, None)), path) is None
+
+
+@pytest.mark.parametrize("key", [path[1] for path in LEFT_OUT if path[0] == "holiday"])
+def test_a_date_or_a_name_of_the_holiday_is_left_out_inside_a_shown_part_too(key: str) -> None:
+    """At any depth, so that a part that is shown one day does not bring one with it."""
+    inside = {"kept": 1, "days": [{key: "2030-01-08", "kept": 2}]}
+    shown = redacted(put(state(), ("holiday", "temperature"), inside))["holiday"]["temperature"]
+    assert shown == {"kept": 1, "days": [{key: REDACTED, "kept": 2}]}
 
 
 def test_a_left_out_key_is_replaced_inside_lists_as_well() -> None:

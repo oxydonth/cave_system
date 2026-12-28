@@ -27,7 +27,9 @@ from custom_components.cave_heating.builtin_features import (
     ReminderFeature,
     SummerHintsFeature,
 )
+from custom_components.cave_heating.button import DECLARED_BUTTONS
 from custom_components.cave_heating.const import DOMAIN, ISSUE_FEATURE_FAILING
+from custom_components.cave_heating.datetime import DECLARED_DATES
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.failing import FAILING_TOLD
 from custom_components.cave_heating.features import (
@@ -65,7 +67,6 @@ NOT_YET: Final = {
     "the summer mode",
     "the presence",
     "the insights",
-    "the holiday mode",
     "the book of days",
     "the sensor correction",
 }
@@ -508,6 +509,8 @@ async def test_a_declared_sensor_is_unavailable_when_it_is_no_longer_there(
 CLASSES: Final[dict[Platform, tuple[str, Mapping[str, Any]]]] = {
     Platform.SENSOR: ("DECLARED_SENSORS", DECLARED_SENSORS),
     Platform.NUMBER: ("DECLARED_NUMBERS", DECLARED_NUMBERS),
+    Platform.DATETIME: ("DECLARED_DATES", DECLARED_DATES),
+    Platform.BUTTON: ("DECLARED_BUTTONS", DECLARED_BUTTONS),
 }
 
 

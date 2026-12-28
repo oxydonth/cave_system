@@ -22,7 +22,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from .const import PREHEAT
+from .const import HOLIDAY, PREHEAT
 from .entity import HeldEntity, HomeEntity, RoomEntity, View, WatchedEntity
 from .features import DeclaredEntity, Feature
 from .holiday import Phase
@@ -32,7 +32,6 @@ from .preheat import ROUNDING
 from .preheat import State as PreheatState
 from .radiator_check import State as RadiatorState
 from .runtime import (
-    HOLIDAY,
     MOULD_RISK,
     OPEN_WINDOWS,
     OUTDOOR_TEMPERATURE,
@@ -84,8 +83,6 @@ async def async_setup_entry(
             entities.append(OutdoorTemperatureSensor(runtime))
         if SEASON in keys:
             entities.append(SeasonSensor(runtime))
-        if HOLIDAY in keys:
-            entities.append(HolidaySensor(runtime))
         runtime.home_extras |= keys
         async_add_entities(entities)
 
@@ -364,7 +361,16 @@ class SeasonSensor(_HomeExtra):
         return self.runtime.season_attributes()
 
 
-class HolidaySensor(_HomeExtra):
+class _DeclaredSensor(_HomeExtra):
+    """A home sensor of a declaration (``features.py``)."""
+
+    @property
+    def available(self) -> bool:
+        """Gone from the file: unavailable until the registry entry is removed."""
+        return (Platform.SENSOR, self._key) in self.runtime.declared_added
+
+
+class HolidaySensor(_DeclaredSensor):
     """``sensor.cave_holiday``: ``off``, ``planned``, ``holiday`` or ``warmup`` (concept section
     5.11, H6), for the holiday in effect or else the next one planned, with its ``source``,
     ``start``, ``end``, ``warmup_from`` and ``warmup_until``."""
@@ -383,15 +389,6 @@ class HolidaySensor(_HomeExtra):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Where the holiday comes from and its moments."""
         return self.runtime.holiday_shown()[1]
-
-
-class _DeclaredSensor(_HomeExtra):
-    """A home sensor of a declaration (``features.py``)."""
-
-    @property
-    def available(self) -> bool:
-        """Gone from the file: unavailable until the registry entry is removed."""
-        return (Platform.SENSOR, self._key) in self.runtime.declared_added
 
 
 class WatchedRoomsSensor(_DeclaredSensor):
@@ -449,6 +446,7 @@ class OpenWindowsSensor(_DeclaredSensor):
 
 #: The class of each declared sensor of the home, by its key.
 DECLARED_SENSORS: Final[dict[str, type[_DeclaredSensor]]] = {
+    HOLIDAY: HolidaySensor,
     WATCHED_ROOMS: WatchedRoomsSensor,
     OPEN_WINDOWS: OpenWindowsSensor,
 }

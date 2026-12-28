@@ -1,7 +1,5 @@
-"""The home's switches, each only while ``heating.yaml`` configures it. A feature that declares
-its switch (``features.py``, work package 118) gets it from the one class ``FeatureSwitch``. The
-others have a class here: the holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup``
-(concept section 5.11)."""
+"""The home's switches, each only while ``heating.yaml`` configures it. A feature declares its
+switch (``features.py``, work package 118) and gets it from the one class ``FeatureSwitch``."""
 
 from __future__ import annotations
 
@@ -15,7 +13,6 @@ from homeassistant.util import dt as dt_util
 
 from .entity import HomeEntity
 from .features import DeclaredEntity, DeclaredSwitch, Feature
-from .runtime import HOLIDAY
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime
@@ -36,14 +33,6 @@ async def async_setup_entry(
             raise TypeError("a declared switch is a DeclaredSwitch of a feature")
         async_add_entities([made(declared)(runtime, feature)])
 
-    def add_home(keys: set[str]) -> None:
-        entities: list[SwitchEntity] = []
-        if HOLIDAY in keys:
-            entities += [HolidaySwitch(runtime), HolidayWarmupSwitch(runtime)]
-        async_add_entities(entities)
-
-    add_home(runtime.wanted_home_extras())
-    runtime.register_home_adder(add_home)
     runtime.register_declared_adder(Platform.SWITCH, add_declared)
 
 
@@ -93,62 +82,3 @@ def made(switch: DeclaredSwitch) -> type[FeatureSwitch]:
         _unrecorded_attributes = switch.unrecorded
 
     return Made
-
-
-class _HolidaySwitch(HomeEntity, SwitchEntity):
-    """A switch of the holiday (concept section 5.11), kept in the controller's state file."""
-
-    _key: str
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_<key>``."""
-        super().__init__(runtime, "switch", self._key)
-        self._attr_translation_key = self._key
-
-    @property
-    def available(self) -> bool:
-        """Gone from the file: unavailable until the registry entry is removed."""
-        return self.runtime.holiday is not None
-
-
-class HolidaySwitch(_HolidaySwitch):
-    """On: the holiday set by the dates on the dashboard acts (H1). Off the first time it
-    appears; it turns itself off once its holiday is over. Switching it on is refused without
-    both dates, with the end not after the start, or for a holiday that is over (H9)."""
-
-    _key = "holiday"
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the dashboard's holiday acts."""
-        holiday = self.runtime.holiday
-        return holiday is not None and holiday.armed
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Arm the dashboard's holiday."""
-        self.runtime.set_holiday_switch(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """End the dashboard's holiday, also one in effect."""
-        self.runtime.set_holiday_switch(False)
-
-
-class HolidayWarmupSwitch(_HolidaySwitch):
-    """On: every holiday ends with the warm-up for the return (H3). On the first time it
-    appears, and kept for every holiday after it, from the dashboard or the calendar."""
-
-    _key = "holiday_warmup"
-
-    @property
-    def is_on(self) -> bool:
-        """Whether a holiday ends with the warm-up."""
-        holiday = self.runtime.holiday
-        return holiday is not None and holiday.warmup
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Warm up before the return."""
-        self.runtime.set_holiday_warmup(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """No warm-up: the holiday temperature holds until the end."""
-        self.runtime.set_holiday_warmup(False)
