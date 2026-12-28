@@ -61,11 +61,18 @@ def state() -> dict[str, Any]:
                     "run": {"comfort_start": "2030-01-08T07:00:00+00:00", "probe": False},
                     "day": "2030-01-08",
                     "day_hist": {"20": 5466.7},
+                    "window_at": None,
                     "shortfalls": [2.0],
                 }
             },
         },
-        "window_reminder": {"switch": True, "away_noted": None, "contacts": {}},
+        "window_reminder": {
+            "switch": True,
+            "away_noted": None,
+            "contacts": {},
+            "openings": {},
+            "detected": {},
+        },
         "holiday": {
             "temperature": 8.0,
             "warmup": True,
@@ -73,6 +80,7 @@ def state() -> dict[str, Any]:
             "start": None,
             "end": None,
             "calendar": None,
+            "title": None,
             "spans": [],
             "done": [],
             "told": [],
@@ -134,10 +142,13 @@ LEFT_OUT: list[tuple[str | int, ...]] = [
     ("home", "held"),
     ("home", "held_season"),
     ("occupied",),
-    ("window_reminder", "away_noted"),
+    *[("window_reminder", key) for key in ("away_noted", "openings", "detected")],
     *[
         ("holiday", key)
-        for key in ("armed", "start", "end", "spans", "done", "told", "entered", "begun")
+        for key in (
+            *("armed", "start", "end", "spans", "done", "told", "entered", "begun"),
+            *("calendar", "title"),
+        )
     ],
     ("rooms", LIVING, "decision", "target"),
     ("rooms", LIVING, "decision", "preset"),
@@ -154,7 +165,7 @@ LEFT_OUT: list[tuple[str | int, ...]] = [
     ("rooms", LIVING, "thermostats", TRV, "queue"),
     ("rooms", LIVING, "thermostats", TRV, "last_confirmed"),
     ("rooms", LIVING, "state", "hand", "waiting_for_home"),
-    ("preheat", "rooms", LIVING, "day_hist"),
+    *[("preheat", "rooms", LIVING, key) for key in ("day_hist", "window_at")],
     *[
         ("preheat", "rooms", LIVING, *where, key)
         for where in (("warmups", 0), ("samples", 0), ("running",))

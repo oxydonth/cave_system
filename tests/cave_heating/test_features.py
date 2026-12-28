@@ -25,6 +25,7 @@ from custom_components.cave_heating import runtime
 from custom_components.cave_heating.builtin_features import MouldFeature
 from custom_components.cave_heating.const import STORAGE_KEY
 from custom_components.cave_heating.correction import Correction
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.features import Feature
 from custom_components.cave_heating.guest_mode import GuestMode
 from custom_components.cave_heating.holiday import Holiday
@@ -90,7 +91,7 @@ class Probe(Feature[object]):
         self._call("after_rooms")
 
     def step_failed(self, now: datetime) -> None:
-        self.calls.append("step_failed")
+        self._call("step_failed")
 
     def step_ok(self, now: datetime) -> None:
         self.calls.append("step_ok")
@@ -233,6 +234,62 @@ async def test_a_step_that_fails_tells_the_feature_and_never_that_it_went_well(
     assert "step_failed" in calls
     assert calls.index("step_failed") > calls.index(broken)
     assert "step_ok" not in calls
+
+
+@pytest.mark.parametrize("broken", ["before_rooms", "after_rooms"])
+async def test_a_feature_that_also_fails_at_what_follows_its_failure_stops_nothing(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    probe: dict[str, Any],
+    broken: str,
+) -> None:
+    """The rooms are driven, the entities follow and it is named; and no more once its evaluation
+    works again, also when what follows a failure is then not asked."""
+    probe["broken"].update({broken, "step_failed"})
+    await home.thermostat(LIVING, target=21.0)
+    trv = await home.thermostat(BED, target=21.0)
+    await home.start(every_feature())
+    sent = len(trv.commands)
+    await boost(hass)
+    await home.settle()
+    assert len(trv.commands) > sent, "the rooms are driven"
+    state = hass.states.get("climate.cave_bedroom")
+    assert state is not None
+    assert state.attributes["preset_mode"] == "boost", "the entities follow"
+    failing = home.runtime().diagnostics()["failing"]
+    assert failing["the probe: what follows its failure"] == "RuntimeError"
+
+    probe["broken"].discard(broken)
+    await home.advance(freezer, MOMENT + timedelta(seconds=1))
+    assert home.runtime().diagnostics()["failing"] == {}
+
+
+async def test_a_part_that_cannot_be_downloaded_leaves_the_others(
+    hass: HomeAssistant,
+    home: FakeHome,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The kind of error stands in its place, also in what the owner gets. The summer mode's
+    part is not there when it failed at its first try."""
+
+    def broken(self: object) -> dict[str, Any]:
+        raise LookupError("private words")
+
+    monkeypatch.setattr(SummerFeature, "store", broken)
+    await thermostats(home)
+    entry = await home.start(every_feature())
+    before = await async_get_config_entry_diagnostics(hass, entry)
+    assert before["preheat"]["rooms"]
+
+    monkeypatch.setattr(Preheat, "to_dict", broken)
+    shown = await async_get_config_entry_diagnostics(hass, entry)
+    assert shown["preheat"] == {"failed": "LookupError"}
+    assert shown["summer"] is None
+    assert shown.keys() == before.keys()
+    assert "The part preheat of the diagnostics download failed" in caplog.text
+    caplog.clear()
 
 
 async def test_a_step_that_works_tells_the_feature_so_once_the_rooms_are_decided(

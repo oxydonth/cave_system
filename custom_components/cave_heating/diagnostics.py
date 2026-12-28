@@ -17,7 +17,11 @@ who is at home, and when the home is or was empty:
   The rooms' comfort and eco temperatures, an override's or a boost's temperature and the away
   and holiday temperatures as settings stay;
 * the holiday's moments (concept section 5.11): whether one is set, its dates, those read from
-  the calendar, which of these have begun, and when a warm-up for a return began;
+  the calendar, which of these have begun, and when a warm-up for a return began; and which
+  calendar is read, with the words it looks for in a title;
+* the window reminder's openings, contacts' and detected ones, with their moments and texts, and of
+  each room of the pre-heat when a window was last open: windows are opened by people. Whether each
+  contact says open now stays;
 * whether somebody on the way home has the rooms warmed, and until when (concept section 5.21);
 * the airing reminder's days (concept section 5.14): the day it judged last, the day that waits
   and what it found, which says whether anybody was home on a morning, and the moment of its
@@ -89,7 +93,23 @@ WANT_REDACT = frozenset({"target"})
 # What the correction adds now is the whole ``sensor_correction_max`` in a warm-up at full power
 # only, and depends on the room's target where the thermostats' range cuts it.
 CORRECTION_REDACT = frozenset({"holding", "applied"})
-HOLIDAY_REDACT = frozenset({"armed", "start", "end", "spans", "done", "told", "entered", "begun"})
+HOLIDAY_REDACT = frozenset(
+    {
+        "armed",
+        "start",
+        "end",
+        "spans",
+        "done",
+        "told",
+        "entered",
+        "begun",
+        # Which calendar is read, and the words that a holiday's title has there.
+        "calendar",
+        "title",
+    }
+)
+# The window reminder's openings, with their moments and texts (concept section 5.10).
+REMINDER_REDACT = frozenset({"openings", "detected"})
 # The airing reminder's days: a day that waited says nobody was home (concept section 5.14, A8).
 AIRING_REDACT = frozenset({"judged", "waiting", "last", "sent_at"})
 # The summer hints' days and moments, and what follows from them (concept section 5.15, E14): a
@@ -124,8 +144,8 @@ WARMUP_FLAGS_LEFT_OUT = frozenset({Result.HOME_MODE, Result.NO_HEAT_TIME})
 # so that it never tells which cause it was; ``None``, a warm-up that still runs, stays.
 WARMUP_RESULTS_SHOWN = frozenset({Result.SAMPLE, Result.OUTLIER, Result.NOT_REACHED})
 # Left out of each room of the pre-heat: today's seconds of settled comfort per shortfall (P4),
-# which count only while the room's reason is ``comfort``.
-PREHEAT_ROOM_REDACT = frozenset({"day_hist"})
+# which count only while the room's reason is ``comfort``, and when a window was last open.
+PREHEAT_ROOM_REDACT = frozenset({"day_hist", "window_at"})
 # Left out of each room of the pre-heat, and of the one that runs, where days off are configured.
 DAYS_OFF_ROOM_REDACT = frozenset({"comfort_since", "held_for"})
 DAYS_OFF_RUN_REDACT = frozenset({"comfort_start"})
@@ -210,6 +230,8 @@ def redacted(data: Mapping[str, Any]) -> dict[str, Any]:
         result["home"] = _only(result["home"], HOME_REDACT)
     if isinstance(result.get("holiday"), Mapping):
         result["holiday"] = _redact(result["holiday"], HOLIDAY_REDACT)
+    if isinstance(result.get("window_reminder"), Mapping):
+        result["window_reminder"] = _only(result["window_reminder"], REMINDER_REDACT)
     if isinstance(result.get("airing_reminder"), Mapping):
         result["airing_reminder"] = _only(result["airing_reminder"], AIRING_REDACT)
     if isinstance(result.get("summer_hints"), Mapping):

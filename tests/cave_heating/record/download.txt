@@ -25,8 +25,8 @@ dry_air
 
 holiday
   02 there
-  =: temperature, warmup, warmup_lead, calendar, title
-  = x: armed, start, end, spans, done, told, entered, begun
+  =: temperature, warmup, warmup_lead
+  = x: armed, start, end, calendar, title, spans, done, told, entered, begun
 
 home
   02 there
@@ -62,9 +62,9 @@ preheat
       rooms.(den|kitchen|study).other, rooms.(den|kitchen|study).late_list, rooms.(den|kitchen|study).late,
       rooms.(den|kitchen|study).since_late, rooms.(den|kitchen|study).doubt, rooms.(den|kitchen|study).ready_told,
       rooms.(den|kitchen|study).doubt_told, rooms.(den|kitchen|study).told_end, rooms.(den|kitchen|study).usual,
-      rooms.kitchen.warmups, rooms.kitchen.running, rooms.(kitchen|study).window_at, rooms.kitchen.run, proofs,
-      home_next, home_next_basis, home_probed_on
-  = x: rooms.(den|kitchen|study).day_hist, rooms.(den|kitchen|study).held_for
+      rooms.kitchen.warmups, rooms.kitchen.running, rooms.kitchen.run, proofs, home_next, home_next_basis,
+      home_probed_on
+  = x: rooms.(den|kitchen|study).day_hist, rooms.(den|kitchen|study).held_for, rooms.(kitchen|study).window_at
   02 to 23 = but comfort_start x, came_home x: rooms.(den|study).warmups.[0], rooms.(den|study).warmups.[1],
       rooms.(den|study).warmups.[2]
   08 to 23 = but comfort_start x, came_home x: rooms.den.warmups.[3], rooms.den.warmups.[4]
@@ -78,7 +78,7 @@ preheat
   23 =: rooms.(den|study).warmups
   rooms.den.running: 02 {"start": 01-07T03:30Z, "comfort_start": 01-07T05:30Z x, "t0": 17.4, "comfort": 21.0, "basis": room_sensor, "preheat": true, "came_home": false x, "probe": false, "on_time": false, "after_no_heat": false, "steps": {"1": 660.0, "2": 660.0, "3": 660.0, "4": 660.0, "5": 660.0, "6": 660.0, "7": 660.0, "8": 1860.0, "9": 1860.0, "10": 1860.0, "11": 1860.0, "12": 1860.0, "13": 1860.0, "14": 1860.0, "15": 3060.0, "16": 3060.0, "17": 3060.0, "18": 3060.0, "19": 3060.0, "20": 3060.0, "21": 3060.0, "22": 3600.0, "23": 3600.0, "24": 3600.0, "25": 3600.0, "26": 3600.0, "27": 3600.0, "28": 3600.0}, "confirmed": 01-07T03:30Z, "first_rise": 01-07T03:41Z, "outdoor": [7200.0, 3600.0], "unknown": 0.0, "flags": [], "ended": null, "reached": null, "result": null, "tracking": true} | 08 =
   rooms.(den|kitchen|study).comfort_since: 02 = x | 19 null x | 23 = x
-  rooms.den.window_at: 02 = | 08 01-07T16:00Z | 16 = | 19 01-09T21:00Z | 23 =
+  rooms.den.window_at: 02 = x | 08 01-07T16:00Z x | 16 = x | 19 01-09T21:00Z x | 23 = x
   rooms.(den|study).run: 02 = but comfort_start x | 08 =
   rooms.study.running: 02 {"start": 01-07T03:30Z, "comfort_start": 01-07T05:30Z x, "t0": 17.4, "comfort": 21.0, "basis": room_sensor, "preheat": true, "came_home": false x, "probe": false, "on_time": false, "after_no_heat": false, "steps": {"1": 660.0, "2": 660.0, "3": 660.0, "4": 1860.0, "5": 1860.0, "6": 1860.0, "7": 3060.0, "8": 3060.0, "9": 3060.0, "10": 3600.0, "11": 3600.0, "12": 3600.0}, "confirmed": 01-07T03:30Z, "first_rise": 01-07T04:01Z, "outdoor": [7200.0, 3600.0], "unknown": 0.0, "flags": [], "ended": null, "reached": null, "result": null, "tracking": true} | 08 =
 
@@ -209,13 +209,12 @@ timing
 
 window_reminder
   02 there
-  =: switch, contacts.binary_sensor.(den|bath)_window, contacts.binary_sensor.study_window_guessed_by_thermostat,
-      openings, detected
-  = x: away_noted
-  openings.den.start: 08 = | 16 - | 19 = | 23 -
-  openings.den.due: 08 = | 16 - | 19 = | 23 -
-  openings.den.at_start: 08 = | 16 - | 19 = | 23 -
-  openings.den.sent: 08 = | 16 - | 19 = | 23 -
-  openings.den.text: 08 = | 16 - | 19 = | 23 -
-  openings.den.snoozed: 08 = | 16 - | 19 = | 23 -
-  openings.den.stopped: 08 = | 16 - | 19 = | 23 -
+  =: switch, contacts.binary_sensor.(den|bath)_window, contacts.binary_sensor.study_window_guessed_by_thermostat
+  = x: away_noted, openings, detected
+  openings.den.start: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.due: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.at_start: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.sent: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.text: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.snoozed: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.stopped: 08 = x^ | 16 - | 19 = x^ | 23 -

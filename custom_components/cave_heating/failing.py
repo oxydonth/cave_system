@@ -31,6 +31,8 @@ LISTENS: Final = "what it listens to"
 HEARS: Final = "what it hears of "
 LASTS: Final = tuple(f": {hook}" for hook in (SET_UP, SENSORS, LISTENS, HEARS))
 RANGES: Final = "what the thermostats accept"
+# What a feature does when a hook of its evaluation has failed (``Feature.step_failed``).
+AFTER_FAILURE: Final = "what follows its failure"
 
 # A feature by its name in the code (``Feature.name``), and the words the owner knows it by.
 WORDS: Final[dict[str, str]] = {

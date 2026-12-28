@@ -117,7 +117,7 @@ from .driver import (
 )
 from .dry_air import KEY as DRY_KEY
 from .dry_air import DryAir
-from .failing import HEARS, LISTENS, RANGES, SENSORS, SET_UP, Failing, told
+from .failing import AFTER_FAILURE, HEARS, LISTENS, RANGES, SENSORS, SET_UP, Failing, told
 from .features import DialTurn, Feature, OptionalFeature
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_mode import KEY as GUEST_KEY
@@ -896,8 +896,8 @@ class HeatingRuntime:
 
     def _step_features(self, now: datetime, away: bool, *, rooms_decided: bool) -> None:
         """The features' hooks of an evaluation, before or after the rooms'. A feature whose
-        hook fails is told so once (``step_failed``); at the end of the evaluation the others
-        are told it went well (``step_ok``)."""
+        hook fails is told so once (``step_failed``, a hook like the others); at the end of the
+        evaluation the others are told it went well (``step_ok``)."""
         if not rooms_decided:
             self._failed_steps = set()
         for feature in self._features:
@@ -906,12 +906,13 @@ class HeatingRuntime:
 
             def failed(feature: Feature[Any] = feature) -> None:
                 self._failed_steps.add(feature)
-                feature.step_failed(now)
+                self.hook(feature, AFTER_FAILURE, partial(feature.step_failed, now), _none)
 
             self.hook(feature, name, partial(step, now, away), failed)
         if rooms_decided:
             for feature in self._features:
                 if feature not in self._failed_steps:
+                    self._failing.works(f"{feature.name}: {AFTER_FAILURE}")
                     self.hook(feature, "its evaluation", partial(feature.step_ok, now), _none)
 
     # --- Configuration -------------------------------------------------------------------------
@@ -3736,9 +3737,11 @@ class HeatingRuntime:
             "home": stored["home"],
             "occupied": self.away.occupied(now),
             "outdoor_temperature": self.outdoor,
-            "summer": stored["summer"],
+            "summer": stored.get("summer"),
             "summer_day": stored.get("summer_day"),
-            "preheat": None if self.preheat is None else self.preheat.to_dict(),
+            "preheat": None
+            if (preheat := self.preheat) is None
+            else _downloaded(PREHEAT, lambda: preheat.to_dict()),
             "window_reminder": stored.get(WINDOW_REMINDER),
             "holiday": stored.get(HOLIDAY),
             "on_our_way": stored.get(ON_OUR_WAY),
@@ -3749,7 +3752,11 @@ class HeatingRuntime:
             "dry_air": stored.get(DRY_AIR),
             # Neither the dates nor the calendar: only whose schedules' weeks are known, and only
             # in a home with the block.
-            **({} if self.days_off is None else {DAYS_OFF: {"weeks": sorted(self.days_off.weeks)}}),
+            **(
+                {}
+                if (days_off := self.days_off) is None
+                else {DAYS_OFF: _downloaded(DAYS_OFF, lambda: {"weeks": sorted(days_off.weeks)})}
+            ),
             "limits": {
                 "home": self.home_limits.to_dict(),
                 "mould": self.mould_limits.to_dict(),
@@ -3812,6 +3819,16 @@ def _sensors_of(feature: Feature[Any]) -> tuple[str, ...]:
 
 def _heard_of(feature: Feature[Any]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(feature.hears()))
+
+
+def _downloaded(name: str, part: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """A part of the download that is made for it. One that fails leaves the others: it is logged
+    and has the kind of error in its place, because the download is wanted when something fails."""
+    try:
+        return part()
+    except Exception as err:
+        _LOGGER.exception("The part %s of the diagnostics download failed", name)
+        return {"failed": type(err).__name__}
 
 
 def _unnamed(name: str) -> str:
