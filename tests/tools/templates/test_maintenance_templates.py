@@ -67,8 +67,8 @@ async def test_battery_card_lists_every_battery_sensor_lowest_first(hass: HomeAs
 
     assert lines == [
         "- Door: **low**",
-        "- Hall: **12 %**",
-        "- zz odd name battery: **87 %**",
+        "- Hall: **12 \\%**",
+        "- zz odd name battery: **87 \\%**",
         "- gone battery: **unavailable**",
         "- Gate: **ok**",
     ]
@@ -88,11 +88,11 @@ async def test_battery_card_follows_a_changing_level(hass: HomeAssistant) -> Non
     battery = {"device_class": "battery", "unit_of_measurement": "%", "friendly_name": "Hall"}
     hass.states.async_set("sensor.hall_battery", "12", battery)
     card = _maintenance_cards("one_room")["Batteries"]
-    assert _render(hass, card) == ["- Hall: **12 %**"]
+    assert _render(hass, card) == ["- Hall: **12 \\%**"]
 
     hass.states.async_set("sensor.hall_battery", "100", battery)
 
-    assert _render(hass, card) == ["- Hall: **100 %**"]
+    assert _render(hass, card) == ["- Hall: **100 \\%**"]
 
 
 def _device(

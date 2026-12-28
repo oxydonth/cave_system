@@ -3585,6 +3585,32 @@ def test_a_tap_on_the_appointment_chip_opens_the_page_in_german(
     assert card.calls() == []
 
 
+@pytest.mark.parametrize("name", ["wall", "neon"])
+def test_an_appointments_title_is_cleaned_and_cut_as_the_module_does(
+    browser: Browser, name: str
+) -> None:
+    """The card cannot call ``shown.py``: the list of difficult texts goes through both. Of a title
+    of which nothing is left the time stays."""
+    card = open_appointments_wall(browser, [LATER], name=name)
+    _, attributes = LATER
+    ordinary = "Zahnärztin (Kontrolle) & Prophylaxe - 1. Stock"
+    at_the_limit = ["x" * 60, "x" * 61, "x" * 58 + " yyy"]
+    for text in [*TEXTS, ordinary, *at_the_limit, "\N{ZERO WIDTH SPACE}"]:
+        said = rules.cut(rules.cleaned(text), 60)
+        changed = [CALENDARS[0], "off", attributes | {"message": text}]
+        card.js("([e, s, a]) => { S(e, s, a); push(); }", changed)
+        chip = card.js("() => sr('.chip.appt').textContent")
+        assert chip == ("Next at 15:00" + (f" · {said}" if said else "")), ascii(text)
+    assert card.errors == []
+
+
+def test_a_whole_day_without_a_title_that_shows_is_still_said(browser: Browser) -> None:
+    day = ("2027-03-10 00:00:00", "2027-03-11 00:00:00", "\N{ZERO WIDTH SPACE} \N{SOFT HYPHEN}")
+    card = open_appointments_wall(browser, [appointment(*day, all_day=True)])
+
+    assert appointment_chips(card) == ["Next today, all day"]
+
+
 def test_a_hostile_appointment_title_stays_text_and_is_cut(browser: Browser) -> None:
     title = f'{MARKUP} {{{{ states("sensor.x") }}}}\n\n' + "x" * 5000
     card = open_appointments_wall(

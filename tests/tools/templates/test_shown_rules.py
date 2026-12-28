@@ -5,6 +5,8 @@ real Home Assistant, and through the rule of the same purpose."""
 
 from __future__ import annotations
 
+import re
+import string
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -38,6 +40,33 @@ async def test_the_dashboards_macros_escape_as_the_module_does(
     template = dashboard._with_helpers(f"{{{{ {macro}(value) }}}}")
     for text in TEXTS:
         assert _render(hass, template, value=text) == shown.markdown_own(text), ascii(text)
+
+
+async def test_a_text_from_outside_is_cleaned_and_escaped_as_the_module_does(
+    hass: HomeAssistant,
+) -> None:
+    """By design only the combining marks of the general blocks are counted."""
+    template = dashboard._with_helpers("{{ cave_stranger(value) }}")
+    for text in TEXTS:
+        said = shown.markdown_stranger(shown.cleaned(text))
+        assert _render(hass, template, value=text) == said, ascii(text)
+
+
+@pytest.mark.parametrize("value", [None, 5, 21.5, True, ["a", 1], {"a": "b"}], ids=repr)
+async def test_what_is_no_text_is_shown_as_one(hass: HomeAssistant, value: object) -> None:
+    template = dashboard._with_helpers("{{ cave_stranger(value) }}")
+
+    assert _render(hass, template, value=value) == shown.markdown_stranger(str(value))
+
+
+@pytest.mark.parametrize(
+    "name", ["Küche (groß)", "Tom & Jerry", "Flur-Thermostat 2", "[Bad] 1. OG", "Zoë's Lampe"]
+)
+async def test_an_ordinary_name_reads_as_it_is(hass: HomeAssistant, name: str) -> None:
+    """Markdown shows a punctuation mark after a backslash as the mark alone."""
+    said = _render(hass, dashboard._with_helpers("{{ cave_stranger(value) }}"), value=name)
+
+    assert re.sub(rf"\\([{re.escape(string.punctuation)}])", r"\1", said) == name
 
 
 async def test_the_tvs_title_is_cleaned_cut_and_escaped_as_the_module_does(

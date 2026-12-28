@@ -100,7 +100,7 @@ async def test_the_card_says_what_to_buy_and_how_long(hass: HomeAssistant) -> No
 async def test_a_name_cannot_break_the_card(hass: HomeAssistant) -> None:
     said = rendered(hass, False, batteries=[entry("**x** {{ 1 }}", "months")])
 
-    assert "- \\*\\*x\\*\\* {{ 1 }}: **more than 2 months**" in said
+    assert "- \\*\\*x\\*\\* \\{\\{ 1 \\}\\}: **more than 2 months**" in said
 
 
 async def test_nothing_to_buy_is_not_said(hass: HomeAssistant) -> None:
