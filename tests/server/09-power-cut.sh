@@ -21,13 +21,6 @@ part power-cut
 DATA=$(state_dir)
 MARKER=${DATA}/homeassistant/written-during-the-switch
 
-publish_release_4() {
-  local tag
-  tag=$(vm 'sudo bash forge.sh publish r4') || return 1
-  echo "release 4 is ${tag}"
-  remember tag4 "${tag}"
-}
-
 # start_update_and_cut_power_when POINT: the nightly update starts; the power goes the moment the
 # machine reports POINT (when.sh). With "starting" (Home Assistant runs in a new container),
 # first the update is frozen where it is (SIGSTOP to its unit), so that it cannot finish before
@@ -93,7 +86,7 @@ snapshots() {
 
 alerts_before=$(alert_count)
 step "copy the helper that reports the point of the switch" vm_put "${SERVER_TESTS}/when.sh" when.sh
-step "publish release 4" publish_release_4
+step "publish release 4" publish 4
 
 # --- 1. while stopping
 boot=$(boot_id)

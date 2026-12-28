@@ -28,30 +28,12 @@ part repair
 DATA=$(state_dir)
 FAULT=${DATA}/homeassistant/rehearsal-fault
 
-publish() {
-  local tag
-  tag=$(vm "sudo bash forge.sh publish r$1") || return 1
-  echo "release $1 is ${tag}"
-  remember "tag$1" "${tag}"
-}
-
-checkout() {
-  vm 'sudo -u cave git -C /opt/cave describe --tags --exact-match'
-}
-
 # The fault shows: its file is written and Home Assistant restarted; done when `cave status` says
 # that the heating did not start.
 the_fault_shows() {
   vm "sudo touch ${FAULT}" || return 1
   cave restart --no-wait homeassistant || return 1
   wait_until 240 5 contains 'config entry of cave_heating is setup_error' cave status
-}
-
-run_the_nightly_update() {
-  vm 'sudo systemctl start cave-update.service'
-  local status=$?
-  wait_until 600 2 vm '[ "$(systemctl show -p ActiveState --value cave-update.service)" != deactivating ]'
-  return "${status}"
 }
 
 journal_since() {

@@ -426,6 +426,36 @@ head_commit() {
   vm 'sudo -u cave git -C /opt/cave rev-parse HEAD'
 }
 
+# checkout: the release checked out in /opt/cave, by its tag; fails on a commit without one.
+checkout() {
+  vm 'sudo -u cave git -C /opt/cave describe --tags --exact-match'
+}
+
+# publish NUMBER: publish release NUMBER of releases.sh (1, 1n, 2, ...) and remember its tag as
+# tagNUMBER.
+publish() {
+  local tag
+  tag=$(vm "sudo bash forge.sh publish r$1") || return 1
+  echo "release $1 is ${tag}"
+  remember "tag$1" "${tag}"
+}
+
+# run_the_nightly_update: start cave-update.service as its timer does. The unit is a oneshot with
+# ExecStopPost: `systemctl start` returns once cave update has ended, and the recovery after it may
+# still be running. Wait for the unit to be inactive again.
+run_the_nightly_update() {
+  vm 'sudo systemctl start cave-update.service'
+  local status=$?
+  # shellcheck disable=SC2016 # the command expands in the machine
+  wait_until 600 2 vm '[ "$(systemctl show -p ActiveState --value cave-update.service)" != deactivating ]'
+  return "${status}"
+}
+
+# newest_archive: the name of the newest backup.
+newest_archive() {
+  vm 'sudo ls /var/backups/cave' | grep -E '^cave-backup-[0-9]{8}T[0-9]{6}Z\.tar\.gz$' | tail -n 1
+}
+
 # broker_tag_of RELEASE: the broker image that the release's compose.yaml names, as
 # `broker_images` names it: `eclipse-mosquitto:<tag>`, or `eclipse-mosquitto@<digest>` for an image
 # pinned by tag and digest, which Docker pulls by its digest alone (work package 53).

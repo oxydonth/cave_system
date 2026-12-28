@@ -47,13 +47,6 @@ machine_time() {
   vm 'date +%s'
 }
 
-publish() {
-  local tag
-  tag=$(vm "sudo bash forge.sh publish r$1") || return 1
-  echo "release $1 is ${tag}"
-  remember "tag$1" "${tag}"
-}
-
 # set_auto_update VALUE: CAVE_AUTO_UPDATE in .env, as the service user, who owns it.
 set_auto_update() {
   vm "sudo -u cave sed -i 's/^CAVE_AUTO_UPDATE=.*\$/CAVE_AUTO_UPDATE=$1/' /opt/cave/.env &&
@@ -132,10 +125,6 @@ request_journal() {
 runs_after_a_while() {
   sleep 15
   runs_since "$@"
-}
-
-checkout() {
-  vm 'sudo -u cave git -C /opt/cave describe --tags --exact-match'
 }
 
 # What the release file says installing the offered release restarts, as compact JSON.

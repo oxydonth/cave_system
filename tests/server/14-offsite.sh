@@ -58,10 +58,6 @@ confirm_the_key() {
       (cd /opt/cave && sudo ./cave offsite --confirm-key)'
 }
 
-newest_archive() {
-  vm 'sudo ls /var/backups/cave' | grep -E '^cave-backup-[0-9]{8}T[0-9]{6}Z\.tar\.gz$' | tail -n 1
-}
-
 at_the_provider() {
   vm "sudo ls -A ${PROVIDER}/box | xargs"
 }

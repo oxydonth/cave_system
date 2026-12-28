@@ -51,10 +51,6 @@ unpaired() {
       join -v 1 -1 3 -2 3 -o 0 $1 $2 | { grep -vE '${TRANSIENT}' || true; } | xargs"
 }
 
-newest_archive() {
-  vm 'sudo ls /var/backups/cave' | grep -E '^cave-backup-[0-9]{8}T[0-9]{6}Z\.tar\.gz$' | tail -n 1
-}
-
 backup_by_hand() {
   sudo_cave backup || return 1
   remember archive-2 "$(newest_archive)"

@@ -12,10 +12,6 @@
 . "$(dirname "$0")/options.sh"
 part backup
 
-newest_archive() {
-  vm 'sudo ls /var/backups/cave' | grep -E '^cave-backup-[0-9]{8}T[0-9]{6}Z\.tar\.gz$' | tail -n 1
-}
-
 remember_the_archive() {
   local name
   name=$(newest_archive)

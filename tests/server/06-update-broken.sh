@@ -33,13 +33,6 @@ APPLIED=/var/lib/cave/homeassistant/cave/.applied/heating.yaml
 # The stored files that Home Assistant's check_config reads.
 READ_BY_THE_CHECK="${STORAGE}/core.area_registry ${STORAGE}/core.device_registry ${STORAGE}/core.entity_registry ${STORAGE}/core.config_entries"
 
-publish_release_3() {
-  local tag
-  tag=$(vm 'sudo bash forge.sh publish r3') || return 1
-  echo "release 3 is ${tag}"
-  remember tag3 "${tag}"
-}
-
 the_update() {
   vm 'cat update-3.log'
 }
@@ -63,7 +56,7 @@ the_refused_update() {
 
 alerts_before=$(alert_count)
 before=$(state_sum)
-step "publish release 3" publish_release_3
+step "publish release 3" publish 3
 step "the live area registry one minor version older, as a newer Home Assistant would migrate it" \
   vm "sudo python3 -c 'import json, sys
 path = sys.argv[1]
@@ -123,11 +116,11 @@ check "it removed release 3's broker image and the one with only a digest, which
 check "the image with only a digest is gone" lacks "${DIGEST_ONLY#*@}" \
   vm "sudo docker image ls --digests --format '{{.Repository}}\t{{.Tag}}\t{{.Digest}}'"
 check "the broker images left are release 1h's (the previous release's) and release 2's" \
-  equals "$(printf '%s\n' "$(broker_tag_of "$(recall tag-r1h)")" "$(broker_tag_of "$(recall tag2)")" | sort | xargs)" \
+  equals "$(printf '%s\n' "$(broker_tag_of "$(recall tag1h)")" "$(broker_tag_of "$(recall tag2)")" | sort | xargs)" \
   broker_images
 check "the state is the one from before the update" equals "${before}" state_sum
 check "the used-up snapshot is gone, those of the two installed updates are kept" \
-  equals "0001-$(recall tag-r1n)-to-$(recall tag-r1h) 0002-$(recall tag-r1h)-to-$(recall tag2)" \
+  equals "0001-$(recall tag1n)-to-$(recall tag1h) 0002-$(recall tag1h)-to-$(recall tag2)" \
   vm 'sudo ls /var/lib/cave/.cave/ops/snapshots | xargs'
 check "cave status: release 2, healthy, release 3 failed" \
   contains "^Failed: +$(recall tag3) on .*; skipped until a newer release or \`sudo \./cave update --force\`\$" \
