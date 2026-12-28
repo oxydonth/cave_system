@@ -1,0 +1,33 @@
+what a file has with one block, beside what the rooms have without any
+
+presence: switch.cave_on_our_way
+away_delay: nothing
+away_temperature: nothing
+outdoor_temperature: sensor.cave_outdoor_temperature
+outdoor_humidity (with outdoor_temperature): sensor.cave_outdoor_temperature
+summer (with outdoor_temperature): sensor.cave_outdoor_temperature, sensor.cave_season
+insights: sensor.cave_(den|hall|kitchen|study)_heat_call_time, sensor.cave_den_window_open_time
+preheat: sensor.cave_(den|kitchen|study)_preheat, switch.cave_preheat
+window_reminder: switch.cave_window_reminder
+holiday: button.cave_end_holiday, datetime.cave_holiday_end, datetime.cave_holiday_start,
+      number.cave_holiday_temperature, number.cave_holiday_warmup_lead, sensor.cave_holiday, switch.cave_holiday,
+      switch.cave_holiday_warmup
+mould: number.cave_mould_protection_temperature, sensor.cave_(den|kitchen|study)_mould_risk,
+      switch.cave_mould_protection
+airing_reminder (with mould, outdoor_temperature, outdoor_humidity): number.cave_mould_protection_temperature,
+      sensor.cave_(den|kitchen|study)_mould_risk, sensor.cave_outdoor_temperature, switch.cave_airing_reminder,
+      switch.cave_mould_protection
+leaving_note (with presence): switch.cave_leaving_note, switch.cave_on_our_way
+guest_mode: nothing
+days_off: switch.cave_day_off_today, switch.cave_day_off_tomorrow
+radiator_check (with preheat, insights, outdoor_temperature): button.cave_(den|kitchen|study)_radiator_reset,
+      sensor.cave_(den|hall|kitchen|study)_heat_call_time, sensor.cave_(den|kitchen|study)_preheat,
+      sensor.cave_(den|kitchen|study)_radiator, sensor.cave_den_window_open_time, sensor.cave_outdoor_temperature,
+      switch.cave_preheat
+summer_hints (with outdoor_temperature): sensor.cave_outdoor_temperature, switch.cave_summer_hints
+dry_air (with mould, outdoor_temperature): number.cave_mould_protection_temperature,
+      sensor.cave_(den|kitchen|study)_mould_risk, sensor.cave_outdoor_temperature, switch.cave_dry_air,
+      switch.cave_mould_protection
+watched_rooms (with summer_hints, outdoor_temperature, outdoor_humidity): binary_sensor.cave_cellar_airing_damp,
+      sensor.cave_outdoor_temperature, sensor.cave_watched_rooms, switch.cave_summer_hints
+presence, and no room follows it: nothing

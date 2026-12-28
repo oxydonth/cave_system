@@ -1,0 +1,555 @@
+binary_sensor.cave_cellar_airing_damp
+  01 there | 20 - | 21 there
+  state: 01 off | 22 on
+
+binary_sensor.cave_den_problem
+  state: off; thermostats.climate.den_trv: ok; messages: []; device_class: problem
+
+binary_sensor.cave_den_window_open
+  state: 01 off | 04 on | 05 off | 08 on | 09 off | 19 on | 22 off
+
+binary_sensor.cave_hall_problem
+  state: off; thermostats.climate.hall_trv: ok; messages: []; device_class: problem
+
+binary_sensor.cave_hall_window_open
+  state: off
+
+binary_sensor.cave_home_occupied
+  device_class: occupancy
+  state: 01 on | 08 off | 10 on | 16 off | 18 on
+  presence: 01 ["device_tracker.phone_a", "device_tracker.phone_b"] | 20 [] |
+      21 ["device_tracker.phone_a", "device_tracker.phone_b"]
+
+binary_sensor.cave_kitchen_problem
+  state: off; thermostats.climate.kitchen_trv: ok; messages: []; device_class: problem
+
+binary_sensor.cave_kitchen_window_open
+  state: off
+
+binary_sensor.cave_study_problem
+  state: off; thermostats.climate.study_trv: ok; messages: []; device_class: problem
+
+binary_sensor.cave_study_window_open
+  state: off
+
+button.cave_den_radiator_reset
+  01 there | 20 - | 21 there; state: unknown
+
+button.cave_den_resume_schedule
+  state: 01 unknown | 06 01-07T09:31Z
+
+button.cave_end_holiday
+  01 there | 20 - | 21 there
+  state: 01 unknown | 15 01-09T07:30Z
+
+button.cave_hall_resume_schedule
+  state: unknown
+
+button.cave_kitchen_radiator_reset
+  01 there | 20 - | 21 there; state: unknown
+
+button.cave_kitchen_resume_schedule
+  state: unknown
+
+button.cave_study_radiator_reset
+  01 there | 20 - | 21 there
+  state: 01 unknown | 06 01-07T09:31Z
+
+button.cave_study_resume_schedule
+  state: unknown
+
+climate.cave_den
+  state: heat; hvac_modes: ["heat", "off"]; temperature_unit: °C; min_temp: 5.0; max_temp: 30.0;
+      target_temp_step: 0.5; preset_modes: ["comfort", "eco", "away", "boost", "none"]; override_until: null;
+      boost_until: null; sensor_correction_state: holding; supported_features: 401
+  current_temperature: 01 17.4 | 02 20.2 | 03 20.8 | 04 18.4 | 05 18.1 | 06 17.9 | 08 19.4 | 09 20.8 | 11 21.5 |
+      12 21.4 | 15 21.3 | 16 20.2 | 17 21.5 | 19 19.9 | 22 26.0 | 23 25.4
+  temperature: 01 17.5 | 02 21.0 | 03 17.5 | 08 16.0 | 09 21.0 | 14 16.0 | 15 17.5 | 16 12.0 | 17 21.0 | 19 17.5 |
+      23 21.0
+  current_humidity: 01 50.0 | 02 30.0
+  preset_mode: 01 eco | 02 comfort | 03 eco | 08 away | 09 comfort | 14 away | 15 eco | 16 away | 17 comfort |
+      19 eco | 23 comfort
+  reason: 01 eco | 02 preheat | 03 eco | 04 window | 05 eco | 08 window | 09 warmup | 10 comfort | 12 preheat |
+      13 comfort | 14 away | 15 eco | 16 holiday | 17 warmup | 18 comfort | 19 window | 22 summer
+  sensor_correction: 01 0.0 | 09 0.5 | 22 0.0
+  hvac_action: 04 off | 05 - | 08 off | 09 - | 19 off
+
+climate.cave_hall
+  state: heat; hvac_modes: ["heat", "off"]; temperature_unit: °C; min_temp: 5.0; max_temp: 30.0;
+      target_temp_step: 0.5; preset_modes: ["comfort", "eco", "away", "boost", "none"]; boost_until: null;
+      supported_features: 401
+  22 hvac_action: off
+  current_temperature: 01 18.0 | 02 21.5 | 06 23.0 | 08 23.5 | 09 23.0 | 12 21.5 | 22 25.5 | 23 25.0
+  temperature: 01 21.0 | 06 23.0 | 08 21.0
+  preset_mode: 01 comfort | 06 none | 08 comfort
+  reason: 01 comfort | 06 override | 08 comfort | 22 summer
+  override_until: 01 null | 06 01-07T15:31:45Z | 08 null
+
+climate.cave_kitchen
+  state: heat; hvac_modes: ["heat", "off"]; temperature_unit: °C; min_temp: 5.0; max_temp: 30.0;
+      target_temp_step: 0.5; preset_modes: ["comfort", "eco", "away", "boost", "none"]; override_until: null;
+      boost_until: null; supported_features: 401
+  22 hvac_action: off
+  current_temperature: 01 17.4 | 02 16.0 | 03 19.4 | 04 17.0 | 05 16.7 | 06 16.5 | 08 18.4 | 09 19.8 | 11 20.9 |
+      12 17.8 | 13 21.0 | 15 20.7 | 16 19.6 | 17 20.9 | 19 21.0 | 20 20.9 | 22 26.5 | 23 25.9
+  temperature: 01 16.0 | 06 16.5 | 08 16.0 | 09 21.0 | 12 17.0 | 13 21.0 | 14 17.0 | 17 21.0 | 19 17.0 | 20 16.5 |
+      23 21.0
+  current_humidity: 01 50.0 | 02 72.0
+  preset_mode: 01 eco | 08 away | 09 comfort | 12 eco | 13 comfort | 14 away | 15 eco | 16 away | 17 comfort |
+      19 eco | 23 comfort
+  reason: 01 eco | 08 away | 09 warmup | 10 comfort | 12 mould | 13 comfort | 14 mould | 17 warmup | 18 comfort |
+      19 mould | 20 eco | 22 summer
+
+climate.cave_study
+  state: heat; hvac_modes: ["heat", "off"]; temperature_unit: °C; min_temp: 5.0; max_temp: 30.0;
+      target_temp_step: 0.5; preset_modes: ["comfort", "eco", "away", "boost", "none"]; current_humidity: 50.0;
+      override_until: null; boost_until: null; supported_features: 401
+  22 hvac_action: off
+  current_temperature: 01 17.4 | 02 18.6 | 03 20.6 | 04 18.2 | 05 17.9 | 06 17.7 | 08 20.0 | 09 20.6 | 11 20.9 |
+      12 16.6 | 13 16.0 | 15 20.6 | 16 19.5 | 17 20.8 | 18 20.9 | 19 21.0 | 20 20.9 | 22 27.0 | 23 26.4
+  temperature: 01 17.5 | 02 21.0 | 03 17.5 | 08 16.0 | 09 21.0 | 12 16.0 | 15 17.5 | 16 12.0 | 17 21.0 | 19 17.5 |
+      23 21.0
+  preset_mode: 01 eco | 02 comfort | 03 eco | 08 away | 09 comfort | 12 away | 15 eco | 16 away | 17 comfort |
+      19 eco | 23 comfort
+  reason: 01 eco | 02 preheat | 03 eco | 08 away | 09 warmup | 10 comfort | 12 away | 15 eco | 16 holiday |
+      17 warmup | 18 comfort | 19 eco | 22 summer
+
+datetime.cave_holiday_end
+  01 there | 20 - | 21 there
+  state: 01 unknown | 15 01-09T20:00Z | 21 unknown
+
+datetime.cave_holiday_start
+  01 there | 20 - | 21 there
+  state: 01 unknown | 15 01-09T09:00Z | 21 unknown
+
+number.cave_away_temperature
+  state: "16.0"; min: 5.0; max: 30.0; step: 0.5; mode: box; unit_of_measurement: °C; device_class: temperature
+
+number.cave_den_comfort_temperature
+  state: "21.0"; min: 5.0; max: 30.0; step: 0.5; mode: box; unit_of_measurement: °C; device_class: temperature
+
+number.cave_den_eco_temperature
+  state: "17.5"; min: 5.0; max: 30.0; step: 0.5; mode: box; unit_of_measurement: °C; device_class: temperature
+
+number.cave_hall_comfort_temperature
+  state: "21.0"; min: 5.0; max: 30.0; step: 0.5; mode: box; unit_of_measurement: °C; device_class: temperature
+
+number.cave_hall_eco_temperature
+  state: "17.5"; min: 5.0; max: 30.0; step: 0.5; mode: box; unit_of_measurement: °C; device_class: temperature
+
+number.cave_holiday_temperature
+  01 there | 20 - | 21 there; min: 5.0; max: 30.0; step: 0.5; mode: box; unit_of_measurement: °C;
+      device_class: temperature
+  state: 01 "8.0" | 15 "12.0" | 21 "8.0"
+
+number.cave_holiday_warmup_lead
+  01 there | 20 - | 21 there; min: 0.0; max: 48.0; step: 0.5; mode: box; unit_of_measurement: h;
+      device_class: duration
+  state: 01 "7.0" | 15 "6.0" | 21 "7.0"
+
+number.cave_kitchen_comfort_temperature
+  state: "21.0"; min: 5.0; max: 30.0; step: 0.5; mode: box; unit_of_measurement: °C; device_class: temperature
+
+number.cave_kitchen_eco_temperature
+  min: 5.0; max: 30.0; step: 0.5; mode: box; unit_of_measurement: °C; device_class: temperature
+  state: 01 "16.0" | 06 "16.5"
+
+number.cave_mould_protection_temperature
+  01 there | 20 - | 21 there; min: 5.0; max: 30.0; step: 0.5; mode: box; unit_of_measurement: °C;
+      device_class: temperature
+  state: 01 "16.0" | 12 "17.0" | 21 "16.0"
+
+number.cave_study_comfort_temperature
+  state: "21.0"; min: 5.0; max: 30.0; step: 0.5; mode: box; unit_of_measurement: °C; device_class: temperature
+
+number.cave_study_eco_temperature
+  state: "17.5"; min: 5.0; max: 30.0; step: 0.5; mode: box; unit_of_measurement: °C; device_class: temperature
+
+select.cave_home_mode
+  options: ["auto", "away", "off"]
+  state: 01 auto | 14 away | 15 auto | 22 off
+  set_by: 01 hand | 22 summer
+
+sensor.cave_cellar_mould_risk
+  01 there | 20 - | 21 there; options: ["low", "elevated", "high"]; outdoor_assumed: false; protection: false;
+      device_class: enum
+  state: 01 low | 02 high
+  dew_point: 01 3.7 | 02 11.5 | 22 14.5
+  surface_humidity: 01 63.3 | 02 100.0 | 22 85.0
+  surface_temperature: 01 10.4 | 22 17.0
+  outdoor: 01 2.0 | 22 29.0 | 23 19.0
+  temperature: 01 14.0 | 22 17.0
+  humidity: 01 50.0 | 02 85.0
+  high_since: 01 null | 02 01-06T22:21Z | 21 01-09T21:02:10Z | 22 01-10T07:01Z
+
+sensor.cave_den_heat_call_time
+  01 there | 20 - | 21 there; state_class: total; basis: temperature; days: []; unit_of_measurement: h;
+      device_class: duration
+  15 to 21 days.[2]: {"date": "2030-01-08", "hours": 0.9, "unknown_hours": 0.0}
+  state: 01 "0.0" | 02 "3.2" | 03 "4.7" | 08 "7.2" | 09 "7.6" | 11 "8.0" | 12 "0.9" | 15 "0.7" | 17 "1.4" | 21 "0.0"
+  last_reset: 01 01-05T23:00Z | 02 01-06T23:00Z | 12 01-07T23:00Z | 15 01-08T23:00Z | 22 01-10T23:00Z
+  unknown_hours: 01 23.0 | 02 0.0 | 21 22.0 | 22 0.0
+  days.[0]: 02 {"date": "2030-01-06", "hours": 0.7, "unknown_hours": 23.0} | 21 - |
+      22 {"date": "2030-01-09", "hours": 0.0, "unknown_hours": 24.0}
+  days.[1]: 12 {"date": "2030-01-07", "hours": 8.0, "unknown_hours": 0.0} | 21 - |
+      22 {"date": "2030-01-10", "hours": 0.0, "unknown_hours": 8.0}
+
+sensor.cave_den_link_losses
+  state: "0"; state_class: measurement; losses_30_days: 0; hub_losses: 0; minutes_7_days: 0.0; last_start: null;
+      last_minutes: null
+
+sensor.cave_den_mould_risk
+  01 there | 20 - | 21 there; state: low; options: ["low", "elevated", "high"]; outdoor_assumed: false;
+      protection: false; high_since: null; device_class: enum
+  dew_point: 01 6.9 | 02 2.1 | 03 2.6 | 04 0.5 | 05 0.2 | 06 0.1 | 08 1.4 | 09 2.6 | 11 3.2 | 12 3.1 | 15 3.0 |
+      16 2.1 | 17 3.2 | 19 1.8 | 22 7.1 | 23 6.6
+  surface_humidity: 01 67.3 | 02 42.3 | 03 42.8 | 04 41.1 | 05 40.9 | 06 40.7 | 08 41.8 | 09 42.8 | 11 43.3 |
+      12 43.2 | 15 43.1 | 16 42.3 | 17 43.3 | 19 42.1 | 22 30.0 | 23 33.7
+  surface_temperature: 01 12.8 | 02 14.7 | 03 15.2 | 04 13.5 | 05 13.3 | 06 13.1 | 08 14.2 | 09 15.2 | 11 15.6 |
+      15 15.5 | 16 14.7 | 17 15.6 | 19 14.5 | 22 26.0 | 23 23.5
+  outdoor: 01 2.0 | 22 29.0 | 23 19.0
+  temperature: 01 17.4 | 02 20.2 | 03 20.8 | 04 18.4 | 05 18.1 | 06 17.9 | 08 19.4 | 09 20.8 | 11 21.5 | 12 21.4 |
+      15 21.3 | 16 20.2 | 17 21.5 | 19 19.9 | 22 26.0 | 23 25.4
+  humidity: 01 50.0 | 02 30.0
+
+sensor.cave_den_preheat
+  01 there | 20 - | 21 there; options: ["learning", "doubtful", "waiting", "planned", "preheating", "off"];
+      basis: room_sensor; reach_level: 21.0; no_heat: []; earliest_start: null; because: null; device_class: enum
+  08 to 21 warmups.[4]: {"start": "01-07T13:00Z", "comfort_start": "01-07T15:00Z", "reached": "01-07T14:20Z", "minutes": 80, "late": -40, "outdoor": 2.0, "basis": "room_sensor", "result": "sample"}
+  12 to 21 warmups.[5]: {"start": "01-08T06:33:24Z", "comfort_start": "01-08T08:00Z", "reached": "01-08T07:30Z", "minutes": 57, "late": -30, "outdoor": 2.0, "basis": "room_sensor", "result": "sample"}
+  15 to 21 warmups.[6]: {"start": "01-09T04:26:51Z", "comfort_start": "01-09T05:30Z", "reached": "01-09T05:11Z", "minutes": 44, "late": -19, "outdoor": 2.0, "basis": "room_sensor", "result": "sample"}
+  21 warmups: []
+  state: 01 waiting | 02 preheating | 03 waiting | 05 off | 06 waiting | 12 preheating | 13 waiting | 21 learning
+  samples: 01 3 | 08 5 | 12 6 | 15 4 | 21 0
+  minutes_per_kelvin: 01 30.0 | 08 28.0 | 12 23.8 | 15 19.0 | 21 null
+  next_comfort: 01 01-07T05:30Z | 03 01-07T15:00Z | 08 null | 12 01-08T08:00Z | 13 null | 15 01-09T15:00Z | 17 null |
+      19 01-10T05:30Z | 22 01-11T05:30Z | 23 null
+  start: 01 null | 02 01-07T03:30Z | 03 null | 12 01-08T06:35Z | 13 null
+  lead: 01 null | 02 120 | 03 null | 12 87 | 13 null
+  warmups.[0]: 01 {"start": "01-03T22:00Z", "comfort_start": "01-03T22:00Z", "reached": "01-03T23:47:24Z", "minutes": 107, "late": 107, "outdoor": null, "basis": "room_sensor", "result": "sample"} |
+      15 {"start": "01-03T22:00Z", "comfort_start": "01-03T22:00Z", "reached": "01-03T23:47:24Z", "minutes": 107, "late": 107, "outdoor": null, "basis": "room_sensor", "result": "outlier"} | 21 -
+  warmups.[1]: 01 {"start": "01-04T22:00Z", "comfort_start": "01-04T22:00Z", "reached": "01-04T23:54Z", "minutes": 114, "late": 114, "outdoor": null, "basis": "room_sensor", "result": "sample"} |
+      15 {"start": "01-04T22:00Z", "comfort_start": "01-04T22:00Z", "reached": "01-04T23:54Z", "minutes": 114, "late": 114, "outdoor": null, "basis": "room_sensor", "result": "outlier"} | 21 -
+  warmups.[2]: 01 {"start": "01-05T22:00Z", "comfort_start": "01-05T22:00Z", "reached": "01-06T00:00:36Z", "minutes": 121, "late": 121, "outdoor": null, "basis": "room_sensor", "result": "sample"} |
+      15 {"start": "01-05T22:00Z", "comfort_start": "01-05T22:00Z", "reached": "01-06T00:00:36Z", "minutes": 121, "late": 121, "outdoor": null, "basis": "room_sensor", "result": "outlier"} | 21 -
+  warmups.[3]: 03 {"start": "01-07T03:30Z", "comfort_start": "01-07T05:30Z", "reached": "01-07T04:50:10Z", "minutes": 80, "late": -40, "outdoor": 2.0, "basis": "room_sensor", "result": "outlier"} |
+      08 {"start": "01-07T03:30Z", "comfort_start": "01-07T05:30Z", "reached": "01-07T04:50:10Z", "minutes": 80, "late": -40, "outdoor": 2.0, "basis": "room_sensor", "result": "sample"} | 21 -
+
+sensor.cave_den_radiator
+  01 there | 20 - | 21 there; state: learning; options: ["learning", "ok", "slow", "unclear"]; factor: null;
+      since: null; hint: null; judged: 0; compared_with: 0; device_class: enum
+
+sensor.cave_den_reason
+  options: ["summer", "room_off", "window", "boost", "override", "mould", "holiday", "warmup", "away", "preheat", "comfort", "eco"];
+      week.monday: ["06:30-08:00", "16:00-22:00"]; week.tuesday: ["06:30-08:00", "16:00-22:00"];
+      week.wednesday: ["06:30-08:00", "16:00-22:00"]; week.thursday: ["06:30-08:00", "16:00-22:00"];
+      week.friday: ["06:30-08:00", "16:00-22:00"]; week.saturday: ["09:00-22:00"]; week.sunday: ["09:00-22:00"];
+      device_class: enum
+  state: 01 eco | 02 preheat | 03 eco | 04 window | 05 eco | 08 window | 09 warmup | 10 comfort | 12 preheat |
+      13 comfort | 14 away | 15 eco | 16 holiday | 17 warmup | 18 comfort | 19 window | 22 summer
+
+sensor.cave_den_temperature
+  state_class: measurement; unit_of_measurement: °C; device_class: temperature
+  state: 01 "17.4" | 02 "20.2" | 03 "20.8" | 04 "18.4" | 05 "18.1" | 06 "17.9" | 08 "19.4" | 09 "20.8" | 11 "21.5" |
+      12 "21.4" | 15 "21.3" | 16 "20.2" | 17 "21.5" | 19 "19.9" | 22 "26.0" | 23 "25.4"
+
+sensor.cave_den_window_open_time
+  01 there | 20 - | 21 there; state_class: total; sources: ["binary_sensor.den_window"]; days: [];
+      unit_of_measurement: h; device_class: duration
+  15 to 21 days.[2]: {"date": "2030-01-08", "hours": 0.0, "unknown_hours": 0.0}
+  state: 01 "0.0" | 04 "1.4" | 08 "1.9" | 12 "0.0" | 19 "0.5" | 21 "0.0"
+  last_reset: 01 01-05T23:00Z | 02 01-06T23:00Z | 12 01-07T23:00Z | 15 01-08T23:00Z | 22 01-10T23:00Z
+  unknown_hours: 01 23.0 | 02 0.0 | 21 22.0 | 22 0.0
+  days.[0]: 02 {"date": "2030-01-06", "hours": 0.0, "unknown_hours": 23.0} | 21 - |
+      22 {"date": "2030-01-09", "hours": 0.0, "unknown_hours": 24.0}
+  days.[1]: 12 {"date": "2030-01-07", "hours": 1.9, "unknown_hours": 0.0} | 21 - |
+      22 {"date": "2030-01-10", "hours": 0.0, "unknown_hours": 8.0}
+
+sensor.cave_hall_heat_call_time
+  01 there | 20 - | 21 there; state_class: total; basis: temperature; days: []; unit_of_measurement: h;
+      device_class: duration
+  15 to 21 days.[2]: {"date": "2030-01-08", "hours": 0.0, "unknown_hours": 0.0}
+  state: 01 "0.0" | 02 "0.7" | 06 "1.2" | 12 "0.0"
+  last_reset: 01 01-05T23:00Z | 02 01-06T23:00Z | 12 01-07T23:00Z | 15 01-08T23:00Z | 22 01-10T23:00Z
+  unknown_hours: 01 23.0 | 02 0.0 | 21 22.0 | 22 0.0
+  days.[0]: 02 {"date": "2030-01-06", "hours": 1.0, "unknown_hours": 23.0} | 21 - |
+      22 {"date": "2030-01-09", "hours": 0.0, "unknown_hours": 24.0}
+  days.[1]: 12 {"date": "2030-01-07", "hours": 1.2, "unknown_hours": 0.0} | 21 - |
+      22 {"date": "2030-01-10", "hours": 0.0, "unknown_hours": 8.0}
+
+sensor.cave_hall_link_losses
+  state: "0"; state_class: measurement; losses_30_days: 0; hub_losses: 0; minutes_7_days: 0.0; last_start: null;
+      last_minutes: null
+
+sensor.cave_hall_reason
+  options: ["summer", "room_off", "window", "boost", "override", "mould", "holiday", "warmup", "away", "preheat", "comfort", "eco"];
+      device_class: enum
+  state: 01 comfort | 06 override | 08 comfort | 22 summer
+
+sensor.cave_hall_temperature
+  state_class: measurement; unit_of_measurement: °C; device_class: temperature
+  state: 01 "18.0" | 02 "21.5" | 06 "23.0" | 08 "23.5" | 09 "23.0" | 12 "21.5" | 22 "25.5" | 23 "25.0"
+
+sensor.cave_holiday
+  01 there | 20 - | 21 there; options: ["off", "planned", "holiday", "warmup"]; device_class: enum
+  state: 01 off | 15 planned | 16 holiday | 17 warmup | 18 planned
+  source: 01 null | 15 dashboard | 18 calendar
+  start: 01 null | 15 01-09T09:00Z | 18 01-20T11:00Z
+  end: 01 null | 15 01-09T20:00Z | 18 01-22T11:00Z
+  warmup_from: 01 null | 15 01-09T14:00Z | 18 01-22T05:00Z | 21 01-22T04:00Z
+  warmup_until: 01 null | 15 01-09T22:00Z | 18 01-22T13:00Z
+
+sensor.cave_kitchen_heat_call_time
+  01 there | 20 - | 21 there; state_class: total; basis: temperature; days: []; unit_of_measurement: h;
+      device_class: duration
+  15 to 21 days.[2]: {"date": "2030-01-08", "hours": 7.2, "unknown_hours": 0.0}
+  state: 01 "0.0" | 02 "0.8" | 03 "2.6" | 08 "5.7" | 09 "6.1" | 10 "6.2" | 11 "6.6" | 12 "0.0" | 13 "5.5" | 15 "1.2" |
+      17 "2.5" | 18 "4.8" | 19 "5.2" | 21 "0.0"
+  last_reset: 01 01-05T23:00Z | 02 01-06T23:00Z | 12 01-07T23:00Z | 15 01-08T23:00Z | 22 01-10T23:00Z
+  unknown_hours: 01 23.0 | 02 0.0 | 21 22.0 | 22 0.0
+  days.[0]: 02 {"date": "2030-01-06", "hours": 0.0, "unknown_hours": 23.0} | 21 - |
+      22 {"date": "2030-01-09", "hours": 0.0, "unknown_hours": 24.0}
+  days.[1]: 12 {"date": "2030-01-07", "hours": 8.6, "unknown_hours": 0.0} | 21 - |
+      22 {"date": "2030-01-10", "hours": 0.0, "unknown_hours": 8.0}
+
+sensor.cave_kitchen_link_losses
+  state: "0"; state_class: measurement; losses_30_days: 0; hub_losses: 0; minutes_7_days: 0.0; last_start: null;
+      last_minutes: null
+
+sensor.cave_kitchen_mould_risk
+  01 there | 20 - | 21 there; options: ["low", "elevated", "high"]; outdoor_assumed: false; device_class: enum
+  state: 01 low | 02 high | 22 elevated | 23 high
+  dew_point: 01 6.9 | 02 11.0 | 03 14.2 | 04 11.9 | 05 11.6 | 06 11.4 | 08 13.3 | 09 14.6 | 11 15.7 | 12 12.7 |
+      13 15.8 | 15 15.5 | 16 14.4 | 17 15.7 | 19 15.8 | 21 15.7 | 22 21.0 | 23 20.5
+  surface_humidity: 01 67.3 | 02 94.5 | 03 100.0 | 04 96.2 | 05 95.7 | 06 95.4 | 08 98.6 | 09 100.0 | 12 97.6 |
+      13 100.0 | 22 72.0 | 23 81.5
+  surface_temperature: 01 12.8 | 02 11.8 | 03 14.2 | 04 12.5 | 05 12.3 | 06 12.1 | 08 13.5 | 09 14.5 | 11 15.2 |
+      12 13.1 | 13 15.3 | 15 15.1 | 16 14.3 | 17 15.2 | 19 15.3 | 21 15.2 | 22 26.5 | 23 23.8
+  outdoor: 01 2.0 | 22 29.0 | 23 19.0
+  temperature: 01 17.4 | 02 16.0 | 03 19.4 | 04 17.0 | 05 16.7 | 06 16.5 | 08 18.4 | 09 19.8 | 11 20.9 | 12 17.8 |
+      13 21.0 | 15 20.7 | 16 19.6 | 17 20.9 | 19 21.0 | 21 20.9 | 22 26.5 | 23 25.9
+  humidity: 01 50.0 | 02 72.0
+  high_since: 01 null | 02 01-06T22:21Z | 21 01-09T21:02:10Z | 22 null | 23 01-11T17:20Z
+  protection: 01 false | 02 true | 21 false | 23 true
+
+sensor.cave_kitchen_preheat
+  01 there | 20 - | 21 there; state: learning;
+      options: ["learning", "doubtful", "waiting", "planned", "preheating", "off"]; basis: room_sensor; samples: 0;
+      minutes_per_kelvin: null; earliest_start: null; start: null; lead: null; because: null; reach_level: 21.0;
+      no_heat: []; warmups: []; device_class: enum
+  03 to 21 warmups.[0]: {"start": "01-07T05:30Z", "comfort_start": "01-07T05:30Z", "reached": null, "minutes": null, "late": null, "outdoor": 2.0, "basis": "room_sensor", "result": "reason"}
+  08 to 21 warmups.[1]: {"start": "01-07T15:00Z", "comfort_start": "01-07T15:00Z", "reached": null, "minutes": null, "late": null, "outdoor": 2.0, "basis": "room_sensor", "result": "reason"}
+  next_comfort: 01 01-07T05:30Z | 03 01-07T15:00Z | 08 null | 12 01-08T08:00Z | 13 null | 15 01-09T15:00Z | 17 null |
+      19 01-10T05:30Z | 22 01-11T05:30Z | 23 null
+
+sensor.cave_kitchen_radiator
+  01 there | 20 - | 21 there; state: learning; options: ["learning", "ok", "slow", "unclear"]; factor: null;
+      since: null; hint: null; judged: 0; compared_with: 0; device_class: enum
+
+sensor.cave_kitchen_reason
+  options: ["summer", "room_off", "window", "boost", "override", "mould", "holiday", "warmup", "away", "preheat", "comfort", "eco"];
+      week.monday: ["06:30-08:00", "16:00-22:00"]; week.tuesday: ["06:30-08:00", "16:00-22:00"];
+      week.wednesday: ["06:30-08:00", "16:00-22:00"]; week.thursday: ["06:30-08:00", "16:00-22:00"];
+      week.friday: ["06:30-08:00", "16:00-22:00"]; week.saturday: ["09:00-22:00"]; week.sunday: ["09:00-22:00"];
+      device_class: enum
+  state: 01 eco | 08 away | 09 warmup | 10 comfort | 12 mould | 13 comfort | 14 mould | 17 warmup | 18 comfort |
+      19 mould | 20 eco | 22 summer
+
+sensor.cave_kitchen_temperature
+  state_class: measurement; unit_of_measurement: °C; device_class: temperature
+  state: 01 "17.4" | 02 "16.0" | 03 "19.4" | 04 "17.0" | 05 "16.7" | 06 "16.5" | 08 "18.4" | 09 "19.8" | 11 "20.9" |
+      12 "17.8" | 13 "21.0" | 15 "20.7" | 16 "19.6" | 17 "20.9" | 19 "21.0" | 20 "20.9" | 22 "26.5" | 23 "25.9"
+
+sensor.cave_open_windows
+  rooms: []; watched.[0]: {"id": "den", "name": "Den"}
+  03 to 07 watched.[3]: {"id": "bath", "name": "Bath"}; watched.[4]: {"id": "cellar", "name": "Cellar"}
+  state: 01 "0" | 04 "2" | 07 "0" | 08 "1" | 09 "0" | 19 "1" | 22 "0"
+  watched.[1]: 01 {"id": "study", "name": "Study"} | 03 {"id": "kitchen", "name": "Kitchen"} |
+      07 {"id": "study", "name": "Study"} | 20 - | 21 {"id": "study", "name": "Study"}
+  watched.[2]: 01 {"id": "bath", "name": "Bath"} | 03 {"id": "study", "name": "Study"} |
+      07 {"id": "bath", "name": "Bath"} | 20 - | 21 {"id": "bath", "name": "Bath"}
+  rooms.[0]: 04 {"id": "den", "name": "Den", "source": "contact"} |
+      05 {"id": "kitchen", "name": "Kitchen", "source": "guess"} | 07 - |
+      08 {"id": "den", "name": "Den", "source": "contact"} | 09 - |
+      19 {"id": "den", "name": "Den", "source": "contact"} | 22 -
+  rooms.[1]: 04 {"id": "bath", "name": "Bath", "source": "contact"} |
+      05 {"id": "study", "name": "Study", "source": "guess"} | 07 -
+
+sensor.cave_outdoor_temperature
+  01 there | 20 - | 21 there; state_class: measurement; source: sensor.outdoor_temperature; daily_means: [];
+      unit_of_measurement: °C; device_class: temperature
+  02 daily_means.[0]: {"date": "2030-01-06", "mean": null, "hours": 0.98}
+  12 daily_means.[1]: {"date": "2030-01-07", "mean": 2.0, "hours": 24.0}
+  15 daily_means.[2]: {"date": "2030-01-08", "mean": 2.0, "hours": 24.0}
+  22 daily_means.[3]: {"date": "2030-01-09", "mean": null, "hours": 0.03};
+      daily_means.[4]: {"date": "2030-01-10", "mean": 29.0, "hours": 15.98}
+  state: 01 "2.0" | 22 "29.0" | 23 "19.0"
+
+sensor.cave_season
+  01 there | 20 - | 21 there; options: ["heating", "summer", "unknown"]; streak: 0; device_class: enum
+  state: 01 unknown | 12 heating | 21 unknown | 22 summer
+  since: 01 null | 12 01-07T23:00Z | 21 null | 22 01-10T23:00Z
+  held: 01 false | 14 true | 22 false
+  weather: 01 ok | 02 missing | 12 ok
+
+sensor.cave_study_heat_call_time
+  01 there | 20 - | 21 there; state_class: total; basis: temperature; days: []; unit_of_measurement: h;
+      device_class: duration
+  15 to 21 days.[2]: {"date": "2030-01-08", "hours": 7.5, "unknown_hours": 0.0}
+  state: 01 "0.0" | 02 "3.2" | 03 "5.7" | 08 "9.3" | 09 "9.8" | 11 "10.3" | 12 "0.0" | 13 "4.0" | 15 "4.2" |
+      17 "6.2" | 18 "8.5" | 19 "8.8" | 21 "0.0"
+  last_reset: 01 01-05T23:00Z | 02 01-06T23:00Z | 12 01-07T23:00Z | 15 01-08T23:00Z | 22 01-10T23:00Z
+  unknown_hours: 01 23.0 | 02 0.0 | 21 22.0 | 22 0.0
+  days.[0]: 02 {"date": "2030-01-06", "hours": 0.7, "unknown_hours": 23.0} | 21 - |
+      22 {"date": "2030-01-09", "hours": 0.0, "unknown_hours": 24.0}
+  days.[1]: 12 {"date": "2030-01-07", "hours": 10.5, "unknown_hours": 0.0} | 21 - |
+      22 {"date": "2030-01-10", "hours": 0.0, "unknown_hours": 8.0}
+
+sensor.cave_study_link_losses
+  state: "0"; state_class: measurement; losses_30_days: 0; hub_losses: 0; minutes_7_days: 0.0; last_start: null;
+      last_minutes: null
+
+sensor.cave_study_mould_risk
+  01 there | 20 - | 21 there; options: ["low", "elevated", "high"]; humidity: 50.0; outdoor_assumed: false;
+      protection: false; high_since: null; device_class: enum
+  state: 01 low | 03 elevated | 22 low
+  dew_point: 01 6.9 | 02 8.0 | 03 9.8 | 04 7.6 | 05 7.3 | 06 7.1 | 08 9.3 | 09 9.8 | 11 10.1 | 12 6.1 | 13 5.6 |
+      15 9.8 | 16 8.8 | 17 10.0 | 18 10.1 | 19 10.2 | 21 10.1 | 22 15.7 | 23 15.1
+  surface_humidity: 01 67.3 | 02 68.7 | 03 71.0 | 04 68.2 | 05 67.9 | 06 67.6 | 08 70.3 | 09 71.0 | 11 71.4 |
+      12 66.4 | 13 65.7 | 15 71.0 | 16 69.7 | 17 71.3 | 18 71.4 | 19 71.5 | 21 71.4 | 22 50.0 | 23 57.1
+  surface_temperature: 01 12.8 | 02 13.6 | 03 15.0 | 04 13.3 | 05 13.1 | 06 13.0 | 08 14.6 | 09 15.0 | 11 15.2 |
+      12 12.2 | 13 11.8 | 15 15.0 | 16 14.2 | 17 15.2 | 19 15.3 | 21 15.2 | 22 27.0 | 23 24.2
+  outdoor: 01 2.0 | 22 29.0 | 23 19.0
+  temperature: 01 17.4 | 02 18.6 | 03 20.6 | 04 18.2 | 05 17.9 | 06 17.7 | 08 20.0 | 09 20.6 | 11 20.9 | 12 16.6 |
+      13 16.0 | 15 20.6 | 16 19.5 | 17 20.8 | 18 20.9 | 19 21.0 | 21 20.9 | 22 27.0 | 23 26.4
+
+sensor.cave_study_preheat
+  01 there | 20 - | 21 there; options: ["learning", "doubtful", "waiting", "planned", "preheating", "off"];
+      basis: room_sensor; reach_level: 21.0; no_heat: []; earliest_start: null; device_class: enum
+  01 to 21 warmups.[0]: {"start": "01-03T22:00Z", "comfort_start": "01-03T22:00Z", "reached": "01-04T01:00Z", "minutes": 180, "late": 180, "outdoor": null, "basis": "room_sensor", "result": "sample"};
+      warmups.[1]: {"start": "01-04T22:00Z", "comfort_start": "01-04T22:00Z", "reached": "01-05T01:16:30Z", "minutes": 196, "late": 196, "outdoor": null, "basis": "room_sensor", "result": "sample"};
+      warmups.[2]: {"start": "01-05T22:00Z", "comfort_start": "01-05T22:00Z", "reached": "01-06T01:33Z", "minutes": 213, "late": 213, "outdoor": null, "basis": "room_sensor", "result": "sample"}
+  03 to 21 warmups.[3]: {"start": "01-07T03:30Z", "comfort_start": "01-07T05:30Z", "reached": null, "minutes": null, "late": null, "outdoor": 2.0, "basis": "room_sensor", "result": "reason"}
+  08 to 21 warmups.[4]: {"start": "01-07T13:00Z", "comfort_start": "01-07T15:00Z", "reached": null, "minutes": null, "late": null, "outdoor": 2.0, "basis": "room_sensor", "result": "reason"}
+  14 to 21 warmups.[5]: {"start": "01-08T17:30Z", "comfort_start": null, "reached": null, "minutes": null, "late": null, "outdoor": null, "basis": "room_sensor", "result": "reason"}
+  15 to 21 warmups.[6]: {"start": "01-08T17:31Z", "comfort_start": null, "reached": null, "minutes": null, "late": null, "outdoor": 2.0, "basis": "room_sensor", "result": "reason"};
+      warmups.[7]: {"start": "01-09T03:30Z", "comfort_start": "01-09T05:30Z", "reached": "01-09T06:51Z", "minutes": 201, "late": 81, "outdoor": 2.0, "basis": "room_sensor", "result": "sample"}
+  21 warmups: []
+  state: 01 waiting | 02 preheating | 03 waiting | 05 off | 06 waiting | 21 learning
+  samples: 01 3 | 15 4 | 21 0
+  minutes_per_kelvin: 01 55.0 | 15 55.7 | 21 null
+  next_comfort: 01 01-07T05:30Z | 03 01-07T15:00Z | 08 null | 12 01-08T08:00Z | 13 null | 15 01-09T15:00Z | 17 null |
+      19 01-10T05:30Z | 22 01-11T05:30Z | 23 null
+  start: 01 null | 02 01-07T03:30Z | 03 null | 12 01-08T06:00Z | 13 null
+  lead: 01 null | 02 120 | 03 null | 12 120 | 13 null
+  because: 01 null | 12 away | 13 null
+
+sensor.cave_study_radiator
+  01 there | 20 - | 21 there; options: ["learning", "ok", "slow", "unclear"]; hint: null; device_class: enum
+  state: 01 slow | 06 learning
+  factor: 01 2.3 | 06 null
+  judged: 01 5 | 06 0
+  compared_with: 01 8 | 06 0
+  since: 01 2030-01-04 | 06 null
+
+sensor.cave_study_reason
+  options: ["summer", "room_off", "window", "boost", "override", "mould", "holiday", "warmup", "away", "preheat", "comfort", "eco"];
+      week.monday: ["06:30-08:00", "16:00-22:00"]; week.tuesday: ["06:30-08:00", "16:00-22:00"];
+      week.wednesday: ["06:30-08:00", "16:00-22:00"]; week.thursday: ["06:30-08:00", "16:00-22:00"];
+      week.friday: ["06:30-08:00", "16:00-22:00"]; week.saturday: ["09:00-22:00"]; week.sunday: ["09:00-22:00"];
+      device_class: enum
+  state: 01 eco | 02 preheat | 03 eco | 08 away | 09 warmup | 10 comfort | 12 away | 15 eco | 16 holiday | 17 warmup |
+      18 comfort | 19 eco | 22 summer
+
+sensor.cave_study_temperature
+  state_class: measurement; unit_of_measurement: °C; device_class: temperature
+  state: 01 "17.4" | 02 "18.6" | 03 "20.6" | 04 "18.2" | 05 "17.9" | 06 "17.7" | 08 "20.0" | 09 "20.6" | 11 "20.9" |
+      12 "16.6" | 13 "16.0" | 15 "20.6" | 16 "19.5" | 17 "20.8" | 18 "20.9" | 19 "21.0" | 20 "20.9" | 22 "27.0" |
+      23 "26.4"
+
+sensor.cave_study_window_open_time
+  01 there | 20 - | 21 there; state_class: total; sources: ["binary_sensor.study_window_guessed_by_thermostat"];
+      days: []; unit_of_measurement: h; device_class: duration
+  15 to 21 days.[2]: {"date": "2030-01-08", "hours": 0.0, "unknown_hours": 0.0}
+  state: 01 "0.0" | 04 "1.4" | 12 "0.0"
+  last_reset: 01 01-05T23:00Z | 02 01-06T23:00Z | 12 01-07T23:00Z | 15 01-08T23:00Z | 22 01-10T23:00Z
+  unknown_hours: 01 23.0 | 02 0.0 | 21 22.0 | 22 0.0
+  days.[0]: 02 {"date": "2030-01-06", "hours": 0.0, "unknown_hours": 23.0} | 21 - |
+      22 {"date": "2030-01-09", "hours": 0.0, "unknown_hours": 24.0}
+  days.[1]: 12 {"date": "2030-01-07", "hours": 1.4, "unknown_hours": 0.0} | 21 - |
+      22 {"date": "2030-01-10", "hours": 0.0, "unknown_hours": 8.0}
+
+sensor.cave_watched_rooms
+  01 there | 20 - | 21 there; state: "1";
+      rooms.[0]: {"id": "cellar", "name": "Cellar", "temperature_sensor": "sensor.cellar_temperature", "humidity_sensor": "sensor.cellar_humidity"}
+
+switch.cave_airing_reminder
+  01 there | 20 - | 21 there; rooms: ["den", "kitchen", "study", "cellar"]; last: null
+  state: 01 on | 05 off | 06 on
+  last.date: 03 2030-01-07 | 12 2030-01-08 | 15 2030-01-09 | 21 - | 23 2030-01-11
+  last.result: 03 sent | 12 no_room | 15 sent | 21 - | 23 no_room
+  last.rooms: 03 ["study"] | 12 [] | 15 ["study"] | 21 - | 23 []
+  last.outdoor_dew_point: 03 -1.09 | 21 - | 23 20.447
+  last.inside_dew_point: 03 9.899 | 12 null | 15 9.991 | 21 - | 23 null
+
+switch.cave_day_off_today
+  01 there | 20 - | 21 there
+  state: 01 off | 12 on | 15 off
+  public_holiday: 01 false | 12 true | 15 false
+  follows_sunday: 01 false | 12 true | 15 false
+
+switch.cave_day_off_tomorrow
+  01 there | 20 - | 21 there
+  state: 01 off | 11 on | 12 off
+  public_holiday: 01 false | 02 true | 12 false
+  follows_sunday: 01 false | 02 true | 12 false
+
+switch.cave_dry_air
+  01 there | 20 - | 21 there; rooms: ["den", "kitchen", "study"]; last: null
+  15 to 21 last.date: 2030-01-09; last.rooms: ["den"]
+  state: 01 on | 05 off | 06 on
+  dry: 01 [] | 15 ["den"] | 21 []
+
+switch.cave_holiday
+  01 there | 20 - | 21 there
+  state: 01 off | 15 on | 18 off
+
+switch.cave_holiday_warmup
+  01 there | 20 - | 21 there
+  state: 01 on | 05 off | 06 on
+
+switch.cave_leaving_note
+  01 there | 20 - | 21 there
+  state: 01 on | 05 off | 06 on
+  last: 01 null | 08 sent | 14 nothing | 21 null
+
+switch.cave_mould_protection
+  01 there | 20 - | 21 there; rooms: ["den", "kitchen", "study", "cellar"]
+  state: 01 off | 05 on | 06 off | 12 on | 21 off
+
+switch.cave_on_our_way
+  01 there | 20 - | 21 there
+  state: 01 off | 09 on | 10 off
+  until: 01 null | 09 01-07T22:00:10Z | 10 null
+
+switch.cave_preheat
+  01 there | 20 - | 21 there
+  state: 01 on | 05 off | 06 on | 21 off
+
+switch.cave_summer_hints
+  01 there | 20 - | 21 there; last: null
+  22 last.damp.cellar.date: 2030-01-10; last.damp.cellar.result: sent
+  state: 01 on | 05 off | 06 on
+  last.morning.date: 03 2030-01-07 | 12 2030-01-08 | 15 2030-01-09 | 21 - | 22 2030-01-10 | 23 2030-01-11
+  last.morning.result: 03 no_warm_day | 16 holiday | 21 - | 22 no_warm_day | 23 no_room
+  last.morning.rooms: 03 [] | 21 - | 22 []
+  last.evening.date: 11 2030-01-07 | 13 2030-01-08 | 18 2030-01-09 | 22 2030-01-10 | 23 2030-01-11
+  last.evening.result: 11 no_warm_day | 14 nobody_home | 15 no_warm_day | 23 sent
+  last.evening.rooms: 11 [] | 23 ["study", "kitchen", "den"]
+
+switch.cave_window_reminder
+  01 there | 20 - | 21 there
+  state: 01 on | 05 off | 06 on
+  rooms: 01 ["den", "study"] | 03 ["den"] | 07 ["den", "study"]
+
+the repair notices
