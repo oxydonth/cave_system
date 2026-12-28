@@ -912,6 +912,9 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
 
     name = "guest mode"
     key = GUEST_KEY
+    # Who is in the home, and since when.
+    shows = None
+    words = "failing_guests"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -1019,7 +1022,7 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
             """Removed before it went: then it does not go."""
             return self.instance is guest and guest.standing == standing
 
-        host.send_guest(outcome.message, guest.config.recipients, still)
+        host.send(outcome.message, guest.config.recipients, still=still)
 
 
 class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):

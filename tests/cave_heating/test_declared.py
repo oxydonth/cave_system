@@ -57,7 +57,6 @@ EVALUATED: Final = "before_rooms"
 NOT_YET: Final = {
     "the outdoor temperature",
     "the summer mode",
-    "guest mode",
     "the presence",
     "the warm-up on request",
     "the days off",

@@ -124,7 +124,6 @@ from .failing import (
     told,
 )
 from .features import DeclaredEntity, DialTurn, Feature, OptionalFeature
-from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestMode
 from .hiding import Hider
 from .holiday import EARLIEST, Holiday, Phase, Refused
@@ -565,7 +564,7 @@ class HeatingRuntime:
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
         self._on_our_way = OnOurWayFeature(self, stored.get(ON_OUR_WAY))
-        self._guest_mode = GuestFeature(self, stored.get(GUEST_KEY))
+        self._guest_mode = GuestFeature(self, stored.get(GuestFeature.key))
         self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
         self._days_off = DaysOffFeature(self, stored.get(DAYS_OFF))
         self._mould = MouldFeature(self, stored.get(MOULD))
