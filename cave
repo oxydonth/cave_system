@@ -98,6 +98,7 @@ def _finish_checkout(root: str) -> None:
             now = ""  # damaged; written anew below
         if now not in ("", whole, other, start):
             # Another release has been checked out since, by hand or by one that has no marker.
+            _git(root, "update-index", "--no-skip-worktree", "cave")  # else Git never looks at it
             os.unlink(marker)
             _flush_directory(git_dir)
             say("cave: nothing to finish: another release has been checked out since.\n")
@@ -157,9 +158,9 @@ def _finish_checkout(root: str) -> None:
         cause = (getattr(error, "stderr", b"") or b"").decode(errors="replace").strip()
         say(
             f"cave: the checkout could not be made whole: {cause or error}. As root, `cave` tries "
-            "again each time. By hand, as the owner of the checkout: `git checkout --force "
-            "--detach <release>`, then remove `.git/cave-checkout` (docs/operations.md, "
-            "Interrupted updates).\n"
+            "again each time. By hand, as the owner of the checkout: remove `.git/index`, "
+            "`git checkout --force --detach <release>`, then remove `.git/cave-checkout` "
+            "(docs/operations.md, Interrupted updates).\n"
         )
     finally:
         os.close(fd)

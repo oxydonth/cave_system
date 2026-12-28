@@ -1552,9 +1552,12 @@ that release when it is empty or holds nothing but the beginning of it. While an
 another command waits for it: `cave update` up to ten minutes, any other (and `cave update --check`) up to
 30 seconds. If it says `the checkout could not be made
 whole`, the reason follows; the mark stays, and the next command tries again. By hand, `/opt/cave/.git/cave-checkout`
-names the release from before (its first word). Remove the mark afterwards, whichever release you check out:
+names the release from before (its first word). Git's index goes first, since a cut can leave it
+such that `git checkout` refuses or passes over `cave`; Git writes it anew. Remove the mark afterwards,
+whichever release you check out:
 
 ```bash
+sudo rm -f /opt/cave/.git/index /opt/cave/.git/index.lock
 sudo -u cave git -C /opt/cave checkout --force --detach "$(cut -d ' ' -f 1 /opt/cave/.git/cave-checkout)"
 sudo rm /opt/cave/.git/cave-checkout
 sudo ./cave update --recover

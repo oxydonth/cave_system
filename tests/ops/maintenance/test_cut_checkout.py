@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import partial
 
 import pytest
 
@@ -597,6 +598,52 @@ def test_a_marker_that_is_out_of_date_does_nothing(releases, repo_root):
 
     assert_whole(root, later, "later")
     assert not marker.exists()
+
+
+def test_the_script_is_not_hidden_after_a_checkout_by_hand(releases, repo_root, cut, killed, ctx):
+    """The update had told Git to pass over ``cave``. Somebody then checks out a third release with
+    the ``cave`` of the new one, so Git leaves the old one there: it has to say so."""
+    root, later = releases.root, "v2026.11.17.1"
+    files = small_cave(repo_root, later, last="x_last", command="later")
+    publish(releases, later, files | {"cave": git("show", f"{NEW}:cave", cwd=root) + "\n"})
+    cut(0)
+    with pytest.raises(killed):
+        _server.check_out(ctx, releases.commit_of(NEW), releases.commit_of(BASE))
+    let_the_locks_go(root)
+    (root / ".git" / "index.lock").unlink()
+    git("checkout", "-q", "--force", "--detach", later, cwd=root)
+    assert git("status", "--porcelain", cwd=root) == ""
+
+    assert run_entry(root).returncode == 0
+    assert git("status", "--porcelain", cwd=root).split() == ["M", "cave"]
+    assert not (root / ".git" / _server.CHECKOUT_MARKER).exists()
+
+
+@pytest.mark.parametrize("way", ["to a release", "back"])
+def test_the_way_by_hand(releases, cut, killed, ctx, way):
+    """What docs/operations.md gives for a repair that fails, from the state a cut leaves."""
+    root = releases.root
+    base, new = releases.commit_of(BASE), releases.commit_of(NEW)
+    if way == "back":
+        git("checkout", "-q", "--detach", new, cwd=root)
+    cut(3)
+    change = {
+        "back": partial(_server.check_out_exactly, ctx, base, new, remove_added=True),
+        "to a release": partial(_server.check_out, ctx, new, base),
+    }[way]
+    with pytest.raises(killed):
+        change()
+    let_the_locks_go(root)
+    marker = root / ".git" / _server.CHECKOUT_MARKER
+
+    (root / ".git" / "index").unlink()
+    (root / ".git" / "index.lock").unlink()
+    git("checkout", "-q", "--force", "--detach", marker.read_text().split()[0], cwd=root)
+    marker.unlink()
+
+    ran = run_entry(root)
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"{BASE} gone\n", "")
+    assert git("diff", "HEAD", "--name-only", cwd=root) == ""
 
 
 def test_a_way_back_from_a_third_release_is_finished(releases, repo_root, cut, killed, ctx):
