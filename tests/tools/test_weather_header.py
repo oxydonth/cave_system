@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.golden_files import golden_dashboard
 from tests.tools.parts import home_cards, other_sections
 from tools import dashboard_texts
 from tools.render_dashboard import (
@@ -71,7 +72,7 @@ def test_a_home_without_either_key_gets_the_dashboard_it_got_before(
     data = _data(home)
     assert "outdoor_temperature" not in data
     assert "summer" not in data
-    golden = (GOLDEN / home / "dashboard.yaml").read_text(encoding="utf-8")
+    golden = golden_dashboard(home)
     costs = GOLDEN / home / "costs.yaml"
     source = tmp_path / "heating.yaml"
     source.write_text(

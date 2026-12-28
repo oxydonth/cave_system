@@ -3,12 +3,9 @@ the key ``lived_in``, the automations made of it and the lines on the dashboard.
 automations do in a running Home Assistant: tests/packages/test_lived_in_ha.py. These tests do not
 use Home Assistant.
 
-After changing the generator on purpose, rewrite the golden file and review the diff in Git::
-
-    UPDATE_GOLDEN=1 uv run pytest tests/tools/test_lived_in.py
+The automations of the golden home ``golden/lived_in`` are compared by ``test_golden.py``.
 """
 
-import os
 from pathlib import Path
 from typing import Any
 
@@ -163,16 +160,6 @@ def generated(data: dict[str, Any]) -> list[dict[str, Any]]:
     text = lamps.render_automations(lamps.automations(lamps.parse(data, heating())))
     loaded: list[dict[str, Any]] = yaml.safe_load(text)
     return loaded
-
-
-def test_the_automations_are_the_reviewed_ones() -> None:
-    [(name, actual)] = automation_files(GOLDEN / "heating.yaml", GOLDEN / "lamps.yaml").items()
-    golden = GOLDEN / "automations.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-
-    assert name == "lamps.yaml"
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 def test_the_two_of_a_lamp_come_after_dusk_and_change_nothing_else() -> None:

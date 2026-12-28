@@ -2,8 +2,8 @@
 
 The golden home ``tests/tools/golden/insights/`` has a window contact in the living room, the
 bathroom thermostat's own window detection under ``window_detection``, no window source in the
-bedroom and a costs view; its ``dashboard.yaml`` is checked with the other golden files in
-test_render_dashboard.py. The table's template is rendered in tests/tools/templates.
+bedroom and a costs view; its dashboard is checked with the other golden files in
+test_golden.py. The table's template is rendered in tests/tools/templates.
 """
 
 from __future__ import annotations

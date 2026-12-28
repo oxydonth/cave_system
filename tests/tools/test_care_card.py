@@ -1,10 +1,9 @@
 """Care by use on the generated dashboard (work package 93, concept section 17.3).
 
-Golden files in ``tests/tools/golden/care/``; rewrite ``dashboard.yaml`` after a deliberate change
-with ``UPDATE_GOLDEN=1 uv run pytest tests/tools/test_care_card.py`` and review the diff.
+Golden files in ``tests/tools/golden/care/``, compared by ``test_golden.py``
+(``golden_files.py`` says how they are stored and rewritten).
 """
 
-import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -16,7 +15,6 @@ from homeassistant.helpers.template import Template
 
 from tools.render_dashboard import (
     DashboardError,
-    check_dashboard,
     render_file,
     render_wall_file,
 )
@@ -50,15 +48,6 @@ def view(text: str, path: str) -> dict[str, Any]:
     (found,) = (v for v in yaml.safe_load(text)["views"] if v["path"] == path)
     result: dict[str, Any] = found
     return result
-
-
-def test_output_matches_the_golden_file() -> None:
-    actual = build()
-    golden = HOME / "dashboard.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
-    check_dashboard(yaml.safe_load(actual))
 
 
 def test_each_done_asks_first_on_tap_and_on_icon_tap() -> None:

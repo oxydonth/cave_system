@@ -1,14 +1,12 @@
 """The day's appointments on the generated dashboards, and the automation that asks the calendars
 (concept sections 6 and 24.3).
 
-Golden files in ``tests/tools/golden_appointments/``. Rewrite them after a deliberate change with
-``UPDATE_GOLDEN=1 uv run pytest tests/tools/test_appointments_card.py`` and review the diff. The
+Golden files in ``tests/tools/golden_appointments/``, compared by ``test_golden.py``
+(``golden_files.py`` says how to rewrite them). The
 templates are rendered by Home Assistant's own engine. Invented home; no calendar is asked.
 """
 
-import os
 from datetime import timedelta
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -56,23 +54,6 @@ def wall(household: Path) -> dict[str, Any]:
 
 def made(household: Path | None) -> dict[str, str]:
     return automation_files(HEATING, None, household=household)
-
-
-@pytest.mark.parametrize(
-    ("name", "render"),
-    [
-        ("dashboard.yaml", render_file),
-        ("wall.yaml", render_wall_file),
-        ("neon.yaml", partial(render_wall_file, look=NEON)),
-        ("automations.yaml", lambda _, household: made(household)["household.yaml"]),
-    ],
-)
-def test_output_matches_the_golden_file(name: str, render: Any) -> None:
-    actual = render(HEATING, household=HOUSEHOLD)
-    golden = HOME / name
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 def test_the_tile_and_the_page() -> None:

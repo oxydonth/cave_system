@@ -3,7 +3,7 @@
 Generated only while ``holiday`` is in ``heating.yaml`` (a mapping, also an empty one), at the end
 of the home's section: its heading, the tile of ``sensor.cave_holiday``, the holiday in words and
 the rows that set it. Every golden home is without it and renders as before;
-``test_render_dashboard.py`` compares all of them. These tests do not use Home Assistant; the
+``test_golden.py`` compares all of them. These tests do not use Home Assistant; the
 text's template is rendered in one in ``templates/test_holiday_template.py``.
 """
 
@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.golden_files import golden_dashboard
 from tests.tools.parts import home_cards, other_sections, start_cards
 from tools.render_dashboard import (
     HOLIDAY_ROWS,
@@ -51,7 +52,7 @@ def test_no_golden_home_has_the_card_and_each_renders_as_before(home: str) -> No
     data = _data(home)
     assert "holiday" not in data
     costs = GOLDEN / home / "costs.yaml"
-    golden = (GOLDEN / home / "dashboard.yaml").read_text(encoding="utf-8")
+    golden = golden_dashboard(home)
     rendered = render_file(GOLDEN / home / "heating.yaml", costs if costs.is_file() else None)
     assert rendered == golden
     assert not [entity for entity in ENTITIES if entity in golden]

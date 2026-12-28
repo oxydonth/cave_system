@@ -1,12 +1,10 @@
 """The laundry's card on the generated dashboard (concept sections 6 and 17).
 
-Golden files in ``tests/tools/golden/laundry/``: ``heating.yaml`` and ``laundry.yaml`` are the
-input, ``dashboard.yaml`` the expected output. Rewrite them after a deliberate change with
-``UPDATE_GOLDEN=1 uv run pytest tests/tools/test_laundry_card.py`` and review the diff.
+Golden files in ``tests/tools/golden/laundry/``, compared by ``test_golden.py``
+(``golden_files.py`` says how they are stored and rewritten).
 These tests do not use Home Assistant.
 """
 
-import os
 from pathlib import Path
 from typing import Any
 
@@ -33,14 +31,6 @@ def laundry_cards(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
             cards: list[dict[str, Any]] = section["cards"]
             return cards
     return []
-
-
-def test_output_matches_the_golden_file() -> None:
-    actual = render_file(HOME / "heating.yaml", laundry=HOME / "laundry.yaml")
-    golden = HOME / "dashboard.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 def test_without_laundry_there_is_no_card() -> None:
