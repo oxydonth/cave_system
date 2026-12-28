@@ -668,14 +668,14 @@ def _all_used_types() -> set[tuple[str, str]]:
                 used.update(("card", card["type"]) for card in shown["cards"])
         (month,) = yaml.safe_load(rendered_month(home))["views"]
         used.update(("card", card["type"]) for card in month["cards"])
-    # The TV's cards are pinned in golden_tv/ (test_tv.py), beside the golden homes.
+    # The TV's cards are pinned in golden_tv/, beside the golden homes.
     tv = GOLDEN.parent / "golden_tv"
     used.update(_walk_types(yaml.safe_load(render_file(tv / "heating.yaml", tv=tv / "tv.yaml"))))
-    # The shopping list's card is pinned in golden_household/ (test_shopping_card.py).
+    # The shopping list's card is pinned in golden_household/.
     home_dir = GOLDEN.parent / "golden_household"
     listed = render_file(home_dir / "heating.yaml", household=home_dir / "household.yaml")
     used.update(_walk_types(yaml.safe_load(listed)))
-    # And the calendar card in golden_appointments/ (test_appointments_card.py).
+    # And the calendar card in golden_appointments/.
     days = GOLDEN.parent / "golden_appointments"
     shown = render_file(days / "heating.yaml", household=days / "household.yaml")
     used.update(_walk_types(yaml.safe_load(shown)))

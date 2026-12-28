@@ -2,9 +2,9 @@
 # tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
 against: one_room
 changes:
-- after: 'rooms: section'
+- after: 'rooms: section Who is home'
   without:
-  - 'rooms: card markdown words.get'
+  - 'rooms: card markdown binary_sensor.cave_office_problem'
   with:
   - card:
       type: markdown
@@ -75,7 +75,7 @@ changes:
         - condition: numeric_state
           entity: sensor.cave_attention_unavailable
           above: 0
-- after: 'rooms: section #2'
+- after: 'rooms: section Rooms'
   without:
   - 'rooms: card heading Rooms'
   - 'rooms: card tile climate.cave_office'
@@ -85,7 +85,7 @@ changes:
       content: |
         No rooms are configured yet. Describe them in `cave/heating.yaml` and run
         `./cave apply`; this dashboard is generated again from that file.
-- after: 'rooms: section #3'
+- after: 'rooms: section'
   without:
   - 'rooms: card markdown'
   with:
@@ -100,24 +100,24 @@ changes:
         navigation_path: /cave-heating/more
 - after: 'more: card tile number.cave_away_temperature'
   without:
-  - 'more: section #3'
+  - 'more: section #2'
   - 'more: card history-graph Temperatures, 24 hours'
   with: []
 - after: 'maintenance: card heading Rooms needing attention'
   without:
-  - 'maintenance: card markdown words.get #2'
-  - 'maintenance: section #4'
+  - 'maintenance: card markdown binary_sensor.cave_office_problem'
+  - 'maintenance: section Thermostat link losses, 7 days'
   - 'maintenance: card heading Thermostat link losses, 7 days'
   - 'maintenance: card entities sensor.cave_office_link_losses'
   - 'room-office: view room-office'
-  - 'room-office: section'
+  - 'room-office: section Office'
   - 'room-office: card heading Office'
   - 'room-office: card thermostat climate.cave_office'
   - 'room-office: card entities sensor.cave_office_reason'
   - 'room-office: card history-graph climate.cave_office'
-  - 'room-office: section #2'
+  - 'room-office: section Warm up now'
   - 'room-office: card heading Warm up now'
-  - 'room-office: card entities climate.cave_office'
+  - 'room-office: card entities'
   with:
   - card:
       type: markdown

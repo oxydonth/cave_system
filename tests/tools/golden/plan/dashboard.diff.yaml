@@ -2,9 +2,9 @@
 # tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
 against: every_feature
 changes:
-- after: 'rooms: section'
+- after: 'rooms: section Who is home'
   without:
-  - 'rooms: card markdown words.get'
+  - 'rooms: card markdown binary_sensor.cave_kitchen_problem'
   with:
   - card:
       type: markdown
@@ -122,8 +122,8 @@ changes:
   - 'rooms: card tile light.hall_lamp'
   - 'rooms: card tile input_button.cave_everything_off'
   - 'rooms: card tile input_button.cave_good_night'
-  - 'rooms: card markdown switch.kitchen_lamp'
-  - 'rooms: card markdown'
+  - 'rooms: card markdown #2'
+  - 'rooms: card markdown #3'
   with:
   - card:
       type: tile
@@ -195,12 +195,12 @@ changes:
         {%- if ns.lost %} Not reachable: {{
           ns.lost | join(', ') }}.{% endif %}
       text_only: true
-- after: 'rooms: section #4'
+- after: 'rooms: section'
   without:
   - 'rooms: card tile cover.cave_garage_door'
   - 'rooms: card tile climate.cave_cooling_study'
   - 'rooms: card tile sensor.cave_laundry_washing_machine'
-  - 'rooms: card markdown #2'
+  - 'rooms: card markdown #4'
   - 'costs: view costs'
   with:
   - card:
@@ -260,39 +260,39 @@ changes:
         - condition: state
           entity: switch.cellar_detection
           state: 'on'
-- after: 'costs: section'
+- after: 'costs: section Enter a reading'
   without:
   - 'costs: card heading Enter a reading'
   - 'costs: card markdown'
   - 'costs: card entities select.cave_costs_reading_radiator'
-  - 'costs: section #2'
+  - 'costs: section Allocators'
   - 'costs: card heading Allocators'
-  - 'costs: card markdown value.strftime'
+  - 'costs: card markdown sensor.cave_costs_kitchen_wall_reading'
   - 'costs: card markdown #2'
-  - 'costs: section #3'
+  - 'costs: section Units'
   - 'costs: card heading Units'
   - 'costs: card markdown sensor.cave_costs_home_units_last_month'
   - 'costs: card statistics-graph Units read per month'
   - 'costs: card statistic cave_costs:kitchen_wall_units'
   - 'costs: card statistic cave_costs:study_wall_units'
-  - 'costs: section #4'
+  - 'costs: section Two weeks'
   - 'costs: card heading Two weeks'
   - 'costs: card entities date.cave_costs_week_a'
-  - 'costs: card markdown value.strftime #2'
-  - 'costs: section #5'
+  - 'costs: card markdown sensor.cave_costs_week_comparison'
+  - 'costs: section Euros'
   - 'costs: card heading Euros'
-  - 'costs: card markdown words.get'
-  - 'costs: section #6'
+  - 'costs: card markdown sensor.cave_costs_home_cost_last_month'
+  - 'costs: section Days and weeks'
   - 'costs: card heading Days and weeks'
-  - 'costs: card markdown words.get #2'
-  - 'costs: section #7'
+  - 'costs: card markdown sensor.cave_costs_home_units_today'
+  - 'costs: section Calculator'
   - 'costs: card heading Calculator'
   - 'costs: card markdown #3'
   - 'costs: card entities select.cave_costs_calculator_room'
-  - 'costs: card markdown words.get #3'
-  - 'costs: section #8'
+  - 'costs: card markdown sensor.cave_costs_calculator'
+  - 'costs: section Bills'
   - 'costs: card heading Bills'
-  - 'costs: card markdown value.strftime #3'
+  - 'costs: card markdown sensor.cave_costs_bill_check'
   with:
   - card:
       type: tile
@@ -561,10 +561,10 @@ changes:
       theme_mode: auto
       grid_options:
         columns: full
-- after: 'more: section #3'
+- after: 'more: section Week plan'
   without:
   - 'more: card heading Week plan'
-  - 'more: card markdown words.get'
+  - 'more: card markdown sensor.cave_kitchen_reason'
   with:
   - card:
       type: heading
@@ -632,14 +632,14 @@ changes:
           #}{{ ', ' ~ cave_number(s.attributes.energy) ~ ' kWh' }}
           {%- endif %})
           {%- endif %}
-- after: 'more: section #4'
+- after: 'more: section Garage door'
   without:
   - 'more: card heading Garage door'
   - 'more: card markdown #2'
   - 'more: card tile cover.cave_garage_door'
   - 'more: card tile cover.cave_garage_door #2'
   - 'more: card tile button.cave_garage_clear_problem'
-  - 'more: card markdown binary_sensor.cave_garage_problem'
+  - 'more: card markdown #3'
   with:
   - card:
       type: heading
@@ -705,18 +705,18 @@ changes:
         Not an alarm system: without power, internet or the camera maker's servers it sees {#
         #}nothing and says nothing.
       text_only: true
-- after: 'more: section #5'
+- after: 'more: section Cooling: Study'
   without:
   - 'more: card heading Cooling: Study'
   - 'more: card thermostat climate.cave_cooling_study'
-  - 'more: card markdown value.strftime'
+  - 'more: card markdown #4'
   - 'more: card entities sensor.cave_cooling_study_reason'
-  - 'more: section #6'
+  - 'more: section Laundry'
   - 'more: card heading Laundry'
   - 'more: card tile sensor.cave_laundry_washing_machine'
   - 'more: card tile button.cave_laundry_washing_machine_emptied'
-  - 'more: card markdown words.get #2'
-  - 'more: section #7'
+  - 'more: card markdown #5'
+  - 'more: section #2'
   - 'more: card history-graph Temperatures, 24 hours'
   with:
   - card:
@@ -731,7 +731,7 @@ changes:
       - sensor.cave_outdoor_temperature
 - after: 'maintenance: card heading Rooms needing attention'
   without:
-  - 'maintenance: card markdown words.get #2'
+  - 'maintenance: card markdown binary_sensor.cave_kitchen_problem'
   with:
   - card:
       type: markdown
@@ -798,7 +798,7 @@ changes:
   without:
   - 'room-kitchen: card entities sensor.cave_kitchen_reason'
   - 'room-kitchen: card history-graph climate.cave_kitchen'
-  - 'room-kitchen: section #2'
+  - 'room-kitchen: section Lamps'
   - 'room-kitchen: card heading Lamps'
   - 'room-kitchen: card tile switch.kitchen_lamp'
   with:
@@ -829,12 +829,12 @@ changes:
       entities:
       - climate.cave_kitchen
       - sensor.kitchen_humidity
-- after: 'room-kitchen: card entities climate.cave_kitchen'
+- after: 'room-kitchen: card entities'
   without:
   - 'room-kitchen: card heading Week plan'
-  - 'room-kitchen: card markdown words.get'
+  - 'room-kitchen: card markdown sensor.cave_kitchen_reason'
   with: []
-- after: 'room-study: section #2'
+- after: 'room-study: section Warm up now'
   without: []
   with:
   - card:
@@ -857,7 +857,7 @@ changes:
   - section:
       type: grid
       cards: []
-- after: 'room-study: card entities climate.cave_study'
+- after: 'room-study: card entities'
   without: []
   with:
   - view:

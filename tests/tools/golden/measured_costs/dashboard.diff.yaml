@@ -24,9 +24,9 @@ changes:
         action: more-info
       grid_options:
         columns: full
-- after: 'rooms: section #3'
+- after: 'rooms: section'
   without:
-  - 'rooms: card markdown'
+  - 'rooms: card markdown #2'
   with:
   - card:
       type: tile
@@ -137,7 +137,7 @@ changes:
       tap_action:
         action: navigate
         navigation_path: /cave-heating/more
-- after: 'costs: section #7'
+- after: 'costs: section Calculator'
   without: []
   with:
   - card:
@@ -327,7 +327,7 @@ changes:
         #}the counter compared with a meter (`cooling.verified`).
 - after: 'costs: card entities select.cave_costs_calculator_room'
   without:
-  - 'costs: card markdown words.get #3'
+  - 'costs: card markdown sensor.cave_costs_calculator'
   with:
   - card:
       type: markdown
@@ -790,18 +790,18 @@ changes:
 - after: 'maintenance: card entities sensor.cave_living_room_link_losses'
   without:
   - 'insights: view insights'
-  - 'insights: section'
+  - 'insights: section Called for heat'
   - 'insights: card heading Called for heat'
   - 'insights: card statistics-graph Hours per day and room'
-  - 'insights: section #2'
+  - 'insights: section Windows open'
   - 'insights: card heading Windows open'
   - 'insights: card statistics-graph Hours per day and room #2'
-  - 'insights: section #3'
+  - 'insights: section Last days'
   - 'insights: card heading Last days'
-  - 'insights: card markdown sensor.cave_'
+  - 'insights: card markdown sensor.cave_living_room_heat_call_time'
   - 'insights: card markdown'
   with: []
-- after: 'room-living_room: section'
+- after: 'room-living_room: section Wohnzimmer'
   without:
   - 'room-living_room: card heading Wohnzimmer'
   with:
@@ -834,7 +834,7 @@ changes:
         name:
           type: entity
       - schedule.living_room_heating
-- after: 'room-living_room: card entities climate.cave_living_room'
+- after: 'room-living_room: card entities'
   without: []
   with:
   - card:
@@ -919,7 +919,7 @@ changes:
         name:
           type: entity
       - schedule.bedroom_heating
-- after: 'room-bedroom: card entities climate.cave_bedroom'
+- after: 'room-bedroom: card entities'
   without: []
   with:
   - card:
@@ -1004,7 +1004,7 @@ changes:
         name:
           type: entity
       - schedule.bathroom_heating
-- after: 'room-bathroom: card entities climate.cave_bathroom'
+- after: 'room-bathroom: card entities'
   without: []
   with:
   - card:

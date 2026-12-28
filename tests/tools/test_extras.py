@@ -573,7 +573,7 @@ def test_a_second_run_writes_nothing(tmp_path: Path) -> None:
     assert after.st_mode & 0o777 == 0o644
 
 
-# --- Golden files, and where the page is ---------------------------------------------------------
+# --- Where the page is, and when it is made ------------------------------------------------------
 
 
 def test_only_administrators_get_the_page_and_no_other_page_names_it(tmp_path: Path) -> None:

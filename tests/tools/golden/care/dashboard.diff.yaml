@@ -2,9 +2,9 @@
 # tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
 against: cooling
 changes:
-- after: 'rooms: section'
+- after: 'rooms: section Who is home'
   without:
-  - 'rooms: card markdown words.get'
+  - 'rooms: card markdown binary_sensor.cave_office_problem'
   with:
   - card:
       type: markdown
@@ -252,11 +252,11 @@ changes:
           text: Is it done? The count begins at zero again.
       hold_action:
         action: none
-- after: 'more: section #4'
+- after: 'more: section Cooling: Dachboden'
   without:
   - 'more: card heading Cooling: Dachboden'
   - 'more: card thermostat climate.cave_cooling_attic'
-  - 'more: card markdown value.strftime #2'
+  - 'more: card markdown #3'
   - 'more: card entities sensor.cave_cooling_attic_reason'
   with:
   - card:
@@ -417,7 +417,7 @@ changes:
           #}{{ ', ' ~ cave_number(s.attributes.energy) ~ ' kWh' }}
           {%- endif %})
           {%- endif %}
-- after: 'more: section #5'
+- after: 'more: section #2'
   without:
   - 'more: card history-graph Temperatures, 24 hours'
   with:
@@ -429,7 +429,7 @@ changes:
       - sensor.cave_bedroom_temperature
 - after: 'maintenance: card heading Rooms needing attention'
   without:
-  - 'maintenance: card markdown words.get #2'
+  - 'maintenance: card markdown binary_sensor.cave_office_problem'
   with:
   - card:
       type: markdown
@@ -492,17 +492,17 @@ changes:
       back_path: /cave-heating/rooms
       type: sections
       sections: []
-- after: 'room-office: section'
+- after: 'room-office: section Office'
   without:
   - 'room-office: card heading Office'
   - 'room-office: card thermostat climate.cave_office'
   - 'room-office: card entities sensor.cave_office_reason'
   - 'room-office: card history-graph climate.cave_office'
-  - 'room-office: section #2'
+  - 'room-office: section Warm up now'
   - 'room-office: card heading Warm up now'
-  - 'room-office: card entities climate.cave_office'
+  - 'room-office: card entities'
   - 'room-bedroom: view room-bedroom'
-  - 'room-bedroom: section'
+  - 'room-bedroom: section Schlafzimmer'
   - 'room-bedroom: card heading Schlafzimmer'
   with:
   - card:

@@ -2,9 +2,9 @@
 # tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
 against: demo_home
 changes:
-- after: 'rooms: section'
+- after: 'rooms: section Who is home'
   without:
-  - 'rooms: card markdown words.get'
+  - 'rooms: card markdown binary_sensor.cave_living_room_problem'
   - 'rooms: card heading Who is home'
   with:
   - card:
@@ -235,7 +235,7 @@ changes:
         action: more-info
       grid_options:
         columns: full
-- after: 'rooms: section #3'
+- after: 'rooms: section'
   without:
   - 'rooms: card markdown'
   with:
@@ -256,7 +256,7 @@ changes:
       entity: switch.cave_preheat
       name:
         type: entity
-- after: 'more: section #3'
+- after: 'more: section #2'
   without:
   - 'more: card history-graph Temperatures, 24 hours'
   with:
@@ -341,7 +341,7 @@ changes:
       - sensor.cave_bathroom_temperature
 - after: 'maintenance: card heading Rooms needing attention'
   without:
-  - 'maintenance: card markdown words.get #2'
+  - 'maintenance: card markdown binary_sensor.cave_living_room_problem'
   with:
   - card:
       type: markdown
@@ -408,7 +408,7 @@ changes:
         name: Schlafzimmer
       - entity: sensor.cave_bathroom_link_losses
         name: Bad
-- after: 'room-living_room: section'
+- after: 'room-living_room: section Wohnzimmer'
   without:
   - 'room-living_room: card heading Wohnzimmer'
   with:
@@ -451,7 +451,7 @@ changes:
       entities:
       - climate.cave_living_room
       - sensor.wohnzimmer_temperature
-- after: 'room-living_room: card entities climate.cave_living_room'
+- after: 'room-living_room: card entities'
   without: []
   with:
   - card:
@@ -692,7 +692,7 @@ changes:
         With pre-heat on, a room may start to warm up earlier.
       entity_id:
       - sensor.cave_kitchen_reason
-- after: 'room-bedroom: section'
+- after: 'room-bedroom: section Schlafzimmer'
   without:
   - 'room-bedroom: card heading Schlafzimmer'
   with:
@@ -731,7 +731,7 @@ changes:
       hours_to_show: 24
       entities:
       - climate.cave_bedroom
-- after: 'room-bedroom: card entities climate.cave_bedroom'
+- after: 'room-bedroom: card entities'
   without: []
   with:
   - card:

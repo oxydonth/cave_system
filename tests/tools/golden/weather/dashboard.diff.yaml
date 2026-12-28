@@ -2,7 +2,7 @@
 # tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
 against: one_room
 changes:
-- after: 'rooms: card markdown words.get'
+- after: 'rooms: card markdown binary_sensor.cave_office_problem'
   without:
   - 'rooms: card heading Who is home'
   with:
@@ -146,7 +146,7 @@ changes:
         {{ ns.lines | join('\n\n') }}
       entity_id:
       - sensor.cave_season
-- after: 'more: section #3'
+- after: 'more: section #2'
   without:
   - 'more: card history-graph Temperatures, 24 hours'
   with:

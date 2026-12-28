@@ -2,9 +2,9 @@
 # tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
 against: demo_home
 changes:
-- after: 'rooms: section'
+- after: 'rooms: section Who is home'
   without:
-  - 'rooms: card markdown words.get'
+  - 'rooms: card markdown binary_sensor.cave_living_room_problem'
   - 'rooms: card heading Who is home'
   with:
   - card:
@@ -300,7 +300,7 @@ changes:
         - {{ "Button 1: Living room lamp" }}
         - {{ "Button 2: Winter garden lamp" }}
         - {{ "Button 2, long press: Living room lamp" }}
-- after: 'more: section #3'
+- after: 'more: section #2'
   without:
   - 'more: card history-graph Temperatures, 24 hours'
   with:
@@ -314,7 +314,7 @@ changes:
       - sensor.cellar_temperature
 - after: 'maintenance: card heading Rooms needing attention'
   without:
-  - 'maintenance: card markdown words.get #2'
+  - 'maintenance: card markdown binary_sensor.cave_living_room_problem'
   with:
   - card:
       type: markdown
@@ -381,7 +381,7 @@ changes:
       back_path: /cave-heating/rooms
       type: sections
       sections: []
-- after: 'room-living_room: section'
+- after: 'room-living_room: section Wohnzimmer'
   without:
   - 'room-living_room: card heading Wohnzimmer'
   with:
@@ -439,7 +439,7 @@ changes:
         action: more-info
       double_tap_action:
         action: none
-- after: 'room-living_room: card entities climate.cave_living_room'
+- after: 'room-living_room: card entities'
   without:
   - 'room-bedroom: view room-bedroom'
   with:
@@ -450,7 +450,7 @@ changes:
       back_path: /cave-heating/rooms
       type: sections
       sections: []
-- after: 'room-bedroom: section'
+- after: 'room-bedroom: section Schlafzimmer'
   without:
   - 'room-bedroom: card heading Schlafzimmer'
   with:
@@ -488,15 +488,15 @@ changes:
       hours_to_show: 24
       entities:
       - climate.cave_bedroom
-- after: 'room-bedroom: card entities climate.cave_bedroom'
+- after: 'room-bedroom: card entities'
   without:
   - 'room-bathroom: view room-bathroom'
-  - 'room-bathroom: section'
+  - 'room-bathroom: section Bad'
   - 'room-bathroom: card heading Bad'
   - 'room-bathroom: card thermostat climate.cave_bathroom'
   - 'room-bathroom: card entities sensor.cave_bathroom_reason'
   - 'room-bathroom: card history-graph climate.cave_bathroom'
-  - 'room-bathroom: section #2'
+  - 'room-bathroom: section Warm up now'
   - 'room-bathroom: card heading Warm up now'
-  - 'room-bathroom: card entities climate.cave_bathroom'
+  - 'room-bathroom: card entities'
   with: []

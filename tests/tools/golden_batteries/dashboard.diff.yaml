@@ -2,7 +2,7 @@
 # tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
 against: one_room
 changes:
-- after: 'maintenance: card markdown words.get'
+- after: 'maintenance: card markdown'
   without: []
   with:
   - card:

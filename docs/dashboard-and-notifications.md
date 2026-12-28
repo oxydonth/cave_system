@@ -1008,8 +1008,10 @@ Most cards of a dashboard are the same in every home, so only `every_feature` (a
 `dashboard.diff.yaml`: the home it stands against (`against`) and the `changes` to that home's
 dashboard. Each change names the part it follows (`after`), the parts of the other dashboard it
 leaves out (`without`) and the parts it puts there (`with`), in full. The test puts both together
-into the home's whole dashboard and compares that. So a new card that all homes get changes the
-whole files only, and a diff changes when what its home has of its own changes.
+into the home's whole dashboard and compares that. So a new card that all homes get usually
+changes the whole files only. A diff changes with what its home has of its own, and also when a new
+part lands right before such a thing, or a part it follows or leaves out is renamed. The update
+writes every diff anew: after a merge conflict in one, run it.
 
 A new golden home needs an entry in `golden_files.py`: in `BASES` the home whose dashboard is
 nearest to it, and in `_OTHER_FILES` what else it pins. Give a home a whole dashboard only with a

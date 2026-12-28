@@ -2,9 +2,9 @@
 # tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
 against: no_rooms
 changes:
-- after: 'rooms: section'
+- after: 'rooms: section Who is home'
   without:
-  - 'rooms: card markdown words.get'
+  - 'rooms: card markdown sensor.cave_attention_battery'
   with:
   - card:
       type: markdown
@@ -80,9 +80,9 @@ changes:
         - condition: numeric_state
           entity: sensor.cave_attention_unavailable
           above: 0
-- after: 'rooms: section #2'
+- after: 'rooms: section'
   without:
-  - 'rooms: card markdown heating.yaml'
+  - 'rooms: card markdown'
   with:
   - card:
       type: heading
@@ -113,9 +113,9 @@ changes:
       type: tile
       entity: sensor.cellar_humidity
       name: Humidity
-- after: 'rooms: section #3'
+- after: 'rooms: section #2'
   without:
-  - 'rooms: card markdown'
+  - 'rooms: card markdown #2'
   with:
   - card:
       type: markdown
@@ -185,7 +185,7 @@ changes:
       - sensor.cave_outdoor_temperature
 - after: 'maintenance: card heading Rooms needing attention'
   without:
-  - 'maintenance: card markdown'
+  - 'maintenance: card markdown #3'
   with:
   - card:
       type: markdown

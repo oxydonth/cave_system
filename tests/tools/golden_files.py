@@ -7,7 +7,11 @@ A dashboard repeats most of its cards from home to home, so only a few homes (``
 the whole ``dashboard.yaml``. Every other home has ``dashboard.diff.yaml``: the home it stands
 against (``BASES``) and what differs from that home's dashboard, so the views, sections and cards
 it exists for and those it lacks. ``golden_dashboard`` puts the two together again into the
-home's whole dashboard, byte for byte, so nothing is compared less than with a whole file.
+home's whole dashboard, which is compared byte for byte.
+
+The generator's own YAML writer writes that rebuilt text, so a fault in the writer would be on
+both sides. ``test_golden.py`` therefore also compares, for every home, what the generator built
+with what reads back from what it wrote.
 
 ``test_golden.py`` compares every file named here. After changing the generator on purpose::
 
@@ -21,7 +25,6 @@ dashboard is nearest to it). A new home in ``WHOLE`` needs a reason.
 
 import difflib
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -158,17 +161,25 @@ class OutOfDate(Exception):
     """A ``dashboard.diff.yaml`` that does not fit the dashboard it stands against."""
 
 
-def _label(kind: str, content: dict[str, Any]) -> str:
-    """What a card is, without what a change inside it would alter: its type with its heading,
-    entity or title, else the first entity it names."""
-    if kind not in ("card", "panel"):
+def _label(kind: str, content: dict[str, Any], cards: list[dict[str, Any]]) -> str:
+    """What a part is, without what a change inside it would alter: a view by its path, a section
+    by its first heading (``cards``), a card by its type with its heading, entity or title, else
+    the first entity it shows or follows."""
+    if kind == "view":
         return str(content.get("path", ""))
-    for name in ("heading", "entity", "title", "path"):
-        if isinstance(content.get(name), str):
-            return f"{content['type']} {content[name]}"
-    rows = content.get("entities") or [content.get("content", "")]
-    named = re.search(r"\b[a-z_]+\.[a-z0-9_]+", json.dumps(rows[0]))
-    return f"{content['type']} {named.group(0) if named else ''}".strip()
+    if kind == "section":
+        return str(next((card["heading"] for card in cards if card["type"] == "heading"), ""))
+    if kind == "top":
+        return ""
+    for name in ("heading", "entity", "title", "path", "entity_id", "entities"):
+        value = content.get(name)
+        if isinstance(value, list) and value:
+            value = value[0]
+        if isinstance(value, dict):
+            value = value.get("entity")
+        if isinstance(value, str):
+            return f"{content['type']} {value}"
+    return str(content["type"])
 
 
 def parts(text: str) -> list[Part]:
@@ -179,8 +190,8 @@ def parts(text: str) -> list[Part]:
     seen: dict[str, int] = {}
     path = ""
 
-    def add(kind: str, content: dict[str, Any]) -> None:
-        key = f"{path}: {kind} {_label(kind, content)}".strip()
+    def add(kind: str, content: dict[str, Any], cards: list[dict[str, Any]] | None = None) -> None:
+        key = f"{path}: {kind} {_label(kind, content, cards or [])}".strip()
         seen[key] = seen.get(key, 0) + 1
         found.append((key if seen[key] == 1 else f"{key} #{seen[key]}", kind, content))
 
@@ -189,7 +200,7 @@ def parts(text: str) -> list[Part]:
         path = view["path"]
         add("view", {name: [] if name in ("sections", "cards") else v for name, v in view.items()})
         for section in view.get("sections", []):
-            add("section", {**section, "cards": []})
+            add("section", {**section, "cards": []}, section["cards"])
             for card in section["cards"]:
                 add("card", card)
         for card in view.get("cards", []):
@@ -241,14 +252,23 @@ def diff(base_home: str, base: str, text: str) -> str:
     return render({"against": base_home, "changes": changes}, header)
 
 
-def apply(base: str, changes: str) -> str:
-    """The dashboard that the ``dashboard.diff.yaml`` ``changes`` makes of the dashboard
-    ``base``."""
+def apply(base_home: str, base: str, changes: str) -> str:
+    """The dashboard that the ``dashboard.diff.yaml`` ``changes`` makes of ``base``, the
+    dashboard of ``base_home``. A diff that is not that, or cannot be read, is ``OutOfDate``."""
+    try:
+        return _apply(base_home, base, yaml.safe_load(changes))
+    except (yaml.YAMLError, AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
+        raise OutOfDate(f"the diff cannot be read ({type(error).__name__})") from error
+
+
+def _apply(base_home: str, base: str, diff_file: Any) -> str:
+    if diff_file["against"] != base_home:
+        raise OutOfDate(f"the diff is against {diff_file['against']!r}, BASES says {base_home!r}")
     old = parts(base)
     at = {key: index for index, (key, _, _) in enumerate(old)}
     result: list[tuple[str, dict[str, Any]]] = []
     done = 0
-    for change in yaml.safe_load(changes)["changes"]:
+    for change in diff_file["changes"]:
         after = change["after"]
         if after is not None and after not in at:
             raise OutOfDate(f"the other dashboard has no {after!r}")
@@ -268,4 +288,4 @@ def golden_dashboard(home: str) -> str:
     text = (folder(home) / dashboard_file(home)).read_text(encoding="utf-8")
     if home in WHOLE:
         return text
-    return apply(golden_dashboard(BASES[home]), text)
+    return apply(BASES[home], golden_dashboard(BASES[home]), text)

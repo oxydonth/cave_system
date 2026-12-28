@@ -8,8 +8,10 @@ use Home Assistant.
 """
 
 import difflib
+import json
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -27,6 +29,7 @@ from tests.tools.golden_files import (
     golden_dashboard,
     render_golden,
 )
+from tools import render_dashboard
 from tools.render_dashboard import check_dashboard
 
 UPDATE = "UPDATE_GOLDEN"
@@ -57,16 +60,11 @@ def _update(home: str, file: str, actual: str) -> None:
     if file != DIFF_FILE:
         path.write_text(actual, encoding="utf-8")
         return
-    # Against what the other home gets today, so that the order of the tests does not matter.
+    # Against what the other home gets today, so that the order of the tests does not matter. The
+    # old diff is not read: it may hold a merge conflict, or changes that no longer are any.
     base = render_golden(BASES[home], golden_files.WHOLE_FILE)
-    if path.is_file():
-        try:
-            if golden_files.apply(base, path.read_text(encoding="utf-8")) == actual:
-                return  # still right: no rewriting for another alignment
-        except golden_files.OutOfDate:
-            pass
     changes = golden_files.diff(BASES[home], base, actual)
-    assert golden_files.apply(base, changes) == actual
+    assert golden_files.apply(BASES[home], base, changes) == actual
     path.write_text(changes, encoding="utf-8")
 
 
@@ -92,9 +90,25 @@ def test_the_generator_makes_the_golden_file(home: str, file: str) -> None:
 
 
 @pytest.mark.parametrize("home", DASHBOARD_HOMES)
-def test_the_dashboard_of_every_golden_home_passes_the_check(home: str) -> None:
-    """The check of cards and options that the generator runs before it writes."""
+def test_every_golden_dashboard_is_written_as_built_and_passes_the_check(
+    home: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What reads back from the written text is what was built, to the type and the order: the
+    golden comparison cannot see a fault of the writer, which writes both its sides. And the
+    check of cards and options that the generator runs before it writes finds nothing."""
+    built: list[dict[str, Any]] = []
+    build = render_dashboard.build_dashboard
+
+    def capture(*args: Any) -> dict[str, Any]:
+        built.append(build(*args))
+        return built[-1]
+
+    monkeypatch.setattr(render_dashboard, "build_dashboard", capture)
+
     dashboard = yaml.safe_load(render_golden(home, golden_files.WHOLE_FILE))
+
+    (made,) = built
+    assert json.dumps(dashboard, indent=1) == json.dumps(made, indent=1)
     assert check_dashboard(dashboard) == []
 
 
@@ -103,7 +117,8 @@ def _on_disk(root: Path) -> set[str]:
         path.relative_to(root).as_posix()
         for top in root.glob("golden*")
         for path in top.rglob("*")
-        if path.is_file()
+        # Not what a file manager or an editor leaves there, such as .DS_Store.
+        if path.is_file() and not path.name.startswith(".")
     }
 
 
@@ -142,12 +157,14 @@ def test_the_update_removes_what_no_test_reads_and_keeps_the_rest(tmp_path: Path
         "golden/one_room/dashboard.yaml",
         "golden/before_wp68.yaml",
     ]
+    hidden = tmp_path / "golden" / "one_room" / ".DS_Store"
     stale = ["golden/care/dashboard.yaml", "golden/gone/dashboard.diff.yaml"]
     by_hand = ["golden/one_room/lamp.yaml", "golden_gone/heating.yaml"]
     for name in (*kept, *stale, *by_hand):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text("x\n", encoding="utf-8")
 
+    hidden.write_bytes(b"\0")
     assert _unread(tmp_path) == sorted([*stale, *by_hand])
     _remove_unread(tmp_path)
 
@@ -161,7 +178,7 @@ def test_the_whole_dashboards_are_these_homes_and_the_others_lead_to_one() -> No
         seen = [home]
         while seen[-1] not in WHOLE:
             seen.append(BASES[seen[-1]])
-            assert len(seen) <= 4, f"a chain too long to review: {seen}"
+            assert len(seen) <= 3, f"a chain too long to review: {seen}"
 
 
 DASHBOARD = """\
@@ -194,8 +211,9 @@ views:
 def test_a_diff_gives_back_the_dashboard_it_was_made_of(changed: str) -> None:
     changes = golden_files.diff("one_room", DASHBOARD, changed)
 
-    assert golden_files.apply(DASHBOARD, changes) == changed
-    assert golden_files.apply(DASHBOARD, golden_files.diff("x", DASHBOARD, DASHBOARD)) == DASHBOARD
+    assert golden_files.apply("one_room", DASHBOARD, changes) == changed
+    none = golden_files.diff("x", DASHBOARD, DASHBOARD)
+    assert golden_files.apply("x", DASHBOARD, none) == DASHBOARD
 
 
 @pytest.mark.parametrize(
@@ -207,4 +225,73 @@ def test_a_diff_whose_base_lost_what_it_stands_on_says_so(lost: str, instead: st
     changes = golden_files.diff("one_room", DASHBOARD, DASHBOARD.replace("sensor.a", "sensor.b"))
 
     with pytest.raises(golden_files.OutOfDate):
-        golden_files.apply(DASHBOARD.replace(lost, instead), changes)
+        golden_files.apply("one_room", DASHBOARD.replace(lost, instead), changes)
+
+
+def _diff_of_one_room(text: str) -> str:
+    return golden_files.diff("one_room", DASHBOARD, text)
+
+
+CHANGED = DASHBOARD.replace("sensor.a", "sensor.b")
+UNREADABLE = {
+    "merge conflict": "<<<<<<< ours\n" + _diff_of_one_room(CHANGED) + "=======\n>>>>>>> theirs\n",
+    "empty": "",
+    "no changes key": "against: one_room\n",
+    "no against key": "changes: []\n",
+    "a list": "- a\n",
+    "an unknown part": _diff_of_one_room(CHANGED).replace("- card:", "- carx:"),
+    "no list of parts": "against: one_room\nchanges:\n- {after: null, without: [], with: 1}\n",
+}
+
+
+@pytest.mark.parametrize("changes", UNREADABLE.values(), ids=UNREADABLE)
+def test_a_diff_that_cannot_be_read_is_out_of_date(changes: str) -> None:
+    with pytest.raises(golden_files.OutOfDate, match="cannot be read"):
+        golden_files.apply("one_room", DASHBOARD, changes)
+
+
+def test_a_diff_that_names_another_home_than_bases_is_out_of_date() -> None:
+    with pytest.raises(golden_files.OutOfDate, match="BASES says 'demo_home'"):
+        golden_files.apply("demo_home", DASHBOARD, _diff_of_one_room(CHANGED))
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        UNREADABLE["merge conflict"],
+        "",
+        _diff_of_one_room(CHANGED).replace("against: one_room", "against: demo_home"),
+        # Still applies: it takes out the card and puts the same one back.
+        _diff_of_one_room(CHANGED).replace("sensor.b", "sensor.a"),
+    ],
+    ids=["merge conflict", "empty", "wrong against", "a change that is none"],
+)
+def test_the_update_writes_a_fresh_diff_whatever_was_there(
+    before: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(golden_files, "TOOLS", tmp_path)
+    monkeypatch.setitem(globals(), "render_golden", lambda home, file: DASHBOARD)
+    path = tmp_path / "golden" / "weather" / DIFF_FILE
+    path.parent.mkdir(parents=True)
+    path.write_text(before, encoding="utf-8")
+
+    _update("weather", DIFF_FILE, DASHBOARD)
+
+    assert path.read_text(encoding="utf-8") == _diff_of_one_room(DASHBOARD)
+
+
+def test_the_parts_are_named_by_what_stays() -> None:
+    dashboard = DASHBOARD + """\
+    - type: markdown
+      entity_id:
+      - sensor.c
+      content: "{{ words.get('x') }}"
+"""
+    assert [key for key, _, _ in golden_files.parts(dashboard)] == [
+        ": top",
+        "one: view one",
+        "one: section A",
+        "one: card heading A",
+        "one: card tile sensor.a",
+        "one: card markdown sensor.c",
+    ]

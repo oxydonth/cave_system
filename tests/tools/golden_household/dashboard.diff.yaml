@@ -2,7 +2,7 @@
 # tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
 against: one_room
 changes:
-- after: 'rooms: section #3'
+- after: 'rooms: section'
   without: []
   with:
   - card:

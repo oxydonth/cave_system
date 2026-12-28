@@ -2,7 +2,7 @@
 # tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
 against: demo_home
 changes:
-- after: 'rooms: card markdown words.get'
+- after: 'rooms: card markdown binary_sensor.cave_living_room_problem'
   without:
   - 'rooms: card heading Who is home'
   with:
@@ -156,7 +156,7 @@ changes:
         action: more-info
       grid_options:
         columns: full
-- after: 'rooms: section #3'
+- after: 'rooms: section'
   without:
   - 'rooms: card markdown'
   with:
@@ -979,7 +979,7 @@ changes:
       hours_to_show: 24
       entities:
       - climate.cave_living_room
-- after: 'room-bedroom: section'
+- after: 'room-bedroom: section Schlafzimmer'
   without:
   - 'room-bedroom: card heading Schlafzimmer'
   with:
