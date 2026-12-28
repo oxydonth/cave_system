@@ -1,0 +1,106 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'rooms: card tile climate.cave_office'
+  without: []
+  with:
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_escaped(value) -%}{{ value }}{%- endmacro -%}
+        {%- macro said(value) -%}
+        {%- set text = (value | string).split() | join(' ') -%}
+        {%- if text | length > 80 %}{% set text = text[:79] ~ '…' %}{% endif -%}
+        {{ cave_escaped(text | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1')) }}
+        {%- endmacro -%}
+        {%- set ns = namespace(said='') -%}
+        {%- if is_state('media_player.living_room_tv', 'on') -%}
+        {%- if states('media_player.living_room_cast') in ['playing', 'paused', 'buffering'] -%}
+        {%- set title = state_attr('media_player.living_room_cast', 'media_title') -%}
+        {%- set app = state_attr('media_player.living_room_cast', 'app_name') -%}
+        {%- if title %}{% set ns.said = said(title) %}
+        {%- if app %}{% set ns.said = ns.said ~ ' · ' ~ said(app) %}{% endif -%}
+        {%- endif -%}
+        {%- endif -%}
+        {%- if not ns.said -%}
+        {%- set apps = {
+          'com.google.android.youtube.tv': 'YouTube',
+          'com.netflix.ninja': 'Netflix',
+          'com.amazon.amazonvideo.livingroom': 'Prime Video',
+          'com.disney.disneyplus': 'Disney+',
+          'com.spotify.tv.android': 'Spotify',
+          'com.plexapp.android': 'Plex',
+          'org.xbmc.kodi': 'Kodi',
+          'tv.twitch.android.app': 'Twitch'} -%}
+        {%- set ns.said = cave_name(apps.get(state_attr('media_player.living_room_tv', 'app_id'), 'On')) -%}
+        {%- endif -%}
+        {%- elif is_state('media_player.living_room_tv', 'off') -%}
+        {%- set ns.said = 'Off' -%}
+        {%- else -%}
+        {%- set ns.said = 'Off' ~ '\n\n' ~
+           'Not reachable. Switch it on with its own remote control.' -%}
+        {%- endif -%}
+        **{{ "Living room TV" }}**
+
+        {{ ns.said }}
+  - card:
+      type: tile
+      entity: media_player.living_room_tv
+      name: Living room TV
+      icon: mdi:television
+      hide_state: true
+      show_entity_picture: false
+      tap_action:
+        action: none
+      icon_tap_action:
+        action: none
+      hold_action:
+        action: none
+      double_tap_action:
+        action: none
+      features:
+      - type: media-player-playback
+        controls:
+        - volume_down
+        - media_play
+        - media_pause
+        - volume_up
+      visibility:
+      - condition: state
+        entity: media_player.living_room_tv
+        state: 'on'
+      grid_options:
+        columns: full
+  - card:
+      type: tile
+      entity: input_button.cave_tv_off
+      name: Switch off
+      icon: mdi:power
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.cave_tv_off
+        data: {}
+      icon_tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.cave_tv_off
+        data: {}
+      hold_action:
+        action: none
+      grid_options:
+        columns: full
+      visibility:
+      - condition: state
+        entity: media_player.living_room_tv
+        state: 'on'

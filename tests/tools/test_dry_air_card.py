@@ -4,13 +4,13 @@
 other reminders' switches and with their card. No Home Assistant.
 """
 
-import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from tests.tools.golden_files import DASHBOARD_HOMES, folder, golden_dashboard
 from tests.tools.parts import home_cards, other_sections
 from tools.render_dashboard import (
     DRY_AIR,
@@ -18,17 +18,12 @@ from tools.render_dashboard import (
     build_dashboard,
     parse_home,
     render,
-    render_file,
 )
 
 TOOLS = Path(__file__).parent
 HOME = TOOLS / "golden_dry_air"
 TILE = {"type": "tile", "entity": "switch.cave_dry_air", "name": {"type": "entity"}}
-OTHERS = sorted(
-    folder
-    for folder in (*TOOLS.glob("golden/*"), *TOOLS.glob("golden_*"))
-    if folder != HOME and (folder / "dashboard.yaml").is_file()
-)
+OTHERS = [home for home in DASHBOARD_HOMES if home != "golden_dry_air"]
 
 
 def _data() -> dict[str, Any]:
@@ -38,14 +33,6 @@ def _data() -> dict[str, Any]:
 
 def _cards(data: dict[str, Any]) -> list[dict[str, Any]]:
     return home_cards(build_dashboard(parse_home(data)))
-
-
-def test_the_golden_home_renders_as_reviewed_byte_for_byte() -> None:
-    actual = render_file(HOME / "heating.yaml")
-    golden = HOME / "dashboard.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 def test_the_block_adds_the_tile_after_the_other_reminders_and_nothing_else() -> None:
@@ -69,10 +56,10 @@ def test_a_null_block_is_no_block() -> None:
     )
 
 
-@pytest.mark.parametrize("folder", OTHERS, ids=lambda folder: folder.name)
-def test_no_other_golden_home_has_the_switch(folder: Path) -> None:
-    assert "dry_air" not in yaml.safe_load((folder / "heating.yaml").read_text())
-    assert DRY_AIR not in (folder / "dashboard.yaml").read_text(encoding="utf-8")
+@pytest.mark.parametrize("home", OTHERS)
+def test_no_other_golden_home_has_the_switch(home: str) -> None:
+    assert "dry_air" not in yaml.safe_load((folder(home) / "heating.yaml").read_text())
+    assert DRY_AIR not in golden_dashboard(home)
 
 
 def test_a_block_that_is_not_a_mapping_is_refused_with_one_line() -> None:

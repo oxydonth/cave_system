@@ -1,0 +1,30 @@
+# The dashboard of this golden home: that of garage_no_barrier with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: garage_no_barrier
+changes:
+- after: 'more: card tile cover.cave_garage_door'
+  without:
+  - 'more: card tile switch.cave_garage_arrival_opening'
+  with:
+  - card:
+      type: tile
+      entity: cover.cave_garage_door
+      name: Close
+      icon: mdi:garage
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: cover.close_cover
+        target:
+          entity_id: cover.cave_garage_door
+        confirmation:
+          text: Close the garage door? Only if you see it and nothing is in its way.
+      icon_tap_action:
+        action: perform-action
+        perform_action: cover.close_cover
+        target:
+          entity_id: cover.cave_garage_door
+        confirmation:
+          text: Close the garage door? Only if you see it and nothing is in its way.
+      hold_action:
+        action: none

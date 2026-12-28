@@ -989,15 +989,34 @@ Every text the generator writes is in the table of `tools/dashboard_texts.py`, w
 how to add one. `tests/tools/test_dashboard_texts.py` fails on a text past the table and on a
 state shown without a word.
 
-The expected output for four example homes is in `tests/tools/golden/<home>/dashboard.yaml`
-next to the `heating.yaml` it comes from. After a deliberate change, rewrite them, review the
-diff, and commit it:
+### Golden files
+
+The golden homes are `tests/tools/golden/<home>/` and `tests/tools/golden_<name>/`: a home's
+input files and, beside them, what the generator makes of them. `tests/tools/golden_files.py`
+names every expected file, and `tests/tools/test_golden.py` compares each byte for byte. After a
+deliberate change, rewrite them, review the diff, and commit it:
 
 ```sh
-UPDATE_GOLDEN=1 uv run pytest tests/tools/test_render_dashboard.py
+UPDATE_GOLDEN=1 uv run pytest tests/tools/test_golden.py
 ```
 
-When a golden file differs without `UPDATE_GOLDEN`, the test fails with a unified diff.
+This also removes expected files that no test reads any more. Without `UPDATE_GOLDEN` a
+differing file fails with a unified diff, and so does a file that no test reads.
+
+Most cards of a dashboard are the same in every home, so only `every_feature` (also in German),
+`demo_home` and `one_room` have a whole `dashboard.yaml`. Every other home has a
+`dashboard.diff.yaml`: the home it stands against (`against`) and the `changes` to that home's
+dashboard. Each change names the part it follows (`after`), the parts of the other dashboard it
+leaves out (`without`) and the parts it puts there (`with`), in full. The test puts both together
+into the home's whole dashboard and compares that. So a new card that all homes get usually
+changes the whole files only. A diff changes with what its home has of its own, and also when a new
+part lands right before such a thing, or a part it follows or leaves out is renamed. The update
+writes every diff anew: after a merge conflict in one, run it.
+
+A new golden home needs an entry in `golden_files.py`: in `BASES` the home whose dashboard is
+nearest to it, and in `_OTHER_FILES` what else it pins. Give a home a whole dashboard only with a
+reason. A test that needs a golden home's dashboard calls `golden_dashboard(<home>)`.
+
 The maintenance cards are templates that Home Assistant runs; `tests/tools/templates/` renders
 them in a real Home Assistant against stand-in entities.
 
