@@ -20,7 +20,8 @@ from typing import Final
 # The most combining marks in a row.
 MAX_MARKS: Final = 2
 _CUT: Final = "\N{HORIZONTAL ELLIPSIS}"
-# What could begin an HTML entity, which the phone app of Android reads.
+# What could begin an HTML entity, which the phone app of Android reads. The lookbehind changes no
+# result; without it a long run of "&" would take quadratic time.
 _ENTITY: Final = re.compile(r"(?<!&)&+(?=#|[^\W\d_])")
 # The signs that format Markdown or HTML where the owner's own names are read.
 _OWN: Final = "\\*_[]<>&`~#|"

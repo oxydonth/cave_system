@@ -133,6 +133,13 @@ def test_characters_that_do_not_show_vanish() -> None:
     assert plain_text("e" + "\u0301" * 5) == "e\u0301\u0301"
 
 
+def test_the_words_are_cleaned_then_cut_then_escaped() -> None:
+    # Cut after the escaping, a text would be shorter and could end in half an escape.
+    assert plain_text("*" * 501) == "\\*" * 499 + "\N{HORIZONTAL ELLIPSIS}"
+    # Cut before it is cleaned, what does not show would use up the room.
+    assert plain_text("\N{ZERO WIDTH SPACE}" * 600 + "Sturm") == "Sturm"
+
+
 def test_no_text_is_an_empty_text() -> None:
     assert plain_text(None, 5, "") == ""
 
