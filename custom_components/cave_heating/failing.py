@@ -25,13 +25,15 @@ FAILING_TOLD: Final = timedelta(minutes=10)
 # Hooks whose failure lasts until they are asked again: what is not set up stays away, a feature
 # that could not say which sensors it reads and whose states it is told hears of none of them, and
 # of an entity's state that could not be taken (its name follows) nothing newer is known. Whether
-# the file asks for an entity (its key follows) or for the feature ("it") is asked on a reload.
+# the file asks for an entity (its key follows) or for the feature ("it") is asked on a reload,
+# and an entity that could not be added (its platform and key follow) is tried again on one.
 SET_UP: Final = "its configuration"
 SENSORS: Final = "its sensors"
 LISTENS: Final = "what it listens to"
 HEARS: Final = "what it hears of "
 WANTED: Final = "whether the file asks for "
-LASTS: Final = tuple(f": {hook}" for hook in (SET_UP, SENSORS, LISTENS, HEARS, WANTED))
+ADDS: Final = "adding "
+LASTS: Final = tuple(f": {hook}" for hook in (SET_UP, SENSORS, LISTENS, HEARS, WANTED, ADDS))
 RANGES: Final = "what the thermostats accept"
 # What a feature does when a hook of its evaluation has failed (``Feature.step_failed``).
 AFTER_FAILURE: Final = "what follows its failure"

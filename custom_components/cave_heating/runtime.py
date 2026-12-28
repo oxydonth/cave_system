@@ -114,6 +114,7 @@ from .driver import (
     setting_matches,
 )
 from .failing import (
+    ADDS,
     AFTER_FAILURE,
     AFTER_SUCCESS,
     HEARS,
@@ -1306,9 +1307,8 @@ class HeatingRuntime:
         could not be set up keeps its entity. None while it cannot be said: then nothing is added
         and nothing removed, since a removed entity is missing from every page and automation."""
         if (wanted := entity.wanted) is not None:
-            part = "the home's entities" if feature is None else feature.name
             call = partial(wanted, self.config)
-            return self._guarded(f"{part}: {WANTED}{entity.key}", call, _none)
+            return self._guarded(f"{_part(feature)}: {WANTED}{entity.key}", call, _none)
         return None if feature is None else self._in_file(feature)
 
     @callback
@@ -1319,15 +1319,19 @@ class HeatingRuntime:
         self._add_declared(platform)
 
     def _add_declared(self, platform: Platform) -> None:
-        found = [
-            (feature, entity)
-            for feature, entity in self._declared()
-            if entity.platform is platform
-            and (platform, entity.key) not in self.declared_added
-            and self._wanted(feature, entity)
-        ]
-        self.declared_added |= {(platform, entity.key) for _, entity in found}
-        self._declared_adders[platform](found)
+        """Each is added by itself: one that fails stops neither the others nor the start or the
+        reload, and is tried again on the next reload."""
+        for feature, entity in self._declared():
+            known = (platform, entity.key)
+            if entity.platform is not platform or known in self.declared_added:
+                continue
+            if self._wanted(feature, entity):
+                self.declared_added.add(known)  # first: a sensor is available by it
+                self._guarded(
+                    _adding(feature, entity),
+                    partial(self._declared_adders[platform], feature, entity),
+                    partial(self.declared_added.discard, known),
+                )
 
     @callback
     def turn(self, feature: Feature[Any], key: str, on: bool) -> None:
@@ -1357,6 +1361,7 @@ class HeatingRuntime:
             if entity_id is not None:
                 entities.async_remove(entity_id)
             self.declared_added.discard((entity.platform, entity.key))
+            self._failing.works(_adding(feature, entity))
         for key, domain in HOME_EXTRA_DOMAINS.items():
             if key in self.wanted_home_extras():
                 continue
@@ -3900,8 +3905,18 @@ class HeatingRuntime:
 
 
 type CaveHeatingConfigEntry = ConfigEntry[HeatingRuntime]
-#: What a platform adds the declared entities with: each with its feature, None for the home's own.
-type DeclaredAdder = Callable[[Sequence[tuple[Feature[Any] | None, DeclaredEntity]]], None]
+#: What a platform adds a declared entity with: it and its feature, None for the home's own.
+type DeclaredAdder = Callable[[Feature[Any] | None, DeclaredEntity], None]
+
+
+def _part(feature: Feature[Any] | None) -> str:
+    """How ``failing`` names whose declared entity it is."""
+    return "the home's entities" if feature is None else feature.name
+
+
+def _adding(feature: Feature[Any] | None, entity: DeclaredEntity) -> str:
+    """How ``failing`` names the adding of a declared entity."""
+    return f"{_part(feature)}: {ADDS}{entity.platform}.{entity.key}"
 
 
 def _sensors_of(feature: Feature[Any]) -> tuple[str, ...]:

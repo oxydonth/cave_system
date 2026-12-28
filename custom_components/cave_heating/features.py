@@ -197,9 +197,10 @@ class Feature[T]:
         return {}
 
     def turn(self, key: str, on: bool, now: datetime) -> None:
-        """A person turned the switch ``key``. An error it raises is what the person sees. The
-        controller evaluates after it, unless the feature does not exist; then it is asked all
-        the same, to refuse or to do nothing."""
+        """A person turned the switch ``key``. An error it raises is what the person sees. It
+        refuses before it changes anything, since nothing is evaluated after an error.
+        The controller evaluates after it, unless the feature does not exist; then it is asked
+        all the same, to refuse or to do nothing."""
         raise NotImplementedError
 
     def reports(self, stored: Mapping[str, Any]) -> Mapping[str, Any]:

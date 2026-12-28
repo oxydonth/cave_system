@@ -10,7 +10,6 @@ section 5.21), while the home has ``presence``."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.switch import SwitchEntity
@@ -39,12 +38,10 @@ async def async_setup_entry(
     """Add the switches the file asks for, also after a reload."""
     runtime = entry.runtime_data
 
-    def add_declared(found: Sequence[tuple[Feature[Any] | None, DeclaredEntity]]) -> None:
-        async_add_entities(
-            made(declared)(runtime, feature)
-            for feature, declared in found
-            if feature is not None and isinstance(declared, DeclaredSwitch)
-        )
+    def add_declared(feature: Feature[Any] | None, declared: DeclaredEntity) -> None:
+        if feature is None or not isinstance(declared, DeclaredSwitch):
+            raise TypeError("a declared switch is a DeclaredSwitch of a feature")
+        async_add_entities([made(declared)(runtime, feature)])
 
     def add_home(keys: set[str]) -> None:
         entities: list[SwitchEntity] = []

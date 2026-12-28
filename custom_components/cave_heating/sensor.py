@@ -8,7 +8,6 @@ thermostats' link losses (work package 49), and the rooms without a thermostat
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
@@ -90,8 +89,8 @@ async def async_setup_entry(
         runtime.home_extras |= keys
         async_add_entities(entities)
 
-    def add_declared(found: Sequence[tuple[Feature[Any] | None, DeclaredEntity]]) -> None:
-        async_add_entities(DECLARED_SENSORS[declared.key](runtime) for _, declared in found)
+    def add_declared(_feature: Feature[Any] | None, declared: DeclaredEntity) -> None:
+        async_add_entities([DECLARED_SENSORS[declared.key](runtime)])
 
     def add_insights(figures: set[tuple[str, str]]) -> None:
         entities = [
