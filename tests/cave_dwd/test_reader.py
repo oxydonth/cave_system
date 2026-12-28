@@ -127,6 +127,12 @@ def test_a_cut_text_ends_in_a_sign_that_says_so() -> None:
     assert plain_text("y" * 498, "zz") == "y" * 498 + "\N{HORIZONTAL ELLIPSIS}"
 
 
+def test_characters_that_do_not_show_vanish() -> None:
+    assert plain_text("Ge\N{SOFT HYPHEN}wit\N{ZERO WIDTH SPACE}ter") == "Gewitter"
+    assert plain_text("Ge\N{ZERO WIDTH SPACE} \N{RIGHT-TO-LEFT OVERRIDE} \nwitter") == "Ge witter"
+    assert plain_text("e" + "\u0301" * 5) == "e\u0301\u0301"
+
+
 def test_no_text_is_an_empty_text() -> None:
     assert plain_text(None, 5, "") == ""
 
