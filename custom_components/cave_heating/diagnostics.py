@@ -19,11 +19,8 @@ who is at home, and when the home is or was empty:
 * the holiday's moments (concept section 5.11): whether one is set, its dates, those read from
   the calendar, which of these have begun, and when a warm-up for a return began; and which
   calendar is read, with the words it looks for in a title;
-* the window reminder's openings, contacts' and detected ones, with their moments and texts, and of
-  each room of the pre-heat when a window was last open: windows are opened by people. Whether each
-  contact says open now stays;
+* of each room of the pre-heat when a window was last open: windows are opened by people;
 * whether somebody on the way home has the rooms warmed, and until when (concept section 5.21);
-* the summer hints' dates, moments and ``last`` (concept section 5.15, E14);
 * of each warm-up the pre-heat recorded, its moments, whether it began because someone came home,
   the comfort start it served, which it has none of then, and why a discarded one was discarded
   (concept section 5.9, P5), but for the causes that lie with a device, Home Assistant or the file;
@@ -108,27 +105,6 @@ HOLIDAY_REDACT = frozenset(
         # Which calendar is read, and the words that a holiday's title has there.
         "calendar",
         "title",
-    }
-)
-# The window reminder's openings, with their moments and texts (concept section 5.10).
-REMINDER_REDACT = frozenset({"openings", "detected"})
-# The summer hints' days and moments, and what follows from them (concept section 5.15, E14): a
-# message sent, or a change still to be told, says whether anybody was home.
-HINTS_REDACT = frozenset(
-    {
-        "evening_sent",
-        "morning_sent",
-        "damp_sent",
-        "window_sent",
-        "evening_rooms",
-        "evening_open",
-        "morning_room",
-        "damp_stands",
-        "pending",
-        "cooled_at",
-        "units_cooled",
-        "night_air",
-        "last",
     }
 )
 # Left out of each warm-up the pre-heat recorded (concept section 5.9, P4): what it was for, its
@@ -267,13 +243,6 @@ def redacted(
         result["home"] = _only(result["home"], HOME_REDACT)
     if isinstance(result.get("holiday"), Mapping):
         result["holiday"] = _redact(result["holiday"], HOLIDAY_REDACT)
-    if isinstance(result.get("window_reminder"), Mapping):
-        result["window_reminder"] = _only(result["window_reminder"], REMINDER_REDACT)
-    if isinstance(result.get("summer_hints"), Mapping):
-        result["summer_hints"] = _only(result["summer_hints"], HINTS_REDACT)
-    if isinstance(result.get("leaving_note"), Mapping):
-        # Only the switch: everything else of it says when the home was left (J12).
-        result["leaving_note"] = {"switch": result["leaving_note"].get("switch")}
     if "preheat" in result:
         result["preheat"] = _preheat(result["preheat"], DAYS_OFF in result)
     rooms = result.get("rooms")

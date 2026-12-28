@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta
-from typing import Any, Final
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final, cast
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -22,6 +22,11 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
+from custom_components.cave_heating.builtin_features import (
+    LeavingFeature,
+    ReminderFeature,
+    SummerHintsFeature,
+)
 from custom_components.cave_heating.const import DOMAIN, ISSUE_FEATURE_FAILING
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.failing import FAILING_TOLD
@@ -57,20 +62,13 @@ EVALUATED: Final = "before_rooms"
 NOT_YET: Final = {
     "the outdoor temperature",
     "the summer mode",
-    "guest mode",
     "the presence",
     "the warm-up on request",
     "the days off",
-    "the radiator check",
     "the pre-heat",
     "the insights",
-    "an optional message",
-    "the window-open reminder",
-    "the window guess",
     "the holiday mode",
     "the mould guard",
-    "the question about a new phone",
-    "the summer hints",
     "the book of days",
     "the sensor correction",
 }
@@ -212,6 +210,27 @@ async def test_only_the_attributes_declared_so_are_not_recorded(
     assert left_out == {SWITCH: True, OTHER: False}
 
 
+@pytest.mark.parametrize(
+    ("kind", "key", "shown"),
+    [
+        (SummerHintsFeature, "summer_hints", {"last": None}),
+        (LeavingFeature, "leaving_note", {"last": None}),
+        (ReminderFeature, "window_reminder", {"rooms": []}),
+    ],
+)
+def test_a_switch_whose_feature_does_not_exist_is_off_and_shows_as_much(
+    kind: type[Feature[Any]], key: str, shown: dict[str, Any]
+) -> None:
+    """The templates and pages that read the attributes find the same form."""
+    feature = kind(cast(Any, None))
+    now = datetime(2030, 1, 8, tzinfo=UTC)
+    assert [entity.key for entity in feature.entities] == [key]
+    assert feature.is_on(key, now) is False
+    assert feature.attributes(key, now) == shown
+    feature.turn(key, True, now)
+    assert feature.is_on(key, now) is False
+
+
 # --- which entities there are -------------------------------------------------------------------
 
 
@@ -258,7 +277,7 @@ async def test_when_it_cannot_be_said_what_the_file_asks_for_nothing_comes_or_go
     await home.reload(without_insights())
     assert home.state(SWITCH).state == "off"
     assert registered(hass)
-    failing = "the probe: whether the file asks for probe"
+    failing = "the probe: whether the file asks for switch.probe"
     assert home.runtime().diagnostics()["failing"] == {failing: "RuntimeError"}
     await home.advance(freezer, FAILING_TOLD + timedelta(minutes=2))
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_FEATURE_FAILING)
@@ -308,6 +327,37 @@ async def test_an_entity_is_known_by_its_platform_and_its_key(
     await home.reload(windowless)
     assert home.state("switch.cave_open_windows").state == "on"
     assert not registered(hass, "home_open_windows", "sensor")
+
+
+class TwoPlatforms(Probe):
+    """A probe with a sensor and a switch of one key, as the holiday has them. What the file asks
+    for can be said of the switch, which comes after the sensor."""
+
+    shows = None
+
+    def __init__(self, host: Any, broken: set[str]) -> None:
+        super().__init__(host, broken)
+        self.entities = (
+            DeclaredEntity(platform=Platform.SENSOR, key="probe", wanted=self._wanted),
+            DeclaredSwitch(key="probe", wanted=lambda config: True),
+        )
+
+    def _wanted(self, config: HeatingConfig) -> bool:
+        raise RuntimeError("a feature nothing foresaw")
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        return True
+
+
+async def test_what_works_for_one_entity_does_not_count_for_another_of_the_same_key(
+    hass: HomeAssistant, home: FakeHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adds(monkeypatch, TwoPlatforms)
+    await thermostats(home)
+    await home.start(every_feature())
+    assert home.state(SWITCH).state == "on"
+    failing = "the probe: whether the file asks for sensor.probe"
+    assert home.runtime().diagnostics()["failing"] == {failing: "RuntimeError"}
 
 
 class Forgets(Probe):
@@ -422,6 +472,26 @@ async def test_an_entity_that_cannot_be_added_does_not_stop_the_start(
     del without["mould"]
     await home.reload(without)
     assert home.runtime().diagnostics()["failing"] == {}
+
+
+class NoSwitch(Probe):
+    """A probe with a switch that does not say what a switch has to."""
+
+    shows = None
+    entities = (DeclaredEntity(platform=Platform.SWITCH, key="probe", wanted=lambda c: True),)
+
+
+async def test_a_switch_that_is_not_declared_as_one_is_told(
+    hass: HomeAssistant, home: FakeHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Passed over in silence, nobody would know why it is missing."""
+    adds(monkeypatch, NoSwitch)
+    await thermostats(home)
+    await home.start(every_feature())
+    assert hass.states.get(SWITCH) is None
+    assert home.runtime().diagnostics()["failing"] == {
+        "the probe: adding switch.probe": "TypeError"
+    }
 
 
 async def test_a_declared_sensor_is_unavailable_when_it_is_no_longer_there(
@@ -788,17 +858,15 @@ GONE: Final = Message(SECRET, say("window_title"), None)
 WAYS: Final[dict[str, Callable[[Any], None]]] = {
     "send": lambda r: r.send(SECRETS, ("notify.a",)),
     "send without the state file": lambda r: r.send(SECRETS, stored=False),
-    "send_hint": lambda r: r.send_hint(PLAIN, ()),
-    "send_leaving": lambda r: r.send_leaving(PLAIN, (), lambda: True),
-    "send_guest": lambda r: r.send_guest(PLAIN, (), lambda: True),
-    "send_radiator": lambda r: r.send_radiator(PLAIN, ()),
+    "send without a markdown text": lambda r: r.send(PLAIN),
+    "send while it is true": lambda r: r.send(PLAIN, still=lambda: True),
     "send_reminder": lambda r: r.send_reminder(PLAIN),
     "send_mould": lambda r: r.send_mould(PLAIN),
     "notify": lambda r: r.notify(Notification(SECRET, say("window_title"), say("clock_step"))),
 }
 BACK: Final[dict[str, Callable[[Any], None]]] = {
     "clear": lambda r: r.clear(SECRET, ("notify.a",)),
-    "clear_leaving": lambda r: r.clear_leaving(()),
+    "clear without a recipient": lambda r: r.clear(SECRET),
     "send_reminder, removed from the UI": lambda r: r.send_reminder(GONE),
     "send_mould, removed": lambda r: r.send_mould(GONE),
     "dismiss": lambda r: r.dismiss(SECRET),
@@ -849,13 +917,13 @@ async def test_neither_the_log_nor_a_tasks_name_says_which_message_it_is(
     unsaved = "The state file could not be written before a message"
     for way, send in WAYS.items():
         lines, tasks = await said(send)
-        first = way in ("send", "send_hint", "send_leaving", "send_guest")
+        first = way in ("send", "send without a markdown text", "send while it is true")
         assert lines == shown | ({unsaved} if first else set()), way
         assert tasks == {"cave_heating notify"} | ({"cave_heating message"} if first else set())
     runtime._tagged.discard(SECRET)
     for way, take in BACK.items():
         lines, tasks = await said(take)
-        by_script = way in ("clear", "clear_leaving")
+        by_script = way in ("clear", "clear without a recipient")
         gone = "script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only"
         assert lines == {"A notification could not be removed (HomeAssistantError)"} | (
             {gone} if by_script else set()

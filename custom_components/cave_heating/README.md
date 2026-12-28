@@ -1586,7 +1586,7 @@ guard, the airing reminder and the sensor correction are built this way.
      `is_on`, `attributes` and `turn`, which may refuse with an error for the person. When the file
      no longer asks for an entity, it is removed; a feature without a block of its own says in
      `wanted` when that is. A sensor also needs its class in `DECLARED_SENSORS` (`sensor.py`). An
-     entity that cannot be added stops nothing else: it is under `failing` as
+     entity whose adding fails stops nothing else: it is under `failing` as
      `<feature>: adding <platform>.<key>` and tried again on the next reload;
    - `shows`: the keys of its part whose values the diagnostics download has. Every other key is
      there with `**REDACTED**`, so ask of each whether it tells when somebody is home; `None`

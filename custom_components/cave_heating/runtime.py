@@ -81,10 +81,8 @@ from .const import (
     INSIGHTS,
     ISSUE_CALENDAR_UNREAD,
     ISSUE_FEATURE_FAILING,
-    LEAVING_NOTE,
     MOULD,
     ON_OUR_WAY,
-    RADIATOR_CHECK,
     ROOM_DEVICE_PREFIX,
     SLOW_PLATFORMS,
     STORAGE_KEY,
@@ -93,8 +91,6 @@ from .const import (
 )
 from .const import HOLIDAY as HOLIDAY
 from .const import SENSOR_CORRECTION as SENSOR_CORRECTION
-from .const import SUMMER_HINTS as SUMMER_HINTS
-from .const import WINDOW_REMINDER as WINDOW_REMINDER
 from .correction import Correction, CorrectionState
 from .days_off import AHEAD, DAY_OFF_TODAY, DAY_OFF_TOMORROW, DaysOff
 from .days_off import KEY as DAYS_OFF
@@ -127,7 +123,6 @@ from .failing import (
     told,
 )
 from .features import DeclaredEntity, DialTurn, Feature, OptionalFeature
-from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestMode
 from .hiding import Hider
 from .holiday import EARLIEST, Holiday, Phase, Refused
@@ -140,7 +135,6 @@ from .insights import (
     key_of,
 )
 from .language import SETTING, Stamp, current, written
-from .leaving import KEY as LEAVING_KEY
 from .leaving import Leaving
 from .limits import (
     DEFAULT_LIMITS,
@@ -182,7 +176,6 @@ from .on_our_way import OnOurWay
 from .open_windows import report
 from .open_windows import sources as window_sources
 from .preheat import Preheat
-from .radiator_check import NOHEAT_KEY
 from .radiator_check import View as RadiatorView
 from .room_features import PREHEAT_CHECKPOINT as PREHEAT_CHECKPOINT
 from .room_features import CorrectionFeature, PreheatFeature, correction_hold
@@ -232,7 +225,6 @@ OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
 SEASON: Final = "season"
 # Concept section 5.9: ``switch.cave_preheat``, which exists while ``preheat`` is configured.
 PREHEAT: Final = "preheat"
-# Concept section 5.10: ``switch.cave_window_reminder``, while ``window_reminder`` is configured.
 # Concept section 5.11: the holiday's entities, which exist while ``holiday`` is configured, each
 # as its domain and its key (the entity's unique ID after home_).
 HOLIDAY_ENTITIES: Final = (
@@ -278,9 +270,6 @@ HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
     SEASON: "sensor",
     PREHEAT: "switch",
-    WINDOW_REMINDER: "switch",
-    SUMMER_HINTS: "switch",
-    LEAVING_NOTE: "switch",
     ON_OUR_WAY: "switch",
     DAY_OFF_TODAY: "switch",
     DAY_OFF_TOMORROW: "switch",
@@ -568,19 +557,19 @@ class HeatingRuntime:
         self._outdoor = OutdoorFeature(self, stored.get("summer_day"))
         self._preheat = PreheatFeature(self, stored.get(PREHEAT))
         self._insights = InsightsFeature(self, stored.get(INSIGHTS))
-        self._leaving = LeavingFeature(self, stored.get(LEAVING_NOTE))
-        self._reminder = ReminderFeature(self, stored.get(WINDOW_REMINDER))
+        self._leaving = LeavingFeature(self, stored.get(LeavingFeature.key))
+        self._reminder = ReminderFeature(self, stored.get(ReminderFeature.key))
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
         self._on_our_way = OnOurWayFeature(self, stored.get(ON_OUR_WAY))
-        self._guest_mode = GuestFeature(self, stored.get(GUEST_KEY))
+        self._guest_mode = GuestFeature(self, stored.get(GuestFeature.key))
         self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
         self._days_off = DaysOffFeature(self, stored.get(DAYS_OFF))
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AiringFeature.key))
-        self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
+        self._hints = SummerHintsFeature(self, stored.get(SummerHintsFeature.key))
         self._book = BookFeature(self, self._insights, book)
-        self._radiator = RadiatorFeature(self, self._book, stored.get(RADIATOR_CHECK))
+        self._radiator = RadiatorFeature(self, self._book, stored.get(RadiatorFeature.key))
         self._correction = CorrectionFeature(self)
         self._failed_steps: set[Feature[Any]] = set()
         # Their order is the order of every hook. A feature that needs another one's word first
@@ -1202,12 +1191,6 @@ class HeatingRuntime:
         self._radiator.reset(room_id)
         self._evaluate()
 
-    def send_radiator(self, message: Message, recipients: Sequence[str]) -> None:
-        """A message of the radiator check, to each of ``recipients`` or as every other goes."""
-        # Found over weeks, it can wait; that the home gets cold, or warm again, not. There is no
-        # day of it in the state file to write first.
-        self.send(message, recipients, stored=False, later=message.key != NOHEAT_KEY)
-
     def wanted_mould_sensors(self) -> set[str]:
         """The rooms whose ``sensor.cave_<room>_mould_risk`` the configuration asks for (M6)."""
         if self.mould is None:
@@ -1263,12 +1246,6 @@ class HeatingRuntime:
             wanted.add(SEASON)
         if self.config.preheat is not None:
             wanted.add(PREHEAT)
-        if self.config.window_reminder is not None:
-            wanted.add(WINDOW_REMINDER)
-        if self.config.summer_hints is not None:
-            wanted.add(SUMMER_HINTS)
-        if self.config.leaving_note is not None:
-            wanted.add(LEAVING_NOTE)
         if offers_on_our_way(self.config):
             wanted.add(ON_OUR_WAY)
         if self.config.days_off is not None:
@@ -1308,7 +1285,7 @@ class HeatingRuntime:
         and nothing removed, since a removed entity is missing from every page and automation."""
         if (wanted := entity.wanted) is not None:
             call = partial(wanted, self.config)
-            return self._guarded(f"{_part(feature)}: {WANTED}{entity.key}", call, _none)
+            return self._guarded(_entity_step(feature, WANTED, entity), call, _none)
         return None if feature is None else self._in_file(feature)
 
     @callback
@@ -1328,7 +1305,7 @@ class HeatingRuntime:
             if self._wanted(feature, entity):
                 self.declared_added.add(known)  # first: a sensor is available by it
                 self._guarded(
-                    _adding(feature, entity),
+                    _entity_step(feature, ADDS, entity),
                     partial(self._declared_adders[platform], feature, entity),
                     partial(self.declared_added.discard, known),
                 )
@@ -1361,7 +1338,7 @@ class HeatingRuntime:
             if entity_id is not None:
                 entities.async_remove(entity_id)
             self.declared_added.discard((entity.platform, entity.key))
-            self._failing.works(_adding(feature, entity))
+            self._failing.works(_entity_step(feature, ADDS, entity))
         for key, domain in HOME_EXTRA_DOMAINS.items():
             if key in self.wanted_home_extras():
                 continue
@@ -2610,49 +2587,6 @@ class HeatingRuntime:
             _LOGGER.info("A button of a notification was pressed on the phone")
             self._evaluate()
 
-    # --- Concept section 5.15: the summer hints ---------------------------------------------------
-
-    def send_hint(self, message: Message, recipients: Sequence[str]) -> None:
-        """A summer hint or a damp message, sent as the airing reminder's (E14, E15)."""
-        self.send(message, recipients)
-
-    @callback
-    def set_summer_hints(self, on: bool) -> None:
-        """``switch.cave_summer_hints``: it governs messages only."""
-        if self.summer_hints is None:
-            return
-        self.summer_hints.turn(on)
-        self._evaluate()
-
-    # --- Work package 90: the note of what is open or on -----------------------------------------
-
-    def send_leaving(
-        self, message: Message, recipients: Sequence[str], still: Callable[[], bool]
-    ) -> None:
-        """The note, sent as the airing reminder's: the state file says that the departure was
-        judged before anything goes (J15)."""
-        self.send(message, recipients, still=still)
-
-    def clear_leaving(self, recipients: Sequence[str]) -> None:
-        """Remove the note from the UI and from each phone it went to (J14)."""
-        self.clear(LEAVING_KEY, recipients)
-
-    @callback
-    def set_leaving_note(self, on: bool) -> None:
-        """``switch.cave_leaving_note``: off sends no note; it governs messages only."""
-        if self.leaving is None:
-            return
-        self.leaving.turn(on)
-        self._evaluate()
-
-    # --- Concept section 5.19: guest mode ---------------------------------------------------------
-
-    def send_guest(
-        self, message: Message, recipients: Sequence[str], still: Callable[[], bool]
-    ) -> None:
-        """Guest mode's message, sent as the leaving note."""
-        self.send(message, recipients, still=still)
-
     # --- What a feature tells (work package 118) -------------------------------------------------
 
     def send(
@@ -2724,14 +2658,6 @@ class HeatingRuntime:
             return contact_of(state.state if state else None)
 
         return report(window_sources(self.config), contact, self.window_guess)
-
-    @callback
-    def set_window_reminder(self, on: bool) -> None:
-        """``switch.cave_window_reminder``: off holds every reminder back (W5)."""
-        if self.window_reminder is None:
-            return
-        self.window_reminder.switch_on = on
-        self._evaluate()
 
     def insight_today(self, room_id: str, measure: str) -> tuple[float | None, float]:
         """A room's figure of today up to now, and today's hours not known."""
@@ -3823,14 +3749,14 @@ class HeatingRuntime:
             "preheat": None
             if (preheat := self.preheat) is None
             else _downloaded(PREHEAT, lambda: preheat.to_dict()),
-            "window_reminder": stored.get(WINDOW_REMINDER),
+            # The places of the parts whose feature says what is seen of them, as they were:
+            # ``reported`` fills them.
+            "window_reminder": None,
             "holiday": stored.get(HOLIDAY),
             "on_our_way": stored.get(ON_OUR_WAY),
             "mould": stored.get(MOULD),
-            # Its place in the download, as it was: ``reported`` fills it.
             "airing_reminder": None,
-            "summer_hints": stored.get(SUMMER_HINTS),
-            "leaving_note": stored.get(LEAVING_NOTE),
+            "summer_hints": None,
             **reported,
             # Neither the dates nor the calendar: only whose schedules' weeks are known, and only
             # in a home with the block; None where it is in the file and could not be set up.
@@ -3909,14 +3835,11 @@ type CaveHeatingConfigEntry = ConfigEntry[HeatingRuntime]
 type DeclaredAdder = Callable[[Feature[Any] | None, DeclaredEntity], None]
 
 
-def _part(feature: Feature[Any] | None) -> str:
-    """How ``failing`` names whose declared entity it is."""
-    return "the home's entities" if feature is None else feature.name
-
-
-def _adding(feature: Feature[Any] | None, entity: DeclaredEntity) -> str:
-    """How ``failing`` names the adding of a declared entity."""
-    return f"{_part(feature)}: {ADDS}{entity.platform}.{entity.key}"
+def _entity_step(feature: Feature[Any] | None, step: str, entity: DeclaredEntity) -> str:
+    """How ``failing`` names a ``step`` for a declared entity. With its platform, since a feature
+    can have two entities of one key: what works for one would else count for the other."""
+    part = "the home's entities" if feature is None else feature.name
+    return f"{part}: {step}{entity.platform}.{entity.key}"
 
 
 def _sensors_of(feature: Feature[Any]) -> tuple[str, ...]:

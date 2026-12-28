@@ -5,6 +5,7 @@ phones and a helper. Every date is synthetic, in 2030, in Europe/Berlin.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -794,6 +795,41 @@ async def test_the_message_comes_ten_minutes_after_they_left_and_not_before(
     assert "later" not in sent
     assert not says_empty_home(sent["message"])
     assert not says_empty_home(sent["title"])
+
+
+def meanwhile(
+    home: FakeHome, monkeypatch: pytest.MonkeyPatch, part: str, stands: str, state: str
+) -> list[str]:
+    """Set the helper to ``state`` once the state file has a message as sent (the key ``stands``
+    of its ``part``), before the message goes. What it returns is empty until then."""
+    store = home.runtime()._store
+    save = store.async_save
+    done: list[str] = []
+
+    async def changed(data: dict[str, Any]) -> None:
+        await save(data)
+        if data[part][stands] is not None and not done:
+            done.append(state)
+            home.set(GUEST, state)
+            for _ in range(5):
+                await asyncio.sleep(0)
+
+    monkeypatch.setattr(store, "async_save", changed)
+    return done
+
+
+async def test_guest_mode_off_between_storing_and_sending_sends_nothing(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await started(home, guest="on")
+    done = meanwhile(home, monkeypatch, "guest_mode", "standing", "off")
+    await phones(home, "not_home")
+    await home.advance(freezer, 11 * MIN)
+    assert done, "it came between"
+    assert notes.told() == []
 
 
 async def test_at_night_it_waits_for_the_away_delay(

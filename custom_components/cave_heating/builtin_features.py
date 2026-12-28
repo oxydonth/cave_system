@@ -40,12 +40,8 @@ from .const import (
     DOMAIN,
     HOLIDAY,
     ISSUE_BOOK_WAITS,
-    LEAVING_NOTE,
     MOULD,
     ON_OUR_WAY,
-    RADIATOR_CHECK,
-    SUMMER_HINTS,
-    WINDOW_REMINDER,
 )
 from .dry_air import KEY as DRY_KEY
 from .dry_air import Conditions as DryConditions
@@ -83,6 +79,7 @@ from .leaving import (
     LeavingConfig,
     Seen,
 )
+from .leaving import KEY as NOTE_KEY
 from .logic import UNAVAILABLE_STATES, Contact, HomeMode, Presence, contact_of
 from .mould import Level, MouldConfig, MouldGuard, dew_point
 from .on_our_way import End, OnOurWay
@@ -91,7 +88,7 @@ from .open_windows import sources as window_sources
 from .pollen_line import AIRING as AIRING_LINE
 from .pollen_line import EVENING as EVENING_LINE
 from .pollen_line import pollen_line
-from .radiator_check import RadiatorCheck, RadiatorConfig, Reading, View
+from .radiator_check import NOHEAT_KEY, RadiatorCheck, RadiatorConfig, Reading, View
 from .stored import read_part
 from .summer import DayClock
 from .summer_hints import (
@@ -421,7 +418,12 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
     # A warning that names this feature comes only at a departure, so neither says so (J12).
     name = "an optional message"
     failure = "%s failed; the rest goes on"
-    key = LEAVING_NOTE
+    key = "leaving_note"
+    entities = (DeclaredSwitch(key=key, unrecorded=frozenset({"last"})),)
+    # The others are not even there (``download``): they say when the home was left (J12).
+    shows = frozenset({"switch"})
+    # Not which one: the note goes out when everybody leaves (J12).
+    words = "failing_optional"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -434,6 +436,26 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
 
     def block(self, config: HeatingConfig) -> LeavingConfig | None:
         return config.leaving_note
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The note is sent; the first time the switch appears it is on. While it is off, the
+        window reminder's message at leaving stays away too (J9)."""
+        return self.instance is not None and self.instance.switch_on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``last``: what came of the last time, ``sent``, ``nothing``, ``came_back``,
+        ``switched_off`` or ``failed``."""
+        return {"last": self.instance.last if self.instance is not None else None}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """It governs messages only."""
+        if self.instance is not None:
+            self.instance.turn(on)
+
+    def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
+        if isinstance(entry, Mapping):
+            entry = {"switch": entry.get("switch")}
+        return super().download(name, entry, config)
 
     def create(self, block: LeavingConfig, config: HeatingConfig, now: datetime) -> Leaving:
         return Leaving(block, config.away_delay, dt_util.get_default_time_zone())
@@ -459,12 +481,12 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
     def drop(self, instance: Leaving | None, now: datetime) -> None:
         """The block is gone: a note that stands is removed."""
         if instance is not None and (sent_to := instance.withdraw()) is not None:
-            self.host.clear_leaving(sent_to)
+            self.host.clear(NOTE_KEY, sent_to)
 
     def started(self, now: datetime) -> None:
         orphan, self._orphan = self._orphan, None
         if orphan is not None:
-            self.host.clear_leaving(orphan)
+            self.host.clear(NOTE_KEY, orphan)
 
     def sensors(self) -> Iterable[str]:
         """What the note may name and no room's own listening covers: the entries of ``also``
@@ -513,7 +535,7 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
         if self._part_failed and leaving.last == NOTHING:
             leaving.last = FAILED  # what could not be read is not "nothing"
         if outcome.clear is not None:
-            host.clear_leaving(outcome.clear)
+            host.clear(NOTE_KEY, outcome.clear)
         if outcome.message is None:
             return
         reminder = host.window_reminder
@@ -531,7 +553,7 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
                 host.evaluate()
             return False
 
-        host.send_leaving(outcome.message, leaving.config.recipients, still)
+        host.send(outcome.message, leaving.config.recipients, still=still)
 
     def _on(self, entity_id: str) -> bool:
         state = self.host.hass.states.get(entity_id)
@@ -684,11 +706,31 @@ class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
     # The note puts off a reminder due in the same evaluation, so that one message goes and not two
     # (work package 90, J9).
     after = ("an optional message",)
-    key = WINDOW_REMINDER
+    key = "window_reminder"
+    entities = (DeclaredSwitch(key=key),)
+    # Whether each contact says open now, but no opening, a contact's or a detected one, with its
+    # moments and texts: windows are opened by people. Nor whether the message at leaving was sent.
+    shows = frozenset({"switch", "contacts"})
+    words = "failing_window_reminder"
     host: HeatingRuntime
 
     def block(self, config: HeatingConfig) -> WindowReminderConfig | None:
         return config.window_reminder
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The reminder notifies; the first time the switch appears it is on."""
+        return self.instance is not None and self.instance.switch_on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``rooms``: the ids of the rooms of heating.yaml it covers (W1), which the notification
+        package's "Window left open" leaves out (W10)."""
+        return {"rooms": self.instance.covered() if self.instance is not None else []}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """Off holds every reminder and the message at leaving back (W5). On, one that was held
+        back meanwhile goes out at once."""
+        if self.instance is not None:
+            self.instance.switch_on = on
 
     def create(
         self, block: WindowReminderConfig, config: HeatingConfig, now: datetime
@@ -784,6 +826,8 @@ class GuessFeature(Feature[WindowGuess]):
     the state file (W20)."""
 
     name = "the window guess"
+    shows = None
+    words = "failing_window_guess"
     host: HeatingRuntime
 
     def configure(self, config: HeatingConfig, now: datetime) -> None:
@@ -867,6 +911,9 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
 
     name = "guest mode"
     key = GUEST_KEY
+    # Who is in the home, and since when.
+    shows = None
+    words = "failing_guests"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -974,7 +1021,7 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
             """Removed before it went: then it does not go."""
             return self.instance is guest and guest.standing == standing
 
-        host.send_guest(outcome.message, guest.config.recipients, still)
+        host.send(outcome.message, guest.config.recipients, still=still)
 
 
 class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
@@ -984,6 +1031,9 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
 
     name = "the question about a new phone"
     key = "guest_devices"
+    # Which phones were here, and the secret of their hashes.
+    shows = None
+    words = "failing_new_phone"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -1082,7 +1132,7 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
             """Removed before it went: then it does not go."""
             return self.instance is devices and devices.until == until
 
-        host.send_guest(outcome.message, devices.sent_to, still)
+        host.send(outcome.message, devices.sent_to, still=still)
 
 
 def offers_on_our_way(config: HeatingConfig) -> bool:
@@ -1498,7 +1548,12 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
     integrations' states and send messages; nothing here switches, heats or cools (E15)."""
 
     name = "the summer hints"
-    key = SUMMER_HINTS
+    key = "summer_hints"
+    entities = (DeclaredSwitch(key=key),)
+    # Neither its days and moments nor what follows from them (E14): a message sent, or a change
+    # still to be told, says whether anybody was home.
+    shows = frozenset({"switch", "damp"})
+    words = "failing_summer_hints"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -1508,6 +1563,20 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
 
     def block(self, config: HeatingConfig) -> SummerHintsConfig | None:
         return config.summer_hints
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The hints and the messages about a damp room are sent; the first time the switch
+        appears it is on."""
+        return self.instance is not None and self.instance.switch_on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``last``: what each hint found last."""
+        return {"last": self.instance.shown() if self.instance is not None else None}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """It governs messages only: the sensors of the marked rooms go on."""
+        if self.instance is not None:
+            self.instance.turn(on)
 
     @staticmethod
     def _marked(config: HeatingConfig) -> set[str]:
@@ -1618,7 +1687,7 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
         for key in outcome.clear:
             host.clear(key, hints.config.recipients)
         for message in outcome.messages:
-            host.send_hint(message, hints.config.recipients)
+            host.send(message, hints.config.recipients)
 
     # --- The readings -----------------------------------------------------------------------
 
@@ -2052,7 +2121,10 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
     store, the rest in the state file. It only tells (Q12): it reads and never sends a command."""
 
     name = "the radiator check"
-    key = RADIATOR_CHECK
+    key = "radiator_check"
+    # As the days of the book: when somebody was home can be read from them (section 5.8, Y7).
+    shows = None
+    words = "failing_radiator_check"
     host: HeatingRuntime
 
     def __init__(
@@ -2107,7 +2179,9 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
         if message.message is None:
             self.host.clear(message.key, recipients)
         else:
-            self.host.send_radiator(message, recipients)
+            # Found over weeks, it can wait; that the home gets cold, or warm again, not. There is
+            # no day of it in the state file to write first.
+            self.host.send(message, recipients, stored=False, later=message.key != NOHEAT_KEY)
 
     def quiet(self, room_id: str) -> bool:
         """Whether the pre-heat's "doubtful" for the room waits (Q9)."""
