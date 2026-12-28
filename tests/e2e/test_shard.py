@@ -225,6 +225,20 @@ def test_the_pipelines_parts_are_every_scenario_once_split_by_measured_time():
     assert chosen != split(measured, 0.0)
 
 
+def test_the_pipelines_parts_take_about_equally_long():
+    """By the measured times, the dashboard included: no part, and no measured scenario that outgrew
+    the others, holds the pipeline up alone. A scenario without a measured time is not seen here."""
+    parts = pipeline_parts()
+    names = list(shard.SECONDS)
+    loads = [
+        sum(shard.seconds(name) for name in kept)
+        for kept in parts_of(names, parts, shard.seconds, shard.LAST_PART_HEAD_START)
+    ]
+    loads[-1] += shard.LAST_PART_HEAD_START
+
+    assert max(loads) <= 1.05 * sum(loads) / parts
+
+
 def test_every_measured_time_names_a_scenario():
     """A scenario renamed or removed leaves no stale time behind."""
     names = {test.split("::", 1)[1] for test in collected(None)}

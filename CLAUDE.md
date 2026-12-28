@@ -30,7 +30,7 @@ concept in the same pull request.
 | `make scan` | The security scan's parts without Docker, over the network: pip-audit over `uv.lock` and the verdict against `security/accepted.yaml`, and the digest pins against the registries (`docs/operations.md`, "The security scan"). Not part of `make check` |
 | `make scan-images` | The scan's part with Docker: Grype over the images of `compose.yaml` and the simulator image. Not part of `make check` |
 
-The pipeline's `lint` job, its three jobs `test 1/3` to `3/3` and `test`, which puts them together, run what `make check` runs, plus the provision-host dry run, hassfest and the
+The pipeline's `lint` job, its jobs `test 1/N` to `N/N` and `test`, which puts them together, run what `make check` runs, plus the provision-host dry run, hassfest and the
 device matrix; these, the tests that need Docker and the job `e2e` (the stack, the simulator image, the end-to-end tests) run only in the pipeline. The `cave` command (`ops/`, see `ops/README.md`) is standard library only and runs on Python 3.11; run it here with `uv run python cave ...`. Run any tool by hand with `uv run <tool>`.
 
 ## Delivery rules
@@ -103,8 +103,8 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   `.github/actions/sim/` or a job of `e2e.yml`),
   with `if: ${{ !cancelled() }}` when it is not the first check of its job, except in `e2e.yml`, whose parts depend on
   the one before (each needs the runner the previous part left clean) and keep the default. A new job is the last
-  resort, for wall time only (as the three parts of the tests, whole files balanced by their measured times,
-  `tests/pipeline/shard.py`, and `e2e.yml`'s three demo jobs, scenarios balanced the same way, `tests/e2e/shard.py`, beside
+  resort, for wall time only (as the parts of the tests, whole files balanced by their measured times,
+  `tests/pipeline/shard.py`, and `e2e.yml`'s demo jobs, scenarios balanced the same way, `tests/e2e/shard.py`, beside
   the home's stack); in `ci.yml` it goes into `needs` of `ci-ok`, in `e2e.yml` the calling job `e2e` stands for it. `ci-ok` is the one check to look at: it fails when a job failed, was cancelled, or was skipped
   when it should have run. `stack.yml` and `sim.yml` run one check alone on demand (`gh workflow run`).
 - A pull request that changes only Markdown files runs `lint` (with the document check, `tests/docs`) and skips the
