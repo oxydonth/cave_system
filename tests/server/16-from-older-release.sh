@@ -2,7 +2,7 @@
 # shellcheck disable=SC1091 # lib.sh is found at run time
 # Part "from-older-release": the part "from-release" again, from a release about 30 days old: the
 # newest published one at least that old, but never one before the oldest release that can update
-# directly (oldest-release.sh), and that one while it is younger. A server that was off for
+# directly (ops/update-steps.txt), and that one while it is younger. A server that was off for
 # weeks jumps over hundreds of releases in one update, which an update from the newest release
 # before the commit under test cannot show.
 #

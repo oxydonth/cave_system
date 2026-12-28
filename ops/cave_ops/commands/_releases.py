@@ -90,6 +90,34 @@ def newest(names: Iterable[str], today: datetime.date) -> Version | None:
     return found[-1] if found else None
 
 
+STEPS_FILE = "ops/update-steps.txt"
+"""The releases that an update must not jump over, in each release from the first that has it."""
+
+
+def steps(text: str) -> list[Version]:
+    """The releases that ``STEPS_FILE`` names, oldest first: the first word of each line. A line
+    that begins with anything else says nothing here and holds nothing back: what jumps over a
+    step because of it is still checked before the switch and rolled back after it, while a server
+    that installed nothing would have no way on by itself."""
+    return releases(line.split(" ", 1)[0] for line in text.splitlines())
+
+
+def reachable(
+    newer: Sequence[Version], installed: Version | None, listed: Iterable[Version]
+) -> list[Version]:
+    """Those of ``newer`` (newest first) that an update may install without jumping over a release
+    of ``listed``: all of them, or up to the oldest that is not passed yet. The oldest release
+    after it takes its place when it is not among ``newer`` (withdrawn, or its tag is dated
+    ahead)."""
+    for step in sorted(listed):
+        if installed is not None and step <= installed:
+            continue
+        behind = [version for version in newer if version >= step]
+        if behind:
+            return [version for version in newer if version <= behind[-1]]
+    return list(newer)
+
+
 OVER_UNHEALTHY = "unhealthy"
 """``failed[tag]["over"]``: the release failed while the installed one was not healthy either, which
 says little about it."""
@@ -99,12 +127,13 @@ def installable(
     newer: Sequence[Version], failed: Mapping[str, Mapping[str, str]], *, force: bool = False
 ) -> Version | None:
     """The release an update installs of ``newer`` (the releases on main newer than the installed
-    one, newest first): the newest that has not failed, which skips one that failed but still
-    installs a release between it and the installed one; with ``force`` the newest. ``None`` when
-    there is none. A release that failed over one that is not healthy (``OVER_UNHEALTHY``) ends the
-    search: the ones before it would be tried night after night on a stack that needs a repair,
-    each with a stop, so only a release newer than it is. The one rule of ``cave update``, of a
-    request to install and of the release file (``failed`` is the record's, by tag)."""
+    one, newest first, as far as ``reachable`` lets it go): the newest that has not failed, which
+    skips one that failed but still installs a release between it and the installed one; with
+    ``force`` the newest. ``None`` when there is none. A release that failed over one that is not
+    healthy (``OVER_UNHEALTHY``) ends the search: the ones before it would be tried night after
+    night on a stack that needs a repair, each with a stop, so only a release newer than it is. The
+    one rule of ``cave update``, of a request to install and of the release file (``failed`` is the
+    record's, by tag)."""
     if force:
         return newer[0] if newer else None
     for version in newer:

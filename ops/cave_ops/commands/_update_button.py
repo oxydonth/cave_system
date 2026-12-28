@@ -660,6 +660,29 @@ def newer_on_main(
     return found
 
 
+def reachable(
+    ctx: Context,
+    git: Callable[..., Any],
+    newer: list[_releases.Version],
+    installed: _releases.Version | None,
+) -> list[_releases.Version]:
+    """Those of ``newer`` that an update may install without jumping over a release that must not
+    be jumped over (``_releases.reachable``). The newest release says which those are, also when
+    it is not the one to install: it knows what was found out last. One without the file names
+    none. A file that Git cannot give, or that is no text, raises ``CaveError``, as every question
+    that Git does not answer: nothing is installed until a release puts it right."""
+    if not newer:
+        return []
+    newest, path = newer[0].tag, _releases.STEPS_FILE
+    if not git_lines(ctx, git, "ls-tree", "--name-only", newest, "--", path):
+        return newer
+    try:
+        text = "\n".join(git_lines(ctx, git, "cat-file", "blob", f"{newest}:{path}"))
+    except UnicodeDecodeError as error:
+        raise CaveError(f"{path} of {newest} is not text") from error
+    return _releases.reachable(newer, installed, _releases.steps(text))
+
+
 _GITHUB = re.compile(
     r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
     r"(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$"
@@ -740,7 +763,7 @@ def offer(
     and the checkout may be half the new release's, that is left unknown."""
     installed = installed_release(ctx, git, head)
     newer = newer_on_main(ctx, git, installed)
-    chosen = _releases.installable(newer, failed)
+    chosen = _releases.installable(reachable(ctx, git, newer, installed), failed)
     latest = chosen or installed
     found = Offer(
         installed=installed.tag if installed else None,

@@ -3,7 +3,8 @@
 Concept section 9, in this order, holding the lock of section 4.5:
 
 1. Fetch the tags and find a release newer than the installed one, skipping one that failed
-   before unless ``--force``.
+   before unless ``--force``, and never past one that must not be jumped over
+   (``_releases.STEPS_FILE``), which is installed first, alone.
 2. **Before anything is touched:** Docker must say what runs, and the stack must not be stopped on
    purpose; the checkout must have no local changes; there must be room for the snapshot. The new
    release is exported into ``CAVE_DATA/.cave/ops/tmp/release``, its images are pulled, and the
@@ -906,13 +907,16 @@ def judge_release(ctx: Context, request: button.Request) -> None:
             raise button.Refused("its release failed before and is skipped", **known)
         newer = button.newer_on_main(ctx, _server.git, installed)
         listed = [version.tag for version in newer]
+        reachable = button.reachable(ctx, _server.git, newer, installed)
     except CaveError:
         raise button.Refused(
             "its release could not be compared with the releases listed here", **known
         ) from None
     if release not in listed:
         raise button.Refused("its release is not a release on main that is listed here", **known)
-    chosen = _releases.installable(newer, failed)
+    if release not in [version.tag for version in reachable]:
+        raise button.Refused("another release has to be installed before it", **known)
+    chosen = _releases.installable(reachable, failed)
     if chosen is None:
         raise button.Refused(
             "a newer release failed while the installed one was not healthy, so only one newer "
@@ -1157,13 +1161,14 @@ class _Update:
             merged = self.git_lines("tag", "--list", _releases.TAG_PATTERN, "--merged", "HEAD")
             installed = _releases.newest(merged, _releases.day(ctx.wall()))
             newer = self.newer_on_main(installed)
+            reachable = button.reachable(ctx, _server.git, newer, installed)
         except CaveError as error:
             return self.not_updated(
                 None, "fetch-failed", msg("update.list_failed", cause=worded(error))
             )
         if self.target is not None:
             self.judged = True
-            other = self.not_the_request(self.target, installed, newer)
+            other = self.not_the_request(self.target, installed, newer, reachable)
             if other is not None:
                 return self.not_updated(self.target, "not-the-request", other)
         if not newer:
@@ -1173,10 +1178,15 @@ class _Update:
             )
         # The newest release that has not failed before: one that failed is skipped, but a release
         # between it and the installed one is still installed. --force takes the newest.
-        chosen = _releases.installable(newer, record.failed, force=args.force)
+        # None is past one that must not be jumped over; what comes after that one is left to the
+        # next run, which is the first with its code.
+        chosen = _releases.installable(reachable, record.failed, force=args.force)
+        beyond = None
+        if reachable[0] != newer[0]:
+            beyond = msg("update.step", step=reachable[0], newest=newer[0])
         skipped = [
             version
-            for version in newer
+            for version in reachable
             if version.tag in record.failed and (chosen is None or version > chosen)
         ]
         said = "; ".join(
@@ -1185,11 +1195,13 @@ class _Update:
             for version in skipped
         )
         if chosen is None:
-            return self.no_op(
-                f"{said} and {'is' if len(skipped) == 1 else 'are'} skipped until a newer release "
-                "appears or `sudo ./cave update --force` is run.",
-                make_dashboard=True,
+            until = (
+                f" and {'is' if len(skipped) == 1 else 'are'} skipped until a newer release "
+                "appears or `sudo ./cave update --force` is run."
+                if beyond is None
+                else f". {beyond}. `sudo ./cave update --force` tries {reachable[0]} again."
             )
+            return self.no_op(f"{said}{until}", make_dashboard=True)
         if skipped:
             ctx.say(f"{said}: skipped. {chosen} is the newest release that has not failed.")
             self.notes.append(
@@ -1199,6 +1211,9 @@ class _Update:
                     chosen=chosen,
                 )
             )
+        if beyond is not None:
+            ctx.say(f"{beyond}.")
+            self.notes.append(beyond)
         return self.install(chosen.tag)
 
     def newer_on_main(self, installed: _releases.Version | None) -> list[_releases.Version]:
@@ -1216,13 +1231,17 @@ class _Update:
         )
 
     def not_the_request(
-        self, target: str, installed: _releases.Version | None, newer: list[_releases.Version]
+        self,
+        target: str,
+        installed: _releases.Version | None,
+        newer: list[_releases.Version],
+        reachable: list[_releases.Version],
     ) -> Text | None:
         """Why the release a request names is not the one this run would install, or ``None``
         when it is (concept section 4.6, step 5). The request's release is only compared with
         the releases listed here; it is never passed to a command."""
         failed = self.record.failed
-        chosen = _releases.installable(newer, failed)
+        chosen = _releases.installable(reachable, failed)
         if chosen is not None and chosen.tag == target:
             return None
         listed = [version.tag for version in newer]
@@ -1234,8 +1253,10 @@ class _Update:
             )
         if target not in listed:
             return msg("request.not_listed", target=target, installed=installed or msg("checkout"))
+        if target not in [version.tag for version in reachable]:
+            return msg("request.step", target=target, step=reachable[0])
         if chosen is None:
-            return msg("request.waits", target=target, failed=newer[0])
+            return msg("request.waits", target=target, failed=reachable[0])
         return msg("request.newer", target=target, chosen=chosen)
 
     # ---------------------------------------------------------------- before anything is touched

@@ -30,7 +30,7 @@ Find the start of the message in the left column.
 |---|---|---|---|
 | `Installed v…` | The new release runs and is healthy. | Fine. | Nothing. |
 | `CAVE_MQTT_USER is …, but the broker's access control list (mosquitto/acl) gives Home Assistant's topics to the login cave alone` | A run of `sudo ./cave update` found `CAVE_MQTT_USER` in `.env` set to another name than `cave`: the stack would come up healthy and Home Assistant would receive none of the broker's topics. | The update goes on. A notification with the same words, on every run until it is put right. | Set `CAVE_MQTT_USER=cave` in `.env`, run `sudo ./cave update`, `./cave up` and `./cave bootstrap`. |
-| `Not updated: Home Assistant asked for v…, but …` | Install was pressed in Home Assistant, but the release it showed is no longer the one the server would install: installed already, failed before, or a newer release has appeared since ([The Install button](#the-install-button-in-home-assistant)). | Unchanged. | Press Install again for the release the entry offers now. |
+| `Not updated: Home Assistant asked for v…, but …` | Install was pressed in Home Assistant, but the release it showed is no longer the one the server would install: installed already, failed before, a newer release has appeared since, or another one has to come first (`… must not be jumped over`) ([The Install button](#the-install-button-in-home-assistant)). | Unchanged. | Press Install again for the release the entry offers now. |
 | `Not updated: … held the lock for 30 minutes, so v… was not installed` | Install was pressed while a long backup or restore ran. | Unchanged. | Press Install again. |
 | `… The request for v… was not carried out and is not tried again: press Install again.` | An install from Home Assistant found an interrupted update or an unfinished restore, finished that first (the rest of the message), and did not install. | As the rest of the message says. | Press Install again. |
 | `The heating dashboard was not regenerated with v… (…)` (once per release; every run that tries again says it in the journal, and while Home Assistant cannot be reached only the journal has it, so the next run that fails sends it again) | After an install, or at a later run that found the dashboard not to be the installed release's ([How an update works](#how-an-update-works), step 5), the release's dashboard generator could not make it from the applied copies; the parenthesis has its message, or why it could not run. The install itself stands. After an install from Home Assistant the last request's message ends with the same sentence. | The release runs; Home Assistant shows the dashboard file as it was, which may lack what the release changes in it. The heating is not affected. | `sudo -u cave ./cave apply` on the server, which regenerates it and shows the generator's message if it fails again (fix what it names in `cave/heating.yaml`, then apply). Otherwise every following update run, and the recovery after it, tries again by itself. |
@@ -44,6 +44,8 @@ Find the start of the message in the left column.
 | `Up to date` (journal only, no notification) | There was no newer release. | Fine. | Nothing. |
 | `v… failed on … and is skipped` (journal only, no notification) | The newest release failed before and is not tried again by itself, and no release between it and the installed one is left that has not failed. | Fine. | Nothing, or `sudo ./cave update --force` to try the newest again. |
 | `Installed v… (was v…) … Note: v… failed before and was skipped; v… is the newest release that has not failed` | The newest release failed before, so the newest one between it and the installed release that has not failed was installed instead. | The release named first runs, healthy. | Nothing. A release newer than the failed one is installed by itself; `sudo ./cave update --force` tries the failed one again. |
+| `Installed v… (was v…) … Note: v… must not be jumped over; a later update installs v… after it` | The server was behind, and a release in between has to be installed by itself first ([When a change needs two releases](#when-a-change-needs-two-releases)). | The release named first runs, healthy. | Nothing: the next nightly update goes on. `sudo ./cave update` does it at once. |
+| `v… failed on … (…). v… must not be jumped over; …` (journal only, no notification; the night it failed sent one) | A release that must not be jumped over failed here, so nothing after it is installed either. | Fine, but the server gets no newer release. | [See to the cause](#when-a-change-needs-two-releases), then `sudo ./cave update --force`, which tries that release again. |
 | `Not updating to v… now: \`cave device-check\` holds …` | A device check held a thermostat when the update was about to stop the stack, which would have spoiled the check. Asked right before the switch, after every other check passed. | Unchanged. Not remembered as failed. | Nothing; the next run tries again. Run `cave device-check` by day. A check that was killed leaves its hold until the hold ends by itself (at most four hours). |
 | `Not updating to v… automatically: there is no script token yet` (journal only: without the token the notification cannot reach Home Assistant either) | Nightly updates start only once `./cave bootstrap` has created the script token; see [Without the script token](#without-the-script-token). | Unchanged. | Run `./cave bootstrap`. |
 | `Not updating to v…: cannot read the script token` / `… is not a single line of printable characters` | The script token file is unreadable or damaged. | Unchanged. | Remove `/var/lib/cave/homeassistant/.cave/token` and run `./cave bootstrap` again. |
@@ -445,7 +447,10 @@ share (concept section 4.5):
    status` has a line `Left out`. Nothing happens if no release is
    newer than the installed one. A release that failed before is skipped: the newest release
    between it and the installed one that has not failed is installed instead, and nothing
-   happens if there is none (`--force` takes the newest, failed or not).
+   happens if there is none (`--force` takes the newest, failed or not). A few releases must not be
+   jumped over ([When a change needs two releases](#when-a-change-needs-two-releases)): a server
+   that has not passed one installs that one first, also with `--force`, and what comes after it
+   with the next update. A server on `v2026.12.21.4` or later has none of them before it today.
 2. **Before anything is touched:** the running stack is looked at. An installed release that is not
    healthy (after two more minutes, in case it is only starting) does not hold a newer one back,
    which may be what repairs it: see [The installed release does not
@@ -781,6 +786,47 @@ decided this on 7 December 2026; it holds from the merge of pull request #114 on
 made before that merge followed `ci-ok` alone, while the rehearsal and the ARM64 run only
 reported.
 
+### When a change needs two releases
+
+An update installs the newest release, so a server that was off jumps over many. Now and then a
+change works only when an earlier release has run on the server first, as with
+[a new broker login](#the-brokers-logins): the first release writes something that the second
+needs. `ops/update-steps.txt` lists these first releases, a tag and the reason in each line, the
+oldest first.
+
+**What a maintainer does.** Merge the first half and wait for its release. Add that release's tag
+to the end of the list in the pull request of the second half, which must not be merged before
+the tag is there. An entry stays for good, because some server may be older, unless another release takes over its
+part (below). The file keeps its path and its form, because servers read it with the code of the
+release they have installed.
+
+**What a server does.** It reads the list from the newest release on `main`, not from its own
+checkout, which is older. Of the releases in the list that are newer than the installed one, it
+installs the oldest first, and that is one update: the next one, the following night or by hand, goes on.
+The nightly update, `sudo ./cave update`, `--force`, the release check and Install in Home
+Assistant all follow this one rule, so Home Assistant offers that release, and the newer one once
+it is installed. In special cases:
+
+- **Such a release failed on the server.** It is not tried again by itself, and nothing after it is
+  installed: neither a stop every night nor a jump. A release before it that has not failed still
+  is. `cave status` shows why in its line `Last check`, and with `CAVE_ALERT_URL` set `cave watch` alerts after
+  three days. When the cause was the server's, remedy it and run `sudo ./cave update --force`. When
+  it was the release's, a newer release brings the repair, and its list names that release (its tag
+  is known only after its merge, so the list follows in one more pull request) in place of the one
+  that failed: the servers that wait then go there. The same holds after `sudo ./cave update --back` from such a
+  release.
+- **It was withdrawn, or its tag is dated ahead**: the oldest release after it takes its place.
+- **A line that does not begin with a release's tag** is ignored, and the others count. A jump that comes of
+  it is checked before the switch and rolled back like any update; a server that installed
+  nothing would have no way on by itself. The tests refuse such a line before it is merged.
+- **Git cannot give the file, or it is not text**: nothing is installed (`Could not list the
+  releases: …`), as when Git cannot list the tags, and the next run tries again.
+- **The newest release has no such file**: no release is held to be one that must not be jumped over.
+
+**A server whose installed release is older than this list still jumps** to the newest release: its
+code does not know the file. When the second half refuses it, it needs [a step by
+hand](#a-server-older-than-the-broker-logins), as before.
+
 ## The commands
 
 | Command | Does |
@@ -1056,7 +1102,8 @@ request's content:
   (it stays for `sudo ./cave update --force`), `its release is not a release on main that is
   listed here`, `its release could not be compared with the releases listed here`, `a newer
   release is offered now` (the server has fetched a newer one since the entry showed this one;
-  the entry offers it now): compared with the tags the server has fetched, when the request is
+  the entry offers it now), `another release has to be installed before it` ([one that must not be
+  jumped over](#when-a-change-needs-two-releases), which the entry offers now): compared with the tags the server has fetched, when the request is
   taken, before it waits for the lock.
 
 **Check for updates** is refused while a request waits or the button is not set up, at most once a
@@ -1735,7 +1782,8 @@ To give a further client a login of its own (a Shelly set up for MQTT, a further
 A release that does all three cannot be installed in one update by a server whose release lacks the new login: that
 release's update checks the new `compose.yaml` against `.env` and refuses it until the variable is there. So the
 login comes first, in a release of its own (step 1), and the client uses it in a later one, once the server has run
-`update` as root with the first (work package 62 did it so).
+`update` as root with the first (work package 62 did it so). The pull request of the second adds the first's tag to
+`ops/update-steps.txt` ([When a change needs two releases](#when-a-change-needs-two-releases)).
 
 ### A server older than the broker logins
 
@@ -1743,7 +1791,8 @@ A server on `v2026.12.21.3` or older cannot install a release that gives each cl
 says so every night: `Not updating to v…: its Compose file does not accept this server's .env and
 compose.override.yaml: … required variable CAVE_MQTT_… is missing a value`. The stack keeps running as
 it is. The advice in that message, `./cave init`, does not help: the installed release's `init` does not
-know these variables. Check out the first release with the logins and update from there.
+know these variables. Nor does the list of releases that must not be jumped over, which the installed release
+does not know either. Check out the first release with the logins and update from there.
 These steps were read from the code and not rehearsed.
 
 ```sh
@@ -2618,7 +2667,7 @@ long it took:
 | `repair` | An installed release that stops working later ([The installed release does not work](#the-installed-release-does-not-work)): four more releases, two with a heating that does not start while a file is in Home Assistant's directory. The first is installed by `sudo ./cave update` over `ssh -tt`, whose client is killed when the update says that it stops Home Assistant ([When the SSH connection drops](#when-the-ssh-connection-drops)). That file is written and Home Assistant restarted; `sudo ./cave update --back`, then, with the number of the database's schema raised, `--state keep`, then `--state snapshot`; the next nightly update; the second such release and its fault; the third release, whose broker is never healthy, by hand, with the allocators' receiver in the stack and not plugged in; the fourth release by the nightly update. | The machine ended the session of the cut connection while the record said that the switch was in flight (otherwise the part stops: the cut missed its moment); the update ends by itself with that release installed and healthy, nothing in flight, the outcome in the record and the journal, and no `cave` or `docker compose` process left. Without a choice `--back` names both releases and the snapshot and changes nothing; with it the release from before runs healthy with the state from before (the file gone), today's state is in a snapshot, the checkout is clean, and the nightly update skips the release that was left and the two between. `--state keep` refuses the database with the newer schema and stops nothing. After the third release Home Assistant and the broker run again as they did, not healthy, the receiver's service is named, no way back is left to finish, and `an update did not repair the stack` is the only alert since `down-up`. The fourth release is installed over the stack that is not healthy, which is healthy afterwards, with today's state. |
 | `offsite` | The backup outside the home with Debian 13's `age` and `rclone` as `provision-host.sh --offsite` installs them; the provider is a folder of the machine through rclone's local backend ([offsite.md](offsite.md); work package 75). | No alert since `repair`; nothing of it without `--offsite`; the user and the directories' owners and modes; a key made on a terminal and confirmed; the unit's run uploads, reads back and tests; the upload user can read neither the archive, `.env` nor the key; the journal lacks the key; a changed byte fails the test with one alert and the all-clear follows; a fresh checkout without `.env` fetches the archive byte for byte with the imported key, and it restores onto a new state directory. |
 | `from-release` | The newest release published on GitHub (not a draft or pre-release) that is an ancestor of the commit under test, served by the machine's stand-in for GitHub as a repository of its own; the home of the parts before stopped with its timers; that release cloned into `/opt/cave-published` with its state in `/var/lib/cave-published`, `init`, the pull, `up`, `bootstrap`; the commit under test published on top of it and installed by `sudo ./cave update` (work package 62). | The checkout is the published release, whose `init` made every client's broker login; `Installed …` with the stack healthy, `status` naming the new release and a healthy stack; the containers with their rights and no refused operation in their logs, on the state the published release wrote; the password file with every login and no other; after the update the broker has Home Assistant and the health check each under its own login (since the two containers last started, so also after an update that restarts neither); the access control list in force (Home Assistant's login reads a topic of its own, the health check's does not); a clean checkout without root's files. This home has no optional file: after the update it has no directory of generated automations, nothing recorded for them and nothing of the laundry. |
-| `from-older-release` | Last, only in the weekly run and on demand with `older` (below): `from-release` again, from the newest release published at least 30 days ago, but never one before the oldest release that can update directly to the current code (`tests/server/oldest-release.sh`, today `v2026.12.21.4`; that one while it is younger than 30 days), after the stack, checkout and state of `from-release` are removed. The machine's summary names the release, and says when that bound decided. | The same as `from-release`. |
+| `from-older-release` | Last, only in the weekly run and on demand with `older` (below): `from-release` again, from the newest release published at least 30 days ago, but never one before the oldest release that can update directly to the current code (the last entry of `ops/update-steps.txt`, today `v2026.12.21.4`; that one while it is younger than 30 days), after the stack, checkout and state of `from-release` are removed. The machine's summary names the release, and says when that bound decided. | The same as `from-release`. |
 
 **How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
 for it ([When a release is made](#when-a-release-is-made)); once a week; on every pull request that
@@ -2646,10 +2695,10 @@ begin with `server rehearsal (main) / `.
 pull request and not on a push to `main`, whose release waits for the run. Every other run records
 it as `skipped`, and the summary of the job `server rehearsal` says so. A server installs one release
 a night, however many were made since, so it jumps over many; one that was off for weeks jumps over
-hundreds. Its oldest release, the one in `tests/server/oldest-release.sh`, is moved up only in a pull
-request that says why a release cannot be jumped over; so a change that a server on it cannot install
-turns the weekly run red. A server on a release older than it needs [a step by
-hand](#a-server-older-than-the-broker-logins).
+hundreds. The oldest it starts from is the last release in `ops/update-steps.txt`, the list from which the
+servers learn what they must not jump over ([When a change needs two
+releases](#when-a-change-needs-two-releases)); so a change that a server on that release cannot
+install, and that came without an entry, turns the weekly run red.
 
 **After a catch-up with main**: a pull request has to be up to date with `main` before it is merged,
 so every merge sends the other open pull requests through their checks again. The rehearsal of a

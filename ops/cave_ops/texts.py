@@ -412,6 +412,11 @@ _add(
     "neueste Version ohne Fehlschlag (`sudo ./cave update --force` versucht die neueste)",
 )
 _add(
+    "update.step",
+    "{step} must not be jumped over; a later update installs {newest} after it",
+    "{step} darf nicht übersprungen werden; {newest} installiert ein späteres Update danach",
+)
+_add(
     "request.installed",
     "Not updated: Home Assistant asked for {target}, but it is installed already. Nothing was "
     "changed.",
@@ -441,6 +446,15 @@ _add(
     "Nicht aktualisiert: Home Assistant wollte {target}, inzwischen gibt es aber die neuere "
     "Version {chosen}. Nichts wurde geändert. Home Assistant bietet jetzt {chosen} an: Öffne den "
     "Eintrag noch einmal, lies die Versionshinweise und tippe auf Installieren.",
+)
+_add(
+    "request.step",
+    "Not updated: Home Assistant asked for {target}, but {step} must not be jumped over and has "
+    "to be installed first. Nothing was changed; open the entry again to see what Home Assistant "
+    "offers now.",
+    "Nicht aktualisiert: Home Assistant wollte {target}, {step} darf aber nicht übersprungen "
+    "werden und muss zuerst installiert werden. Nichts wurde geändert. Öffne den Eintrag noch "
+    "einmal, um zu sehen, was Home Assistant jetzt anbietet.",
 )
 _add(
     "request.waits",

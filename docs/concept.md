@@ -290,6 +290,7 @@ compose.yaml              production stack
 compose.sim.yaml          overlay adding simulated devices (demo, CI)
 compose.bluetooth.yaml    optional overlay giving Home Assistant Bluetooth; linked as compose.override.yaml
 cave                      command-line entry point
+ops/update-steps.txt      the releases that an update must not jump over (section 9)
 ops/cave_ops/             the cave command: Python, standard library only
   commands/               one module per command
 homeassistant/
@@ -545,7 +546,7 @@ The request directory is the only place on the server, besides `/config`, that t
 | `format` | `1`. A reader that does not know the format shows nothing rather than guess. |
 | `written`, `checked` | When the file was written, and when the tags were last fetched. |
 | `installed` | The release that is checked out. |
-| `latest` | The release `cave update` would install now: the newest release on `main` newer than the installed one, skipping one that failed before and leaving out a tag dated ahead, exactly as section 9 chooses without `--force`; the installed release when there is none. |
+| `latest` | The release `cave update` would install now: the newest release on `main` newer than the installed one, skipping one that failed before, leaving out a tag dated ahead and going no further than one that must not be jumped over, exactly as section 9 chooses without `--force`; the installed release when there is none. |
 | `failed` | The releases newer than the installed one that failed before and are skipped, each with when. |
 | `notes`, `notes_url` | The release notes and their link (below). |
 | `auto_update` | Whether `CAVE_AUTO_UPDATE` lets the timer install. |
@@ -637,7 +638,7 @@ The run:
 4. **An install waits for the lock**, at most 30 minutes, saying `waiting` and the holder in the last request; a request pressed during a backup is installed after it.
    If the lock is still held then, nothing is installed and the last request says which command held it.
 5. **An install updates as section 9 does**, whatever `CAVE_AUTO_UPDATE` says, to exactly the release in the request, and only if it is the release `cave update` would choose now.
-   A request for a release that is not newer than the installed one, that failed before, that is not a release on `main` among the tags the server has fetched, or that is older than the release an update would choose among them (`a newer release is offered now`), or older than one that failed while the installed release was not healthy (section 9), is refused when it is taken, as the last rule of step 2, before it waits for the lock: nothing is fetched or locked for it.
+   A request for a release that is not newer than the installed one, that failed before, that is not a release on `main` among the tags the server has fetched, or that is older than the release an update would choose among them (`a newer release is offered now`), or newer than one that must not be jumped over (`another release has to be installed before it`, section 9), or older than one that failed while the installed release was not healthy (section 9), is refused when it is taken, as the last rule of step 2, before it waits for the lock: nothing is fetched or locked for it.
    The last of these (work package 44) keeps a request repeated after it changed nothing, which no longer counts for the spacing, from fetching again: it fetches once for each release that appears.
    Once the lock is held and the tags are fetched, a newer release that has appeared since the button was shown means that nothing is installed (`not-updated`), and the release file then offers it.
    The request never forces, never installs an older release, a release that failed or anything that is not a release on `main`, and passes nothing of its content to any command: its `release` is only compared with the releases the server itself has listed.
@@ -2822,6 +2823,12 @@ flowchart LR
   Checks: Ruff, mypy, yamllint, ShellCheck and actionlint; the unit tests and the device integration tests; hassfest; the simulator image; the stack check; the end-to-end test.
 - **Release:** when the pipeline passes on `main`, it creates a tag `vYYYY.MM.DD.N` and a GitHub Release with generated notes.
   The date orders the releases, so a tag dated more than a day ahead is no release: the release job fails while there is one, naming it, and a server leaves it out by its own clock and names it.
+- **Releases that must not be jumped over:** `ops/update-steps.txt` names those that a later release needs to have run on the server first, a tag and the reason in each line.
+  A server reads it from the newest release on `main` with its own, older code, so its path and form are a contract.
+  Of those newer than the installed release it installs the oldest first, and what comes after it with the next update; `--force`, the release check and a request from Home Assistant follow the same rule.
+  One that failed is not tried again by itself, and nothing after it is installed until `--force` or a newer release whose list names another.
+  When it was withdrawn or is dated ahead, the oldest release after it takes its place.
+  A server whose installed release does not know the file still jumps.
 - **Deployment:** a systemd timer on the server runs `cave update` at night. Holding the lock, it fetches tags and looks for a newer release. Then, in this order:
   1. *Before anything is touched.*
      It looks at the running stack.

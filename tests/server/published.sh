@@ -4,11 +4,14 @@
 # an update from a release published on GitHub to the commit under test, for a release chosen by
 # its age, of a home without any optional file. 15-from-release.sh and 16-from-older-release.sh
 # source lib.sh, cards.sh and this file.
-# Sourcing it runs nothing but the reading of the oldest release (oldest-release.sh), so that
-# test_published.py runs the choice of the release here.
+# Sourcing it runs nothing but the reading of the oldest release below, so that test_published.py
+# runs the choice of the release here.
 
-# shellcheck source=tests/server/oldest-release.sh
-. "$(dirname "${BASH_SOURCE[0]}")/oldest-release.sh"
+# The oldest release from which a server can update directly to the current code: the newest that
+# must not be jumped over. The part "from-older-release" never updates from an older one.
+STEPS_FILE="$(dirname "${BASH_SOURCE[0]}")/../../ops/update-steps.txt"
+# shellcheck disable=SC2034 # read by the part
+OLDEST_DIRECT_RELEASE=$(sed -n 's/^\(v[^ ]*\) .*/\1/p' "${STEPS_FILE}" | tail -n 1)
 
 DIR=/opt/cave-published
 DATA=/var/lib/cave-published
@@ -46,12 +49,12 @@ find_the_published_release() {
   releases=$(published_releases) || return 1
   if [ -n "${bound}" ]; then
     if ! cut -f2 <<< "${releases}" | grep -qxF -- "${bound}"; then
-      echo "the oldest release to update from, ${bound} (oldest-release.sh), is not published"
+      echo "the oldest release to update from, ${bound} (ops/update-steps.txt), is not published"
       return 1
     fi
     if ! bound_commit=$(commit_of_release "${bound}") || [ "${bound_commit}" = "${head}" ] ||
       ! git -C "${REPOSITORY}" merge-base --is-ancestor "${bound_commit}" "${head}"; then
-      echo "the oldest release to update from, ${bound} (oldest-release.sh), is not an" \
+      echo "the oldest release to update from, ${bound} (ops/update-steps.txt), is not an" \
         "ancestor of ${head}"
       return 1
     fi
@@ -72,7 +75,7 @@ find_the_published_release() {
     ! git -C "${REPOSITORY}" merge-base --is-ancestor "${bound_commit}" "${chosen_commit}"; }; then
     chosen=${bound}
     chosen_commit=${bound_commit}
-    why="; the bound decided: no release from ${bound} on was published ${days} days ago or earlier, and a server on an older one cannot update directly (tests/server/oldest-release.sh)"
+    why="; the bound decided: no release from ${bound} on was published ${days} days ago or earlier, and a server on an older one cannot update directly (ops/update-steps.txt)"
   fi
   if [ -z "${chosen}" ]; then
     echo "no published release is an ancestor of ${head}"
