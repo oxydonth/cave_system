@@ -4,7 +4,7 @@
 |---|---|
 | Commit read | `cce5e646`, the `main` of 27 December 2026. Every line number below is one of that commit |
 | Compared with | The [first review](architecture.md), read at `9184ff86` (13 December 2026); 143 commits lie between the two |
-| States | As of `56426242` (#364), later on the same day |
+| States | As of #372, 28 December 2026 |
 
 About fifty work packages were merged in the two weeks after the first review. This one asks what they did to the
 architecture, which findings of the first are done, and what should change before more is built. It judges what

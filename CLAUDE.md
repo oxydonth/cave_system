@@ -71,7 +71,7 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   runs weekly (`gh workflow enable arm64.yml` after a quiet spell, as above); a red weekly run is fixed at once.
 - The security scan (`.github/workflows/security-scan.yml`, `docs/operations.md`, "The security scan") is not
   part of `ci-ok` or the release either: its scans ask vulnerability databases. It runs daily, on demand and on a
-  pull request that changes `uv.lock`, `pyproject.toml`, a Compose file, `sim/Dockerfile`, Python code, `cave`,
+  pull request that changes `uv.lock`, `pyproject.toml`, `compose.yaml`, `compose.sim.yaml`, `sim/Dockerfile`, Python code, `cave`,
   `scripts/`, `.github/` or `security/`; when it ran, read it before the merge: what the pull request brings is
   fixed or accepted in `security/accepted.yaml` in it, what `main` has as well does not hold it. Run every new
   scanner locally over the existing code before pushing its step: a public log must not be the first to show a
