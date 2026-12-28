@@ -823,11 +823,10 @@ class CoolingRuntime:
                 return
         except Exception as err:  # a notification never stops what follows it
             _LOGGER.warning("script.%s failed (%s); notifying in the UI only", NOTIFY_SCRIPT, err)
-        await self.hass.services.async_call(
-            "persistent_notification",
-            "create",
-            dict(data),
-        )
+        try:
+            await self.hass.services.async_call("persistent_notification", "create", dict(data))
+        except Exception as err:  # said in the log only
+            _LOGGER.error("The message could not be shown (%s)", type(err).__name__)
 
     def _data(self) -> dict[str, Any]:
         return {
