@@ -1,0 +1,149 @@
+the features
+  1 the outdoor temperature
+  2 the summer mode
+  3 guest mode
+  4 the presence
+  5 the warm-up on request
+  6 the days off
+  7 the radiator check
+  8 the pre-heat
+  9 the insights
+  10 an optional message
+  11 the window-open reminder
+  12 the window guess
+  13 the holiday mode
+  14 the mould guard
+  15 the question about a new phone
+  16 the summer hints
+  17 the airing reminder
+  18 the dry-air hint
+  19 the book of days
+  20 the sensor correction
+
+the start
+  configure: every feature in its order
+  room_configured of den, kitchen, study, hall: every feature in its order
+  sensors: every feature in its order
+  hears: the outdoor temperature, the summer mode, guest mode, the presence, the warm-up on request, the days off,
+      the radiator check, the pre-heat, the insights, an optional message, the window-open reminder, the window guess,
+      the holiday mode, the mould guard, the question about a new phone, the summer hints, the airing reminder,
+      the dry-air hint, the book of days, the sensor correction, the outdoor temperature, the summer mode, guest mode
+  read: guest mode
+  hears: the presence
+  read: the presence, the presence
+  hears: the warm-up on request, the days off
+  read: the days off
+  hears: the radiator check, the pre-heat, the insights, an optional message, the window-open reminder
+  read: the window-open reminder, the window-open reminder, the window-open reminder
+  hears: the window guess, the holiday mode
+  read: the holiday mode
+  hears: the mould guard, the question about a new phone, the summer hints, the airing reminder, the dry-air hint,
+      the book of days, the sensor correction
+  read_home: every feature in its order
+  before_rooms: every feature in its order
+  room_preheat, then room_target_offset, then room_decided of den: every feature in its order
+  room_preheat, then room_target_offset, then room_decided of kitchen: every feature in its order
+  room_preheat, then room_target_offset, then room_decided of study: every feature in its order
+  room_preheat, then room_target_offset, then room_decided of hall: every feature in its order
+  after_rooms: every feature in its order
+  step_ok: every feature in its order
+  room_store of den, kitchen, study, hall: every feature in its order
+  store_home: every feature in its order
+  store: the outdoor temperature, the summer mode, guest mode, the warm-up on request, the days off,
+      the radiator check, the pre-heat, the insights, an optional message, the window-open reminder, the holiday mode,
+      the mould guard, the question about a new phone, the summer hints, the airing reminder, the dry-air hint
+  next_moments: every feature in its order
+  room_moments: every feature in its order, each of den, kitchen, study, hall
+  an evaluation, as the first one
+  an evaluation, as the first one
+  an evaluation, as the first one
+
+Home Assistant has started
+  hears: the outdoor temperature, the summer mode, guest mode
+  read: guest mode
+  hears: the presence
+  read: the presence, the presence
+  hears: the warm-up on request, the days off
+  read: the days off
+  hears: the radiator check, the pre-heat, the insights, an optional message, the window-open reminder
+  read: the window-open reminder, the window-open reminder, the window-open reminder
+  hears: the window guess, the holiday mode
+  read: the holiday mode
+  hears: the mould guard, the question about a new phone, the summer hints, the airing reminder, the dry-air hint,
+      the book of days, the sensor correction
+  started: every feature in its order
+  an evaluation, as the first one
+  an evaluation, as the first one
+  an evaluation, as the first one
+  an evaluation, as the first one
+  an evaluation, as the first one
+
+a room's sensor reports
+  an evaluation, as the first one
+
+a window is opened
+  heard: the window-open reminder
+  an evaluation, as the first one
+
+a dial is turned
+  an evaluation, as the first one
+
+the turn has settled
+  read_home: every feature in its order
+  before_rooms: every feature in its order
+  room_preheat, then room_target_offset, then room_decided of den: every feature in its order
+  room_preheat, then room_target_offset, then room_decided of kitchen: every feature in its order
+  room_preheat, then room_target_offset, then room_decided of study: every feature in its order
+  room_preheat, then room_hand_settled, then room_preheat, then room_target_offset, then room_decided of hall: every feature in its order
+  after_rooms: every feature in its order
+  step_ok: every feature in its order
+  room_store of den, kitchen, study, hall: every feature in its order
+  store_home: every feature in its order
+  store: the outdoor temperature, the summer mode, guest mode, the warm-up on request, the days off,
+      the radiator check, the pre-heat, the insights, an optional message, the window-open reminder, the holiday mode,
+      the mould guard, the question about a new phone, the summer hints, the airing reminder, the dry-air hint
+  next_moments: every feature in its order
+  room_moments: every feature in its order, each of den, kitchen, study, hall
+
+the clock was set back
+  clock_stepped: every feature in its order
+  an evaluation, as the first one
+  an evaluation, as the first one
+  an evaluation, as the first one
+
+a reload
+  configure: every feature in its order
+  room_configured of den, kitchen, study, hall: every feature in its order
+  sensors: every feature in its order
+  hears: the outdoor temperature, the summer mode, guest mode, the presence, the warm-up on request, the days off,
+      the radiator check, the pre-heat, the insights, an optional message, the window-open reminder, the window guess,
+      the holiday mode, the mould guard, the question about a new phone, the summer hints, the airing reminder,
+      the dry-air hint, the book of days, the sensor correction, the outdoor temperature, the summer mode, guest mode
+  read: guest mode
+  hears: the presence
+  read: the presence, the presence
+  hears: the warm-up on request, the days off
+  read: the days off
+  hears: the radiator check, the pre-heat, the insights, an optional message, the window-open reminder
+  read: the window-open reminder, the window-open reminder, the window-open reminder
+  hears: the window guess, the holiday mode
+  read: the holiday mode
+  hears: the mould guard, the question about a new phone, the summer hints, the airing reminder, the dry-air hint,
+      the book of days, the sensor correction, the outdoor temperature, the summer mode, guest mode, the presence,
+      the warm-up on request, the days off, the radiator check, the pre-heat, the insights, an optional message,
+      the window-open reminder, the window guess, the holiday mode, the mould guard, the question about a new phone,
+      the summer hints, the airing reminder, the dry-air hint, the book of days, the sensor correction
+  an evaluation, as the first one
+  an evaluation, as the first one
+  an evaluation, as the first one
+
+the stop
+  stopping: the outdoor temperature, the summer mode, guest mode, the presence, the warm-up on request, the days off,
+      the radiator check, the pre-heat, the insights, an optional message, the window-open reminder, the window guess,
+      the holiday mode, the mould guard, the question about a new phone, the summer hints, the airing reminder,
+      the dry-air hint, the book of days, the sensor correction, the question about a new phone
+  room_store of den, kitchen, study, hall: every feature in its order
+  store_home: every feature in its order
+  store: the outdoor temperature, the summer mode, guest mode, the warm-up on request, the days off,
+      the radiator check, the pre-heat, the insights, an optional message, the window-open reminder, the holiday mode,
+      the mould guard, the question about a new phone, the summer hints, the airing reminder, the dry-air hint
