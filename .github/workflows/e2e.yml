@@ -54,9 +54,8 @@ name: End-to-end
 #
 # Called from ci.yml on x86-64, where its jobs count towards `ci-ok` through the one calling job
 # (it fails when any job here failed, was cancelled or skipped), and from arm64.yml on ARM64 (work
-# package 20), with the same steps: the input `runner` is the only difference. For a push to main
-# both run in the pipeline's one run (ci.yml calls arm64.yml), so on ARM64 the names of the
-# artifacts end in "-arm64".
+# package 20), with the same steps: the input `runner` is the only difference. On ARM64 the names of
+# the artifacts end in "-arm64".
 
 on:
   workflow_call:

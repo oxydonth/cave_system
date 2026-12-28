@@ -141,13 +141,13 @@ def test_make_test_runs_the_whole_suite_unless_a_part_is_asked_for():
 
 # ------------------------------------------------------------------------------------------ ci-ok
 def test_ci_ok_needs_every_job_but_the_ones_only_main_runs():
-    """The two long runs of a push to main and the release are the only jobs it does not stand for;
-    the release needs those two itself."""
+    """The server rehearsal of a push to main and the release are the only jobs it does not stand
+    for; the release needs the rehearsal itself."""
     only_main = {
         name for name, job in JOBS.items() if "github.ref == 'refs/heads/main'" in job.get("if", "")
     }
 
-    assert only_main == {"rehearsal", "arm64", "release"}
+    assert only_main == {"rehearsal", "release"}
     assert set(JOBS["ci-ok"]["needs"]) == set(JOBS) - only_main - {"ci-ok"}
     assert set(JOBS["release"]["needs"]) == (only_main - {"release"}) | {"ci-ok"}
     assert JOBS["ci-ok"]["name"] == "ci-ok"

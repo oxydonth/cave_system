@@ -58,9 +58,9 @@ What is weak lies around these parts:
 | | done | open | left | all |
 |---|---|---|---|---|
 | high | 1 | | | 1 |
-| medium | 16 | 8 | 1 | 25 |
+| medium | 17 | 7 | 1 | 25 |
 | low | 16 | 3 | | 19 |
-| **All** | **33** | **11** | **1** | **45** |
+| **All** | **34** | **10** | **1** | **45** |
 
 **What to do first:** A5, before the next feature with a switch.
 
@@ -92,7 +92,7 @@ What is weak lies around these parts:
 | C3 An update is proved from the newest release only | medium | a fix and a rule | done in #367 and #371 |
 | C4, F1 The security scan was red on every pull request | medium | a fix | done in #343 |
 | C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #362; the rule comes with this document |
-| C6 Everything runs for everything: about 200 runner minutes a push | medium | a fix | open: the owner's decision |
+| C6 Everything runs for everything: about 200 runner minutes a push | medium | a fix | done in #372 |
 | C7 Leftovers in operations and pipeline | low | a fix | open: F9.7; the others are done in #343, #347, #358 and #363 |
 | C8 Nothing said that a new Home Assistant is there | low | a fix | done in #347 |
 | D1 What leaves the home was told in four places that contradicted each other | medium | a fix | done in #342 |
@@ -207,16 +207,6 @@ passed. Weekly, `from-release` starts from a release about 30 days old as well.
 The oldest entry it has not passed is installed first, one release an update. The weekly run takes its bound from the same
 file. A server whose installed release does not know the list still jumps.
 
-**C6 — Everything runs for everything** (medium, a fix).
-*Evidence.* A push to `main` takes 182 to 203 runner minutes (197 for #357) in about 21 jobs, and the account runs 20 at once.
-In run 52026935631 `ci-ok` ended after 32.6 minutes although its longest job took 17. The ARM64 run repeats all of
-`e2e.yml`; of its nine failures in 200 runs, eight failed on x86-64 as well and the ninth's x86-64 run was cancelled.
-*Cost.* The parallel parts save time only while nothing else runs, and each branch has to be up to date, so waiting at one
-delays all behind it.
-*Recommendation.* The release waits for ARM64's job `runner and provisioning` and one demo part; the whole ARM64 `e2e`
-runs weekly and when the images or the Dockerfile change.
-*Next:* the owner decides, since it changes his decision of 7 December. Measure again before making more parts.
-
 **C7 — Leftovers in operations and pipeline** (low, a fix).
 *Evidence.* Coverage is measured and has no limit (F9.7).
 *Cost.* A module that no test runs shows only to somebody who reads the report.
@@ -289,6 +279,7 @@ after a set time and says beforehand what it will install. The owner decided aga
 | C2 | Every row's real validator runs as `apply` and the update call it. The rehearsal puts every optional file in place and checks after the updates, the rollback and the restores that each is loaded and that each integration's store is what it was; the update from a published release stays the home without options. Left out: the part `repair` and the parts after `restore` run without the files, and what asks a service outside (the pollen, the city's form, a real mailbox) is not in the rehearsal's files |
 | C4, F1 | A pull request fails only for what it brings; `main` is scanned daily. Every finished scan of a pull request since was green, up to this document |
 | C5 | The causes in the last hundred runs are fixed or were already, each at its place, with one helper for waiting; downloads and the rehearsal's packages are tried again. Two that happened once are left: a registry's limit and a download that stalls. The rule for a red push is in [the work packages](../work-packages.md) |
+| C6 | The ARM64 run starts for a pull request that changes what can differ by processor, and once a week; no push to `main` runs it and no release waits for it: the owner's decision of 28 December 2026. The recommendation was to keep two of its jobs in the release. A push to `main` takes about 57 runner minutes less, of about 200 |
 | C8 | A job compares the pin with the newest release each Monday and keeps one issue about it |
 | D1 | Concept section 10.1 has one table of what leaves the home and one of what comes in; a test asks for a row for every new variable, host and file |
 | D2 | The rehearsal restarts the machine with the internet cut off and changes a room's target. Its home has no integration that asks outside, so a start that waits for one is still only in the hardware checklist (6.10) |

@@ -771,10 +771,9 @@ the result.
 ### When a release is made
 
 Every push to `main` runs the pipeline (`.github/workflows/ci.yml`), and in the same run
-[the server rehearsal](#the-server-rehearsal) and [the ARM64 run](#the-arm64-run). Its last job,
-`release`, creates the tag and the GitHub Release only when all three passed on that commit:
-`ci-ok`, the rehearsal (about 40 minutes, the longest of them) and the ARM64 run. A commit on
-which one of them failed or was cancelled is not released, and your server keeps what it has.
+[the server rehearsal](#the-server-rehearsal). Its last job, `release`, creates the tag and the
+GitHub Release only when both passed on that commit: `ci-ok` and the rehearsal (about 45 minutes,
+the longer of them). A commit on which one of them failed or was cancelled is not released, and your server keeps what it has.
 The next commit whose run passes is released, and with it everything merged before it. To release
 the commit of a red run after all (when, say, the rehearsal failed for a reason outside the code,
 such as the runner), use "Re-run failed jobs" on that run in GitHub: once everything has passed,
@@ -785,8 +784,13 @@ the red runs on `main` and your server keeps the release it has. A release is th
 about 45 minutes after its merge, and your server installs it at the next nightly
 update, or sooner with [the Install button](#the-install-button-in-home-assistant). The owner
 decided this on 7 December 2026; it holds from the merge of pull request #114 on. The releases
-made before that merge followed `ci-ok` alone, while the rehearsal and the ARM64 run only
-reported.
+made before that merge followed `ci-ok` alone, while the rehearsal only reported.
+
+[The ARM64 run](#the-arm64-run) belonged to it until 28 December 2026. Since then it runs before the
+merge of a pull request that changes what can differ by processor, and once a week, and no
+release waits for it: the owner's decision, because it repeated the end-to-end tests with every
+push, and of its nine failures in 200 runs eight had failed on x86-64 as well (the x86-64 run of the ninth was
+cancelled).
 
 ### When a change needs two releases
 
@@ -2873,21 +2877,22 @@ read on 28 November 2026: 4 processors, 16 GB of memory).
 | `e2e` | The same jobs as the pipeline's `e2e` ([CLAUDE.md](../CLAUDE.md) and `e2e.yml` list their parts): the stack check, the simulator image built and run, the cards alone in a browser and first-run setup in one job; the scenarios on the demo in three parts side by side, one with the dashboard in a browser. Every running container, and every image the job pulled or built, is built for `arm64` and runs as `aarch64` (`tests/e2e/check-processor.sh`; the pipeline asserts the same for x86-64). |
 | `arm64` | The one check of the run: both parts succeeded. Its summary lists what the run does not cover, with the reason, and how long each step took. |
 
-**How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
-for it, so that every release has passed it ([When a release is made](#when-a-release-is-made));
-once a week; on a pull request that changes what can differ by processor (`compose.yaml`,
-`compose.sim.yaml`, `sim/Dockerfile` and its ignore file, `uv.lock`, `pyproject.toml`,
-`scripts/provision-host.sh`, `e2e.yml`, `.github/actions/`, `tests/e2e/`) or the run itself, and
-on demand:
+**How to start it**: it runs on a pull request that changes what can differ by processor
+(`compose.yaml`, `compose.sim.yaml`, `sim/Dockerfile` and its ignore file, `uv.lock`,
+`pyproject.toml`, `scripts/provision-host.sh`, `e2e.yml`, `.github/actions/`, `tests/e2e/`) or the
+run itself; on `main` once a week; and on demand:
 
 ```sh
 gh workflow run arm64.yml
 gh run watch
 ```
 
-It is not part of `ci-ok`: when it ran on a pull request it has to be green before the merge.
-On `main` its jobs are in the pipeline's run, named `arm64 (main) / …`. On ARM64 the names of the
-end-to-end artifacts end in `-arm64`, in every run.
+It is not part of `ci-ok`: when it ran on a pull request it has to be green before the merge. A
+branch is merged only when it is up to date with `main`, so a change of an image or a package that
+reaches a release has passed it. It does not run again for the push, and no release waits for it
+([When a release is made](#when-a-release-is-made)): what this repository's Python and YAML do is
+the same on both processors, and if that is ever wrong, the weekly run shows it, up to a week
+after the release. The names of its end-to-end artifacts end in `-arm64`.
 
 **How long it takes**: about as long as the pipeline's `e2e`, whose four jobs run side by side: about 15 minutes in December 2026, set by the three parts of the scenarios (`tests/e2e/shard.py` balances them by their measured times). On the runner
 Home Assistant became healthy from a fresh state in about 13 seconds (x86-64: about 8), and the
@@ -2904,11 +2909,10 @@ runner has no KVM ([`actions/runner-images` issue 14062](https://github.com/acti
 so the rehearsal stays on x86-64. Section 6 of [hardware-acceptance.md](hardware-acceptance.md#6-the-server)
 says what that leaves for a Raspberry Pi.
 
-**A red ARM64 run on `main`.** Since the merge of pull request #114 no release is made for a
-commit whose ARM64 run failed ([When a release is made](#when-a-release-is-made)). A release made
-before that merge followed `ci-ok` alone and could have been made with a red ARM64 run (up to
-9 December 2026 none was: no ARM64 run on `main` had failed), and a Raspberry Pi's
-nightly update would try to install such a release. The update
+**A red weekly run.** GitHub tells the owner of a scheduled run that failed. When the same step is
+green on x86-64, the releases since the last green run may not work on a Raspberry Pi: fix it at
+once, or withdraw them ([Withdrawing a bad release](#withdrawing-a-bad-release)). Until then a
+Raspberry Pi's nightly update would try to install such a release. The update
 protects itself as on every server ([How an update works](#how-an-update-works)), in one of three
 ways, each with a notification:
 
@@ -2923,10 +2927,10 @@ ways, each with a notification:
   error`); the stack does not become healthy, the update rolls back to the release before, and
   that release is marked failed and not tried again.
 
-To see the runs on `main`, each with its release job:
+To see the last runs on `main`:
 
 ```sh
-gh run list --repo oxydonth/cave_system --workflow ci.yml --branch main --limit 5
+gh run list --repo oxydonth/cave_system --workflow arm64.yml --branch main --limit 5
 ```
 
 ## The security scan

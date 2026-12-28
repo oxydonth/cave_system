@@ -16,15 +16,16 @@ name: CI
 #          a browser and first-run setup in one; the scenarios on the demo in three parts, one of
 #          them with the dashboard in a browser
 #
-# and, for a push to main only, the two runs the release waits for besides `ci-ok`, and the
-# release itself:
+# and, for a push to main only, the run the release waits for besides `ci-ok`, and the release
+# itself:
 #
 #   server rehearsal (main)   server-rehearsal.yml, the operations commands on a Debian 13 machine
-#   arm64 (main)              arm64.yml, the provisioning and e2e.yml on ARM64
-#   release                   release.yml, the tag and the GitHub Release, once all of them passed
+#   release                   release.yml, the tag and the GitHub Release, once both passed
 #
-# On a pull request those three are skipped; the two runs start there from their own workflows,
-# whose checks are named `server rehearsal` and `arm64`.
+# On a pull request those two are skipped; the rehearsal starts there from its own workflow, whose
+# check is named `server rehearsal`. The ARM64 run (arm64.yml, the check `arm64`) is not called
+# from here at all: it runs on a pull request that changes what can differ by processor, and once
+# a week.
 #
 # Not part of this pipeline: security-scan.yml (work package 53), the scans that ask a
 # vulnerability database, and CodeQL. Their answer changes without the repository changing, so
@@ -347,11 +348,11 @@ jobs:
       packages: read
     uses: ./.github/workflows/e2e.yml
 
-  # The server rehearsal and the ARM64 run of every push to main, here so that the release can wait
-  # for them (the owner's decision of 7 December 2026, issue #35): a release is made only for a
-  # commit on which both passed. They start at once, beside lint, and are not part of ci-ok. On a
-  # pull request they are not called from here: each workflow starts itself for the paths it
-  # names, and it has to be green before the merge when it ran (CLAUDE.md).
+  # The server rehearsal of every push to main, here so that the release can wait for it (the
+  # owner's decision of 7 December 2026, issue #35): a release is made only for a commit on which it
+  # passed. It starts at once, beside lint, and is not part of ci-ok. On a pull request it is not
+  # called from here: its workflow starts itself for the paths it names, and it has to be green
+  # before the merge when it ran (CLAUDE.md).
   rehearsal:
     name: server rehearsal (main)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -361,27 +362,16 @@ jobs:
       packages: read
     uses: ./.github/workflows/server-rehearsal.yml
 
-  arm64:
-    name: arm64 (main)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    # e2e.yml pulls from ghcr.io; the summary reads this run's job data for its times.
-    permissions:
-      contents: read
-      packages: read
-      actions: read
-    uses: ./.github/workflows/arm64.yml
-
   release:
     name: release
-    # The one job that ci-ok does not stand for: it runs only for pushes to main, after ci-ok, the
-    # server rehearsal and the ARM64 run all succeeded (a job runs only when every job it needs
-    # succeeded). One that failed, was cancelled or was skipped means no release for this commit;
-    # the next commit whose run passes releases everything up to it, and re-running the failed
+    # The one job that ci-ok does not stand for: it runs only for pushes to main, after ci-ok and
+    # the server rehearsal succeeded (a job runs only when every job it needs succeeded). One that
+    # failed, was cancelled or was skipped means no release for this commit; the next commit whose run passes releases everything up to it, and re-running the failed
     # jobs of this run releases this commit if nothing newer has been released meanwhile
     # (release.yml). A job of its own, so that the permission to create the tag and the release
     # is held only here, on main, and a failed release does not turn a good commit's ci-ok red. A
     # reusable workflow cannot raise the read-only default, so the permission is granted here.
-    needs: [ci-ok, rehearsal, arm64]
+    needs: [ci-ok, rehearsal]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
