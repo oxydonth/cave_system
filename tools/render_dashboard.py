@@ -3085,7 +3085,7 @@ def tv_template(tv: tv_file.Tv) -> str:
         "{%- macro said(value) -%}\n"
         "{%- set text = (value | string).split() | join(' ') -%}\n"
         f"{{%- if text | length > {TV_TITLE_LIMIT} %}}"
-        f"{{% set text = text[:{TV_TITLE_LIMIT - 1}] ~ '\u2026' %}}{{% endif -%}}\n"
+        f"{{% set text = text[:{TV_TITLE_LIMIT - 1}].rstrip() ~ '\u2026' %}}{{% endif -%}}\n"
         f"{{{{ cave_escaped(text | regex_replace('{_PUNCTUATION}', '{_ESCAPED}')) }}}}\n"
         "{%- endmacro -%}\n"
         "{%- set ns = namespace(said='') -%}\n"
