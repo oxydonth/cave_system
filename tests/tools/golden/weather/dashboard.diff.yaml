@@ -1,0 +1,159 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'rooms: card markdown words.get'
+  without:
+  - 'rooms: card heading Who is home'
+  with:
+  - card:
+      type: heading
+      heading: Who is home
+      icon: mdi:home-account
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_home_occupied
+        show_state: true
+        name:
+          type: entity
+      - type: entity
+        entity: person.anna
+        show_icon: true
+        show_state: true
+        state_content: name
+        color: state
+- after: 'rooms: card tile select.cave_home_mode #3'
+  without: []
+  with:
+  - card:
+      type: tile
+      entity: switch.cave_on_our_way
+      name: On our way
+      icon: mdi:home-clock-outline
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: switch.turn_on
+        target:
+          entity_id: switch.cave_on_our_way
+        data: {}
+      icon_tap_action:
+        action: perform-action
+        perform_action: switch.turn_on
+        target:
+          entity_id: switch.cave_on_our_way
+        data: {}
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: switch.cave_on_our_way
+        state: 'off'
+      - condition: state
+        entity: select.cave_home_mode
+        state_not: 'off'
+      - condition: or
+        conditions:
+        - condition: state
+          entity: binary_sensor.cave_home_occupied
+          state: 'off'
+        - condition: state
+          entity: select.cave_home_mode
+          state: away
+      grid_options:
+        columns: full
+  - card:
+      type: markdown
+      content: |-
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- set until = as_datetime(state_attr('switch.cave_on_our_way', 'until'), none) -%}
+        {%- if until %}The rooms are warming up until you arrive, until {#
+        #}{{ cave_date(until | as_local, 'clock') }} at the latest. Tap here to stop.{% endif %}
+      tap_action:
+        action: perform-action
+        perform_action: switch.turn_off
+        target:
+          entity_id: switch.cave_on_our_way
+        data: {}
+      visibility:
+      - condition: state
+        entity: switch.cave_on_our_way
+        state: 'on'
+- after: 'more: card tile number.cave_away_temperature'
+  without: []
+  with:
+  - card:
+      type: tile
+      entity: sensor.cave_outdoor_temperature
+      name:
+        type: entity
+  - card:
+      type: tile
+      entity: sensor.cave_season
+      name:
+        type: entity
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {% set s = 'sensor.cave_season' -%}
+        {% set season = states.sensor.cave_season.state if states.sensor.cave_season else 'missing' -%}
+        {% set ns = namespace(lines=[]) -%}
+        {% if season in ['heating', 'summer', 'unknown'] -%}
+        {% set since = as_datetime(state_attr(s, 'since'), none) -%}
+        {% if since -%}
+        {% set since = since | as_local -%}
+        {% set ns.lines = ns.lines + ['Since ' ~ cave_date(since, 'long') ~ '.'] -%}
+        {% else -%}
+        {% set ns.lines = ns.lines + ['Not judged yet.'] -%}
+        {% endif -%}
+        {% if season == 'unknown' -%}
+        {% set ns.lines = ns.lines + ['Without a season the summer mode changes nothing.'] -%}
+        {% endif -%}
+        {% set mode = states('select.cave_home_mode') -%}
+        {% if mode == 'off' and state_attr('select.cave_home_mode', 'set_by') == 'hand' -%}
+        {% set ns.lines = ns.lines + ['**The home mode off was set by hand**: the summer mode ' ~
+           'never switches it to auto.'] -%}
+        {% elif mode == 'away' -%}
+        {% set ns.lines = ns.lines + ['**The home mode is away**: the summer mode never ' ~
+           'changes it.'] -%}
+        {% elif state_attr(s, 'held') -%}
+        {% set held = '**A hand change holds**: the summer mode leaves the ' ~
+           'home mode as it is until the season changes.' -%}
+        {% set ns.lines = ns.lines + [held] -%}
+        {% else -%}
+        {% set ns.lines = ns.lines + ['No hand change holds.'] -%}
+        {% endif -%}
+        {% else -%}
+        {% set ns.lines = ['The season is not available.'] -%}
+        {% endif -%}
+        {{ ns.lines | join('\n\n') }}
+      entity_id:
+      - sensor.cave_season
+- after: 'more: section #3'
+  without:
+  - 'more: card history-graph Temperatures, 24 hours'
+  with:
+  - card:
+      type: history-graph
+      title: Temperatures, 24 hours
+      hours_to_show: 24
+      entities:
+      - sensor.cave_office_temperature
+      - sensor.cave_outdoor_temperature

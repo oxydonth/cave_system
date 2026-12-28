@@ -34,7 +34,7 @@ from custom_components.cave_laundry import const as cave_laundry
 from custom_components.cave_parcels import const as cave_parcels
 from tests.tools.dashboard_inputs import Home, inputs, render_home
 from tools import dashboard_texts, features, render_dashboard
-from tools.render_dashboard import load_lamps, main, render_extras_file
+from tools.render_dashboard import load_lamps, main
 
 REPO = Path(__file__).parents[2]
 TOOLS = Path(__file__).parent
@@ -574,24 +574,6 @@ def test_a_second_run_writes_nothing(tmp_path: Path) -> None:
 
 
 # --- Golden files, and where the page is ---------------------------------------------------------
-
-_GOLDEN = [("every_feature", "en"), ("every_feature", "de"), ("demo_home", "en")]
-
-
-@pytest.mark.parametrize(("home", "language"), _GOLDEN)
-def test_the_page_matches_the_golden_file(home: str, language: str) -> None:
-    folder = TOOLS / "golden" / home
-    others = {
-        name: folder / f"{name}.yaml"
-        for name in render_dashboard._OPTIONAL_FILES
-        if (folder / f"{name}.yaml").is_file()
-    }
-    actual = render_extras_file(folder / "heating.yaml", others, language)
-    golden = folder / ("extras.yaml" if language == "en" else f"extras_{language}.yaml")
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 def test_only_administrators_get_the_page_and_no_other_page_names_it(tmp_path: Path) -> None:

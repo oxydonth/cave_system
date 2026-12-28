@@ -1,17 +1,13 @@
-"""The dashboard generator: golden files, determinism, the allow-list and failing cleanly.
+"""The dashboard generator: determinism, the allow-list and failing cleanly.
 
-Golden files live in ``tests/tools/golden/<home>/``: ``heating.yaml`` is the input and
-``dashboard.yaml`` the expected output. After changing the generator on purpose, rewrite them
-and review the diff in Git::
-
-    UPDATE_GOLDEN=1 uv run pytest tests/tools/test_render_dashboard.py
+The golden homes and their expected files are in ``golden_files.py``; ``test_golden.py`` compares
+them.
 
 These tests do not use Home Assistant. The templates of the maintenance view are rendered in
 tests/tools/templates.
 """
 
 import copy
-import difflib
 import os
 import re
 import shutil
@@ -25,6 +21,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.golden_files import golden_dashboard
 from tests.tools.parts import (
     home_cards,
     home_section_index,
@@ -182,48 +179,6 @@ def rendered_month(home: str, language: str = "en") -> str:
         laundry=_optional(home, "laundry.yaml"),
         language=language,
     )
-
-
-@pytest.mark.parametrize("home", WALL_GOLDENS)
-def test_the_month_dashboard_matches_the_golden_file(home: str) -> None:
-    actual = rendered_month(home)
-    golden = GOLDEN / home / "month.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize(("language", "file"), [("en", "month.yaml"), ("de", "month.de.yaml")])
-def test_the_month_card_of_a_home_with_everything_matches_the_golden_file(
-    language: str, file: str
-) -> None:
-    """What the generator hands the card: the language, each room's page and which parts exist."""
-    actual = rendered_month("month_full", language)
-    golden = GOLDEN / "month_full" / file
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize("look", [WALL, NEON], ids=["wall", "neon"])
-@pytest.mark.parametrize("home", WALL_GOLDENS)
-def test_the_wall_dashboard_matches_the_golden_file(home: str, look: Look) -> None:
-    actual = rendered_wall(home, look)
-    golden = GOLDEN / home / look.file
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
-
-
-def test_the_german_dashboard_matches_the_golden_file() -> None:
-    """One home in German (work package 79): what the English golden file does not show."""
-    actual = rendered("every_feature", "de")
-    golden = GOLDEN / "every_feature" / "dashboard_de.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    expected = golden.read_text(encoding="utf-8")
-
-    assert actual == expected, "\n" + _golden_diff(expected, actual, "every_feature")
 
 
 #: The golden homes that have a floor plan of the current version.
@@ -397,28 +352,6 @@ def test_only_the_neon_cards_accept_tabs(kind: str) -> None:
     view = {"title": "x", "path": "x", "type": "panel", "cards": [{"type": kind, "tabs": []}]}
     problems = render_dashboard.check_dashboard({"title": "x", "views": [view]})
     assert any("`tabs` is not allowed" in problem for problem in problems) == ("neon" not in kind)
-
-
-def _golden_diff(expected: str, actual: str, name: str) -> str:
-    diff = difflib.unified_diff(
-        expected.splitlines(keepends=True),
-        actual.splitlines(keepends=True),
-        fromfile=f"golden/{name}/dashboard.yaml",
-        tofile="generated",
-    )
-    return "".join(diff)
-
-
-@pytest.mark.parametrize("home", HOMES)
-def test_output_matches_the_golden_file(home: str) -> None:
-    """The generated dashboard is the reviewed one, byte for byte."""
-    actual = rendered(home)
-    golden = GOLDEN / home / "dashboard.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    expected = golden.read_text(encoding="utf-8")
-
-    assert actual == expected, "\n" + _golden_diff(expected, actual, home)
 
 
 @pytest.mark.parametrize("home", HOMES)
@@ -807,12 +740,6 @@ def test_the_allow_list_is_not_wider_than_what_is_used() -> None:
     assert {t for kind, t in used if kind == "condition"} == BUILT_IN_CONDITIONS
     assert {t for kind, t in used if kind == "view option"} == BUILT_IN_VIEW_OPTIONS
     assert {t for kind, t in used if kind == "grid option"} == BUILT_IN_GRID_OPTIONS
-
-
-@pytest.mark.parametrize("home", HOMES)
-def test_the_golden_dashboards_pass_the_check(home: str) -> None:
-    """The check reports nothing for what the generator produces."""
-    assert check_dashboard(yaml.safe_load(rendered(home))) == []
 
 
 def _dashboard() -> dict[str, Any]:
@@ -1204,7 +1131,7 @@ def test_the_dashboard_can_go_to_standard_output(capsys: pytest.CaptureFixture[s
     """`-` as the output prints it, for a look without writing anything."""
     assert main([str(GOLDEN / "no_rooms" / "heating.yaml"), "-"]) == 0
 
-    assert capsys.readouterr().out == (GOLDEN / "no_rooms" / "dashboard.yaml").read_text()
+    assert capsys.readouterr().out == golden_dashboard("no_rooms")
 
 
 def test_it_runs_as_a_script_without_the_repository_on_the_path(tmp_path: Path) -> None:

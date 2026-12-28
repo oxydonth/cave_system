@@ -1,0 +1,33 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'rooms: card tile climate.cave_office'
+  without: []
+  with:
+  - card:
+      type: tile
+      entity: sensor.bathroom_temperature
+      name: Bathroom
+  - card:
+      type: tile
+      entity: sensor.bathroom_humidity
+      name: Humidity
+  - card:
+      type: tile
+      entity: sensor.hallway_temperature
+      name: Hallway
+      grid_options:
+        columns: full
+- after: 'more: section #3'
+  without:
+  - 'more: card history-graph Temperatures, 24 hours'
+  with:
+  - card:
+      type: history-graph
+      title: Temperatures, 24 hours
+      hours_to_show: 24
+      entities:
+      - sensor.cave_office_temperature
+      - sensor.bathroom_temperature
+      - sensor.hallway_temperature

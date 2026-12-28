@@ -1,0 +1,228 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'rooms: section #3'
+  without:
+  - 'rooms: card markdown'
+  with:
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- set carriers = {'dhl': 'DHL', 'hermes': 'Hermes', 'dpd': 'DPD', 'ups': 'UPS',
+                            'amazon': 'Amazon'} -%}
+        {%- macro day_said(p, last) -%}
+        {%- if last == now().date().isoformat() -%}
+        {%- if p.day_latest %}by today{% else %}today{% endif -%}
+        {%- elif last == (now() + timedelta(days=1)).date().isoformat() -%}
+        {%- if p.day_latest %}by tomorrow{% else %}tomorrow{% endif -%}
+        {%- else -%}
+        {%- set date = cave_date(last | as_datetime, 'weekday') -%}
+        {%- if p.day_latest %}by {{ date }}{% else %}{{ date }}{% endif -%}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro dated(p) -%}
+        {%- set d = p.day_latest or p.day -%}
+        {%- if d is string and d | as_datetime(none) is not none %}1{% endif -%}
+        {%- endmacro -%}
+        {%- macro when(p) -%}
+        {%- set last = (p.day_latest or p.day) if dated(p) else '' -%}
+        {%- if p.status == 'ready_for_pickup' %}ready for pickup
+        {%- elif p.status == 'not_delivered' %}could not be delivered
+        {%- elif p.status == 'delivered' %}delivered
+        {%- elif p.overdue %}overdue
+        {%- elif not last and p.status == 'out_for_delivery' %}out for delivery
+        {%- elif not last %}on its way
+        {%- else -%}
+        {%- if p['from'] and p.until %}{{ day_said(p, last) }} {{ cave_date(p['from']) }}–{{ cave_date(p.until) }}
+        {%- elif p.until %}{{ day_said(p, last) }} by {{ cave_date(p.until) }}
+        {%- else %}{{ day_said(p, last) }}
+        {%- endif -%}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro rank(p) -%}
+        {%- set last = (p.day_latest or p.day) if dated(p) else '' -%}
+        {%- set today = now().date().isoformat() -%}
+        {%- if p.status == 'delivered' %}9
+        {%- elif p.status == 'not_delivered' %}7
+        {%- elif p.status == 'ready_for_pickup' %}4
+        {%- elif p.overdue %}8
+        {%- elif not last and p.status == 'out_for_delivery' %}3
+        {%- elif not last or last < today %}6
+        {%- elif (p.day if p.day is string else last) > today %}5
+        {%- elif p.day_latest %}2
+        {%- elif p['from'] or p.until %}0
+        {%- else %}1
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}
+        {%- set n = states('sensor.cave_parcels') | int(0) -%}
+        {%- set found = namespace(next=none) -%}
+        {%- for place in '012345' -%}
+        {%- for p in list if rank(p) == place -%}
+        {%- set found.next = found.next or p -%}
+        {%- endfor -%}
+        {%- endfor -%}
+        {%- set next = found.next -%}
+        **{% if n > 1 %}{{ cave_number(n) }} parcels{% elif n %}{#
+        #}{{ cave_number(n) }} parcel{% else %}Parcel delivered{% endif %}** ›
+
+        {% if next %}{{ cave_name(carriers[next.carrier]) }} {{ when(next) }}{% elif n %}On its way{% endif %}
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/parcels
+      visibility:
+      - condition: numeric_state
+        entity: sensor.cave_parcels
+        attribute: listed
+        above: 0
+  - card:
+      type: markdown
+      content: |
+        **More** ›
+
+        Settings, parcels, temperatures and maintenance.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+- after: 'more: card markdown'
+  without: []
+  with:
+  - card:
+      type: markdown
+      content: |
+        **Parcels** ›
+
+        What is on its way, and when it is expected.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/parcels
+- after: 'maintenance: card entities sensor.cave_office_link_losses'
+  without: []
+  with:
+  - view:
+      title: Parcels
+      path: parcels
+      icon: mdi:package-variant-closed
+      subview: true
+      type: sections
+      sections: []
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- set carriers = {'dhl': 'DHL', 'hermes': 'Hermes', 'dpd': 'DPD', 'ups': 'UPS',
+                            'amazon': 'Amazon'} -%}
+        {%- macro day_said(p, last) -%}
+        {%- if last == now().date().isoformat() -%}
+        {%- if p.day_latest %}by today{% else %}today{% endif -%}
+        {%- elif last == (now() + timedelta(days=1)).date().isoformat() -%}
+        {%- if p.day_latest %}by tomorrow{% else %}tomorrow{% endif -%}
+        {%- else -%}
+        {%- set date = cave_date(last | as_datetime, 'weekday') -%}
+        {%- if p.day_latest %}by {{ date }}{% else %}{{ date }}{% endif -%}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro dated(p) -%}
+        {%- set d = p.day_latest or p.day -%}
+        {%- if d is string and d | as_datetime(none) is not none %}1{% endif -%}
+        {%- endmacro -%}
+        {%- macro when(p) -%}
+        {%- set last = (p.day_latest or p.day) if dated(p) else '' -%}
+        {%- if p.status == 'ready_for_pickup' %}ready for pickup
+        {%- elif p.status == 'not_delivered' %}could not be delivered
+        {%- elif p.status == 'delivered' %}delivered
+        {%- elif p.overdue %}overdue
+        {%- elif not last and p.status == 'out_for_delivery' %}out for delivery
+        {%- elif not last %}on its way
+        {%- else -%}
+        {%- if p['from'] and p.until %}{{ day_said(p, last) }} {{ cave_date(p['from']) }}–{{ cave_date(p.until) }}
+        {%- elif p.until %}{{ day_said(p, last) }} by {{ cave_date(p.until) }}
+        {%- else %}{{ day_said(p, last) }}
+        {%- endif -%}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro rank(p) -%}
+        {%- set last = (p.day_latest or p.day) if dated(p) else '' -%}
+        {%- set today = now().date().isoformat() -%}
+        {%- if p.status == 'delivered' %}9
+        {%- elif p.status == 'not_delivered' %}7
+        {%- elif p.status == 'ready_for_pickup' %}4
+        {%- elif p.overdue %}8
+        {%- elif not last and p.status == 'out_for_delivery' %}3
+        {%- elif not last or last < today %}6
+        {%- elif (p.day if p.day is string else last) > today %}5
+        {%- elif p.day_latest %}2
+        {%- elif p['from'] or p.until %}0
+        {%- else %}1
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- set list = state_attr('sensor.cave_parcels', 'parcels') -%}
+        {%- set since = state_attr('sensor.cave_parcels', 'mailbox_since') -%}
+        {%- set shown = namespace(any=false) -%}
+        {%- set missing = list is none
+              or states('sensor.cave_parcels') in ['unknown', 'unavailable'] -%}
+        {%- for place in '0123456789' if not missing %}
+        {%- for p in list if rank(p) == place %}
+        {%- if shown.any %}
+
+        ---
+        {%- endif %}
+        {%- set shown.any = true %}
+
+        ### {{ cave_name(carriers[p.carrier]) }}
+
+        {%- if place == '9' %}
+        **delivered today**
+        {%- elif place in '3478' %}
+        **{{ when(p) }}**
+        {%- if place == '8' and dated(p) %}
+        {% set date = cave_date((p.day_latest or p.day) | as_datetime, 'weekday') %}{#
+        #}expected {{ date }}
+        {%- endif %}
+        {%- else %}
+        **{% if dated(p) %}{{ when(p) }}{% else %}{#
+        #}no day known yet{% endif %}**
+        {% if p.status == 'out_for_delivery' %}{#
+        #}out for delivery{% else %}{#
+        #}announced{% endif %}
+        {%- endif %}
+        {%- endfor %}
+        {%- endfor %}
+        {%- if missing %}
+        Nothing is known about the parcels at the moment.
+        {%- elif not shown.any %}
+        No parcel is expected.
+        {%- endif %}
+        {%- if since and as_timestamp(now()) - as_timestamp(since) > 86400 %}
+
+        The mailbox has not been reachable for more than a day, so the list may be out of date.
+        {%- endif %}

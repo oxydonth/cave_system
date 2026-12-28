@@ -1,0 +1,131 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'rooms: section #3'
+  without:
+  - 'rooms: card markdown'
+  with:
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- set days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] -%}
+        {%- set soon = (now() + timedelta(days=1)).date().isoformat() -%}
+        {%- macro day(d) -%}
+        {%- set at = as_datetime(d) -%}
+        {%- if d == now().date().isoformat() %}Today
+        {%- elif d == soon %}Tomorrow
+        {%- else %}{{ cave_name(days[at.weekday()]) }} {{ cave_date(at.day ~ ' ' ~ at.strftime('%b')) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- set next = states('sensor.cave_bins') -%}
+        {%- set bins = state_attr('sensor.cave_bins', 'bins') or [] -%}
+        {%- if next in ['unknown', 'unavailable'] -%}
+        **No bin dates left** ›
+        {%- else -%}
+        **{{ day(next) }}: {{ cave_name(bins | selectattr('date', 'eq', next)
+          | map(attribute='name') | join(', ')) }}** ›
+        {%- endif %}
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      visibility:
+      - condition: or
+        conditions:
+        - condition: numeric_state
+          entity: sensor.cave_bins
+          attribute: days_until
+          below: 2
+        - condition: state
+          entity: sensor.cave_bins
+          state: unknown
+  - card:
+      type: markdown
+      content: |
+        **More** ›
+
+        Settings, bins, temperatures and maintenance.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+- after: 'more: card tile number.cave_away_temperature'
+  without: []
+  with:
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: heading
+      heading: Bins
+      icon: mdi:trash-can-outline
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- set days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] -%}
+        {%- set soon = (now() + timedelta(days=1)).date().isoformat() -%}
+        {%- macro day(d) -%}
+        {%- set at = as_datetime(d) -%}
+        {%- if d == now().date().isoformat() %}Today
+        {%- elif d == soon %}Tomorrow
+        {%- else %}{{ cave_name(days[at.weekday()]) }} {{ cave_date(at.day ~ ' ' ~ at.strftime('%b')) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- set bins = state_attr('sensor.cave_bins', 'bins') or [] -%}
+        {%- set last = state_attr('sensor.cave_bins', 'last_date') -%}
+        {%- for b in bins %}
+        - **{{ cave_name(b.name) }}**: {% if b.date
+          %}{{ day(b.date) }}{% else %}no date{% endif %}
+        {%- endfor %}
+
+        {% if states('sensor.cave_bins') == 'unknown' -%}
+        No bin dates left.
+        {%- else -%}
+        {%- set at = as_datetime(last) -%}
+        The dates reach until {#
+        #}{{ cave_date(at.day ~ ' ' ~ at.strftime('%b %Y')) }}.
+        {%- endif %}
+        {%- set problem = state_attr('sensor.cave_bins', 'problem') %}
+        {%- if problem %}
+        {%- set problems = {'unreachable': 'it could not be reached',
+          'refused': 'it refused to answer',
+          'form_changed': 'it is not as expected',
+          'street_unknown': 'the street is not in its list',
+          'not_a_calendar': 'it gave out no calendar',
+          'bin_missing': 'its calendar lacks a bin',
+          'ends_earlier': 'a calendar ends earlier than the dates before it, not ' ~
+           'taken'} %}
+
+        City form: {{ cave_word(problem, problems) }}.
+        {%- endif %}
+        {%- set unfit = state_attr('sensor.cave_bins', 'unknown_entries') %}
+        {%- if unfit %}
+
+        Entries ahead that fit no bin: {{ cave_number(unfit) }}.
+        {%- endif %}

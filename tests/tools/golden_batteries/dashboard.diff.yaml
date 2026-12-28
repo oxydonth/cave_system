@@ -1,0 +1,45 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'maintenance: card markdown words.get'
+  without: []
+  with:
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set b = state_attr('sensor.cave_batteries', 'batteries') %}
+        {% set buy = state_attr('sensor.cave_batteries', 'to_buy') or [] %}
+        {% set bare = state_attr('sensor.cave_batteries', 'without_type') or [] %}
+        {% if buy %}
+        **To buy:** {% for p in buy %}{{ cave_number(p.count) }} x {{ cave_name(p.type) }}{#
+        #}{% if not loop.last %}, {% endif %}{% endfor %}
+
+        {% endif %}
+        {% if bare %}
+        To change, no type written: {% for n in bare %}{{ cave_name(n) }}{#
+        #}{% if not loop.last %}, {% endif %}{% endfor %}
+
+        {% endif %}
+        {% if b is none %}
+        not known yet
+        {% else %}
+        {% for i in b -%}
+        - {{ cave_name(i.name) }}: **{% if i.outlook == 'weeks' and i.weeks == 1 %}about 1 week{#
+        #}{% elif i.outlook == 'weeks' %}about {{ cave_number(i.weeks) }} weeks{#
+        #}{% else %}{{ cave_word(i.outlook, {'low': 'low',
+          'months': 'more than 2 months',
+          'unknown': 'not known yet',
+          'flag': 'ok (no forecast)'}) }}{% endif %}**{#
+        #}{% if i.type %} ({{ cave_number(i.count) }} x {{ cave_name(i.type) }}){% endif %}
+
+        {% else %}
+        No battery sensors known to Home Assistant.
+        {% endfor %}
+        {% endif %}

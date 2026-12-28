@@ -1,0 +1,40 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'rooms: section #3'
+  without: []
+  with:
+  - card:
+      type: markdown
+      content: |
+        **Appointments**
+
+        {% for e in ['calendar.home', 'calendar.visitors'] if states(e) not in ['on', 'off'] %}
+        {%- if loop.first %}Calendar not reachable. Look under Settings, Devices & services.{% endif %}
+        {%- endfor %}
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/appointments
+- after: 'maintenance: card entities sensor.cave_office_link_losses'
+  without: []
+  with:
+  - view:
+      title: Appointments
+      path: appointments
+      icon: mdi:calendar
+      subview: true
+      type: sections
+      sections: []
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: calendar
+      entities:
+      - calendar.home
+      - calendar.visitors
+      initial_view: listWeek
+      grid_options:
+        columns: full
+        rows: 12

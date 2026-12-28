@@ -1,0 +1,125 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'rooms: section'
+  without:
+  - 'rooms: card markdown words.get'
+  with:
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set rooms = [
+        ] -%}
+        {% set ns = namespace(lines=[]) -%}
+        {% for entity, name in rooms -%}
+        {% set s = states(entity) -%}
+        {% if s == 'on' -%}
+        {% set said = namespace(texts=[]) -%}
+        {% for message in state_attr(entity, 'messages') or [] -%}
+        {% set m = namespace(text=message | string) -%}
+        {% for id in m.text | regex_findall('[a-z_]+\\.[a-z0-9_]+') | unique | sort(reverse=true) -%}
+        {% set m.text = m.text | replace(id, state_attr(id, 'friendly_name') or id) -%}
+        {% endfor -%}
+        {% set said.texts = said.texts + [cave_sentence(m.text)] -%}
+        {% endfor -%}
+        {% set ns.lines = ns.lines + [
+           '**' ~ cave_name(name) ~ '**: ' ~ (said.texts | join('; ')
+           if said.texts else 'needs attention')] -%}
+        {% elif s != 'off' -%}
+        {% set ns.lines = ns.lines + ['**' ~ cave_name(name) ~ '**: ' ~ cave_word(s, {'unknown': 'unknown',
+          'unavailable': 'unavailable'})] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% if is_state("automation.cave_notify_about_what_needs_attention", 'on') -%}
+        {% for sensor in ["sensor.cave_attention_battery", "sensor.cave_attention_unavailable"] -%}
+        {% set entries = state_attr(sensor, 'entries') -%}
+        {% if entries is mapping -%}
+        {% for entry in entries.values() | sort -%}
+        {% set ns.lines = ns.lines + [cave_sentence(entry)] -%}
+        {% endfor -%}
+        {% endif -%}
+        {% endfor -%}
+        {% endif -%}
+        {% if ns.lines -%}
+        <ha-alert alert-type="warning" title="Needs attention">
+
+        {% for line in ns.lines -%}
+        - {{ line }}
+        {% endfor %}
+        Tap here for the maintenance view.
+
+        </ha-alert>
+        {%- endif %}
+      entity_id:
+      - sensor.cave_attention_battery
+      - sensor.cave_attention_unavailable
+      - automation.cave_notify_about_what_needs_attention
+      show_empty: false
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/maintenance
+      visibility:
+      - condition: or
+        conditions:
+        - condition: numeric_state
+          entity: sensor.cave_attention_battery
+          above: 0
+        - condition: numeric_state
+          entity: sensor.cave_attention_unavailable
+          above: 0
+- after: 'rooms: section #2'
+  without:
+  - 'rooms: card heading Rooms'
+  - 'rooms: card tile climate.cave_office'
+  with:
+  - card:
+      type: markdown
+      content: |
+        No rooms are configured yet. Describe them in `cave/heating.yaml` and run
+        `./cave apply`; this dashboard is generated again from that file.
+- after: 'rooms: section #3'
+  without:
+  - 'rooms: card markdown'
+  with:
+  - card:
+      type: markdown
+      content: |
+        **More** ›
+
+        Settings and maintenance.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+- after: 'more: card tile number.cave_away_temperature'
+  without:
+  - 'more: section #3'
+  - 'more: card history-graph Temperatures, 24 hours'
+  with: []
+- after: 'maintenance: card heading Rooms needing attention'
+  without:
+  - 'maintenance: card markdown words.get #2'
+  - 'maintenance: section #4'
+  - 'maintenance: card heading Thermostat link losses, 7 days'
+  - 'maintenance: card entities sensor.cave_office_link_losses'
+  - 'room-office: view room-office'
+  - 'room-office: section'
+  - 'room-office: card heading Office'
+  - 'room-office: card thermostat climate.cave_office'
+  - 'room-office: card entities sensor.cave_office_reason'
+  - 'room-office: card history-graph climate.cave_office'
+  - 'room-office: section #2'
+  - 'room-office: card heading Warm up now'
+  - 'room-office: card entities climate.cave_office'
+  with:
+  - card:
+      type: markdown
+      content: |
+        No rooms are configured yet.

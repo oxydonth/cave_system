@@ -5,7 +5,7 @@ of its own after the home's: each guarded room's ``sensor.cave_<room>_mould_risk
 room, then ``switch.cave_mould_protection`` and ``number.cave_mould_protection_temperature``. A
 guarded room's page has one more section: its risk, the humidity at the coldest wall and the dew
 point, the latter two as attribute rows of the entities card. Every other golden home is without
-the guard and renders as before; ``test_render_dashboard.py`` compares all of them. These tests do
+the guard and renders as before; ``test_golden.py`` compares all of them. These tests do
 not use Home Assistant.
 """
 
@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.golden_files import golden_dashboard
 from tests.tools.parts import home_section_index, more_view, room_pages
 from tools.render_dashboard import (
     MOULD_PROTECTION,
@@ -57,7 +58,7 @@ def test_no_other_golden_home_has_the_guard_and_each_renders_as_before(home: str
     data = _data(home)
     assert "mould" not in data
     costs = GOLDEN / home / "costs.yaml"
-    golden = (GOLDEN / home / "dashboard.yaml").read_text(encoding="utf-8")
+    golden = golden_dashboard(home)
     assert render_file(GOLDEN / home / "heating.yaml", costs if costs.is_file() else None) == golden
     assert "mould" not in golden
 

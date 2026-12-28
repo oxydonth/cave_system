@@ -1,0 +1,101 @@
+# The dashboard of this golden home: that of remote with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: remote
+changes:
+- after: 'rooms: card tile light.winter_garden_lamp'
+  without: []
+  with:
+  - card:
+      type: tile
+      entity: switch.bedroom_lamp
+      name: Bedroom lamp
+      icon: mdi:lamp
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+      double_tap_action:
+        action: none
+  - card:
+      type: tile
+      entity: switch.night_light
+      name: Night light
+      icon: mdi:lamp
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+      double_tap_action:
+        action: none
+- after: 'rooms: card tile input_button.cave_everything_off'
+  without:
+  - 'rooms: card markdown switch.living_room_lamp'
+  - 'rooms: card markdown'
+  with:
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set ns = namespace(on=[], lost=[]) -%}
+        {%- for entity, name, stays in [["switch.living_room_lamp", "Living room lamp", false],
+          ["light.winter_garden_lamp", "Winter garden lamp", false],
+          ["switch.bedroom_lamp", "Bedroom lamp", false],
+          ["switch.night_light", "Night light", false]] -%}
+        {%- if is_state(entity, 'on') -%}
+        {%- set ns.on = ns.on + [cave_name(name) ~ ' (stays on)' if stays else cave_name(name)] -%}
+        {%- elif not is_state(entity, 'off') -%}
+        {%- set ns.lost = ns.lost + [cave_name(name)] -%}
+        {%- endif -%}
+        {%- endfor -%}
+        {%- if ns.on %}On: {{ ns.on | join(', ') }}.
+        {%- elif ns.lost -%}
+        No reachable lamp is on.
+        {%- else %}No lamp is on.{% endif -%}
+        {%- if ns.lost %} Not reachable: {{
+          ns.lost | join(', ') }}.{% endif %}
+      text_only: true
+- after: 'room-living_room: card tile switch.living_room_lamp'
+  without: []
+  with:
+  - card:
+      type: tile
+      entity: switch.night_light
+      name: Night light
+      icon: mdi:lamp
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+      double_tap_action:
+        action: none
+- after: 'room-bedroom: section #2'
+  without: []
+  with:
+  - card:
+      type: heading
+      heading: Lamps
+      icon: mdi:lamp
+  - card:
+      type: tile
+      entity: switch.bedroom_lamp
+      name: Bedroom lamp
+      icon: mdi:lamp
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+      double_tap_action:
+        action: none
+  - section:
+      type: grid
+      cards: []

@@ -1,0 +1,395 @@
+# The dashboard of this golden home: that of insights with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: insights
+changes:
+- after: 'rooms: card heading Rooms'
+  without:
+  - 'rooms: card tile climate.cave_living_room'
+  - 'rooms: card tile climate.cave_living_room #2'
+  with:
+  - card:
+      type: tile
+      entity: climate.cave_living_room
+      name: Wohnzimmer
+      state_content:
+      - current_temperature
+      - reason
+      - temperature
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/room-living_room
+      icon_tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+      grid_options:
+        columns: full
+- after: 'rooms: section #3'
+  without:
+  - 'rooms: card markdown'
+  with:
+  - card:
+      type: markdown
+      content: |
+        **More** ›
+
+        Settings, week plan, temperatures and maintenance.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+- after: 'more: card markdown'
+  without:
+  - 'more: card markdown #2'
+  with: []
+- after: 'more: card tile number.cave_away_temperature'
+  without: []
+  with:
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: heading
+      heading: Week plan
+      icon: mdi:calendar-clock
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set names = {'monday': 'Mon',
+          'tuesday': 'Tue',
+          'wednesday': 'Wed',
+          'thursday': 'Thu',
+          'friday': 'Fri',
+          'saturday': 'Sat',
+          'sunday': 'Sun'} -%}
+        {% set days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] -%}
+        {% set rooms = [
+          ["sensor.cave_living_room_reason", "Wohnzimmer"],
+          ["sensor.cave_bedroom_reason", "Schlafzimmer"],
+          ["sensor.cave_bathroom_reason", "Bad"]
+        ] -%}
+        {% for entity, name in rooms -%}
+        **{{ cave_name(name) }}**
+        {% set week = state_attr(entity, 'week') -%}
+        {% if week is mapping -%}
+        {% set ns = namespace(groups=[]) -%}
+        {% for key in days -%}
+        {% set periods = week.get(key) or [] -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else '' -%}
+        {% if ns.groups and ns.groups[-1][2] == text -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], key, text]] -%}
+        {% else -%}
+        {% set ns.groups = ns.groups + [[key, key, text]] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% for first, last, text in ns.groups -%}
+        - {{ cave_word(first, names) if first == last
+          else cave_word(first, names) ~ '–' ~ cave_word(last, names) }}: {#
+        #}{{ cave_date(text) if text else 'eco all day' }}
+        {% endfor %}
+        {% else -%}
+        Not known: the schedule helper cannot be read.
+
+        {% endif -%}
+        {% endfor -%}
+
+        Comfort in these times, eco outside them.
+
+        Change them in the room's schedule helper: [Settings → Devices & services → Helpers](/config/helpers).
+      entity_id:
+      - sensor.cave_living_room_reason
+      - sensor.cave_bedroom_reason
+      - sensor.cave_bathroom_reason
+- after: 'maintenance: card entities sensor.cave_living_room_link_losses'
+  without:
+  - 'insights: view insights'
+  - 'insights: section'
+  - 'insights: card heading Called for heat'
+  - 'insights: card statistics-graph Hours per day and room'
+  - 'insights: section #2'
+  - 'insights: card heading Windows open'
+  - 'insights: card statistics-graph Hours per day and room #2'
+  - 'insights: section #3'
+  - 'insights: card heading Last days'
+  - 'insights: card markdown sensor.cave_'
+  - 'insights: card markdown'
+  with: []
+- after: 'room-living_room: section'
+  without:
+  - 'room-living_room: card heading Wohnzimmer'
+  with:
+  - card:
+      type: heading
+      heading: Wohnzimmer
+      icon: mdi:radiator
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_living_room_problem
+        show_state: true
+- after: 'room-living_room: card thermostat climate.cave_living_room'
+  without:
+  - 'room-living_room: card entities sensor.cave_living_room_reason'
+  with:
+  - card:
+      type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_living_room_reason
+        name:
+          type: entity
+      - entity: number.cave_living_room_comfort_temperature
+        name:
+          type: entity
+      - entity: number.cave_living_room_eco_temperature
+        name:
+          type: entity
+      - entity: button.cave_living_room_resume_schedule
+        name:
+          type: entity
+      - schedule.living_room_heating
+- after: 'room-living_room: card entities climate.cave_living_room'
+  without: []
+  with:
+  - card:
+      type: heading
+      heading: Week plan
+      icon: mdi:calendar-clock
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set names = {'monday': 'Mon',
+          'tuesday': 'Tue',
+          'wednesday': 'Wed',
+          'thursday': 'Thu',
+          'friday': 'Fri',
+          'saturday': 'Sat',
+          'sunday': 'Sun'} -%}
+        {% set days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] -%}
+        {% set rooms = [
+          ["sensor.cave_living_room_reason", "Wohnzimmer"]
+        ] -%}
+        {% for entity, name in rooms -%}
+        **{{ cave_name(name) }}**
+        {% set week = state_attr(entity, 'week') -%}
+        {% if week is mapping -%}
+        {% set ns = namespace(groups=[]) -%}
+        {% for key in days -%}
+        {% set periods = week.get(key) or [] -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else '' -%}
+        {% if ns.groups and ns.groups[-1][2] == text -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], key, text]] -%}
+        {% else -%}
+        {% set ns.groups = ns.groups + [[key, key, text]] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% for first, last, text in ns.groups -%}
+        - {{ cave_word(first, names) if first == last
+          else cave_word(first, names) ~ '–' ~ cave_word(last, names) }}: {#
+        #}{{ cave_date(text) if text else 'eco all day' }}
+        {% endfor %}
+        {% else -%}
+        Not known: the schedule helper cannot be read.
+
+        {% endif -%}
+        {% endfor -%}
+
+        Comfort in these times, eco outside them.
+
+        Change them in the room's schedule helper: [Settings → Devices & services → Helpers](/config/helpers).
+      entity_id:
+      - sensor.cave_living_room_reason
+- after: 'room-bedroom: card thermostat climate.cave_bedroom'
+  without:
+  - 'room-bedroom: card entities sensor.cave_bedroom_reason'
+  with:
+  - card:
+      type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_bedroom_reason
+        name:
+          type: entity
+      - entity: number.cave_bedroom_comfort_temperature
+        name:
+          type: entity
+      - entity: number.cave_bedroom_eco_temperature
+        name:
+          type: entity
+      - entity: button.cave_bedroom_resume_schedule
+        name:
+          type: entity
+      - schedule.bedroom_heating
+- after: 'room-bedroom: card entities climate.cave_bedroom'
+  without: []
+  with:
+  - card:
+      type: heading
+      heading: Week plan
+      icon: mdi:calendar-clock
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set names = {'monday': 'Mon',
+          'tuesday': 'Tue',
+          'wednesday': 'Wed',
+          'thursday': 'Thu',
+          'friday': 'Fri',
+          'saturday': 'Sat',
+          'sunday': 'Sun'} -%}
+        {% set days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] -%}
+        {% set rooms = [
+          ["sensor.cave_bedroom_reason", "Schlafzimmer"]
+        ] -%}
+        {% for entity, name in rooms -%}
+        **{{ cave_name(name) }}**
+        {% set week = state_attr(entity, 'week') -%}
+        {% if week is mapping -%}
+        {% set ns = namespace(groups=[]) -%}
+        {% for key in days -%}
+        {% set periods = week.get(key) or [] -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else '' -%}
+        {% if ns.groups and ns.groups[-1][2] == text -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], key, text]] -%}
+        {% else -%}
+        {% set ns.groups = ns.groups + [[key, key, text]] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% for first, last, text in ns.groups -%}
+        - {{ cave_word(first, names) if first == last
+          else cave_word(first, names) ~ '–' ~ cave_word(last, names) }}: {#
+        #}{{ cave_date(text) if text else 'eco all day' }}
+        {% endfor %}
+        {% else -%}
+        Not known: the schedule helper cannot be read.
+
+        {% endif -%}
+        {% endfor -%}
+
+        Comfort in these times, eco outside them.
+
+        Change them in the room's schedule helper: [Settings → Devices & services → Helpers](/config/helpers).
+      entity_id:
+      - sensor.cave_bedroom_reason
+- after: 'room-bathroom: card thermostat climate.cave_bathroom'
+  without:
+  - 'room-bathroom: card entities sensor.cave_bathroom_reason'
+  with:
+  - card:
+      type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_bathroom_reason
+        name:
+          type: entity
+      - entity: number.cave_bathroom_comfort_temperature
+        name:
+          type: entity
+      - entity: number.cave_bathroom_eco_temperature
+        name:
+          type: entity
+      - entity: button.cave_bathroom_resume_schedule
+        name:
+          type: entity
+      - schedule.bathroom_heating
+- after: 'room-bathroom: card entities climate.cave_bathroom'
+  without: []
+  with:
+  - card:
+      type: heading
+      heading: Week plan
+      icon: mdi:calendar-clock
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set names = {'monday': 'Mon',
+          'tuesday': 'Tue',
+          'wednesday': 'Wed',
+          'thursday': 'Thu',
+          'friday': 'Fri',
+          'saturday': 'Sat',
+          'sunday': 'Sun'} -%}
+        {% set days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] -%}
+        {% set rooms = [
+          ["sensor.cave_bathroom_reason", "Bad"]
+        ] -%}
+        {% for entity, name in rooms -%}
+        **{{ cave_name(name) }}**
+        {% set week = state_attr(entity, 'week') -%}
+        {% if week is mapping -%}
+        {% set ns = namespace(groups=[]) -%}
+        {% for key in days -%}
+        {% set periods = week.get(key) or [] -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else '' -%}
+        {% if ns.groups and ns.groups[-1][2] == text -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], key, text]] -%}
+        {% else -%}
+        {% set ns.groups = ns.groups + [[key, key, text]] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% for first, last, text in ns.groups -%}
+        - {{ cave_word(first, names) if first == last
+          else cave_word(first, names) ~ '–' ~ cave_word(last, names) }}: {#
+        #}{{ cave_date(text) if text else 'eco all day' }}
+        {% endfor %}
+        {% else -%}
+        Not known: the schedule helper cannot be read.
+
+        {% endif -%}
+        {% endfor -%}
+
+        Comfort in these times, eco outside them.
+
+        Change them in the room's schedule helper: [Settings → Devices & services → Helpers](/config/helpers).
+      entity_id:
+      - sensor.cave_bathroom_reason

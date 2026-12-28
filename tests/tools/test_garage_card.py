@@ -1,18 +1,17 @@
 """The garage door's card on the generated dashboard (concept sections 6 and 13).
 
-Golden files in ``tests/tools/golden/garage_*/``: ``heating.yaml`` and ``garage.yaml`` are the
-input, ``dashboard.yaml`` the expected output. Rewrite them after a deliberate change with
-``UPDATE_GOLDEN=1 uv run pytest tests/tools/test_garage_card.py`` and review the diff.
+Golden files in ``tests/tools/golden/garage_*/``, compared by ``test_golden.py``
+(``golden_files.py`` says how they are stored and rewritten).
 These tests do not use Home Assistant; ``tests/e2e`` opens the card in a browser.
 """
 
-import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from tests.tools.golden_files import golden_dashboard
 from tests.tools.parts import after_home, room_sections
 from tools import dashboard_texts
 from tools.render_dashboard import (
@@ -54,15 +53,6 @@ def tiles(cards: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {
         f"{card['entity']}:{card.get('name')}": card for card in cards if card["type"] == "tile"
     }
-
-
-@pytest.mark.parametrize("home", GARAGE_HOMES)
-def test_output_matches_the_golden_file(home: str) -> None:
-    actual = render_file(GOLDEN / home / "heating.yaml", garage=GOLDEN / home / "garage.yaml")
-    golden = GOLDEN / home / "dashboard.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("home", GARAGE_HOMES)
@@ -163,4 +153,4 @@ def test_the_command_line_takes_the_garage_file(tmp_path: Path) -> None:
     assert (
         main([str(home / "heating.yaml"), str(output), "--garage", str(home / "garage.yaml")]) == 0
     )
-    assert output.read_text() == (home / "dashboard.yaml").read_text()
+    assert output.read_text() == golden_dashboard(home.name)
