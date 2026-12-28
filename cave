@@ -15,6 +15,9 @@ MARKER = "cave-checkout"
 """``.git/cave-checkout``: there while ``cave`` changes the release, and still there after a cut."""
 MARKER_WAIT = 30.0
 """Seconds a command waits for a change of the release that is at work: it takes one or two."""
+UPDATE_WAIT = 600.0
+"""``cave update`` waits so long: at boot the watch may have begun the repair on a slow disk, and
+the recovery runs once."""
 
 
 def _git(root: str, *args: str, stdin: bytes = b"") -> bytes:
@@ -38,7 +41,9 @@ def _claim(marker: str) -> int:
     import os
     import time
 
-    until = time.monotonic() + MARKER_WAIT
+    # The release check ends itself after 90 seconds, and its unit after two minutes.
+    update = sys.argv[1:2] == ["update"] and "--check" not in sys.argv
+    until = time.monotonic() + (UPDATE_WAIT if update else MARKER_WAIT)
     while time.monotonic() < until:
         try:
             fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -54,11 +59,23 @@ def _claim(marker: str) -> int:
     return -1
 
 
+def _flush_directory(path: str) -> None:
+    """Have what was created, renamed and removed in ``path`` on the disk."""
+    import os
+
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _finish_checkout(root: str) -> None:
-    """Make the checkout whole after a change of the release that was cut off. The marker names two
-    commits: the one to have whole, which is always the release from before the update, whose
-    ``cave_ops`` then finishes the update as docs/operations.md says ("Interrupted updates"), and
-    the other one, whose added files go. Never raises: what follows then fails as it would have."""
+    """Make the checkout whole after a change of the release that was cut off. The marker names
+    three commits: the one to have whole, which is always the release from before the update, whose
+    ``cave_ops`` then finishes the update as docs/operations.md says ("Interrupted updates"); the
+    other one, whose added files go; and the one that was checked out. Never raises: what follows
+    then fails as it would have."""
     import os
     import re
     import subprocess
@@ -71,21 +88,30 @@ def _finish_checkout(root: str) -> None:
     say = sys.stderr.write
     say("cave: a change of the release was cut off (killed, or a power cut). Finishing it ...\n")
     try:
-        found = re.fullmatch(rb"([0-9a-f]{40}) ([0-9a-f]{40})\n", os.read(fd, 100))
+        found = re.fullmatch(rb"([0-9a-f]{40}) ([0-9a-f]{40}) ([0-9a-f]{40})\n", os.read(fd, 200))
         if found is None:
-            raise ValueError(marker + " does not name two commits")
-        whole, other = (commit.decode() for commit in found.groups())
-        for lock in ("index.lock", "HEAD.lock"):
-            if os.path.lexists(os.path.join(git_dir, lock)):
-                os.unlink(os.path.join(git_dir, lock))
+            raise ValueError(marker + " does not name three commits")
+        whole, other, start = (commit.decode() for commit in found.groups())
+        try:
+            now = _git(root, "rev-parse", "--verify", "HEAD").decode().strip()
+        except subprocess.CalledProcessError:
+            now = ""  # damaged; written anew below
+        if now not in ("", whole, other, start):
+            # Another release has been checked out since, by hand or by one that has no marker.
+            os.unlink(marker)
+            _flush_directory(git_dir)
+            say("cave: nothing to finish: another release has been checked out since.\n")
+            return
+        beside = [MARKER + end for end in (".tmp", "-HEAD", "-cave")]  # begun by what was cut off
+        for name in ("index.lock", "HEAD.lock", "AUTO_MERGE.lock", *beside):
+            if os.path.lexists(os.path.join(git_dir, name)):
+                os.unlink(os.path.join(git_dir, name))
         # HEAD and the index are written anew, whatever is in them: Git flushes neither.
         with open(os.path.join(git_dir, "HEAD"), "rb") as file:
             head = file.read(1000)
         if re.fullmatch(rb"([0-9a-f]{40}|ref: refs/[^\0]+)\n", head) is None:
             # Without a HEAD this is no repository to Git, which then does nothing at all.
             new = os.path.join(git_dir, MARKER + "-HEAD")
-            if os.path.lexists(new):
-                os.unlink(new)
             with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), "wb") as file:
                 file.write(whole.encode() + b"\n")
                 if os.geteuid() == 0:
@@ -114,13 +140,15 @@ def _finish_checkout(root: str) -> None:
                 while parent != root and not os.listdir(parent):
                     os.rmdir(parent)
                     parent = os.path.dirname(parent)
-        os.sync()
         if b"cave" in changed:
-            # Last, and in one step: until here this file is the one that can do all this.
             _git(root, "checkout-index", "-f", "--prefix=.git/" + MARKER + "-", "--", "cave")
-            os.sync()
-            os.replace(os.path.join(git_dir, MARKER + "-cave"), os.path.join(root, "cave"))
+        os.sync()
         os.unlink(marker)
+        _flush_directory(git_dir)
+        if b"cave" in changed:
+            # Last, and in one step: the other one may know no marker (commands/_server.py).
+            os.replace(os.path.join(git_dir, MARKER + "-cave"), os.path.join(root, "cave"))
+            _flush_directory(root)
         say(
             f"cave: the checkout is {whole[:12]} again, the release from before: {len(rest)} files "
             f"put back, {removed} of the other release removed.\n"
@@ -130,7 +158,8 @@ def _finish_checkout(root: str) -> None:
         say(
             f"cave: the checkout could not be made whole: {cause or error}. As root, `cave` tries "
             "again each time. By hand, as the owner of the checkout: `git checkout --force "
-            "--detach <release>` (docs/operations.md, Interrupted updates).\n"
+            "--detach <release>`, then remove `.git/cave-checkout` (docs/operations.md, "
+            "Interrupted updates).\n"
         )
     finally:
         os.close(fd)

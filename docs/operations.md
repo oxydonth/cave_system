@@ -1536,8 +1536,8 @@ recorded is installed, and the next run makes the dashboard.
 
 **A cut while the release's files are written.** Git writes them one after the other, so a power cut
 in that second or two leaves files of both releases in `/opt/cave`, and most of `cave` cannot start. The
-update therefore leaves a mark, `/opt/cave/.git/cave-checkout`, from before the first file until the
-last is on the disk. Every `cave` command looks for it first, before it loads anything else. When it is
+update therefore leaves a mark, `/opt/cave/.git/cave-checkout`, from before the first file until all
+are on the disk; the script `cave` itself follows in one step after that. Every `cave` command looks for it first, before it loads anything else. When it is
 there and no update is at work, `cave` makes `/opt/cave` the release from before again and says so:
 
 ```text
@@ -1546,13 +1546,17 @@ cave: the checkout is 0123456789ab again, the release from before: 12 files put 
 ```
 
 At boot the recovery is the first to do so, or the watch; the recovery then goes on as the table
-says. No container is stopped or started for it, and files of yours that no release has are left alone. While an update
-is writing, another command waits up to 30 seconds for it. If it says `the checkout could not be made
+says. No container is stopped or started for it, and files of yours are left alone, with one
+exception: an untracked file at a path where the new release has one is taken for a half-written file of
+that release when it is empty or holds nothing but the beginning of it. While an update is writing,
+another command waits for it: `cave update` up to ten minutes, any other (and `cave update --check`) up to
+30 seconds. If it says `the checkout could not be made
 whole`, the reason follows; the mark stays, and the next command tries again. By hand, `/opt/cave/.git/cave-checkout`
-names the release from before (its first word):
+names the release from before (its first word). Remove the mark afterwards, whichever release you check out:
 
 ```bash
 sudo -u cave git -C /opt/cave checkout --force --detach "$(cut -d ' ' -f 1 /opt/cave/.git/cave-checkout)"
+sudo rm /opt/cave/.git/cave-checkout
 sudo ./cave update --recover
 ```
 
