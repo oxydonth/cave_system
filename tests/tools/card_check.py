@@ -8,9 +8,9 @@ each may name nothing by which a service is called, the list of what may be swit
 tap is taken or made, markup is written, the page navigates or something runs later
 (:data:`NOT_A_LOOKS`), and nothing that is its base card's alone (:class:`Look`); it may define no
 accessor and no member by a quoted or computed name, write no string with a backslash, set no
-property of the card but its own, and name only its own and its base card to the registry of
-elements. The neon wall card alone may register the fonts beside it, in the one exact form of
-:data:`FONTS`, the only use of ``document`` and of ``FontFace``.
+property of the card, and name only its own and its base card to the registry of elements. The
+neon wall card alone may register the fonts beside it, in the one exact form of :data:`FONTS`, the
+only use of ``document`` and of ``FontFace``.
 
 The TV card (concept section 23) is the TV's part of the wall card, in a file of its own with a
 limit of its own. It alone may call the TV's four ``media_player`` services; it has no websocket,
@@ -109,6 +109,12 @@ for (const [cut, weight] of [["Medium", "500"], ["SemiBold", "600"], ["Bold", "7
     .then(face => document.fonts.add(face), () => {});   // without it the look keeps the usual font
 }
 """
+#: The one line with which every card escapes the five signs of HTML. Its table is looked up by a
+#: name from outside, which no card may do anywhere else, so this exact line is taken out, once.
+ESC = (
+    "const esc = s => String(s).replace(/[&<>\"']/g, c => ({"
+    '"&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;", "\'": "&#39;"}[c]));'
+)
 #: What no look may name, in code or in a string: the ways to a service and to the list of what
 #: may be switched, what takes a tap or a drag to them or makes one, and what Home Assistant gives
 #: the card; and what a look has no use for, by which it could listen or press by itself, write
@@ -165,8 +171,6 @@ LOOKS = {
         ("_listen", "_more", "hass", "_hold", "_held", "_down", "_up", "_full", "_size", "_tm"),
     ),
 }
-#: The one property of the card a look sets: its own escape of markup.
-OWN_PROPERTIES = ("_e",)
 
 # In the code: names that reach outside the card, the page or the list below.
 FORBIDDEN_CODE = (
@@ -288,7 +292,6 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("this._may", "`${domain} ${service}`"),
             ("a", "0"),
             ("this._h.states", "e"),
-            ("}", "c"),
         }
     ),
     PLAN_LOOK: frozenset({("PLAN_WORDS", "this._lang"), ("PLAN_WORDS[this._lang]", "key")}),
@@ -319,7 +322,6 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("spans", "i"),
             ("this._h.states", "e"),
             ("sum", "k"),
-            ("}", "c"),
             ("}", "s.state"),
         }
     ),
@@ -328,7 +330,6 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("TEXT", "this._lang"),
             ("TEXT[this._lang]", "key"),
             ("TEXT.en", "key"),
-            ("}", "c"),
             ("this._data", "part"),
             ("this._first", "part"),
             ("fig", "this._compare"),
@@ -343,7 +344,6 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("TEXT", "this._lang"),
             ("TEXT[this._lang]", "key"),
             ("TEXT.en", "key"),
-            ("}", "c"),
             ("this._h.states", "ENTITY"),
         }
     ),
@@ -358,7 +358,6 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("s.polygon", "i"),
             ("s.polygon", "j"),
             ("this._h.states", "e"),
-            ("}", "c"),
         }
     ),
 }
@@ -688,7 +687,7 @@ NOT_IN_LOOK = (
     ),
     (r"(?<![.\w$])(?:get|set)\s+(?=[\w$\"'\[#])", "an accessor"),
     (
-        rf"\bthis\s*\.\s*(?!(?:{'|'.join(OWN_PROPERTIES)})\b)[\w$]+"
+        r"\bthis\s*\.\s*[\w$]+"
         r"(?:\s*\??\.\s*[\w$]+|\[[^\]\n]*\])*\s*(?:(?:[-+*/%|&^?]|\*\*|<<|>>>?)?=(?!=)|\+\+|--)",
         "setting a property of the card",
     ),
@@ -847,6 +846,7 @@ def problems(name: str, text: str) -> list[str]:
     lines_at_most, bytes_at_most = LIMITS.get(name, (MAX_LINES, MAX_BYTES))
     if len(text.splitlines()) > lines_at_most or len(text.encode()) > bytes_at_most:
         found.append(f"{name}: larger than {lines_at_most} lines or {bytes_at_most} bytes")
+    text = text.replace(ESC, "", 1)
     if name in LOOKS:
         return found + _look(name, text)
     if name == MONTH_CARD:

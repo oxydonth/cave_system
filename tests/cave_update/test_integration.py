@@ -30,7 +30,7 @@ from custom_components.cave_update import runtime as runtime_module
 from custom_components.cave_update.const import DOMAIN, ISSUE_NOT_SET_UP
 from custom_components.cave_update.runtime import UpdateRuntime
 from tests.cave_update.conftest import Clock
-from tests.cave_update.fakes import INSTALLED, LATEST, FakeServer
+from tests.cave_update.fakes import INSTALLED, LATEST, FakeServer, as_read
 
 UPDATE = "update.cave_system"
 BUTTON = "button.cave_system_check_for_updates"
@@ -321,10 +321,11 @@ async def test_the_full_release_notes_are_for_administrators_only(
     # an entity may show above them, of which this one has none.
     assert result["result"] == {
         "release_notes": (
-            f"What {LATEST} brings, since the installed {INSTALLED}, newest first:\n\n"
-            "Installing restarts Home Assistant for about a minute; this page reconnects by "
-            "itself.\n\n"
-            "- WP34: the update in Home Assistant \\(\\#74\\)\n- Fix the \\*dashboard\\*"
+            "What v2026\\.12\\.03\\.2 brings\\, since the installed v2026\\.12\\.03\\.1\\, "
+            "newest first\\:\n\n"
+            "Installing restarts Home Assistant for about a minute\\; this page reconnects by "
+            "itself\\.\n\n"
+            "- WP34\\: the update in Home Assistant \\(\\#74\\)\n- Fix the \\*dashboard\\*"
         ),
         "messages": [],
     }
@@ -360,16 +361,16 @@ async def test_the_notes_asked_for_are_always_those_of_the_release_offered_then(
     second = (await client.receive_json())["result"]["release_notes"]
 
     assert (
-        first.splitlines()[0]
+        as_read(first).splitlines()[0]
         == f"What {LATEST} brings, since the installed {INSTALLED}, newest first:"
     )
-    assert second.splitlines() == [
+    assert as_read(second).splitlines() == [
         f"What {newer} brings, since the installed {INSTALLED}, newest first:",
         "",
         "Installing restarts Home Assistant for about a minute; this page reconnects by itself.",
         "",
-        f"- {newer}: Fix: releases wait \\(\\#114\\)",
-        "- v2026.12.03.2: WP40: dashboard rework \\(\\#113\\)",
+        f"- {newer}: Fix: releases wait (#114)",
+        "- v2026.12.03.2: WP40: dashboard rework (#113)",
     ]
     assert attributes(hass)["latest_version"] == newer
 

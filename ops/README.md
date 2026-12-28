@@ -45,6 +45,7 @@ each part (`tests/ops/conftest.py`).
 | `logins.py` | The broker's logins (`HOME_LOGINS`, `DEMO_LOGINS`): `ensure(paths, env)` completes `.env` with the logins' passwords and makes the password file accept every login, changing nothing when all is right (`init`, every run of `update` as root, `restore`; `write_passwords` for the demo). A file the container owns is trusted through the stamp, a hash of every login, which root writes too; root keeps the file's owner. `update` holds its lock while it calls `ensure`. `home_assistant_user_problem(env)`: why `CAVE_MQTT_USER` is not the login the broker's access control list (`mosquitto/acl`) names, which `check` and `up` refuse. |
 | `mosquitto.py` | `password_line(user, password)`: a line of the broker's password file; `accepts(text, user, password)`: whether a password file lets that login in. |
 | `versioncheck.py` | The version check behind `make versions`. |
+| `shown.py` | How a text is made fit to be shown (concept section 6), by rules with names: the same file as in the integrations that have a copy, which `tests/test_shown.py` compares. A release's subject takes `cleaned` and `cut` here. |
 | `errors.py` | `CaveError`: raise it for failures the user can act on. |
 
 ## How a command is added

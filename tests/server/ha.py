@@ -6,7 +6,8 @@ script token, an administrator's (the bootstrap made it):
     docker compose exec -T homeassistant python3 - COMMAND < ha.py
 
     state          update.cave_system's state and attributes, one JSON object
-    notes          its full release notes (an administrator's, over the WebSocket API)
+    notes          its full release notes as Markdown shows them (an administrator's, over the
+                   WebSocket API)
     install        update.install on update.cave_system; prints "done", or "error: " and why
     check          homeassistant.update_entity on it, as the frontend's "Check for updates" does
     press          the button "Check for updates"
@@ -24,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -252,7 +254,9 @@ async def main(command: str, token: str) -> int:
     result = answer.get("result")
     if command == "notes":
         # Since Home Assistant 2026.12 an object: the entity's notes, and messages shown above them.
-        say((result or {}).get("release_notes") or "")
+        # As Markdown shows them: every sign has a backslash before it, which the reader never sees.
+        notes = (result or {}).get("release_notes") or ""
+        say(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", notes))
     elif command == "issues":
         for issue in (result or {}).get("issues", []):
             if issue.get("domain") == "cave_update":

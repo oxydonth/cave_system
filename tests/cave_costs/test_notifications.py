@@ -428,8 +428,39 @@ async def test_an_answer_that_is_no_typed_number_is_repeated_in_a_line(
     await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", text)
     assert readings(hass) == before
     message = sent[-1].data["message"]
-    shown_text = text[:40] if isinstance(text, str) else ""
+    shown_text = text if isinstance(text, str) else ""
+    if len(shown_text) > 40:
+        shown_text = shown_text[:39].rstrip() + "\N{HORIZONTAL ELLIPSIS}"
     assert message.startswith(f'Not recorded: "{shown_text}" is not a number. ')
+
+
+async def _repeated(hass: HomeAssistant, freezer: FrozenDateTimeFactory, text: str) -> str:
+    """How the message that refuses ``text``, typed as a reading, repeats it."""
+    sent: list[ServiceCall] = async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", text)
+    message: str = sent[-1].data["message"]
+    assert message.startswith('Not recorded: "'), message
+    return message.removeprefix('Not recorded: "').partition('" is not a number. ')[0]
+
+
+async def test_characters_that_do_not_show_vanish_from_a_repeated_answer(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    typed = (
+        "ab\N{SOFT HYPHEN}out\n \N{RIGHT-TO-LEFT OVERRIDE} 14\N{ZERO WIDTH SPACE}00 e"
+        + "\u0301" * 5
+    )
+    assert await _repeated(hass, freezer, typed) == "about 1400 e\u0301\u0301"
+
+
+async def test_a_long_answer_is_cut_after_it_is_cleaned_and_ends_in_a_sign(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    # Cut first, what does not show would use up the room.
+    typed = "\N{ZERO WIDTH SPACE}" * 40 + "y" * 41
+    assert await _repeated(hass, freezer, typed) == "y" * 39 + "\N{HORIZONTAL ELLIPSIS}"
 
 
 async def test_an_action_that_is_no_text_is_left_alone(
