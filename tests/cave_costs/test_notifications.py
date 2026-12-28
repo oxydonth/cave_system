@@ -432,6 +432,27 @@ async def test_an_answer_that_is_no_typed_number_is_repeated_in_a_line(
     assert message.startswith(f'Not recorded: "{shown_text}" is not a number. ')
 
 
+async def _repeated(hass: HomeAssistant, freezer: FrozenDateTimeFactory, text: str) -> str:
+    """How the message that refuses ``text``, typed as a reading, repeats it."""
+    sent: list[ServiceCall] = async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", text)
+    message: str = sent[-1].data["message"]
+    assert message.startswith('Not recorded: "'), message
+    return message.removeprefix('Not recorded: "').partition('" is not a number. ')[0]
+
+
+async def test_characters_that_do_not_show_vanish_from_a_repeated_answer(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    typed = (
+        "ab\N{SOFT HYPHEN}out\n \N{RIGHT-TO-LEFT OVERRIDE} 14\N{ZERO WIDTH SPACE}00 e"
+        + "\u0301" * 5
+    )
+    assert await _repeated(hass, freezer, typed) == "about 1400 e\u0301\u0301"
+
+
 async def test_an_action_that_is_no_text_is_left_alone(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
