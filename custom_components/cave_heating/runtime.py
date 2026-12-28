@@ -90,8 +90,7 @@ from .const import (
 from .const import HOLIDAY as HOLIDAY
 from .const import SENSOR_CORRECTION as SENSOR_CORRECTION
 from .correction import Correction, CorrectionState
-from .days_off import AHEAD, DAY_OFF_TODAY, DAY_OFF_TOMORROW, DaysOff
-from .days_off import KEY as DAYS_OFF
+from .days_off import DaysOff
 from .days_off_feature import DaysOffFeature
 from .driver import (
     DEFAULT_STEP,
@@ -261,8 +260,6 @@ HOME_ENTITIES: Final = (
 HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
     SEASON: "sensor",
-    DAY_OFF_TODAY: "switch",
-    DAY_OFF_TOMORROW: "switch",
 }
 # Work package 48: the state file's record of the range each thermostat reported last.
 THERMOSTAT_RANGES: Final = "thermostat_ranges"
@@ -547,7 +544,7 @@ class HeatingRuntime:
         self._on_our_way = OnOurWayFeature(self, stored.get(OnOurWayFeature.key))
         self._guest_mode = GuestFeature(self, stored.get(GuestFeature.key))
         self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
-        self._days_off = DaysOffFeature(self, stored.get(DAYS_OFF))
+        self._days_off = DaysOffFeature(self, stored.get(DaysOffFeature.key))
         self._mould = MouldFeature(self, stored.get(MouldFeature.key))
         self._airing = AiringFeature(self, stored.get(AiringFeature.key))
         self._hints = SummerHintsFeature(self, stored.get(SummerHintsFeature.key))
@@ -1227,8 +1224,6 @@ class HeatingRuntime:
             wanted.add(OUTDOOR_TEMPERATURE)
         if self.config.summer is not None:
             wanted.add(SEASON)
-        if self.config.days_off is not None:
-            wanted |= {DAY_OFF_TODAY, DAY_OFF_TOMORROW}
         if self.config.holiday is not None:
             wanted.add(HOLIDAY)
         return wanted
@@ -2273,28 +2268,6 @@ class HeatingRuntime:
             if room.config.follows_away
         ]
         return min((moment for moment in asked if moment is not None), default=None)
-
-    # --- Concept section 5.20: public holidays and days off ---------------------------------------
-
-    def day_off_shown(self, key: str) -> tuple[bool, dict[str, Any]]:
-        """``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow``: whether the day was
-        chosen by hand (DO5), whether it is a public holiday and what the rooms follow (DO2)."""
-        days, now = self.days_off, dt_util.utcnow()
-        if days is None:
-            return False, {}
-        day = days.today(now) + timedelta(days=AHEAD[key])
-        return days.is_chosen(AHEAD[key], now), {
-            "public_holiday": days.is_public(day),
-            "follows_sunday": days.follows_sunday(day),
-        }
-
-    @callback
-    def set_day_off(self, key: str, on: bool) -> None:
-        """The two switches: the date is kept, not ``on`` (DO5)."""
-        if (days := self.days_off) is None:
-            return
-        days.choose(AHEAD[key], on, dt_util.utcnow())
-        self._evaluate()
 
     def holiday_shown(self) -> tuple[str, dict[str, Any]]:
         """``sensor.cave_holiday``: the holiday in effect, or else the next one planned."""
@@ -3695,18 +3668,9 @@ class HeatingRuntime:
             "mould": None,
             "airing_reminder": None,
             "summer_hints": None,
+            "leaving_note": None,
+            "dry_air": None,
             **reported,
-            # Neither the dates nor the calendar: only whose schedules' weeks are known, and only
-            # in a home with the block; None where it is in the file and could not be set up.
-            **(
-                {}
-                if self.config.days_off is None
-                else {
-                    DAYS_OFF: None
-                    if (days_off := self.days_off) is None
-                    else _downloaded(DAYS_OFF, lambda: {"weeks": sorted(days_off.weeks)})
-                }
-            ),
             "limits": {
                 "home": self.home_limits.to_dict(),
                 "mould": self.mould_limits.to_dict(),

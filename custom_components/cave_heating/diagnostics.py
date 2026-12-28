@@ -23,10 +23,6 @@ who is at home, and when the home is or was empty:
   ``TO_REDACT`` has its key, so that it reads the same whether it runs or not;
 * since when and until when a boost or an override lasts.
 
-In a home with ``days_off`` (concept section 5.20, DO8) the dates themselves, chosen or read, and
-the calendar's name, which may tell the region, never reach this module; ``days_off`` holds only
-which schedules' weeks were read.
-
 A feature that says itself what is seen of it is not named here (``Feature.shows`` and
 ``download``, work package 118): what it does not name is left out.
 

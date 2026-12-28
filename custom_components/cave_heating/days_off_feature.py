@@ -27,8 +27,8 @@ from homeassistant.util import dt as dt_util
 from .builtin_features import CALENDAR_AHEAD, CALENDAR_CHECK, CALENDAR_TIMEOUT
 from .clock_step import ClockStep
 from .const import DOMAIN
-from .days_off import KEY, DaysOff, DaysOffConfig, public_days
-from .features import OptionalFeature
+from .days_off import AHEAD, KEY, DaysOff, DaysOffConfig, public_days
+from .features import DeclaredSwitch, OptionalFeature
 from .values import moment
 from .week import week_from_schedule
 
@@ -57,6 +57,14 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
 
     name = "the days off"
     key = KEY
+    entities = tuple(
+        DeclaredSwitch(key=day, unrecorded=frozenset({"public_holiday", "follows_sunday"}))
+        for day in AHEAD
+    )
+    # Which schedules' weeks are known, and nothing else (DO8): ``reports`` gives neither the
+    # dates, chosen or read, nor the calendar's name, which may tell the region.
+    shows = frozenset({"weeks"})
+    words = "failing_days_off"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -70,6 +78,36 @@ class DaysOffFeature(OptionalFeature[DaysOff, DaysOffConfig]):
 
     def block(self, config: HeatingConfig) -> DaysOffConfig | None:
         return config.days_off
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The day of the switch was chosen by hand (DO5). The date is kept, so at midnight
+        "tomorrow" is off and "today" on, and a day later "today" is off."""
+        return self.instance is not None and self.instance.is_chosen(AHEAD[key], now)
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``public_holiday``: whether the calendar names the day, None while it was not read;
+        ``follows_sunday``: whether the rooms follow their Sunday on it, for either reason
+        (DO2)."""
+        if (days := self.instance) is None:
+            return {}
+        day = days.today(now) + timedelta(days=AHEAD[key])
+        return {
+            "public_holiday": days.is_public(day),
+            "follows_sunday": days.follows_sunday(day),
+        }
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """On: the rooms follow their Sunday on the day. Off: it is an ordinary one again, unless
+        it is a public holiday."""
+        if self.instance is not None:
+            self.instance.choose(AHEAD[key], on, now)
+
+    def reports(self, stored: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Only in a home with the block; None where it is in the file and could not be set up."""
+        if self.block(self.host.config) is None:
+            return {}
+        days = self.instance
+        return {KEY: None if days is None else {"weeks": sorted(days.weeks)}}
 
     def create(self, block: DaysOffConfig, config: HeatingConfig, now: datetime) -> DaysOff:
         return DaysOff(block, dt_util.get_default_time_zone())

@@ -64,7 +64,6 @@ NOT_YET: Final = {
     "the outdoor temperature",
     "the summer mode",
     "the presence",
-    "the days off",
     "the insights",
     "the holiday mode",
     "the book of days",
@@ -649,6 +648,28 @@ async def test_a_key_that_is_not_named_is_left_out_of_the_download(
 def test_what_the_download_has_of_an_entry(entry: Any, shown: Any) -> None:
     assert Declares(None, set()).download("probe", entry, HeatingConfig()) == shown
     assert LEFT_OUT == REDACTED
+
+
+async def test_the_parts_of_the_download_keep_their_order(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    """They stand as before the features reported them, and those of a feature whose block the
+    file lacks are there without a value. The days off alone are not there without theirs."""
+    parts = [
+        *("loaded", "started", "version", "stored_state_unreadable", "failing", "home"),
+        *("occupied", "outdoor_temperature", "summer", "summer_day", "preheat"),
+        *("window_reminder", "holiday", "on_our_way", "mould", "airing_reminder"),
+        *("summer_hints", "leaving_note", "dry_air", "days_off", "limits", "timing", "rooms"),
+    ]
+    await thermostats(home)
+    entry = await home.start(every_feature() | {"days_off": {}})
+    assert list(await async_get_config_entry_diagnostics(hass, entry)) == parts
+    without = every_feature()
+    for block in ("preheat", "holiday", "mould", "window_reminder", "airing_reminder"):
+        without.pop(block, None)
+    await home.reload(without)
+    parts.remove("days_off")
+    assert list(await async_get_config_entry_diagnostics(hass, entry)) == parts
 
 
 class Says(Declares):

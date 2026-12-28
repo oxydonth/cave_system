@@ -46,7 +46,6 @@ WORDS: Final[dict[str, str]] = {
     "the outdoor temperature": "failing_outdoor",
     "the summer mode": "failing_summer",
     "the presence": "failing_presence",
-    "the days off": "failing_days_off",
     "the insights": "failing_insights",
     "the holiday mode": "failing_holiday",
     "the book of days": "failing_book",
