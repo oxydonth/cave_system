@@ -772,7 +772,7 @@ the result.
 
 Every push to `main` runs the pipeline (`.github/workflows/ci.yml`), and in the same run
 [the server rehearsal](#the-server-rehearsal). Its last job, `release`, creates the tag and the
-GitHub Release only when both passed on that commit: `ci-ok` and the rehearsal (about 45 minutes,
+GitHub Release only when both passed on that commit: `ci-ok` and the rehearsal (about 35 minutes,
 the longer of them). A commit on which one of them failed or was cancelled is not released, and your server keeps what it has.
 The next commit whose run passes is released, and with it everything merged before it. To release
 the commit of a red run after all (when, say, the rehearsal failed for a reason outside the code,
@@ -781,7 +781,7 @@ its `release` job runs and releases the commit, unless a newer release already c
 failure outside the code that stays (the pinned Debian image no longer offered, a change of the
 runners) is not cured by running again: it is fixed in a pull request, and until then GitHub shows
 the red runs on `main` and your server keeps the release it has. A release is therefore made
-about 45 minutes after its merge, and your server installs it at the next nightly
+about 35 minutes after its merge, and your server installs it at the next nightly
 update, or sooner with [the Install button](#the-install-button-in-home-assistant). The owner
 decided this on 7 December 2026; it holds from the merge of pull request #114 on. The releases
 made before that merge followed `ci-ok` alone, while the rehearsal only reported.
@@ -965,7 +965,7 @@ A release that must not reach the server, found before the nightly run:
 
 - **The usual way:** revert the change in a pull request and merge it. Its release is newer, so the server installs
   that one and never the bad one, provided the release is published before the nightly run (03:30): it appears only
-  after the whole pipeline on `main`, the server rehearsal included, about 45 minutes after the merge
+  after the whole pipeline on `main`, the server rehearsal included, about 35 minutes after the merge
   ([When a release is made](#when-a-release-is-made)). If that is not sure, also turn automatic updates off (below).
 - **When there is no time for that:** delete the bad release and its tag. The ruleset `release tags` keeps a `v*`
   tag from being deleted or moved, so on GitHub open **Settings**, **Rules**, **Rulesets**, `release tags`, set
@@ -1014,7 +1014,7 @@ so. Close the dialog and open it again to read the offer's own.
 right and runs one release check. Like the lock and `.cave/ops`, the two directories are in no
 snapshot and no backup.
 
-**The release check, every 15 minutes.** A release is made about 45 minutes after its pull request
+**The release check, every 15 minutes.** A release is made about 35 minutes after its pull request
 is merged, at any hour ([When a release is made](#when-a-release-is-made)); the check offers it in
 Home Assistant within the next 15 minutes, so that the entry offers the newest release whenever
 someone looks. It is timed away from everything else: the watch runs at the full five minutes, the
@@ -2657,15 +2657,25 @@ build whose SHA-512 is kept in `tests/server/debian-13-genericcloud-amd64.sha512
 before every use), with QEMU and KVM, and does everything inside it over SSH, as root and as the
 service user, under systemd, with a real Docker.
 
-**Two machines side by side**, each on a runner of its own: the part `watch`, which mostly waits in
-real time, on one, every other part on the other. The first four parts, `runner`, `machine`,
-`provision` and `install`, set the machine up and run on both. The other parts share one machine
-because each stands on what the ones before it left: `restore` restores the state an update made,
-`reboot`, `unplugged` and `power-cut` follow on the restored directory, `down-up` lists every alert so far, and
-`repair`, `offsite`, `from-release` and `from-older-release` start from that home. The job `server rehearsal` judges both machines
+**Three machines side by side**, each on a runner of its own. The first four parts, `runner`,
+`machine`, `provision` and `install`, set the machine up and run on every one. After them each has
+its own parts, one after the other:
+
+- **`updates and restores`** has `backup`, `update`, `update-broken`, `restore`, `reboot`, `unplugged`,
+  `power-cut`, `down-up`, `offsite`, `from-release` and `from-older-release`. They share a machine
+  because each stands on what the ones before it left: `restore` restores the state an update made,
+  `reboot`, `unplugged` and `power-cut` follow on the restored directory, `down-up` lists every alert so
+  far, and the last three start from that home.
+- **`the Install button and the repair`** has `used-home`, `update-button` and `repair`. The first makes
+  the home that the other two start from, with the commands that make it on a server; `repair` goes back
+  over the releases that `update-button` tried.
+- **`the watch`** has `watch`, which mostly waits in real time.
+
+A part that stands on something an earlier one left has to find it on its own machine:
+`tests/server/test_machines.py` fails when it does not. The job `server rehearsal` judges the machines
 together (`tests/server/verdict.py`) and is the one check to look at. It is red when a job failed,
 was cancelled or was skipped without a reason that holds, and when a part ran in no job or a
-setup part not on both machines, even if every job is green.
+setup part not on every machine, even if every job is green.
 
 **What it proves**, each part a script and each assertion a line of the log with its name and how
 long it took:
@@ -2683,13 +2693,14 @@ long it took:
 | `reboot` | `sudo reboot`. | The stack is back by itself, the recovery ran after Docker and exited 0, the previous boot's journal is kept, the timers' next runs (02:30 and 03:30 plus their delays), Docker waited for a nameserver before it started, the battery guard ran and exited 0, no reboot pending any more and the watch's line on the operating system's updates saying so, the drop-in of unattended-upgrades still there, no alert. |
 | `unplugged` | Requirement R1 ([concept](concept.md)) when it counts most, a restart during an outage: the machine refuses everything it and its containers send beyond private, link-local and multicast addresses, and every DNS question that leaves it, in IPv4 and IPv6 (`tests/server/unplug.sh`, a unit that runs before Docker), then `sudo systemctl reboot` as in `reboot`. The block is in the machine; the runner keeps its contact with GitHub. A stand-in thermostat for the room, discovered over the broker as a Zigbee one is. | Before the block the internet is reached from the machine, from Home Assistant's container and from a container on the stack's network, and after the reboot each is refused (`tests/server/probe_outside.py`); the stack is healthy again, at most two minutes later than after the reboot with the internet; Home Assistant answers, no set-up of it ran into its time-out, the watch finds the stack healthy; a target set on the room's thermostat as the dashboard sets it is the room's target, the thermostat's, and the command on the broker; no alert. Then traffic is let out and the stand-in removed, also when the part fails. |
 | `power-cut` | The machine killed hard twice during the nightly update: while it stops the stack, and while it starts the new release, after a file was written into the state and flushed to the disk. | For each phase what [Interrupted updates](#interrupted-updates) says: the previous release again and not marked failed, or the full rollback (the file written during the switch gone, the new release's file removed, the release marked failed, the state it replaced kept as the only snapshot, with that file in it, and named); a clean checkout; `Running now` in `status` during the update; one alert, none for the power cut itself. |
-| `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases (the first changes nothing a service runs, the last changes Home Assistant's configuration only): the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch; the release check's hourly timer of an earlier release put back. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the release notes headed by the offered and the installed release, each change after the release that brought it, the failed releases in between included; the release check's timer every 15 minutes, the earlier one counted as `ready` and renewed by the nightly unit to the release's own file, its next run within 16 minutes; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`, the dialog having said beforehand that it should not restart Home Assistant, `Nothing was restarted` and Home Assistant in the same container; what the release file says the other two restart; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
-| `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the parts before, in order; after all of them, `docker image ls --digests` with one line per repository and tag and the digest last, images named by tag and pinned by digest side by side, and the alert URL's token in no journal. |
+| `used-home` | The home an owner has when he presses Install, which is no fresh installation: a newer release installed by the nightly update, a backup restored onto a new state directory and the provisioning run again, one release published and never tried, and the nightly update to the next one stopped by `systemctl stop` once its switch has begun. | The newer release runs healthy; Home Assistant runs from the new directory and the installed units are the checkout's; after the stopped update that release is back and healthy, the stopped one marked failed and the other not; one alert, `update rolled back`. |
+| `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases (the first changes nothing a service runs, the last changes Home Assistant's configuration only): the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch; the release check's hourly timer of an earlier release put back. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the release notes headed by the offered and the installed release, each change after the release that brought it, the release in between that failed and the one never tried included; the release check's timer every 15 minutes, the earlier one counted as `ready` and renewed by the nightly unit to the release's own file, its next run within 16 minutes; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`, the dialog having said beforehand that it should not restart Home Assistant, `Nothing was restarted` and Home Assistant in the same container; what the release file says the other two restart; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
+| `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of its machine so far, in order; after the updates and restores, `docker image ls --digests` with one line per repository and tag and the digest last, images named by tag and pinned by digest side by side, and the alert URL's token in no journal. |
 | `watch` | On a machine of its own, right after `install`: Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held, by a release check or another command), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no alert from the installation before. |
-| `repair` | An installed release that stops working later ([The installed release does not work](#the-installed-release-does-not-work)): four more releases, two with a heating that does not start while a file is in Home Assistant's directory. The first is installed by `sudo ./cave update` over `ssh -tt`, whose client is killed when the update says that it stops Home Assistant ([When the SSH connection drops](#when-the-ssh-connection-drops)). That file is written and Home Assistant restarted; `sudo ./cave update --back`, then, with the number of the database's schema raised, `--state keep`, then `--state snapshot`; the next nightly update; the second such release and its fault; the third release, whose broker is never healthy, by hand, with the allocators' receiver in the stack and not plugged in; the fourth release by the nightly update. | The machine ended the session of the cut connection while the record said that the switch was in flight (otherwise the part stops: the cut missed its moment); the update ends by itself with that release installed and healthy, nothing in flight, the outcome in the record and the journal, and no `cave` or `docker compose` process left. Without a choice `--back` names both releases and the snapshot and changes nothing; with it the release from before runs healthy with the state from before (the file gone), today's state is in a snapshot, the checkout is clean, and the nightly update skips the release that was left and the two between. `--state keep` refuses the database with the newer schema and stops nothing. After the third release Home Assistant and the broker run again as they did, not healthy, the receiver's service is named, no way back is left to finish, and `an update did not repair the stack` is the only alert since `down-up`. The fourth release is installed over the stack that is not healthy, which is healthy afterwards, with today's state. |
-| `offsite` | The backup outside the home with Debian 13's `age` and `rclone` as `provision-host.sh --offsite` installs them; the provider is a folder of the machine through rclone's local backend ([offsite.md](offsite.md); work package 75). | No alert since `repair`; nothing of it without `--offsite`; the user and the directories' owners and modes; a key made on a terminal and confirmed; the unit's run uploads, reads back and tests; the upload user can read neither the archive, `.env` nor the key; the journal lacks the key; a changed byte fails the test with one alert and the all-clear follows; a fresh checkout without `.env` fetches the archive byte for byte with the imported key, and it restores onto a new state directory. |
+| `repair` | An installed release that stops working later ([The installed release does not work](#the-installed-release-does-not-work)): four more releases, two with a heating that does not start while a file is in Home Assistant's directory. The first is installed by `sudo ./cave update` over `ssh -tt`, whose client is killed when the update says that it stops Home Assistant ([When the SSH connection drops](#when-the-ssh-connection-drops)). That file is written and Home Assistant restarted; `sudo ./cave update --back`, then, with the number of the database's schema raised, `--state keep`, then `--state snapshot`; the next nightly update; the second such release and its fault; the third release, whose broker is never healthy, by hand, with the allocators' receiver in the stack and not plugged in; the fourth release by the nightly update. | The machine ended the session of the cut connection while the record said that the switch was in flight (otherwise the part stops: the cut missed its moment); the update ends by itself with that release installed and healthy, nothing in flight, the outcome in the record and the journal, and no `cave` or `docker compose` process left. Without a choice `--back` names both releases and the snapshot and changes nothing; with it the release from before runs healthy with the state from before (the file gone), today's state is in a snapshot, the checkout is clean, and the nightly update skips the release that was left and the two between. `--state keep` refuses the database with the newer schema and stops nothing. After the third release Home Assistant and the broker run again as they did, not healthy, the receiver's service is named, no way back is left to finish, and `an update did not repair the stack` is the only alert since `update-button`. The fourth release is installed over the stack that is not healthy, which is healthy afterwards, with today's state. At its end every alert of its machine, in order, and, as in `down-up`, the listing of the images and the alert URL's token in no journal. |
+| `offsite` | The backup outside the home with Debian 13's `age` and `rclone` as `provision-host.sh --offsite` installs them; the provider is a folder of the machine through rclone's local backend ([offsite.md](offsite.md); work package 75). | No alert since `down-up`; nothing of it without `--offsite`; the user and the directories' owners and modes; a key made on a terminal and confirmed; the unit's run uploads, reads back and tests; the upload user can read neither the archive, `.env` nor the key; the journal lacks the key; a changed byte fails the test with one alert and the all-clear follows; a fresh checkout without `.env` fetches the archive byte for byte with the imported key, and it restores onto a new state directory. |
 | `from-release` | The newest release published on GitHub (not a draft or pre-release) that is an ancestor of the commit under test, served by the machine's stand-in for GitHub as a repository of its own; the home of the parts before stopped with its timers; that release cloned into `/opt/cave-published` with its state in `/var/lib/cave-published`, `init`, the pull, `up`, `bootstrap`; the commit under test published on top of it and installed by `sudo ./cave update` (work package 62). | The checkout is the published release, whose `init` made every client's broker login; `Installed …` with the stack healthy, `status` naming the new release and a healthy stack; the containers with their rights and no refused operation in their logs, on the state the published release wrote; the password file with every login and no other; after the update the broker has Home Assistant and the health check each under its own login (since the two containers last started, so also after an update that restarts neither); the access control list in force (Home Assistant's login reads a topic of its own, the health check's does not); a clean checkout without root's files. This home has no optional file: after the update it has no directory of generated automations, nothing recorded for them and nothing of the laundry. |
-| `from-older-release` | Last, only in the weekly run and on demand with `older` (below): `from-release` again, from the newest release published at least 30 days ago, but never one before the oldest release that can update directly to the current code (the last entry of `ops/update-steps.txt`, today `v2026.12.21.4`; that one while it is younger than 30 days), after the stack, checkout and state of `from-release` are removed. The machine's summary names the release, and says when that bound decided. | The same as `from-release`. |
+| `from-older-release` | Last on its machine, only in the weekly run and on demand with `older` (below): `from-release` again, from the newest release published at least 30 days ago, but never one before the oldest release that can update directly to the current code (the last entry of `ops/update-steps.txt`, today `v2026.12.21.4`; that one while it is younger than 30 days), after the stack, checkout and state of `from-release` are removed. The machine's summary names the release, and says when that bound decided. | The same as `from-release`. |
 
 **How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
 for it ([When a release is made](#when-a-release-is-made)); once a week; on every pull request that
@@ -2704,13 +2715,14 @@ gh workflow run server-rehearsal.yml -f older=true         # every part, from-ol
 gh run watch                                               # follow it
 ```
 
-`parts` names the last part to run, for working on the rehearsal itself. A run on demand, like
+`parts` names the last part to run, in the order of the table, for working on the rehearsal itself; the
+parts after it are left out on every machine. A run on demand, like
 the weekly one, releases nothing; with a last part before `watch`, the watch's machine is not
 started. The summary of the job `server rehearsal` lists each part with its outcome and what is
-wrong; each machine's job (`every part but the watch`, `the watch`) has a summary of its own with
-the durations, every failed assertion and every known finding. The artifacts `server-rehearsal-logs`
-and, for the watch's machine, `server-rehearsal-logs-watch` hold the machine's journals,
-`cave status` and the alerts. On `main` they are in the pipeline's run, whose jobs of the rehearsal
+wrong; each machine's job (`updates and restores`, `the Install button and the repair`, `the watch`) has a
+summary of its own with the durations, every failed assertion and every known finding. The artifacts
+`server-rehearsal-logs-updates`, `server-rehearsal-logs-button` and `server-rehearsal-logs-watch` hold
+the machines' journals, `cave status` and the alerts. On `main` they are in the pipeline's run, whose jobs of the rehearsal
 begin with `server rehearsal (main) / `.
 
 **When the part `from-older-release` runs**: in the weekly run and on demand with `older`, not on a
@@ -2773,16 +2785,17 @@ workflow. A change elsewhere, to
 another command, `compose.yaml` or the Home Assistant configuration, is tested by the other parts
 and the pipeline, and the watch with it on the next push to `main`.
 
-**How long it takes**: about 44 minutes, the time of the machine that runs every part but
-the watch, also on a pull request that skips the watch; the watch's machine takes about 30 to 36.
-(Measured on 28 December 2026, the first runs with every optional file.) The setup takes 4 to 5 minutes on each machine, depending on how fast the
+**How long it takes**: about 32 minutes, the time of the watch's machine (30 to 36); on a pull request
+that skips the watch about 26, the time of the longer of the other two, which take about as long as each
+other. (Added up from the parts' times of 28 December 2026, when one machine ran every part but the
+watch and took 47 minutes.) The setup takes 4 to 5 minutes on each machine, depending on how fast the
 runner installs QEMU. The part `watch` takes 25 to 30: the alert 15 to 20 minutes after the stop,
-one more run to see that no second alert follows, the all-clear within five minutes. On the other
-machine the part `repair` takes about 13 (12 minutes 58 on 27 December 2026; 8 of them the release
-that does not repair the stack, 3 the one that does; measured before its first update lost its
-connection on purpose, which adds no install, only seconds), `update-button` about 7 (three updates, two
-of them rolled back, and Install's 60 seconds without the path unit), `restore` 5 to 6, `update`
-3 to 4, `update-broken` 2 to 3, `power-cut` 2, and the rest about one or less. The weekly run and a
+one more run to see that no second alert follows, the all-clear within five minutes. Of the other
+parts `repair` takes about 10: the release that does not repair the stack 5, the one that does nearly 3,
+and in each of them `cave update` gives a stack that is not healthy its two minutes to settle first.
+`update-button` takes about 7 (three updates, two of them rolled back, and Install's 60 seconds without
+the path unit), `restore` 5 to 6, `update` 3 to 4, `update-broken` 2 to 3, `power-cut` and `used-home` 2,
+and the rest about one or less. The weekly run and a
 run with `older` take 2 to 3 minutes longer by the part `from-older-release`. Each machine's job
 stops after 90 minutes.
 
@@ -2853,7 +2866,10 @@ is removed.
   the lock until the checks of the wait have run, and its process is then stopped, rather than
   ending by itself. The broken releases' broker runs its health check every 2 seconds instead of
   30, so that Docker gives up on it after about 25 seconds rather than 2 minutes; the update fails
-  at the same point and rolls back the same way. The restore's all-clear comes from a run of the
+  at the same point and rolls back the same way. In the part `repair` the release that does not repair
+  the stack is tried with `--timeout 120`: its way back ends at a release whose heating does not start
+  either, so it waits that whole time, and what it waits for, Home Assistant's container passing its own
+  health check, comes after 10 to 14 seconds. The restore's all-clear comes from a run of the
   watch started as its timer starts it; the part `watch` shows the timer's own runs.
 * The owner's `sudo` asks for no password in the machine. Debian's daily apt timers stay on, as
   on a server: `apt-daily.timer` is persistent and has a random delay of up to twelve hours, so it
