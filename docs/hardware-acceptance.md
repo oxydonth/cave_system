@@ -677,6 +677,8 @@ one user. What it does is in [operations.md](operations.md#the-install-button-in
 
 ## 7. The garage door
 
+Deprecated for the moment: read the top of [the guide](garage-door.md) first.
+
 For a home with a garage door, from part 7 of [the garage door's guide](garage-door.md#7-the-checklist)
 on, and before arrival opening is switched on. The tests prove every rule on the simulated Shelly
 and door ([devices.md](devices.md#shelly-1-gen4-garage-door)); this is what only the real ones

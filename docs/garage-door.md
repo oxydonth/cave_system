@@ -1,9 +1,11 @@
 # The garage door
 
 > **Deprecated for the moment (the owner's decision of 28 December 2026).** The garage door is not
-> developed further, and we advise against connecting a real door now. It was never tried on one. The code stays
-> and its tests go on running, so that it can be taken up again, but improvements to the other
-> integrations leave it out. A home with a `cave/garage.yaml` keeps what it has.
+> developed further, and we advise against connecting a real door now. It was never tried on one.
+> The code stays and its tests go on running, so that it can be taken up again. Improvements to the
+> other integrations leave it out, except in the files it shares with them, which tests hold
+> identical. A home with a `cave/garage.yaml` keeps what it has, including the known shortcomings
+> [below](#what-to-know-afterwards), which are not being fixed for now.
 
 This guide takes a Hörmann SupraMatic E of series 2, a Shelly 1 Gen4 and a reed contact from the
 table to a door that opens when you come home. It is optional: a home without
@@ -517,7 +519,7 @@ None sends a second impulse; each is for a later change of `cave_garage`:
    second before, and rule G2 checks the result afterwards.
 3. **With the Shelly's auto off missing** (a setting of part 3.1 that was lost), the relay stays
    on for 2.5 seconds plus the time to save the problem and send its notification before the
-   system's own off. That is still one impulse, but a longer one.
+   system's own off. There is no limit on that time. It is still one impulse, but a longer one.
 4. **A full disk makes the door unusable through the system.** A state that cannot be stored is a
    problem, and clearing it has to store again. The remote and the wall button still work. Free
    the disk ([operations.md](operations.md)), then clear the problem.
