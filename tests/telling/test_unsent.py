@@ -80,9 +80,7 @@ async def test_a_severe_one_is_sent_again_after_a_reload_and_then_no_more(
     assert copies == ["cave_dwd_storm"]
 
 
-async def test_one_of_level_2_is_not_sent_again(
-    home: Home, hass_storage: dict[str, Any]
-) -> None:
+async def test_one_of_level_2_is_not_sent_again(home: Home, hass_storage: dict[str, Any]) -> None:
     copies = phone_copies(home.hass)
     await without_the_script(home, 2)
     assert unsure(hass_storage) == [False]
@@ -113,9 +111,9 @@ async def test_nothing_is_left_of_one_that_is_over_or_reached_a_phone(
 
 async def spin(home: Home) -> None:
     """Let what is ready run, without waiting for what hangs."""
-    for _ in range(300):
-        time.sleep(0.0005)
-        await asyncio.sleep(0)
+    for _ in range(50):
+        # A moment of real time: asyncio's own timers stand still while the clock is frozen.
+        await asyncio.get_running_loop().run_in_executor(None, time.sleep, 0.002)
 
 
 @pytest.mark.parametrize("way", ["the script is turned off", "Home Assistant stops"])
