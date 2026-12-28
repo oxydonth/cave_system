@@ -76,8 +76,9 @@ if TYPE_CHECKING:
     from .schema import HeatingConfig
 
 
-#: What stands in the diagnostics download in place of a value that is left out: Home Assistant's
-#: ``REDACTED``. Only the platform ``diagnostics.py`` may import that (hassfest), a test compares.
+#: What stands in the diagnostics download in place of a value that is left out: ``REDACTED`` of
+#: Home Assistant's diagnostics, on which only the platform ``diagnostics.py`` depends. A test
+#: compares the two.
 LEFT_OUT: Final = "**REDACTED**"
 
 

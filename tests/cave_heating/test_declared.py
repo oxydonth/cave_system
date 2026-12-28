@@ -409,7 +409,12 @@ class Says(Declares):
 
     def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
         self._call("download")
-        return [name, entry, config.insights is not None] if name == "probe_too" else entry
+        if name != "probe_too":
+            return entry
+        return {
+            "it was given": str(entry["occupied"]),
+            "with insights": config.insights is not None,
+        }
 
 
 async def test_a_feature_says_itself_what_is_seen_after_what_nobody_may_see_is_out(
@@ -420,7 +425,7 @@ async def test_a_feature_says_itself_what_is_seen_after_what_nobody_may_see_is_o
     entry = await home.start(every_feature())
     shown = await async_get_config_entry_diagnostics(hass, entry)
     assert shown["probe"]["secret"] == "away", "it said so"
-    assert shown["probe_too"] == ["probe_too", {"occupied": REDACTED, "away": 1}, True]
+    assert shown["probe_too"] == {"it was given": REDACTED, "with insights": True}
     for broken, names in (("download", ("probe", "probe_too")), ("reports", ("probe",))):
         says["broken"].clear()
         says["broken"].add(broken)
