@@ -7,6 +7,7 @@ The probe of ``test_features.py`` declares two switches here, and nothing else n
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
@@ -55,15 +56,6 @@ OTHER: Final = "switch.cave_probe_other"
 UNIQUE: Final = "home_probe"
 INSIGHT: Final = "sensor.cave_bedroom_heat_call_time"
 EVALUATED: Final = "before_rooms"
-
-#: The features that do not say yet what the download has of them; the lists in ``diagnostics.py``
-#: do. A new feature says it: it does not get in here. The pull requests 3 to 5 empty it.
-NOT_YET: Final = {
-    "the presence",
-    "the insights",
-    "the book of days",
-    "the sensor correction",
-}
 
 
 class Declares(Probe):
@@ -527,9 +519,8 @@ def faults(runtime: HeatingRuntime, features: list[Feature[Any]]) -> list[str]:
     stored = runtime._serialize()
     reported: set[str] = set()
     for feature in features:
-        says = hasattr(feature, "shows")
-        if says == (feature.name in NOT_YET):
-            found.append(f"{feature.name}: shows {'and NOT_YET' if says else 'is missing'}")
+        if not hasattr(feature, "shows"):
+            found.append(f"{feature.name}: shows is missing")
         block = isinstance(feature, OptionalFeature)
         declared += [(feature.name, block, entity) for entity in feature.entities]
         if getattr(feature, "shows", None) is None:
@@ -561,9 +552,7 @@ async def test_the_declarations_are_whole(hass: HomeAssistant, home: FakeHome) -
     """Each feature says what the download has of it: without, nobody has thought of it."""
     await thermostats(home)
     await home.start(every_feature())
-    features = home.runtime()._features
-    assert faults(home.runtime(), features) == []
-    assert {feature.name for feature in features} >= NOT_YET, "no name that nobody has"
+    assert faults(home.runtime(), home.runtime()._features) == []
 
 
 async def test_a_declaration_that_lacks_something_is_seen(
@@ -722,6 +711,32 @@ async def test_a_feature_that_shows_nothing_is_not_in_the_download(
     entry = await home.start(every_feature())
     assert "probe" not in await async_get_config_entry_diagnostics(hass, entry)
     assert "probe" not in home.runtime().diagnostics()
+
+
+async def test_who_is_at_home_is_not_in_the_download(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The presence's keys are there and say nothing; no phone and no moment of a departure is
+    anywhere, and the download reads the same with everybody at home and with nobody."""
+    phones = ("device_tracker.first_phone", "device_tracker.second_phone")
+    for phone in phones:
+        home.set(phone, "home")
+    await thermostats(home)
+    entry = await home.start(every_feature() | {"presence": list(phones)})
+    at_home = await async_get_config_entry_diagnostics(hass, entry)
+    for phone in phones:
+        home.set(phone, "not_home")
+        await home.settle()
+    state = home.runtime().diagnostics()
+    assert state["home"]["nobody_home_since"] is not None
+    assert state["home"]["presence"] == dict.fromkeys(phones, "not_home")
+    away = await async_get_config_entry_diagnostics(hass, entry)
+    assert away["home"]["presence"] == away["home"]["nobody_home_since"] == REDACTED
+    assert away["occupied"] == REDACTED
+    assert away == at_home
+    shown = json.dumps(away, default=str)
+    for found in (*phones, "not_home"):
+        assert found not in shown, found
 
 
 # --- sending -------------------------------------------------------------------------------------

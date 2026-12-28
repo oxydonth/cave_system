@@ -15,7 +15,7 @@ from homeassistant.helpers import issue_registry as ir
 from custom_components.cave_heating import home_features, runtime
 from custom_components.cave_heating.builtin_features import DryAirFeature, MouldFeature
 from custom_components.cave_heating.const import DOMAIN, ISSUE_FEATURE_FAILING
-from custom_components.cave_heating.failing import FAILING_TOLD, RANGES, WORDS, words
+from custom_components.cave_heating.failing import FAILING_TOLD, RANGES, words
 from custom_components.cave_heating.guest_mode import GuestMode
 from custom_components.cave_heating.holiday import Holiday
 from custom_components.cave_heating.language import ENGLISH, GERMAN, SETTING
@@ -368,10 +368,10 @@ async def test_every_feature_has_its_words_in_both_languages(
     await thermostats(home)
     await home.start(every_feature())
     controller = home.runtime()
-    names = {feature.name for feature in controller._features} | {RANGES}
     own = {feature.name: feature.words for feature in controller._features if feature.words}
-    assert names == set(WORDS) | set(own), "without words it is told by its name in the code"
-    assert not set(WORDS) & set(own), "in one place"
+    names = {feature.name for feature in controller._features}
+    assert names == set(own), "without words it is told by its name in the code"
+    names.add(RANGES)  # no feature's
     for name in names:
         said = [words(f"{name}: its start", language, str, own) for language in (ENGLISH, GERMAN)]
         assert all(said)

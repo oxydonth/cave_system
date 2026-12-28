@@ -40,16 +40,6 @@ AFTER_FAILURE: Final = "what follows its failure"
 # And once its evaluation has worked (``Feature.step_ok``).
 AFTER_SUCCESS: Final = "what follows its evaluation"
 
-# A feature by its name in the code (``Feature.name``), and the words the owner knows it by, for
-# those that do not say them in their class yet (``Feature.words``, work package 118).
-WORDS: Final[dict[str, str]] = {
-    "the presence": "failing_presence",
-    "the insights": "failing_insights",
-    "the book of days": "failing_book",
-    "the sensor correction": "failing_correction",
-    RANGES: "failing_ranges",
-}
-
 
 class Failing:
     """What failed at its last try, by the name the guard calls it by."""
@@ -102,8 +92,10 @@ def words(name: str, language: str, room_name: Callable[[str], str], own: Mappin
     """What the owner is told of ``name``: a feature by its own words, without the hook. ``own``:
     the features' ``words`` by their names."""
     part = name.partition(": ")[0]
-    if key := own.get(part) or WORDS.get(part):
+    if key := own.get(part):
         return text(key, language)
+    if part == RANGES:
+        return text("failing_ranges", language)
     if name.startswith("what ") and name.endswith(" shows"):
         return text("failing_display", language, entity=name[len("what ") : -len(" shows")])
     if name.startswith("room "):

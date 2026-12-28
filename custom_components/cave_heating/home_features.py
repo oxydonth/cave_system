@@ -86,6 +86,9 @@ class PresenceFeature(Feature[None]):
     # residents from what stood before (G3 of section 5.19).
     after = ("the summer mode", "guest mode")
     home_keys = ("nobody_home_since", "presence")
+    # Who is at home. Its keys of ``home`` are left out by ``TO_REDACT`` of ``diagnostics.py``.
+    shows = None
+    words = "failing_presence"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, home: Mapping[str, Any]) -> None:
