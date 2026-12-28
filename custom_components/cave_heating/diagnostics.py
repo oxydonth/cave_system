@@ -26,8 +26,6 @@ who is at home, and when the home is or was empty:
 * the airing reminder's days (concept section 5.14): the day it judged last, the day that waits
   and what it found, which says whether anybody was home on a morning, and the moment of its
   message; and the summer hints' dates, moments and ``last`` (concept section 5.15, E14);
-* of the "Dry air" hint its message, to whom and when it went, whether it stands and whether the
-  spell was told (concept section 5.17, DA9);
 * of each warm-up the pre-heat recorded, its moments, whether it began because someone came home,
   the comfort start it served, which it has none of then, and why a discarded one was discarded
   (concept section 5.9, P5), but for the causes that lie with a device, Home Assistant or the file;
@@ -40,6 +38,9 @@ who is at home, and when the home is or was empty:
   usual hours they tell a day off, on which somebody is at home by day. The dates themselves,
   chosen or read, and the calendar's name, which may tell the region, never reach this module;
   ``days_off`` holds only which schedules' weeks were read.
+
+A feature that says itself what is seen of it is not named here (``Feature.shows`` and
+``download``, work package 118): what it does not name is left out.
 
 The insights' figures and the book of days (work package 84, Y7) are not part of the download at
 all: the openings of windows tell when somebody was home.
@@ -133,9 +134,6 @@ HINTS_REDACT = frozenset(
         "last",
     }
 )
-# The "Dry air" hint's message and spell (concept section 5.17, DA9): when one went, and whether
-# it still stands, says whether anybody was home.
-DRY_AIR_REDACT = frozenset({"last", "stands", "told", "sent_at", "sent_to"})
 # Left out of each warm-up the pre-heat recorded (concept section 5.9, P4): what it was for, its
 # moments, and the outdoor sums, whose seconds are its length. Of ``reached`` only whether it was.
 WARMUP_REDACT = frozenset(
@@ -265,8 +263,6 @@ def redacted(
         result["airing_reminder"] = _only(result["airing_reminder"], AIRING_REDACT)
     if isinstance(result.get("summer_hints"), Mapping):
         result["summer_hints"] = _only(result["summer_hints"], HINTS_REDACT)
-    if isinstance(result.get("dry_air"), Mapping):
-        result["dry_air"] = _only(result["dry_air"], DRY_AIR_REDACT)
     if isinstance(result.get("leaving_note"), Mapping):
         # Only the switch: everything else of it says when the home was left (J12).
         result["leaving_note"] = {"switch": result["leaving_note"].get("switch")}

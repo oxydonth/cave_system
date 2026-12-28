@@ -78,7 +78,6 @@ from .const import (
     AIRING_REMINDER,
     APPLIED_FILE_PARTS,
     DOMAIN,
-    DRY_AIR,
     HOME_DEVICE_ID,
     INSIGHTS,
     ISSUE_CALENDAR_UNREAD,
@@ -115,8 +114,6 @@ from .driver import (
     setting_call,
     setting_matches,
 )
-from .dry_air import KEY as DRY_KEY
-from .dry_air import DryAir
 from .failing import (
     AFTER_FAILURE,
     AFTER_SUCCESS,
@@ -286,7 +283,6 @@ HOME_EXTRA_DOMAINS: Final = {
     WINDOW_REMINDER: "switch",
     AIRING_REMINDER: "switch",
     SUMMER_HINTS: "switch",
-    DRY_AIR: "switch",
     LEAVING_NOTE: "switch",
     ON_OUR_WAY: "switch",
     DAY_OFF_TODAY: "switch",
@@ -594,7 +590,6 @@ class HeatingRuntime:
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
         self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
-        self._dry_air = DryAirFeature(self, stored.get(DRY_AIR))
         self._book = BookFeature(self, self._insights, book)
         self._radiator = RadiatorFeature(self, self._book, stored.get(RADIATOR_CHECK))
         self._correction = CorrectionFeature(self)
@@ -620,7 +615,7 @@ class HeatingRuntime:
             self._new_devices,
             self._hints,
             self._airing,
-            self._dry_air,
+            DryAirFeature,
             self._book,
             self._correction,
         )
@@ -788,11 +783,6 @@ class HeatingRuntime:
     def summer_hints(self) -> SummerHints | None:
         """The summer hints while the applied file asks for them (concept section 5.15)."""
         return self._hints.instance
-
-    @property
-    def dry_air(self) -> DryAir | None:
-        """The "Dry air" hint while the applied file asks for it (concept section 5.17)."""
-        return self._dry_air.instance
 
     def yesterdays_outdoor_mean(self, now: datetime) -> float | None:
         """Yesterday's mean outdoor temperature, None while it is not known or not valid."""
@@ -1290,8 +1280,6 @@ class HeatingRuntime:
             wanted.add(AIRING_REMINDER)
         if self.config.summer_hints is not None:
             wanted.add(SUMMER_HINTS)
-        if self.config.dry_air is not None:
-            wanted.add(DRY_AIR)
         if self.config.leaving_note is not None:
             wanted.add(LEAVING_NOTE)
         if offers_on_our_way(self.config):
@@ -2682,24 +2670,6 @@ class HeatingRuntime:
         """Guest mode's message, sent as the leaving note."""
         self.send(message, recipients, still=still)
 
-    # --- Concept section 5.17: the "Dry air" hint -------------------------------------------------
-
-    def send_dry_air(
-        self, message: Message, recipients: Sequence[str], still: Callable[[], bool]
-    ) -> None:
-        """The message, sent as the airing reminder's; not if it was removed meanwhile (DA9)."""
-        self.send(message, recipients, still=still, later=True)
-
-    @callback
-    def set_dry_air(self, on: bool) -> None:
-        """``switch.cave_dry_air``: it governs messages only; off removes one that stands."""
-        if self.dry_air is None:
-            return
-        sent_to = self.dry_air.turn(on)
-        if sent_to is not None:
-            self.clear(DRY_KEY, sent_to)
-        self._evaluate()
-
     # --- What a feature tells (work package 118) -------------------------------------------------
 
     def send(
@@ -3876,7 +3846,6 @@ class HeatingRuntime:
             "airing_reminder": stored.get(AIRING_REMINDER),
             "summer_hints": stored.get(SUMMER_HINTS),
             "leaving_note": stored.get(LEAVING_NOTE),
-            "dry_air": stored.get(DRY_AIR),
             **reported,
             # Neither the dates nor the calendar: only whose schedules' weeks are known, and only
             # in a home with the block; None where it is in the file and could not be set up.

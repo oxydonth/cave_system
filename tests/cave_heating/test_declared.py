@@ -65,7 +65,6 @@ NOT_YET: Final = {
     "the question about a new phone",
     "the summer hints",
     "the airing reminder",
-    "the dry-air hint",
     "the book of days",
     "the sensor correction",
 }

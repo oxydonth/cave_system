@@ -1,11 +1,10 @@
 """The home's switches, each only while ``heating.yaml`` configures it. A feature that declares
 its switch (``features.py``, work package 118) gets it from the one class ``FeatureSwitch``. The
-others have a class here: ``switch.cave_preheat``
-(concept section 5.9, P10), ``switch.cave_window_reminder`` (concept section 5.10), the
-holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11) and
-``switch.cave_mould_protection`` (concept section 5.12, M9), ``switch.cave_airing_reminder``
-(concept section 5.14), ``switch.cave_summer_hints`` (concept section 5.15),
-``switch.cave_dry_air`` (concept section 5.17), ``switch.cave_leaving_note`` (concept section
+others have a class here: ``switch.cave_preheat`` (concept section 5.9, P10),
+``switch.cave_window_reminder`` (concept section 5.10), the holiday's ``switch.cave_holiday`` and
+``switch.cave_holiday_warmup`` (concept section 5.11) and ``switch.cave_mould_protection``
+(concept section 5.12, M9), ``switch.cave_airing_reminder`` (concept section 5.14),
+``switch.cave_summer_hints`` (concept section 5.15), ``switch.cave_leaving_note`` (concept section
 5.18), and ``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow`` (concept section
 5.20). And ``switch.cave_on_our_way`` (concept section 5.21), while the home has ``presence``."""
 
@@ -20,7 +19,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import AIRING_REMINDER, DRY_AIR, LEAVING_NOTE, ON_OUR_WAY, SUMMER_HINTS
+from .const import AIRING_REMINDER, LEAVING_NOTE, ON_OUR_WAY, SUMMER_HINTS
 from .days_off import AHEAD
 from .entity import HomeEntity
 from .features import DeclaredEntity, DeclaredSwitch, Feature
@@ -61,9 +60,6 @@ async def async_setup_entry(
         if SUMMER_HINTS in keys:
             runtime.home_extras.add(SUMMER_HINTS)
             entities.append(SummerHintsSwitch(runtime))
-        if DRY_AIR in keys:
-            runtime.home_extras.add(DRY_AIR)
-            entities.append(DryAirSwitch(runtime))
         if LEAVING_NOTE in keys:
             runtime.home_extras.add(LEAVING_NOTE)
             entities.append(LeavingNoteSwitch(runtime))
@@ -270,46 +266,6 @@ class SummerHintsSwitch(HomeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Send nothing."""
         self.runtime.set_summer_hints(False)
-
-
-class DryAirSwitch(HomeEntity, SwitchEntity):
-    """On: the "Dry air" message is sent (concept section 5.17). Off: nothing is sent and one
-    that stands is removed; the rooms' days are counted all the same.
-
-    The state is kept in the controller's state file, not restored by Home Assistant; it is on
-    the first time the switch appears. The attribute ``rooms`` names the rooms that take part,
-    ``dry`` the ones that are dry now and ``last`` the day and rooms of the last message.
-    """
-
-    _attr_translation_key = DRY_AIR
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_dry_air``."""
-        super().__init__(runtime, "switch", DRY_AIR)
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the message is sent."""
-        dry = self.runtime.dry_air
-        return dry is not None and dry.switch_on
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """``rooms``, ``dry`` and ``last``."""
-        dry = self.runtime.dry_air
-        return {
-            "rooms": list(dry.rooms) if dry is not None else [],
-            "dry": dry.dry() if dry is not None else [],
-            "last": dry.shown() if dry is not None else None,
-        }
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Let the message be sent."""
-        self.runtime.set_dry_air(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Send nothing."""
-        self.runtime.set_dry_air(False)
 
 
 class _HolidaySwitch(HomeEntity, SwitchEntity):
