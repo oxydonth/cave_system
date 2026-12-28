@@ -10,7 +10,7 @@ name: CI
 #          the test suite on Python 3.14 in parts side by side, for wall time; the last one also
 #          on Python 3.11 (tests/ops), and hassfest
 #   test   the parts put together: that every test of the suite ran, in exactly one of them; the
-#          device matrix; the coverage of the whole suite
+#          device matrix; the coverage of the whole suite and its floors
 #   e2e    e2e.yml, everything with containers, in jobs side by side: the stack check
 #          (.github/actions/stack), the simulator check (.github/actions/sim), the cards alone in
 #          a browser and first-run setup in one; the scenarios on the demo in parts, the last of
@@ -337,6 +337,11 @@ jobs:
         run: |
           uv run --locked coverage combine test-parts/coverage-*
           uv run --locked coverage report
+      # A module no test ran, and a package below its floor (tests/pipeline/floors.py), on the
+      # data the step above put together.
+      - name: Floors of the coverage
+        if: ${{ !cancelled() }}
+        run: uv run --locked python -m tests.pipeline.floors
 
   e2e:
     name: e2e

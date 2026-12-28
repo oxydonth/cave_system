@@ -67,6 +67,9 @@ typecheck: ## mypy --strict on custom_components, sim, tools and security; ops a
 
 test: ## pytest with coverage, in parallel (PYTEST_WORKERS processes, default one per CPU)
 	$(RUN) pytest $(XDIST_ARGS) $(if $(TEST_PART),--part=$(TEST_PART)) $(COV_ARGS) --cov-report=$(COV_REPORT)
+	@# The floors of coverage hold for the whole suite only: not for a part, and not with
+	@# PYTEST_ADDOPTS, which can select tests.
+	$(if $(TEST_PART)$(PYTEST_ADDOPTS),@echo "coverage floors: not checked (not the whole suite)",$(RUN) python -m tests.pipeline.floors)
 
 # The tests of the `cave` command must also pass on the oldest Python it supports. They run in an
 # isolated environment with only pytest, pytest-xdist to run them in parallel like `make test`, and
