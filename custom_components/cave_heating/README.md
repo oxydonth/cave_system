@@ -1666,18 +1666,19 @@ the spell was told, of the summer hints what they sent, when and for which rooms
 stand, what is still to be told, when a unit last cooled, whether the evening hint was the one to
 stop it and what they found last, of each warm-up of the pre-heat its moments, whether someone came
 home, the comfort start it served and, for a discarded one, the cause it was discarded for, the days
-and times at which one showed heat, of each room since when it is in comfort and the time it has
-spent in settled comfort today, and since when and until when a boost or an override lasts. Each
-shows `**REDACTED**` whatever it holds, also when it holds nothing, so that these parts read the
-same in every home mode; a warm-up's flags name only the causes that lie with a device, Home
-Assistant or the file, `reached` says only whether it was, and of the note at leaving only the
-switch is there. The download keeps the rooms' comfort and eco temperatures, an override's or a
-boost's temperature, the away and holiday temperatures as settings, and the pre-heat's daily
-shortfalls, which it learns from and which grow by one on each day with settled comfort. With
-`days_off` it also leaves out, of each room of the pre-heat, which comfort start a running pre-heat
-serves and which one an override holds. The shortfalls can show on how many days the rooms were in
-comfort, and the room temperatures, the correction's offset and the commands counted can hint that a
-room was set back, so read the file before you share it.
+and times at which one showed heat, the days of a no-heat time and of its probes, when a pre-heat
+that runs began, of each room since when it is in comfort and the time it has spent in settled
+comfort today, and since when and until when a boost or an override lasts. Each shows `**REDACTED**`
+whatever it holds, also when it holds nothing, so that these parts read the same in every home mode;
+a warm-up's flags name only the causes that lie with a device, Home Assistant or the file, `reached`
+says only whether it was, and of the note at leaving only the switch is there. The download keeps
+the rooms' comfort and eco temperatures, an override's or a boost's temperature, the away and
+holiday temperatures as settings, and the pre-heat's daily shortfalls, which it learns from and
+which grow by one on each day with settled comfort. With `days_off` it also leaves out, of each room
+of the pre-heat, which comfort start a running pre-heat serves and which one an override holds. The
+shortfalls can show on how many days the rooms were in comfort, and the room temperatures, the
+correction's offset and the commands counted can hint that a room was set back, so read the file
+before you share it.
 
 ## Restarts
 

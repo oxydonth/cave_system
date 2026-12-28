@@ -27,7 +27,8 @@ who is at home, and when the home is or was empty:
 * of each warm-up the pre-heat recorded, its moments, whether it began because someone came home,
   the comfort start it served, which it has none of then, and why a discarded one was discarded
   (concept section 5.9, P5), but for the causes that lie with a device, Home Assistant or the file;
-  the days and times at which one showed heat (P6); and of each room since when it is in comfort
+  the days and times at which one showed heat, the days of a no-heat time and of its probes (P6),
+  and when a pre-heat that runs began; and of each room since when it is in comfort
   and the time it has spent in settled comfort today (P4), which counts only while someone is home,
   or in a room with ``follows_away: false`` (concept section 5.3) while it follows its schedule;
 * since when and until when a boost or an override lasts;
@@ -156,8 +157,15 @@ WARMUP_RESULTS_SHOWN = frozenset({Result.SAMPLE, Result.OUTLIER, Result.NOT_REAC
 # which count only while the room's reason is ``comfort``; when a window was last open, since when
 # the room is in comfort, and when the warm-ups that count began.
 PREHEAT_ROOM_REDACT = frozenset({"day_hist", "window_at", "comfort_since", "sample_starts"})
-# Left out of the pre-heat beside its rooms: on which day and when a warm-up showed heat (P6).
-PREHEAT_REDACT = frozenset({"proofs"})
+# Left out of the pre-heat beside its rooms: on which day and when a warm-up showed heat (P6), and
+# the days of the home's probes.
+PREHEAT_REDACT = frozenset({"proofs", "home_next", "home_next_basis", "home_probed_on"})
+# Left out of a room's no-heat times, the home's own and the other one: the days on which they
+# were seen or tried. The times of day, which are the boiler's, stay.
+NO_HEAT_REDACT = frozenset({"last_shown", "late_shown", "probe_due", "probed_on"})
+_NO_HEAT_TIMES = ("own", "other")
+# Left out of a pre-heat that runs: when it began.
+RUN_REDACT = frozenset({"started"})
 # Left out of a boost and of an override: the moments, which follow from when a person set it.
 HAND_REDACT = frozenset({"since", "until"})
 # Left out of each room of the pre-heat, and of the one that runs, where days off are configured.
@@ -218,6 +226,12 @@ def _preheat(data: Any, days_off: bool) -> Any:
             rooms[room_id] = room
             continue
         shown = _only(room, PREHEAT_ROOM_REDACT)
+        for key, keys in (
+            *((key, NO_HEAT_REDACT) for key in _NO_HEAT_TIMES),
+            ("run", RUN_REDACT),
+        ):
+            if key in shown:
+                shown[key] = _only(shown[key], keys)
         if days_off:
             shown = _only(shown, DAYS_OFF_ROOM_REDACT)
             if "run" in shown:
