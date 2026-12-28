@@ -2874,7 +2874,7 @@ read on 28 November 2026: 4 processors, 16 GB of memory).
 | Part | What it asserts |
 |---|---|
 | `runner and provisioning` | What the runner offers (processor, Docker, `/dev/kvm`), in the job summary. `provision-host.sh --dry-run` names Docker's repository for `arm64`. In a Debian 13 container for ARM64 the script's dry run takes the system for Debian 13, the base packages install from Debian's repository, Docker's key matches the script's fingerprint, and Docker's five packages are in Docker's `trixie` repository for `arm64` and their installation resolves. |
-| `e2e` | The same jobs as the pipeline's `e2e` ([CLAUDE.md](../CLAUDE.md) and `e2e.yml` list their parts): the stack check, the simulator image built and run, the cards alone in a browser and first-run setup in one job; the scenarios on the demo in three parts side by side, one with the dashboard in a browser. Every running container, and every image the job pulled or built, is built for `arm64` and runs as `aarch64` (`tests/e2e/check-processor.sh`; the pipeline asserts the same for x86-64). |
+| `e2e` | The same jobs as the pipeline's `e2e` ([CLAUDE.md](../CLAUDE.md) and `e2e.yml` list their parts): the stack check, the simulator image built and run, the cards alone in a browser and first-run setup in one job; the scenarios on the demo in parts side by side, one with the dashboard in a browser. Every running container, and every image the job pulled or built, is built for `arm64` and runs as `aarch64` (`tests/e2e/check-processor.sh`; the pipeline asserts the same for x86-64). |
 | `arm64` | The one check of the run: both parts succeeded. Its summary lists what the run does not cover, with the reason, and how long each step took. |
 
 **How to start it**: it runs on a pull request that changes what can differ by processor
@@ -2894,7 +2894,7 @@ reaches a release has passed it. It does not run again for the push, and no rele
 the same on both processors, and if that is ever wrong, the weekly run shows it, up to a week
 after the release. The names of its end-to-end artifacts end in `-arm64`.
 
-**How long it takes**: about as long as the pipeline's `e2e`, whose four jobs run side by side: about 15 minutes in December 2026, set by the three parts of the scenarios (`tests/e2e/shard.py` balances them by their measured times). On the runner
+**How long it takes**: about as long as the pipeline's `e2e`, whose jobs run side by side: 15 to 17 minutes in December 2026 with the scenarios in three parts, and about 13 expected since they run in four (`tests/e2e/shard.py` balances them by their measured times). On the runner
 Home Assistant became healthy from a fresh state in about 13 seconds (x86-64: about 8), and the
 stack check took about two minutes (x86-64: about one and a half). A runner is not a Raspberry Pi:
 on a Pi's processor and an SD card or USB disk the first start takes several minutes
