@@ -567,7 +567,7 @@ Whether a request run is alive `--recover` learns from a lock of its own, `CAVE_
 
 **Release notes, without a new internet path.** The notes are the subjects of the commits on `main` between the installed and the latest release, which the fetch has brought to the server anyway: squash merges, so each is the title of a pull request.
 Newest first, each after the release that brought it (`vYYYY.MM.DD.N: subject`), the oldest release in between whose tag is on its commit or a later one of the span, so that every release between the installed and the latest one is named, one that failed included (work package 44).
-At most 30, each cut to 120 characters, as plain text; when there are more, the 30th says how many earlier changes there are and in which releases.
+At most 30, each cleaned (`cleaned`, section 6) and cut to at most 120 characters, the last one "…" when something is missing, as plain text; when there are more, the 30th says how many earlier changes there are and in which releases.
 `notes_url` is GitHub's page of the latest release, built from the address of `origin` when that is GitHub's, and empty otherwise.
 Home Assistant fetches neither: it shows the notes from the file, and the link is opened by the person's browser.
 `cave_update` puts one line above them that names the release they belong to and the installed one, both from the same reading of the file: Home Assistant's update dialog asks for the notes once, when it opens (frontend 20261028.8, `more-info-update.ts`, `firstUpdated`), and keeps them while the offer changes under it, so notes that are no longer the offer's say so themselves; opened again, the dialog shows the offer's own.
