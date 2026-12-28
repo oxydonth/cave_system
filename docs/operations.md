@@ -1700,7 +1700,8 @@ and run `sudo -u cave ./cave apply`: `dry_air`, `summer_hints`, `radiator_check`
 room is controlled. The same holds for `care` in `laundry.yaml` and `cooling.yaml` (then there is
 no laundry or no cooling), for `changes` in `costs.yaml` and for `pollen` in `dwd.yaml` (then there
 are no weather warnings). And for `tell_short_run` in `laundry.yaml`, with the same effect as
-`care`. And for `cameras` in `plan.yaml`: the older release refuses the plan, and the next update from it
+`care`. A `time` without quotes in `batteries.yaml` or `bins.yaml` needs them there: write
+`"10:00"`. And for `cameras` in `plan.yaml`: the older release refuses the plan, and the next update from it
 ends with "the home has no cameras.yaml, so there is nothing to place", although the home has one, and
 skips that release from then on. Take the key out, run `sudo -u cave ./cave apply`, then
 `sudo ./cave update --force`.
