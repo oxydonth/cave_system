@@ -1,0 +1,8 @@
+# The demo home's TV (concept section 23). There is no simulated TV: its media player is Home
+# Assistant's template helper, which `cave demo`'s first-run setup makes (TEMPLATES in
+# ops/cave_ops/commands/demo.py): off, and switching it does nothing. No cast, no notifications,
+# no music, as each needs a real device or an outside service. NOT AN EXAMPLE FOR A REAL HOME.
+version: 1
+name: Wohnzimmer TV
+room: living_room
+tv: media_player.demo_tv

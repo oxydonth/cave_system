@@ -270,7 +270,7 @@ TV = Integration(
     component=None,
     edited=lambda paths: paths.tv,
     applied=lambda paths: paths.tv_applied,
-    # The demo has no TV, so there is no such file: the demo goes without one.
+    # The demo's TV is a template helper that ``demo`` makes.
     demo_source=Path("sim") / "demo" / "tv.yaml",
     validate=_validator("tv", with_heating=True),
     validation_result=_result("tv"),
@@ -287,7 +287,7 @@ HOUSEHOLD = Integration(
     component=None,
     edited=lambda paths: paths.household,
     applied=lambda paths: paths.household_applied,
-    # The demo has no to-do list, so there is no such file: the demo goes without one.
+    # The demo's list and calendar are Home Assistant's local ones, which ``demo`` makes.
     demo_source=Path("sim") / "demo" / "household.yaml",
     # Against heating.yaml: a calendar that steers the home is refused (concept 24, X13).
     validate=_validator("household", with_heating=True),
@@ -336,7 +336,7 @@ BATTERIES = Integration(
     component="cave_batteries",
     edited=lambda paths: paths.batteries,
     applied=lambda paths: paths.batteries_applied,
-    # A demo's batteries have no history to judge, so there is no such file.
+    # The demo's batteries have no history, so its sensor shows nothing due.
     demo_source=Path("sim") / "demo" / "batteries.yaml",
     validate=_validator("batteries", with_heating=False),
     validation_result=_result("batteries"),

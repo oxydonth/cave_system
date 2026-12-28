@@ -615,34 +615,21 @@ def repository_names(root: Path = ROOT) -> list[Name]:
     return names
 
 
-# Added to the demo home's heating.yaml for the run: the optional blocks it leaves out.
-EVERY_OPTIONAL_BLOCK = {
-    "window_reminder": {},
-    "outdoor_humidity": "sensor.balkon_humidity",
-    "airing_reminder": {},
-    "dry_air": {},
-    "radiator_check": {},
-    "holiday": {},
-    "mould": {},
-    "leaving_note": {},
-    "guest_mode": {"entity": "input_boolean.guest_mode"},
-    "days_off": {},
-    "summer_hints": {},
-    "watched_rooms": [
-        {
-            "id": "hallway",
-            "name": "Hallway",
-            "temperature_sensor": "sensor.hallway_temperature",
-            "humidity_sensor": "sensor.hallway_humidity",
-            "damp_in_summer": True,
-        }
-    ],
-}
-# The optional files the demo has no copy of, for the run only.
-EVERY_OTHER_FILE = {
-    "parcels.yaml": {"version": 1, "mailbox": "sensor.demo_mailbox"},
-    "dwd.yaml": {"version": 1, "pollen": {"region": 50, "kinds": ["hazel"]}},
-    "batteries.yaml": {"version": 1},
+# What the demo (sim/demo, ``cave demo``) leaves out of heating.yaml's blocks and of the optional
+# files: by the block's key or the file's name, why, and what the run below has in its place.
+# This is the one list of exceptions: tests/demo/test_demo_optional.py fails for a block or a
+# file that is in neither the demo nor this list.
+LEFT_OUT: dict[str, tuple[str, object]] = {
+    "parcels.yaml": (
+        "it reads a mailbox through Home Assistant's IMAP integration, which needs a mail server "
+        "outside",
+        {"version": 1, "mailbox": "sensor.demo_mailbox"},
+    ),
+    "dwd.yaml": (
+        "it shows the warnings and pollen of the Deutscher Wetterdienst, which the demo would "
+        "have to ask",
+        {"version": 1, "pollen": {"region": 50, "kinds": ["hazel"]}},
+    ),
 }
 
 
@@ -650,7 +637,7 @@ EVERY_OTHER_FILE = {
 # so that one the schema no longer reads cannot shrink the table without a word.
 RUN_PROOF = {
     "window_reminder": "switch.cave_window_reminder",
-    "outdoor_humidity": "binary_sensor.cave_hallway_airing_damp",
+    "outdoor_humidity": "binary_sensor.cave_winter_garden_airing_damp",
     "airing_reminder": "switch.cave_airing_reminder",
     "dry_air": "switch.cave_dry_air",
     "radiator_check": "sensor.cave_living_room_radiator",
@@ -714,18 +701,27 @@ def registered_entities(root: Path = ROOT) -> tuple[list[Name], dict[str, set[st
 
     demo = root / "sim" / "demo"
     heating = yaml.safe_load(_read(demo / "heating.yaml"))
-    missing = schema._TOP_KEYS - heating.keys() - EVERY_OPTIONAL_BLOCK.keys()
+    missing = schema._TOP_KEYS - heating.keys() - LEFT_OUT.keys()
     if missing:
-        raise SystemExit(
-            f"neither the demo's heating.yaml nor EVERY_OPTIONAL_BLOCK has: {sorted(missing)}"
-        )
+        raise SystemExit(f"neither the demo's heating.yaml nor LEFT_OUT has: {sorted(missing)}")
     heating.update(
-        {key: value for key, value in EVERY_OPTIONAL_BLOCK.items() if key not in heating}
+        {
+            key: stand_in
+            for key, (_, stand_in) in LEFT_OUT.items()
+            if not key.endswith(".yaml") and key not in heating
+        }
     )
     applied = {"heating.yaml": yaml.safe_dump(heating, sort_keys=False)}
-    for name in ("costs.yaml", "garage.yaml", "cooling.yaml", "laundry.yaml", "bins.yaml"):
+    files = ("costs", "garage", "cooling", "laundry", "bins", "batteries")
+    for name in (f"{file}.yaml" for file in files):
         applied[name] = _read(demo / name)
-    applied.update({name: yaml.safe_dump(value) for name, value in EVERY_OTHER_FILE.items()})
+    applied.update(
+        {
+            name: yaml.safe_dump(stand_in)
+            for name, (_, stand_in) in LEFT_OUT.items()
+            if name.endswith(".yaml")
+        }
+    )
 
     running = [name for name in INTEGRATIONS if name not in NOT_RUN]
 

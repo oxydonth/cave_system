@@ -325,9 +325,11 @@ class PlugSpec:
 
 @dataclass(frozen=True)
 class OutdoorSensorSpec:
-    """The simulated outdoor temperature sensor (concept section 5.7)."""
+    """The simulated outdoor temperature sensor (concept section 5.7), and beside it the outdoor
+    humidity sensor where ``humidity`` is given (section 5.14)."""
 
     name: str = "Outdoor"
+    humidity: float | None = None
 
     @property
     def object_id(self) -> str:
@@ -707,11 +709,16 @@ def _parse_plugs(raw: Any) -> tuple[PlugSpec, ...]:
 def _parse_outdoor_sensor(raw: Any) -> OutdoorSensorSpec:
     where = "outdoor_sensor"
     data = _mapping(raw, where)
-    unknown = set(data) - {"name"}
+    unknown = set(data) - {"name", "humidity"}
     if unknown:
         raise HomeError(f"{where}: unknown keys {sorted(unknown)}")
+    humidity = data.get("humidity")
+    if humidity is not None:
+        humidity = _number(humidity, f"{where}.humidity")
+        if not 0 < humidity <= 100:
+            raise HomeError(f"{where}.humidity: above 0 to 100 %")
     spec = OutdoorSensorSpec(
-        name=_string(data.get("name", OutdoorSensorSpec.name), f"{where}.name")
+        name=_string(data.get("name", OutdoorSensorSpec.name), f"{where}.name"), humidity=humidity
     )
     if not spec.object_id:
         raise HomeError(f"{where}.name: {spec.name!r} has no letter or digit for an entity ID")

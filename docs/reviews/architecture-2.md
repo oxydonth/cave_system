@@ -57,9 +57,9 @@ What is weak lies around these parts:
 | | done | open | left | all |
 |---|---|---|---|---|
 | high | 1 | | | 1 |
-| medium | 13 | 11 | 1 | 25 |
+| medium | 14 | 10 | 1 | 25 |
 | low | 16 | 3 | | 19 |
-| **All** | **30** | **14** | **1** | **45** |
+| **All** | **31** | **13** | **1** | **45** |
 
 **What to do first:** C2 with C3 (what a release has to prove), then A5 before the next feature with a switch.
 
@@ -84,7 +84,7 @@ What is weak lies around these parts:
 | B6 A new optional file has many places nobody checks together | medium | a fix or a small work package | open |
 | B7 Nine schemas in two families that read YAML differently | low | a fix per file | open |
 | B8 Small findings of the first report that nobody tracked | low | a fix | done in #344 |
-| B9 The demo home leaves out most optional blocks and files | medium | a work package | open |
+| B9 The demo home leaves out most optional blocks and files | medium | a work package | done in #NNN |
 | B10 The line between YAML and Python was not written down | low | a paragraph | done in #347 |
 | C1 A server whose installed release is unhealthy could go neither forward nor back | high | a work package | done in #358 |
 | C2 The server rehearsal updates a home that has only the heating | medium | a work package | open; its first step is done in #360 |
@@ -185,7 +185,9 @@ missing there today: batteries, cameras, weather warnings, household, parcels an
 *Cost.* No test runs these with a real Home Assistant, a real frontend and the whole stack before a release does.
 *Recommendation.* Switch the blocks on, add the files that need no service outside, and let one end-to-end scenario read
 their entities. Look at the wall time of the demo parts afterwards.
-*Next:* with C2, which needs the same files.
+*Done* (#NNN). The demo has every block of `heating.yaml` and every optional file that needs no service outside; parcels and
+weather warnings are left out with their reasons (`LEFT_OUT` in `tests/docs/contracts.py`). One scenario reads their
+entities, and a test without Docker fails when a new block or file is in neither. C2 can apply the same files.
 
 ### Operations and pipeline
 
@@ -385,7 +387,7 @@ three partly and four open.
 | F7.3 The version of `costs.yaml` | done: #347 |
 | F8.1 A room called `garage` | done: #344, by telling the sensors apart, not by refusing the id |
 | F8.2 Names typed again | done: WP61, `tests/docs/contracts.py` |
-| F8.3 Features missing in the demo | open, wider: B9 |
+| F8.3 Features missing in the demo | done in #NNN, as B9 |
 | F9.1 A step passes when every test is skipped | done: an unknown `CAVE_E2E` is refused (#347) |
 | F9.2 The FRITZ! simulator's open points | partly: the recorder is built (WP60, #229). Next: recordings from a real box |
 | F9.3 The rehearsal failed and nothing recorded why | done: a failed image pull, found from the log in [#170](https://github.com/oxydonth/cave_system/issues/170); the pull is tried again since #172 |

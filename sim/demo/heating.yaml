@@ -20,6 +20,10 @@ away_temperature: 16.0
 # control API sets the temperature and takes the sensor offline.
 outdoor_temperature: sensor.balkon_temperature
 
+# The outdoor humidity (concept sections 5.14 and 5.15), from the simulator's second outdoor
+# sensor, for the airing reminder and the summer hints.
+outdoor_humidity: sensor.balkon_humidity
+
 # The automatic summer mode, with days of 90 seconds (timing.summer_day): two warm days switch the
 # heating off, one cold day switches it back on, and two days without the outdoor temperature make
 # the season unknown. Half a day with values is enough for a day's mean, so that a restart of Home
@@ -46,6 +50,35 @@ insights:
 # switch.cave_preheat is off when it first appears, and a room acts only after 8 warm-ups, which
 # takes days, so in the demo it learns and shows. The hall has no schedule and takes no part.
 preheat: {}
+
+# The other optional blocks. None of them changes what a room heats to while the end-to-end
+# scenarios run: the switches that can (mould protection, the holiday, a day off) are off until
+# somebody turns them on, and guest mode's helper is created off by `cave demo`. The rest only
+# tells, and most of it after hours or days that a demo does not reach.
+#
+# A reminder 20 minutes after a window was opened (section 5.10): the scenarios close theirs
+# within minutes.
+window_reminder: {}
+# One hint a day at 08:00 (section 5.14) and dry air after three days (section 5.17).
+airing_reminder: {}
+dry_air: {}
+# Judged after eight warm-ups of a room (section 5.16), which takes days.
+radiator_check: {}
+# Its arming switch is off until somebody turns it on (section 5.11).
+holiday: {}
+# Told after two hours of high risk (section 5.12); its protection switch starts off, so no
+# target changes.
+mould: {}
+# A note ten minutes after everybody left (section 5.18); the scenarios are away for seconds.
+leaving_note: {}
+# The helper is off, and on it would count as somebody home (section 5.19).
+guest_mode:
+  entity: input_boolean.demo_guest_mode
+# Both switches ("Day off today", "Day off tomorrow") are off, and no calendar of public
+# holidays is named, so every day is its own weekday (section 5.20).
+days_off: {}
+# Only messages (section 5.15).
+summer_hints: {}
 
 defaults:
   comfort_temperature: 21.0
@@ -112,6 +145,14 @@ rooms:
       - entity: climate.flur_heizung
     window_detection:
       - binary_sensor.flur_heizung_open_window_detected
+
+# A room without a thermostat (section 5.1): shown and watched, never heated.
+watched_rooms:
+  - id: winter_garden
+    name: Wintergarten
+    temperature_sensor: sensor.wintergarten_temperature
+    humidity_sensor: sensor.wintergarten_humidity
+    damp_in_summer: true
 
 timing:
   debounce: 1

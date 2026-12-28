@@ -1,0 +1,11 @@
+# The demo home's indoor camera (concept section 20). There is no simulated camera: its two
+# entities are Home Assistant's template helpers, which `cave demo`'s first-run setup makes (TEMPLATES
+# in ops/cave_ops/commands/demo.py). No live picture, and no movement is ever seen while nobody
+# is home. NOT AN EXAMPLE FOR A REAL HOME.
+version: 1
+cameras:
+  - id: living_camera
+    name: Wohnzimmer Kamera
+    motion: event.demo_camera_motion
+    detection: switch.demo_camera_motion_detection
+    room: living_room

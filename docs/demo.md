@@ -66,7 +66,8 @@ demo's containers even then.
 Open `http://<this machine>:8123` and log in as `owner` (the demo's `CAVE_HA_OWNER_USER`); the
 password is `CAVE_HA_OWNER_PASSWORD` in the demo's `demo.env`.
 
-The demo home has four rooms (`sim/README.md` lists every device and entity):
+The demo home has four heated rooms and a winter garden with a sensor and no thermostat
+(`sim/README.md` lists every device and entity):
 
 | Room | Thermostats | Sensors |
 |---|---|---|
@@ -74,12 +75,13 @@ The demo home has four rooms (`sim/README.md` lists every device and entity):
 | Schlafzimmer (`bedroom`) | Bosch BTH-RA, fed with the room temperature | room sensor, window contact |
 | Bad (`bathroom`) | FRITZ!Smart Thermo 302, through the FRITZ!Box | room sensor |
 | Flur (`hall`) | FRITZ!Smart Thermo 302, through the FRITZ!Box | none, and no schedule: a room as a home with FRITZ! thermostats only has it |
+| Wintergarten (`winter_garden`) | none: a watched room, shown and never heated | room sensor |
 
 Each room is a `climate.cave_<room>` thermostat in Home Assistant, with its reason
 (`sensor.cave_<room>_reason`), its problem sensor and, but for the hall, its schedule under
 Settings → Devices & services → Helpers (`schedule.living_room_heating`, `schedule.bedroom_heating`,
 `schedule.bathroom_heating`). The heating dashboard, **Heizung** in the sidebar
-(`/cave-heating`), shows the four rooms with their targets, reasons and history, and a
+(`/cave-heating`), shows the four heated rooms with their targets, reasons and history, and a
 maintenance view with batteries and problems; it is generated for the demo home when the demo
 starts. The demo's commands are `./cave demo` and `./cave demo down` only: the home's commands,
 such as `./cave apply`, work on the home's state and never on the demo's.
@@ -294,6 +296,34 @@ States) shows each warm-up the room has recorded and whether it was learnt from 
 
 The demo applies a cooling configuration of its own, `sim/demo/cooling.yaml`: the bedroom (**Schlafzimmer**) is cooled by the simulated PortaSplit, `climate.air_conditioner`, with the room's sensor deciding and timings in seconds. The heating dashboard has the card **Cooling: Schlafzimmer** ([dashboard-and-notifications.md](dashboard-and-notifications.md)). The room cools only while the heating has its radiator confirmed off (concept section 14.3, rule C1), so switch the home mode to `off` first; until then the card's reason says that the heating is on. Two switches stand in for the schedules a real home would name: `input_boolean.demo_cooling_schedule` ("Demo: cooling schedule") and `input_boolean.demo_quiet_hours` ("Demo: quiet hours"). The first run creates both switched on, so the demo starts in quiet hours; switch the second off for the fan as the air conditioner has it, and the first off to keep the room from cooling.
 
+## The optional parts
+
+The demo has every optional block of `heating.yaml` (concept section 5.1) switched on: the window
+reminder, the airing reminder, the dry-air hint, the radiator check, holiday mode, the mould guard,
+the note on leaving, guest mode, days off, the summer hints, the outdoor humidity and the watched
+room. None of them changes what a room heats to until you use it. The holiday, mould protection,
+"Day off today" and "Day off tomorrow" switches start off, and so does guest mode's switch
+`input_boolean.demo_guest_mode` ("Demo: guest mode"); switched on, it counts as somebody home. The
+others only tell, most of them after hours or days.
+
+It has the optional files too, as far as they need nothing outside the demo:
+
+- **Batteries** (`sim/demo/batteries.yaml`, [concept section 6](concept.md)): the cells of two
+  simulated sensors. They are full, so nothing is due.
+- **Shopping list and appointments** (`sim/demo/household.yaml`): Home Assistant's local to-do list
+  `todo.demo_shopping` and local calendar `calendar.demo_home`, which the first run creates empty.
+- **A camera** (`sim/demo/cameras.yaml`) and **a TV** (`sim/demo/tv.yaml`): no simulator has
+  either, so the first run creates Home Assistant's template helpers for them,
+  `event.demo_camera_motion`, `switch.demo_camera_motion_detection` and `media_player.demo_tv`.
+  The camera sees no movement while nobody is home and has no live picture; switching the TV does
+  nothing. They show the tiles and run the automations, not a real device's behaviour.
+
+Two files are left out. **Parcels** reads a mailbox through Home Assistant's IMAP integration,
+which needs a mail server outside; **weather warnings and pollen** (`dwd.yaml`) come from the
+Deutscher Wetterdienst, which the demo would have to ask. `tests/docs/contracts.py` (`LEFT_OUT`)
+is the list of what is left out, and a new block or file that is in neither the demo nor that list
+fails `tests/demo/test_demo_optional.py`.
+
 ## The demo's timings
 
 `sim/demo/heating.yaml` sets the timings of concept section 5 to seconds: window delays 3 s, away
@@ -313,7 +343,9 @@ dial, a thermostat of each family going offline, the pre-heat's switch turned on
 service call while every room is still learning, the garage door: the first run has set up the
 Shelly, and an impulse sent through Home Assistant moves the simulated door while the contact
 follows, and the lamps: with both on, "Leaving now" switches both off at the plugs, and "Back
-home" switches neither on. Each scenario acts through Home Assistant's
+home" switches neither on. One scenario reads the entities of the optional parts above
+(`tests/e2e/demo_optional.py` lists them), finds the automations of the camera, the TV and the household on and no
+repair notice from the heating, the batteries or the bins. Each scenario acts through Home Assistant's
 API or the control API, waits for the outcome with a time limit, never for a fixed time, and checks
 what the simulated device received. To run them yourself against a running demo:
 

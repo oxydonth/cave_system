@@ -28,7 +28,10 @@ nothing and a run that was interrupted is completed by the next one:
    and the lamps' plugs) through the Shelly integration's config flow, one entry each (setting
    ``shelly``; a real home's Shellies are added by their owner in the UI), and the simulated
    PortaSplit through the Midea integration's manual
-   config flow (setting ``midea``; a real home's unit is added by its owner in the UI).
+   config flow (setting ``midea``; a real home's unit is added by its owner in the UI). Last, the
+   demo's Local to-do list and calendar (settings ``local_todo``, ``local_calendar``) and its
+   template helpers, which stand in for a camera and a TV (setting ``templates``), each through
+   its integration's config flow.
 8. Met.no from ``CAVE_WEATHER_LOCATION`` (setting ``weather``, rounded; concept section 5.7): its
    own entry, titled ``cave_system Met.no``, through the integration's config flow, and its entity
    named ``weather.cave_outdoor``. A new location replaces the entry; without the setting, its own
@@ -202,6 +205,32 @@ class ShellyDevice:
     host: str
     port: int = 80
     password: str | None = None
+
+
+@dataclass(frozen=True)
+class TemplateHelper:
+    """One helper of the Template integration: its kind (the flow's menu choice) and the answers
+    to its form, among them ``name``, which is also its entry's title."""
+
+    type: str
+    options: Mapping[str, Any]
+
+    @property
+    def name(self) -> str:
+        return str(self.options["name"])
+
+
+def _template_setting(raw: Any) -> tuple[TemplateHelper, ...]:
+    if not isinstance(raw, list) or not all(
+        isinstance(item, dict)
+        and isinstance(item.get("type"), str)
+        and isinstance(item.get("options"), dict)
+        and isinstance(item["options"].get("name"), str)
+        and item["options"]["name"]
+        for item in raw
+    ):
+        raise BootstrapError("setting 'templates' must list objects with 'type' and 'options.name'")
+    return tuple(TemplateHelper(item["type"], dict(item["options"])) for item in raw)
 
 
 @dataclass(frozen=True)
@@ -390,6 +419,14 @@ class Settings:
     switches: tuple[tuple[str, str], ...] = ()
     """``(entity ID, name)`` of ``input_boolean`` helpers to create, switched on once created;
     the demo's stand-in for presence."""
+    switches_off: frozenset[str] = frozenset()
+    """The entity IDs among ``switches`` that are left off (an item with ``"off": true``)."""
+    local_todo: str | None = None
+    """The name of a Local to-do list to set up; the demo's shopping list."""
+    local_calendar: str | None = None
+    """The name of a Local calendar to set up, empty; the demo's."""
+    templates: tuple[TemplateHelper, ...] = ()
+    """Template helpers to set up through the Template config flow; the demo's camera and TV."""
     shellies: tuple[ShellyDevice, ...] = ()
     """The Shellies to set up through the Shelly integration's config flow, one entry each, in
     this order; the demo's garage door and lamps (setting ``shelly``)."""
@@ -443,6 +480,12 @@ class Settings:
         ):
             raise BootstrapError("setting 'switches' must list input_boolean entity IDs with names")
         optional["switches"] = tuple((str(s["entity_id"]), str(s["name"])) for s in switches)
+        optional["switches_off"] = frozenset(str(s["entity_id"]) for s in switches if s.get("off"))
+        for key in ("local_todo", "local_calendar"):
+            if data.get(key) is not None:
+                optional[key] = text(key)
+        if data.get("templates") is not None:
+            optional["templates"] = _template_setting(data["templates"])
         if data.get("shelly") is not None:
             optional["shellies"] = _shelly_setting(data["shelly"])
         if data.get("midea") is not None:
@@ -1587,7 +1630,8 @@ class Bootstrap:
         return found
 
     async def ensure_switches(self, ws: WebSocket, token: str) -> None:
-        """The ``input_boolean`` helpers of the settings (the demo's presence), switched on.
+        """The ``input_boolean`` helpers of the settings (the demo's presence), switched on unless
+        ``switches_off`` names them.
 
         Made like the schedules: created under the object ID as name so the entity ID comes out
         as asked, switched on, then named; an existing entity is left alone.
@@ -1611,8 +1655,8 @@ class Bootstrap:
                     else None
                 )
                 if item is not None and item.get("name") == object_id:
-                    await self.finish_switch(ws, token, entity_id, item, name)
-                    self.out.changed(f"switched on and named {entity_id} {name!r}")
+                    done = await self.finish_switch(ws, token, entity_id, item, name)
+                    self.out.changed(f"{done} and named {entity_id} {name!r}")
                 else:
                     self.out.unchanged(f"{entity_id} exists (its state is left alone)")
                 continue
@@ -1624,8 +1668,8 @@ class Bootstrap:
                     entity_id=created["entity_id"],
                     new_entity_id=entity_id,
                 )
-            await self.finish_switch(ws, token, entity_id, item, name)
-            self.out.changed(f"created {entity_id} ({name}), switched on")
+            done = await self.finish_switch(ws, token, entity_id, item, name)
+            self.out.changed(f"created {entity_id} ({name}), {done}")
 
     async def ensure_shelly(self, token: str) -> None:
         """The Shellies of the settings (the demo's garage door and lamps), through the Shelly
@@ -1725,20 +1769,47 @@ class Bootstrap:
 
     async def finish_switch(
         self, ws: WebSocket, token: str, entity_id: str, item: Mapping[str, Any], name: str
-    ) -> None:
-        await self.api.expect(
-            "POST",
-            "/api/services/input_boolean/turn_on",
-            f"switching on {entity_id}",
-            token=token,
-            payload={"entity_id": entity_id},
-        )
+    ) -> str:
+        """Switch the new helper on, unless it is to be left off, and name it; what was done."""
+        off = entity_id in self.settings.switches_off
+        if not off:
+            await self.api.expect(
+                "POST",
+                "/api/services/input_boolean/turn_on",
+                f"switching on {entity_id}",
+                token=token,
+                payload={"entity_id": entity_id},
+            )
         await ws.call(
             "input_boolean/update",
             input_boolean_id=item["id"],
             name=name,
             icon=item.get("icon") or SWITCH_ICON,
         )
+        return "switched off" if off else "switched on"
+
+    async def ensure_helpers(self, token: str) -> None:
+        """The demo's list, calendar and template helpers, each through its config flow, once: an
+        entry with its title is left as it is."""
+        settings = self.settings
+        wanted: list[tuple[str, str, dict[str, dict[str, Any]], dict[str, str]]] = []
+        if settings.local_todo is not None:
+            forms = {"user": {"todo_list_name": settings.local_todo}}
+            wanted.append(("local_todo", settings.local_todo, forms, {}))
+        if settings.local_calendar is not None:
+            forms = {"user": {"calendar_name": settings.local_calendar, "import": "create_empty"}}
+            wanted.append(("local_calendar", settings.local_calendar, forms, {}))
+        for helper in settings.templates:
+            forms = {helper.type: dict(helper.options)}
+            wanted.append(("template", helper.name, forms, {"user": helper.type}))
+        for domain, title, forms, menus in wanted:
+            entries = await self.entries(token, domain)
+            if any(entry.get("title") == title for entry in entries):
+                self.out.unchanged(f"{domain} has {title!r}")
+                continue
+            await self.run_flow(token, domain, forms, menus)
+            self.out.changed(f"set up {domain} {title!r}")
+            await self.wait_loaded(token, domain)
 
     async def rename_schedule(self, ws: WebSocket, item: Mapping[str, Any], name: str) -> None:
         days = {day: item.get(day, []) for day in DAYS}
@@ -2008,6 +2079,7 @@ class Bootstrap:
                 await self.ensure_switches(ws, session.access_token)
                 await self.ensure_shelly(session.access_token)
                 await self.ensure_midea(session.access_token)
+                await self.ensure_helpers(session.access_token)
                 await self.remove_onboarding_integrations(session.access_token, onboarded_now)
                 await self.remove_onboarding_areas(ws)
                 await self.ensure_weather(ws, session.access_token)

@@ -45,6 +45,7 @@ from custom_components.cave_cooling.schema import load_file as load_cooling
 from custom_components.cave_cooling.schema import load_heating_rooms
 from custom_components.cave_garage.schema import load_file as load_garage
 from custom_components.cave_heating.schema import load_file
+from tests.e2e import demo_optional
 
 FORM = "application/x-www-form-urlencoded"
 
@@ -215,6 +216,42 @@ def test_the_demo_starts_with_both_families_under_control(home: Home) -> None:
     assert {entry["entity_id"]: entry["hidden_by"] for entry in entries} == dict.fromkeys(
         hidden, "integration"
     )
+
+
+def test_every_optional_block_and_file_of_the_demo_is_loaded(home: Home) -> None:
+    expected = {e: s for shown in demo_optional.SHOWN.values() for e, s in shown.items()}
+    wrong: dict[str, object] = {}
+
+    def all_shown() -> bool:
+        wrong.clear()
+        for entity, states in expected.items():
+            found = home.api.get_state(entity)
+            state = None if found is None else found["state"]
+            if state is None or (state == "unavailable" if states is None else state not in states):
+                wrong[entity] = state
+        return not wrong
+
+    try:
+        home.wait_until(all_shown, "the entities of the demo's optional parts", 90)
+    except AssertionError as error:
+        raise AssertionError(f"{error}: {wrong}") from None
+    # The automations of the new files are there and on.
+    automations = [
+        state
+        for state in home.api.request("GET", "/api/states")
+        if state["entity_id"].startswith("automation.")
+    ]
+    for prefix in demo_optional.AUTOMATION_IDS:
+        found = [a for a in automations if a["attributes"].get("id", "").startswith(prefix)]
+        assert found, f"no automation {prefix}*"
+        assert [a["entity_id"] for a in found if a["state"] != "on"] == []
+    # A file the integration cannot use, or an entity it cannot find, ends in a repair notice.
+    (repairs,) = home.stack.ws(("repairs/list_issues", {}))
+    assert [
+        issue["issue_id"]
+        for issue in repairs["issues"]
+        if issue["domain"] in ("cave_heating", "cave_batteries", "cave_bins")
+    ] == []
 
 
 def test_schedule_moves_rooms_between_comfort_and_eco(home: Home) -> None:

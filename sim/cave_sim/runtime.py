@@ -209,6 +209,7 @@ class SimulatedHome:
                 spec.outdoor_sensor.name,
                 lambda: self.outdoor_temperature,
                 discovery_prefix=self.zigbee.settings.discovery_topic,
+                humidity=spec.outdoor_sensor.humidity,
             )
         # The allocators' telegrams, which wmbusmeters reads from the control API (work package
         # 30); they do not use MQTT.

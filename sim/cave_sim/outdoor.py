@@ -6,6 +6,10 @@ in ``heating.yaml`` may name. It is not a Zigbee2MQTT device but a small publish
 ``sensor`` entity on one device, for Home Assistant's real MQTT integration. Its value is the
 home's outdoor temperature, the one the room model loses heat to.
 
+With ``humidity`` set, a second ``sensor`` of the same device, ``sensor.<object ID>_humidity``
+(concept section 5.14): the same availability, its own discovery and state topics, and the same
+moments of publishing. Its value is fixed: nothing in the room model reads it.
+
 What it publishes, for a sensor named ``Balkon`` (object ID ``balkon``):
 
 * ``<discovery prefix>/sensor/cave_sim/balkon_temperature/config``, retained: device class
@@ -52,11 +56,13 @@ class OutdoorSensor:
         temperature: Callable[[], float],
         *,
         discovery_prefix: str = "homeassistant",
+        humidity: float | None = None,
     ) -> None:
         self.transport = transport
         self.name = name
         self.object_id = object_id_from_name(name)
         self._temperature = temperature
+        self.humidity = humidity
         self.discovery_prefix = discovery_prefix
         self.online = True
         self.started = False
@@ -109,6 +115,26 @@ class OutdoorSensor:
             "unit_of_measurement": "°C",
         }
 
+    @property
+    def humidity_discovery_topic(self) -> str:
+        """Where the humidity sensor's discovery message is published, retained."""
+        return f"{self.discovery_prefix}/sensor/{NODE_ID}/{self.object_id}_humidity/config"
+
+    @property
+    def humidity_topic(self) -> str:
+        """Where the humidity is published, not retained."""
+        return f"{BASE_TOPIC}/{self.object_id}/humidity"
+
+    def humidity_discovery_payload(self) -> dict[str, Any]:
+        """The discovery message of the humidity sensor, on the temperature sensor's device."""
+        return self.discovery_payload() | {
+            "default_entity_id": f"sensor.{self.object_id}_humidity",
+            "device_class": "humidity",
+            "state_topic": self.humidity_topic,
+            "unique_id": f"cave_sim_outdoor_{self.object_id}_humidity",
+            "unit_of_measurement": "%",
+        }
+
     # --- running ----------------------------------------------------------------------------
 
     def start(self) -> None:
@@ -121,6 +147,13 @@ class OutdoorSensor:
             qos=1,
             retain=True,
         )
+        if self.humidity is not None:
+            self.transport.publish(
+                self.humidity_discovery_topic,
+                json.dumps(self.humidity_discovery_payload(), sort_keys=True, ensure_ascii=False),
+                qos=1,
+                retain=True,
+            )
         self._publish_availability()
         self.publish_state()
 
@@ -128,6 +161,8 @@ class OutdoorSensor:
         """Publish the current temperature, unless the sensor is offline or not started."""
         if self.started and self.online:
             self.transport.publish(self.state_topic, format_temperature(self._temperature()))
+            if self.humidity is not None:
+                self.transport.publish(self.humidity_topic, format_temperature(self.humidity))
 
     def set_online(self, online: bool) -> None:
         """Take the sensor offline (unavailable, silent) or bring it back with its value."""

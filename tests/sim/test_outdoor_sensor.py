@@ -145,6 +145,31 @@ def test_offline_the_sensor_is_unavailable_and_silent_until_it_is_back(rig: Rig)
     assert rig.states() == ["4.0", "25.0", "25.0"]
 
 
+def test_a_humidity_gives_a_second_sensor_that_follows_the_first_offline() -> None:
+    rig = Rig(parse_home({"rooms": [], "outdoor_sensor": {"name": "Balkon", "humidity": 80}}))
+    topic = "homeassistant/sensor/cave_sim/balkon_humidity/config"
+    humidity = "cave_sim/outdoor/balkon/humidity"
+
+    payload = json.loads(rig.broker.retained[topic].payload)
+    assert payload["default_entity_id"] == "sensor.balkon_humidity"
+    assert (payload["device_class"], payload["unit_of_measurement"]) == ("humidity", "%")
+    assert payload["state_topic"] == humidity
+    assert payload["availability_topic"] == AVAILABILITY
+    assert payload["unique_id"] == "cave_sim_outdoor_balkon_humidity"
+    assert [m.payload for m in rig.broker.messages(humidity)] == [b"80.0"]
+
+    rig.home.set_outdoor_sensor_online(False)
+    sent = len(rig.broker.messages(humidity))
+    rig.clock.advance(120)
+    assert len(rig.broker.messages(humidity)) == sent  # silent while offline
+
+
+@pytest.mark.parametrize("humidity", [0, 101, "wet"])
+def test_a_humidity_no_air_has_is_refused(humidity: object) -> None:
+    with pytest.raises(HomeError, match=r"outdoor_sensor\.humidity"):
+        parse_home({"rooms": [], "outdoor_sensor": {"humidity": humidity}})
+
+
 def test_a_home_without_the_block_has_no_outdoor_sensor() -> None:
     rig = Rig(parse_home({"rooms": [], "outdoor_temperature": 4.0}))
     rig.home.set_outdoor_temperature(10.0)

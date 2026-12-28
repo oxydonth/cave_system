@@ -762,9 +762,11 @@ def test_a_wrong_table_or_sentence_is_named(old: str, new: str, fault: str) -> N
 def test_the_run_stops_at_a_key_of_heating_yaml_it_has_no_block_for(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delitem(contracts.EVERY_OPTIONAL_BLOCK, "leaving_note")
+    from custom_components.cave_heating import schema
 
-    with pytest.raises(SystemExit, match="leaving_note"):
+    monkeypatch.setattr(schema, "_TOP_KEYS", schema._TOP_KEYS | {"new_block"})
+
+    with pytest.raises(SystemExit, match="new_block"):
         contracts.registered_entities()
 
 
