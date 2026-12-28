@@ -18,6 +18,7 @@ repository owned by someone else.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import os
 import pwd
@@ -212,11 +213,157 @@ def remove_stale_git_locks(ctx: Context) -> None:
     """Remove lock files that a killed Git left in the checkout. Safe only while holding the cave
     lock, because on the server Git runs only through ``update`` and ``restore``."""
     git_dir = ctx.paths.root / ".git"
-    for name in ("index.lock", "HEAD.lock"):
+    for name in ("index.lock", "HEAD.lock", "AUTO_MERGE.lock"):
         lock = git_dir / name
         if lock.exists():
             ctx.warn(f"Removing {lock}, left by an interrupted Git.")
             lock.unlink()
+
+
+# ---------------------------------------------------------------------------- changing the release
+# Git writes a release's files one after the other and flushes none of them, so a power cut leaves
+# modules of two releases, or empty ones, and ``cave`` can often not be imported. The entry script
+# then makes the checkout whole before it imports anything (``cave``, ``_finish_checkout``). It is
+# told by the marker, and one rule holds at every moment of a checkout here, and on the disk:
+#
+#     while the marker is there, ``cave`` is whole and knows the marker.
+#
+# A release from before the marker has a ``cave`` that ignores it: beside a marker, it could not
+# repair, and the marker would stay for a later release to act on. So a ``cave`` that knows the
+# marker stays where it is until the marker is gone, and is then replaced in one step. One that does
+# not know it (the way back to the release that ``cave update --back`` left) is replaced before the
+# marker comes. Cut off between the marker's end and that last step, everything but ``cave`` is of
+# the one release, which any ``cave`` can start: what it is called with has never changed. The
+# update is still in flight then, and its way back checks out all of a release again.
+CHECKOUT_MARKER = "cave-checkout"
+"""``.git/cave-checkout``, ``<commit to have whole> <the other commit> <HEAD before>``: there from
+before the first file is written until the last is on the disk. In ``.git``, where the script finds
+it without ``.env``. The process at work holds a lock on it."""
+ENTRY = "cave"
+
+
+def _flush_directory(path: Path) -> None:
+    """Have what was created, renamed and removed in ``path`` on the disk."""
+    directory = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def _mark_checkout(ctx: Context, whole: str, other: str) -> int:
+    """Leave the marker, and return it open and locked. What Git needs to read is flushed first:
+    it does not flush the objects it fetches itself."""
+    sync()
+    head = git(ctx, "rev-parse", "--verify", "HEAD").stdout.strip()
+    if not _record_names.matches(_record_names.COMMIT, head):
+        head = whole
+    marker = ctx.paths.root / ".git" / CHECKOUT_MARKER
+    new = marker.with_name(f"{CHECKOUT_MARKER}.tmp")
+    new.unlink(missing_ok=True)
+    fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # before anyone can see it
+        os.write(fd, f"{whole} {other} {head}\n".encode())
+        if is_root():
+            owner = ctx.paths.root.stat()
+            os.fchown(fd, owner.st_uid, owner.st_gid)
+        os.fsync(fd)
+        os.replace(new, marker)
+        _flush_directory(marker.parent)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _entry_in_index(ctx: Context, commit: str) -> bool:
+    """Say in the index that ``cave`` is already ``commit``'s."""
+    listed = git(ctx, "ls-tree", commit, "--", ENTRY).stdout.split()
+    if len(listed) != 4:
+        return False
+    entry = f"{listed[0]},{listed[2]},{ENTRY}"
+    return git(ctx, "update-index", "--add", "--cacheinfo", entry).ok
+
+
+def _hold_entry(ctx: Context, commit: str) -> bool:
+    """Make Git leave ``cave`` alone when it checks out ``commit``. Only with the marker there:
+    what this leaves in the index, the repair writes anew."""
+    return _entry_in_index(ctx, commit) and git(ctx, "update-index", "--skip-worktree", ENTRY).ok
+
+
+def _entry_beside(ctx: Context) -> Path | None:
+    """The ``cave`` of the index, written into ``.git``, to be renamed into its place once it is on
+    the disk; ``None`` when the one in its place is the same."""
+    git(ctx, "update-index", "-q", "--refresh")
+    differs = git(ctx, "diff-files", "--name-only", "--", ENTRY)
+    if not differs.ok:
+        raise OSError(f"Git does not compare {ENTRY}: {differs.output.strip()[-300:]}")
+    if not differs.stdout.strip():
+        return None
+    prefix = f".git/{CHECKOUT_MARKER}-"
+    written = git(ctx, "checkout-index", "-f", f"--prefix={prefix}", "--", ENTRY)
+    if not written.ok:
+        raise OSError(f"Git does not write {ENTRY}: {written.output.strip()[-300:]}")
+    return ctx.paths.root / f"{prefix}{ENTRY}"
+
+
+def _put_entry(ctx: Context, beside: Path) -> None:
+    os.replace(beside, ctx.paths.root / ENTRY)
+    _flush_directory(ctx.paths.root)
+    git(ctx, "update-index", "-q", "--refresh")
+
+
+def _entry_that_knows(ctx: Context, commit: str) -> None:
+    """Before the marker comes: when the ``cave`` in its place does not know it, put ``commit``'s
+    there."""
+    with contextlib.suppress(OSError):
+        if CHECKOUT_MARKER.encode() in (ctx.paths.root / ENTRY).read_bytes():
+            return
+    if _entry_in_index(ctx, commit):
+        beside = _entry_beside(ctx)
+        if beside is not None:
+            sync()
+            _put_entry(ctx, beside)
+
+
+def _checkout_done(ctx: Context, marked: int | None, held: bool) -> None:
+    """Every file but ``cave`` is written: flush them, remove the marker, and put ``cave`` in its
+    place. Not called after a checkout that failed: the marker then stays, and locked for as long as
+    this process lives, which goes on with the way back. Raises ``OSError``."""
+    beside = None
+    if held:
+        for attempt in range(3):  # `cave status` may hold Git's own lock for an instant
+            if attempt:
+                ctx.sleep(1)
+            freed = git(ctx, "update-index", "--no-skip-worktree", ENTRY)
+            if freed.ok:
+                break
+        else:
+            raise OSError(f"Git does not give {ENTRY} free: {freed.output.strip()[-300:]}")
+        beside = _entry_beside(ctx)
+    sync()
+    if marked is not None:
+        git_dir = ctx.paths.root / ".git"
+        (git_dir / CHECKOUT_MARKER).unlink()
+        _flush_directory(git_dir)
+        os.close(marked)
+    if beside is not None:
+        _put_entry(ctx, beside)
+
+
+def check_out(ctx: Context, commit: str, before: str) -> Result:
+    """Check out the release ``commit`` over the clean checkout of ``before``, the one that runs.
+    Git refuses, with nothing changed, where a file of the owner's is in the way. Cut off,
+    ``before`` is made whole. Raises ``OSError`` when the marker cannot be written, or not be
+    removed: the caller goes back, since the next command would."""
+    remove_stale_git_locks(ctx)
+    marked = _mark_checkout(ctx, before, commit)
+    held = _hold_entry(ctx, commit)
+    done = git(ctx, "checkout", "--detach", commit)
+    if done.ok:
+        _checkout_done(ctx, marked, held)
+    return done
 
 
 def check_out_exactly(
@@ -232,14 +379,30 @@ def check_out_exactly(
     owner's that is byte for byte ``other``'s is among them: checking out ``other`` gives it back).
     """
     remove_stale_git_locks(ctx)
+    marked = None
+    try:
+        _entry_that_knows(ctx, commit)
+        marked = _mark_checkout(ctx, commit, other if remove_added else commit)
+    except OSError as error:  # the way back goes on without
+        ctx.warn(f"A power cut during this checkout may need a repair by hand: {error}.")
+    held = marked is not None and _hold_entry(ctx, commit)
     done = git(ctx, "checkout", "--force", "--detach", commit)
     if not done.ok:
         done = git(ctx, "reset", "--hard", commit)
     if not done.ok:
         return done.output.strip()[-300:] or msg("check.status", status=done.returncode), [], []
-    if not remove_added:
-        return None, [], []
-    added = git(ctx, "diff", "--name-only", "--diff-filter=A", "-z", commit, other)
+    failed, kept, removed = _remove_added(ctx, commit, other) if remove_added else (None, [], [])
+    try:
+        _checkout_done(ctx, marked, held)
+    except OSError as error:  # the marker, when it is still there, names this commit
+        failed = failed or str(error)
+    return failed, kept, removed
+
+
+def _remove_added(ctx: Context, commit: str, other: str) -> tuple[str | None, list[str], list[str]]:
+    """``check_out_exactly``'s second half: the files that ``other`` adds to ``commit``."""
+    # Not as renames, which Git tells apart from added files.
+    added = git(ctx, "diff", "--no-renames", "--name-only", "--diff-filter=A", "-z", commit, other)
     if not added.ok:
         cause = added.output.strip()[-300:]
         listed = msg("error.added_unlisted", release=other, cause=cause)
