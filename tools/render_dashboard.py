@@ -70,12 +70,15 @@ sentence, in the language of ``--language`` (English without it). A file that is
 says its language in a header line of its own, ``# Language: de``, which ``cave`` reads back, and
 the two cards of the system's own get it as their ``language``. Numbers, dates and durations in the
 templates are written in that language too. In a template, whatever is
-printed and is not a text of the table goes through one of six helpers, Jinja macros that the
+printed and is not a text of the table goes through one of seven helpers, Jinja macros that the
 generator puts in front of the templates that use them: ``cave_word`` (a word for a state),
-``cave_number``, ``cave_date``, ``cave_name`` (a name or identifier), ``cave_sentence`` (a
-sentence from an integration's attribute), both escaped for Markdown as ``markdown_text`` does,
-and ``cave_escaped`` (a text its maker has escaped already: the TV's title, the weather service's
-text). So a list in a template holds the names as they are.
+``cave_number``, ``cave_date``, ``cave_name`` (a name or identifier of the owner's files),
+``cave_sentence`` (a sentence from an integration's attribute), both escaped for Markdown as
+``markdown_text`` does, ``cave_stranger`` (a text from outside the owner's files, or a sentence
+that can hold one: a device's name, an error), cleaned and escaped as ``cleaned`` and
+``markdown_stranger`` of ``shown.py`` do, and ``cave_escaped`` (a text its maker has escaped
+already: the TV's title, the weather service's text). So a list in a template holds the names as
+they are.
 ``tests/tools/test_dashboard_texts.py`` finds a text that gets past the table.
 
 Built-in cards, and the system's own three (concept sections 6 and 10).
@@ -858,8 +861,30 @@ def _plain_body() -> str:
     )
 
 
+# What a stranger's text is escaped by: every ASCII punctuation character, which Markdown reads as
+# itself after a backslash, so that nothing of it is markup, HTML or a link.
+_PUNCTUATION = "([!-/:-@\\\\[-`{-~])"
+# A backslash and the found character, as a string of Jinja, which reads its escapes once more.
+_ESCAPED = r"\\\\\\1"
+# The general blocks of combining marks, as a string of Jinja.
+_MARK = r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]"
+_SET_MARK = f"{{%- set mark = '{_MARK}' -%}}\n"
+# ``cleaned`` of ``shown.py``: ``text`` from ``value``, with ``mark`` set. Only the combining marks
+# of the general blocks are counted, since a template cannot ask what kind of character one is.
+_CLEANED = (
+    "{%- set seen = namespace(text='') -%}\n"
+    "{%- for c in (value | string).split() | join(' ') if c.isprintable() -%}\n"
+    "{%- set seen.text = seen.text ~ c -%}\n"
+    "{%- endfor -%}\n"
+    "{%- set text = (seen.text\n"
+    "  | regex_replace('(' ~ mark ~ '{2})' ~ mark ~ '+', '\\\\1')).split() | join(' ') -%}\n"
+)
+# ``markdown_stranger`` of ``shown.py``, of ``text``.
+_STRANGER = f"text | regex_replace('{_PUNCTUATION}', '{_ESCAPED}')"
+
+
 def _macros() -> dict[str, str]:
-    """The six helpers by name. ``cave_word`` shows a word it does not have as it comes;
+    """The seven helpers by name. ``cave_word`` shows a word it does not have as it comes;
     ``cave_escaped`` prints what its maker has escaped already."""
     number, date = _date_bodies()
     plain = _plain_body()
@@ -869,6 +894,7 @@ def _macros() -> dict[str, str]:
         "cave_date": ("value, style='as_is'", date),
         "cave_name": ("value", plain),
         "cave_sentence": ("value", plain),
+        "cave_stranger": ("value", f"\n{_SET_MARK}{_CLEANED}{{{{ {_STRANGER} }}}}"),
         "cave_escaped": ("value", "{{ value }}"),
     }
     return {
@@ -1381,7 +1407,7 @@ def banner_template(rooms: Sequence[Room]) -> str:
         " | sort(reverse=true) -%}",
         "{% set m.text = m.text | replace(id, state_attr(id, 'friendly_name') or id) -%}",
         "{% endfor -%}",
-        "{% set said.texts = said.texts + [cave_sentence(m.text)] -%}",
+        "{% set said.texts = said.texts + [cave_stranger(m.text)] -%}",
         "{% endfor -%}",
         "{% set ns.lines = ns.lines + [\n   "
         + _expr(
@@ -1402,8 +1428,8 @@ def banner_template(rooms: Sequence[Room]) -> str:
         f"{{% for sensor in {attention} -%}}",
         "{% set entries = state_attr(sensor, 'entries') -%}",
         "{% if entries is mapping -%}",
-        "{% for entry in entries.values() | sort -%}",
-        "{% set ns.lines = ns.lines + [cave_sentence(entry)] -%}",
+        "{% for entry in entries.values() | map('string') | sort -%}",
+        "{% set ns.lines = ns.lines + [cave_stranger(entry)] -%}",
         "{% endfor -%}",
         "{% endif -%}",
         "{% endfor -%}",
@@ -2152,9 +2178,9 @@ BATTERY_TEMPLATE = """\
 {% endfor %}
 {% if ns.rows %}
 {% for row in ns.rows | sort(attribute='0') -%}
-- {{ cave_name(row[1]) }}: **{% if row[3] is none %}{{ cave_word(row[2], @BINARY@) }}{#
-#}{% elif row[3] %}{{ cave_number(row[2]) }} {{ cave_name(row[3]) }}{#
-#}{% else %}{{ cave_word(row[2], @STATES@) }}{% endif %}**
+- {{ cave_stranger(row[1]) }}: **{% if row[3] is none %}{{ cave_word(row[2], @BINARY@) }}{#
+#}{% elif row[3] %}{{ cave_number(row[2]) }} {{ cave_stranger(row[3]) }}{#
+#}{% else %}{{ cave_stranger(cave_word(row[2], @STATES@)) }}{% endif %}**
 {% endfor %}
 {% else %}
 @no_battery_sensors@
@@ -2176,7 +2202,7 @@ UNAVAILABLE_TEMPLATE = """\
 {% endfor %}
 {% if ns.names %}
 {% for name in ns.names | sort -%}
-- {{ cave_name(name) }}
+- {{ cave_stranger(name) }}
 {% endfor %}
 {% else %}
 @all_devices_available@
@@ -2204,7 +2230,7 @@ _OUTLOOK_TEMPLATE = """\
 
 {% endif %}
 {% if bare %}
-@battery_without_type@ {% for n in bare %}{{ cave_name(n) }}{#
+@battery_without_type@ {% for n in bare %}{{ cave_stranger(n) }}{#
 #}{% if not loop.last %}, {% endif %}{% endfor %}
 
 {% endif %}
@@ -2212,7 +2238,7 @@ _OUTLOOK_TEMPLATE = """\
 @battery_not_known@
 {% else %}
 {% for i in b -%}
-- {{ cave_name(i.name) }}: **{% if i.outlook == 'weeks' and i.weeks == 1 %}@battery_in_week@{#
+- {{ cave_stranger(i.name) }}: **{% if i.outlook == 'weeks' and i.weeks == 1 %}@battery_in_week@{#
 #}{% elif i.outlook == 'weeks' %}@battery_in_weeks@{#
 #}{% else %}{{ cave_word(i.outlook, @OUTLOOKS@) }}{% endif %}**{#
 #}{% if i.type %} (@battery_piece_of_one@){% endif %}
@@ -3058,13 +3084,6 @@ TV_APPS = {
     "tv.twitch.android.app": "Twitch",
 }
 TV_TITLE_LIMIT = 80
-# What a stranger's text is escaped by (rule F4): every ASCII punctuation character, which
-# Markdown reads as itself after a backslash, so that nothing of it is markup, HTML or a link.
-_PUNCTUATION = "([!-/:-@\\\\[-`{-~])"
-# A backslash and the found character, as a string of Jinja, which reads its escapes once more.
-_ESCAPED = r"\\\\\\1"
-# The general blocks of combining marks, as a string of Jinja.
-_MARK = r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]"
 
 
 def tv_template(tv: tv_file.Tv) -> str:
@@ -3084,17 +3103,12 @@ def tv_template(tv: tv_file.Tv) -> str:
             "{%- endif -%}\n"
         )
     return _with_helpers(
-        f"{{%- set mark = '{_MARK}' -%}}\n"
-        "{%- macro said(value) -%}\n"
-        "{%- set seen = namespace(text='') -%}\n"
-        "{%- for c in (value | string).split() | join(' ') if c.isprintable() -%}\n"
-        "{%- set seen.text = seen.text ~ c -%}\n"
-        "{%- endfor -%}\n"
-        "{%- set text = (seen.text\n"
-        "  | regex_replace('(' ~ mark ~ '{2})' ~ mark ~ '+', '\\\\1')).split() | join(' ') -%}\n"
-        f"{{%- if text | length > {TV_TITLE_LIMIT} %}}"
+        _SET_MARK
+        + "{%- macro said(value) -%}\n"
+        + _CLEANED
+        + f"{{%- if text | length > {TV_TITLE_LIMIT} %}}"
         f"{{% set text = text[:{TV_TITLE_LIMIT - 1}].rstrip() ~ '\u2026' %}}{{% endif -%}}\n"
-        f"{{{{ cave_escaped(text | regex_replace('{_PUNCTUATION}', '{_ESCAPED}')) }}}}\n"
+        f"{{{{ cave_escaped({_STRANGER}) }}}}\n"
         "{%- endmacro -%}\n"
         "{%- set ns = namespace(said='') -%}\n"
         f"{{%- if is_state('{tv.tv}', 'on') -%}}\n" + playing + "{%- if not ns.said -%}\n"
@@ -3746,7 +3760,7 @@ def cooling_template(room: CooledRoom) -> str:
                 temperature_said,
                 f"{{%- if source == {json.dumps(room.unit)} %}}, " + _raw("cooling_own_reading"),
                 "{%- elif source %}, "
-                "{{ cave_name(state_attr(source, 'friendly_name') or source) }}",
+                "{{ cave_stranger(state_attr(source, 'friendly_name') or source) }}",
                 "{%- endif %}",
                 "{% set sent = state_attr(climate, 'unit_target') -%}",
                 "{% set shown = state_attr(climate, 'unit_reported_target') -%}",
@@ -3777,7 +3791,7 @@ def cooling_template(room: CooledRoom) -> str:
                 "{% if is_state(problem, 'on') -%}",
                 _raw("problem"),
                 "{% for message in state_attr(problem, 'messages') or [] -%}",
-                "- {{ cave_sentence(message) }}",
+                "- {{ cave_stranger(message) }}",
                 "{% endfor %}",
                 "{% else -%}",
                 _raw("no_problem"),
@@ -3866,7 +3880,7 @@ def problem_template(rooms: Sequence[Room]) -> str:
         "{% if s == 'on' -%}",
         _raw("problem_room", room="{{ cave_name(name) }}"),
         "{% for message in state_attr(entity, 'messages') or [] -%}",
-        "- {{ cave_sentence(message) }}",
+        "- {{ cave_stranger(message) }}",
         "{% endfor -%}",
         "{% for thermostat, status in (state_attr(entity, 'thermostats') or {}).items() -%}",
         "- {{ cave_name(thermostat) }}: {{ cave_word(status, words) }}",

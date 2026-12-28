@@ -2646,6 +2646,17 @@ If it did, the home would count as occupied and the button would be hidden; with
   A sender that repeats a name somebody outside chose gives the script `ui_message`, the same words with that name escaped; the phones and the TV get `message`.
   A device's name is such a name, whoever gave it, in the package's own notifications too: "Low battery", "Device unavailable" and the other kinds.
   The package's template does not know where in a sentence the name ends, so there the whole sentence is escaped, which reads the same.
+  The generated dashboards follow the same rule, `cleaned` and then `markdown_stranger`, with every text that does not come from the owner's files:
+
+  | Place | The text from outside |
+  |---|---|
+  | The attention banner | The entries of "Low battery" and "Device unavailable", and a room's problem with the devices' names in it, each as a whole sentence |
+  | "Rooms needing attention" | A room's problem, which can hold an error of an integration, as a whole sentence |
+  | The batteries, the devices that are not available, the battery forecast | A sensor's or device's name, and a sensor's unit and state |
+  | The cooling's card | The name of the sensor whose temperature decides; its problem, which can hold an error, as a whole sentence |
+
+  The names in the configuration files, and the sentences the costs and the garage door make of nothing else, stay with `markdown_own`; so does the type of a battery, which `batteries.yaml` names.
+  The TV's title and app (F4) and the weather service's text (U9) follow their own rules, which also cut them.
   `cave` does the same with every text its messages quote (a name, an error, the last lines of a command), line by line: `cleaned`, then `for_phone` in `message` and `markdown_stranger` in `ui_message`, and between backticks only without backticks.
   Its own words stay as they are, and the terminal, the journal and the records have the quoted text as it is.
 - **A text that is shown** (work package 119) is made fit by rules with a name, in `shown.py`: the same file in the parcels, the heating, the weather warnings, the update, the costs, the batteries and the `cave` command.
@@ -2656,7 +2667,7 @@ If it did, the home would count as occupied and the button would be hidden; with
   - `markdown_own`, for the owner's names where Markdown is read, is `one_line` with the 12 signs ``\*_[]<>&`~#|`` escaped.
   - `markdown_stranger`, for a stranger's text there, escapes all 32 ASCII punctuation marks.
   - The order is part of the rule: `cleaned`, `for_phone`, `cut`, then the escaping. Whether a text may be shown at all (an address, a code) is asked before `cut`.
-  - What cannot call the module is held to its rules by one list of difficult texts, which a test sends through both: `markdown_text` of the dashboards' generator and the macros `cave_name` and `cave_sentence` (`markdown_own`), the TV's title and app on the dashboard (`cleaned`, `cut`, `markdown_stranger`) and on the wall (`cleaned`, `cut`), the sentences of the package's own notifications (`cleaned`, then `for_phone` or `markdown_stranger`; in these and in the dashboard's title only the combining marks of the general blocks are counted) and a message on the TV (`one_line`, `cut`), which by design is without any `<`, `>` and "&" and is cut after a whole word.
+  - What cannot call the module is held to its rules by one list of difficult texts, which a test sends through both: `markdown_text` of the dashboards' generator and the macros `cave_name` and `cave_sentence` (`markdown_own`), the macro `cave_stranger` (`cleaned`, `markdown_stranger`), the TV's title and app on the dashboard (`cleaned`, `cut`, `markdown_stranger`) and on the wall (`cleaned`, `cut`), the sentences of the package's own notifications (`cleaned`, then `for_phone` or `markdown_stranger`; in these, in `cave_stranger` and in the dashboard's title only the combining marks of the general blocks are counted) and a message on the TV (`one_line`, `cut`), which by design is without any `<`, `>` and "&" and is cut after a whole word.
   - The cards' JavaScript escapes the five signs of HTML with one line, the same in all seven files.
 - **Buttons on the phone** (work package 41, 7 December 2026): `actions` of `script.cave_notify` is a list of at most three buttons, each with `action` and `title`, and with `action` `URI` also `uri`, the format the Home Assistant app reads on both Android and iOS (its "Actionable notifications", section 16).
   They go along, under `data`, only when the helper names that app's notify action (`notify.mobile_app_...`); any other notify action gets the title and the message alone, as without buttons, and the persistent notification never shows them.
@@ -3119,6 +3130,7 @@ The guides leave the cloud connection of Shelly devices off, and Home Assistant'
 | The shopping list and the day's appointments | The generated cards, `cave apply` (X4, X12, X13) | Shown as text, a note as Markdown, a title on the wall cut; no calendar the heating uses, and they decide nothing |
 | The camera's movements | The generated automations (C4, C5, C7) | They send a message and decide nothing else |
 | Titles from the TV | The dashboards (F4) | Cleaned, cut and shown as text |
+| Names of devices, errors of integrations | The generated cards and the package's notifications (section 6) | Cleaned and shown as text |
 | Phones: who is home | `cave_heating` (section 5.4), `cave_garage` (section 13.4) | Missing counts as home; the door opens by itself only under every condition of its rule |
 | Phones: a button or an answer in a message | `cave_heating`, `cave_cooling`, `cave_laundry`, `cave_costs` (W12, L13, section 15.3) | Only for a message that was sent; a reading is a number of a fixed form, and has to be plausible |
 | The router's list of devices | `cave_heating` (G13 to G17) | It asks a question and switches nothing; a name from it is shown as plain text, cut and escaped |

@@ -127,6 +127,8 @@ def _wall_word(key: str, word: str) -> Callable[[pytest.MonkeyPatch], None]:
     return change
 
 
+OUTSIDE = "a text from outside in cave_name"
+
 # A branch that no state of any test reaches: the season is never "frozen".
 BRANCH = "{% if season == 'frozen' %}It is frozen.{% endif %}\n{{ ns.lines"
 
@@ -336,6 +338,50 @@ BRANCH = "{% if season == 'frozen' %}It is frozen.{% endif %}\n{{ ns.lines"
             _added_to("SEASON_TEMPLATE", "{{ ns.lines", "{{ cave_sentence(s) }}\n{{ ns.lines"),
             "a sentence of no table",
             id="a variable as a sentence",
+        ),
+        *(
+            pytest.param(_added_to(template, old, old.replace("stranger", helper)), said, id=name)
+            for template, old, helper, said, name in (
+                ("BATTERY_TEMPLATE", "cave_stranger(row[1])", "name", OUTSIDE, "a sensor's name"),
+                ("BATTERY_TEMPLATE", "cave_stranger(row[3])", "name", OUTSIDE, "a sensor's unit"),
+                ("UNAVAILABLE_TEMPLATE", "cave_stranger(name)", "name", OUTSIDE, "a device"),
+                ("_OUTLOOK_TEMPLATE", "cave_stranger(n)", "name", OUTSIDE, "a battery to buy"),
+                ("_OUTLOOK_TEMPLATE", "cave_stranger(i.name)", "name", OUTSIDE, "a battery"),
+            )
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                _printed("state_attr(s, 'messages') | join('; ')") + "\n{{ ns.lines",
+            ),
+            "a sentence of no table",
+            id="a message that can hold an error as a sentence",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                "{{ cave_stranger(state_attr(s, 'why')) }}\n{{ ns.lines",
+            ),
+            "no text from outside",
+            id="an attribute that no test knows as one from outside",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE", "{{ ns.lines", "{{ cave_stranger(value=s) }}\n{{ ns.lines"
+            ),
+            "by position",
+            id="a text from outside given by keyword",
+        ),
+        pytest.param(
+            _added_to(
+                "SEASON_TEMPLATE",
+                "{{ ns.lines",
+                "{{ cave_stranger(states('sensor.cave_season')) }}\n{{ ns.lines",
+            ),
+            "a state in cave_stranger",
+            id="a state as a text from outside",
         ),
         pytest.param(
             _added_to("SEASON_TEMPLATE", "{{ ns.lines", "frost.risk\n{{ ns.lines"),

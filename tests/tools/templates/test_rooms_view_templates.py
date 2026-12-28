@@ -125,7 +125,7 @@ async def test_the_banner_lists_a_rooms_problem_a_low_battery_and_a_silent_devic
         '<ha-alert alert-type="warning" title="Needs attention">',
         "- **Wohnzimmer**: Heizung Tür is unavailable",
         "- **Bad**: unavailable",
-        "- Bad Battery is at 12 %",
+        "- Bad Battery is at 12 \\%",
         "- Flur Heizung has been unavailable for more than 60 minutes",
         "Tap here for the maintenance view.",
         "</ha-alert>",
@@ -162,8 +162,8 @@ async def test_each_entity_in_a_message_is_shown_by_its_name(hass: HomeAssistant
     lines = _render(hass, _banner("demo_home"))
 
     assert lines[1] == (
-        "- **Wohnzimmer**: Heizung is unavailable; Heizung Fenster is unavailable; "
-        "sensor.no\\_name and switch.gone are late; Heizung again; 18.5 °C stays"
+        "- **Wohnzimmer**: Heizung is unavailable\\; Heizung Fenster is unavailable\\; "
+        "sensor\\.no\\_name and switch\\.gone are late\\; Heizung again\\; 18\\.5 °C stays"
     )
 
 
