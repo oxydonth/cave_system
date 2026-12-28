@@ -2644,7 +2644,7 @@ If it did, the home would count as occupied and the button would be hidden; with
   The page [messages.md](messages.md) lists every message in both languages.
 - **Text from outside.** A persistent notification is read as Markdown, a phone shows plain text.
   A sender that repeats a name somebody outside chose gives the script `ui_message`, the same words with that name escaped; the phones and the TV get `message`.
-- **A text that is shown** (work package 119) is made fit by rules with a name, in `shown.py`: the same file in the parcels, the heating and the weather warnings.
+- **A text that is shown** (work package 119) is made fit by rules with a name, in `shown.py`: the same file in the parcels, the heating, the weather warnings, the update, the costs and the `cave` command.
   - `one_line` folds white space.
   - `cleaned`, for whatever somebody outside wrote, folds, takes out every character of the Unicode category C (control, format, direction, private use, unassigned) and every combining mark after the second in a row, and folds again.
   - `for_phone`, for a stranger's text in a message to a phone, takes out `<` and `>`, folds, then takes out any "&" that could begin an HTML entity; marks that only a bracket held apart are at most two as well.
