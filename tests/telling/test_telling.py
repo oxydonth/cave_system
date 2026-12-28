@@ -27,9 +27,9 @@ from tools import cameras, lamps
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENTS = ROOT / "custom_components"
-# The integrations that send through telling.py so far. Work package 119 adds cave_cooling and
-# cave_laundry (pull request 2), cave_dwd (3) and cave_heating (4): six in all.
-HAVE_IT = {"cave_batteries", "cave_bins"}
+# The integrations that send through telling.py so far. Work package 119 adds cave_dwd (pull
+# request 3) and cave_heating (4): six in all.
+HAVE_IT = {"cave_batteries", "cave_bins", "cave_cooling", "cave_laundry"}
 
 ONE, TWO = "notify.mobile_app_one", "notify.mobile_app_two"
 WORDS = "WORDS-OF-THE-ERROR"
