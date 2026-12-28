@@ -3,8 +3,13 @@
 # Part "backup": the nightly backup, started by its systemd unit as the timer would start it
 # (docs/operations.md, "Backups"), and what it leaves: the archive, the owners of the lock, and a
 # service user who can still apply.
+#
+# First, every optional file is put beside heating.yaml and applied (options.sh): the backup holds
+# them, and the updates and restores of the parts after this one have to leave them in effect. Here
+# and not in the part "install", which the watch's machine runs too.
 
 . "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/options.sh"
 part backup
 
 newest_archive() {
@@ -24,6 +29,14 @@ the_process_from_inside() {
 }
 
 check "the alert receiver has received nothing so far" equals 0 alert_count
+step "every optional file put in place and applied (cave apply)" put_the_options
+# The battery's reading is stored 60 s late by Home Assistant, or when the restart below stops it,
+# within the stop's grace period. If "batteries.yaml: the store has no mark" ever appears, look here
+# first.
+step "write a value into each store (tests/server/ha.py)" ha seed
+step "restart Home Assistant, which reads the written store files" cave restart homeassistant
+check "every optional file is applied and loaded, and every store has its value" \
+  the_options_are_there
 step "start cave-backup.service, as its timer does" vm 'sudo systemctl start cave-backup.service'
 check "the unit ran and exited 0" equals "success 0" unit_outcome cave-backup.service
 step "remember the archive's name" remember_the_archive

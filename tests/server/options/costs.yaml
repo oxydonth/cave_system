@@ -1,0 +1,10 @@
+# No "radio" block: the rehearsal's machine has no receiver.
+version: 1
+reference_date: "12-31"
+radiators:
+  - id: office_window
+    name: Office window
+    room: office
+    allocator: {serial: "90000001", from: 2020-10-01}
+    ratings:
+      - {from: 2020-10-01, scale: unit, factor: 1.2}

@@ -17,6 +17,7 @@
 # journal: from the line that stops it to the line that says it is installed and healthy.
 
 . "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/options.sh"
 part update
 
 STATUS=/var/lib/cave/.cave/update/status
@@ -186,10 +187,6 @@ check "the journal says the dashboard was regenerated with release 2" \
   contains "^The heating dashboard was regenerated with $(recall tag2)\.\$" update_journal
 check "the record names release 2 as the dashboard's maker, root left it the service user's" \
   equals "cave $(commit_of "$(recall tag2)") same" dashboard_record
-check "a home without lamps.yaml, updated: still no directory of generated automations (18.4)" \
-  equals "absent null" lamps_state
-check "a home without laundry.yaml, updated: still nothing of the laundry (17.4)" \
-  equals "absent 0" laundry_state
 check "the update had Home Assistant reload no automation" \
   lacks 'reloaded its automations|could not be told to reload them' update_journal
 check "the recovery after the run (ExecStopPost) found nothing to recover" \
@@ -216,4 +213,6 @@ check "the checkout is clean and has no file of root's" \
 check ".cave and its lock are the service user's" \
   equals "cave cave" vm "sudo stat -c '%U' /var/lib/cave/.cave /var/lib/cave/.cave/lock | xargs"
 check "the service user can apply after the update" exits 0 cave apply
+check "after the updates, every optional file is applied and loaded, and every store is what it was" \
+  the_options_hold
 check "an installed update sends no alert" equals "${alerts_before}" alert_count

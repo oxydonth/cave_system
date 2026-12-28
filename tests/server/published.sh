@@ -2,7 +2,8 @@
 # shellcheck disable=SC1091,SC2016 # lib.sh is found at run time; commands for the machine are in single quotes, to expand there
 # The parts "from-release" and "from-older-release" (docs/operations.md, "The server rehearsal"):
 # an update from a release published on GitHub to the commit under test, for a release chosen by
-# its age. 15-from-release.sh and 16-from-older-release.sh source lib.sh, cards.sh and this file.
+# its age, of a home without any optional file. 15-from-release.sh and 16-from-older-release.sh
+# source lib.sh, cards.sh and this file.
 # Sourcing it runs nothing but the reading of the oldest release (oldest-release.sh), so that
 # test_published.py runs the choice of the release here.
 
@@ -196,6 +197,12 @@ update_from_the_published_release() {
   check "cave status names the commit under test's release" \
     contains "^Release: +$(recall from-release-tag)\$" in_published status
   check "cave status says the stack is healthy" contains '^Stack: +healthy$' in_published status
+  # This home has no optional file: the update of a bare home is proved here, since the home of the
+  # parts before has every one (options.sh).
+  check "a home without lamps.yaml, updated: still no directory of generated automations (18.4)" \
+    equals "absent null" lamps_state "${DATA}"
+  check "a home without laundry.yaml, updated: still nothing of the laundry (17.4)" \
+    equals "absent 0" laundry_state "${DATA}"
   step "copy container_rights.py" vm_put "${SERVER_TESTS}/container_rights.py" container_rights.py
   check "on the published release's state, the containers have the rights compose.yaml asks for, and were refused nothing" \
     exits 0 vm 'sudo python3 container_rights.py cave-mosquitto-1 cave-homeassistant-1'

@@ -10,8 +10,9 @@ and the repair issues by which it says that it refused its applied copy. The hea
 ``update``'s check of a new release,
 ``restore``'s check of the applied copies, ``apply``, ``demo``, ``status`` and the dashboard's
 arguments each read the rows in order; none of them names a file. A new optional integration is a
-row here, plus its ``cave/<name>.yaml`` and ``.applied`` properties in ``paths.py`` and its module
-(``validate``, ``validation_result``, ``store_applied``). The validators' modules are imported
+row here, plus its ``cave/<name>.yaml`` and ``.applied`` properties in ``paths.py``, its module
+(``validate``, ``validation_result``, ``store_applied``) and the server rehearsal's file for it
+(``tests/server/options/``). The validators' modules are imported
 when a row first uses them, not here: the health check, which the watch runs, reads this table,
 and the validators are not the watch's code.
 

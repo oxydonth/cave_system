@@ -1,0 +1,5 @@
+version: 1
+shopping: todo.shopping_list
+shopping_on_wall: true
+calendars: [calendar.home]
+appointments_on_wall: title

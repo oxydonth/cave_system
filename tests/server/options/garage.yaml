@@ -1,0 +1,10 @@
+# With "arrival", so that there is the switch whose stored value the rehearsal writes.
+version: 1
+relay: switch.garage
+contact: binary_sensor.garage_input_0
+travel_time: 12
+light_barrier: true
+arrival:
+  entity: input_boolean.rehearsal_phone_home
+  conditions:
+    - input_boolean.rehearsal_phone_in_car

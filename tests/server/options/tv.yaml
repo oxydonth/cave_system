@@ -1,0 +1,8 @@
+version: 1
+name: Office TV
+room: office
+tv: media_player.office_tv
+cast: media_player.office_cast
+notify: notify.office_tv
+receiver: false
+off_when_leaving: true

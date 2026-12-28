@@ -1,0 +1,11 @@
+version: 1
+lamps:
+  - id: office_lamp
+    name: Office lamp
+    entity: switch.office_lamp
+    room: office
+  - id: hall_lamp
+    name: Hall lamp
+    entity: switch.hall_lamp
+good_night:
+  stays_on: [hall_lamp]

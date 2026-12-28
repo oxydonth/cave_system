@@ -151,7 +151,7 @@ jobs:
   main:
     name: every part but the watch
     runs-on: ubuntu-24.04
-    # About 35 to 41 minutes, longer with the part from-older-release (docs/operations.md). The
+    # About 45 to 50 minutes (estimate), longer with the part from-older-release (docs/operations.md). The
     # limit is the same for both machines: REHEARSAL_LONGEST in tests/server/lib.sh, which keeps
     # the nightly timers away from the run.
     timeout-minutes: 90
@@ -198,7 +198,7 @@ jobs:
             && github.token || '' }}
         run: tests/server/03-install.sh
 
-      - name: "Part backup: the nightly backup by its unit"
+      - name: "Part backup: every optional file applied, then the nightly backup by its unit"
         if: ${{ !cancelled() }}
         run: tests/server/04-backup.sh
 

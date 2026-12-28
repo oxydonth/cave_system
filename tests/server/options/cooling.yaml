@@ -1,0 +1,14 @@
+# With "care", so that there is a button whose press is stored.
+version: 1
+rooms:
+  - id: office
+    name: Office
+    unit: climate.office_air_conditioner
+    temperature_sensor: sensor.office_temperature
+    heating_room: office
+    schedule: input_boolean.rehearsal_cooling_schedule
+    target: 24.0
+    care:
+      - id: filter
+        task: Clean the air filter
+        every_hours: 500

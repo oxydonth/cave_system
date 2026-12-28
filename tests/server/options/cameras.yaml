@@ -1,0 +1,7 @@
+version: 1
+cameras:
+  - id: office_camera
+    name: Office camera
+    motion: event.office_camera_motion
+    detection: switch.office_camera_motion_detection
+    room: office

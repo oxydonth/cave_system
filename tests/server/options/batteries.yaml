@@ -1,0 +1,7 @@
+version: 1
+time: "10:00"
+ahead_weeks: 3
+types:
+  - sensor: sensor.hallway_motion_battery
+    type: CR2032
+    count: 1
