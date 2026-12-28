@@ -428,7 +428,9 @@ async def test_an_answer_that_is_no_typed_number_is_repeated_in_a_line(
     await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", text)
     assert readings(hass) == before
     message = sent[-1].data["message"]
-    shown_text = text[:40] if isinstance(text, str) else ""
+    shown_text = text if isinstance(text, str) else ""
+    if len(shown_text) > 40:
+        shown_text = shown_text[:39].rstrip() + "\N{HORIZONTAL ELLIPSIS}"
     assert message.startswith(f'Not recorded: "{shown_text}" is not a number. ')
 
 
@@ -451,6 +453,14 @@ async def test_characters_that_do_not_show_vanish_from_a_repeated_answer(
         + "\u0301" * 5
     )
     assert await _repeated(hass, freezer, typed) == "about 1400 e\u0301\u0301"
+
+
+async def test_a_long_answer_is_cut_after_it_is_cleaned_and_ends_in_a_sign(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    # Cut first, what does not show would use up the room.
+    typed = "\N{ZERO WIDTH SPACE}" * 40 + "y" * 41
+    assert await _repeated(hass, freezer, typed) == "y" * 39 + "\N{HORIZONTAL ELLIPSIS}"
 
 
 async def test_an_action_that_is_no_text_is_left_alone(

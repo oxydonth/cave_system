@@ -3638,6 +3638,7 @@ Ranked by convenience, as put to the owner on 2 December 2026:
 **The phone notification.** The Home Assistant apps for Android and iOS support actionable notifications whose action asks for text (`behavior: textInput`, or the action `REPLY`); Home Assistant receives the event `mobile_app_notification_action` with the typed text in `reply_text`.
 Android shows at most three actions per notification, iOS about ten.
 So each allocator gets a notification of its own, named after its radiator, with one action that asks for the value and one that postpones it; a typed value goes through the same checks as one entered on the dashboard (K3), and a value that is refused comes back as a new notification that says why.
+What is no number is repeated there as it was typed, cleaned (`cleaned`, section 6) and at most 40 characters long, the last one "…" when something is missing.
 Each notification carries the allocator and the month it asks for, so an old notification answered late records its value for the moment it was typed, never for a month it no longer belongs to.
 An answer counts for a request that was sent: the phone was asked for this allocator's reading of that month, by its own notification or by the one for all (15.9), or the reading named waits for its reference-date value.
 It counts whether or not a reading is in already: a second one is a further reading, checked like any other.

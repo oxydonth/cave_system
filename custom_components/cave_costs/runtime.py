@@ -91,7 +91,7 @@ from .schema import (
     read_file,
     with_follows_away,
 )
-from .shown import cleaned, markdown_own
+from .shown import cleaned, cut, markdown_own
 from .stored import async_load, read_part
 from .texts import TEXTS, say
 
@@ -185,8 +185,9 @@ def parse_reply(text: object) -> Fraction | None:
 
 
 def _reply_shown(text: object) -> str:
-    """What was typed, as the message about it repeats it: text, and no more than a line."""
-    return cleaned(text)[:REPLY_SHOWN] if isinstance(text, str) else ""
+    """What was typed, as the message about it repeats it: text, cleaned, and no more than a
+    line."""
+    return cut(cleaned(text), REPLY_SHOWN) if isinstance(text, str) else ""
 
 
 class Handed(Enum):
