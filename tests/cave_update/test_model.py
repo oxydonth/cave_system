@@ -523,11 +523,13 @@ def test_release_notes_are_plain_text() -> None:
     text = model.release_notes(release(notes=notes))
     assert text is not None
     heading, blank, restart, blank_too, first, second = text.split("\n")
-    assert as_read(heading) == f"What {LATEST} brings, since the installed {INSTALLED}, newest first:"
+    assert (
+        as_read(heading) == f"What {LATEST} brings, since the installed {INSTALLED}, newest first:"
+    )
     assert blank == blank_too == ""
     assert as_read(restart) == RESTARTS
     assert first == r"- Fix \*bold\* \[link\]\(x\) \<b\>"
-    assert second == "- " + "y" * 120
+    assert second == "- " + "y" * 119 + "\N{HORIZONTAL ELLIPSIS}"
     assert model.release_notes(release(notes=[])) is None
 
 
@@ -552,6 +554,20 @@ def test_characters_that_do_not_show_vanish_from_the_notes() -> None:
     assert _note("dash\N{SOFT HYPHEN}bo\N{ZERO WIDTH SPACE}ard") == "dashboard"
     assert _note("a\n- b\t \N{RIGHT-TO-LEFT OVERRIDE} c") == r"a \- b c"
     assert _note("e" + "\u0301" * 5) == "e\u0301\u0301"
+
+
+def test_a_note_is_cleaned_then_cut_then_escaped() -> None:
+    assert _note("y" * 120) == "y" * 120
+    # Cut after the escaping, a note would be shorter and could end in half an escape.
+    assert _note("*" * 121) == "\\*" * 119 + "\N{HORIZONTAL ELLIPSIS}"
+    # Cut before it is cleaned, what does not show would use up the room.
+    assert _note("\N{ZERO WIDTH SPACE}" * 120 + "Fix") == "Fix"
+
+
+def test_a_note_the_server_has_cut_already_is_not_cut_or_escaped_again() -> None:
+    """``cave`` cleans and cuts a subject to the same length and escapes nothing."""
+    cut = "*" * 119 + "\N{HORIZONTAL ELLIPSIS}"
+    assert as_read(_note(cut)) == cut
 
 
 def test_the_notes_name_the_release_they_belong_to_from_the_same_reading() -> None:

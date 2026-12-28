@@ -30,7 +30,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
-from .shown import cleaned, markdown_stranger
+from .shown import cleaned, cut, markdown_stranger
 
 FORMAT: Final = 1
 TAG: Final = re.compile(r"v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]*")
@@ -583,21 +583,22 @@ def restart_text(release: Release | None) -> str | None:
 def release_notes(release: Release | None) -> str | None:
     """The notes as a list, as plain text: every sign is escaped, because the dialog reads
     Markdown. The first line names the release they belong to and the installed one, both from the
-    same reading of the release file as the notes: Home Assistant's dialog fetches the notes once, when it opens, and
-    keeps them while the offer changes, so notes that are not the offer's say so themselves. Then
-    what installing it restarts (``restart_text``), since the dialog shows the notes and not the
-    summary."""
+    same reading of the release file as the notes: Home Assistant's dialog fetches the notes once,
+    when it opens, and keeps them while the offer changes, so notes that are not the offer's say so
+    themselves. Then what installing it restarts (``restart_text``), since the dialog shows the
+    notes and not the summary."""
     if release is None or not release.notes:
         return None
     since = f", since the installed {release.installed}" if release.installed else ""
     heading = _plain(f"What {release.latest} brings{since}, newest first:")
-    notes = [f"- {_plain(note[:NOTE_LIMIT])}" for note in release.notes]
+    notes = [f"- {markdown_stranger(cut(cleaned(note), NOTE_LIMIT))}" for note in release.notes]
     restart = restart_text(release)
     said = [_plain(restart), ""] if restart else []
     return "\n".join([heading, "", *said, *notes])
 
 
 def _plain(text: str) -> str:
+    """A sentence of ``cave_update``'s own, with a release's or a service's name in it."""
     return markdown_stranger(cleaned(text))
 
 
