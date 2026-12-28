@@ -109,6 +109,12 @@ for (const [cut, weight] of [["Medium", "500"], ["SemiBold", "600"], ["Bold", "7
     .then(face => document.fonts.add(face), () => {});   // without it the look keeps the usual font
 }
 """
+#: The one line with which every card escapes the five signs of HTML. Its table is looked up by a
+#: name from outside, which no card may do anywhere else, so this exact line is taken out, once.
+ESC = (
+    "const esc = s => String(s).replace(/[&<>\"']/g, c => ({"
+    '"&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;", "\'": "&#39;"}[c]));'
+)
 #: What no look may name, in code or in a string: the ways to a service and to the list of what
 #: may be switched, what takes a tap or a drag to them or makes one, and what Home Assistant gives
 #: the card; and what a look has no use for, by which it could listen or press by itself, write
@@ -286,12 +292,9 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("this._may", "`${domain} ${service}`"),
             ("a", "0"),
             ("this._h.states", "e"),
-            ("}", "c"),
         }
     ),
-    PLAN_LOOK: frozenset(
-        {("PLAN_WORDS", "this._lang"), ("PLAN_WORDS[this._lang]", "key"), ("}", "c")}
-    ),
+    PLAN_LOOK: frozenset({("PLAN_WORDS", "this._lang"), ("PLAN_WORDS[this._lang]", "key")}),
     LOOK: frozenset(
         {
             ("WORDS", "this._lang"),
@@ -300,7 +303,6 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("d", "2 * i"),
             ("d", "2 * i + 1"),
             ("this._c.rooms", "this._sel"),
-            ("}", "c"),
         }
     ),
     "cave-wall-card.js": frozenset(
@@ -320,7 +322,6 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("spans", "i"),
             ("this._h.states", "e"),
             ("sum", "k"),
-            ("}", "c"),
             ("}", "s.state"),
         }
     ),
@@ -329,7 +330,6 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("TEXT", "this._lang"),
             ("TEXT[this._lang]", "key"),
             ("TEXT.en", "key"),
-            ("}", "c"),
             ("this._data", "part"),
             ("this._first", "part"),
             ("fig", "this._compare"),
@@ -344,7 +344,6 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("TEXT", "this._lang"),
             ("TEXT[this._lang]", "key"),
             ("TEXT.en", "key"),
-            ("}", "c"),
             ("this._h.states", "ENTITY"),
         }
     ),
@@ -359,7 +358,6 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("s.polygon", "i"),
             ("s.polygon", "j"),
             ("this._h.states", "e"),
-            ("}", "c"),
         }
     ),
 }
@@ -848,6 +846,7 @@ def problems(name: str, text: str) -> list[str]:
     lines_at_most, bytes_at_most = LIMITS.get(name, (MAX_LINES, MAX_BYTES))
     if len(text.splitlines()) > lines_at_most or len(text.encode()) > bytes_at_most:
         found.append(f"{name}: larger than {lines_at_most} lines or {bytes_at_most} bytes")
+    text = text.replace(ESC, "", 1)
     if name in LOOKS:
         return found + _look(name, text)
     if name == MONTH_CARD:

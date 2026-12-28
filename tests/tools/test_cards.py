@@ -55,14 +55,10 @@ def test_a_card_passes_the_check(name: str) -> None:
 
 def test_every_card_escapes_with_one_and_the_same_line() -> None:
     """The cards share no file, so the line is copied (work package 119): the five signs of HTML,
-    and no other way to escape beside it."""
-    line = (
-        "const esc = s => String(s).replace(/[&<>\"']/g, c => ({"
-        '"&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;", "\'": "&#39;"}[c]));'
-    )
+    once in each card."""
     for name in CARDS:
         lines = [text.strip() for text in source(name).splitlines()]
-        assert lines.count(line) == 1, name
+        assert lines.count(card_check.ESC) == 1, name
         assert source(name).count("/[&<>") == 1, name
 
 
@@ -483,6 +479,9 @@ COMPOSED = [
     "x(o, key) { TEXT[this._lang] = o; return TEXT[this._lang][key]; }",
     "x(o, key) { [TEXT.en] = [o]; return TEXT.en[key]; }",
     "x(o, key) {\nconst TEXT = {en: o, de: o};\nreturn TEXT[this._lang][key]; }",
+    # The lookup of the line that escapes, anywhere else.
+    "x(c) { return {x: 1}[c]; }",
+    "x(c) { return ({x: 1}[c]); }",
 ]
 
 
