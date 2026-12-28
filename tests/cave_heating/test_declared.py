@@ -220,6 +220,46 @@ def test_a_switch_whose_feature_does_not_exist_is_off_and_shows_as_much(
     assert feature.is_on(key, now) is False
 
 
+#: What a press turns until the next one. The holiday, the days off and "on our way" end by
+#: themselves and refuse; they are in ``test_declared_targets_ha.py``.
+KEPT: Final = {
+    "airing_reminder",
+    "dry_air",
+    "holiday_warmup",
+    "leaving_note",
+    "mould_protection",
+    "preheat",
+    "summer_hints",
+    "window_reminder",
+}
+
+
+async def test_each_switch_of_the_features_shows_a_press_and_has_it_after_a_restart(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    home.set("person.a", "home")
+    await thermostats(home)
+    entry = await home.start(
+        every_feature()
+        | {key: {} for key in ("airing_reminder", "dry_air", "leaving_note")}
+        | {"summer_hints": {}, "presence": ["person.a"], "outdoor_humidity": "sensor.outdoor_h"}
+    )
+    features = home.runtime()._features
+    switches = {e.key for f in features for e in f.entities if e.platform is Platform.SWITCH}
+    assert switches - KEPT == {"holiday", "on_our_way", "day_off_today", "day_off_tomorrow"}
+    turned = {}
+    for key in KEPT:
+        entity = f"switch.cave_{key}"
+        first = home.state(entity).state == "on"
+        for on in (not first, first, not first):
+            await press(hass, on, entity)
+            assert home.state(entity).state == ("on" if on else "off"), key
+        turned[entity] = home.state(entity).state
+    assert set(turned.values()) == {"on", "off"}, "some are off until somebody turns them on"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert {entity: home.state(entity).state for entity in turned} == turned
+
+
 # --- which entities there are -------------------------------------------------------------------
 
 
