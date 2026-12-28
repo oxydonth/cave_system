@@ -1,0 +1,527 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'rooms: section Who is home'
+  without:
+  - 'rooms: card markdown binary_sensor.cave_office_problem'
+  with:
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set rooms = [
+          ["binary_sensor.cave_office_problem", "Office"],
+          ["binary_sensor.cave_bedroom_problem", "Schlafzimmer"],
+        ] -%}
+        {% set ns = namespace(lines=[]) -%}
+        {% for entity, name in rooms -%}
+        {% set s = states(entity) -%}
+        {% if s == 'on' -%}
+        {% set said = namespace(texts=[]) -%}
+        {% for message in state_attr(entity, 'messages') or [] -%}
+        {% set m = namespace(text=message | string) -%}
+        {% for id in m.text | regex_findall('[a-z_]+\\.[a-z0-9_]+') | unique | sort(reverse=true) -%}
+        {% set m.text = m.text | replace(id, state_attr(id, 'friendly_name') or id) -%}
+        {% endfor -%}
+        {% set said.texts = said.texts + [cave_sentence(m.text)] -%}
+        {% endfor -%}
+        {% set ns.lines = ns.lines + [
+           '**' ~ cave_name(name) ~ '**: ' ~ (said.texts | join('; ')
+           if said.texts else 'needs attention')] -%}
+        {% elif s != 'off' -%}
+        {% set ns.lines = ns.lines + ['**' ~ cave_name(name) ~ '**: ' ~ cave_word(s, {'unknown': 'unknown',
+          'unavailable': 'unavailable'})] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% if is_state("automation.cave_notify_about_what_needs_attention", 'on') -%}
+        {% for sensor in ["sensor.cave_attention_battery", "sensor.cave_attention_unavailable"] -%}
+        {% set entries = state_attr(sensor, 'entries') -%}
+        {% if entries is mapping -%}
+        {% for entry in entries.values() | sort -%}
+        {% set ns.lines = ns.lines + [cave_sentence(entry)] -%}
+        {% endfor -%}
+        {% endif -%}
+        {% endfor -%}
+        {% endif -%}
+        {% if ns.lines -%}
+        <ha-alert alert-type="warning" title="Needs attention">
+
+        {% for line in ns.lines -%}
+        - {{ line }}
+        {% endfor %}
+        Tap here for the maintenance view.
+
+        </ha-alert>
+        {%- endif %}
+      entity_id:
+      - binary_sensor.cave_office_problem
+      - binary_sensor.cave_bedroom_problem
+      - sensor.cave_attention_battery
+      - sensor.cave_attention_unavailable
+      - automation.cave_notify_about_what_needs_attention
+      show_empty: false
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/maintenance
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: binary_sensor.cave_office_problem
+          state_not: 'off'
+        - condition: state
+          entity: binary_sensor.cave_bedroom_problem
+          state_not: 'off'
+        - condition: numeric_state
+          entity: sensor.cave_attention_battery
+          above: 0
+        - condition: numeric_state
+          entity: sensor.cave_attention_unavailable
+          above: 0
+- after: 'rooms: card tile climate.cave_office'
+  without: []
+  with:
+  - card:
+      type: tile
+      entity: climate.cave_bedroom
+      name: Schlafzimmer
+      state_content:
+      - current_temperature
+      - reason
+      - temperature
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/room-bedroom
+      icon_tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+      grid_options:
+        columns: full
+- after: 'rooms: section'
+  without:
+  - 'rooms: card markdown'
+  with:
+  - card:
+      type: tile
+      entity: climate.cave_cooling_bedroom
+      name: 'Cooling: Schlafzimmer'
+      icon: mdi:snowflake
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      icon_tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: sensor.cave_cooling_bedroom_reason
+          state: cooling
+        - condition: state
+          entity: binary_sensor.cave_cooling_bedroom_problem
+          state: 'on'
+      grid_options:
+        columns: full
+  - card:
+      type: tile
+      entity: climate.cave_cooling_attic
+      name: 'Cooling: Dachboden'
+      icon: mdi:snowflake
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      icon_tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: sensor.cave_cooling_attic_reason
+          state: cooling
+        - condition: state
+          entity: binary_sensor.cave_cooling_attic_problem
+          state: 'on'
+      grid_options:
+        columns: full
+  - card:
+      type: markdown
+      content: |
+        **More** ›
+
+        Settings, cooling, temperatures and maintenance.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+- after: 'more: section #2'
+  without:
+  - 'more: card history-graph Temperatures, 24 hours'
+  with:
+  - card:
+      type: heading
+      heading: 'Cooling: Schlafzimmer'
+      icon: mdi:snowflake
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_cooling_bedroom_problem
+        show_state: true
+  - card:
+      type: thermostat
+      entity: climate.cave_cooling_bedroom
+      features:
+      - type: climate-hvac-modes
+        style: icons
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set climate = "climate.cave_cooling_bedroom" -%}
+        {% set problem = "binary_sensor.cave_cooling_bedroom_problem" -%}
+        {% if states(climate) in ['unknown', 'unavailable'] -%}
+        Not known yet.
+        {% else -%}
+        {% set temperature = state_attr(climate, 'current_temperature') -%}
+        {% set source = state_attr(climate, 'source') -%}
+        - **Deciding temperature**: {% if temperature is number %}{{ cave_number(temperature) }} °C{#
+        #}{% else %}none{% endif %}
+        {%- if source == "climate.air_conditioner" %}, the air conditioner's own reading
+        {%- elif source %}, {{ cave_name(state_attr(source, 'friendly_name') or source) }}
+        {%- endif %}
+        {% set sent = state_attr(climate, 'unit_target') -%}
+        {% set shown = state_attr(climate, 'unit_reported_target') -%}
+        {% if state_attr(climate, 'cooling') -%}
+        {%- if sent is number and shown is number and shown != sent %}{#
+        #}- **The air conditioner cools** at {{ cave_number(sent) }} °C (it shows {{ cave_number(shown) }} °C)
+        {%- elif sent is number %}- **The air conditioner cools** at {{ cave_number(sent) }} °C
+        {%- elif shown is number and shown != sent %}{#
+        #}- **The air conditioner cools** (it shows {{ cave_number(shown) }} °C)
+        {%- else %}- **The air conditioner cools**
+        {%- endif %}
+        {% else -%}
+        - **The air conditioner does not cool**
+        {% endif -%}
+        {% set until = as_datetime(state_attr(climate, 'override_until'), none) -%}
+        {% if until -%}
+        - A change at the air conditioner holds until {{ cave_date(until | as_local, 'clock') }}
+        {% endif -%}
+        {% set until = as_datetime(state_attr(climate, 'protection_until'), none) -%}
+        {% if until -%}
+        - The compressor rests until {{ cave_date(until | as_local, 'clock') }}
+        {% endif %}
+        {% endif %}
+        {% if is_state(problem, 'on') -%}
+        **Problem:**
+        {% for message in state_attr(problem, 'messages') or [] -%}
+        - {{ cave_sentence(message) }}
+        {% endfor %}
+        {% else -%}
+        No problem.
+        {% endif -%}
+  - card:
+      type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_cooling_bedroom_reason
+        name:
+          type: entity
+      - entity: button.cave_cooling_bedroom_resume
+        name:
+          type: entity
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: heading
+      heading: 'Cooling: Dachboden'
+      icon: mdi:snowflake
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_cooling_attic_problem
+        show_state: true
+  - card:
+      type: thermostat
+      entity: climate.cave_cooling_attic
+      features:
+      - type: climate-hvac-modes
+        style: icons
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set climate = "climate.cave_cooling_attic" -%}
+        {% set problem = "binary_sensor.cave_cooling_attic_problem" -%}
+        {% if states(climate) in ['unknown', 'unavailable'] -%}
+        Not known yet.
+        {% else -%}
+        {% set temperature = state_attr(climate, 'current_temperature') -%}
+        {% set source = state_attr(climate, 'source') -%}
+        - **Deciding temperature**: {% if temperature is number %}{{ cave_number(temperature) }} °C{#
+        #}{% else %}none{% endif %}
+        {%- if source == "climate.attic_air_conditioner" %}, the air conditioner's own reading
+        {%- elif source %}, {{ cave_name(state_attr(source, 'friendly_name') or source) }}
+        {%- endif %}
+        {% set sent = state_attr(climate, 'unit_target') -%}
+        {% set shown = state_attr(climate, 'unit_reported_target') -%}
+        {% if state_attr(climate, 'cooling') -%}
+        {%- if sent is number and shown is number and shown != sent %}{#
+        #}- **The air conditioner cools** at {{ cave_number(sent) }} °C (it shows {{ cave_number(shown) }} °C)
+        {%- elif sent is number %}- **The air conditioner cools** at {{ cave_number(sent) }} °C
+        {%- elif shown is number and shown != sent %}{#
+        #}- **The air conditioner cools** (it shows {{ cave_number(shown) }} °C)
+        {%- else %}- **The air conditioner cools**
+        {%- endif %}
+        {% else -%}
+        - **The air conditioner does not cool**
+        {% endif -%}
+        {% set until = as_datetime(state_attr(climate, 'override_until'), none) -%}
+        {% if until -%}
+        - A change at the air conditioner holds until {{ cave_date(until | as_local, 'clock') }}
+        {% endif -%}
+        {% set until = as_datetime(state_attr(climate, 'protection_until'), none) -%}
+        {% if until -%}
+        - The compressor rests until {{ cave_date(until | as_local, 'clock') }}
+        {% endif %}
+        {% endif %}
+        {% if is_state(problem, 'on') -%}
+        **Problem:**
+        {% for message in state_attr(problem, 'messages') or [] -%}
+        - {{ cave_sentence(message) }}
+        {% endfor %}
+        {% else -%}
+        No problem.
+        {% endif -%}
+  - card:
+      type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_cooling_attic_reason
+        name:
+          type: entity
+      - entity: button.cave_cooling_attic_resume
+        name:
+          type: entity
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: history-graph
+      title: Temperatures, 24 hours
+      hours_to_show: 24
+      entities:
+      - sensor.cave_office_temperature
+      - sensor.cave_bedroom_temperature
+- after: 'maintenance: card heading Rooms needing attention'
+  without:
+  - 'maintenance: card markdown binary_sensor.cave_office_problem'
+  with:
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set rooms = [
+          ["binary_sensor.cave_office_problem", "Office"],
+          ["binary_sensor.cave_bedroom_problem", "Schlafzimmer"],
+        ] -%}
+        {% set words = {'ok': 'ok',
+          'pending': 'pending',
+          'unresponsive': 'unresponsive',
+          'blocked': 'blocked',
+          'held': 'held',
+          'unavailable': 'unavailable',
+          'missing': 'missing'} -%}
+        {% set ns = namespace(shown=0) -%}
+        {% for entity, name in rooms -%}
+        {% set s = states(entity) -%}
+        {% if s != 'off' -%}
+        {% set ns.shown = ns.shown + 1 -%}
+        {% if s == 'on' -%}
+        **{{ cave_name(name) }}**: needs attention
+        {% for message in state_attr(entity, 'messages') or [] -%}
+        - {{ cave_sentence(message) }}
+        {% endfor -%}
+        {% for thermostat, status in (state_attr(entity, 'thermostats') or {}).items() -%}
+        - {{ cave_name(thermostat) }}: {{ cave_word(status, words) }}
+        {% endfor -%}
+        {% else -%}
+        **{{ cave_name(name) }}**: {{ cave_word(s, {'unknown': 'unknown',
+          'unavailable': 'unavailable'}) }}
+        {% endif -%}
+        {{ "\n" }}{% endif -%}
+        {% endfor -%}
+        {% if ns.shown == 0 -%}
+        All rooms are ok.
+        {% endif -%}
+      entity_id:
+      - binary_sensor.cave_office_problem
+      - binary_sensor.cave_bedroom_problem
+- after: 'maintenance: card heading Thermostat link losses, 7 days'
+  without:
+  - 'maintenance: card entities sensor.cave_office_link_losses'
+  with:
+  - card:
+      type: entities
+      entities:
+      - entity: sensor.cave_office_link_losses
+        name: Office
+      - entity: sensor.cave_bedroom_link_losses
+        name: Schlafzimmer
+- after: 'room-office: card entities'
+  without: []
+  with:
+  - view:
+      title: Schlafzimmer
+      path: room-bedroom
+      subview: true
+      back_path: /cave-heating/rooms
+      type: sections
+      sections: []
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: heading
+      heading: Schlafzimmer
+      icon: mdi:radiator
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_bedroom_problem
+        show_state: true
+  - card:
+      type: thermostat
+      entity: climate.cave_bedroom
+      features:
+      - type: climate-hvac-modes
+        style: icons
+      - type: climate-preset-modes
+        style: dropdown
+  - card:
+      type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_bedroom_reason
+        name:
+          type: entity
+      - entity: number.cave_bedroom_comfort_temperature
+        name:
+          type: entity
+      - entity: number.cave_bedroom_eco_temperature
+        name:
+          type: entity
+      - entity: button.cave_bedroom_resume_schedule
+        name:
+          type: entity
+  - card:
+      type: history-graph
+      hours_to_show: 24
+      entities:
+      - climate.cave_bedroom
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: heading
+      heading: Warm up now
+      icon: mdi:fire
+  - card:
+      type: entities
+      show_header_toggle: false
+      entities:
+      - type: buttons
+        entities:
+        - entity: climate.cave_bedroom
+          name: 30 min
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bedroom
+            data:
+              duration: 00:30:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_bedroom
+          name: 1 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bedroom
+            data:
+              duration: 01:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_bedroom
+          name: 2 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bedroom
+            data:
+              duration: 02:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none

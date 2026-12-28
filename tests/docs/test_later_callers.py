@@ -18,16 +18,21 @@ ROOT = Path(__file__).resolve().parents[2]
 # The Python files that mark a message, and how often: batteries soon, the bins' dates, care
 # (the cooling's and the laundry's: the field and its one caller, and the runtime that passes it
 # on), the heating's pre-heat, weekly summary, dry air and radiator check, and the costs' one
-# request for the readings.
+# request for the readings. telling.py passes the mark on to the script.
 SETS = {
     "custom_components/cave_batteries/runtime.py": 1,
+    "custom_components/cave_batteries/telling.py": 1,
     "custom_components/cave_bins/runtime.py": 1,
+    "custom_components/cave_bins/telling.py": 1,
     "custom_components/cave_cooling/runtime.py": 2,
+    "custom_components/cave_cooling/telling.py": 1,
     "custom_components/cave_costs/runtime.py": 1,
+    "custom_components/cave_dwd/telling.py": 1,
     "custom_components/cave_heating/builtin_features.py": 1,
     "custom_components/cave_heating/room_features.py": 1,
     "custom_components/cave_heating/runtime.py": 3,
     "custom_components/cave_laundry/runtime.py": 2,
+    "custom_components/cave_laundry/telling.py": 1,
     # `cave backup` and an installed `cave update`, and the one place that puts the field on.
     "ops/cave_ops/commands/backup.py": 1,
     "ops/cave_ops/commands/update.py": 1,

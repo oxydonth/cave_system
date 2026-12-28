@@ -21,5 +21,3 @@ SERVICE_RELOAD: Final = "reload"
 # The holiday's state (concept section 5.11), during which nothing is sent (T4).
 HOLIDAY_ENTITY: Final = "sensor.cave_holiday"
 HOLIDAY_STATE: Final = "holiday"
-
-NOTIFY_SCRIPT: Final = "cave_notify"

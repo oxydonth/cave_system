@@ -45,25 +45,25 @@ from homeassistant.util import dt as dt_util
 from . import care, month
 from .const import (
     APPLIED_FILE_PARTS,
+    CALL_WAIT,
     CARE_ACTION,
     CARE_KEY,
     CARE_VERSION,
-    CLEAR_SCRIPT,
     DOMAIN,
     NOTIFICATION_TITLE,
-    NOTIFY_SCRIPT,
     PHONE_ACTION_EVENT,
     RUNS_KEY,
     RUNS_VERSION,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .language import SETTING, current, written
+from .language import SETTING
 from .logic import Action, Dismiss, MachineLogic, Notify, Phase, PriceNow, Save, StoredMachine
 from .month_days import default_month, month_of, ranges
 from .runs import Run, Runs
 from .schema import ConfigError, LaundryConfig, MachineConfig, load_file
 from .stored import async_load, read_part
+from .telling import Note, clear, dismiss, send
 from .texts import say
 
 _LOGGER = logging.getLogger(__package__)
@@ -408,18 +408,16 @@ class LaundryRuntime:
         self._recount()
         self._save_care()
         key = f"{machine_id}_care_{entry_id}"
-        self.hass.async_create_task(self._care_dismiss(key), f"{DOMAIN} dismiss")
+        self.hass.async_create_task(self._dismiss(key), f"{DOMAIN} dismiss")
         if self.config.recipients:
             self._unsubs.append(async_at_started(self.hass, partial(self._clear, key)))
         self._reschedule()
         self._changed()
 
-    async def _care_dismiss(self, key: str) -> None:
-        # After any message that is still going out.
+    async def _dismiss(self, key: str) -> None:
+        # After any message that is still going out, which would otherwise stay.
         async with self._phones:
-            await self.hass.services.async_call(
-                "persistent_notification", "dismiss", {"notification_id": f"{DOMAIN}_{key}"}
-            )
+            await dismiss(self.hass, f"{DOMAIN}_{key}")
 
     @callback
     def _on_started(self, hass: HomeAssistant) -> None:
@@ -506,14 +504,7 @@ class LaundryRuntime:
             elif isinstance(action, Notify):
                 self.hass.async_create_task(self._notify(action), f"{DOMAIN} notify")
             elif isinstance(action, Dismiss):
-                self.hass.async_create_task(
-                    self.hass.services.async_call(
-                        "persistent_notification",
-                        "dismiss",
-                        {"notification_id": f"{DOMAIN}_{action.key}"},
-                    ),
-                    f"{DOMAIN} dismiss",
-                )
+                self.hass.async_create_task(self._dismiss(action.key), f"{DOMAIN} dismiss")
                 if self.config.recipients:
                     # Not before Home Assistant has started: until then nothing may be there to
                     # hear it (a run's hold that ran out while Home Assistant was down).
@@ -555,66 +546,30 @@ class LaundryRuntime:
 
     async def _clear(self, key: str, _hass: HomeAssistant) -> None:
         """Remove the message under ``key`` from the phone of each of ``recipients``, by the tag
-        it was sent with. A recipient that fails does not keep it on the others' phones."""
+        it was sent with."""
+        tag = f"{DOMAIN}_{key}"
         async with self._phones:
-            for service in self.config.recipients:
-                try:
-                    if not self.hass.services.has_service("script", CLEAR_SCRIPT):
-                        break
-                    await self.hass.services.async_call(
-                        "script",
-                        CLEAR_SCRIPT,
-                        {"tag": f"{DOMAIN}_{key}", "notify_service": service},
-                        blocking=True,
-                    )
-                except Exception as err:  # a notification never stops the rules
-                    _LOGGER.warning("script.%s failed (%s)", CLEAR_SCRIPT, err)
+            await clear(self.hass, tag, self.config.recipients, notice=False, limit=CALL_WAIT)
 
     async def _notify(self, notify: Notify) -> None:
         async with self._phones:
             await self._send(notify)
 
     async def _send(self, notify: Notify) -> None:
-        """One message for each of ``recipients``, or one to the helper's phone (L4, L8), in
-        the setting's language. The persistent notification has one id, so it shows once. A
-        recipient that fails does not keep the message from the others. A recipient's copy has
-        the notification's id as its tag: a later one replaces it there, and ``_clear`` removes
-        it."""
+        """One message for each of ``recipients``, or one to the helper's phone (L4, L8). A
+        recipient's copy has the notification's id as its tag: a later one replaces it there,
+        and ``_clear`` removes it."""
         notification_id = f"{DOMAIN}_{notify.key}"
-        language = current(self.hass)
-        data: dict[str, Any] = {
-            "title": written(NOTIFICATION_TITLE, language),
-            "message": written(notify.message, language),
-            "notification_id": notification_id,
-        }
-        script_data = dict(data)
-        if notify.buttons:
-            script_data["actions"] = [
-                {"action": action, "title": written(title, language)}
-                for action, title in notify.buttons
-            ]
-        if notify.later:
-            script_data["later"] = True
-        shown = False
-        for index, service in enumerate(self.config.recipients or (None,)):
-            sent = script_data
-            if service is not None:
-                sent = {**sent, "notify_service": service, "tag": notification_id}
-            if notify.tv and not index:
-                sent = {**sent, "tv": True}  # once per message, whatever the number of phones
-            try:
-                if not self.hass.services.has_service("script", NOTIFY_SCRIPT):
-                    break
-                await self.hass.services.async_call("script", NOTIFY_SCRIPT, sent, blocking=True)
-                shown = True
-            except Exception as err:  # a notification never stops the rules
-                _LOGGER.warning("script.%s failed (%s)", NOTIFY_SCRIPT, err)
-        if shown:
-            return
-        try:
-            await self.hass.services.async_call("persistent_notification", "create", data)
-        except Exception as err:  # logged; the rules go on
-            _LOGGER.warning("The notification %s could not be shown: %s", notification_id, err)
+        note = Note(
+            NOTIFICATION_TITLE,
+            notify.message,
+            notification_id,
+            actions=[{"action": action, "title": title} for action, title in notify.buttons],
+            tag=notification_id if self.config.recipients else None,
+            tv=notify.tv,
+            later=notify.later,
+        )
+        await send(self.hass, note, self.config.recipients, limit=CALL_WAIT)
 
     def _data(self) -> dict[str, Any]:
         return {

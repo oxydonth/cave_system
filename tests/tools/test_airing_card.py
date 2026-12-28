@@ -3,16 +3,16 @@
 ``switch.cave_airing_reminder`` is generated only while ``airing_reminder`` is in ``heating.yaml``
 (a mapping, also an empty one), in the place and with the card of the window-open reminder's switch:
 after the weather's tiles, the window reminder's switch first. Every other golden home is without
-it and renders as before; ``test_render_dashboard.py`` compares all of them. No Home Assistant.
+it and renders as before; ``test_golden.py`` compares all of them. No Home Assistant.
 """
 
-import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from tests.tools.golden_files import DASHBOARD_HOMES, golden_dashboard
 from tests.tools.parts import home_cards, other_sections
 from tools.render_dashboard import (
     AIRING_REMINDER,
@@ -32,7 +32,7 @@ GOLDEN = Path(__file__).parent / "golden"
 AIRING = Path(__file__).parent / "golden_airing"
 TILE = {"type": "tile", "entity": AIRING_REMINDER, "name": {"type": "entity"}}
 WINDOW_TILE = {"type": "tile", "entity": WINDOW_REMINDER, "name": {"type": "entity"}}
-WITHOUT = sorted(path.name for path in GOLDEN.iterdir() if (path / "dashboard.yaml").is_file())
+WITHOUT = [home for home in DASHBOARD_HOMES if not home.startswith("golden_")]
 
 
 def _data(home: str) -> dict[str, Any]:
@@ -48,15 +48,7 @@ def _cards(data: dict[str, Any]) -> list[dict[str, Any]]:
 @pytest.mark.parametrize("home", WITHOUT)
 def test_no_other_golden_home_has_the_switch(home: str) -> None:
     assert "airing_reminder" not in _data(home)
-    assert AIRING_REMINDER not in (GOLDEN / home / "dashboard.yaml").read_text(encoding="utf-8")
-
-
-def test_the_golden_home_renders_as_reviewed_byte_for_byte() -> None:
-    actual = render_file(AIRING / "heating.yaml")
-    golden = AIRING / "dashboard.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-    assert actual == golden.read_text(encoding="utf-8")
+    assert AIRING_REMINDER not in golden_dashboard(home)
 
 
 def test_the_golden_home_has_it_once_after_the_window_reminders_switch() -> None:

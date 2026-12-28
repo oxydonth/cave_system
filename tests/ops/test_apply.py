@@ -707,13 +707,13 @@ def test_an_error_after_an_optional_copy_changed_names_it(
     edit(home)
     write_token()
     containers(fake_runner, home)
-    home.garage.write_text("version: 1\n")
+    home.edited("garage").write_text("version: 1\n")
     run_cave("apply")  # ends with the hint to restart: the stand-in has not loaded the integration
-    assert home.garage_applied.read_text() == "version: 1\n"
+    assert home.applied("garage").read_text() == "version: 1\n"
     if change == "updated":
-        home.garage.write_text("version: 1\n# another\n")
+        home.edited("garage").write_text("version: 1\n# another\n")
     else:
-        home.garage.unlink()
+        home.edited("garage").unlink()
 
     def refuse(*args, **kwargs):
         raise PermissionError(13, "Permission denied", "dashboard.json")
@@ -739,7 +739,7 @@ def test_an_error_while_a_file_is_removed_does_not_say_that_nothing_changed(
 
     # As the bins' dates are gone and their copy cannot be removed: nothing is counted yet.
     monkeypatch.setattr("cave_ops.bins.store_applied", refuse)
-    home.bins.write_text("version: 1\n")
+    home.edited("bins").write_text("version: 1\n")
 
     result = run_cave("apply")
 

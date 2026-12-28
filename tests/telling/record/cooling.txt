@@ -1,0 +1,319 @@
+## unreachable, en, script there
+script.cave_notify {"message": "Schlafzimmer: the air conditioner (climate.unit) cannot be reached since 11:00. Nothing is sent to it meanwhile.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Cooling"}
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner (climate.unit) cannot be reached since 11:00. Nothing is sent to it meanwhile.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Cooling"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: the air conditioner (climate.unit) cannot be reached since 11:00. Nothing is sent to it meanwhile.", "title": "Cooling"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_unreachable"}
+
+## reachable, en, script there
+script.cave_notify {"message": "Schlafzimmer: the air conditioner (climate.unit) can be reached again. Cooling follows the rules again in a moment.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Cooling"}
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner (climate.unit) can be reached again. Cooling follows the rules again in a moment.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Cooling"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: the air conditioner (climate.unit) can be reached again. Cooling follows the rules again in a moment.", "title": "Cooling"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_unreachable"}
+
+## stopped, en, script there
+script.cave_notify {"message": "Schlafzimmer: the air conditioner stopped while the system was cooling, by itself or by a person. If nobody switched it off, its water tank may be full (P1 or EH44 on its display). The system leaves it off until 13:00, the next change of the schedule, or the resume button.", "notification_id": "cave_cooling_bedroom_stopped", "title": "Cooling"}
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner stopped while the system was cooling, by itself or by a person. If nobody switched it off, its water tank may be full (P1 or EH44 on its display). The system leaves it off until 13:00, the next change of the schedule, or the resume button.", "notification_id": "cave_cooling_bedroom_stopped", "title": "Cooling"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: the air conditioner stopped while the system was cooling, by itself or by a person. If nobody switched it off, its water tank may be full (P1 or EH44 on its display). The system leaves it off until 13:00, the next change of the schedule, or the resume button.", "title": "Cooling"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_stopped"}
+
+## hand_cooling, en, script there
+script.cave_notify {"message": "Schlafzimmer: the air conditioner cools by hand while the radiators are not confirmed off (it is not known whether the heating is switched off). It and the heating may work against each other.", "notification_id": "cave_cooling_bedroom_hand_cooling", "title": "Cooling"}
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner cools by hand while the radiators are not confirmed off (it is not known whether the heating is switched off). It and the heating may work against each other.", "notification_id": "cave_cooling_bedroom_hand_cooling", "title": "Cooling"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: the air conditioner cools by hand while the radiators are not confirmed off (it is not known whether the heating is switched off). It and the heating may work against each other.", "title": "Cooling"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_hand_cooling"}
+
+## unresponsive, en, script there
+script.cave_notify {"message": "Schlafzimmer: the air conditioner (climate.unit) did not confirm 3 commands in a row. The system tries again every 5 minutes.", "notification_id": "cave_cooling_bedroom_unresponsive", "title": "Cooling"}
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner (climate.unit) did not confirm 3 commands in a row. The system tries again every 5 minutes.", "notification_id": "cave_cooling_bedroom_unresponsive", "title": "Cooling"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: the air conditioner (climate.unit) did not confirm 3 commands in a row. The system tries again every 5 minutes.", "title": "Cooling"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_unresponsive"}
+
+## thermostats, en, script there
+script.cave_notify {"message": "Schlafzimmer does not cool because of climate.radiator. Check the named thermostats: their batteries, whether they are paired, and whether the FRITZ!Box's own summer mode or the key lock refuses commands.", "notification_id": "cave_cooling_bedroom_thermostats", "title": "Cooling"}
+persistent_notification.create {"message": "Schlafzimmer does not cool because of climate.radiator. Check the named thermostats: their batteries, whether they are paired, and whether the FRITZ!Box's own summer mode or the key lock refuses commands.", "notification_id": "cave_cooling_bedroom_thermostats", "title": "Cooling"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer does not cool because of climate.radiator. Check the named thermostats: their batteries, whether they are paired, and whether the FRITZ!Box's own summer mode or the key lock refuses commands.", "title": "Cooling"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_thermostats"}
+
+## heating, en, script there
+script.cave_notify {"message": "Schlafzimmer should cool but does not: the radiators are not confirmed off (it is not known whether the heating is switched off).", "notification_id": "cave_cooling_bedroom_heating", "title": "Cooling"}
+persistent_notification.create {"message": "Schlafzimmer should cool but does not: the radiators are not confirmed off (it is not known whether the heating is switched off).", "notification_id": "cave_cooling_bedroom_heating", "title": "Cooling"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer should cool but does not: the radiators are not confirmed off (it is not known whether the heating is switched off).", "title": "Cooling"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_heating"}
+
+## sensor, en, script there
+script.cave_notify {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Cooling"}
+persistent_notification.create {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Cooling"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "title": "Cooling"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_sensor"}
+
+## sensor and taken back, en, script there
+script.cave_notify {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Cooling"}
+persistent_notification.create {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Cooling"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "title": "Cooling"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_sensor"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_sensor"}
+
+## care, en, script there
+script.cave_notify {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Done"}], "later": true, "message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Cooling"}
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Cooling"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Done"}]}, "message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "title": "Cooling"}, "later": true, "named": false, "notification_id": "cave_cooling_bedroom_care_filter"}
+
+## care and done, en, script there
+script.cave_notify {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Done"}], "later": true, "message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Cooling"}
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Cooling"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Done"}]}, "message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "title": "Cooling"}, "later": true, "named": false, "notification_id": "cave_cooling_bedroom_care_filter"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_care_filter"}
+
+## unreachable, de, script there
+script.cave_notify {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist seit 11:00 Uhr nicht erreichbar. Solange wird nichts an sie gesendet.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Kühlung"}
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist seit 11:00 Uhr nicht erreichbar. Solange wird nichts an sie gesendet.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Kühlung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist seit 11:00 Uhr nicht erreichbar. Solange wird nichts an sie gesendet.", "title": "Kühlung"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_unreachable"}
+
+## reachable, de, script there
+script.cave_notify {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist wieder erreichbar. Die Kühlung folgt gleich wieder den Regeln.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Kühlung"}
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist wieder erreichbar. Die Kühlung folgt gleich wieder den Regeln.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Kühlung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist wieder erreichbar. Die Kühlung folgt gleich wieder den Regeln.", "title": "Kühlung"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_unreachable"}
+
+## stopped, de, script there
+script.cave_notify {"message": "Schlafzimmer: Die Klimaanlage hat während der Kühlung gestoppt, von selbst oder von Hand. Falls niemand sie ausgeschaltet hat, sieh nach dem Wassertank: Er ist vielleicht voll (P1 oder EH44 auf dem Display). Sie bleibt aus bis 13:00 Uhr, bis zum nächsten Wechsel im Zeitplan oder bis du „Kühlregeln fortsetzen“ drückst, je nachdem, was zuerst kommt.", "notification_id": "cave_cooling_bedroom_stopped", "title": "Kühlung"}
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage hat während der Kühlung gestoppt, von selbst oder von Hand. Falls niemand sie ausgeschaltet hat, sieh nach dem Wassertank: Er ist vielleicht voll (P1 oder EH44 auf dem Display). Sie bleibt aus bis 13:00 Uhr, bis zum nächsten Wechsel im Zeitplan oder bis du „Kühlregeln fortsetzen“ drückst, je nachdem, was zuerst kommt.", "notification_id": "cave_cooling_bedroom_stopped", "title": "Kühlung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: Die Klimaanlage hat während der Kühlung gestoppt, von selbst oder von Hand. Falls niemand sie ausgeschaltet hat, sieh nach dem Wassertank: Er ist vielleicht voll (P1 oder EH44 auf dem Display). Sie bleibt aus bis 13:00 Uhr, bis zum nächsten Wechsel im Zeitplan oder bis du „Kühlregeln fortsetzen“ drückst, je nachdem, was zuerst kommt.", "title": "Kühlung"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_stopped"}
+
+## hand_cooling, de, script there
+script.cave_notify {"message": "Schlafzimmer: Die Klimaanlage kühlt, von Hand eingeschaltet, obwohl nicht bestätigt ist, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt). Sie und die Heizung arbeiten vielleicht gegeneinander.", "notification_id": "cave_cooling_bedroom_hand_cooling", "title": "Kühlung"}
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage kühlt, von Hand eingeschaltet, obwohl nicht bestätigt ist, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt). Sie und die Heizung arbeiten vielleicht gegeneinander.", "notification_id": "cave_cooling_bedroom_hand_cooling", "title": "Kühlung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: Die Klimaanlage kühlt, von Hand eingeschaltet, obwohl nicht bestätigt ist, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt). Sie und die Heizung arbeiten vielleicht gegeneinander.", "title": "Kühlung"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_hand_cooling"}
+
+## unresponsive, de, script there
+script.cave_notify {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) hat 3 Befehle hintereinander nicht bestätigt. Neuer Versuch alle 5 Min.", "notification_id": "cave_cooling_bedroom_unresponsive", "title": "Kühlung"}
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) hat 3 Befehle hintereinander nicht bestätigt. Neuer Versuch alle 5 Min.", "notification_id": "cave_cooling_bedroom_unresponsive", "title": "Kühlung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) hat 3 Befehle hintereinander nicht bestätigt. Neuer Versuch alle 5 Min.", "title": "Kühlung"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_unresponsive"}
+
+## thermostats, de, script there
+script.cave_notify {"message": "Schlafzimmer kühlt nicht wegen climate.radiator. Prüfe diese Thermostate: die Batterien, die Verbindung und ob der Sommermodus der FRITZ!Box oder die Tastensperre Befehle ablehnt.", "notification_id": "cave_cooling_bedroom_thermostats", "title": "Kühlung"}
+persistent_notification.create {"message": "Schlafzimmer kühlt nicht wegen climate.radiator. Prüfe diese Thermostate: die Batterien, die Verbindung und ob der Sommermodus der FRITZ!Box oder die Tastensperre Befehle ablehnt.", "notification_id": "cave_cooling_bedroom_thermostats", "title": "Kühlung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer kühlt nicht wegen climate.radiator. Prüfe diese Thermostate: die Batterien, die Verbindung und ob der Sommermodus der FRITZ!Box oder die Tastensperre Befehle ablehnt.", "title": "Kühlung"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_thermostats"}
+
+## heating, de, script there
+script.cave_notify {"message": "Schlafzimmer soll kühlen, tut es aber nicht: Es ist nicht bestätigt, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt).", "notification_id": "cave_cooling_bedroom_heating", "title": "Kühlung"}
+persistent_notification.create {"message": "Schlafzimmer soll kühlen, tut es aber nicht: Es ist nicht bestätigt, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt).", "notification_id": "cave_cooling_bedroom_heating", "title": "Kühlung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer soll kühlen, tut es aber nicht: Es ist nicht bestätigt, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt).", "title": "Kühlung"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_heating"}
+
+## sensor, de, script there
+script.cave_notify {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Kühlung"}
+persistent_notification.create {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Kühlung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "title": "Kühlung"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_sensor"}
+
+## sensor and taken back, de, script there
+script.cave_notify {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Kühlung"}
+persistent_notification.create {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Kühlung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "title": "Kühlung"}, "later": false, "named": false, "notification_id": "cave_cooling_bedroom_sensor"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_sensor"}
+
+## care, de, script there
+script.cave_notify {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Erledigt"}], "later": true, "message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Kühlung"}
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Kühlung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Erledigt"}]}, "message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "title": "Kühlung"}, "later": true, "named": false, "notification_id": "cave_cooling_bedroom_care_filter"}
+
+## care and done, de, script there
+script.cave_notify {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Erledigt"}], "later": true, "message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Kühlung"}
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Kühlung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Erledigt"}]}, "message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "title": "Kühlung"}, "later": true, "named": false, "notification_id": "cave_cooling_bedroom_care_filter"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_care_filter"}
+
+## unreachable, en, script failing
+script.cave_notify {"message": "Schlafzimmer: the air conditioner (climate.unit) cannot be reached since 11:00. Nothing is sent to it meanwhile.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Cooling"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner (climate.unit) cannot be reached since 11:00. Nothing is sent to it meanwhile.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Cooling"}
+
+## reachable, en, script failing
+script.cave_notify {"message": "Schlafzimmer: the air conditioner (climate.unit) can be reached again. Cooling follows the rules again in a moment.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Cooling"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner (climate.unit) can be reached again. Cooling follows the rules again in a moment.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Cooling"}
+
+## stopped, en, script failing
+script.cave_notify {"message": "Schlafzimmer: the air conditioner stopped while the system was cooling, by itself or by a person. If nobody switched it off, its water tank may be full (P1 or EH44 on its display). The system leaves it off until 13:00, the next change of the schedule, or the resume button.", "notification_id": "cave_cooling_bedroom_stopped", "title": "Cooling"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner stopped while the system was cooling, by itself or by a person. If nobody switched it off, its water tank may be full (P1 or EH44 on its display). The system leaves it off until 13:00, the next change of the schedule, or the resume button.", "notification_id": "cave_cooling_bedroom_stopped", "title": "Cooling"}
+
+## hand_cooling, en, script failing
+script.cave_notify {"message": "Schlafzimmer: the air conditioner cools by hand while the radiators are not confirmed off (it is not known whether the heating is switched off). It and the heating may work against each other.", "notification_id": "cave_cooling_bedroom_hand_cooling", "title": "Cooling"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner cools by hand while the radiators are not confirmed off (it is not known whether the heating is switched off). It and the heating may work against each other.", "notification_id": "cave_cooling_bedroom_hand_cooling", "title": "Cooling"}
+
+## unresponsive, en, script failing
+script.cave_notify {"message": "Schlafzimmer: the air conditioner (climate.unit) did not confirm 3 commands in a row. The system tries again every 5 minutes.", "notification_id": "cave_cooling_bedroom_unresponsive", "title": "Cooling"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner (climate.unit) did not confirm 3 commands in a row. The system tries again every 5 minutes.", "notification_id": "cave_cooling_bedroom_unresponsive", "title": "Cooling"}
+
+## thermostats, en, script failing
+script.cave_notify {"message": "Schlafzimmer does not cool because of climate.radiator. Check the named thermostats: their batteries, whether they are paired, and whether the FRITZ!Box's own summer mode or the key lock refuses commands.", "notification_id": "cave_cooling_bedroom_thermostats", "title": "Cooling"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer does not cool because of climate.radiator. Check the named thermostats: their batteries, whether they are paired, and whether the FRITZ!Box's own summer mode or the key lock refuses commands.", "notification_id": "cave_cooling_bedroom_thermostats", "title": "Cooling"}
+
+## heating, en, script failing
+script.cave_notify {"message": "Schlafzimmer should cool but does not: the radiators are not confirmed off (it is not known whether the heating is switched off).", "notification_id": "cave_cooling_bedroom_heating", "title": "Cooling"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer should cool but does not: the radiators are not confirmed off (it is not known whether the heating is switched off).", "notification_id": "cave_cooling_bedroom_heating", "title": "Cooling"}
+
+## sensor, en, script failing
+script.cave_notify {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Cooling"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Cooling"}
+
+## sensor and taken back, en, script failing
+script.cave_notify {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Cooling"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Cooling"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_sensor"}
+
+## care, en, script failing
+script.cave_notify {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Done"}], "later": true, "message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Cooling"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Cooling"}
+
+## care and done, en, script failing
+script.cave_notify {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Done"}], "later": true, "message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Cooling"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Cooling"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_care_filter"}
+
+## unreachable, de, script failing
+script.cave_notify {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist seit 11:00 Uhr nicht erreichbar. Solange wird nichts an sie gesendet.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Kühlung"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist seit 11:00 Uhr nicht erreichbar. Solange wird nichts an sie gesendet.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Kühlung"}
+
+## reachable, de, script failing
+script.cave_notify {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist wieder erreichbar. Die Kühlung folgt gleich wieder den Regeln.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Kühlung"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist wieder erreichbar. Die Kühlung folgt gleich wieder den Regeln.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Kühlung"}
+
+## stopped, de, script failing
+script.cave_notify {"message": "Schlafzimmer: Die Klimaanlage hat während der Kühlung gestoppt, von selbst oder von Hand. Falls niemand sie ausgeschaltet hat, sieh nach dem Wassertank: Er ist vielleicht voll (P1 oder EH44 auf dem Display). Sie bleibt aus bis 13:00 Uhr, bis zum nächsten Wechsel im Zeitplan oder bis du „Kühlregeln fortsetzen“ drückst, je nachdem, was zuerst kommt.", "notification_id": "cave_cooling_bedroom_stopped", "title": "Kühlung"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage hat während der Kühlung gestoppt, von selbst oder von Hand. Falls niemand sie ausgeschaltet hat, sieh nach dem Wassertank: Er ist vielleicht voll (P1 oder EH44 auf dem Display). Sie bleibt aus bis 13:00 Uhr, bis zum nächsten Wechsel im Zeitplan oder bis du „Kühlregeln fortsetzen“ drückst, je nachdem, was zuerst kommt.", "notification_id": "cave_cooling_bedroom_stopped", "title": "Kühlung"}
+
+## hand_cooling, de, script failing
+script.cave_notify {"message": "Schlafzimmer: Die Klimaanlage kühlt, von Hand eingeschaltet, obwohl nicht bestätigt ist, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt). Sie und die Heizung arbeiten vielleicht gegeneinander.", "notification_id": "cave_cooling_bedroom_hand_cooling", "title": "Kühlung"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage kühlt, von Hand eingeschaltet, obwohl nicht bestätigt ist, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt). Sie und die Heizung arbeiten vielleicht gegeneinander.", "notification_id": "cave_cooling_bedroom_hand_cooling", "title": "Kühlung"}
+
+## unresponsive, de, script failing
+script.cave_notify {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) hat 3 Befehle hintereinander nicht bestätigt. Neuer Versuch alle 5 Min.", "notification_id": "cave_cooling_bedroom_unresponsive", "title": "Kühlung"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) hat 3 Befehle hintereinander nicht bestätigt. Neuer Versuch alle 5 Min.", "notification_id": "cave_cooling_bedroom_unresponsive", "title": "Kühlung"}
+
+## thermostats, de, script failing
+script.cave_notify {"message": "Schlafzimmer kühlt nicht wegen climate.radiator. Prüfe diese Thermostate: die Batterien, die Verbindung und ob der Sommermodus der FRITZ!Box oder die Tastensperre Befehle ablehnt.", "notification_id": "cave_cooling_bedroom_thermostats", "title": "Kühlung"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer kühlt nicht wegen climate.radiator. Prüfe diese Thermostate: die Batterien, die Verbindung und ob der Sommermodus der FRITZ!Box oder die Tastensperre Befehle ablehnt.", "notification_id": "cave_cooling_bedroom_thermostats", "title": "Kühlung"}
+
+## heating, de, script failing
+script.cave_notify {"message": "Schlafzimmer soll kühlen, tut es aber nicht: Es ist nicht bestätigt, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt).", "notification_id": "cave_cooling_bedroom_heating", "title": "Kühlung"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer soll kühlen, tut es aber nicht: Es ist nicht bestätigt, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt).", "notification_id": "cave_cooling_bedroom_heating", "title": "Kühlung"}
+
+## sensor, de, script failing
+script.cave_notify {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Kühlung"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Kühlung"}
+
+## sensor and taken back, de, script failing
+script.cave_notify {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Kühlung"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Kühlung"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_sensor"}
+
+## care, de, script failing
+script.cave_notify {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Erledigt"}], "later": true, "message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Kühlung"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Kühlung"}
+
+## care and done, de, script failing
+script.cave_notify {"actions": [{"action": "CAVE_COOLING_CARE:bedroom|filter|1909130430", "title": "Erledigt"}], "later": true, "message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Kühlung"}
+log WARNING custom_components.cave_cooling: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Kühlung"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_care_filter"}
+
+## unreachable, en, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner (climate.unit) cannot be reached since 11:00. Nothing is sent to it meanwhile.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Cooling"}
+
+## reachable, en, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner (climate.unit) can be reached again. Cooling follows the rules again in a moment.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Cooling"}
+
+## stopped, en, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner stopped while the system was cooling, by itself or by a person. If nobody switched it off, its water tank may be full (P1 or EH44 on its display). The system leaves it off until 13:00, the next change of the schedule, or the resume button.", "notification_id": "cave_cooling_bedroom_stopped", "title": "Cooling"}
+
+## hand_cooling, en, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner cools by hand while the radiators are not confirmed off (it is not known whether the heating is switched off). It and the heating may work against each other.", "notification_id": "cave_cooling_bedroom_hand_cooling", "title": "Cooling"}
+
+## unresponsive, en, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner (climate.unit) did not confirm 3 commands in a row. The system tries again every 5 minutes.", "notification_id": "cave_cooling_bedroom_unresponsive", "title": "Cooling"}
+
+## thermostats, en, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer does not cool because of climate.radiator. Check the named thermostats: their batteries, whether they are paired, and whether the FRITZ!Box's own summer mode or the key lock refuses commands.", "notification_id": "cave_cooling_bedroom_thermostats", "title": "Cooling"}
+
+## heating, en, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer should cool but does not: the radiators are not confirmed off (it is not known whether the heating is switched off).", "notification_id": "cave_cooling_bedroom_heating", "title": "Cooling"}
+
+## sensor, en, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Cooling"}
+
+## sensor and taken back, en, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: the room sensor sensor.room is unavailable; the air conditioner's own reading decides meanwhile.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Cooling"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_sensor"}
+
+## care, en, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Cooling"}
+
+## care and done, en, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: the air conditioner was on for 10 hours since this count began. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Cooling"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_care_filter"}
+
+## unreachable, de, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist seit 11:00 Uhr nicht erreichbar. Solange wird nichts an sie gesendet.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Kühlung"}
+
+## reachable, de, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) ist wieder erreichbar. Die Kühlung folgt gleich wieder den Regeln.", "notification_id": "cave_cooling_bedroom_unreachable", "title": "Kühlung"}
+
+## stopped, de, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage hat während der Kühlung gestoppt, von selbst oder von Hand. Falls niemand sie ausgeschaltet hat, sieh nach dem Wassertank: Er ist vielleicht voll (P1 oder EH44 auf dem Display). Sie bleibt aus bis 13:00 Uhr, bis zum nächsten Wechsel im Zeitplan oder bis du „Kühlregeln fortsetzen“ drückst, je nachdem, was zuerst kommt.", "notification_id": "cave_cooling_bedroom_stopped", "title": "Kühlung"}
+
+## hand_cooling, de, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage kühlt, von Hand eingeschaltet, obwohl nicht bestätigt ist, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt). Sie und die Heizung arbeiten vielleicht gegeneinander.", "notification_id": "cave_cooling_bedroom_hand_cooling", "title": "Kühlung"}
+
+## unresponsive, de, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage (climate.unit) hat 3 Befehle hintereinander nicht bestätigt. Neuer Versuch alle 5 Min.", "notification_id": "cave_cooling_bedroom_unresponsive", "title": "Kühlung"}
+
+## thermostats, de, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer kühlt nicht wegen climate.radiator. Prüfe diese Thermostate: die Batterien, die Verbindung und ob der Sommermodus der FRITZ!Box oder die Tastensperre Befehle ablehnt.", "notification_id": "cave_cooling_bedroom_thermostats", "title": "Kühlung"}
+
+## heating, de, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer soll kühlen, tut es aber nicht: Es ist nicht bestätigt, dass die Heizkörper aus sind (ob die Heizung ausgeschaltet ist, ist nicht bekannt).", "notification_id": "cave_cooling_bedroom_heating", "title": "Kühlung"}
+
+## sensor, de, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Kühlung"}
+
+## sensor and taken back, de, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: Der Raumfühler sensor.room ist nicht erreichbar. Solange zählt der Messwert der Klimaanlage.", "notification_id": "cave_cooling_bedroom_sensor", "title": "Kühlung"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_sensor"}
+
+## care, de, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Kühlung"}
+
+## care and done, de, script missing
+log WARNING custom_components.cave_cooling: script.cave_notify does not exist: the message is shown in Home Assistant only
+persistent_notification.create {"message": "Schlafzimmer: Die Klimaanlage war seit Beginn der Zählung 10 Stunden an. Clean the filter.", "notification_id": "cave_cooling_bedroom_care_filter", "title": "Kühlung"}
+persistent_notification.dismiss {"notification_id": "cave_cooling_bedroom_care_filter"}

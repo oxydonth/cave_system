@@ -33,7 +33,6 @@ from .const import (
     IGNORE_LABEL,
     LOW_DEFAULT,
     LOW_HELPER,
-    NOTIFY_SCRIPT,
     STORAGE_KEY,
     STORAGE_VERSION,
     WATCH_LABEL,
@@ -52,9 +51,10 @@ from .forecast import (
     pending,
     to_data,
 )
-from .language import Joined, Said, current, written
+from .language import Joined, Said
 from .schema import BatteriesConfig, BatteryType, ConfigError, load_file
 from .stored import async_load, read_part
+from .telling import Note, send
 from .texts import say
 
 _LOGGER = logging.getLogger(__package__)
@@ -502,25 +502,8 @@ class BatteriesRuntime:
             soon=say("soon", items=Joined(items, between="; ")),
             buy=say("buy", list=Joined(pieces)) if pieces else "",
         )
-        language = current(self.hass)
         tag = f"{DOMAIN}_soon"
-        data = {
-            "title": written(say("title"), language),
-            "message": written(said, language),
-            "notification_id": tag,
-        }
-        try:
-            if self.hass.services.has_service("script", NOTIFY_SCRIPT):
-                await self.hass.services.async_call(
-                    "script", NOTIFY_SCRIPT, {**data, "tag": tag, "later": True}, blocking=True
-                )
-                return
-        except Exception as err:  # a notification never stops the rules
-            _LOGGER.warning("script.%s failed (%s)", NOTIFY_SCRIPT, err)
-        try:
-            await self.hass.services.async_call("persistent_notification", "create", data)
-        except Exception as err:  # said in the log only
-            _LOGGER.error("The message about the batteries could not be shown (%s)", err)
+        await send(self.hass, Note(say("title"), said, tag, tag=tag, later=True))
 
 
 def to_buy(batteries: list[Battery]) -> list[tuple[str, int]]:

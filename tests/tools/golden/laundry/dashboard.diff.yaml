@@ -1,0 +1,183 @@
+# The dashboard of this golden home: that of one_room with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: one_room
+changes:
+- after: 'rooms: section'
+  without:
+  - 'rooms: card markdown'
+  with:
+  - card:
+      type: tile
+      entity: sensor.cave_laundry_washing_machine
+      name: Waschmaschine
+      icon: mdi:washing-machine
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      icon_tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      hold_action:
+        action: none
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: sensor.cave_laundry_washing_machine
+          state:
+          - running
+          - done
+          - stopped
+        - condition: state
+          entity: binary_sensor.cave_laundry_washing_machine_problem
+          state: 'on'
+      grid_options:
+        columns: full
+  - card:
+      type: tile
+      entity: sensor.cave_laundry_keller
+      name: Trockner im Keller
+      icon: mdi:tumble-dryer
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      icon_tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      hold_action:
+        action: none
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: sensor.cave_laundry_keller
+          state:
+          - running
+          - done
+          - stopped
+        - condition: state
+          entity: binary_sensor.cave_laundry_keller_problem
+          state: 'on'
+      grid_options:
+        columns: full
+  - card:
+      type: markdown
+      content: |
+        **More** ›
+
+        Settings, laundry, temperatures and maintenance.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+- after: 'more: card tile number.cave_away_temperature'
+  without: []
+  with:
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: heading
+      heading: Laundry
+      icon: mdi:washing-machine
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_laundry_washing_machine_problem
+        show_state: true
+      - type: entity
+        entity: binary_sensor.cave_laundry_keller_problem
+        show_state: true
+  - card:
+      type: tile
+      entity: sensor.cave_laundry_washing_machine
+      name: Waschmaschine
+      icon: mdi:washing-machine
+      hold_action:
+        action: none
+  - card:
+      type: tile
+      entity: button.cave_laundry_washing_machine_emptied
+      name:
+        type: entity
+      icon: mdi:basket-check
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.cave_laundry_washing_machine_emptied
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.cave_laundry_washing_machine_emptied
+      hold_action:
+        action: none
+  - card:
+      type: tile
+      entity: sensor.cave_laundry_keller
+      name: Trockner im Keller
+      icon: mdi:tumble-dryer
+      hold_action:
+        action: none
+  - card:
+      type: tile
+      entity: button.cave_laundry_keller_emptied
+      name:
+        type: entity
+      icon: mdi:basket-check
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.cave_laundry_keller_emptied
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.cave_laundry_keller_emptied
+      hold_action:
+        action: none
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {% set words = {'idle': 'idle',
+          'running': 'running',
+          'done': 'done',
+          'stopped': 'stopped',
+          'unknown': 'unknown',
+          'unavailable': 'unavailable'} -%}
+        {% set s = states["sensor.cave_laundry_washing_machine"] -%}
+        - **Waschmaschine**: {{ cave_word(s.state, words) if s else 'not loaded' }}
+          {%- if s and s.attributes.since %} since {#
+          #}{{ cave_date(as_timestamp(s.attributes.since) | timestamp_custom('%H:%M')) }}
+          {%- endif %}
+          {%- if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}
+          {{- ' (' ~ cave_number(s.attributes.duration) ~ ' min' }}
+          {%- if s.attributes.energy is number %}{#
+          #}{{ ', ' ~ cave_number(s.attributes.energy) ~ ' kWh' }}
+          {%- endif %})
+          {%- endif %}
+        {% set s = states["sensor.cave_laundry_keller"] -%}
+        - **Trockner im Keller**: {{ cave_word(s.state, words) if s else 'not loaded' }}
+          {%- if s and s.attributes.since %} since {#
+          #}{{ cave_date(as_timestamp(s.attributes.since) | timestamp_custom('%H:%M')) }}
+          {%- endif %}
+          {%- if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}
+          {{- ' (' ~ cave_number(s.attributes.duration) ~ ' min' }}
+          {%- if s.attributes.energy is number %}{#
+          #}{{ ', ' ~ cave_number(s.attributes.energy) ~ ' kWh' }}
+          {%- endif %})
+          {%- endif %}

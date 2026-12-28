@@ -121,6 +121,25 @@ def test_the_text_is_folded_cut_and_made_plain() -> None:
     assert "www." not in text
 
 
+def test_a_cut_text_ends_in_a_sign_that_says_so() -> None:
+    assert plain_text("y" * 500) == "y" * 500
+    assert plain_text("y" * 501) == "y" * 499 + "\N{HORIZONTAL ELLIPSIS}"
+    assert plain_text("y" * 498, "zz") == "y" * 498 + "\N{HORIZONTAL ELLIPSIS}"
+
+
+def test_characters_that_do_not_show_vanish() -> None:
+    assert plain_text("Ge\N{SOFT HYPHEN}wit\N{ZERO WIDTH SPACE}ter") == "Gewitter"
+    assert plain_text("Ge\N{ZERO WIDTH SPACE} \N{RIGHT-TO-LEFT OVERRIDE} \nwitter") == "Ge witter"
+    assert plain_text("e" + "\u0301" * 5) == "e\u0301\u0301"
+
+
+def test_the_words_are_cleaned_then_cut_then_escaped() -> None:
+    # Cut after the escaping, a text would be shorter and could end in half an escape.
+    assert plain_text("*" * 501) == "\\*" * 499 + "\N{HORIZONTAL ELLIPSIS}"
+    # Cut before it is cleaned, what does not show would use up the room.
+    assert plain_text("\N{ZERO WIDTH SPACE}" * 600 + "Sturm") == "Sturm"
+
+
 def test_no_text_is_an_empty_text() -> None:
     assert plain_text(None, 5, "") == ""
 

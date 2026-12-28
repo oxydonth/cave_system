@@ -1,0 +1,971 @@
+# The dashboard of this golden home: that of every_feature with these changes.
+# tests/tools/golden_files.py; UPDATE_GOLDEN=1 writes it.
+against: every_feature
+changes:
+- after: 'rooms: section Who is home'
+  without:
+  - 'rooms: card markdown binary_sensor.cave_kitchen_problem'
+  with:
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set rooms = [
+          ["binary_sensor.cave_kitchen_problem", "Kitchen"],
+          ["binary_sensor.cave_study_problem", "Study"],
+          ["binary_sensor.cave_guest_room_problem", "Guest room"],
+        ] -%}
+        {% set ns = namespace(lines=[]) -%}
+        {% for entity, name in rooms -%}
+        {% set s = states(entity) -%}
+        {% if s == 'on' -%}
+        {% set said = namespace(texts=[]) -%}
+        {% for message in state_attr(entity, 'messages') or [] -%}
+        {% set m = namespace(text=message | string) -%}
+        {% for id in m.text | regex_findall('[a-z_]+\\.[a-z0-9_]+') | unique | sort(reverse=true) -%}
+        {% set m.text = m.text | replace(id, state_attr(id, 'friendly_name') or id) -%}
+        {% endfor -%}
+        {% set said.texts = said.texts + [cave_sentence(m.text)] -%}
+        {% endfor -%}
+        {% set ns.lines = ns.lines + [
+           '**' ~ cave_name(name) ~ '**: ' ~ (said.texts | join('; ')
+           if said.texts else 'needs attention')] -%}
+        {% elif s != 'off' -%}
+        {% set ns.lines = ns.lines + ['**' ~ cave_name(name) ~ '**: ' ~ cave_word(s, {'unknown': 'unknown',
+          'unavailable': 'unavailable'})] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% if is_state("automation.cave_notify_about_what_needs_attention", 'on') -%}
+        {% for sensor in ["sensor.cave_attention_battery", "sensor.cave_attention_unavailable"] -%}
+        {% set entries = state_attr(sensor, 'entries') -%}
+        {% if entries is mapping -%}
+        {% for entry in entries.values() | sort -%}
+        {% set ns.lines = ns.lines + [cave_sentence(entry)] -%}
+        {% endfor -%}
+        {% endif -%}
+        {% endfor -%}
+        {% endif -%}
+        {% if ns.lines -%}
+        <ha-alert alert-type="warning" title="Needs attention">
+
+        {% for line in ns.lines -%}
+        - {{ line }}
+        {% endfor %}
+        Tap here for the maintenance view.
+
+        </ha-alert>
+        {%- endif %}
+      entity_id:
+      - binary_sensor.cave_kitchen_problem
+      - binary_sensor.cave_study_problem
+      - binary_sensor.cave_guest_room_problem
+      - sensor.cave_attention_battery
+      - sensor.cave_attention_unavailable
+      - automation.cave_notify_about_what_needs_attention
+      show_empty: false
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/maintenance
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: binary_sensor.cave_kitchen_problem
+          state_not: 'off'
+        - condition: state
+          entity: binary_sensor.cave_study_problem
+          state_not: 'off'
+        - condition: state
+          entity: binary_sensor.cave_guest_room_problem
+          state_not: 'off'
+        - condition: numeric_state
+          entity: sensor.cave_attention_battery
+          above: 0
+        - condition: numeric_state
+          entity: sensor.cave_attention_unavailable
+          above: 0
+- after: 'rooms: card tile climate.cave_study'
+  without: []
+  with:
+  - card:
+      type: tile
+      entity: climate.cave_guest_room
+      name: Guest room
+      state_content:
+      - current_temperature
+      - reason
+      - temperature
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/room-guest_room
+      icon_tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+      grid_options:
+        columns: full
+  - card:
+      type: tile
+      entity: sensor.pantry_temperature
+      name: Pantry
+      grid_options:
+        columns: full
+- after: 'rooms: card heading Lamps'
+  without:
+  - 'rooms: card tile switch.kitchen_lamp'
+  - 'rooms: card tile light.hall_lamp'
+  - 'rooms: card tile input_button.cave_everything_off'
+  - 'rooms: card tile input_button.cave_good_night'
+  - 'rooms: card markdown #2'
+  - 'rooms: card markdown #3'
+  with:
+  - card:
+      type: tile
+      entity: switch.desk_lamp
+      name: Desk lamp
+      icon: mdi:lamp
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+      double_tap_action:
+        action: none
+  - card:
+      type: tile
+      entity: light.pantry_lamp
+      name: Pantry lamp
+      icon: mdi:lamp
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+      double_tap_action:
+        action: none
+  - card:
+      type: tile
+      entity: input_button.cave_everything_off
+      name: Everything off
+      icon: mdi:lightbulb-group-off
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.cave_everything_off
+        data: {}
+      icon_tap_action:
+        action: perform-action
+        perform_action: input_button.press
+        target:
+          entity_id: input_button.cave_everything_off
+        data: {}
+      hold_action:
+        action: none
+      grid_options:
+        columns: full
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set ns = namespace(on=[], lost=[]) -%}
+        {%- for entity, name, stays in [["switch.desk_lamp", "Desk lamp", false],
+          ["light.pantry_lamp", "Pantry lamp", false]] -%}
+        {%- if is_state(entity, 'on') -%}
+        {%- set ns.on = ns.on + [cave_name(name) ~ ' (stays on)' if stays else cave_name(name)] -%}
+        {%- elif not is_state(entity, 'off') -%}
+        {%- set ns.lost = ns.lost + [cave_name(name)] -%}
+        {%- endif -%}
+        {%- endfor -%}
+        {%- if ns.on %}On: {{ ns.on | join(', ') }}.
+        {%- elif ns.lost -%}
+        No reachable lamp is on.
+        {%- else %}No lamp is on.{% endif -%}
+        {%- if ns.lost %} Not reachable: {{
+          ns.lost | join(', ') }}.{% endif %}
+      text_only: true
+- after: 'rooms: section'
+  without:
+  - 'rooms: card tile cover.cave_garage_door'
+  - 'rooms: card tile climate.cave_cooling_study'
+  - 'rooms: card tile sensor.cave_laundry_washing_machine'
+  - 'rooms: card markdown #4'
+  - 'costs: view costs'
+  with:
+  - card:
+      type: markdown
+      content: |
+        **{{ "Door camera" }}**: {% if is_state("device_tracker.door_camera", 'not_home') -%}
+        not reachable
+        {%- elif is_state("switch.door_detection", 'on') and
+        is_state("event.door_camera_motion", 'unavailable') -%}
+        reports nothing
+        {%- elif is_state("switch.door_detection", 'on') -%}
+        watching
+        {%- elif is_state("switch.door_detection", 'off') and
+        is_state('input_boolean.cave_camera_pause', 'on') -%}
+        paused
+        {%- elif is_state("switch.door_detection", 'off') -%}
+        not watching
+        {%- else -%}
+        not reachable
+        {%- endif %}
+
+        Tap for the live picture.
+      tap_action:
+        action: more-info
+        entity: camera.door_camera_live_view
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: binary_sensor.cave_home_occupied
+          state: 'off'
+        - condition: state
+          entity: switch.door_detection
+          state: 'on'
+  - card:
+      type: markdown
+      content: |
+        **{{ "Cellar camera" }}**: {% if is_state("switch.cellar_detection", 'on') and
+        is_state("event.cellar_camera_motion", 'unavailable') -%}
+        reports nothing
+        {%- elif is_state("switch.cellar_detection", 'on') -%}
+        watching
+        {%- elif is_state("switch.cellar_detection", 'off') and
+        is_state('input_boolean.cave_camera_pause', 'on') -%}
+        paused
+        {%- elif is_state("switch.cellar_detection", 'off') -%}
+        not watching
+        {%- else -%}
+        not reachable
+        {%- endif %}
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: binary_sensor.cave_home_occupied
+          state: 'off'
+        - condition: state
+          entity: switch.cellar_detection
+          state: 'on'
+- after: 'costs: section Enter a reading'
+  without:
+  - 'costs: card heading Enter a reading'
+  - 'costs: card markdown'
+  - 'costs: card entities select.cave_costs_reading_radiator'
+  - 'costs: section Allocators'
+  - 'costs: card heading Allocators'
+  - 'costs: card markdown sensor.cave_costs_kitchen_wall_reading'
+  - 'costs: card markdown #2'
+  - 'costs: section Units'
+  - 'costs: card heading Units'
+  - 'costs: card markdown sensor.cave_costs_home_units_last_month'
+  - 'costs: card statistics-graph Units read per month'
+  - 'costs: card statistic cave_costs:kitchen_wall_units'
+  - 'costs: card statistic cave_costs:study_wall_units'
+  - 'costs: section Two weeks'
+  - 'costs: card heading Two weeks'
+  - 'costs: card entities date.cave_costs_week_a'
+  - 'costs: card markdown sensor.cave_costs_week_comparison'
+  - 'costs: section Euros'
+  - 'costs: card heading Euros'
+  - 'costs: card markdown sensor.cave_costs_home_cost_last_month'
+  - 'costs: section Days and weeks'
+  - 'costs: card heading Days and weeks'
+  - 'costs: card markdown sensor.cave_costs_home_units_today'
+  - 'costs: section Calculator'
+  - 'costs: card heading Calculator'
+  - 'costs: card markdown #3'
+  - 'costs: card entities select.cave_costs_calculator_room'
+  - 'costs: card markdown sensor.cave_costs_calculator'
+  - 'costs: section Bills'
+  - 'costs: card heading Bills'
+  - 'costs: card markdown sensor.cave_costs_bill_check'
+  with:
+  - card:
+      type: tile
+      entity: sensor.cave_laundry_dryer
+      name: Dryer
+      icon: mdi:tumble-dryer
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      icon_tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      hold_action:
+        action: none
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: sensor.cave_laundry_dryer
+          state:
+          - running
+          - done
+          - stopped
+        - condition: state
+          entity: binary_sensor.cave_laundry_dryer_problem
+          state: 'on'
+      grid_options:
+        columns: full
+  - card:
+      type: markdown
+      content: |
+        **More** ›
+
+        Settings, laundry, cameras, temperatures and maintenance.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+  - view:
+      title: Plan
+      path: plan
+      icon: mdi:floor-plan
+      type: sections
+      max_columns: 4
+      sections: []
+  - section:
+      type: grid
+      column_span: 4
+      cards: []
+  - card:
+      type: custom:cave-plan-card
+      language: en
+      floors:
+      - name: Ground floor
+        view_box:
+        - 0
+        - 0
+        - 1000
+        - 800
+        rooms:
+        - name: Kitchen
+          temperature: sensor.cave_kitchen_temperature
+          humidity: sensor.kitchen_humidity
+          climate: climate.cave_kitchen
+          page: /cave-heating/room-kitchen
+          shape:
+            rect:
+            - 20
+            - 20
+            - 400
+            - 300
+          label_box:
+          - 20
+          - 20
+          - 400
+          - 160
+        - name: Study
+          temperature: sensor.cave_study_temperature
+          climate: climate.cave_study
+          page: /cave-heating/room-study
+          shape:
+            polygon:
+            - - 420
+              - 20
+            - - 700
+              - 20
+            - - 700
+              - 320
+            - - 520
+              - 320
+            - - 520
+              - 180
+            - - 420
+              - 180
+        - name: Pantry
+          temperature: sensor.pantry_temperature
+          shape:
+            rect:
+            - 20
+            - 320
+            - 200.5
+            - 160
+        - name: Store|room
+          shape:
+            rect:
+            - 220.5
+            - 320
+            - 199.5
+            - 160
+        outside:
+        - shape:
+            rect:
+            - 700
+            - 20
+            - 280
+            - 300
+          label: Neighbour
+        lamps:
+        - entity: switch.desk_lamp
+          name: Desk lamp
+          at:
+          - 650
+          - 260
+        - entity: light.pantry_lamp
+          name: Pantry lamp
+          at:
+          - 60
+          - 440
+        machines:
+        - entity: sensor.cave_laundry_dryer
+          name: Dryer
+          icon: mdi:tumble-dryer
+          at:
+          - 330
+          - 420
+        cameras:
+        - name: Door camera
+          at:
+          - 600
+          - 60
+          live: camera.door_camera_live_view
+          states:
+          - state: not_reachable
+            word: not reachable
+            when:
+            - - device_tracker.door_camera
+              - not_home
+          - state: reports_nothing
+            word: reports nothing
+            when:
+            - - switch.door_detection
+              - 'on'
+            - - event.door_camera_motion
+              - unavailable
+          - state: watching
+            word: watching
+            when:
+            - - switch.door_detection
+              - 'on'
+          - state: paused
+            word: paused
+            when:
+            - - switch.door_detection
+              - 'off'
+            - - input_boolean.cave_camera_pause
+              - 'on'
+          - state: not_watching
+            word: not watching
+            when:
+            - - switch.door_detection
+              - 'off'
+          - state: not_reachable
+            word: not reachable
+        labels:
+        - at:
+          - 60
+          - 560
+          text: Entrance
+        arrows:
+        - points:
+          - - 60
+            - 640
+          - - 60
+            - 560
+        walls_open:
+        - - - 420
+            - 40
+          - - 420
+            - 120
+        curtains:
+        - - - 60
+            - 320
+          - - 200
+            - 320
+      - name: Cellar
+        view_box:
+        - 0
+        - 0
+        - 600
+        - 400
+        rooms:
+        - name: Guest room
+          temperature: sensor.cave_guest_room_temperature
+          climate: climate.cave_guest_room
+          page: /cave-heating/room-guest_room
+          switch:
+            entity: input_boolean.guest_mode
+            at:
+            - 450
+            - 200
+          shape:
+            rect:
+            - 20
+            - 20
+            - 560
+            - 360
+          label_box:
+          - 20
+          - 20
+          - 300
+          - 360
+        cameras:
+        - name: Cellar camera
+          at:
+          - 450
+          - 80
+          states:
+          - state: reports_nothing
+            word: reports nothing
+            when:
+            - - switch.cellar_detection
+              - 'on'
+            - - event.cellar_camera_motion
+              - unavailable
+          - state: watching
+            word: watching
+            when:
+            - - switch.cellar_detection
+              - 'on'
+          - state: paused
+            word: paused
+            when:
+            - - switch.cellar_detection
+              - 'off'
+            - - input_boolean.cave_camera_pause
+              - 'on'
+          - state: not_watching
+            word: not watching
+            when:
+            - - switch.cellar_detection
+              - 'off'
+          - state: not_reachable
+            word: not reachable
+      people:
+      - entity: device_tracker.phone
+      weather: weather.cave_outdoor
+      outdoor_temperature: sensor.cave_outdoor_temperature
+      outdoor_humidity: sensor.garden_humidity
+      grid_options:
+        columns: full
+  - card:
+      type: map
+      entities:
+      - device_tracker.phone
+      - zone.home
+      default_zoom: 14
+      theme_mode: auto
+      grid_options:
+        columns: full
+- after: 'more: section Week plan'
+  without:
+  - 'more: card heading Week plan'
+  - 'more: card markdown sensor.cave_kitchen_reason'
+  with:
+  - card:
+      type: heading
+      heading: Laundry
+      icon: mdi:washing-machine
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_laundry_dryer_problem
+        show_state: true
+  - card:
+      type: tile
+      entity: sensor.cave_laundry_dryer
+      name: Dryer
+      icon: mdi:tumble-dryer
+      hold_action:
+        action: none
+  - card:
+      type: tile
+      entity: button.cave_laundry_dryer_emptied
+      name:
+        type: entity
+      icon: mdi:basket-check
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.cave_laundry_dryer_emptied
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.cave_laundry_dryer_emptied
+      hold_action:
+        action: none
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_number(value) -%}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_date(value, style='as_is') -%}
+        {%- if style == 'clock' %}{{ value.strftime('%H:%M') }}
+        {%- elif style == 'long' %}{{ value.day ~ ' ' ~ value.strftime('%B %Y, %H:%M') }}
+        {%- elif style == 'day_month' %}{{ value.day ~ ' ' ~ value.strftime('%B') }}
+        {%- elif style == 'weekday' %}{{ value.strftime('%a %d.%m.') }}
+        {%- else %}{{ {'unknown': 'unknown',
+          'unavailable': 'unavailable'}.get(value | string, value) }}
+        {%- endif -%}
+        {%- endmacro -%}
+        {% set words = {'idle': 'idle',
+          'running': 'running',
+          'done': 'done',
+          'stopped': 'stopped',
+          'unknown': 'unknown',
+          'unavailable': 'unavailable'} -%}
+        {% set s = states["sensor.cave_laundry_dryer"] -%}
+        - **Dryer**: {{ cave_word(s.state, words) if s else 'not loaded' }}
+          {%- if s and s.attributes.since %} since {#
+          #}{{ cave_date(as_timestamp(s.attributes.since) | timestamp_custom('%H:%M')) }}
+          {%- endif %}
+          {%- if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}
+          {{- ' (' ~ cave_number(s.attributes.duration) ~ ' min' }}
+          {%- if s.attributes.energy is number %}{#
+          #}{{ ', ' ~ cave_number(s.attributes.energy) ~ ' kWh' }}
+          {%- endif %})
+          {%- endif %}
+- after: 'more: section Garage door'
+  without:
+  - 'more: card heading Garage door'
+  - 'more: card markdown #2'
+  - 'more: card tile cover.cave_garage_door'
+  - 'more: card tile cover.cave_garage_door #2'
+  - 'more: card tile button.cave_garage_clear_problem'
+  - 'more: card markdown #3'
+  with:
+  - card:
+      type: heading
+      heading: Cameras
+      icon: mdi:cctv
+  - card:
+      type: markdown
+      content: |
+        **{{ "Door camera" }}**: {% if is_state("device_tracker.door_camera", 'not_home') -%}
+        not reachable
+        {%- elif is_state("switch.door_detection", 'on') and
+        is_state("event.door_camera_motion", 'unavailable') -%}
+        reports nothing
+        {%- elif is_state("switch.door_detection", 'on') -%}
+        watching
+        {%- elif is_state("switch.door_detection", 'off') and
+        is_state('input_boolean.cave_camera_pause', 'on') -%}
+        paused
+        {%- elif is_state("switch.door_detection", 'off') -%}
+        not watching
+        {%- else -%}
+        not reachable
+        {%- endif %}
+
+        Tap for the live picture.
+      tap_action:
+        action: more-info
+        entity: camera.door_camera_live_view
+  - card:
+      type: markdown
+      content: |
+        **{{ "Cellar camera" }}**: {% if is_state("switch.cellar_detection", 'on') and
+        is_state("event.cellar_camera_motion", 'unavailable') -%}
+        reports nothing
+        {%- elif is_state("switch.cellar_detection", 'on') -%}
+        watching
+        {%- elif is_state("switch.cellar_detection", 'off') and
+        is_state('input_boolean.cave_camera_pause', 'on') -%}
+        paused
+        {%- elif is_state("switch.cellar_detection", 'off') -%}
+        not watching
+        {%- else -%}
+        not reachable
+        {%- endif %}
+  - card:
+      type: tile
+      entity: input_boolean.cave_camera_pause
+      name: Camera paused
+      icon: mdi:cctv-off
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+      double_tap_action:
+        action: none
+      grid_options:
+        columns: full
+  - card:
+      type: markdown
+      content: |-
+        Not an alarm system: without power, internet or the camera maker's servers it sees {#
+        #}nothing and says nothing.
+      text_only: true
+- after: 'more: section Cooling: Study'
+  without:
+  - 'more: card heading Cooling: Study'
+  - 'more: card thermostat climate.cave_cooling_study'
+  - 'more: card markdown #4'
+  - 'more: card entities sensor.cave_cooling_study_reason'
+  - 'more: section Laundry'
+  - 'more: card heading Laundry'
+  - 'more: card tile sensor.cave_laundry_washing_machine'
+  - 'more: card tile button.cave_laundry_washing_machine_emptied'
+  - 'more: card markdown #5'
+  - 'more: section #2'
+  - 'more: card history-graph Temperatures, 24 hours'
+  with:
+  - card:
+      type: history-graph
+      title: Temperatures, 24 hours
+      hours_to_show: 24
+      entities:
+      - sensor.cave_kitchen_temperature
+      - sensor.cave_study_temperature
+      - sensor.cave_guest_room_temperature
+      - sensor.pantry_temperature
+      - sensor.cave_outdoor_temperature
+- after: 'maintenance: card heading Rooms needing attention'
+  without:
+  - 'maintenance: card markdown binary_sensor.cave_kitchen_problem'
+  with:
+  - card:
+      type: markdown
+      content: |
+        {%- macro cave_word(value, words) -%}{{ words.get(value | string, value) }}{%- endmacro -%}
+        {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
+          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
+          "\\\\\\1") }}{%- endmacro -%}
+        {% set rooms = [
+          ["binary_sensor.cave_kitchen_problem", "Kitchen"],
+          ["binary_sensor.cave_study_problem", "Study"],
+          ["binary_sensor.cave_guest_room_problem", "Guest room"],
+        ] -%}
+        {% set words = {'ok': 'ok',
+          'pending': 'pending',
+          'unresponsive': 'unresponsive',
+          'blocked': 'blocked',
+          'held': 'held',
+          'unavailable': 'unavailable',
+          'missing': 'missing'} -%}
+        {% set ns = namespace(shown=0) -%}
+        {% for entity, name in rooms -%}
+        {% set s = states(entity) -%}
+        {% if s != 'off' -%}
+        {% set ns.shown = ns.shown + 1 -%}
+        {% if s == 'on' -%}
+        **{{ cave_name(name) }}**: needs attention
+        {% for message in state_attr(entity, 'messages') or [] -%}
+        - {{ cave_sentence(message) }}
+        {% endfor -%}
+        {% for thermostat, status in (state_attr(entity, 'thermostats') or {}).items() -%}
+        - {{ cave_name(thermostat) }}: {{ cave_word(status, words) }}
+        {% endfor -%}
+        {% else -%}
+        **{{ cave_name(name) }}**: {{ cave_word(s, {'unknown': 'unknown',
+          'unavailable': 'unavailable'}) }}
+        {% endif -%}
+        {{ "\n" }}{% endif -%}
+        {% endfor -%}
+        {% if ns.shown == 0 -%}
+        All rooms are ok.
+        {% endif -%}
+      entity_id:
+      - binary_sensor.cave_kitchen_problem
+      - binary_sensor.cave_study_problem
+      - binary_sensor.cave_guest_room_problem
+- after: 'maintenance: card heading Thermostat link losses, 7 days'
+  without:
+  - 'maintenance: card entities sensor.cave_kitchen_link_losses'
+  with:
+  - card:
+      type: entities
+      entities:
+      - entity: sensor.cave_kitchen_link_losses
+        name: Kitchen
+      - entity: sensor.cave_study_link_losses
+        name: Study
+      - entity: sensor.cave_guest_room_link_losses
+        name: Guest room
+- after: 'room-kitchen: card thermostat climate.cave_kitchen'
+  without:
+  - 'room-kitchen: card entities sensor.cave_kitchen_reason'
+  - 'room-kitchen: card history-graph climate.cave_kitchen'
+  - 'room-kitchen: section Lamps'
+  - 'room-kitchen: card heading Lamps'
+  - 'room-kitchen: card tile switch.kitchen_lamp'
+  with:
+  - card:
+      type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_kitchen_reason
+        name:
+          type: entity
+      - entity: binary_sensor.cave_kitchen_window_open
+        name:
+          type: entity
+      - entity: number.cave_kitchen_comfort_temperature
+        name:
+          type: entity
+      - entity: number.cave_kitchen_eco_temperature
+        name:
+          type: entity
+      - entity: button.cave_kitchen_resume_schedule
+        name:
+          type: entity
+      - entity: binary_sensor.kitchen_window
+        name: Window contact
+  - card:
+      type: history-graph
+      hours_to_show: 24
+      entities:
+      - climate.cave_kitchen
+      - sensor.kitchen_humidity
+- after: 'room-kitchen: card entities'
+  without:
+  - 'room-kitchen: card heading Week plan'
+  - 'room-kitchen: card markdown sensor.cave_kitchen_reason'
+  with: []
+- after: 'room-study: section Warm up now'
+  without: []
+  with:
+  - card:
+      type: heading
+      heading: Lamps
+      icon: mdi:lamp
+  - card:
+      type: tile
+      entity: switch.desk_lamp
+      name: Desk lamp
+      icon: mdi:lamp
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+      double_tap_action:
+        action: none
+  - section:
+      type: grid
+      cards: []
+- after: 'room-study: card entities'
+  without: []
+  with:
+  - view:
+      title: Guest room
+      path: room-guest_room
+      subview: true
+      back_path: /cave-heating/rooms
+      type: sections
+      sections: []
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: heading
+      heading: Guest room
+      icon: mdi:radiator
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_guest_room_problem
+        show_state: true
+  - card:
+      type: thermostat
+      entity: climate.cave_guest_room
+      features:
+      - type: climate-hvac-modes
+        style: icons
+      - type: climate-preset-modes
+        style: dropdown
+  - card:
+      type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_guest_room_reason
+        name:
+          type: entity
+      - entity: number.cave_guest_room_comfort_temperature
+        name:
+          type: entity
+      - entity: number.cave_guest_room_eco_temperature
+        name:
+          type: entity
+      - entity: button.cave_guest_room_resume_schedule
+        name:
+          type: entity
+      - input_boolean.guest_mode
+  - card:
+      type: history-graph
+      hours_to_show: 24
+      entities:
+      - climate.cave_guest_room
+  - section:
+      type: grid
+      cards: []
+  - card:
+      type: heading
+      heading: Warm up now
+      icon: mdi:fire
+  - card:
+      type: entities
+      show_header_toggle: false
+      entities:
+      - type: buttons
+        entities:
+        - entity: climate.cave_guest_room
+          name: 30 min
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_guest_room
+            data:
+              duration: 00:30:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_guest_room
+          name: 1 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_guest_room
+            data:
+              duration: 01:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_guest_room
+          name: 2 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_guest_room
+            data:
+              duration: 02:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none

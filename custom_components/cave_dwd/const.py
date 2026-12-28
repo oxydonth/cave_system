@@ -30,5 +30,3 @@ CURRENT_NAME: Final = "sensor.dwd_current"
 ADVANCE_NAME: Final = "sensor.dwd_advance"
 
 OPEN_WINDOWS: Final = "sensor.cave_open_windows"
-NOTIFY_SCRIPT: Final = "cave_notify"
-CLEAR_SCRIPT: Final = "cave_notify_clear"

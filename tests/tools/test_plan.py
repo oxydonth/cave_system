@@ -2,8 +2,8 @@
 generator makes of the file.
 
 The golden home ``plan`` has invented rooms on two floors (a guest room, a room without a
-thermostat, a room with only a name), lamps, a dryer, two cameras and a neighbour's shape; its
-``dashboard.yaml`` and ``wall.yaml`` are compared byte for byte by ``test_render_dashboard.py``.
+thermostat, a room with only a name), lamps, a dryer, two cameras and a neighbour's shape. Its
+dashboards are compared byte for byte by ``test_golden.py``.
 No real geometry is in the repository. These tests do not use Home Assistant.
 """
 

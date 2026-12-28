@@ -2,11 +2,8 @@
 generator writes them (concept sections 18.3 and 18.4).
 
 The golden home ``golden/lamps`` holds the input (``heating.yaml``, ``lamps.yaml``) and the
-expected output: the dashboard (``dashboard.yaml``, checked with the other golden homes in
-``test_render_dashboard.py``) and the automations (``automations.yaml``, here). After changing
-the generator on purpose, rewrite them and review the diff in Git::
-
-    UPDATE_GOLDEN=1 uv run pytest tests/tools/test_lamps.py tests/tools/test_render_dashboard.py
+expected output (the dashboard and ``automations.yaml``), compared by ``test_golden.py``
+(``golden_files.py`` says how they are stored and rewritten).
 
 Whether Home Assistant accepts the automations and what they do there is shown in
 ``tests/devices/test_lamp_rules.py``. These tests do not use Home Assistant.
@@ -21,9 +18,10 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.golden_files import golden_dashboard
 from tests.tools.parts import room_pages, start_cards
 from tools import lamps
-from tools.render_dashboard import automation_files, main, render_file, write_automations
+from tools.render_dashboard import main, render_file, write_automations
 
 GOLDEN = Path(__file__).parent / "golden"
 HOME = GOLDEN / "lamps"
@@ -387,17 +385,6 @@ def test_the_validator_does_not_import_the_integration_or_home_assistant() -> No
 
 
 # ------------------------------------------------------------------------ rule B3's automations
-def test_the_automations_are_the_reviewed_ones() -> None:
-    """The golden home: what Home Assistant gets, byte for byte."""
-    [(name, actual)] = automation_files(HOME / "heating.yaml", HOME / "lamps.yaml").items()
-    golden = HOME / "automations.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-
-    assert name == "lamps.yaml"
-    assert actual == golden.read_text(encoding="utf-8")
-
-
 def built(data: dict[str, Any], home: lamps.Heating | None = None) -> list[dict[str, Any]]:
     """B3's automations and those of dusk, without the buttons' (test_good_night.py)."""
     parsed = lamps.parse(data, home or heating())
@@ -560,7 +547,7 @@ def test_with_lamps_the_generator_writes_the_dashboard_and_the_automations(tmp_p
     assert sorted(path.name for path in directory.iterdir()) == ["lamps.yaml"]
     assert (directory / "lamps.yaml").read_text() == (HOME / "automations.yaml").read_text()
     assert (directory / "lamps.yaml").stat().st_mode & 0o777 == 0o644
-    assert (tmp_path / "dashboard.yaml").read_text() == (HOME / "dashboard.yaml").read_text()
+    assert (tmp_path / "dashboard.yaml").read_text() == golden_dashboard("lamps")
 
 
 def test_without_lamps_no_directory_is_made_and_nothing_written(tmp_path: Path) -> None:
@@ -745,19 +732,6 @@ DUSK = {"minutes_from_sunset": -30, "off_at": "22:00"}
 
 def at_dusk(**dusk: Any) -> dict[str, Any]:
     return one(dusk=dusk)
-
-
-def test_the_dusk_automations_are_the_reviewed_ones() -> None:
-    """The golden home: B3's two automations, then one per lamp with dusk, byte for byte."""
-    [(name, actual)] = automation_files(
-        DUSK_HOME / "heating.yaml", DUSK_HOME / "lamps.yaml"
-    ).items()
-    golden = DUSK_HOME / "automations.yaml"
-    if os.environ.get("UPDATE_GOLDEN"):
-        golden.write_text(actual, encoding="utf-8")
-
-    assert name == "lamps.yaml"
-    assert actual == golden.read_text(encoding="utf-8")
 
 
 def test_dusk_is_read_with_its_default() -> None:
