@@ -653,6 +653,47 @@ async def test_the_change_to_damp_is_told_and_an_open_window_too(
     assert len(notes.of(DAMP_ID)) == 2
 
 
+async def test_what_waits_to_be_told_is_dropped_when_the_switch_goes_off(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The air outside turns damp at night, when nothing is told, and the cellar's sensor falls
+    silent. The switch goes off and on before the morning: the change is not told any more."""
+
+    async def night(day: int) -> None:
+        simulated.values[CELLAR_H] = "70"
+        simulated.values[OUTDOOR_H] = "10"
+        await simulated.to(day, 22)
+        simulated.values[OUTDOOR_H] = "60"
+        await simulated.to(day + 1, 2)
+        assert home.state(DAMP).state == "on"
+        simulated.values[CELLAR_H] = None
+        home.set(CELLAR_H, "unavailable")
+        await home.settle()
+
+    async def morning(day: int) -> list[str]:
+        simulated.values[CELLAR_H] = "70"
+        await simulated.to(day, 9)
+        return texts(notes.of(DAMP_ID))
+
+    simulated = await started(home, freezer, **{OUTDOOR_T: "28.0"})
+    await night(12)
+    for service in ("turn_off", "turn_on"):
+        await hass.services.async_call("switch", service, {"entity_id": SWITCH}, blocking=True)
+    assert await morning(13) == []
+    await night(13)
+    assert len(await morning(14)) == 1, "left on, it waits for the morning"
+
+
+async def test_a_hint_cannot_wait_for_the_quiet_hours(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The windows are to be opened now: no hint carries ``later``."""
+    simulated = await started(home, freezer)
+    await cool_evening(simulated)
+    (sent,) = notes.of(HINT_ID)
+    assert "later" not in sent
+
+
 async def test_without_the_outdoor_humidity_nothing_about_damp_is_sent(
     home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
 ) -> None:

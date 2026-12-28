@@ -23,6 +23,7 @@ from homeassistant.helpers import issue_registry as ir
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
+from custom_components.cave_heating.logic import HomeMode
 from custom_components.cave_heating.summer import Season
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 from tests.cave_heating.test_holiday_ha import add_calendar, event
@@ -376,6 +377,31 @@ async def test_away_is_refused_by_the_select_and_the_service_while_it_is_on(
     assert home.state(MODE).state == "auto"
     await select(hass, "off")  # off stays possible
     assert home.state(MODE).state == "off"
+
+
+async def test_the_refused_away_changes_nothing(hass: HomeAssistant, home: FakeHome) -> None:
+    """Neither the mode the controller has nor what was set by hand in a room."""
+    await started(home, guest="on")
+    for domain, service, name, data in (
+        ("climate", "set_temperature", "living_room", {"temperature": 23}),
+        ("cave_heating", "boost", "living_room", {}),
+        ("climate", "set_temperature", "bedroom", {"temperature": 22}),
+    ):
+        await hass.services.async_call(
+            domain, service, {"entity_id": f"climate.cave_{name}"} | data, blocking=True
+        )
+    await home.settle()
+    runtime = home.runtime()
+    before = runtime._serialize()
+    shown = {state.entity_id: state for state in hass.states.async_all()}
+    with pytest.raises(ServiceValidationError):
+        await select(hass, "away")
+    assert runtime.home_mode is HomeMode.AUTO
+    assert runtime._serialize() == before
+    runtime.evaluate()  # what the refusal had changed would show now
+    await home.settle()
+    assert (reason(home), reason(home, "bedroom")) == ("boost", "override")
+    assert {state.entity_id: state for state in hass.states.async_all()} == shown
 
 
 async def test_switched_on_in_a_home_that_is_away_it_is_auto_as_after_back_home(

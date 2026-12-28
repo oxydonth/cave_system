@@ -168,6 +168,33 @@ async def test_the_entities_show_a_slow_room_and_it_is_told_with_its_page(
     assert note["later"] is True, "found over weeks: it can wait"
 
 
+async def test_its_messages_go_out_without_a_write_of_the_state_file(
+    hass: HomeAssistant,
+    home: FakeHome,
+    calls: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No day of the check is in the state file, so there is nothing to write first."""
+    await started(hass, home, heating({}))
+    runtime = home.runtime()
+    written: list[int] = []
+    save = runtime._store.async_save
+
+    async def saved(data: dict[str, Any]) -> None:
+        await save(data)
+        written.append(len(calls))
+
+    monkeypatch.setattr(runtime._store, "async_save", saved)
+    message = Message(NOHEAT_KEY, say("radiator_title"), say("radiator_building"))
+    runtime._radiator._tell(message, ())
+    await home.settle()
+    assert len(calls) == 1
+    assert written == []
+    runtime.send(message)
+    await home.settle()
+    assert (len(calls), written) == (2, [1]), "a message of another feature is stored first"
+
+
 async def test_no_heat_and_its_end_come_at_once_the_building_can_wait(
     hass: HomeAssistant, home: FakeHome, calls: list[dict[str, Any]]
 ) -> None:
