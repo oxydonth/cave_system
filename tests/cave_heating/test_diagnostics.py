@@ -22,6 +22,7 @@ from custom_components.cave_heating.builtin_features import (
 )
 from custom_components.cave_heating.days_off import DaysOffConfig
 from custom_components.cave_heating.features import Feature
+from custom_components.cave_heating.home_features import OutdoorFeature, SummerFeature
 from custom_components.cave_heating.preheat import Result
 from custom_components.cave_heating.room_features import PreheatFeature
 from custom_components.cave_heating.schema import HeatingConfig
@@ -422,6 +423,35 @@ def test_a_part_with_the_rooms_or_the_warm_ups_that_is_none_is_left_out(
 ) -> None:
     assert get(redacted(put(state(), path, "2030-01-08")), path) == REDACTED
     assert get(redacted(put(state(), path, None)), path) is None
+
+
+def test_the_outdoor_temperature_and_the_summer_mode_show_what_they_have_named() -> None:
+    """The present value is a number and is shown as it is; of the two parts, and of each day the
+    summer mode judged, a new key is not seen until it is named."""
+    outdoor = object.__new__(OutdoorFeature)
+    shown = partial(outdoor.download, config=HeatingConfig())
+    assert (shown("outdoor_temperature", 4.5), shown("outdoor_temperature", None)) == (4.5, None)
+    day = {"day_start": "2030-01-08T00:00:00+01:00", "weighted": 9.5, "covered": 7200.0}
+    at = {"at": "2030-01-08T02:00:00+01:00"}
+    assert shown("summer_day", {**day, **at, "new": 1}) == {**day, **at, "new": REDACTED}
+
+    summer = object.__new__(SummerFeature)
+    shown = partial(summer.download, "summer", config=HeatingConfig())
+    judged = {"start": "2030-01-07T00:00:00+01:00", "label": "2030-01-07", "hours": 24.0}
+    judged |= {"length_hours": 24.0, "mean": 3.5}
+    kept: dict[str, Any] = dict.fromkeys(("since", "last_known", "warm", "cold", "missing"))
+    kept |= {"season": "heating", "weather_missing": False}
+    assert shown({**kept, "days": [judged, judged], "new": 1}) == {
+        **kept,
+        "days": [judged, judged],
+        "new": REDACTED,
+    }
+    assert shown({"days": [{**judged, "new": 1}, "new"]}) == {
+        "days": [{**judged, "new": REDACTED}, REDACTED]
+    }
+    assert shown({"days": "new"}) == {"days": REDACTED}, "it is a list"
+    assert shown({"days": []}) == {"days": []}
+    assert (shown({}), shown(None)) == ({}, None)
 
 
 @pytest.mark.parametrize("key", [path[1] for path in LEFT_OUT if path[0] == "holiday"])

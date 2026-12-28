@@ -43,8 +43,6 @@ AFTER_SUCCESS: Final = "what follows its evaluation"
 # A feature by its name in the code (``Feature.name``), and the words the owner knows it by, for
 # those that do not say them in their class yet (``Feature.words``, work package 118).
 WORDS: Final[dict[str, str]] = {
-    "the outdoor temperature": "failing_outdoor",
-    "the summer mode": "failing_summer",
     "the presence": "failing_presence",
     "the insights": "failing_insights",
     "the book of days": "failing_book",

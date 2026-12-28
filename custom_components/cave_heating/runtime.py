@@ -215,10 +215,6 @@ _FEED_STEP: Final = 0.1
 _NOT_WRITABLE: Final = "unavailable"
 # The unique ID Zigbee2MQTT gives a device's last_seen sensor.
 _LAST_SEEN_UNIQUE_ID: Final = re.compile(r"(0x[0-9a-f]{16})_last_seen_(.+)")
-# The home's entities that exist only while heating.yaml configures them (concept section 5.7):
-# key -> the configuration that makes it exist. The key is the entity's unique ID after home_.
-OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
-SEASON: Final = "season"
 # Entities of the home that an earlier release had and this one does not: removed from the
 # registry at the start. Work package 107: the warm-up takes each room to its own comfort.
 RETIRED_ENTITIES: Final = (("number", "holiday_warmup_temperature"),)
@@ -242,12 +238,6 @@ HOME_ENTITIES: Final = (
         wanted=lambda config: bool(window_sources(config)),
     ),
 )
-# The platform of each of the home's entities that exist only while heating.yaml configures them
-# and that no feature declares yet (work package 118).
-HOME_EXTRA_DOMAINS: Final = {
-    OUTDOOR_TEMPERATURE: "sensor",
-    SEASON: "sensor",
-}
 # Work package 48: the state file's record of the range each thermostat reported last.
 THERMOSTAT_RANGES: Final = "thermostat_ranges"
 # Concept section 5.13: the second attribute of a room's sensor correction.
@@ -501,8 +491,6 @@ class HeatingRuntime:
         self._started = False
         self._running = False
         self._saved: dict[str, Any] | None = None
-        self._home_adders: list[Callable[[set[str]], None]] = []
-        self.home_extras: set[str] = set()
         # Work package 118: what adds the declared entities of a platform, and the ones added.
         self._declared_adders: dict[Platform, DeclaredAdder] = {}
         self.declared_added: set[tuple[Platform, str]] = set()
@@ -1084,10 +1072,6 @@ class HeatingRuntime:
             self.update_devices()
             for adder in self._room_adders:
                 adder(added)
-        if self._home_adders:
-            extras = self.wanted_home_extras() - self.home_extras
-            for home_adder in self._home_adders:
-                home_adder(extras)
         for platform in self._declared_adders:
             self._add_declared(platform)
         if self._insight_adders:
@@ -1204,20 +1188,6 @@ class HeatingRuntime:
         """The sensor platform adds the insights sensors that a reload asks for through this."""
         self._insight_adders.append(adder)
 
-    def wanted_home_extras(self) -> set[str]:
-        """The home's entities the configuration in effect asks for (concept section 5.7)."""
-        wanted = set()
-        if self.config.outdoor_temperature is not None:
-            wanted.add(OUTDOOR_TEMPERATURE)
-        if self.config.summer is not None:
-            wanted.add(SEASON)
-        return wanted
-
-    @callback
-    def register_home_adder(self, adder: Callable[[set[str]], None]) -> None:
-        """The sensor platform adds the home's entities that a reload asks for through this."""
-        self._home_adders.append(adder)
-
     def _declared(self) -> Iterator[tuple[Feature[Any] | None, DeclaredEntity]]:
         """The home's entities that a feature declares, with it, and those of no feature."""
         for entity in HOME_ENTITIES:
@@ -1281,10 +1251,9 @@ class HeatingRuntime:
         """Remove the devices of rooms no longer in the file; keep the others' names current.
 
         Only called while a valid file is in effect, so a broken file never removes a room.
-        Removing a device removes its entities too. The home's entities of concept sections 5.7
-        and 5.9, the insights' and the pre-heat's sensors, the home's switch of section 5.10 and
-        the mould guard's entities of section 5.12 are removed when the file no longer asks for
-        them, and those of an earlier release (``RETIRED_ENTITIES``) always.
+        Removing a device removes its entities too. The home's entities that are declared
+        (``features.py``) are removed when the file no longer asks for them, and those of an
+        earlier release (``RETIRED_ENTITIES``) always.
         """
         entities = er.async_get(self.hass)
         for feature, entity in self._declared():
@@ -1296,13 +1265,6 @@ class HeatingRuntime:
                 entities.async_remove(entity_id)
             self.declared_added.discard((entity.platform, entity.key))
             self._failing.works(_entity_step(feature, ADDS, entity))
-        for key, domain in HOME_EXTRA_DOMAINS.items():
-            if key in self.wanted_home_extras():
-                continue
-            entity_id = entities.async_get_entity_id(domain, DOMAIN, f"{HOME_DEVICE_ID}_{key}")
-            if entity_id is not None:
-                entities.async_remove(entity_id)
-            self.home_extras.discard(key)
         for domain, key in RETIRED_ENTITIES:
             entity_id = entities.async_get_entity_id(domain, DOMAIN, f"{HOME_DEVICE_ID}_{key}")
             if entity_id is not None:
@@ -3609,11 +3571,10 @@ class HeatingRuntime:
             "failing": {_unnamed(name): kind for name, kind in self._failing.kinds.items()},
             "home": stored["home"],
             "occupied": self.away.occupied(now),
-            "outdoor_temperature": self.outdoor,
-            "summer": stored.get("summer"),
-            "summer_day": stored.get("summer_day"),
-            # The places of the parts whose feature says what is seen of them, as they were:
-            # ``reported`` fills them.
+            # The places of the features' parts, as they were: ``reported`` fills them.
+            "outdoor_temperature": None,
+            "summer": None,
+            "summer_day": None,
             "preheat": None,
             "window_reminder": None,
             "holiday": None,

@@ -13,13 +13,13 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.weather import WeatherEntityFeature
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, Platform
 from homeassistant.core import CoreState, State
 from homeassistant.util import dt as dt_util
 
 from .clock_step import ClockStep
 from .const import DOMAIN
-from .features import Feature
+from .features import DeclaredEntity, Feature, named
 from .logic import (
     UNAVAILABLE_STATES,
     AwayTracker,
@@ -47,6 +47,11 @@ if TYPE_CHECKING:
     from .schema import HeatingConfig
 
 _LOGGER = logging.getLogger(__package__)
+
+# Concept section 5.7: ``sensor.cave_outdoor_temperature`` and ``sensor.cave_season``. The first is
+# also the name of its value in the diagnostics download.
+OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
+SEASON: Final = "season"
 
 # The units an outdoor temperature may come in, and how each becomes °C.
 _TEMPERATURE_UNITS: Final[dict[object, Callable[[float], float]]] = {
@@ -153,6 +158,10 @@ class PresenceFeature(Feature[None]):
         }
 
 
+#: What the download has of each day the summer mode judged (concept section 5.7, S8).
+_DAY_SHOWN: Final = frozenset({"start", "label", "hours", "length_hours", "mean"})
+
+
 class SummerFeature(Feature[None]):
     """The summer mode (concept section 5.7): its season and who set the home mode. It always
     exists; the outdoor temperature's days are judged by it (:class:`OutdoorFeature`). Its part
@@ -164,6 +173,19 @@ class SummerFeature(Feature[None]):
     after = ("the outdoor temperature",)
     key = "summer"
     home_keys = ("set_by", "held", "held_season")
+    entities = (
+        DeclaredEntity(
+            platform=Platform.SENSOR, key=SEASON, wanted=lambda config: config.summer is not None
+        ),
+    )
+    # The weather's, and nobody's: who set the home mode and its hold are keys of ``home``.
+    shows = frozenset(
+        {
+            *("season", "since", "last_known", "warm", "cold", "missing", "days"),
+            "weather_missing",
+        }
+    )
+    words = "failing_summer"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: object, home: Mapping[str, Any]) -> None:
@@ -179,6 +201,17 @@ class SummerFeature(Feature[None]):
             mode.restore_owner(host.home_mode, home)
 
         self.mode = host.restored_part("the summer mode", first, fill)
+
+    def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
+        shown = super().download(name, entry, config)
+        if isinstance(shown, dict) and "days" in shown:
+            days = shown["days"]
+            shown["days"] = (
+                [named(day, _DAY_SHOWN) for day in days]
+                if isinstance(days, list)
+                else named(days, ())
+            )
+        return shown
 
     def store(self) -> Any:
         return self.mode.to_dict()
@@ -330,6 +363,15 @@ class OutdoorFeature(Feature[None]):
 
     name = "the outdoor temperature"
     key = "summer_day"
+    entities = (
+        DeclaredEntity(
+            platform=Platform.SENSOR,
+            key=OUTDOOR_TEMPERATURE,
+            wanted=lambda config: config.outdoor_temperature is not None,
+        ),
+    )
+    shows = frozenset({"day_start", "weighted", "covered", "at"})
+    words = "failing_outdoor"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored_day: object) -> None:
@@ -341,6 +383,16 @@ class OutdoorFeature(Feature[None]):
         self.stored_day = stored_day
         # While the source has no temperature, it is asked to update every five minutes.
         self.retry = SourceRetry(host.hass, host.entry, self._to_ask)
+
+    def reports(self, stored: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The present value beside its part, the running day."""
+        return {OUTDOOR_TEMPERATURE: self.value, **super().reports(stored)}
+
+    def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
+        """The value is a number, and is shown."""
+        if name == OUTDOOR_TEMPERATURE:
+            return entry
+        return super().download(name, entry, config)
 
     def configure(self, config: HeatingConfig, now: datetime) -> None:
         """The outdoor temperature's days (concept section 5.7, S1), kept across a reload.

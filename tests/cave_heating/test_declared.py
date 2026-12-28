@@ -40,11 +40,7 @@ from custom_components.cave_heating.features import (
     OptionalFeature,
 )
 from custom_components.cave_heating.number import DECLARED_NUMBERS
-from custom_components.cave_heating.runtime import (
-    HOME_ENTITIES,
-    HOME_EXTRA_DOMAINS,
-    HeatingRuntime,
-)
+from custom_components.cave_heating.runtime import HOME_ENTITIES, HeatingRuntime
 from custom_components.cave_heating.schema import HeatingConfig
 from custom_components.cave_heating.sensor import DECLARED_SENSORS, _DeclaredSensor
 from custom_components.cave_heating.summer import Notification
@@ -63,8 +59,6 @@ EVALUATED: Final = "before_rooms"
 #: The features that do not say yet what the download has of them; the lists in ``diagnostics.py``
 #: do. A new feature says it: it does not get in here. The pull requests 3 to 5 empty it.
 NOT_YET: Final = {
-    "the outdoor temperature",
-    "the summer mode",
     "the presence",
     "the insights",
     "the book of days",
@@ -527,7 +521,7 @@ def controllers_own(runtime: HeatingRuntime) -> dict[str, Any]:
 def faults(runtime: HeatingRuntime, features: list[Feature[Any]]) -> list[str]:
     """What the declarations of ``features`` lack in the home of ``runtime``."""
     found = []
-    known: set[tuple[str, str]] = {(domain, key) for key, domain in HOME_EXTRA_DOMAINS.items()}
+    known: set[tuple[str, str]] = set()
     declared: list[tuple[str, bool, DeclaredEntity]] = [("home", False, e) for e in HOME_ENTITIES]
     own = controllers_own(runtime)
     stored = runtime._serialize()
@@ -541,7 +535,7 @@ def faults(runtime: HeatingRuntime, features: list[Feature[Any]]) -> list[str]:
         if getattr(feature, "shows", None) is None:
             continue
         for name in feature.reports(stored):
-            if name in own and not (name == feature.key and own[name] is None):
+            if own.get(name) is not None:  # without a value it is the place of a feature's part
                 found.append(f"{feature.name}: {name} of the download is the controller's")
             if name in reported:
                 found.append(f"{feature.name}: {name} is in the download twice")
@@ -604,12 +598,11 @@ async def test_a_declaration_that_lacks_something_is_seen(
         "the probe: nothing adds probe to select",
     ]
     of_the_controller = [
-        f"the probe: {name} of the download is the controller's"
-        for name in ("timing", "failing", "airing_reminder")
+        f"the probe: {name} of the download is the controller's" for name in ("timing", "failing")
     ]
     twice = [
         line
-        for name in ("timing", "failing", "airing_reminder")
+        for name in ("timing", "failing")
         for line in (
             f"the probe: {name} of the download is the controller's",
             f"the probe: {name} is in the download twice",
@@ -621,6 +614,7 @@ async def test_a_declaration_that_lacks_something_is_seen(
         *of_the_controller,
         "the probe: probe is in the download twice",
         *twice,
+        "the probe: airing_reminder is in the download twice",
     ]
 
 
