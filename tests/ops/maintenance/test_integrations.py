@@ -154,6 +154,14 @@ def test_apply_takes_out_a_made_up_row_that_was_removed(
     assert ("cave_pump", "reload", {}) in fake_ha.service_calls
 
 
+def test_the_help_of_apply_names_every_file_and_integration(run_cave, capsys):
+    assert run_cave("apply", "--help").code == 0
+    words = " ".join(capsys.readouterr().out.split())
+    for row in integrations.ROWS:
+        assert f"cave/{row.name}" in words
+        assert row.component is None or row.component in words
+
+
 # ------------------------------------------------------------------------------------ status
 def test_status_has_a_line_for_a_made_up_row(pump, server, run_cave):
     assert "pump.yaml" not in run_cave("status").out  # neither file: no line
