@@ -11,9 +11,11 @@ import re
 from dataclasses import dataclass
 from datetime import time
 from pathlib import Path
-from typing import Any, Final
+from typing import Final
 
 import yaml
+
+from . import strict_yaml
 
 CURRENT_VERSION: Final = 1
 DEFAULT_TIME: Final = time(10, 0)
@@ -60,33 +62,13 @@ class BatteriesConfig:
     version: int = CURRENT_VERSION
 
 
-class _StrictLoader(yaml.SafeLoader):
-    """Refuses a key written twice instead of keeping the last one."""
-
-
-def _mapping(loader: _StrictLoader, node: yaml.MappingNode) -> dict[Any, Any]:
-    seen: set[object] = set()
-    for key_node, _ in node.value:
-        key = loader.construct_object(key_node, deep=True)
-        if isinstance(key, str) and key in seen:
-            raise yaml.MarkedYAMLError(
-                problem="a field is written twice", problem_mark=key_node.start_mark
-            )
-        seen.add(key if isinstance(key, str) else id(key_node))
-    loader.flatten_mapping(node)
-    return loader.construct_mapping(node)
-
-
-_StrictLoader.add_constructor("tag:yaml.org,2002:map", _mapping)
-
-
 def load_text(text: str) -> BatteriesConfig:
     """Validate the text of a batteries.yaml. Raises ConfigError listing every problem.
 
     A YAML error names its line and column only: its words may quote the file.
     """
     try:
-        data = yaml.load(text, Loader=_StrictLoader)  # noqa: S506  (a SafeLoader subclass)
+        data = strict_yaml.load(text)
     except yaml.MarkedYAMLError as err:
         mark = err.problem_mark
         where = "" if mark is None else f" (line {mark.line + 1}, column {mark.column + 1})"
@@ -184,9 +166,7 @@ def parse(data: object) -> BatteriesConfig:
         if found is not None:
             at = time(int(found[1]), int(found[2]))
         if found is None or not EARLIEST_TIME <= at <= LATEST_TIME:
-            errors.append(
-                'field "time": must be a time in quotes from "08:00" to "20:00", such as "10:00"'
-            )
+            errors.append('field "time": must be a time from "08:00" to "20:00", such as "10:00"')
     ahead = data.get("ahead_weeks", DEFAULT_AHEAD_WEEKS)
     if not _whole(ahead, 1, MAX_AHEAD_WEEKS):
         errors.append(f'field "ahead_weeks": must be a whole number from 1 to {MAX_AHEAD_WEEKS}')
