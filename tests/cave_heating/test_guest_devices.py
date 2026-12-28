@@ -311,3 +311,23 @@ def test_an_ordinary_name_is_shown_as_it_is(name: str) -> None:
 )
 def test_no_html_entity_is_left_in_a_name(name: str, shown: str) -> None:
     assert shown_name(name) == shown
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Phone e\u0301\u0301\u0301\u0301",
+        # Marks held apart only by what is taken out.
+        "Phone e\u0301\u0301<\u0301\u0301",
+        "Phone e\u0301\u0301\N{ZERO WIDTH SPACE}\u0301",
+    ],
+)
+def test_a_name_has_at_most_two_marks_in_a_row(name: str) -> None:
+    assert shown_name(name) == "Phone e\u0301\u0301"
+
+
+def test_a_name_is_cleaned_before_it_is_made_fit_for_a_phone_and_cut_last() -> None:
+    # Cleaned last, the two parts would join to an entity.
+    assert shown_name("Phone &\N{ZERO WIDTH SPACE}amp;") == "Phone amp;"
+    # Cut before the question whether it holds an address, a part of one would be shown.
+    assert shown_name("Phone " + "x" * 30 + " 192.0.2.77") is None
