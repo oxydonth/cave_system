@@ -1869,7 +1869,8 @@ types:               # optional: what to buy; the entity ID of the battery senso
     count: 2
 ```
 
-A type that is only a number goes in quotes: `type: "18650"`. `version: 1` alone is enough. The
+A type that is only a number goes in quotes: `type: "18650"`. The time may be written with or
+without quotes. `version: 1` alone is enough. The
 entity IDs are under Developer tools, States. Home Assistant knows no battery type, so without
 `types` a battery is listed without one.
 
