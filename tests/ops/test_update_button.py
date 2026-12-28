@@ -683,6 +683,18 @@ def test_beyond_thirty_notes_the_last_counts_the_rest_and_names_their_releases()
     assert len(button.release_notes(_log(*commits[:-2]), between, "v2026.12.31.1")) == 30
 
 
+def _noted(subject):
+    """The one note of a release with this ``subject``, after its release."""
+    note = button.release_notes(_log(([RELEASE], subject)), {RELEASE}, RELEASE)
+    return note[0].removeprefix(f"{RELEASE}: ")
+
+
+def test_characters_that_do_not_show_vanish_from_a_note():
+    assert _noted("dash\N{SOFT HYPHEN}bo\N{ZERO WIDTH SPACE}ard") == "dashboard"
+    assert _noted("a\tb  \N{RIGHT-TO-LEFT OVERRIDE} c") == "a b c"
+    assert _noted("e" + "\u0301" * 5) == "e\u0301\u0301"
+
+
 # --------------------------------------------- an earlier release's unit, renewed by an update
 EARLIER_TIMER_SHA256 = "533dad3a91e02481f2ab91a1f9a87a6a92010d367317f58861ee6e3f44632afd"
 """``scripts/systemd/cave-release-check.timer`` as work package 34 released it, from commit d5345e4

@@ -44,6 +44,7 @@ from .. import records
 from ..context import Context
 from ..errors import CaveError
 from ..paths import Paths
+from ..shown import cleaned
 from ..texts import Text, msg
 from . import _releases, _server
 from . import _update_plan as planning
@@ -713,8 +714,7 @@ def release_url(origin: str, tag: str | None) -> str:
 
 
 def _note(subject: str) -> str:
-    plain = "".join(char if char.isprintable() else " " for char in subject).strip()
-    return plain[:NOTE_LENGTH]
+    return cleaned(subject)[:NOTE_LENGTH]
 
 
 def release_notes(log: str, between: set[str], latest: str) -> list[str]:
