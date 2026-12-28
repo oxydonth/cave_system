@@ -52,6 +52,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from . import telling
 from .airing import Airing
 from .book import Book
 from .builtin_features import CALENDAR_TIMEOUT as CALENDAR_TIMEOUT
@@ -130,7 +131,7 @@ from .insights import (
     Insights,
     key_of,
 )
-from .language import SETTING, Stamp, current, written
+from .language import SETTING, Stamp, current
 from .leaving import Leaving
 from .limits import (
     DEFAULT_LIMITS,
@@ -242,10 +243,6 @@ HOME_ENTITIES: Final = (
 THERMOSTAT_RANGES: Final = "thermostat_ranges"
 # Concept section 5.13: the second attribute of a room's sensor correction.
 SENSOR_CORRECTION_STATE: Final = "sensor_correction_state"
-# Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
-NOTIFY_SCRIPT: Final = "cave_notify"
-# What removes a notification from the UI and, by its tag, from the phone app (section 6).
-CLEAR_SCRIPT: Final = "cave_notify_clear"
 # What the Home Assistant phone app fires when a button of a notification is pressed (section
 # 5.10, W12).
 PHONE_ACTION_EVENT: Final = "mobile_app_notification_action"
@@ -2525,7 +2522,9 @@ class HeatingRuntime:
         later: bool = False,
         ui_message: str | None = None,
     ) -> None:
-        """Through ``script.cave_notify``, or in the UI while that script does not exist (S9).
+        """Through ``script.cave_notify``, or in the UI while that script does not exist or fails
+        (S9). In a task of its own, so that no message waits for another and one that fails is
+        shown in the UI whatever happens to the others.
 
         The log and the tasks never say which notification it is: some would say who is at home
         (work package 118). Of an error they have the type alone, whose words can repeat it.
@@ -2543,97 +2542,46 @@ class HeatingRuntime:
         of the message: it holds text from outside, escaped.
         """
         notification_id = f"{DOMAIN}_{note.key}"
-        # In the setting's language, read as the message is made. A plain text (a kept one) goes
-        # as it is.
-        language = current(self.hass)
-        data: dict[str, Any] = {
-            "title": written(note.title, language),
-            "message": written(note.message, language),
-            "notification_id": notification_id,
-        }
-        actions = [
-            {name: written(value, language) for name, value in action.items()} for action in actions
-        ]
-        in_ui = None if ui_message is None else written(ui_message, language)
-        shown = data if in_ui is None else {**data, "message": in_ui}
-
-        async def send() -> None:
-            try:
-                if self.hass.services.has_service("script", NOTIFY_SCRIPT):
-                    script_data = data if copy else {**data, "copy": False}
-                    if in_ui is not None:
-                        script_data = {**script_data, "ui_message": in_ui}
-                    if actions:
-                        script_data = {**script_data, "actions": [dict(a) for a in actions]}
-                    if tag:
-                        script_data = {**script_data, "tag": notification_id}
-                    if notify_service:
-                        script_data = {**script_data, "notify_service": notify_service}
-                    if tv and copy:
-                        script_data = {**script_data, "tv": True}
-                    if later:
-                        script_data = {**script_data, "later": True}
-                    await self.hass.services.async_call(
-                        "script", NOTIFY_SCRIPT, script_data, blocking=True
-                    )
-                    return
-            except Exception as err:  # a notification never stops the heating
-                _LOGGER.warning(
-                    "script.%s failed (%s); notifying in the UI only",
-                    NOTIFY_SCRIPT,
-                    type(err).__name__,
-                )
-            try:
-                await self.hass.services.async_call("persistent_notification", "create", shown)
-            except Exception as err:  # logged; the heating goes on
-                _LOGGER.warning("A notification could not be shown (%s)", type(err).__name__)
-
-        self.entry.async_create_task(self.hass, send(), f"{DOMAIN} notify", eager_start=False)
+        whole = telling.Note(
+            note.title,
+            note.message,
+            notification_id,
+            ui_message=ui_message,
+            actions=actions,
+            copy=copy,
+            tag=notification_id if tag else None,
+            tv=tv,
+            later=later,
+        )
+        recipients = (notify_service,) if notify_service else ()
+        self.entry.async_create_task(
+            self.hass,
+            telling.send(self.hass, whole, recipients),
+            f"{DOMAIN} notify",
+            eager_start=False,
+        )
 
     def dismiss(self, key: str) -> None:
         """Remove a notification of this integration from the UI; nothing is pushed."""
         self.entry.async_create_task(
-            self.hass, self._dismissed(key, blocking=True), f"{DOMAIN} dismiss", eager_start=False
+            self.hass,
+            telling.dismiss(self.hass, f"{DOMAIN}_{key}"),
+            f"{DOMAIN} dismiss",
+            eager_start=False,
         )
-
-    async def _dismissed(self, key: str, *, blocking: bool) -> None:
-        try:
-            await self.hass.services.async_call(
-                "persistent_notification",
-                "dismiss",
-                {"notification_id": f"{DOMAIN}_{key}"},
-                blocking=blocking,
-            )
-        except Exception as err:  # logged; the heating goes on
-            _LOGGER.warning("A notification could not be removed (%s)", type(err).__name__)
 
     def _clear(self, key: str, *, notify_service: str | None = None) -> None:
         """Remove a notification sent with its tag from the UI and from the phone app, through
         ``script.cave_notify_clear`` (section 6); from the UI alone while that script does not
         exist or fails. The script sends the app ``clear_notification``, which shows nothing, and
         any other notify action nothing at all."""
-        notification_id = f"{DOMAIN}_{key}"
-
-        async def clear() -> None:
-            try:
-                if self.hass.services.has_service("script", CLEAR_SCRIPT):
-                    await self.hass.services.async_call(
-                        "script",
-                        CLEAR_SCRIPT,
-                        {"notification_id": notification_id, "tag": notification_id}
-                        | ({"notify_service": notify_service} if notify_service else {}),
-                        blocking=True,
-                    )
-                    return
-            except Exception as err:  # a notification never stops the heating
-                _LOGGER.warning(
-                    "script.%s failed (%s); removing it from the UI only",
-                    CLEAR_SCRIPT,
-                    type(err).__name__,
-                )
-            await self._dismissed(key, blocking=False)
-
-        self.entry.async_create_task(self.hass, clear(), f"{DOMAIN} clear", eager_start=False)
+        recipients = (notify_service,) if notify_service else ()
+        self.entry.async_create_task(
+            self.hass,
+            telling.clear(self.hass, f"{DOMAIN}_{key}", recipients),
+            f"{DOMAIN} clear",
+            eager_start=False,
+        )
 
     # --- Concept section 5.7: what the outdoor temperature's and the season's entities show ------
 
