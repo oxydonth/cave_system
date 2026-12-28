@@ -29,7 +29,7 @@ from custom_components.cave_heating.builtin_features import (
     SummerHintsFeature,
 )
 from custom_components.cave_heating.button import DECLARED_BUTTONS
-from custom_components.cave_heating.const import DOMAIN, ISSUE_FEATURE_FAILING
+from custom_components.cave_heating.const import DOMAIN, ISSUE_FEATURE_FAILING, STORAGE_KEY
 from custom_components.cave_heating.datetime import DECLARED_DATES
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.failing import FAILING_TOLD
@@ -40,6 +40,7 @@ from custom_components.cave_heating.features import (
     Feature,
     OptionalFeature,
 )
+from custom_components.cave_heating.insights import InsightsConfig
 from custom_components.cave_heating.number import DECLARED_NUMBERS
 from custom_components.cave_heating.runtime import HOME_ENTITIES, HeatingRuntime
 from custom_components.cave_heating.schema import HeatingConfig
@@ -49,7 +50,7 @@ from custom_components.cave_heating.texts import say, text
 from custom_components.cave_heating.window_reminder import Button, Message
 from tests.cave_heating.fakes import FakeHome
 from tests.cave_heating.test_features import Probe, adds
-from tests.cave_heating.test_stored_state_ha import every_feature, thermostats
+from tests.cave_heating.test_stored_state_ha import every_feature, state_file, thermostats
 
 SWITCH: Final = "switch.cave_probe"
 OTHER: Final = "switch.cave_probe_other"
@@ -971,3 +972,134 @@ async def test_neither_the_log_nor_a_tasks_name_says_which_message_it_is(
         ), way
         assert tasks == {"cave_heating clear" if by_script else "cave_heating dismiss"}, way
     caplog.clear()
+
+
+# --- a new feature --------------------------------------------------------------------------------
+
+
+class Draught:
+    """The figures of :class:`DraughtFeature`: its switch and what nobody may see."""
+
+    def __init__(self) -> None:
+        self.on = False
+        self.seen_at: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"switch": self.on, "seen_at": self.seen_at}
+
+
+class DraughtFeature(OptionalFeature[Draught, InsightsConfig]):
+    """A made-up feature as the README's "Adding a feature" says it: all of it is in here."""
+
+    name = "the draught hint"
+    key = "draught"
+    entities = (DeclaredSwitch(key="draught", unrecorded=frozenset({"presses"})),)
+    shows = frozenset({"switch"})
+    words = "failing_dry_air"
+    host: HeatingRuntime
+    broken = False
+    presses = 0
+
+    def block(self, config: HeatingConfig) -> InsightsConfig | None:
+        return config.insights
+
+    def create(self, block: InsightsConfig, config: HeatingConfig, now: datetime) -> Draught:
+        return Draught()
+
+    def restore_into(self, instance: Draught, stored: Mapping[str, Any], now: datetime) -> None:
+        instance.on, instance.seen_at = stored["switch"] is True, str(stored["seen_at"])
+
+    def reconfigure(
+        self, instance: Draught, block: InsightsConfig, config: HeatingConfig, now: datetime
+    ) -> None:
+        """Nothing of the block matters to it."""
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        return self.instance is not None and self.instance.on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        return {"seen": self.instance is not None and bool(self.instance.seen_at)} | {
+            "presses": self.presses
+        }
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        if self.instance is None:
+            return
+        self.presses += 1
+        self.instance.on = on
+        if on:
+            self.host.send(Message("draught_secret", say("window_title"), say("clock_step")))
+
+    def before_rooms(self, now: datetime, away: bool) -> None:
+        if self.broken:
+            raise RuntimeError("a feature nothing foresaw")
+
+
+async def test_a_new_feature_costs_its_line_in_the_list_and_nothing_else(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    told: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """The class stands in the place of another one in the controller's list, which makes it with
+    its part of the state file. No other line of the integration knows it."""
+    monkeypatch.setattr("custom_components.cave_heating.runtime.DryAirFeature", DraughtFeature)
+    caplog.set_level(logging.DEBUG, "custom_components.cave_heating")
+    names: list[str] = []
+    create = ConfigEntry.async_create_task
+
+    def named(self: Any, hass: Any, target: Any, name: str | None = None, **more: Any) -> Any:
+        names.append(str(name))
+        return create(self, hass, target, name, **more)
+
+    monkeypatch.setattr(ConfigEntry, "async_create_task", named)
+    hass_storage[STORAGE_KEY] = state_file(draught={"switch": True, "seen_at": "2030-01-08"})
+    await thermostats(home)
+    entry = await home.start(every_feature())
+    controller = home.runtime()
+    (feature,) = (found for found in controller._features if isinstance(found, DraughtFeature))
+    assert faults(controller, controller._features) == []
+
+    # The switch goes on from the stored part, is pressed, and one attribute is not recorded.
+    state = home.state("switch.cave_draught")
+    assert (state.state, state.attributes["seen"], state.attributes["presses"]) == ("on", True, 0)
+    assert state.state_info is not None
+    assert "presses" in state.state_info["unrecorded_attributes"]
+    assert "seen" not in state.state_info["unrecorded_attributes"]
+    for on in (False, True):
+        await press(hass, on, "switch.cave_draught")
+        assert home.state("switch.cave_draught").state == ("on" if on else "off")
+
+    # The message went once, and only it has its id.
+    await home.settle()
+    assert [(service, call["notification_id"]) for service, call in told] == [
+        ("cave_notify", "cave_heating_draught_secret")
+    ]
+    assert hass_storage[STORAGE_KEY]["data"]["draught"] == {"switch": True, "seen_at": "2030-01-08"}
+    assert "cave_heating message" in names
+    for line in (*caplog.messages, *names):
+        assert "secret" not in line
+    shown = await async_get_config_entry_diagnostics(hass, entry)
+    assert shown["draught"] == {"switch": True, "seen_at": REDACTED}
+
+    # What keeps failing is told in its words, and leaves with it.
+    feature.broken = True
+    await press(hass, False, "switch.cave_draught")
+    await home.advance(freezer, FAILING_TOLD)
+    await press(hass, False, "switch.cave_draught")
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_FEATURE_FAILING)
+    assert issue is not None
+    assert (issue.translation_placeholders or {})["parts"] == f"- {text('failing_dry_air', 'en')}"
+    feature.broken = False
+    await press(hass, False, "switch.cave_draught")
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_FEATURE_FAILING) is None
+
+    # The reload that drops the block takes the switch and the part out.
+    await home.reload(without_insights())
+    assert hass.states.get("switch.cave_draught") is None
+    assert not registered(hass, "home_draught")
+    assert (await async_get_config_entry_diagnostics(hass, entry))["draught"] is None
+    assert "draught" not in controller._serialize()
