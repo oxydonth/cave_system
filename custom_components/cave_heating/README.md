@@ -1634,10 +1634,12 @@ Read first what the feature meets: the table "What each feature touches" in
    `tools/render_dashboard.py`. `UPDATE_GOLDEN=1 uv run pytest tests/tools/test_golden.py` writes
    the pages of the tests anew.
 
-**The record** (`tests/cave_heating/record/`) is what a played home with every feature did.
-`test_record.py` compares it with what the home does now, and its diff shows what a change did to
-the other features. `UPDATE_GOLDEN=1 uv run pytest tests/cave_heating/test_record.py` writes it
-anew.
+**The record** (`tests/cave_heating/record/`) has one line for each entity of a home with every
+feature and one for each key of the diagnostics download. `test_record.py` holds it to the code, so
+that an entity id that changed, an attribute that is recorded since then or a key that the download
+shows is seen in the pull request. `UPDATE_GOLDEN=1 uv run pytest
+tests/cave_heating/test_record.py` writes it anew. A new feature adds lines; a line that changes or
+goes needs a reason.
 
 **When a hook fails.** The controller calls every hook through one guarded helper,
 `HeatingRuntime.hook`, and a room's hooks through `HeatingRuntime.room_hook`, so that an error in

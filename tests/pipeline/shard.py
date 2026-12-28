@@ -66,7 +66,7 @@ SECONDS: Final[dict[str, float]] = {
     "tests/cave_heating/test_preheat.py": 22,
     "tests/cave_heating/test_preheat_season.py": 268,
     "tests/cave_heating/test_radiator_season.py": 150,
-    "tests/cave_heating/test_record.py": 40,
+    "tests/cave_heating/test_record.py": 11,
     "tests/cave_heating/test_summer_hints_ha.py": 193,
     "tests/cave_heating/test_validate.py": 17,
     "tests/devices/test_cooling_costs.py": 181,
