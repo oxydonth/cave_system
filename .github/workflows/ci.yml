@@ -366,11 +366,12 @@ jobs:
     name: release
     # The one job that ci-ok does not stand for: it runs only for pushes to main, after ci-ok and
     # the server rehearsal succeeded (a job runs only when every job it needs succeeded). One that
-    # failed, was cancelled or was skipped means no release for this commit; the next commit whose run passes releases everything up to it, and re-running the failed
-    # jobs of this run releases this commit if nothing newer has been released meanwhile
-    # (release.yml). A job of its own, so that the permission to create the tag and the release
-    # is held only here, on main, and a failed release does not turn a good commit's ci-ok red. A
-    # reusable workflow cannot raise the read-only default, so the permission is granted here.
+    # failed, was cancelled or was skipped means no release for this commit; the next commit whose
+    # run passes releases everything up to it, and re-running the failed jobs of this run releases
+    # this commit if nothing newer has been released meanwhile (release.yml). A job of its own, so
+    # that the permission to create the tag and the release is held only here, on main, and a failed
+    # release does not turn a good commit's ci-ok red. A reusable workflow cannot raise the
+    # read-only default, so the permission is granted here.
     needs: [ci-ok, rehearsal]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
