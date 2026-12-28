@@ -64,7 +64,6 @@ NOT_YET: Final = {
     "the radiator check",
     "the pre-heat",
     "the insights",
-    "an optional message",
     "the window-open reminder",
     "the window guess",
     "the holiday mode",
@@ -839,7 +838,7 @@ WAYS: Final[dict[str, Callable[[Any], None]]] = {
     "send": lambda r: r.send(SECRETS, ("notify.a",)),
     "send without the state file": lambda r: r.send(SECRETS, stored=False),
     "send without a markdown text": lambda r: r.send(PLAIN),
-    "send_leaving": lambda r: r.send_leaving(PLAIN, (), lambda: True),
+    "send while it is true": lambda r: r.send(PLAIN, still=lambda: True),
     "send_guest": lambda r: r.send_guest(PLAIN, (), lambda: True),
     "send_radiator": lambda r: r.send_radiator(PLAIN, ()),
     "send_reminder": lambda r: r.send_reminder(PLAIN),
@@ -848,7 +847,7 @@ WAYS: Final[dict[str, Callable[[Any], None]]] = {
 }
 BACK: Final[dict[str, Callable[[Any], None]]] = {
     "clear": lambda r: r.clear(SECRET, ("notify.a",)),
-    "clear_leaving": lambda r: r.clear_leaving(()),
+    "clear without a recipient": lambda r: r.clear(SECRET),
     "send_reminder, removed from the UI": lambda r: r.send_reminder(GONE),
     "send_mould, removed": lambda r: r.send_mould(GONE),
     "dismiss": lambda r: r.dismiss(SECRET),
@@ -899,13 +898,18 @@ async def test_neither_the_log_nor_a_tasks_name_says_which_message_it_is(
     unsaved = "The state file could not be written before a message"
     for way, send in WAYS.items():
         lines, tasks = await said(send)
-        first = way in ("send", "send without a markdown text", "send_leaving", "send_guest")
+        first = way in (
+            "send",
+            "send without a markdown text",
+            "send while it is true",
+            "send_guest",
+        )
         assert lines == shown | ({unsaved} if first else set()), way
         assert tasks == {"cave_heating notify"} | ({"cave_heating message"} if first else set())
     runtime._tagged.discard(SECRET)
     for way, take in BACK.items():
         lines, tasks = await said(take)
-        by_script = way in ("clear", "clear_leaving")
+        by_script = way in ("clear", "clear without a recipient")
         gone = "script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only"
         assert lines == {"A notification could not be removed (HomeAssistantError)"} | (
             {gone} if by_script else set()

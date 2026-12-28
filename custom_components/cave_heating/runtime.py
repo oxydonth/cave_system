@@ -81,7 +81,6 @@ from .const import (
     INSIGHTS,
     ISSUE_CALENDAR_UNREAD,
     ISSUE_FEATURE_FAILING,
-    LEAVING_NOTE,
     MOULD,
     ON_OUR_WAY,
     RADIATOR_CHECK,
@@ -139,7 +138,6 @@ from .insights import (
     key_of,
 )
 from .language import SETTING, Stamp, current, written
-from .leaving import KEY as LEAVING_KEY
 from .leaving import Leaving
 from .limits import (
     DEFAULT_LIMITS,
@@ -278,7 +276,6 @@ HOME_EXTRA_DOMAINS: Final = {
     SEASON: "sensor",
     PREHEAT: "switch",
     WINDOW_REMINDER: "switch",
-    LEAVING_NOTE: "switch",
     ON_OUR_WAY: "switch",
     DAY_OFF_TODAY: "switch",
     DAY_OFF_TOMORROW: "switch",
@@ -566,7 +563,7 @@ class HeatingRuntime:
         self._outdoor = OutdoorFeature(self, stored.get("summer_day"))
         self._preheat = PreheatFeature(self, stored.get(PREHEAT))
         self._insights = InsightsFeature(self, stored.get(INSIGHTS))
-        self._leaving = LeavingFeature(self, stored.get(LEAVING_NOTE))
+        self._leaving = LeavingFeature(self, stored.get(LeavingFeature.key))
         self._reminder = ReminderFeature(self, stored.get(WINDOW_REMINDER))
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
@@ -1263,8 +1260,6 @@ class HeatingRuntime:
             wanted.add(PREHEAT)
         if self.config.window_reminder is not None:
             wanted.add(WINDOW_REMINDER)
-        if self.config.leaving_note is not None:
-            wanted.add(LEAVING_NOTE)
         if offers_on_our_way(self.config):
             wanted.add(ON_OUR_WAY)
         if self.config.days_off is not None:
@@ -2606,27 +2601,6 @@ class HeatingRuntime:
             _LOGGER.info("A button of a notification was pressed on the phone")
             self._evaluate()
 
-    # --- Work package 90: the note of what is open or on -----------------------------------------
-
-    def send_leaving(
-        self, message: Message, recipients: Sequence[str], still: Callable[[], bool]
-    ) -> None:
-        """The note, sent as the airing reminder's: the state file says that the departure was
-        judged before anything goes (J15)."""
-        self.send(message, recipients, still=still)
-
-    def clear_leaving(self, recipients: Sequence[str]) -> None:
-        """Remove the note from the UI and from each phone it went to (J14)."""
-        self.clear(LEAVING_KEY, recipients)
-
-    @callback
-    def set_leaving_note(self, on: bool) -> None:
-        """``switch.cave_leaving_note``: off sends no note; it governs messages only."""
-        if self.leaving is None:
-            return
-        self.leaving.turn(on)
-        self._evaluate()
-
     # --- Concept section 5.19: guest mode ---------------------------------------------------------
 
     def send_guest(
@@ -3812,7 +3786,6 @@ class HeatingRuntime:
             # Their places in the download, as they were: ``reported`` fills them.
             "airing_reminder": None,
             "summer_hints": None,
-            "leaving_note": stored.get(LEAVING_NOTE),
             **reported,
             # Neither the dates nor the calendar: only whose schedules' weeks are known, and only
             # in a home with the block; None where it is in the file and could not be set up.

@@ -249,9 +249,6 @@ def redacted(
         result["holiday"] = _redact(result["holiday"], HOLIDAY_REDACT)
     if isinstance(result.get("window_reminder"), Mapping):
         result["window_reminder"] = _only(result["window_reminder"], REMINDER_REDACT)
-    if isinstance(result.get("leaving_note"), Mapping):
-        # Only the switch: everything else of it says when the home was left (J12).
-        result["leaving_note"] = {"switch": result["leaving_note"].get("switch")}
     if "preheat" in result:
         result["preheat"] = _preheat(result["preheat"], DAYS_OFF in result)
     rooms = result.get("rooms")

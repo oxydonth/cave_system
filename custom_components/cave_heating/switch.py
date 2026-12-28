@@ -3,9 +3,9 @@ its switch (``features.py``, work package 118) gets it from the one class ``Feat
 others have a class here: ``switch.cave_preheat`` (concept section 5.9, P10),
 ``switch.cave_window_reminder`` (concept section 5.10), the holiday's ``switch.cave_holiday`` and
 ``switch.cave_holiday_warmup`` (concept section 5.11), ``switch.cave_mould_protection`` (concept
-section 5.12, M9), ``switch.cave_leaving_note`` (concept section 5.18), and
-``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow`` (concept section 5.20). And
-``switch.cave_on_our_way`` (concept section 5.21), while the home has ``presence``."""
+section 5.12, M9), and ``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow`` (concept
+section 5.20). And ``switch.cave_on_our_way`` (concept section 5.21), while the home has
+``presence``."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import LEAVING_NOTE, ON_OUR_WAY
+from .const import ON_OUR_WAY
 from .days_off import AHEAD
 from .entity import HomeEntity
 from .features import DeclaredEntity, DeclaredSwitch, Feature
@@ -50,9 +50,6 @@ async def async_setup_entry(
         if WINDOW_REMINDER in keys:
             runtime.home_extras.add(WINDOW_REMINDER)
             entities.append(WindowReminderSwitch(runtime))
-        if LEAVING_NOTE in keys:
-            runtime.home_extras.add(LEAVING_NOTE)
-            entities.append(LeavingNoteSwitch(runtime))
         if ON_OUR_WAY in keys:
             runtime.home_extras.add(ON_OUR_WAY)
             entities.append(OnOurWaySwitch(runtime))
@@ -276,43 +273,6 @@ class MouldProtectionSwitch(HomeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """End every protection; each room returns to what rows 4b to 8 give it."""
         self.runtime.set_mould_protection(False)
-
-
-class LeavingNoteSwitch(HomeEntity, SwitchEntity):
-    """On: the note of what is still open or on is sent (concept section 5.18). Off: none is, and
-    the window reminder's message at leaving stays away too (J9).
-
-    The state is kept in the controller's state file, not restored by Home Assistant; it is on
-    the first time the switch appears. The attribute ``last``, which the recorder does not keep,
-    says what came of the last time.
-    """
-
-    _attr_translation_key = LEAVING_NOTE
-    _unrecorded_attributes = frozenset({"last"})
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_leaving_note``."""
-        super().__init__(runtime, "switch", LEAVING_NOTE)
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the note is sent."""
-        leaving = self.runtime.leaving
-        return leaving is not None and leaving.switch_on
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """``last``: ``sent``, ``nothing``, ``came_back``, ``switched_off`` or ``failed``."""
-        leaving = self.runtime.leaving
-        return {"last": leaving.last if leaving is not None else None}
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Send the note."""
-        self.runtime.set_leaving_note(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Send none."""
-        self.runtime.set_leaving_note(False)
 
 
 class DayOffSwitch(HomeEntity, SwitchEntity):

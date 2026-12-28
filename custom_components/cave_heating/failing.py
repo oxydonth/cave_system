@@ -52,8 +52,6 @@ WORDS: Final[dict[str, str]] = {
     "the radiator check": "failing_radiator_check",
     "the pre-heat": "failing_preheat",
     "the insights": "failing_insights",
-    # Not which one: the note goes out when everybody leaves (concept section 5.18, J12).
-    "an optional message": "failing_optional",
     "the window-open reminder": "failing_window_reminder",
     "the window guess": "failing_window_guess",
     "the holiday mode": "failing_holiday",

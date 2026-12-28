@@ -40,7 +40,6 @@ from .const import (
     DOMAIN,
     HOLIDAY,
     ISSUE_BOOK_WAITS,
-    LEAVING_NOTE,
     MOULD,
     ON_OUR_WAY,
     RADIATOR_CHECK,
@@ -82,6 +81,7 @@ from .leaving import (
     LeavingConfig,
     Seen,
 )
+from .leaving import KEY as NOTE_KEY
 from .logic import UNAVAILABLE_STATES, Contact, HomeMode, Presence, contact_of
 from .mould import Level, MouldConfig, MouldGuard, dew_point
 from .on_our_way import End, OnOurWay
@@ -420,7 +420,12 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
     # A warning that names this feature comes only at a departure, so neither says so (J12).
     name = "an optional message"
     failure = "%s failed; the rest goes on"
-    key = LEAVING_NOTE
+    key = "leaving_note"
+    entities = (DeclaredSwitch(key=key, unrecorded=frozenset({"last"})),)
+    # The others are not even there (``download``): they say when the home was left (J12).
+    shows = frozenset({"switch"})
+    # Not which one: the note goes out when everybody leaves (J12).
+    words = "failing_optional"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -433,6 +438,26 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
 
     def block(self, config: HeatingConfig) -> LeavingConfig | None:
         return config.leaving_note
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The note is sent; the first time the switch appears it is on. While it is off, the
+        window reminder's message at leaving stays away too (J9)."""
+        return self.instance is not None and self.instance.switch_on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``last``: what came of the last time, ``sent``, ``nothing``, ``came_back``,
+        ``switched_off`` or ``failed``."""
+        return {"last": self.instance.last if self.instance is not None else None}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """It governs messages only."""
+        if self.instance is not None:
+            self.instance.turn(on)
+
+    def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
+        if isinstance(entry, Mapping):
+            entry = {"switch": entry.get("switch")}
+        return super().download(name, entry, config)
 
     def create(self, block: LeavingConfig, config: HeatingConfig, now: datetime) -> Leaving:
         return Leaving(block, config.away_delay, dt_util.get_default_time_zone())
@@ -458,12 +483,12 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
     def drop(self, instance: Leaving | None, now: datetime) -> None:
         """The block is gone: a note that stands is removed."""
         if instance is not None and (sent_to := instance.withdraw()) is not None:
-            self.host.clear_leaving(sent_to)
+            self.host.clear(NOTE_KEY, sent_to)
 
     def started(self, now: datetime) -> None:
         orphan, self._orphan = self._orphan, None
         if orphan is not None:
-            self.host.clear_leaving(orphan)
+            self.host.clear(NOTE_KEY, orphan)
 
     def sensors(self) -> Iterable[str]:
         """What the note may name and no room's own listening covers: the entries of ``also``
@@ -512,7 +537,7 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
         if self._part_failed and leaving.last == NOTHING:
             leaving.last = FAILED  # what could not be read is not "nothing"
         if outcome.clear is not None:
-            host.clear_leaving(outcome.clear)
+            host.clear(NOTE_KEY, outcome.clear)
         if outcome.message is None:
             return
         reminder = host.window_reminder
@@ -530,7 +555,7 @@ class LeavingFeature(OptionalFeature[Leaving, LeavingConfig]):
                 host.evaluate()
             return False
 
-        host.send_leaving(outcome.message, leaving.config.recipients, still)
+        host.send(outcome.message, leaving.config.recipients, still=still)
 
     def _on(self, entity_id: str) -> bool:
         state = self.host.hass.states.get(entity_id)
