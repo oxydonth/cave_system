@@ -1,5 +1,8 @@
 # cave_garage
 
+> **Deprecated for the moment (the owner's decision of 28 December 2026):** not developed further, see
+> [the guide](../../docs/garage-door.md). The code stays and its tests go on running.
+
 > **Connect a real door only by [the garage door's guide](../../docs/garage-door.md).** This
 > integration is the logic for the garage door of
 > [concept section 13](../../docs/concept.md#13-garage-door). The guide sets the Shelly up and

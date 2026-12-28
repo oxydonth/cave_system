@@ -1,5 +1,10 @@
 # The garage door
 
+> **Deprecated for the moment (the owner's decision of 28 December 2026).** The garage door is not
+> developed further, and we advise against connecting a real door now. It was never tried on one. The code stays
+> and its tests go on running, so that it can be taken up again, but improvements to the other
+> integrations leave it out. A home with a `cave/garage.yaml` keeps what it has.
+
 This guide takes a Hörmann SupraMatic E of series 2, a Shelly 1 Gen4 and a reed contact from the
 table to a door that opens when you come home. It is optional: a home without
 `cave/garage.yaml` has nothing of the garage door. Why the system behaves as it does is in
