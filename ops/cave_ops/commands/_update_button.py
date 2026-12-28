@@ -44,6 +44,7 @@ from .. import records
 from ..context import Context
 from ..errors import CaveError
 from ..paths import Paths
+from ..shown import cleaned, cut
 from ..texts import Text, msg
 from . import _releases, _server
 from . import _update_plan as planning
@@ -713,8 +714,8 @@ def release_url(origin: str, tag: str | None) -> str:
 
 
 def _note(subject: str) -> str:
-    plain = "".join(char if char.isprintable() else " " for char in subject).strip()
-    return plain[:NOTE_LENGTH]
+    """Plain text: ``cave_update`` escapes it where it is shown."""
+    return cut(cleaned(subject), NOTE_LENGTH)
 
 
 def release_notes(log: str, between: set[str], latest: str) -> list[str]:
@@ -722,9 +723,9 @@ def release_notes(log: str, between: set[str], latest: str) -> list[str]:
     release to ``latest``, newest first: each subject after the release that brought it, the
     oldest of ``between`` (the releases on main newer than the installed one, up to ``latest``)
     whose tag is on its commit or on a newer one of the span, ``vYYYY.MM.DD.N: subject``, at most
-    ``NOTE_LENGTH`` characters. At most ``NOTES_MAX``: beyond that the last note counts the
-    earlier subjects and names the releases they came in, so that every release in between is
-    named."""
+    ``NOTE_LENGTH`` characters, the last one "…" when something is missing. At most ``NOTES_MAX``:
+    beyond that the last note counts the earlier subjects and names the releases they came in, so
+    that every release in between is named."""
     entries: list[tuple[str, str]] = []
     release = latest
     for line in log.splitlines():

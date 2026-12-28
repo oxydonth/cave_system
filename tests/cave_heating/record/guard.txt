@@ -1,0 +1,128 @@
+the outdoor temperature
+  its hooks fail: its configuration, its configuration of every room, its sensors, what it listens to, its readings,
+      its evaluation, the early heating of every room, what it adds to the target of every room,
+      what it takes from the decision of every room, its evaluation after the rooms,
+      its part of the state file of every room, its part of the home's state, its part of the state file,
+      the next moment, the next moment of every room, the changed clock
+  told: - Outdoor temperature / - Außentemperatur
+
+the summer mode
+  its hooks fail: every one of the first feature's
+  told: - Summer mode / - Sommermodus
+
+guest mode
+  its hooks fail: every one of the first feature's
+  told: - Guest mode / - Gastmodus
+  its object fails, and with it: the presence: its readings, the holiday mode: its readings,
+      the holiday mode: its evaluation, room study, an optional message: its evaluation after the rooms,
+      the question about a new phone: its evaluation after the rooms, the repair notices
+
+the presence
+  its hooks fail: every one of the first feature's but its part of the state file
+  told: - Presence / - Anwesenheit
+
+the warm-up on request
+  its hooks fail: every one of the first feature's
+  told: - On our way / - Wir sind unterwegs
+  its object fails, and with it: room den, room kitchen, room study, what switch.cave_on_our_way shows
+
+the days off
+  its hooks fail: every one of the first feature's
+  told: - Day off / - Freier Tag
+  its object fails, and with it: the repair notices, what switch.cave_day_off_today shows,
+      what switch.cave_day_off_tomorrow shows
+
+the radiator check
+  its hooks fail: every one of the first feature's
+  told: - Radiator check / - Heizkörper-Prüfung
+  its object fails, and with it: nothing else
+
+the pre-heat
+  its hooks fail: every one of the first feature's
+  told: - Pre-heat / - Vorheizen
+  its object fails, and with it: the radiator check: its evaluation after the rooms,
+      the radiator check: the next moment, what button.cave_den_radiator_reset shows,
+      what button.cave_kitchen_radiator_reset shows, what button.cave_study_radiator_reset shows,
+      what sensor.cave_den_preheat shows, what sensor.cave_den_radiator shows, what sensor.cave_kitchen_preheat shows,
+      what sensor.cave_kitchen_radiator shows, what sensor.cave_study_preheat shows,
+      what sensor.cave_study_radiator shows, what switch.cave_preheat shows
+
+the insights
+  its hooks fail: every one of the first feature's
+  told: - Insights / - Auswertung
+  its object fails, and with it: the radiator check: its evaluation after the rooms,
+      the book of days: its evaluation after the rooms, the book of days: what follows its failure,
+      what sensor.cave_den_heat_call_time shows, what sensor.cave_den_window_open_time shows,
+      what sensor.cave_hall_heat_call_time shows, what sensor.cave_kitchen_heat_call_time shows,
+      what sensor.cave_study_heat_call_time shows, what sensor.cave_study_window_open_time shows
+
+an optional message
+  its hooks fail: every one of the first feature's
+  told: - An optional message / - Eine optionale Nachricht
+  its object fails, and with it: what switch.cave_leaving_note shows
+
+the window-open reminder
+  its hooks fail: every one of the first feature's
+  told: - Window reminder / - Fenster-Erinnerung
+  its object fails, and with it: the window guess: its evaluation after the rooms,
+      the summer hints: its evaluation after the rooms, the repair notices, what switch.cave_window_reminder shows
+
+the window guess
+  its hooks fail: every one of the first feature's but its part of the state file
+  told: - Window guess from a room sensor / - Fenstervermutung per Raumsensor
+  its object fails, and with it: the radiator check: its evaluation after the rooms,
+      the summer hints: its evaluation after the rooms, the book of days: its evaluation after the rooms,
+      what sensor.cave_open_windows shows
+
+the holiday mode
+  its hooks fail: every one of the first feature's
+  told: - Holiday / - Urlaub
+  its object fails, and with it: what the thermostats accept, room den, room kitchen, room study,
+      the summer hints: its evaluation after the rooms, the airing reminder: its evaluation after the rooms,
+      the dry-air hint: its evaluation after the rooms, the repair notices, what datetime.cave_holiday_end shows,
+      what datetime.cave_holiday_start shows, what number.cave_holiday_temperature shows,
+      what number.cave_holiday_warmup_lead shows, what sensor.cave_holiday shows, what switch.cave_holiday shows,
+      what switch.cave_holiday_warmup shows
+
+the mould guard
+  its hooks fail: every one of the first feature's
+  told: - Mould protection / - Schimmelschutz
+  its object fails, and with it: what the thermostats accept, room den, room kitchen, room study, room hall,
+      the dry-air hint: its evaluation after the rooms, the book of days: its evaluation after the rooms,
+      what climate.cave_den shows, what climate.cave_kitchen shows, what climate.cave_study shows,
+      what number.cave_mould_protection_temperature shows, what sensor.cave_cellar_mould_risk shows,
+      what sensor.cave_den_mould_risk shows, what sensor.cave_den_temperature shows,
+      what sensor.cave_kitchen_mould_risk shows, what sensor.cave_kitchen_temperature shows,
+      what sensor.cave_study_mould_risk shows, what sensor.cave_study_temperature shows,
+      what switch.cave_mould_protection shows
+
+the question about a new phone
+  its hooks fail: every one of the first feature's
+  told: - Question about a new phone / - Frage bei einem neuen Handy
+  its object fails, and with it: nothing else
+
+the summer hints
+  its hooks fail: every one of the first feature's
+  told: - Summer hints / - Sommerhinweise
+  its object fails, and with it: the dry-air hint: its evaluation after the rooms,
+      what binary_sensor.cave_cellar_airing_damp shows, what switch.cave_summer_hints shows
+
+the airing reminder
+  its hooks fail: every one of the first feature's
+  told: - Airing reminder / - Lüftungs-Erinnerung
+  its object fails, and with it: the summer hints: its evaluation after the rooms,
+      the dry-air hint: its evaluation after the rooms, what switch.cave_airing_reminder shows
+
+the dry-air hint
+  its hooks fail: every one of the first feature's
+  told: - Dry air / - Hinweis bei trockener Luft
+  its object fails, and with it: what switch.cave_dry_air shows
+
+the book of days
+  its hooks fail: every one of the first feature's but its part of the state file
+  told: - Book of days / - Tagebuch
+  its object fails, and with it: nothing else
+
+the sensor correction
+  its hooks fail: every one of the first feature's but its part of the state file
+  told: - Room sensor correction / - Fühler-Korrektur

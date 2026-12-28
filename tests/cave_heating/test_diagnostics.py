@@ -19,6 +19,7 @@ from custom_components.cave_heating.preheat import Result
 REDACTED = "**REDACTED**"
 LIVING = "living_room"
 TRV = "climate.living_trv"
+NO_HEAT_DAYS = dict.fromkeys(("last_shown", "late_shown", "probe_due", "probed_on"), "2030-01-07")
 
 
 def warmup(**fields: Any) -> dict[str, Any]:
@@ -29,7 +30,12 @@ def warmup(**fields: Any) -> dict[str, Any]:
         "t0": 19.0,
         "comfort": 21.0,
         "came_home": False,
+        "confirmed": "2030-01-08T06:59:10+00:00",
+        "first_rise": "2030-01-08T07:10:00+00:00",
+        "outdoor": [7200.0, 3600.0],
         "flags": [],
+        "ended": "2030-01-08T08:00:00+00:00",
+        "reached": "2030-01-08T08:00:00+00:00",
         "result": "sample",
         **fields,
     }
@@ -58,14 +64,33 @@ def state() -> dict[str, Any]:
                     "warmups": [warmup()],
                     "samples": [warmup(came_home=True, comfort_start=None)],
                     "running": warmup(),
-                    "run": {"comfort_start": "2030-01-08T07:00:00+00:00", "probe": False},
+                    "run": {
+                        "comfort_start": "2030-01-08T07:00:00+00:00",
+                        "started": "2030-01-08T06:00:00+00:00",
+                        "probe": False,
+                    },
+                    "own": {"start": 1380, "end": 300, **NO_HEAT_DAYS},
+                    "other": {"start": 720, "end": 780, **NO_HEAT_DAYS},
                     "day": "2030-01-08",
                     "day_hist": {"20": 5466.7},
+                    "window_at": None,
+                    "comfort_since": None,
+                    "sample_starts": [],
                     "shortfalls": [2.0],
                 }
             },
+            "proofs": [],
+            "home_next": None,
+            "home_next_basis": None,
+            "home_probed_on": None,
         },
-        "window_reminder": {"switch": True, "away_noted": None, "contacts": {}},
+        "window_reminder": {
+            "switch": True,
+            "away_noted": None,
+            "contacts": {},
+            "openings": {},
+            "detected": {},
+        },
         "holiday": {
             "temperature": 8.0,
             "warmup": True,
@@ -73,6 +98,7 @@ def state() -> dict[str, Any]:
             "start": None,
             "end": None,
             "calendar": None,
+            "title": None,
             "spans": [],
             "done": [],
             "told": [],
@@ -94,6 +120,8 @@ def state() -> dict[str, Any]:
                         "kind": "override",
                         "target": 22.0,
                         "preset": "none",
+                        "since": None,
+                        "until": "2030-01-08T09:00:00+00:00",
                         "waiting_for_home": False,
                     },
                 },
@@ -134,10 +162,13 @@ LEFT_OUT: list[tuple[str | int, ...]] = [
     ("home", "held"),
     ("home", "held_season"),
     ("occupied",),
-    ("window_reminder", "away_noted"),
+    *[("window_reminder", key) for key in ("away_noted", "openings", "detected")],
     *[
         ("holiday", key)
-        for key in ("armed", "start", "end", "spans", "done", "told", "entered", "begun")
+        for key in (
+            *("armed", "start", "end", "spans", "done", "told", "entered", "begun"),
+            *("calendar", "title"),
+        )
     ],
     ("rooms", LIVING, "decision", "target"),
     ("rooms", LIVING, "decision", "preset"),
@@ -153,12 +184,25 @@ LEFT_OUT: list[tuple[str | int, ...]] = [
     ("rooms", LIVING, "thermostats", TRV, "want", "target"),
     ("rooms", LIVING, "thermostats", TRV, "queue"),
     ("rooms", LIVING, "thermostats", TRV, "last_confirmed"),
-    ("rooms", LIVING, "state", "hand", "waiting_for_home"),
-    ("preheat", "rooms", LIVING, "day_hist"),
+    *[("rooms", LIVING, "state", "hand", key) for key in ("since", "until", "waiting_for_home")],
+    *[
+        ("preheat", "rooms", LIVING, key)
+        for key in ("day_hist", "window_at", "comfort_since", "sample_starts")
+    ],
+    ("preheat", "rooms", LIVING, "run", "started"),
+    *[
+        ("preheat", "rooms", LIVING, which, key)
+        for which in ("own", "other")
+        for key in NO_HEAT_DAYS
+    ],
+    *[("preheat", key) for key in ("proofs", "home_next", "home_next_basis", "home_probed_on")],
     *[
         ("preheat", "rooms", LIVING, *where, key)
         for where in (("warmups", 0), ("samples", 0), ("running",))
-        for key in ("came_home", "comfort_start")
+        for key in (
+            *("came_home", "comfort_start", "start", "ended", "confirmed", "first_rise"),
+            "outdoor",
+        )
     ],
 ]
 # What each of them may hold: nothing, an empty value, false, a moment, a mode, a reading.
@@ -208,6 +252,8 @@ def test_the_rest_is_kept_as_it_is_and_the_state_is_not_changed() -> None:
     expected = original
     for path in LEFT_OUT:
         expected = put(expected, path, REDACTED)
+    for path in WARMUPS:  # of the moment only whether there is one
+        expected = put(expected, (*path, "reached"), True)
     assert shown == expected
     # Among what is kept: the room's own mode, the override's preset, the pre-heat's comfort
     # start, the override's target, what each thermostat is asked to do and the settings.
@@ -263,8 +309,17 @@ def test_a_warm_up_reads_the_same_whether_it_came_from_a_schedule_or_from_coming
     assert shown == get(redacted(put(state(), path, schedule)), path)
     assert shown["flags"] == []
     assert (shown["came_home"], shown["comfort_start"]) == (REDACTED, REDACTED)
-    other = warmup(flags=["window", "home_mode", "reason", "no_heat_time"])
-    assert get(redacted(put(state(), path, other)), path)["flags"] == ["window", "reason"]
+    causes = [result.value for result in Result]
+    shown = get(redacted(put(state(), path, warmup(flags=causes))), path)
+    assert shown["flags"] == ["thermostat", "temperature", "stopped", "heat_hours"]
+
+
+@pytest.mark.parametrize("path", WARMUPS, ids=lambda path: ".".join(map(str, path)))
+def test_of_a_warm_up_that_reached_its_level_only_that_is_shown(
+    path: tuple[str | int, ...],
+) -> None:
+    assert get(redacted(state()), path)["reached"] is True
+    assert get(redacted(put(state(), path, warmup(reached=None))), path)["reached"] is False
 
 
 @pytest.mark.parametrize("path", WARMUPS, ids=lambda path: ".".join(map(str, path)))
@@ -291,7 +346,6 @@ def test_a_left_out_key_is_replaced_inside_lists_as_well() -> None:
 
 # What a home with ``days_off`` leaves out as well (concept section 5.20, DO8).
 DAYS_OFF_LEFT_OUT: list[tuple[str | int, ...]] = [
-    ("preheat", "rooms", LIVING, "comfort_since"),
     ("preheat", "rooms", LIVING, "held_for"),
     ("preheat", "rooms", LIVING, "run", "comfort_start"),
 ]
@@ -305,5 +359,7 @@ def test_a_home_with_days_off_leaves_out_when_its_comfort_began(
     shown = {json.dumps(redacted(put(configured, path, value)), sort_keys=True) for value in VALUES}
     assert len(shown) == 1, "the download tells the values apart"
     assert redacted(configured)["days_off"] == {"weeks": ["schedule.living_room"]}
+    unmade = state() | {"days_off": None}
+    assert get(redacted(put(unmade, path, "kept")), path) == REDACTED, "also when not set up"
     # Without the block the download is as it was.
     assert get(redacted(put(state(), path, "kept")), path) == "kept"

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import string
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import Any
 import pytest
 
 from custom_components.cave_update import model
+from tests.cave_update.fakes import as_read
 
 NOW = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
 INSTALLED = "v2026.12.03.1"
@@ -521,12 +523,61 @@ def test_release_notes_are_plain_text() -> None:
     text = model.release_notes(release(notes=notes))
     assert text is not None
     heading, blank, restart, blank_too, first, second = text.split("\n")
-    assert heading == f"What {LATEST} brings, since the installed {INSTALLED}, newest first:"
+    assert (
+        as_read(heading) == f"What {LATEST} brings, since the installed {INSTALLED}, newest first:"
+    )
     assert blank == blank_too == ""
-    assert restart == RESTARTS
+    assert as_read(restart) == RESTARTS
     assert first == r"- Fix \*bold\* \[link\]\(x\) \<b\>"
-    assert second == "- " + "y" * 120
+    assert second == "- " + "y" * 119 + "\N{HORIZONTAL ELLIPSIS}"
     assert model.release_notes(release(notes=[])) is None
+
+
+def test_no_sign_of_the_notes_is_read_as_markdown_or_html() -> None:
+    signs = string.punctuation
+    text = model.release_notes(release(notes=[signs, "&copy; www.x.invalid"]))
+    assert text is not None
+    assert text.split("\n")[-2:] == [
+        "- " + "".join(f"\\{sign}" for sign in signs),
+        r"- \&copy\; www\.x\.invalid",
+    ]
+
+
+def _note(subject: str) -> str:
+    """The one note with this ``subject``, as it is written in the dialog's Markdown."""
+    text = model.release_notes(release(notes=[subject]))
+    assert text is not None
+    return text.split("\n")[-1].removeprefix("- ")
+
+
+def test_characters_that_do_not_show_vanish_from_the_notes() -> None:
+    assert _note("dash\N{SOFT HYPHEN}bo\N{ZERO WIDTH SPACE}ard") == "dashboard"
+    assert _note("a\n- b\t \N{RIGHT-TO-LEFT OVERRIDE} c") == r"a \- b c"
+    assert _note("e" + "\u0301" * 5) == "e\u0301\u0301"
+
+
+def test_the_notes_own_sentences_are_cleaned_and_escaped_and_never_cut() -> None:
+    services = ["mos\N{ZERO WIDTH SPACE}quitto", "*" * 200]
+    text = model.release_notes(release(restarts=services))
+    assert text is not None
+    assert text.split("\n")[2] == (
+        rf"Installing should restart only mosquitto\, {'\\*' * 200}\; "
+        r"Home Assistant should keep running\."
+    )
+
+
+def test_a_note_is_cleaned_then_cut_then_escaped() -> None:
+    assert _note("y" * 120) == "y" * 120
+    # Cut after the escaping, a note would be shorter and could end in half an escape.
+    assert _note("*" * 121) == "\\*" * 119 + "\N{HORIZONTAL ELLIPSIS}"
+    # Cut before it is cleaned, what does not show would use up the room.
+    assert _note("\N{ZERO WIDTH SPACE}" * 120 + "Fix") == "Fix"
+
+
+def test_a_note_the_server_has_cut_already_is_not_cut_or_escaped_again() -> None:
+    """``cave`` cleans and cuts a subject to the same length and escapes nothing."""
+    cut = "*" * 119 + "\N{HORIZONTAL ELLIPSIS}"
+    assert as_read(_note(cut)) == cut
 
 
 def test_the_notes_name_the_release_they_belong_to_from_the_same_reading() -> None:
@@ -534,12 +585,12 @@ def test_the_notes_name_the_release_they_belong_to_from_the_same_reading() -> No
     which offer they are, so that notes that are no longer the offer's say so themselves."""
     text = model.release_notes(release(latest="v2026.12.04.1", notes=["v2026.12.04.1: x"]))
     assert text is not None
-    assert text.splitlines()[0] == (
+    assert as_read(text.splitlines()[0]) == (
         f"What v2026.12.04.1 brings, since the installed {INSTALLED}, newest first:"
     )
     without = model.release_notes(release(installed=None, notes=["x"]))
     assert without is not None
-    assert without.splitlines()[0] == f"What {LATEST} brings, newest first:"
+    assert as_read(without.splitlines()[0]) == f"What {LATEST} brings, newest first:"
 
 
 # --- what installing restarts (work package 47) ---------------------------------------------
@@ -572,11 +623,11 @@ def test_the_dialog_says_beforehand_what_installing_restarts(
     assert model.restart_text(offered) == text
     notes = model.release_notes(offered)
     assert notes is not None
-    assert notes.split("\n")[1:5] == [
+    assert as_read(notes).split("\n")[1:5] == [
         "",
         text,
         "",
-        "- WP34: the update in Home Assistant \\(\\#74\\)",
+        "- WP34: the update in Home Assistant (#74)",
     ]
     summary = model.summary(model.Files(offered), model.Memory(), NOW, utc)
     assert summary == f"Automatic updates at night. {text}"

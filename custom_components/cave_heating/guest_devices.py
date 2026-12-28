@@ -26,8 +26,6 @@ import hmac
 import itertools
 import re
 import secrets
-import string
-import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
@@ -42,6 +40,7 @@ from .clock_step import ClockStep
 from .guest_mode import TITLE, Outcome
 from .language import Said
 from .leaving import BUTTON
+from .shown import cleaned, cut, for_phone, markdown_stranger
 from .texts import say
 from .window_reminder import Message
 
@@ -192,8 +191,6 @@ _ADDRESS: Final = re.compile(
     r"|(?<![a-z0-9])([0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![a-z0-9])"
     r"|(?<![a-z0-9])([0-9a-f]{1,4}::([0-9a-f]{1,4})?|::[0-9a-f]{1,4})(?![a-z0-9])"
 )
-# What could begin an HTML entity, which the phone app of Android reads.
-_ENTITY: Final = re.compile(r"(?<!&)&+(?=#|[^\W\d_])")
 
 
 def _words(name: str) -> list[str]:
@@ -237,29 +234,16 @@ def is_phone(names: Iterable[str], address: str) -> bool:
 
 
 def shown_name(name: str) -> str | None:
-    """G13: a name as the question repeats it, or None when it tells nothing. Its owner chose it:
-    one line, no control, format or direction characters, no angle brackets and no "&" that could
-    begin an entity (the phone app of Android reads HTML), at most ``NAME_LENGTH`` characters."""
-    text = "".join(
-        char
-        for char in " ".join(name.split())
-        if unicodedata.category(char)[0] != "C" and char not in "<>"
-    )
-    text = _ENTITY.sub("", " ".join(text.split()))
+    """G13: a name as the question repeats it, or None when it tells nothing. Its owner chose it,
+    so it is ``cleaned`` and fit ``for_phone`` (``shown.py``), at most ``NAME_LENGTH``
+    characters."""
+    text = for_phone(cleaned(name))
     lower = text.casefold()
     if not text or _PLACEHOLDER.fullmatch(lower) or _CODE.fullmatch(lower):
         return None
     if _ADDRESS.search(lower):
         return None
-    if len(text) > NAME_LENGTH:
-        text = text[: NAME_LENGTH - 1].rstrip() + "\u2026"
-    return text
-
-
-def markdown_name(name: str) -> str:
-    """``name`` where Markdown is read: every punctuation mark escaped, so that no formatting,
-    link or address works."""
-    return "".join(f"\\{char}" if char in string.punctuation else char for char in name)
+    return cut(text, NAME_LENGTH)
 
 
 def _generic(name: str) -> bool:
@@ -353,7 +337,7 @@ def question(names: list[str], count: int) -> tuple[Said, Said | None]:
             row = say("guest_question_more", names=row, n=more)
         return say("guest_question_many", names=row)
 
-    return told(names), told([markdown_name(name) for name in names])
+    return told(names), told([markdown_stranger(name) for name in names])
 
 
 class Client(NamedTuple):

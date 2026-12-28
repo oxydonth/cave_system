@@ -95,7 +95,7 @@ The names in this sketch may change in the pull request, what they say may not. 
 
 - **An entity is known by its platform and its key together.** The holiday has a switch and a sensor with one key. Today `home_extras` holds the key alone.
 - **The entities.** `wanted_home_extras`, the removal in `update_devices` and what is added after a reload are worked out from the declarations. `switch.py` has one class for every `HomeSwitch`. The two entities that belong to no feature, `sensor.cave_watched_rooms` and `sensor.cave_open_windows`, are declared the same way in the controller. `RETIRED_ENTITIES` stays, a list of what an earlier release had: no declaration can know it.
-- **Wanted is asked of the file,** as today, and not of the feature: one that could not be set up keeps its entity and its registry entry. When the question itself fails, nothing is added and nothing removed, because a removed entry loses the person's name and settings for it.
+- **Wanted is asked of the file,** as today, and not of the feature: one that could not be set up keeps its entity and its registry entry. When the question itself fails, nothing is added and nothing removed, because a removed entity is missing from every page and automation until the next good reload.
 - **`turn` is not guarded.** A refusal has to reach the person who pressed. After it returns, the controller evaluates once, as every `set_...` does today; after a refusal, or while the feature does not exist, it does not. `turn` is asked in that case too, because the holiday then refuses with `holiday_not_configured`; all others do nothing, as today.
 - **What is shown is guarded** for each entity by the guard of work package 113, as today.
 - **Attributes that are not recorded** need a class for each switch: Home Assistant collects `_unrecorded_attributes` once, when a class is made. The class is made from the declaration. One class with the attribute set on the object would record them all, and nothing would say so.
@@ -128,7 +128,7 @@ It ends in `notify`, once for each recipient, with the fields of today. With `st
 
 ## The order
 
-Each is merged by itself and leaves everything working. The record of the first is not edited by the others.
+Each is merged by itself and leaves everything working. The record of the first is not edited by the others. (One small pull request between 1 and 2 changed it: what follows a feature's failure is guarded, the download works while a part of it fails, and it leaves out the window reminder's openings, when a window was last open, and the holiday's calendar and title. The openings stay left out in 3 and 4.)
 
 1. **The record.** Tests only, green on today's code. It holds what must not change (below), and a second home with nothing but one room. It also corrects the sentences of the documents named below, and holds the table of section 5.3 to the code. That test is in `tests/docs`, since no other may read a Markdown file, and takes the features from the controller, which `contracts.py` there starts already. A feature's name in the code is not the title of its row ("the dry-air hint", "Dry air"), so the test has a list of the pairs, and fails for a feature without a pair, a pair without a row and a row without a pair. It also fails for a rule in a cell that the concept does not have. **It cannot tell whether a cell is true.** That stays with whoever changes a rule, and with the reviewer.
 2. **The interface, with the "Dry air" hint and the airing reminder.** The declarations, the one switch class, `send`, `shows`, the words, and the log without ids; the two features use them, the others stay as they are. The controller asks the declarations first and its lists for the rest, so that both ways work side by side.
@@ -141,7 +141,7 @@ Each is merged by itself and leaves everything working. The record of the first 
 ## What stays by hand
 
 - **What a room's decision asks.** Rows 4a to 5 read the mould guard, the holiday, on our way and the presence by name (`_mould_floor`, `_holiday_target`). The decision table is one pure function whose order is the rule; a feature that could put a row into it would hide that order. The table in section 5.3 is the help here.
-- **The entities of the rooms** (insights, pre-heat, mould risk, airing, radiator), decided so. Each of the five is wanted, added and removed in another way, and the mould risk shares its room's snapshot (V1). They are looked at again when the next feature brings one.
+- **The entities of the rooms** (insights, pre-heat, mould risk, airing, radiator), decided so. Each of the five is wanted, added and removed in another way, and the mould risk shares its room's snapshot (V1). All but the insights' are asked of the feature, so they go while it cannot be made (`unmade.txt` of the record), and come back with the next good reload, with the person's names. Rejected: asking the file for them too, since only a mistake in the code gets there. They are looked at again when the next feature brings one.
 - **The classes of the numbers, dates, the button and the sensors.** There are few of each and they have little in common. A class for all would be longer than they are.
 - **`send_reminder` and `send_mould`.** The first remembers what reached the phone, tells the note at leaving and may go to the TV. The second has no tag on the phone, and its removal is quiet there. In `send` they would need four more arguments that nobody else uses.
 - **What a mode or a pre-heat tells through `notify` directly** (summer mode, holiday, pre-heat, insights). These are single calls without a day to store.
@@ -177,7 +177,7 @@ The record of pull request 1 is a home with every block of `heating.yaml` that a
 |---|---|
 | Entity ids, unique ids, translation keys, names in both languages, device, category | Every registry entry of the integration after each reload |
 | States and attributes, and which attributes are not recorded | Every state at fixed moments; the recorder's own list for each entity |
-| The person's own name for a switch | Set before the reloads, still there when the block stays, gone when it was taken out |
+| The person's own name for a switch | Set before the reloads, still there when the block stays, and back when a block that was taken out is back: Home Assistant remembers it by the unique id |
 | The state file | Its content at fixed moments, and each time it is written |
 | The download | The controller's state before anything is left out, and what the person gets |
 | The commands to the thermostats | Each with its moment. No new one, none earlier or later |

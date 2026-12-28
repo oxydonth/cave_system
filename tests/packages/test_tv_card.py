@@ -123,6 +123,12 @@ async def test_a_long_title_is_cut_at_eighty_characters(hass: HomeAssistant) -> 
     assert shown(hass) == f"{NAME}\n\n{'y' * 80}"
 
 
+async def test_a_title_cut_after_a_word_has_no_blank_before_the_sign(hass: HomeAssistant) -> None:
+    playing(hass, media_title="x" * 78 + " and more")
+
+    assert shown(hass) == f"{NAME}\n\n{'x' * 78}\N{HORIZONTAL ELLIPSIS}"
+
+
 def test_the_cards_template_has_no_escape_that_jinja_will_refuse() -> None:
     template = render_dashboard.tv_template(tv.parse(FILE))
 

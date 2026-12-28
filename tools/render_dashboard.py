@@ -3085,7 +3085,7 @@ def tv_template(tv: tv_file.Tv) -> str:
         "{%- macro said(value) -%}\n"
         "{%- set text = (value | string).split() | join(' ') -%}\n"
         f"{{%- if text | length > {TV_TITLE_LIMIT} %}}"
-        f"{{% set text = text[:{TV_TITLE_LIMIT - 1}] ~ '\u2026' %}}{{% endif -%}}\n"
+        f"{{% set text = text[:{TV_TITLE_LIMIT - 1}].rstrip() ~ '\u2026' %}}{{% endif -%}}\n"
         f"{{{{ cave_escaped(text | regex_replace('{_PUNCTUATION}', '{_ESCAPED}')) }}}}\n"
         "{%- endmacro -%}\n"
         "{%- set ns = namespace(said='') -%}\n"
@@ -3814,7 +3814,9 @@ def _cooling_section(room: CooledRoom) -> dict[str, Any]:
 
 
 def markdown_text(text: str) -> str:
-    """``text`` as plain Markdown text: whitespace folded, every formatting character escaped."""
+    """``text`` as plain Markdown text: whitespace folded, every formatting character escaped. It is
+    ``markdown_own`` of the integrations' ``shown.py``, which ``tools/`` does not import; a test
+    compares them (``tests/tools/templates/test_shown_rules.py``)."""
     folded = " ".join(text.split())
     return "".join(f"\\{char}" if char in _MARKDOWN_SPECIAL else char for char in folded)
 

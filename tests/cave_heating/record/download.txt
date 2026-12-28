@@ -1,0 +1,222 @@
+(single values)
+  02 there; loaded: true; started: true; version: 1; stored_state_unreadable: {}; failing: {}; on_our_way: null x
+  occupied: 02 true x | 08 false x | 19 true x
+  outdoor_temperature: 02 2.0 | 23 19.0
+
+airing_reminder
+  02 there
+  =: switch
+  = x: judged, waiting, last, sent_at
+  08 = x^: last.date, last.result, last.rooms, last.outdoor_dew_point, last.inside_dew_point
+
+days_off
+  02 there; weeks: ["schedule.den", "schedule.kitchen", "schedule.study"]
+
+dry_air
+  02 there
+  =: switch, rooms.(den|kitchen|study).sensor, rooms.(den|kitchen|study).day.day_start,
+      rooms.(den|kitchen|study).day.weighted, rooms.(den|kitchen|study).day.covered, rooms.(den|kitchen|study).day.at,
+      rooms.(den|kitchen|study).dry
+  = x: told, last, stands, sent_at, sent_to
+  02 to 23 =: rooms.(den|kitchen|study).days.2030-01-06
+  16 to 23 =: rooms.(den|kitchen|study).days.2030-01-07, rooms.(den|kitchen|study).days.2030-01-08
+  16 to 23 = x^: last.date, last.rooms
+  23 =: rooms.(den|kitchen|study).days.2030-01-09, rooms.(den|kitchen|study).days.2030-01-10
+
+holiday
+  02 there
+  =: temperature, warmup, warmup_lead
+  = x: armed, start, end, calendar, title, spans, done, told, entered, begun
+
+home
+  02 there
+  = x: mode, set_by, held, held_season, nobody_home_since
+  =: away_temperature
+  = x^: presence.device_tracker.phone_a, presence.device_tracker.phone_b
+
+leaving_note
+  02 there
+  =: switch
+  = x-: seen_home, judged, armed_from, home_since, gone, pending, absent, mode, last, note, reminded
+  08 = x-: reminded.den
+  08 to 16 = x-: note.sent_at, note.items, note.sent_to
+  08 to 23 = x-: reminded.(bath|study|kitchen)
+
+limits
+  02 there; home.min: 5.0; mould.min: 5.0; thermostats.climate.(den|hall|kitchen|study)_trv.min: 5.0; home.max: 30.0;
+      mould.max: 30.0; thermostats.climate.(den|hall|kitchen|study)_trv.max: 30.0; home.step: 0.5; mould.step: 0.5;
+      thermostats.climate.(den|hall|kitchen|study)_trv.step: 0.5; home_fit_waits_for: []; mould_fit_waits_for: []
+
+mould
+  02 there
+  =: switch, temperature, rooms.(den|kitchen|study|cellar).level, rooms.(den|kitchen|study|cellar).known_at,
+      rooms.(den|kitchen|study|cellar).high_since, rooms.(den|kitchen|study|cellar).alerted,
+      rooms.(den|kitchen|study|cellar).text, rooms.(den|kitchen|study|cellar).needs_protection
+  23 =: rooms.(kitchen|cellar).title
+
+preheat
+  02 there
+  =: switch, rooms.(den|kitchen|study).identity, rooms.(den|kitchen|study).samples, rooms.(den|kitchen|study).history,
+      rooms.(den|kitchen|study).shortfalls, rooms.(den|kitchen|study).day, rooms.(den|kitchen|study).own,
+      rooms.(den|kitchen|study).other, rooms.(den|kitchen|study).late_list, rooms.(den|kitchen|study).late,
+      rooms.(den|kitchen|study).since_late, rooms.(den|kitchen|study).doubt, rooms.(den|kitchen|study).ready_told,
+      rooms.(den|kitchen|study).doubt_told, rooms.(den|kitchen|study).told_end, rooms.(den|kitchen|study).usual,
+      rooms.kitchen.warmups, rooms.kitchen.running, rooms.kitchen.run
+  = x: rooms.(den|kitchen|study).sample_starts, rooms.(den|kitchen|study).day_hist,
+      rooms.(den|kitchen|study).held_for, rooms.(kitchen|study).window_at, proofs, home_next, home_next_basis,
+      home_probed_on
+  02 to 23 = but start x, comfort_start x, came_home x, confirmed x, first_rise x, outdoor x, ended x, reached -> true: rooms.(den|study).warmups.[0],
+      rooms.(den|study).warmups.[1], rooms.(den|study).warmups.[2]
+  08 to 23 = but start x, comfort_start x, came_home x, confirmed x, first_rise x, outdoor x, ended x, reached -> true: rooms.den.warmups.[3],
+      rooms.den.warmups.[4]
+  08 to 23 = but start x, comfort_start x, came_home x, confirmed x, first_rise x, outdoor x, flags -> [], ended x, reached -> false, result x: rooms.kitchen.warmups.[0],
+      rooms.kitchen.warmups.[1], rooms.study.warmups.[3], rooms.study.warmups.[4]
+  16 to 23 = but start x, comfort_start x, came_home x, confirmed x, first_rise x, outdoor x, ended x, reached -> true: rooms.den.warmups.[5],
+      rooms.den.warmups.[6], rooms.study.warmups.[7]
+  16 to 23 = but start x, comfort_start x, came_home x, confirmed x, first_rise x, outdoor x, flags -> [], ended x, reached -> false, result x: rooms.study.warmups.[5],
+      rooms.study.warmups.[6]
+  19 to 23 rooms.(kitchen|study).day_hist.0: 7200.0 x^
+  19 to 23 = x^: rooms.den.day_hist.-4, rooms.den.day_hist.-5, rooms.(kitchen|study).day_hist.1
+  23 =: rooms.(den|study).warmups
+  rooms.den.running: 02 {"start": 01-07T03:30Z x, "comfort_start": 01-07T05:30Z x, "t0": 17.4, "comfort": 21.0, "basis": room_sensor, "preheat": true, "came_home": false x, "probe": false, "on_time": false, "after_no_heat": false, "steps": {"1": 660.0, "2": 660.0, "3": 660.0, "4": 660.0, "5": 660.0, "6": 660.0, "7": 660.0, "8": 1860.0, "9": 1860.0, "10": 1860.0, "11": 1860.0, "12": 1860.0, "13": 1860.0, "14": 1860.0, "15": 3060.0, "16": 3060.0, "17": 3060.0, "18": 3060.0, "19": 3060.0, "20": 3060.0, "21": 3060.0, "22": 3600.0, "23": 3600.0, "24": 3600.0, "25": 3600.0, "26": 3600.0, "27": 3600.0, "28": 3600.0}, "confirmed": 01-07T03:30Z x, "first_rise": 01-07T03:41Z x, "outdoor": [7200.0, 3600.0] x, "unknown": 0.0, "flags": [], "ended": null x, "reached": null -> false, "result": null, "tracking": true} | 08 =
+  rooms.(den|kitchen|study).comfort_since: 02 = x | 19 null x | 23 = x
+  rooms.den.window_at: 02 = x | 08 01-07T16:00Z x | 16 = x | 19 01-09T21:00Z x | 23 = x
+  rooms.(den|study).run: 02 = but comfort_start x, started x | 08 =
+  rooms.study.running: 02 {"start": 01-07T03:30Z x, "comfort_start": 01-07T05:30Z x, "t0": 17.4, "comfort": 21.0, "basis": room_sensor, "preheat": true, "came_home": false x, "probe": false, "on_time": false, "after_no_heat": false, "steps": {"1": 660.0, "2": 660.0, "3": 660.0, "4": 1860.0, "5": 1860.0, "6": 1860.0, "7": 3060.0, "8": 3060.0, "9": 3060.0, "10": 3600.0, "11": 3600.0, "12": 3600.0}, "confirmed": 01-07T03:30Z x, "first_rise": 01-07T04:01Z x, "outdoor": [7200.0, 3600.0] x, "unknown": 0.0, "flags": [], "ended": null x, "reached": null -> false, "result": null, "tracking": true} | 08 =
+
+rooms.den
+  02 there; limits.min: 5.0; limits.max: 30.0; limits.step: 0.5; limits_conflict: false;
+      sensor_correction.failed: false; settling: false; thermostats.climate.den_trv.slow: false;
+      thermostats.climate.den_trv.budget_exhausted: false; thermostats.climate.den_trv.disagreeing: false;
+      temperature_from_sensor: true; sensor_correction.state: holding; sensor_correction.max_offset: 3.0;
+      sensor_correction.turn: null x; sensor_correction.keep_until: null; thermostats.climate.den_trv.deadline: null;
+      thermostats.climate.den_trv.send_due: null; thermostats.climate.den_trv.exempt_until: null;
+      thermostats.climate.den_trv.hold_until: null; thermostats.climate.den_trv.error: null; missing: {};
+      pending_settings: {}; feeds: {}; problems: []; thermostats.climate.den_trv.status: ok;
+      thermostats.climate.den_trv.phase: ok; thermostats.climate.den_trv.attempts: 0;
+      thermostats.climate.den_trv.queue: [] x
+  =: state.mode, state.comfort_temperature, state.eco_temperature, state.hand, state.window_paused,
+      state.sensor_correction.offset, state.sensor_correction.checked, state.sensor_correction.full_warmup.held,
+      state.sensor_correction.full_warmup.identity, sensor_correction.offset, sensor_correction.checked,
+      sensor_correction.full_warmup.held
+  = x: state.sensor_correction.before_setback, state.sensor_correction.full_warmup.lowered,
+      state.sensor_correction.full_warmup.full_report, state.sensor_correction.full_warmup.paused_until,
+      sensor_correction.before_setback, sensor_correction.full_warmup.lowered,
+      sensor_correction.full_warmup.full_report, sensor_correction.full_warmup.paused_until
+  decision.target: 02 21.0 x | 08 16.0 x | 16 12.0 x | 19 17.5 x | 23 21.0 x
+  decision.preset: 02 comfort x | 08 away x | 19 eco x | 23 comfort x
+  decision.reason: 02 preheat x | 08 window x | 16 holiday x | 19 window x | 23 summer x
+  decision.heating: 02 true | 08 false | 16 true | 19 false
+  thermostats.climate.den_trv.want.heat: 02 true | 08 false | 16 true | 19 false
+  temperature: 02 20.2 | 08 19.4 | 16 20.2 | 19 19.9 | 23 25.4
+  sensor_correction.applied: 02 0.0 x | 16 0.5 x | 23 0.0 x
+  sensor_correction.holding: 02 preheat x | 08 radiators_off x | 16 closed x | 19 radiators_off x
+  sensor_correction.due: 02 01-07T04:45Z | 08 01-07T16:05Z | 16 01-09T11:11Z | 19 01-09T21:05:10Z | 23 01-11T19:15Z
+  sensor_correction.last_target: 02 21.0 x | 08 16.0 x | 16 12.0 x | 19 21.0 x
+  sensor_correction.last_temperature: 02 19.5 | 08 21.0 | 16 20.3 | 19 20.7 | 23 25.5
+  sensor_correction.last_report: 02 01-07T04:30Z | 08 01-07T16:00Z | 16 01-09T11:00Z | 19 01-09T21:00Z |
+      23 01-11T19:00Z
+  thermostats.climate.den_trv.want.target: 02 21.0 x | 08 16.0 x | 16 12.5 x | 19 18.0 x | 23 21.0 x
+  thermostats.climate.den_trv.last_confirmed: 02 21.0 x | 16 12.5 x | 19 21.5 x | 23 17.5 x
+  thermostats.climate.den_trv.commands_last_hour: 02 1 | 16 2 | 19 1
+
+rooms.hall
+  02 there; decision.target: 21.0 x; thermostats.climate.hall_trv.want.target: 21.0 x;
+      thermostats.climate.hall_trv.last_confirmed: 21.0 x; decision.preset: comfort x; limits.min: 5.0;
+      limits.max: 30.0; limits.step: 0.5; limits_conflict: false; temperature_from_sensor: false; settling: false;
+      thermostats.climate.hall_trv.budget_exhausted: false; thermostats.climate.hall_trv.disagreeing: false;
+      sensor_correction: null; thermostats.climate.hall_trv.deadline: null;
+      thermostats.climate.hall_trv.send_due: null; thermostats.climate.hall_trv.exempt_until: null;
+      thermostats.climate.hall_trv.hold_until: null; thermostats.climate.hall_trv.error: null; missing: {};
+      pending_settings: {}; feeds: {}; problems: []; thermostats.climate.hall_trv.status: ok;
+      thermostats.climate.hall_trv.phase: ok; thermostats.climate.hall_trv.slow: true;
+      thermostats.climate.hall_trv.attempts: 0; thermostats.climate.hall_trv.queue: [] x
+  =: state.mode, state.comfort_temperature, state.eco_temperature, state.hand, state.window_paused
+  decision.reason: 02 comfort x | 23 summer x
+  decision.heating: 02 true | 23 false
+  thermostats.climate.hall_trv.want.heat: 02 true | 23 false
+  temperature: 02 21.5 | 08 23.5 | 16 21.5 | 23 25.0
+  thermostats.climate.hall_trv.commands_last_hour: 02 1 | 16 2 | 23 1
+
+rooms.kitchen
+  02 there; limits.min: 5.0; limits.max: 30.0; limits.step: 0.5; limits_conflict: false; settling: false;
+      thermostats.climate.kitchen_trv.slow: false; thermostats.climate.kitchen_trv.budget_exhausted: false;
+      thermostats.climate.kitchen_trv.disagreeing: false; temperature_from_sensor: true; sensor_correction: null;
+      thermostats.climate.kitchen_trv.deadline: null; thermostats.climate.kitchen_trv.send_due: null;
+      thermostats.climate.kitchen_trv.exempt_until: null; thermostats.climate.kitchen_trv.hold_until: null;
+      thermostats.climate.kitchen_trv.error: null; missing: {}; pending_settings: {}; problems: [];
+      thermostats.climate.kitchen_trv.status: ok; thermostats.climate.kitchen_trv.phase: ok;
+      thermostats.climate.kitchen_trv.attempts: 0; thermostats.climate.kitchen_trv.queue: [] x
+  =: state.mode, state.comfort_temperature, state.eco_temperature, state.hand, state.window_paused
+  decision.target: 02 16.0 x | 16 17.0 x | 23 21.0 x
+  thermostats.climate.kitchen_trv.want.target: 02 16.0 x | 16 17.0 x | 23 21.0 x
+  decision.preset: 02 eco x | 08 away x | 19 eco x | 23 comfort x
+  decision.reason: 02 eco x | 08 away x | 16 mould x | 23 summer x
+  decision.heating: 02 true | 23 false
+  thermostats.climate.kitchen_trv.want.heat: 02 true | 23 false
+  feeds.climate.kitchen_trv.active: 02 true | 23 false
+  temperature: 02 16.0 | 08 18.4 | 16 19.6 | 19 20.9 | 23 25.9
+  thermostats.climate.kitchen_trv.last_confirmed: 02 16.0 x | 16 17.0 x | 23 16.5 x
+  thermostats.climate.kitchen_trv.commands_last_hour: 02 1 | 08 2 | 19 1
+  feeds.climate.kitchen_trv.last_value: 02 16.4 | 08 18.6 | 16 19.6 | 19 20.9 | 23 26.5
+  feeds.climate.kitchen_trv.last_at: 02 01-07T01:21Z | 08 01-07T15:30Z | 16 01-09T11:00Z | 19 01-09T20:40:10Z |
+      23 01-10T19:00Z
+
+rooms.study
+  02 there; limits.min: 5.0; limits.max: 30.0; limits.step: 0.5; limits_conflict: false; settling: false;
+      thermostats.climate.study_trv.slow: false; thermostats.climate.study_trv.budget_exhausted: false;
+      thermostats.climate.study_trv.disagreeing: false; temperature_from_sensor: true; sensor_correction: null;
+      thermostats.climate.study_trv.deadline: null; thermostats.climate.study_trv.send_due: null;
+      thermostats.climate.study_trv.exempt_until: null; thermostats.climate.study_trv.hold_until: null;
+      thermostats.climate.study_trv.error: null; missing: {}; pending_settings: {}; feeds: {}; problems: [];
+      thermostats.climate.study_trv.status: ok; thermostats.climate.study_trv.phase: ok;
+      thermostats.climate.study_trv.attempts: 0; thermostats.climate.study_trv.queue: [] x
+  =: state.mode, state.comfort_temperature, state.eco_temperature, state.hand, state.window_paused
+  decision.target: 02 21.0 x | 08 16.0 x | 16 12.0 x | 19 17.5 x | 23 21.0 x
+  thermostats.climate.study_trv.want.target: 02 21.0 x | 08 16.0 x | 16 12.0 x | 19 17.5 x | 23 21.0 x
+  decision.preset: 02 comfort x | 08 away x | 19 eco x | 23 comfort x
+  decision.reason: 02 preheat x | 08 away x | 16 holiday x | 19 eco x | 23 summer x
+  decision.heating: 02 true | 23 false
+  thermostats.climate.study_trv.want.heat: 02 true | 23 false
+  temperature: 02 18.6 | 08 20.0 | 16 19.5 | 19 20.9 | 23 26.4
+  thermostats.climate.study_trv.last_confirmed: 02 21.0 x | 08 16.0 x | 16 12.0 x | 19 17.5 x
+  thermostats.climate.study_trv.commands_last_hour: 02 1 | 16 2 | 19 1
+
+summer
+  02 there
+  =: season, since, last_known, warm, cold, missing, days.[0], weather_missing
+  16 =: days.[1], days.[2]
+  23 =: days.[3], days.[4]
+
+summer_day
+  02 there
+  =: day_start, weighted, covered, at
+
+summer_hints
+  02 there
+  =: switch, damp.cellar
+  = x: evening_sent, morning_sent, damp_sent, window_sent, evening_rooms, evening_open, night_air, morning_room,
+      damp_stands, pending, cooled_at, units_cooled, last
+  08 = x^: last.morning.date, last.morning.result, last.morning.rooms
+  16 = x^: last.evening.date, last.evening.result, last.evening.rooms
+  23 = x^: damp_sent.cellar, damp_stands.cellar, last.damp.cellar.date, last.damp.cellar.result
+
+timing
+  02 there; debounce: 0:00:00; confirm_timeout: 0:05:00; confirm_timeout_slow: 0:20:00; resend_attempts: "3";
+      budget_exhausted_hours: "3"; retry_interval: 0:30:00; window_unavailable_grace: 0:30:00;
+      presence_unavailable_grace: 0:30:00; manual_settle: 0:00:45; command_budget_per_hour: "20";
+      feed_threshold: "1.0"; feed_min_interval: 0:10:00; feed_max_interval: 6:00:00; sensor_stale: 3:00:00;
+      outdoor_stale: 3:00:00; summer_day: 1 day, 0:00:00; insights_day: 1 day, 0:00:00; preheat_check: 0:15:00;
+      sensor_correction_interval: 0:15:00
+
+window_reminder
+  02 there
+  =: switch, contacts.binary_sensor.(den|bath)_window, contacts.binary_sensor.study_window_guessed_by_thermostat
+  = x: away_noted, openings, detected
+  openings.den.start: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.due: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.at_start: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.sent: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.text: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.snoozed: 08 = x^ | 16 - | 19 = x^ | 23 -
+  openings.den.stopped: 08 = x^ | 16 - | 19 = x^ | 23 -

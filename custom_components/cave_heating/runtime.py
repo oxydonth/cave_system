@@ -117,7 +117,17 @@ from .driver import (
 )
 from .dry_air import KEY as DRY_KEY
 from .dry_air import DryAir
-from .failing import HEARS, LISTENS, RANGES, SENSORS, SET_UP, Failing, told
+from .failing import (
+    AFTER_FAILURE,
+    AFTER_SUCCESS,
+    HEARS,
+    LISTENS,
+    RANGES,
+    SENSORS,
+    SET_UP,
+    Failing,
+    told,
+)
 from .features import DialTurn, Feature, OptionalFeature
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_mode import KEY as GUEST_KEY
@@ -896,8 +906,8 @@ class HeatingRuntime:
 
     def _step_features(self, now: datetime, away: bool, *, rooms_decided: bool) -> None:
         """The features' hooks of an evaluation, before or after the rooms'. A feature whose
-        hook fails is told so once (``step_failed``); at the end of the evaluation the others
-        are told it went well (``step_ok``)."""
+        hook fails is told so once (``step_failed``, a hook like the others); at the end of the
+        evaluation the others are told it went well (``step_ok``)."""
         if not rooms_decided:
             self._failed_steps = set()
         for feature in self._features:
@@ -906,13 +916,14 @@ class HeatingRuntime:
 
             def failed(feature: Feature[Any] = feature) -> None:
                 self._failed_steps.add(feature)
-                feature.step_failed(now)
+                self.hook(feature, AFTER_FAILURE, partial(feature.step_failed, now), _none)
 
             self.hook(feature, name, partial(step, now, away), failed)
         if rooms_decided:
             for feature in self._features:
                 if feature not in self._failed_steps:
-                    self.hook(feature, "its evaluation", partial(feature.step_ok, now), _none)
+                    self._failing.works(f"{feature.name}: {AFTER_FAILURE}")
+                    self.hook(feature, AFTER_SUCCESS, partial(feature.step_ok, now), _none)
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -3736,9 +3747,11 @@ class HeatingRuntime:
             "home": stored["home"],
             "occupied": self.away.occupied(now),
             "outdoor_temperature": self.outdoor,
-            "summer": stored["summer"],
+            "summer": stored.get("summer"),
             "summer_day": stored.get("summer_day"),
-            "preheat": None if self.preheat is None else self.preheat.to_dict(),
+            "preheat": None
+            if (preheat := self.preheat) is None
+            else _downloaded(PREHEAT, lambda: preheat.to_dict()),
             "window_reminder": stored.get(WINDOW_REMINDER),
             "holiday": stored.get(HOLIDAY),
             "on_our_way": stored.get(ON_OUR_WAY),
@@ -3748,57 +3761,72 @@ class HeatingRuntime:
             "leaving_note": stored.get(LEAVING_NOTE),
             "dry_air": stored.get(DRY_AIR),
             # Neither the dates nor the calendar: only whose schedules' weeks are known, and only
-            # in a home with the block.
-            **({} if self.days_off is None else {DAYS_OFF: {"weeks": sorted(self.days_off.weeks)}}),
+            # in a home with the block; None where it is in the file and could not be set up.
+            **(
+                {}
+                if self.config.days_off is None
+                else {
+                    DAYS_OFF: None
+                    if (days_off := self.days_off) is None
+                    else _downloaded(DAYS_OFF, lambda: {"weeks": sorted(days_off.weeks)})
+                }
+            ),
             "limits": {
                 "home": self.home_limits.to_dict(),
                 "mould": self.mould_limits.to_dict(),
-                "thermostats": stored[THERMOSTAT_RANGES],
+                "thermostats": stored.get(THERMOSTAT_RANGES),
                 # The thermostats never seen that a home-wide fit waits for (issue #133).
                 "home_fit_waits_for": list(self.fit_waits_for["home"]),
                 "mould_fit_waits_for": list(self.fit_waits_for["mould"]),
             },
             "timing": {item.name: str(getattr(timing, item.name)) for item in fields(timing)},
             "rooms": {
-                room_id: {
-                    "decision": None
-                    if room.decision is None
-                    else {
-                        "target": room.decision.target,
-                        "preset": room.decision.preset.value,
-                        "reason": room.decision.reason.value,
-                        "heating": room.decision.heating,
-                    },
-                    "state": stored["rooms"][room_id],
-                    "limits": room.limits.to_dict(),
-                    # The thermostats' ranges have nothing in common (work package 48).
-                    "limits_conflict": room.limits_conflict,
-                    "temperature": room.temperature,
-                    "temperature_from_sensor": room.sensor_fresh,
-                    "sensor_correction": None
-                    if room.correction is None
-                    else {
-                        **room.correction.diagnostics(),
-                        "applied": room.correction_applied,
-                        "failed": room.correction_failed,
-                    },
-                    "settling": room.settle is not None,
-                    "missing": dict(room.missing),
-                    "pending_settings": dict(room.pending_settings),
-                    "problems": self.problems(room),
-                    "thermostats": {
-                        driver.entity_id: driver.diagnostics(now) for driver in room.drivers
-                    },
-                    "feeds": {
-                        entity_id: {
-                            "active": feed.active,
-                            "last_value": feed.last_value,
-                            "last_at": feed.last_at.isoformat() if feed.last_at else None,
-                        }
-                        for entity_id, feed in room.feeds.items()
-                    },
-                }
+                room_id: _downloaded(
+                    f"room {room_id}",
+                    partial(self._room_diagnostics, room, stored["rooms"][room_id], now),
+                )
                 for room_id, room in self.rooms.items()
+            },
+        }
+
+    def _room_diagnostics(
+        self, room: RoomRuntime, stored: Mapping[str, Any], now: datetime
+    ) -> dict[str, Any]:
+        """A room in the download; ``stored`` is its part of the state file."""
+        return {
+            "decision": None
+            if room.decision is None
+            else {
+                "target": room.decision.target,
+                "preset": room.decision.preset.value,
+                "reason": room.decision.reason.value,
+                "heating": room.decision.heating,
+            },
+            "state": stored,
+            "limits": room.limits.to_dict(),
+            # The thermostats' ranges have nothing in common (work package 48).
+            "limits_conflict": room.limits_conflict,
+            "temperature": room.temperature,
+            "temperature_from_sensor": room.sensor_fresh,
+            "sensor_correction": None
+            if (correction := room.correction) is None
+            else {
+                "applied": room.correction_applied,
+                "failed": room.correction_failed,
+                **_downloaded("sensor_correction", correction.diagnostics),
+            },
+            "settling": room.settle is not None,
+            "missing": dict(room.missing),
+            "pending_settings": dict(room.pending_settings),
+            "problems": self.problems(room),
+            "thermostats": {driver.entity_id: driver.diagnostics(now) for driver in room.drivers},
+            "feeds": {
+                entity_id: {
+                    "active": feed.active,
+                    "last_value": feed.last_value,
+                    "last_at": feed.last_at.isoformat() if feed.last_at else None,
+                }
+                for entity_id, feed in room.feeds.items()
             },
         }
 
@@ -3812,6 +3840,16 @@ def _sensors_of(feature: Feature[Any]) -> tuple[str, ...]:
 
 def _heard_of(feature: Feature[Any]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(feature.hears()))
+
+
+def _downloaded(name: str, part: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """A part of the download that is made for it. One that fails leaves the others: it is logged
+    and has the kind of error in its place, because the download is wanted when something fails."""
+    try:
+        return part()
+    except Exception as err:
+        _LOGGER.exception("The part %s of the diagnostics download failed", name)
+        return {"failed": type(err).__name__}
 
 
 def _unnamed(name: str) -> str:
