@@ -62,6 +62,19 @@ def test_every_card_escapes_with_one_and_the_same_line() -> None:
         assert source(name).count("/[&<>") == 1, name
 
 
+def test_the_wall_and_the_tv_card_clean_a_text_with_the_same_line() -> None:
+    """The TV's title and app at most 80 characters, an appointment's title 60; the rule itself is
+    held to ``shown.py`` in ``tests/e2e/test_cards_browser.py``."""
+
+    def rule(name: str) -> str:
+        (line,) = (text for text in source(name).splitlines() if "const cut = " in text)
+        return line.strip()
+
+    tv = rule("cave-tv-card.js")
+    assert (tv.count("> 80 "), tv.count("slice(0, 79)")) == (1, 1)
+    assert rule(WALL) == tv.replace("> 80 ", "> 60 ").replace("slice(0, 79)", "slice(0, 59)")
+
+
 @pytest.mark.parametrize(
     "added",
     [

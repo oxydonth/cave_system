@@ -2667,7 +2667,7 @@ If it did, the home would count as occupied and the button would be hidden; with
   - `markdown_own`, for the owner's names where Markdown is read, is `one_line` with the 12 signs ``\*_[]<>&`~#|`` escaped.
   - `markdown_stranger`, for a stranger's text there, escapes all 32 ASCII punctuation marks.
   - The order is part of the rule: `cleaned`, `for_phone`, `cut`, then the escaping. Whether a text may be shown at all (an address, a code) is asked before `cut`.
-  - What cannot call the module is held to its rules by one list of difficult texts, which a test sends through both: `markdown_text` of the dashboards' generator and the macros `cave_name` and `cave_sentence` (`markdown_own`), the macro `cave_stranger` (`cleaned`, `markdown_stranger`), the TV's title and app on the dashboard (`cleaned`, `cut`, `markdown_stranger`) and on the wall (`cleaned`, `cut`), the sentences of the package's own notifications (`cleaned`, then `for_phone` or `markdown_stranger`; in these, in `cave_stranger` and in the dashboard's title only the combining marks of the general blocks are counted) and a message on the TV (`one_line`, `cut`), which by design is without any `<`, `>` and "&" and is cut after a whole word.
+  - What cannot call the module is held to its rules by one list of difficult texts, which a test sends through both: `markdown_text` of the dashboards' generator and the macros `cave_name` and `cave_sentence` (`markdown_own`), the macro `cave_stranger` (`cleaned`, `markdown_stranger`), the TV's title and app on the dashboard (`cleaned`, `cut`, `markdown_stranger`) and on the wall (`cleaned`, `cut`), an appointment's title on the wall (`cleaned`, `cut`), the sentences of the package's own notifications (`cleaned`, then `for_phone` or `markdown_stranger`; in these, in `cave_stranger` and in the dashboard's title only the combining marks of the general blocks are counted) and a message on the TV (`one_line`, `cut`), which by design is without any `<`, `>` and "&" and is cut after a whole word.
   - The cards' JavaScript escapes the five signs of HTML with one line, the same in all seven files.
 - **Buttons on the phone** (work package 41, 7 December 2026): `actions` of `script.cave_notify` is a list of at most three buttons, each with `action` and `title`, and with `action` `URI` also `uri`, the format the Home Assistant app reads on both Android and iOS (its "Actionable notifications", section 16).
   They go along, under `data`, only when the helper names that app's notify action (`notify.mobile_app_...`); any other notify action gets the title and the message alone, as without buttons, and the persistent notification never shows them.
@@ -3127,7 +3127,7 @@ The guides leave the cloud connection of Shelly devices off, and Home Assistant'
 | Weather warnings | `cave_dwd` (U1 to U4, U9) | The event's code from a table, plausible times; the text only on "More", cut and escaped |
 | The pollen file | `cave_dwd` (U13 to U16) | One address, no redirect, bounds on time and size; numbers only |
 | Calendars: holidays, public holidays | `cave_heating` (H1, H7, H9, DO1) | The title, readable dates within the bounds, ten seconds; a holiday that begins with someone home is told |
-| The shopping list and the day's appointments | The generated cards, `cave apply` (X4, X12, X13) | Shown as text, a note as Markdown, a title on the wall cut; no calendar the heating uses, and they decide nothing |
+| The shopping list and the day's appointments | The generated cards, `cave apply` (X4, X12, X13) | Shown as text, a note as Markdown, a title on the wall cleaned and cut; no calendar the heating uses, and they decide nothing |
 | The camera's movements | The generated automations (C4, C5, C7) | They send a message and decide nothing else |
 | Titles from the TV | The dashboards (F4) | Cleaned, cut and shown as text |
 | Names of devices, errors of integrations | The generated cards and the package's notifications (section 6) | Cleaned and shown as text |
@@ -5481,7 +5481,7 @@ The system stores no appointment and opens no connection of its own.
   With `time` or `title` a visitor learns when somebody goes out, so both are a choice.
   Home Assistant sends the state of every entity to every logged-in browser, the title among a calendar's attributes: `time` keeps a title off the screen, not out of the browser.
 - **X12 A title is a stranger's text,** because anybody can send an invitation.
-  The wall card folds it, cuts it at 60 characters and shows it as text.
+  The wall card cleans it (`cleaned`, section 6), cuts it at 60 characters and shows it as text, in both looks; of a title of which nothing is left the time stays.
   No own card shows a place, a description or a link, and no template and no message gets a title.
 - **X13 No calendar of this kind steers the home.** `apply` refuses a calendar that `holiday.calendar` (H1) or `days_off.public_holidays` in `heating.yaml` names too: an invitation would otherwise change the temperatures.
   The files are checked together.
