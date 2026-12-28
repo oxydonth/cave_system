@@ -80,8 +80,9 @@ the dashboard may name an area.
   notifications instead. A warning's is removed there when the warning ends, the pollen message's when its day is
   over. The message of `cave_dwd.test` is never removed: it stays until you dismiss it or Home Assistant restarts.
   A restart of Home Assistant removes each of them there; the dashboard still shows the warning. A warning of level
-  3 or 4 is tried again after the next restart or reload while it is in force; a lesser one, and the pollen message,
-  is not sent to the phones later.
+  3 or 4 is tried again after the next restart of Home Assistant or reload of the integration while it is in force; a
+  lesser one, and the pollen message, is not sent to the phones later. One of level 3 or 4 that was being sent while
+  Home Assistant stopped is sent again too, so it can come twice.
 - Advance information sends nothing once a firm message of the same event was sent.
 
 ## Pollen

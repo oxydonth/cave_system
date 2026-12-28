@@ -290,7 +290,9 @@ class DwdRuntime:
             await self._save(rules.pending(done.events, done.send))
         for message in done.send:
             self._unsent.pop(message.tag, None)
-            if await self._send(message) is not Told.SENT and message.severe:
+            told = await self._send(message)
+            # A stop can cut off a later recipient, or the copy, of one that says it was sent.
+            if message.severe and (told is not Told.SENT or self.hass.is_stopping):
                 self._unsent[message.tag] = message
         if any(message.severe for message in done.send):
             await self._save(done.events)

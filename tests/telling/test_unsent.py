@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE, EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.setup import async_setup_component
 
 from tests.cave_dwd.rig import Home, at, service, warning
@@ -20,6 +20,7 @@ from tests.packages.helpers import load_package
 from tests.telling.test_record import add_package
 
 STORE = "cave_dwd"
+TWO = "version: 1\nrecipients:\n  - notify.mobile_app_one\n  - notify.mobile_app_two\n"
 
 
 @pytest.fixture
@@ -163,4 +164,48 @@ async def test_one_whose_run_is_stopped_while_it_waits_stays_unsure(
     assert copies == []
     hass.set_state(CoreState.running)
     hass.bus.async_fire("never")
+    await spin(home)
+
+
+async def test_one_whose_second_recipient_is_cut_off_by_a_stop_stays_unsure(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    """The first call works, so the message counts as sent; the second hangs when Home Assistant
+    stops."""
+    hass = home.hass
+    hang = {
+        "if": "{{ notify_service == 'notify.mobile_app_two' }}",
+        "then": [{"action": "test.hang"}],
+    }
+    script = {"cave_notify": {"mode": "queued", "sequence": [hang]}}
+    assert await async_setup_component(hass, "persistent_notification", {})
+    assert await async_setup_component(hass, "script", {"script": script})
+    never, called = asyncio.Event(), asyncio.Event()
+
+    async def wait(call: ServiceCall) -> None:
+        called.set()
+        await never.wait()
+
+    hass.services.async_register("test", "hang", wait)
+    await home.start(at(1, 8), TWO, stub=False)
+    home.freezer.tick(5)
+    home.service.warnings = [storm(3, 20)]
+    assert home.dwd is not None
+    hass.async_create_task(home.dwd.runtime_data.async_refresh())
+    for _ in range(20):
+        await spin(home)
+        if called.is_set():
+            break
+    assert called.is_set()
+
+    hass.set_state(CoreState.stopping)
+    hass.bus.async_fire_internal(EVENT_HOMEASSISTANT_STOP)
+    await spin(home)
+    hass.set_state(CoreState.final_write)
+    hass.bus.async_fire_internal(EVENT_HOMEASSISTANT_FINAL_WRITE)
+    await spin(home)
+
+    assert unsure(hass_storage) == [True]
+    never.set()
+    hass.set_state(CoreState.running)
     await spin(home)

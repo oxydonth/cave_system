@@ -5066,7 +5066,8 @@ The region is in the DWD entry's title, the device's name, the entity IDs, the a
   When no call of `script.cave_notify_clear` works, it is dismissed there (`persistent_notification.dismiss`).
   This holds for the warnings, the morning message of U20 and `cave_dwd.test`, and it calls nothing else.
   A restart of Home Assistant removes it from there, as it does every notification of its own.
-  Such a message counts as sent (U6), except one of level 3 or 4: its event stays stored as not yet sure, and it is sent again after the next start or reload while the warning is in force, once for each start or reload.
+  Such a message counts as sent (U6), except one of level 3 or 4: its event stays stored as not yet sure, and it is sent again after the next start or reload of the integration while the warning is in force, once for each.
+  The same holds for one of level 3 or 4 that was being sent while Home Assistant stopped, because a stop can cut off the second recipient; the first may then get it twice.
 
 ### 22.5 Configuration and entities
 
