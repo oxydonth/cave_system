@@ -14,7 +14,7 @@
 #    Then a restore that ends with the stack not healthy (it looks once, right after the start): its
 #    marker stays, `cave status` offers the undo, and `restore --undo` puts the state from before back.
 # 4. A restore onto a new state directory (--data): .env then names it, and the stack runs from it.
-#    The rest of the rehearsal runs on that directory.
+#    The parts after this one on this machine run on that directory.
 
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/cards.sh"
@@ -282,7 +282,7 @@ step "the provisioning runs again, as the restore said" vm 'sudo /opt/cave/scrip
 check "cave status: the installed units and scripts are the checkout's again" \
   contains "^Host files: +the installed units and scripts are the checkout's \\([0-9]+ compared\\)\$" cave status
 step "the watch's timer runs again" vm 'sudo systemctl start cave-watch.timer'
-step "the rest of the rehearsal runs on ${NEW}" remember data "${NEW}"
+step "the parts after this one run on ${NEW}" remember data "${NEW}"
 # Each update and restore validates every optional file in a container of its own; the parts after
 # this one show other things, so they run without them, on the home the part "install" made.
 step "the optional files taken out again (cave apply)" take_out_the_options

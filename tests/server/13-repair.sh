@@ -49,8 +49,8 @@ newest_snapshot() {
 }
 
 alerts_before=$(alert_count)
-check "no alert came between the part down-up and this part" \
-  equals "$(recall alerts-after-down-up)" echo "${alerts_before}"
+check "no alert came between the part update-button and this part" \
+  equals "$(recall alerts-after-update-button)" echo "${alerts_before}"
 before=$(checkout)
 
 # --- 0. The connection drops during the update to release 8
@@ -177,5 +177,16 @@ step "the file is removed" vm "sudo rm ${FAULT}"
 check "the service user can apply" exits 0 cave apply
 check "the only alert is that of the repair that failed" \
   equals "cave-server: an update did not repair the stack (token: true)" alert_titles_after "${alerts_before}"
-# The next part, offsite, checks that nothing came in between.
-remember alerts-after-repair "$(alert_count)"
+# The last part of its machine: every alert of it, in order, from the parts used-home, update-button
+# and this one, as the part down-up has it for the machine of the updates and restores; and what
+# the installs and rollbacks of these parts left of images and in the whole journal.
+check "every alert of this machine, in order" \
+  equals "$(printf '%s\n' \
+    "cave-server: update rolled back (token: true)" \
+    "cave-server: update rolled back (token: true)" \
+    "cave-server: update rolled back (token: true)" \
+    "cave-server: an update did not repair the stack (token: true)")" \
+  alert_titles_after 0
+check "docker image ls --digests prints one line per repository and tag, digest last (6.8)" \
+  image_listing_as_documented
+check "the alert URL's token is in no journal" equals 0 token_in_the_journal

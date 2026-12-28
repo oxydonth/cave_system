@@ -1,15 +1,16 @@
-"""The rehearsal on two machines: every part runs in one job of server-rehearsal.yml, the setup on
-both, and the job ``server rehearsal`` (verdict.py) is red when one did not."""
+"""The rehearsal on its machines: every part runs in one job of server-rehearsal.yml, the setup on
+every one, each part after what it needs, and the job ``server rehearsal`` (verdict.py) is red when
+one did not run."""
 
 from __future__ import annotations
 
-import copy
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,24 @@ ORDER = verdict.parts_named("PARTS_IN_ORDER")
 SETUP = verdict.parts_named("SETUP_PARTS")
 ON_DEMAND = verdict.parts_named("ON_DEMAND_PARTS")
 OLDER = "from-older-release"
+PARTS_OF = {
+    "updates": [
+        "backup",
+        "update",
+        "update-broken",
+        "restore",
+        "reboot",
+        "unplugged",
+        "power-cut",
+        "down-up",
+        "offsite",
+        "from-release",
+        OLDER,
+    ],
+    "button": ["used-home", "update-button", "repair"],
+    "watch": ["watch"],
+}
+"""The parts of each machine after the setup."""
 PULL_REQUEST = "the pull request changes no path the part tests"
 
 
@@ -51,13 +70,104 @@ def test_lib_lists_every_part_script_in_order():
     assert ORDER[: len(SETUP)] == SETUP
 
 
-def test_every_part_runs_on_one_machine_and_the_setup_on_both():
+def test_every_part_runs_on_one_machine_and_the_setup_on_every_one():
     of = scripts()
-    setup = [of[name] for name in SETUP]
 
-    assert scripts_of("watch") == [*setup, of["watch"]]
-    assert scripts_of("main") == [of[name] for name in ORDER if name != "watch"]
-    assert {job for job in JOBS if scripts_of(job)} == set(verdict.MACHINES)
+    assert {job: scripts_of(job) for job in JOBS if scripts_of(job)} == {
+        job: [of[name] for name in [*SETUP, *parts]] for job, parts in PARTS_OF.items()
+    }
+    assert set(PARTS_OF) == set(verdict.MACHINES)
+    assert sorted(part for parts in PARTS_OF.values() for part in parts) == sorted(
+        set(ORDER) - set(SETUP)
+    )
+    for parts in PARTS_OF.values():
+        assert parts == sorted(parts, key=ORDER.index)
+
+
+# ------------------------------------------------------------- what a part needs of an earlier one
+SOURCED = re.compile(r'^\. "\$\(dirname "\$0"\)/([a-z-]+\.sh)"$', re.M)
+FUNCTION = re.compile(r"^(\w+)\(\) \{\n(.*?)^\}", re.M | re.S)
+REMEMBER = re.compile(r'\bremember "?([\w-]+)(\$1)?"? ')
+RECALL = re.compile(r'\brecall "?([\w-]+)(\$1)?"?\)')
+
+
+def code_of(script: Path) -> str:
+    """The script and the files it sources, without the comments."""
+    own = script.read_text(encoding="utf-8")
+    texts = [(SERVER / name).read_text(encoding="utf-8") for name in SOURCED.findall(own)]
+    return re.sub(r"^\s*#.*$", "", "\n".join([*texts, own]), flags=re.M)
+
+
+def facts(code: str, pattern: re.Pattern[str]) -> set[str]:
+    """The facts the pattern finds where the code gets to: in a function only when something calls
+    it. One a function names by its argument (``remember "tag$1"``) is there once for each argument
+    it is called with."""
+    functions = [(match[1], *match.span(2)) for match in FUNCTION.finditer(code)]
+
+    def arguments(at: int, within: tuple[str, ...] = ()) -> Iterator[str]:
+        """The first argument of each call by which the code gets to a place, or nothing for a
+        place in no function."""
+        inside = [name for name, start, end in functions if start <= at < end]
+        if not inside:
+            yield ""
+        elif inside[0] not in within:
+            for call in re.finditer(rf"(?<![\w-]){inside[0]}(?![\w(-])(?: (\w+))?", code):
+                if any(True for _ in arguments(call.start(), (*within, inside[0]))):
+                    yield call[1] or ""
+
+    return {
+        match[1] + (argument if match[2] else "")
+        for match in pattern.finditer(code)
+        for argument in arguments(match.start())
+    }
+
+
+def test_the_facts_of_a_part_are_found_where_the_code_gets_to_them():
+    code = """publish() {
+  forge publish "r$1"
+  remember "tag$1" x
+}
+never() {
+  echo $(recall in-no-call)
+}
+both() {
+  publish 9b
+}
+step "release 9b" both
+remember data y
+check $(recall tag9b) $(recall tag8)
+"""
+
+    assert facts(code, REMEMBER) == {"tag9b", "data"}
+    assert facts(code, RECALL) == {"tag9b", "tag8"}
+
+
+@pytest.mark.parametrize("machine", PARTS_OF)
+def test_what_a_part_recalls_its_own_machine_remembered_before(machine):
+    """A part recalls release tags, archives and counts that an earlier one left. On another
+    machine they are not there: the file is missing, and a check on its empty text shows
+    nothing."""
+    known: set[str] = set()
+    missing = {}
+    for script in scripts_of(machine):
+        code = code_of(ROOT / script)
+        known |= facts(code, REMEMBER)
+        missing[script] = facts(code, RECALL) - known
+
+    assert missing == {script: set() for script in scripts_of(machine)}
+    assert {"tag1", "alert-token"} <= known
+
+
+@pytest.mark.parametrize("part", ["down-up", "repair"])
+def test_each_machine_with_updates_lists_all_its_alerts_images_and_journal(part):
+    """After the updates and rollbacks of its parts: an alert between two parts, an image the
+    clean-up left without a digest and a token in the journal show only here."""
+    code = code_of(ROOT / scripts()[part])
+    checks = " ".join(re.findall(r"^check .*?[^\\]$", code, re.M | re.S))
+
+    assert "alert_titles_after 0" in checks
+    assert "image_listing_as_documented" in checks
+    assert "equals 0 token_in_the_journal" in checks
 
 
 @pytest.mark.parametrize("job", verdict.MACHINES)
@@ -74,17 +184,19 @@ def test_a_failed_part_does_not_keep_the_later_steps_from_running(job):
     ]
 
 
-def test_both_machines_are_set_up_and_collected_the_same_way():
+def test_every_machine_is_set_up_and_collected_the_same_way():
     def around_the_parts(job: str) -> list[dict]:
-        own = set(scripts_of(job)) - {scripts()[name] for name in SETUP}
-        steps = copy.deepcopy([step for step in JOBS[job]["steps"] if step.get("run") not in own])
-        steps[-1]["with"].pop("name")
-        return steps
+        own = {scripts()[name] for name in PARTS_OF[job]}
+        return [step for step in JOBS[job]["steps"] if step.get("run") not in own]
 
-    assert around_the_parts("main") == around_the_parts("watch")
-    assert JOBS["main"]["permissions"] == JOBS["watch"]["permissions"]
-    artifacts = [JOBS[job]["steps"][-1]["with"]["name"] for job in verdict.MACHINES]
-    assert len(set(artifacts)) == len(artifacts)
+    first, *others = verdict.MACHINES
+    for job in others:
+        assert around_the_parts(job) == around_the_parts(first)
+        assert JOBS[job]["permissions"] == JOBS[first]["permissions"]
+        assert JOBS[job]["outputs"] == JOBS[first]["outputs"]
+    # Each job keeps its journals under a name of its own.
+    assert JOBS[first]["steps"][-1]["with"]["name"] == "server-rehearsal-logs-${{ github.job }}"
+    assert len({JOBS[job]["env"]["REHEARSAL_MACHINE"] for job in verdict.MACHINES}) == 3
 
 
 def test_one_job_named_server_rehearsal_stands_for_all_of_them():
@@ -108,11 +220,9 @@ def good() -> dict:
     """``needs`` of a run in which everything ran and passed."""
     return {
         "scope": {"result": "success", "outputs": {"skip": ""}},
-        "main": {
-            "result": "success",
-            "outputs": {"parts": passed(*(part for part in ORDER if part != "watch"))},
-        },
-        "watch": {"result": "success", "outputs": {"parts": passed(*SETUP, "watch")}},
+    } | {
+        machine: {"result": "success", "outputs": {"parts": passed(*SETUP, *parts)}}
+        for machine, parts in PARTS_OF.items()
     }
 
 
@@ -132,8 +242,8 @@ def judge(
 def older_skipped() -> dict:
     """``needs`` of a good run that did not ask for the parts on demand."""
     needs = good()
-    parts = needs["main"]["outputs"]["parts"]
-    needs["main"]["outputs"]["parts"] = parts.replace(f"{OLDER}=PASS", f"{OLDER}=SKIPPED")
+    parts = needs["updates"]["outputs"]["parts"]
+    needs["updates"]["outputs"]["parts"] = parts.replace(f"{OLDER}=PASS", f"{OLDER}=SKIPPED")
     return needs
 
 
@@ -151,22 +261,22 @@ def test_a_run_that_did_not_ask_for_the_older_release_is_good_and_says_it_skippe
 @pytest.mark.parametrize(("event", "older"), [("schedule", False), ("workflow_dispatch", True)])
 def test_a_run_that_asked_for_the_older_release_may_not_skip_it(event, older):
     assert judge(older_skipped(), event=event, older=older).problems == [
-        f"the part {OLDER} on the machine main: SKIPPED"
+        f"the part {OLDER} on the machine updates: SKIPPED"
     ]
 
 
 def test_naming_the_part_on_demand_as_the_last_part_asks_for_it():
     assert judge(older_skipped(), wanted=OLDER, event="workflow_dispatch").problems == [
-        f"the part {OLDER} on the machine main: SKIPPED"
+        f"the part {OLDER} on the machine updates: SKIPPED"
     ]
 
 
 def test_a_part_that_is_not_on_demand_may_not_be_skipped():
     needs = good()
-    parts = needs["main"]["outputs"]["parts"]
-    needs["main"]["outputs"]["parts"] = parts.replace("reboot=PASS", "reboot=SKIPPED")
+    parts = needs["updates"]["outputs"]["parts"]
+    needs["updates"]["outputs"]["parts"] = parts.replace("reboot=PASS", "reboot=SKIPPED")
 
-    assert judge(needs).problems == ["the part reboot on the machine main: SKIPPED"]
+    assert judge(needs).problems == ["the part reboot on the machine updates: SKIPPED"]
 
 
 @pytest.mark.parametrize(("asked", "status"), [("true", 1), ("false", 0)])
@@ -297,31 +407,36 @@ def test_the_setup_has_to_run_on_every_machine(machine, part):
     assert judge(needs).problems == [f"the setup part {part} did not run on the machine {machine}"]
 
 
-def test_a_part_on_both_machines_is_bad():
+def test_a_part_on_two_machines_is_bad():
     needs = good()
     needs["watch"]["outputs"]["parts"] += " offsite=PASS"
 
-    assert judge(needs).problems == ["the part offsite ran on more than one machine: main, watch"]
+    assert judge(needs).problems == [
+        "the part offsite ran on more than one machine: updates, watch"
+    ]
 
 
 @pytest.mark.parametrize("outcome", ["FAIL", "NOT-RUN", "LEFT-OUT"])
 def test_a_part_that_did_not_pass_is_bad(outcome):
     needs = good()
-    parts = needs["main"]["outputs"]["parts"]
-    needs["main"]["outputs"]["parts"] = parts.replace("reboot=PASS", f"reboot={outcome}")
+    parts = needs["updates"]["outputs"]["parts"]
+    needs["updates"]["outputs"]["parts"] = parts.replace("reboot=PASS", f"reboot={outcome}")
 
-    assert judge(needs).problems == [f"the part reboot on the machine main: {outcome}"]
+    assert judge(needs).problems == [f"the part reboot on the machine updates: {outcome}"]
 
 
 def test_the_input_may_leave_out_the_parts_after_the_one_it_names():
     needs = good()
     needs["scope"]["outputs"]["skip"] = "the workflow's input leaves it out"
     needs["watch"] = {"result": "skipped", "outputs": {}}
-    needs["main"]["outputs"]["parts"] = " ".join(
+    needs["updates"]["outputs"]["parts"] = " ".join(
         [
             passed(*ORDER[: ORDER.index("restore") + 1]),
-            passed("reboot", "unplugged", "power-cut", "update-button", outcome="LEFT-OUT"),
+            passed("reboot", "unplugged", "power-cut", "down-up", outcome="LEFT-OUT"),
         ]
+    )
+    needs["button"]["outputs"]["parts"] = " ".join(
+        [passed(*SETUP), passed(*PARTS_OF["button"], outcome="LEFT-OUT")]
     )
 
     result = judge(needs, wanted="restore", event="workflow_dispatch")
@@ -435,7 +550,8 @@ def test_the_watchs_job_starts_only_without_a_reason_to_skip_it():
     assert JOBS["watch"]["needs"] == "scope"
     assert JOBS["watch"]["if"] == "needs.scope.outputs.skip == ''"
     assert JOBS["scope"]["outputs"] == {"skip": "${{ steps.watch.outputs.skip }}"}
-    assert "needs" not in JOBS["main"]
+    assert "needs" not in JOBS["updates"]
+    assert "needs" not in JOBS["button"]
 
 
 def test_a_pull_request_that_changes_nothing_the_watch_tests_starts_no_machine_for_it(merge):

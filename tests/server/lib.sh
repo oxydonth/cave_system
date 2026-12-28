@@ -75,10 +75,12 @@ part() {
   fi
 }
 
-# The parts, in the order of their scripts. The workflow runs them on two machines side by side:
-# the part "watch" on one of its own, every other part on the other. The setup parts make the
-# machine and install the system on it, so they run on both. verdict.py reads both lists.
-PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot unplugged power-cut update-button down-up watch repair offsite from-release from-older-release"
+# The parts, in the order of their scripts. The workflow runs them on several machines side by side
+# (server-rehearsal.yml says which on which), each machine its own in this order. The setup parts
+# make the machine and install the system on it, so they run on every one. verdict.py reads both
+# lists. What a part needs of an earlier one, its own machine has to make: test_machines.py holds
+# what is remembered (below) to that.
+PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot unplugged power-cut used-home update-button down-up watch repair offsite from-release from-older-release"
 # shellcheck disable=SC2034 # read by verdict.py
 SETUP_PARTS="runner machine provision install"
 # The parts that run only when asked for: REHEARSAL_OLDER is "true" in the weekly run and in a run
@@ -264,7 +266,7 @@ exits() {
 
 # ------------------------------------------------------------------------------ the machine
 # The longest a machine of the rehearsal can run, in seconds: the timeout-minutes of its job in
-# server-rehearsal.yml, the same for both (test_lib.py holds them together).
+# server-rehearsal.yml, the same for each (test_lib.py holds them together).
 # shellcheck disable=SC2034 # used by the parts
 REHEARSAL_LONGEST=$((90 * 60))
 

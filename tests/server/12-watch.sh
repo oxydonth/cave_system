@@ -7,7 +7,7 @@
 # what only reads or cannot change the stack: the answers to hardware-acceptance 6.1 and 6.8.
 #
 # It runs on a machine of its own (server-rehearsal.yml), right after the setup parts, beside the
-# machine with every other part: the system freshly installed from the commit under test.
+# machines with the other parts: the system freshly installed from the commit under test.
 
 . "$(dirname "$0")/lib.sh"
 part watch

@@ -1,8 +1,9 @@
 """The rehearsal's one verdict, over the machines it ran on (docs/operations.md, its rehearsal).
 
-server-rehearsal.yml runs the parts on two machines side by side, each a job of its own: `main`
-every part but the watch, `watch` the watch; the setup parts (SETUP_PARTS in lib.sh) on both. The
-job named `server rehearsal` runs this over their results. It passes only when
+server-rehearsal.yml runs the parts on three machines side by side, each a job of its own: `updates`
+the updates and restores, `button` the Install button and the repair, `watch` the watch; the setup
+parts (SETUP_PARTS in lib.sh) on every one. The job named `server rehearsal` runs this over their
+results. It passes only when
 
 - the job `scope` and every machine's job succeeded; the watch's may have been skipped instead, but
   only for a reason `scope` gave and that holds: the input `parts` leaves the watch out, or a pull
@@ -14,7 +15,7 @@ job named `server rehearsal` runs this over their results. It passes only when
   that two run, fails the run, also when every job is green. A part after the last one the input
   `parts` names may be missing.
 
-    NEEDS='{"scope": ..., "main": ..., "watch": ...}' python3 tests/server/verdict.py
+    NEEDS='{"scope": ..., "updates": ..., ...}' python3 tests/server/verdict.py
 
 ``NEEDS`` is the workflow's ``toJSON(needs)``, with the output ``skip`` of ``scope`` and the output
 ``parts`` of each machine (summary.sh: "runner=PASS machine=PASS ..."); ``REHEARSAL_PARTS`` the
@@ -36,7 +37,7 @@ from typing import Any
 
 LIB = Path(__file__).resolve().parent / "lib.sh"
 SCOPE = "scope"
-MACHINES = ("main", "watch")
+MACHINES = ("updates", "button", "watch")
 WATCH = "watch"
 """Both the part that a run may skip and the job of its machine."""
 NOT_ASKED = "only the weekly run and a run on demand with older=true run it"

@@ -6,7 +6,7 @@
 #
 # First, every optional file is put beside heating.yaml and applied (options.sh): the backup holds
 # them, and the updates and restores of the parts after this one have to leave them in effect. Here
-# and not in the part "install", which the watch's machine runs too.
+# and not in the part "install", which every machine runs.
 
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/options.sh"

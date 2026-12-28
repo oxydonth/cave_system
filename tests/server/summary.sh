@@ -6,7 +6,7 @@
 # not ask for it, is reported, and is no failure.
 #
 # REHEARSAL_MACHINE names the machine in the heading. The outcome of each part also goes to the
-# step's output `parts` ("runner=PASS machine=PASS ..."), from which verdict.py judges both machines
+# step's output `parts` ("runner=PASS machine=PASS ..."), from which verdict.py judges the machines
 # together: whether every part ran.
 
 set -uo pipefail
