@@ -1,0 +1,7 @@
+# Without "form", which would ask the city's web page, and without bins.ics, so that no message
+# falls due and the stored values the rehearsal writes stay.
+version: 1
+bins:
+  - id: paper
+    name: Paper
+    match: Paper

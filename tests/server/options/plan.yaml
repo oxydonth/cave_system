@@ -1,0 +1,15 @@
+version: 2
+floors:
+  - id: ground
+    name: Rehearsal floor
+    view_box: [0, 0, 1000, 700]
+    rooms:
+      - id: office
+        shape: {rect: [20, 20, 560, 380]}
+        label_box: [20, 20, 560, 250]
+    lamps:
+      - id: office_lamp
+        at: [120, 340]
+    machines:
+      - id: washing_machine
+        at: [340, 340]

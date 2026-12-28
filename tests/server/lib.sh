@@ -388,14 +388,14 @@ dashboard_record() {
   fi
 }
 
-# lamps_state: "<directory> <record>" of the lamps' generated automations in the state directory
-# in use (concept section 18.4): whether the directory cave/.automations exists ("absent", or
+# lamps_state [DATA]: "<directory> <record>" of the lamps' generated automations in the state
+# directory DATA, or the one in use (concept section 18.4): whether the directory cave/.automations exists ("absent", or
 # the *.yaml files in it), and what the heating dashboard's record says Home Assistant was told
 # to load ("null" for nothing, as a home without lamps.yaml has, or "unset" for a record written
 # before the key). A home without lamps.yaml, as the rehearsal's is, has "absent null".
 lamps_state() {
   local data directory record
-  data=$(state_dir)
+  data=${1:-$(state_dir)}
   directory=$(vm "sudo sh -c 'cd ${data}/homeassistant/cave/.automations 2> /dev/null && ls -A | xargs || echo absent'") ||
     return 1
   record=$(vm "sudo python3 -c 'import json; r = json.load(open(\"${data}/.cave/dashboard.json\")); print(json.dumps(r[\"automations\"]) if \"automations\" in r else \"unset\")'") ||
@@ -403,13 +403,13 @@ lamps_state() {
   echo "${directory:-empty} ${record}"
 }
 
-# laundry_state: "<applied copy> <entities>" of the laundry (concept section 17.4) in the state
-# directory in use: whether cave/.applied/laundry.yaml exists ("absent" or "present"), and how many
+# laundry_state [DATA]: "<applied copy> <entities>" of the laundry (concept section 17.4) in the
+# state directory DATA, or the one in use: whether cave/.applied/laundry.yaml exists ("absent" or "present"), and how many
 # entities of cave_laundry are in Home Assistant's entity registry (0 while the registry has not
-# been written yet). A home without laundry.yaml, as the rehearsal's is, has "absent 0".
+# been written yet). A home without laundry.yaml has "absent 0".
 laundry_state() {
   local data
-  data=$(state_dir)
+  data=${1:-$(state_dir)}
   vm "sudo python3 -c '
 import json, os
 ha = \"${data}/homeassistant\"

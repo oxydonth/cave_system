@@ -23,6 +23,7 @@
 # end of the update must read that line and remove it, since no release here names it.
 
 . "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/options.sh"
 part update-broken
 
 DIGEST_ONLY=eclipse-mosquitto@sha256:d12c8f80dfc65b768bb9acecc7ef182b976f71fb681640b66358e5e0cf94e9e9
@@ -129,6 +130,8 @@ check "cave status: release 2, healthy, release 3 failed" \
   cave status
 check "cave status names release 2" contains "^Release: +$(recall tag2)\$" cave status
 check "cave status exits 0" exits 0 cave status
+check "after the rollback, every optional file is applied and loaded, and every store is what it was" \
+  the_options_hold
 check "the checkout is clean and has no file of root's" \
   equals "" vm 'sudo -u cave git -C /opt/cave status --porcelain; sudo find /opt/cave -user root'
 check "one alert arrived: update rolled back, with the URL's token" \

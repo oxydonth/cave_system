@@ -18,6 +18,7 @@
 
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/cards.sh"
+. "$(dirname "$0")/options.sh"
 part restore
 
 NEW=/var/lib/cave-restored
@@ -112,8 +113,12 @@ check "the .env from before is kept, with that line, the service user's, mode 60
   vm "for f in /opt/cave/.env.before-restore-*; do echo \$(stat -c '%U %a %n' \$f) \$(sudo -u cave grep -cxF '# written after the backup' \$f); done"
 step "the owners and modes after" owners /var/lib/cave owners-after
 check "no file or directory changed its owner or mode" equals "" owner_changes owners-before owners-after
-check "every path but the file written after the backup is still there" \
-  equals "homeassistant/written-after-the-backup" unpaired owners-before owners-after
+# The switch for arrival opening, which options.sh turned on, is in no backup (13.4).
+check "every path but the arrival switch's file and the one written after the backup is still there" \
+  equals "homeassistant/.storage/cave_garage.arrival_opening homeassistant/written-after-the-backup" \
+  unpaired owners-before owners-after
+check "after the restore, every optional file is applied and loaded, and every store is what it was" \
+  the_options_hold --restored
 check "the state from before is kept in a before-restore directory" \
   contains '^before-restore-[0-9]{8}T[0-9]{6}Z$' vm 'sudo ls /var/lib/cave/.cave/ops'
 check ".env is the service user's, mode 600" equals "cave 600" vm "stat -c '%U %a' /opt/cave/.env"
@@ -164,6 +169,8 @@ check "the undo says the state from before is back and the stack is healthy" \
   log undo.log
 check "the file written before the restore is there again" vm "sudo test -e ${BEFORE_THE_RESTORE}"
 check "cave status exits 0 again" exits 0 cave status
+check "after the undo, every optional file is applied and loaded, and every store is what it was" \
+  the_options_hold --restored
 check "no restore marker is left" vm 'sudo test ! -e /var/lib/cave/.cave/ops/restore.json'
 step "the owners and modes after the undo" owners /var/lib/cave owners-after-undo
 check "every file has the owner and mode it had before the half-way restore" \
@@ -265,6 +272,8 @@ check "every file has the owner and mode it had in /var/lib/cave" equals "" owne
 check "the new directory has every path of the archive: all but the backup's record and the files written after the backup" \
   equals ".cave/backup.json homeassistant/written-before-the-half-way-restore" unpaired owners-old owners-new
 check "the service user can apply on the new directory" exits 0 cave apply
+check "on the new directory, every optional file is applied and loaded, and every store is what it was" \
+  the_options_hold --restored
 check "cave status exits 0" exits 0 cave status
 check "the restore says that the host's files now differ and which command makes them agree" \
   contains "The state directory changed from /var/lib/cave to ${NEW}, so the host's files that name it .* now differ from the checkout's: .sudo /opt/cave/scripts/provision-host\\.sh. makes them agree" \
@@ -276,3 +285,6 @@ check "cave status: the installed units and scripts are the checkout's again" \
   contains "^Host files: +the installed units and scripts are the checkout's \\([0-9]+ compared\\)\$" cave status
 step "the watch's timer runs again" vm 'sudo systemctl start cave-watch.timer'
 step "the rest of the rehearsal runs on ${NEW}" remember data "${NEW}"
+# Each update and restore validates every optional file in a container of its own; the parts after
+# this one show other things, so they run without them, on the home the part "install" made.
+step "the optional files taken out again (cave apply)" take_out_the_options

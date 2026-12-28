@@ -44,8 +44,8 @@ pipeline now checks. All findings of the first review's two higher severities we
 What is weak lies around these parts:
 
 1. **An installed release that turned out bad was a dead end** (C1, high, done since): the update refused on an unhealthy
-   stack, also the release that repairs it. Still open: the rehearsal, which every release waits for, runs a home without
-   any of the optional files (C2), and an update is proved from the newest release only (C3).
+   stack, also the release that repairs it. The rehearsal, which every release waits for, ran a home without any of the
+   optional files (C2, done since). Still open: an update is proved from the newest release only (C3).
 2. **What fails quietly was told to nobody** (A2, B1, F2): a feature that kept failing, a check of the notifications, a
    server that no longer follows the releases. All three are told now.
 3. **A new feature is still written into many places by hand** (A5, B3, B6). Each place is easy; together they
@@ -57,11 +57,11 @@ What is weak lies around these parts:
 | | done | open | left | all |
 |---|---|---|---|---|
 | high | 1 | | | 1 |
-| medium | 13 | 11 | 1 | 25 |
+| medium | 14 | 10 | 1 | 25 |
 | low | 16 | 3 | | 19 |
-| **All** | **30** | **14** | **1** | **45** |
+| **All** | **31** | **13** | **1** | **45** |
 
-**What to do first:** C2 with C3 (what a release has to prove), then A5 before the next feature with a switch.
+**What to do first:** C3 (what a release has to prove), then A5 before the next feature with a switch.
 
 ## All findings
 
@@ -87,7 +87,7 @@ What is weak lies around these parts:
 | B9 The demo home leaves out most optional blocks and files | medium | a work package | open |
 | B10 The line between YAML and Python was not written down | low | a paragraph | done in #347 |
 | C1 A server whose installed release is unhealthy could go neither forward nor back | high | a work package | done in #358 |
-| C2 The server rehearsal updates a home that has only the heating | medium | a work package | open; its first step is done in #360 |
+| C2 The server rehearsal updates a home that has only the heating | medium | a work package | done in #360 and #NNN |
 | C3 An update is proved from the newest release only | medium | a fix and a rule | open |
 | C4, F1 The security scan was red on every pull request | medium | a fix | done in #343 |
 | C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #362; the rule comes with this document |
@@ -189,17 +189,6 @@ their entities. Look at the wall time of the demo parts afterwards.
 
 ### Operations and pipeline
 
-**C2 — The server rehearsal updates a home that has only the heating** (medium, a work package).
-*Evidence.* `tests/server/03-install.sh:69` applies `tests/tools/golden/one_room/heating.yaml` and nothing else; the optional
-files appear only in checks that they are absent. Their pre-check in the new image, their stores in a snapshot and after
-a rollback are tested against `FakeStack`, whose validators give invented answers.
-*Cost.* What a release waits for proves the update for a home without options.
-*Done.* Every row's real validator runs on a real file, the way `apply` and the update call it (#360). At the commit a
-validator that crashed on one would have held every update of that home, and no test would have noticed.
-*Recommendation.* Apply the demo's files in the part `install`, small ones for the rest, and keep the absent home in one
-part. After `update`, `update-broken` and `restore`, check that every row is loaded and one store per row is what it was.
-*Next:* the recommendation, as a work package with B9.
-
 **C3 — An update is proved from the newest release only** (medium, a fix and a rule).
 *Evidence.* The rehearsal's part `from-release` starts from the newest published release. From 23 to 26 December 61
 releases were made and a server updates once a night, so it regularly jumps over many. Work package 62 needed two
@@ -292,6 +281,7 @@ after a set time and says beforehand what it will install. The owner decided aga
 | B8 | A room may be called `garage` or `costs`; every reason of the heating is counted or left out by name; the cooling refuses a `heating.yaml` of an unknown version |
 | B10 | Concept section 2 says what goes into YAML and what into Python. The notification package and the TV's two long automations stay until they are changed and are no pattern. So two rules stay written twice, in the package and in Python: which weather warnings hold a message back, and which batteries count |
 | C1 | A newer release is installed over an unhealthy one, with the same checks and way back; `cave update --back` returns to the release before; the rehearsal's part `repair` does both. Two levels of health, "the heating runs" and "everything runs", were not built |
+| C2 | Every row's real validator runs as `apply` and the update call it. The rehearsal puts every optional file in place and checks after the updates, the rollback and the restores that each is loaded and that each integration's store is what it was; the update from a published release stays the home without options. Left out: the part `repair` and the parts after `restore` run without the files, and what asks a service outside (the pollen, the city's form, a real mailbox) is not in the rehearsal's files |
 | C4, F1 | A pull request fails only for what it brings; `main` is scanned daily. Every finished scan of a pull request since was green, up to this document |
 | C5 | The causes in the last hundred runs are fixed or were already, each at its place, with one helper for waiting; downloads and the rehearsal's packages are tried again. Two that happened once are left: a registry's limit and a download that stalls. The rule for a red push is in [the work packages](../work-packages.md) |
 | C8 | A job compares the pin with the newest release each Monday and keeps one issue about it |

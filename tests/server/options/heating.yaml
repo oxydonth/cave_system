@@ -1,0 +1,9 @@
+# The part "install"'s one room (tests/tools/golden/one_room), with presence: cameras.yaml needs it.
+# tests/server/options.sh puts it beside the optional files and takes them all out again.
+version: 1
+presence: input_boolean.rehearsal_someone_home
+rooms:
+  - id: office
+    name: Office
+    trvs:
+      - entity: climate.office_thermostat
