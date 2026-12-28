@@ -1,0 +1,769 @@
+## warning of level 2, en, script there
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Weather warning"}
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": false, "notification_id": "cave_dwd_storm"}
+
+## warning of level 2, en, script there, two recipients
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Weather warning"}
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Weather warning"}
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+
+## warning of level 3, en, script there
+script.cave_notify {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "tag": "cave_dwd_thunderstorm", "title": "Weather warning", "tv": true}
+persistent_notification.create {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "title": "Weather warning"}
+TV {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_thunderstorm"}, "message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": false, "notification_id": "cave_dwd_thunderstorm"}
+
+## warning of level 3, en, script there, two recipients
+script.cave_notify {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_thunderstorm", "title": "Weather warning", "tv": true}
+persistent_notification.create {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "title": "Weather warning"}
+TV {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}
+script.cave_notify {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_thunderstorm", "title": "Weather warning"}
+persistent_notification.create {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_thunderstorm"}, "message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_thunderstorm"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_thunderstorm"}, "message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_thunderstorm"}
+
+## advance information, en, script there
+script.cave_notify {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "tag": "cave_dwd_frost", "title": "Weather warning"}
+persistent_notification.create {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_frost"}, "message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "title": "Weather warning"}, "later": false, "named": false, "notification_id": "cave_dwd_frost"}
+
+## advance information, en, script there, two recipients
+script.cave_notify {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_frost", "title": "Weather warning"}
+persistent_notification.create {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "title": "Weather warning"}
+script.cave_notify {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_frost", "title": "Weather warning"}
+persistent_notification.create {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_frost"}, "message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_frost"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_frost"}, "message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_frost"}
+
+## level from later, en, script there
+script.cave_notify {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "tag": "cave_dwd_rain", "title": "Weather warning", "tv": true}
+persistent_notification.create {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "title": "Weather warning"}
+TV {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_rain"}, "message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": false, "notification_id": "cave_dwd_rain"}
+
+## level from later, en, script there, two recipients
+script.cave_notify {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_rain", "title": "Weather warning", "tv": true}
+persistent_notification.create {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "title": "Weather warning"}
+TV {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}
+script.cave_notify {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_rain", "title": "Weather warning"}
+persistent_notification.create {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_rain"}, "message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_rain"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_rain"}, "message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_rain"}
+
+## warning and taken back, en, script there
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Weather warning"}
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": false, "notification_id": "cave_dwd_storm"}
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "clear_notification"}, "named": false}
+
+## warning and taken back, en, script there, two recipients
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Weather warning"}
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Weather warning"}
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "clear_notification"}, "named": true}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "clear_notification"}, "named": true}
+
+## pollen in the morning, en, script there
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Pollen"}, "later": false, "named": false, "notification_id": "cave_dwd_pollen"}
+
+## pollen in the morning, en, script there, two recipients
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+
+## pollen and taken back, en, script there
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Pollen"}, "later": false, "named": false, "notification_id": "cave_dwd_pollen"}
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "clear_notification"}, "named": false}
+
+## pollen and taken back, en, script there, two recipients
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "clear_notification"}, "named": true}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "clear_notification"}, "named": true}
+
+## test action storm level 3, en, script there
+script.cave_notify {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: weather warning", "tv": true}
+persistent_notification.create {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "title": "Test: weather warning"}
+TV {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Test: weather warning"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Test: weather warning"}, "later": false, "named": false, "notification_id": "cave_dwd_test"}
+
+## test action storm level 3, en, script there, two recipients
+script.cave_notify {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: weather warning", "tv": true}
+persistent_notification.create {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "title": "Test: weather warning"}
+TV {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Test: weather warning"}
+script.cave_notify {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: weather warning"}
+persistent_notification.create {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "title": "Test: weather warning"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Test: weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Test: weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+
+## test action pollen level 2, en, script there
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "title": "Test: pollen"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Test: pollen"}, "later": false, "named": false, "notification_id": "cave_dwd_test"}
+
+## test action pollen level 2, en, script there, two recipients
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "title": "Test: pollen"}
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "title": "Test: pollen"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Test: pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Test: pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+
+## warning of level 2, de, script there
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": false, "notification_id": "cave_dwd_storm"}
+
+## warning of level 2, de, script there, two recipients
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+
+## warning of level 3, de, script there
+script.cave_notify {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "tag": "cave_dwd_thunderstorm", "title": "Wetterwarnung", "tv": true}
+persistent_notification.create {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
+TV {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_thunderstorm"}, "message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": false, "notification_id": "cave_dwd_thunderstorm"}
+
+## warning of level 3, de, script there, two recipients
+script.cave_notify {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_thunderstorm", "title": "Wetterwarnung", "tv": true}
+persistent_notification.create {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
+TV {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}
+script.cave_notify {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_thunderstorm"}, "message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_thunderstorm"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_thunderstorm"}, "message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_thunderstorm"}
+
+## advance information, de, script there
+script.cave_notify {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "tag": "cave_dwd_frost", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_frost"}, "message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "title": "Wetterwarnung"}, "later": false, "named": false, "notification_id": "cave_dwd_frost"}
+
+## advance information, de, script there, two recipients
+script.cave_notify {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_frost", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "title": "Wetterwarnung"}
+script.cave_notify {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_frost", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_frost"}, "message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_frost"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_frost"}, "message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_frost"}
+
+## level from later, de, script there
+script.cave_notify {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "tag": "cave_dwd_rain", "title": "Wetterwarnung", "tv": true}
+persistent_notification.create {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "title": "Wetterwarnung"}
+TV {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_rain"}, "message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": false, "notification_id": "cave_dwd_rain"}
+
+## level from later, de, script there, two recipients
+script.cave_notify {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_rain", "title": "Wetterwarnung", "tv": true}
+persistent_notification.create {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "title": "Wetterwarnung"}
+TV {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}
+script.cave_notify {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_rain", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_rain"}, "message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_rain"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_rain"}, "message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_rain"}
+
+## warning and taken back, de, script there
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": false, "notification_id": "cave_dwd_storm"}
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "clear_notification"}, "named": false}
+
+## warning and taken back, de, script there, two recipients
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "clear_notification"}, "named": true}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "clear_notification"}, "named": true}
+
+## pollen in the morning, de, script there
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Pollen"}, "later": false, "named": false, "notification_id": "cave_dwd_pollen"}
+
+## pollen in the morning, de, script there, two recipients
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+
+## pollen and taken back, de, script there
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Pollen"}, "later": false, "named": false, "notification_id": "cave_dwd_pollen"}
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "clear_notification"}, "named": false}
+
+## pollen and taken back, de, script there, two recipients
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "clear_notification"}, "named": true}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "clear_notification"}, "named": true}
+
+## test action storm level 3, de, script there
+script.cave_notify {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: Wetterwarnung", "tv": true}
+persistent_notification.create {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "title": "Test: Wetterwarnung"}
+TV {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Test: Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Test: Wetterwarnung"}, "later": false, "named": false, "notification_id": "cave_dwd_test"}
+
+## test action storm level 3, de, script there, two recipients
+script.cave_notify {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: Wetterwarnung", "tv": true}
+persistent_notification.create {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "title": "Test: Wetterwarnung"}
+TV {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Test: Wetterwarnung"}
+script.cave_notify {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: Wetterwarnung"}
+persistent_notification.create {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "title": "Test: Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Test: Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Test: Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+
+## test action pollen level 2, de, script there
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "title": "Test: Pollen"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Test: Pollen"}, "later": false, "named": false, "notification_id": "cave_dwd_test"}
+
+## test action pollen level 2, de, script there, two recipients
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "title": "Test: Pollen"}
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "title": "Test: Pollen"}
+cave_push.send {"action": "notify.mobile_app_one", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Test: Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Test: Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+
+## warning of level 2, en, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Weather warning"}
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+
+## warning of level 3, en, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_thunderstorm", "title": "Weather warning", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_thunderstorm", "title": "Weather warning"}
+persistent_notification.create {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_thunderstorm"}, "message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_thunderstorm"}
+
+## advance information, en, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_frost", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_frost", "title": "Weather warning"}
+persistent_notification.create {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_frost"}, "message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_frost"}
+
+## level from later, en, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_rain", "title": "Weather warning", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_rain", "title": "Weather warning"}
+persistent_notification.create {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_rain"}, "message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_rain"}
+
+## warning and taken back, en, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Weather warning"}
+persistent_notification.create {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "title": "Weather warning"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "clear_notification"}, "named": true}
+
+## pollen in the morning, en, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+
+## pollen and taken back, en, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "clear_notification"}, "named": true}
+
+## test action storm level 3, en, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: weather warning", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: weather warning"}
+persistent_notification.create {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "title": "Test: weather warning"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "title": "Test: weather warning"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+
+## test action pollen level 2, en, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: pollen"}
+persistent_notification.create {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "title": "Test: pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Pollen load today: high. The dashboard shows which kinds.", "title": "Test: pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+
+## warning of level 2, de, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+
+## warning of level 3, de, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_thunderstorm", "title": "Wetterwarnung", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_thunderstorm"}, "message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_thunderstorm"}
+
+## advance information, de, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_frost", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_frost", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_frost"}, "message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_frost"}
+
+## level from later, de, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_rain", "title": "Wetterwarnung", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_rain", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_rain"}, "message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_rain"}
+
+## warning and taken back, de, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+persistent_notification.create {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "title": "Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_storm"}
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_storm"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_storm"}, "message": "clear_notification"}, "named": true}
+
+## pollen in the morning, de, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+
+## pollen and taken back, de, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "title": "Pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_pollen"}
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen"}
+persistent_notification.dismiss {"notification_id": "cave_dwd_pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_pollen"}, "message": "clear_notification"}, "named": true}
+
+## test action storm level 3, de, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: Wetterwarnung", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: Wetterwarnung"}
+persistent_notification.create {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "title": "Test: Wetterwarnung"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "title": "Test: Wetterwarnung"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+
+## test action pollen level 2, de, script failing for the first recipient, two recipients
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: Pollen"}
+persistent_notification.create {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "title": "Test: Pollen"}
+cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_dwd_test"}, "message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "title": "Test: Pollen"}, "later": false, "named": true, "notification_id": "cave_dwd_test"}
+
+## warning of level 2, en, script failing
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## warning of level 2, en, script failing, two recipients
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## warning of level 3, en, script failing
+script.cave_notify {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "tag": "cave_dwd_thunderstorm", "title": "Weather warning", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## warning of level 3, en, script failing, two recipients
+script.cave_notify {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_thunderstorm", "title": "Weather warning", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Thunderstorm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_thunderstorm", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## advance information, en, script failing
+script.cave_notify {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "tag": "cave_dwd_frost", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## advance information, en, script failing, two recipients
+script.cave_notify {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_frost", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Severe frost, advance information, today 13:00 to 18:00. Protect outdoor water pipes and plants.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_frost", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## level from later, en, script failing
+script.cave_notify {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "tag": "cave_dwd_rain", "title": "Weather warning", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## level from later, en, script failing, two recipients
+script.cave_notify {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_rain", "title": "Weather warning", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Heavy rain, extreme weather, today 13:00 to 18:00, extreme weather from 14:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_rain", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## warning and taken back, en, script failing
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+
+## warning and taken back, en, script failing, two recipients
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Storm, marked weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+
+## pollen in the morning, en, script failing
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## pollen in the morning, en, script failing, two recipients
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## pollen and taken back, en, script failing
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+
+## pollen and taken back, en, script failing, two recipients
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+
+## test action storm level 3, en, script failing
+script.cave_notify {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: weather warning", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## test action storm level 3, en, script failing, two recipients
+script.cave_notify {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: weather warning", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Storm, severe weather, today 13:00 to 18:00. Close the window in Bad. A window in Flur may be open.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: weather warning"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## test action pollen level 2, en, script failing
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## test action pollen level 2, en, script failing, two recipients
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollen load today: high. The dashboard shows which kinds.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## warning of level 2, de, script failing
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## warning of level 2, de, script failing, two recipients
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## warning of level 3, de, script failing
+script.cave_notify {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "tag": "cave_dwd_thunderstorm", "title": "Wetterwarnung", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## warning of level 3, de, script failing, two recipients
+script.cave_notify {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_thunderstorm", "title": "Wetterwarnung", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Gewitter, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_thunderstorm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_thunderstorm", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## advance information, de, script failing
+script.cave_notify {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "tag": "cave_dwd_frost", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## advance information, de, script failing, two recipients
+script.cave_notify {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_frost", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Strenger Frost, Vorabinformation, heute 13:00 bis 18:00 Uhr. Schütze Wasserleitungen und Pflanzen draußen.", "notification_id": "cave_dwd_frost", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_frost", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## level from later, de, script failing
+script.cave_notify {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "tag": "cave_dwd_rain", "title": "Wetterwarnung", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## level from later, de, script failing, two recipients
+script.cave_notify {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_rain", "title": "Wetterwarnung", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Starkregen, extremes Unwetter, heute 13:00 bis 18:00 Uhr, extremes Unwetter ab 14:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_rain", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_rain", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## warning and taken back, de, script failing
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "tag": "cave_dwd_storm"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+
+## warning and taken back, de, script failing, two recipients
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Sturm, markantes Wetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm", "title": "Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_storm"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_storm", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_storm"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+
+## pollen in the morning, de, script failing
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## pollen in the morning, de, script failing, two recipients
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## pollen and taken back, de, script failing
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "tag": "cave_dwd_pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+
+## pollen and taken back, de, script failing, two recipients
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen", "title": "Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+script.cave_notify_clear {"notification_id": "cave_dwd_pollen", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify_clear failed (HomeAssistantError)
+
+## test action storm level 3, de, script failing
+script.cave_notify {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: Wetterwarnung", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## test action storm level 3, de, script failing, two recipients
+script.cave_notify {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: Wetterwarnung", "tv": true}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Sturm, Unwetter, heute 13:00 bis 18:00 Uhr. Schließe das Fenster: Bad. Vielleicht ist ein Fenster offen: Flur.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: Wetterwarnung"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## test action pollen level 2, de, script failing
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "tag": "cave_dwd_test", "title": "Test: Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## test action pollen level 2, de, script failing, two recipients
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_one", "tag": "cave_dwd_test", "title": "Test: Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+script.cave_notify {"message": "Pollenbelastung heute: hoch. Welche Arten, zeigt das Dashboard.", "notification_id": "cave_dwd_test", "notify_service": "notify.mobile_app_two", "tag": "cave_dwd_test", "title": "Test: Pollen"}
+log WARNING custom_components.cave_dwd: script.cave_notify failed (HomeAssistantError)
+
+## warning of level 2, en, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## warning of level 2, en, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## warning of level 3, en, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## warning of level 3, en, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## advance information, en, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## advance information, en, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## level from later, en, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## level from later, en, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## warning and taken back, en, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+
+## warning and taken back, en, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+
+## pollen in the morning, en, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## pollen in the morning, en, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## pollen and taken back, en, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+
+## pollen and taken back, en, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+
+## test action storm level 3, en, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## test action storm level 3, en, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## test action pollen level 2, en, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## test action pollen level 2, en, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## warning of level 2, de, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## warning of level 2, de, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## warning of level 3, de, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## warning of level 3, de, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## advance information, de, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## advance information, de, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## level from later, de, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## level from later, de, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## warning and taken back, de, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+
+## warning and taken back, de, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+
+## pollen in the morning, de, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## pollen in the morning, de, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## pollen and taken back, de, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+
+## pollen and taken back, de, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify_clear does not exist: nothing is sent
+
+## test action storm level 3, de, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## test action storm level 3, de, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## test action pollen level 2, de, script missing
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+
+## test action pollen level 2, de, script missing, two recipients
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
+log WARNING custom_components.cave_dwd: script.cave_notify does not exist: nothing is sent
