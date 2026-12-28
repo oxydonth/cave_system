@@ -139,6 +139,8 @@ def state() -> dict[str, Any]:
         "holiday": {
             "temperature": 8.0,
             "warmup": True,
+            "warmup_lead": 7200.0,
+            "unread_since": "2030-01-06T07:00:00+00:00",
             "armed": False,
             "start": None,
             "end": None,

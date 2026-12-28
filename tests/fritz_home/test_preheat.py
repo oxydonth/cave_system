@@ -673,11 +673,16 @@ async def test_a_restart_during_a_pre_heat_runs_it_on_without_a_command(
     await preheating(home, hass_storage, tmp_path)
     entry = home.hass.config_entries.async_entries(DOMAIN)[0]
     assert await home.hass.config_entries.async_unload(entry.entry_id)
+    run = hass_storage[STORAGE_KEY]["data"]["preheat"]["rooms"][LIVING.id]["run"]
+    assert run["comfort_start"] == iso(local(8))
     home.freezer.tick(timedelta(minutes=2))
     assert await home.hass.config_entries.async_setup(entry.entry_id)
     await home.settle()
     assert home.at(LIVING) == (COMFORT, "comfort", "preheat")
     assert home.state(sensor(LIVING)).state == "preheating"
+    assert home.state(SWITCH).state == "on"
+    kept = entry.runtime_data._serialize()["preheat"]
+    assert (kept["switch"], kept["rooms"][LIVING.id]["run"]) == (True, run)
     await until(home, local(8, 5))
     assert home.sent(LIVING) == []
     assert home.at(LIVING) == (COMFORT, "comfort", "comfort")
@@ -1012,6 +1017,30 @@ async def test_a_reload_without_preheat_removes_its_entities_and_its_decisions(
     await until(home, local(8, 5))
     assert home.sent(LIVING) == [("target", ECO), ("target", COMFORT)]
     assert "preheat" not in hass_storage[STORAGE_KEY]["data"]
+
+
+async def test_preheat_put_back_after_a_pre_heat_was_cut_short_learns_anew(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    """P10: what was stored is forgotten, and the switch is off as when it first appears. It has
+    the name the person gave it."""
+    await preheating(home, hass_storage, tmp_path)
+    registry = er.async_get(home.hass)
+    registry.async_update_entity(SWITCH, name="Mine")
+    await reload(home, heating())
+    await reload(home, with_preheat(living_room={"preheat": True}))
+    await home.advance(10 * SEC)
+    assert home.at(LIVING) == (ECO, "eco", "eco")
+    assert home.sent(LIVING) == [("target", ECO)]
+    assert home.state(SWITCH).state == "off"
+    assert (found := registry.async_get(SWITCH)) is not None
+    assert found.name == "Mine"
+    assert home.state(sensor(LIVING)).attributes["samples"] == 0
+    entry = home.hass.config_entries.async_entries(DOMAIN)[0]
+    stored = entry.runtime_data._serialize()["preheat"]
+    assert (stored["switch"], stored["rooms"][LIVING.id]["run"]) == (False, None)
+    await until(home, local(8, 5))
+    assert home.sent(LIVING) == [("target", ECO), ("target", COMFORT)]
 
 
 async def test_a_home_without_preheat_has_no_entity_of_it(home: FritzHome) -> None:

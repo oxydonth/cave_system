@@ -1637,8 +1637,10 @@ one changes and judges each by its device's reports as a room sensor is (concept
 and `awaits_report()` says that a report of a stale one is worth an evaluation (the airing
 reminder, work package 71, the first feature added this way). Work package 118 moves what the
 features need beside their hooks into their classes, one after the other: what one does not declare
-yet stands in `switch.py`, in `HOME_EXTRA_DOMAINS` and `wanted_home_extras` of `runtime.py`, in the
-lists of `diagnostics.py` and in `WORDS` of `failing.py`. What is not behind the interface: the
+yet stands in `HOME_EXTRA_DOMAINS` and `wanted_home_extras` of `runtime.py`, in the lists of
+`diagnostics.py` and in `WORDS` of `failing.py`. A switch needs its declaration alone; a number, a
+date, a button or a sensor also has its class in the list of its platform (`DECLARED_NUMBERS`,
+`DECLARED_DATES`, `DECLARED_BUTTONS`, `DECLARED_SENSORS`). What is not behind the interface: the
 entities of the rooms, what a room's decision asks of the holiday mode and
 the mould guard, and the report of a stale outdoor sensor.
 
