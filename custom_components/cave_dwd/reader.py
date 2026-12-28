@@ -6,12 +6,13 @@ integration and is untrusted: bounded, checked and, for the text, made plain.
 
 from __future__ import annotations
 
-import string
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
+
+from .shown import markdown_stranger, one_line
 
 # The most warnings read from one sensor; a region has a handful.
 MAX_WARNINGS: Final = 100
@@ -79,8 +80,7 @@ def plain_text(*parts: object) -> str:
     words = " ".join(part[: 4 * MAX_TEXT] for part in parts if isinstance(part, str) and part)
     # Control, format and unassigned characters, which could reorder or hide text.
     words = "".join(" " if unicodedata.category(char)[0] == "C" else char for char in words)
-    words = " ".join(words.split())[:MAX_TEXT].strip()
-    return "".join(f"\\{char}" if char in string.punctuation else char for char in words)
+    return markdown_stranger(one_line(words)[:MAX_TEXT].strip())
 
 
 def read(attributes: Mapping[str, Any], *, advance: bool) -> tuple[Warn, ...]:
