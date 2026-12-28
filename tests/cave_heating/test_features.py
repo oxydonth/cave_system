@@ -18,6 +18,7 @@ from typing import Any, Final
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.diagnostics import REDACTED
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, State
 
@@ -25,6 +26,8 @@ from custom_components.cave_heating import runtime
 from custom_components.cave_heating.builtin_features import MouldFeature
 from custom_components.cave_heating.const import STORAGE_KEY
 from custom_components.cave_heating.correction import Correction
+from custom_components.cave_heating.days_off_feature import DaysOffFeature
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.features import Feature
 from custom_components.cave_heating.guest_mode import GuestMode
 from custom_components.cave_heating.holiday import Holiday
@@ -90,10 +93,10 @@ class Probe(Feature[object]):
         self._call("after_rooms")
 
     def step_failed(self, now: datetime) -> None:
-        self.calls.append("step_failed")
+        self._call("step_failed")
 
     def step_ok(self, now: datetime) -> None:
-        self.calls.append("step_ok")
+        self._call("step_ok")
 
     def stopping(self, now: datetime) -> None:
         self._call("stopping")
@@ -233,6 +236,108 @@ async def test_a_step_that_fails_tells_the_feature_and_never_that_it_went_well(
     assert "step_failed" in calls
     assert calls.index("step_failed") > calls.index(broken)
     assert "step_ok" not in calls
+
+
+@pytest.mark.parametrize("broken", ["before_rooms", "after_rooms"])
+async def test_a_feature_that_also_fails_at_what_follows_its_failure_stops_nothing(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    probe: dict[str, Any],
+    broken: str,
+) -> None:
+    """The rooms are driven, the entities follow and it is named; and no more once its evaluation
+    works again, also when what follows a failure is then not asked."""
+    probe["broken"].update({broken, "step_failed"})
+    await home.thermostat(LIVING, target=21.0)
+    trv = await home.thermostat(BED, target=21.0)
+    await home.start(every_feature())
+    sent = len(trv.commands)
+    await boost(hass)
+    await home.settle()
+    assert len(trv.commands) > sent, "the rooms are driven"
+    state = hass.states.get("climate.cave_bedroom")
+    assert state is not None
+    assert state.attributes["preset_mode"] == "boost", "the entities follow"
+    failing = home.runtime().diagnostics()["failing"]
+    assert failing["the probe: what follows its failure"] == "RuntimeError"
+
+    probe["broken"].discard(broken)
+    await home.advance(freezer, MOMENT + timedelta(seconds=1))
+    assert home.runtime().diagnostics()["failing"] == {}
+
+
+async def test_a_feature_that_fails_at_what_follows_its_evaluation_is_logged_once(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    probe: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Under a name of its own: its evaluation, which works, would clear it each time."""
+    probe["broken"].add("step_ok")
+    await thermostats(home)
+    await home.start(every_feature())
+    for _ in range(3):
+        await home.advance(freezer, MOMENT + timedelta(seconds=1))
+    assert probe["probe"].calls.count("step_ok") > 3
+    name = "the probe: what follows its evaluation"
+    assert home.runtime().diagnostics()["failing"] == {name: "RuntimeError"}
+    assert len([r for r in caplog.records if f"{name} failed" in r.message]) == 1
+    caplog.clear()
+
+
+async def test_a_part_that_cannot_be_downloaded_leaves_the_others(
+    hass: HomeAssistant,
+    home: FakeHome,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The kind of error stands in its place, also in what the owner gets. The summer mode's part
+    and the thermostats' ranges are not there when they failed at their first try."""
+
+    def broken(self: object) -> dict[str, Any]:
+        raise LookupError("private words")
+
+    monkeypatch.setattr(SummerFeature, "store", broken)
+    monkeypatch.setattr(runtime, "ranges_to_dict", broken)
+    await thermostats(home)
+    entry = await home.start(every_feature())
+    before = await async_get_config_entry_diagnostics(hass, entry)
+    assert before["preheat"]["rooms"]
+
+    monkeypatch.setattr(Preheat, "to_dict", broken)
+    monkeypatch.setattr(home.runtime().rooms["bedroom"], "drivers", [None])
+    shown = await async_get_config_entry_diagnostics(hass, entry)
+    assert shown["preheat"] == {"failed": "LookupError"}
+    assert shown["summer"] is shown["limits"]["thermostats"] is None
+    assert shown.keys() == before.keys()
+    assert shown["rooms"]["bedroom"] == {"failed": "AttributeError"}
+    assert shown["rooms"]["living_room"] == before["rooms"]["living_room"]
+
+    monkeypatch.setattr(Correction, "diagnostics", broken)
+    living = (await async_get_config_entry_diagnostics(hass, entry))["rooms"]["living_room"]
+    assert living["sensor_correction"] == {"applied": REDACTED, "failed": "LookupError"}
+    assert living.keys() == before["rooms"]["living_room"].keys()
+    assert "The part preheat of the diagnostics download failed" in caplog.text
+    caplog.clear()
+
+
+async def test_the_download_says_that_the_file_asks_for_days_off_that_could_not_be_set_up(
+    hass: HomeAssistant, home: FakeHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a home with the block leaves out of the pre-heat follows the file."""
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise LookupError("a feature nothing foresaw")
+
+    monkeypatch.setattr(DaysOffFeature, "configure", broken)
+    await thermostats(home)
+    entry = await home.start(every_feature() | {"days_off": {}})
+    shown = await async_get_config_entry_diagnostics(hass, entry)
+    assert home.runtime().days_off is None
+    assert shown["days_off"] is None
+    assert shown["preheat"]["rooms"]["living_room"]["held_for"] == REDACTED
 
 
 async def test_a_step_that_works_tells_the_feature_so_once_the_rooms_are_decided(

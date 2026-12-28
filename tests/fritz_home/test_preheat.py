@@ -976,19 +976,18 @@ async def test_the_diagnostics_hold_the_warm_ups_and_the_pre_heat_that_runs(
     home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
 ) -> None:
     """P12: downloaded locally, as the state file keeps them; plain JSON. Of each warm-up the
-    download leaves out whether someone came home and the comfort start it served, which it has
-    none of then; the pre-heat that runs keeps its comfort start."""
+    download leaves out its moments, whether someone came home and the comfort start it served,
+    which it has none of then; the pre-heat that runs keeps its comfort start."""
     await preheating(home, hass_storage, tmp_path)
     entry = home.hass.config_entries.async_entries(DOMAIN)[0]
     data = await async_get_config_entry_diagnostics(home.hass, entry)
     living = data["preheat"]["rooms"][LIVING.id]
-    assert len(living["sample_starts"]) == 8
+    assert living["sample_starts"] == "**REDACTED**"
     kept = entry.runtime_data.diagnostics()["preheat"]["rooms"][LIVING.id]
     warmups = [*living["samples"], *living["warmups"], living["running"]]
     assert len(warmups) == len([*kept["samples"], *kept["warmups"], kept["running"]]) >= 9
-    assert {(warmup["came_home"], warmup["comfort_start"]) for warmup in warmups} == {
-        ("**REDACTED**", "**REDACTED**")
-    }
+    for key in ("came_home", "comfort_start", "start", "ended", "confirmed", "first_rise"):
+        assert {warmup[key] for warmup in warmups} == {"**REDACTED**"}
     assert {warmup["came_home"] for warmup in [*kept["samples"], *kept["warmups"]]} == {False}
     assert living["running"]["t0"] == kept["running"]["t0"]
     assert living["run"]["comfort_start"] == iso(local(8))
