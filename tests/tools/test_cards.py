@@ -53,6 +53,19 @@ def test_a_card_passes_the_check(name: str) -> None:
     assert card_check.problems(name, source(name)) == []
 
 
+def test_every_card_escapes_with_one_and_the_same_line() -> None:
+    """The cards share no file, so the line is copied (work package 119): the five signs of HTML,
+    and no other way to escape beside it."""
+    line = (
+        "const esc = s => String(s).replace(/[&<>\"']/g, c => ({"
+        '"&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;", "\'": "&#39;"}[c]));'
+    )
+    for name in CARDS:
+        lines = [text.strip() for text in source(name).splitlines()]
+        assert lines.count(line) == 1, name
+        assert source(name).count("/[&<>") == 1, name
+
+
 @pytest.mark.parametrize(
     "added",
     [
@@ -313,6 +326,7 @@ def test_the_neon_card_takes_over_nothing_that_acts(member: str) -> None:
         'x() { customElements.get("cave-wall-card").prototype._st = null; }',
         'x() { customElements.define("cave-wall-card", class extends HTMLElement {}); }',
         "x() { this._local = 28; }",
+        "x() { this._e = 1; }",
         'x() { this._c.home_mode = "x"; }',
         "x() { this._sel++; }",
         "x() { this._endDrag(); }",

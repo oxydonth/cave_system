@@ -78,16 +78,17 @@ button.r:focus-visible{outline:2px solid var(--cream);outline-offset:-4px;border
   .win{grid-area:3/1/5/2}.bar{grid-area:3/1/4/2}.brand span{display:none}.brand{letter-spacing:.08em}.grid{grid-area:4/1/5/2;padding:.45em}.fl{padding:.45em}}
 `;
 customElements.whenDefined("cave-plan-card").then(() => {
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   if (!customElements.get("cave-neon-plan-card")) customElements.define("cave-neon-plan-card", class extends customElements.get("cave-plan-card") {
   _w(key) { return PLAN_WORDS[this._lang][key]; }
   _build() {
-    super._build(); const c = this._c, e = s => String(s).replace(/[&<>"']/g, x => `&#${x.charCodeAt(0)};`);
+    super._build(); const c = this._c;
     this.$("style").textContent += PLAN_LOOK;
     if (!c.tabs) return;
     const tab = (cls, attr, icon, id) => `<button class="tab ${cls}" ${attr}><span class="br"><ha-icon icon="${icon}"></ha-icon></span><span class="lb" data-w="${id}"></span></button>`;
     const rooms = c.tabs.find(t => t.kind === "rooms")?.path;
     this._put("nav", this.$(".nav"), `<div class="halo"></div><div class="edge"></div><div class="glassy"></div>
-      <div class="tabs">${rooms ? tab("", `data-go="${e(rooms)}"`, "mdi:folder-home-outline", "rooms") : ""}${tab("now", `aria-current="page"`, "mdi:floor-plan", "plan")}</div>
+      <div class="tabs">${rooms ? tab("", `data-go="${esc(rooms)}"`, "mdi:folder-home-outline", "rooms") : ""}${tab("now", `aria-current="page"`, "mdi:floor-plan", "plan")}</div>
       <div class="win"></div><div class="bar"><div class="brand"><ha-icon icon="mdi:home-lightning-bolt-outline"></ha-icon><span>CAVE</span></div><div class="addr"></div></div>`);
     for (const d of this.$$(".draw")) { const box = d.querySelector("svg").viewBox.baseVal; d.style.setProperty("--ar", box.width / box.height); }
   }

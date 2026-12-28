@@ -8,9 +8,9 @@ each may name nothing by which a service is called, the list of what may be swit
 tap is taken or made, markup is written, the page navigates or something runs later
 (:data:`NOT_A_LOOKS`), and nothing that is its base card's alone (:class:`Look`); it may define no
 accessor and no member by a quoted or computed name, write no string with a backslash, set no
-property of the card but its own, and name only its own and its base card to the registry of
-elements. The neon wall card alone may register the fonts beside it, in the one exact form of
-:data:`FONTS`, the only use of ``document`` and of ``FontFace``.
+property of the card, and name only its own and its base card to the registry of elements. The
+neon wall card alone may register the fonts beside it, in the one exact form of :data:`FONTS`, the
+only use of ``document`` and of ``FontFace``.
 
 The TV card (concept section 23) is the TV's part of the wall card, in a file of its own with a
 limit of its own. It alone may call the TV's four ``media_player`` services; it has no websocket,
@@ -165,8 +165,6 @@ LOOKS = {
         ("_listen", "_more", "hass", "_hold", "_held", "_down", "_up", "_full", "_size", "_tm"),
     ),
 }
-#: The one property of the card a look sets: its own escape of markup.
-OWN_PROPERTIES = ("_e",)
 
 # In the code: names that reach outside the card, the page or the list below.
 FORBIDDEN_CODE = (
@@ -291,7 +289,9 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("}", "c"),
         }
     ),
-    PLAN_LOOK: frozenset({("PLAN_WORDS", "this._lang"), ("PLAN_WORDS[this._lang]", "key")}),
+    PLAN_LOOK: frozenset(
+        {("PLAN_WORDS", "this._lang"), ("PLAN_WORDS[this._lang]", "key"), ("}", "c")}
+    ),
     LOOK: frozenset(
         {
             ("WORDS", "this._lang"),
@@ -300,6 +300,7 @@ INDEXED: dict[str, frozenset[tuple[str, str]]] = {
             ("d", "2 * i"),
             ("d", "2 * i + 1"),
             ("this._c.rooms", "this._sel"),
+            ("}", "c"),
         }
     ),
     "cave-wall-card.js": frozenset(
@@ -688,7 +689,7 @@ NOT_IN_LOOK = (
     ),
     (r"(?<![.\w$])(?:get|set)\s+(?=[\w$\"'\[#])", "an accessor"),
     (
-        rf"\bthis\s*\.\s*(?!(?:{'|'.join(OWN_PROPERTIES)})\b)[\w$]+"
+        r"\bthis\s*\.\s*[\w$]+"
         r"(?:\s*\??\.\s*[\w$]+|\[[^\]\n]*\])*\s*(?:(?:[-+*/%|&^?]|\*\*|<<|>>>?)?=(?!=)|\+\+|--)",
         "setting a property of the card",
     ),
