@@ -19,12 +19,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
-# The longest text, the ellipsis of a cut one included, and the most combining marks in a row.
+from .shown import cleaned, cut
+
+# The longest text, the ellipsis of a cut one included.
 MAX_TEXT: Final = 80
 # The longest sender; a longer one is unknown, not cut: a sentence is more likely than a name.
 MAX_SENDER: Final = 60
-MAX_MARKS: Final = 2
-_CUT: Final = "\N{HORIZONTAL ELLIPSIS}"
 # The longest line that is looked at for a sender; a longer one is no line with a name, and a
 # pattern would take long over it.
 MAX_LINE: Final = 300
@@ -53,27 +53,14 @@ class Contents:
 
 
 def clean(value: str) -> str | None:
-    """A stranger's text as it may be shown: no control, format or direction character (Unicode
-    category C), one blank for any white space, at most two combining marks in a row, at most
-    ``MAX_TEXT`` characters. ``None`` when nothing is left, or when it holds an address."""
-    joined = " ".join(value.split())
-    kept: list[str] = []
-    marks = 0
-    for char in joined:
-        category = unicodedata.category(char)[0]
-        if category == "C":
-            continue
-        marks = marks + 1 if category == "M" else 0
-        if marks <= MAX_MARKS:
-            kept.append(char)
-    text = " ".join("".join(kept).split())
+    """A stranger's text as it may be shown: ``cleaned`` of ``shown.py``, at most ``MAX_TEXT``
+    characters. ``None`` when nothing is left, or when it holds an address."""
+    text = cleaned(value)
     # NFKC: a full-width address is one as well.
     folded = unicodedata.normalize("NFKC", text).lower()
     if not text or "://" in folded or "www." in folded:
         return None
-    if len(text) > MAX_TEXT:
-        text = text[: MAX_TEXT - 1].rstrip() + _CUT
-    return text
+    return cut(text, MAX_TEXT)
 
 
 def _count(value: object) -> int | None:
