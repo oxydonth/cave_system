@@ -25,16 +25,6 @@ COSTS_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/costs.yaml"
 # The other applied copies are `Integration.applied_in_container` (`integrations.py`).
 DASHBOARD_IN_CONTAINER = f"{CONTAINER_CONFIG}/dashboards/heating.yaml"
 AUTOMATIONS_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.automations"
-# The lamps' validator, beside the generator (concept sections 4.5 and 18.4).
-LAMPS_VALIDATOR = f"{CONTAINER_TOOLS}/lamps.py"
-# The cameras' validator, beside the generator (concept sections 4.5 and 20.4, work package 74).
-CAMERAS_VALIDATOR = f"{CONTAINER_TOOLS}/cameras.py"
-# The TV's validator, beside the generator (concept sections 4.5 and 23.3, work package 82).
-TV_VALIDATOR = f"{CONTAINER_TOOLS}/tv.py"
-# The household's validator, beside the generator (concept sections 4.5 and 24, work package 91).
-HOUSEHOLD_VALIDATOR = f"{CONTAINER_TOOLS}/household.py"
-# The floor plan's validator, beside the generator (concept sections 4.5 and 6, work package 68).
-PLAN_VALIDATOR = f"{CONTAINER_TOOLS}/plan.py"
 
 
 def default_data_dir(root: Path, environ: Mapping[str, str]) -> Path:
@@ -93,27 +83,15 @@ class Paths:
         """``cave/.applied/heating.yaml``: the last version that passed validation."""
         return self.ha_config / "cave" / ".applied" / "heating.yaml"
 
-    @property
-    def costs(self) -> Path:
-        """``cave/costs.yaml``: the cost configuration, as edited; optional (concept 15.9)."""
-        return self.ha_config / "cave" / "costs.yaml"
+    def edited(self, key: str) -> Path:
+        """``cave/<key>.yaml``: an optional file of the home, as edited; ``key`` is that of its
+        row in ``integrations.ROWS`` (concept 4.2 and 4.5)."""
+        return self.ha_config / "cave" / f"{key}.yaml"
 
-    @property
-    def costs_applied(self) -> Path:
-        """``cave/.applied/costs.yaml``: the last version that passed validation; only in a home
-        with costs."""
-        return self.ha_config / "cave" / ".applied" / "costs.yaml"
-
-    @property
-    def garage(self) -> Path:
-        """``cave/garage.yaml``: the garage door, as edited; optional (concept 13.5)."""
-        return self.ha_config / "cave" / "garage.yaml"
-
-    @property
-    def garage_applied(self) -> Path:
-        """``cave/.applied/garage.yaml``: the last version that passed validation; only in a
-        home with a garage door."""
-        return self.ha_config / "cave" / ".applied" / "garage.yaml"
+    def applied(self, key: str) -> Path:
+        """``cave/.applied/<key>.yaml``: the last version of that file that passed validation;
+        only in a home that has the file."""
+        return self.ha_config / "cave" / ".applied" / f"{key}.yaml"
 
     @property
     def garage_switch(self) -> Path:
@@ -126,85 +104,6 @@ class Paths:
         return self.ha_config / ".storage" / "core.config_entries"
 
     @property
-    def cooling(self) -> Path:
-        """``cave/cooling.yaml``: the cooled rooms, as edited; optional (concept 14.5)."""
-        return self.ha_config / "cave" / "cooling.yaml"
-
-    @property
-    def cooling_applied(self) -> Path:
-        """``cave/.applied/cooling.yaml``: the last version that passed validation; only in a
-        home with cooling."""
-        return self.ha_config / "cave" / ".applied" / "cooling.yaml"
-
-    @property
-    def lamps(self) -> Path:
-        """``cave/lamps.yaml``: the lamps, as edited; optional (concept 18.4)."""
-        return self.ha_config / "cave" / "lamps.yaml"
-
-    @property
-    def lamps_applied(self) -> Path:
-        """``cave/.applied/lamps.yaml``: the last version that passed validation; only in a home
-        with lamps."""
-        return self.ha_config / "cave" / ".applied" / "lamps.yaml"
-
-    @property
-    def cameras(self) -> Path:
-        """``cave/cameras.yaml``: the indoor cameras, as edited; optional (concept 20.4)."""
-        return self.ha_config / "cave" / "cameras.yaml"
-
-    @property
-    def cameras_applied(self) -> Path:
-        """``cave/.applied/cameras.yaml``: the last version that passed validation; only in a
-        home with cameras."""
-        return self.ha_config / "cave" / ".applied" / "cameras.yaml"
-
-    @property
-    def tv(self) -> Path:
-        """``cave/tv.yaml``: the TV, as edited; optional (concept 23.3)."""
-        return self.ha_config / "cave" / "tv.yaml"
-
-    @property
-    def tv_applied(self) -> Path:
-        """``cave/.applied/tv.yaml``: the last version that passed validation; only in a home
-        with a TV."""
-        return self.ha_config / "cave" / ".applied" / "tv.yaml"
-
-    @property
-    def laundry(self) -> Path:
-        """``cave/laundry.yaml``: the washing machine and the dryer, as edited; optional
-        (concept 17.4)."""
-        return self.ha_config / "cave" / "laundry.yaml"
-
-    @property
-    def laundry_applied(self) -> Path:
-        """``cave/.applied/laundry.yaml``: the last version that passed validation; only in a
-        home with laundry."""
-        return self.ha_config / "cave" / ".applied" / "laundry.yaml"
-
-    @property
-    def parcels(self) -> Path:
-        """``cave/parcels.yaml``: the mailbox of the parcels, as edited; optional (concept
-        19.4)."""
-        return self.ha_config / "cave" / "parcels.yaml"
-
-    @property
-    def parcels_applied(self) -> Path:
-        """``cave/.applied/parcels.yaml``: the last version that passed validation; only in a
-        home with parcels."""
-        return self.ha_config / "cave" / ".applied" / "parcels.yaml"
-
-    @property
-    def bins(self) -> Path:
-        """``cave/bins.yaml``: the bins, as edited; optional (concept 21.3)."""
-        return self.ha_config / "cave" / "bins.yaml"
-
-    @property
-    def bins_applied(self) -> Path:
-        """``cave/.applied/bins.yaml``: the last version that passed validation; only in a home
-        with bins."""
-        return self.ha_config / "cave" / ".applied" / "bins.yaml"
-
-    @property
     def bins_calendar(self) -> Path:
         """``cave/bins.ics``: the city's calendar, which holds the home's address; read by
         ``apply`` only (concept 21.3)."""
@@ -214,53 +113,6 @@ class Paths:
     def bins_dates(self) -> Path:
         """``cave/.applied/bins-dates.json``: bin ids and dates taken from the calendar."""
         return self.ha_config / "cave" / ".applied" / "bins-dates.json"
-
-    @property
-    def batteries(self) -> Path:
-        """``cave/batteries.yaml``: the battery forecast's settings, as edited; optional
-        (concept 6)."""
-        return self.ha_config / "cave" / "batteries.yaml"
-
-    @property
-    def batteries_applied(self) -> Path:
-        """``cave/.applied/batteries.yaml``: the last version that passed validation; only in a
-        home with the battery forecast."""
-        return self.ha_config / "cave" / ".applied" / "batteries.yaml"
-
-    @property
-    def dwd(self) -> Path:
-        """``cave/dwd.yaml``: the weather warnings' settings, as edited; optional (concept
-        22.5)."""
-        return self.ha_config / "cave" / "dwd.yaml"
-
-    @property
-    def dwd_applied(self) -> Path:
-        """``cave/.applied/dwd.yaml``: the last version that passed validation; only in a home
-        with weather warnings."""
-        return self.ha_config / "cave" / ".applied" / "dwd.yaml"
-
-    @property
-    def household(self) -> Path:
-        """``cave/household.yaml``: the shopping list's file, as edited; optional (concept
-        24)."""
-        return self.ha_config / "cave" / "household.yaml"
-
-    @property
-    def household_applied(self) -> Path:
-        """``cave/.applied/household.yaml``: the last version that passed validation; only in a
-        home that has the file."""
-        return self.ha_config / "cave" / ".applied" / "household.yaml"
-
-    @property
-    def plan(self) -> Path:
-        """``cave/plan.yaml``: the floor plan, as edited; optional (concept 4.2 and 6)."""
-        return self.ha_config / "cave" / "plan.yaml"
-
-    @property
-    def plan_applied(self) -> Path:
-        """``cave/.applied/plan.yaml``: the last version that passed validation; only in a home
-        with a floor plan."""
-        return self.ha_config / "cave" / ".applied" / "plan.yaml"
 
     @property
     def dashboard(self) -> Path:

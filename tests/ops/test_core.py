@@ -323,15 +323,11 @@ def test_every_config_entry_must_be_loaded(ctx, fake_runner, fake_ha, write_toke
 
 
 @pytest.mark.parametrize(
-    ("domain", "applied"),
-    [
-        ("cave_costs", "costs_applied"),
-        ("cave_garage", "garage_applied"),
-        ("cave_cooling", "cooling_applied"),
-    ],
+    ("domain", "key"),
+    [("cave_costs", "costs"), ("cave_garage", "garage"), ("cave_cooling", "cooling")],
 )
 def test_an_optional_integration_s_entry_counts_while_its_applied_copy_exists(
-    ctx, fake_runner, fake_ha, write_token, domain, applied
+    ctx, fake_runner, fake_ha, write_token, domain, key
 ):
     stack(fake_runner, ["a"], ps(a=("running", "healthy")))
     write_token()
@@ -340,7 +336,7 @@ def test_an_optional_integration_s_entry_counts_while_its_applied_copy_exists(
     assert check_health(ctx).healthy  # not configured: not asked
     assert not any(domain in path for _, path, _ in fake_ha.requests)
 
-    copy = getattr(ctx.paths, applied)
+    copy = ctx.paths.applied(key)
     copy.parent.mkdir(parents=True, exist_ok=True)
     copy.write_text("version: 1\n")
     health = check_health(ctx)
@@ -367,8 +363,8 @@ def test_the_entries_are_not_asked_while_home_assistant_starts(
 def test_a_failing_question_for_the_entries_is_not_healthy(ctx, fake_runner, fake_ha, write_token):
     stack(fake_runner, ["a"], ps(a=("running", "healthy")))
     write_token()
-    ctx.paths.costs_applied.parent.mkdir(parents=True, exist_ok=True)
-    ctx.paths.costs_applied.write_text("version: 1\n")
+    ctx.paths.applied("costs").parent.mkdir(parents=True, exist_ok=True)
+    ctx.paths.applied("costs").write_text("version: 1\n")
     fake_ha.components.append("cave_costs")
 
     def entries_fail(method, url, headers, body, timeout):
@@ -387,17 +383,17 @@ def test_a_failing_question_for_the_entries_is_not_healthy(ctx, fake_runner, fak
 
 
 APPLIED = {
-    "cave_heating": "heating_applied",
-    "cave_costs": "costs_applied",
-    "cave_garage": "garage_applied",
-    "cave_cooling": "cooling_applied",
+    "cave_heating": "heating",
+    "cave_costs": "costs",
+    "cave_garage": "garage",
+    "cave_cooling": "cooling",
 }
 
 
 def configure(ctx, fake_ha, *domains):
     """The applied copies of ``domains`` exist, and their entries are loaded."""
     for domain in domains:
-        copy = getattr(ctx.paths, APPLIED[domain])
+        copy = ctx.paths.applied(APPLIED[domain])
         copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_text("version: 1\n")
         fake_ha.entries[domain] = ["loaded"]

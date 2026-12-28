@@ -3,10 +3,8 @@
 ``apply`` regenerates it after storing new applied copies, and ``update`` after installing a
 release, with that release's generator (``tools/render_dashboard.py`` of the checkout, mounted at
 ``/cave/tools``), in a one-off Home Assistant container. Both pass the same files: the applied
-``heating.yaml``, and the applied ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
-``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml``, ``bins.yaml``,
-``dwd.yaml``, ``tv.yaml``, ``household.yaml`` and ``plan.yaml`` where they exist. ``demo`` passes
-its own state's.
+``heating.yaml``, and the applied copy of every optional file the home has
+(``integrations.ROWS``). ``demo`` passes its own state's.
 
 The dashboard is written in the language of the messages (``language.ENTITY``), asked once per
 run. Without an answer it keeps the language of the file there is, which the generator says in a

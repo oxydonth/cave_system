@@ -25,7 +25,7 @@ def home(ctx, run_cave, fake_ha):
     fake_ha.services["cave_heating"] = ["reload"]
     fake_ha.services["cave_dwd"] = ["reload"]
     ctx.paths.heating.write_text(HEATING)
-    ctx.paths.dwd.write_text(WEATHER)
+    ctx.paths.edited("dwd").write_text(WEATHER)
     return ctx.paths
 
 
@@ -62,7 +62,7 @@ def test_a_valid_file_is_applied_drawn_and_reloaded(
     assert seen[2] == (WEATHER,)
     assert "/config/cave/.applied/dwd.yaml" in seen[3]
     assert seen[3][seen[3].index("/config/cave/.applied/dwd.yaml") - 1] == "--dwd"
-    assert home.dwd_applied.read_text() == WEATHER
+    assert home.applied("dwd").read_text() == WEATHER
     assert ("cave_dwd", "reload", {}) in fake_ha.service_calls
     assert "Applied dwd:     updated" in result.out
     fake_runner.on(["git"], out="v1\n")
@@ -87,22 +87,22 @@ def test_every_copy_is_for_its_owner_only(home, run_cave, fake_runner, write_tok
             home.dashboard.write_text("# generated\n")
 
     fake_runner.on(CONTAINER, out="", side_effect=record)
-    home.dwd.chmod(earlier)
+    home.edited("dwd").chmod(earlier)
 
     result = run_cave("apply")
 
     assert result.code == 0, result.err
     assert modes == [0o600]
-    assert mode(home.dwd) == 0o600
-    assert mode(home.dwd_applied) == 0o600
+    assert mode(home.edited("dwd")) == 0o600
+    assert mode(home.applied("dwd")) == 0o600
     assert "may hold private settings: its mode is now 0600" in result.out
     # A copy an earlier release wrote is tightened although nothing changed.
-    home.dwd_applied.chmod(earlier)
+    home.applied("dwd").chmod(earlier)
     result = run_cave("apply")
     assert result.code == 0, result.err
     assert "Applied dwd:     unchanged" in result.out
-    assert mode(home.dwd_applied) == 0o600
-    assert home.dwd_applied.read_text() == WEATHER
+    assert mode(home.applied("dwd")) == 0o600
+    assert home.applied("dwd").read_text() == WEATHER
 
 
 def test_an_invalid_file_changes_nothing(home, run_cave, fake_runner, fake_ha, write_token):
@@ -113,8 +113,8 @@ def test_an_invalid_file_changes_nothing(home, run_cave, fake_runner, fake_ha, w
     result = run_cave("apply")
 
     assert result.code == 1
-    assert f"{home.dwd} is not valid:" in result.err
-    assert not home.dwd_applied.exists()
+    assert f"{home.edited('dwd')} is not valid:" in result.err
+    assert not home.applied("dwd").exists()
     assert fake_ha.service_calls == []
 
 
@@ -128,8 +128,8 @@ def test_healthy_asks_for_cave_dwd_only_with_its_applied_copy(
     )
     write_token()
     assert check_health(ctx).healthy
-    ctx.paths.dwd_applied.parent.mkdir(parents=True, exist_ok=True)
-    ctx.paths.dwd_applied.write_text(WEATHER)
+    ctx.paths.applied("dwd").parent.mkdir(parents=True, exist_ok=True)
+    ctx.paths.applied("dwd").write_text(WEATHER)
     assert check_health(ctx).problems == (
         "Home Assistant has not set up cave_dwd: it has no config entry of it",
     )

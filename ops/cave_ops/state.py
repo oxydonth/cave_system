@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import integrations
 from .paths import Paths
 
 SECRETS_YAML = "# Home Assistant secrets, for `!secret` in the configuration. Empty on purpose.\n"
@@ -85,19 +86,13 @@ HA_FILES = {
 }
 
 # Mount points of the read-only code mounts (compose.yaml). Created by `cave` so that they belong
-# to the user who runs it rather than to root, which Docker would otherwise create them as.
+# to the user who runs it rather than to root, which Docker would otherwise create them as. The
+# integrations of the optional files are those of their table.
 MOUNT_DIRS = (
     "packages",
     "www/cave",
     "custom_components/cave_heating",
-    "custom_components/cave_costs",
-    "custom_components/cave_garage",
-    "custom_components/cave_cooling",
-    "custom_components/cave_laundry",
-    "custom_components/cave_parcels",
-    "custom_components/cave_bins",
-    "custom_components/cave_dwd",
-    "custom_components/cave_batteries",
+    *(f"custom_components/{row.component}" for row in integrations.components()),
     "custom_components/cave_update",
     "custom_components/cave_push",
 )

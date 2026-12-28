@@ -8,12 +8,10 @@ Concept section 9, in this order, holding the lock of section 4.5:
 2. **Before anything is touched:** Docker must say what runs, and the stack must not be stopped on
    purpose; the checkout must have no local changes; there must be room for the snapshot. The new
    release is exported into ``CAVE_DATA/.cave/ops/tmp/release``, its images are pulled, and the
-   Home Assistant configuration, the applied ``heating.yaml`` and, in a home with costs, a garage
-   door, cooling, lamps, laundry, cameras, a TV, a list or calendar, or a floor plan, the applied
-   ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``, ``lamps.yaml``, ``laundry.yaml``,
-   ``cameras.yaml``, ``tv.yaml``, ``household.yaml`` and ``plan.yaml`` are validated by that
-   release in its image; Home Assistant's own check on a copy of the state, never on the live
-   ``/config`` (``_update_precheck``).
+   Home Assistant configuration, the applied ``heating.yaml`` and the applied copy of every
+   optional file the home has (``integrations.ROWS``) are validated by that release in its
+   image; Home Assistant's own check on a copy of the state, never on the live ``/config``
+   (``_update_precheck``).
    A failure here costs no downtime. Last, ``_update_plan`` finds out, by content, which
    services run anything the release changes.
    An installed release that is not healthy (``Health.heating``: something the heating needs is

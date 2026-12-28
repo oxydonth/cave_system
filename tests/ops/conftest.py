@@ -568,16 +568,16 @@ class Pump:
         return Result((what,), 1, self.BAD, ""), (self.BAD,)
 
     def validate(
-        self, ctx: Any, content: bytes, label: str, heating: bytes, others: Any
+        self, ctx: Any, row: Any, content: bytes, label: str, heating: bytes, others: Any
     ) -> tuple[Result, tuple[str, ...]]:
         self.asked.append(("validate", (label, content.decode(), *sorted(others))))
         return self.verdict("validate")
 
-    def validation_result(self, ctx: Any) -> tuple[Result, tuple[str, ...]]:
+    def validation_result(self, ctx: Any, row: Any) -> tuple[Result, tuple[str, ...]]:
         self.asked.append(("validation_result", (str(ctx.paths.root),)))
         return self.verdict("check")
 
-    def store_applied(self, ctx: Any, content: bytes | None) -> bool:
+    def store_applied(self, ctx: Any, row: Any, content: bytes | None) -> bool:
         target = ctx.paths.ha_config / "cave" / ".applied" / "pump.yaml"
         if content is None:
             existed = target.exists()
@@ -590,14 +590,8 @@ class Pump:
     def row(self) -> integrations.Integration:
         return integrations.Integration(
             key="pump",
-            name="pump.yaml",
             component="cave_pump",
-            edited=lambda paths: paths.ha_config / "cave" / "pump.yaml",
-            applied=lambda paths: paths.ha_config / "cave" / ".applied" / "pump.yaml",
-            demo_source=Path("sim") / "demo" / "pump.yaml",
-            validate=self.validate,
-            validation_result=self.validation_result,
-            store_applied=self.store_applied,
+            module="pump",
             needs=("garage",),
             refusals=("applied_file_invalid", "pump_broken"),
             stay="the pump stays",
@@ -609,8 +603,12 @@ class Pump:
 def pump(monkeypatch: pytest.MonkeyPatch, fake_ha: FakeHomeAssistant) -> Pump:
     """The table with the pump added as its last row, and a Home Assistant that reloads it."""
     fake = Pump()
-    # Its validator's module, which `update` and `restore` load by the row's key.
-    monkeypatch.setitem(sys.modules, "cave_ops.pump", types.ModuleType("cave_ops.pump"))
+    # Its own module, which the row names and `update` and `restore` load.
+    module: Any = types.ModuleType("cave_ops.pump")
+    module.validate = fake.validate
+    module.validation_result = fake.validation_result
+    module.store_applied = fake.store_applied
+    monkeypatch.setitem(sys.modules, "cave_ops.pump", module)
     monkeypatch.setattr(integrations, "ROWS", (*integrations.ROWS, fake.row()))
     fake_ha.services.update(
         {"cave_pump": ["reload"], "cave_heating": ["reload"], "automation": ["reload"]}
