@@ -2652,6 +2652,8 @@ If it did, the home would count as occupied and the button would be hidden; with
   - `markdown_own`, for the owner's names where Markdown is read, is `one_line` with the 12 signs ``\*_[]<>&`~#|`` escaped.
   - `markdown_stranger`, for a stranger's text there, escapes all 32 ASCII punctuation marks.
   - The order is part of the rule: `cleaned`, `for_phone`, `cut`, then the escaping. Whether a text may be shown at all (an address, a code) is asked before `cut`.
+  - What cannot call the module is held to its rules by one list of difficult texts, which a test sends through both: `markdown_text` of the dashboards' generator and the macros `cave_name` and `cave_sentence` (`markdown_own`), the TV's title on the dashboard (`one_line`, `cut`, `markdown_stranger`) and a message on the TV (`one_line`, `cut`), which by design is without any `<`, `>` and "&" and is cut after a whole word.
+  - The cards' JavaScript escapes the five signs of HTML with one line, the same in all seven files.
 - **Buttons on the phone** (work package 41, 7 December 2026): `actions` of `script.cave_notify` is a list of at most three buttons, each with `action` and `title`, and with `action` `URI` also `uri`, the format the Home Assistant app reads on both Android and iOS (its "Actionable notifications", section 16).
   They go along, under `data`, only when the helper names that app's notify action (`notify.mobile_app_...`); any other notify action gets the title and the message alone, as without buttons, and the persistent notification never shows them.
   A press comes back as the event `mobile_app_notification_action`, handled by whoever offered the button, which ignores every action not its own.

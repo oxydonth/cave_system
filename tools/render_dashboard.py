@@ -3814,7 +3814,9 @@ def _cooling_section(room: CooledRoom) -> dict[str, Any]:
 
 
 def markdown_text(text: str) -> str:
-    """``text`` as plain Markdown text: whitespace folded, every formatting character escaped."""
+    """``text`` as plain Markdown text: whitespace folded, every formatting character escaped. It is
+    ``markdown_own`` of the integrations' ``shown.py``, which ``tools/`` does not import; a test
+    compares them (``tests/tools/templates/test_shown_rules.py``)."""
     folded = " ".join(text.split())
     return "".join(f"\\{char}" if char in _MARKDOWN_SPECIAL else char for char in folded)
 
