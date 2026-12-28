@@ -22,7 +22,8 @@ if vm_running && vm true 2> /dev/null; then
         echo "--- /opt/cave-published (the last of from-release and from-older-release)"; cd /opt/cave-published && sudo -u cave ./cave status
       fi' \
     > "${logs}/status.txt" 2>&1
-  vm 'sudo cat /var/lib/cave*/.cave/ops/update.json /var/lib/alert-receiver/alerts.jsonl' \
+  # Root's shell expands the names: the administrator may not look into the state directories.
+  vm 'sudo sh -c "tail -n +1 /var/lib/cave*/.cave/ops/update.json"; sudo cat /var/lib/alert-receiver/alerts.jsonl' \
     > "${logs}/records.txt" 2>&1
   echo "Collected the machine's journals into ${logs}."
 else
