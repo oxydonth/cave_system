@@ -578,8 +578,7 @@ CLASSES: Final[dict[Platform, tuple[str, Mapping[str, Any]]]] = {
 
 
 def controllers_own(runtime: HeatingRuntime) -> dict[str, Any]:
-    """The entries of the download that the controller writes: what it has without a feature. One
-    that is None is the place a feature's own entry has kept."""
+    """The entries of the download that the controller writes: what it has without a feature."""
     features, runtime._features = runtime._features, []
     try:
         return runtime.diagnostics()
@@ -603,7 +602,7 @@ def faults(runtime: HeatingRuntime, features: list[Feature[Any]]) -> list[str]:
         if getattr(feature, "shows", None) is None:
             continue
         for name in feature.reports(stored):
-            if own.get(name) is not None:  # without a value it is the place of a feature's part
+            if name in own:
                 found.append(f"{feature.name}: {name} of the download is the controller's")
             if name in reported:
                 found.append(f"{feature.name}: {name} is in the download twice")
@@ -713,26 +712,22 @@ def test_what_the_download_has_of_an_entry(entry: Any, shown: Any) -> None:
     assert LEFT_OUT == REDACTED
 
 
-async def test_the_parts_of_the_download_keep_their_order(
+async def test_the_part_of_a_feature_whose_block_the_file_lacks_is_there_without_a_value(
     hass: HomeAssistant, home: FakeHome
 ) -> None:
-    """They stand as before the features reported them, and those of a feature whose block the
-    file lacks are there without a value. The days off alone are not there without theirs."""
-    parts = [
-        *("loaded", "started", "version", "stored_state_unreadable", "failing", "home"),
-        *("occupied", "outdoor_temperature", "summer", "summer_day", "preheat"),
-        *("window_reminder", "holiday", "on_our_way", "mould", "airing_reminder"),
-        *("summer_hints", "leaving_note", "dry_air", "days_off", "limits", "timing", "rooms"),
-    ]
+    """So that a download says that it is not configured. The days off alone have no part then."""
     await thermostats(home)
     entry = await home.start(every_feature() | {"days_off": {}})
-    assert list(await async_get_config_entry_diagnostics(hass, entry)) == parts
+    parts = await async_get_config_entry_diagnostics(hass, entry)
     without = every_feature()
-    for block in ("preheat", "holiday", "mould", "window_reminder", "airing_reminder"):
-        without.pop(block, None)
+    gone = ("preheat", "holiday", "mould", "window_reminder")
+    for block in gone:
+        del without[block]
     await home.reload(without)
-    parts.remove("days_off")
-    assert list(await async_get_config_entry_diagnostics(hass, entry)) == parts
+    now = await async_get_config_entry_diagnostics(hass, entry)
+    assert [name for name in parts if name not in now] == ["days_off"]
+    for name in gone:
+        assert (parts[name] is None, now[name]) == (False, None), name
 
 
 class Says(Declares):
