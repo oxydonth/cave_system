@@ -278,6 +278,16 @@ def test_the_bootstrap_points_at_the_simulators(run_cave, fake_runner, docker_wo
         },
         {"entity_id": "input_boolean.demo_cooling_schedule", "name": "Demo: cooling schedule"},
         {"entity_id": "input_boolean.demo_quiet_hours", "name": "Demo: quiet hours"},
+        # Off: guest mode on would count as somebody home.
+        {"entity_id": "input_boolean.demo_guest_mode", "name": "Demo: guest mode", "off": True},
+    ]
+    # Home Assistant's local list and calendar, and the template helpers that stand in for a
+    # camera and a TV; sim/demo's files name what they create.
+    assert (settings["local_todo"], settings["local_calendar"]) == ("Demo shopping", "Demo home")
+    assert [(t["type"], t["options"]["name"]) for t in settings["templates"]] == [
+        ("event", "Demo camera motion"),
+        ("switch", "Demo camera motion detection"),
+        ("media_player", "Demo TV"),
     ]
     # The simulated Shelly of the garage door and the two plugs of the lamps, at the ports
     # compose.sim.yaml publishes.

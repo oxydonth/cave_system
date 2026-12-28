@@ -2702,25 +2702,21 @@ workflow. A change elsewhere, to
 another command, `compose.yaml` or the Home Assistant configuration, is tested by the other parts
 and the pipeline, and the watch with it on the next push to `main`.
 
-**How long it takes**: about 35 to 41 minutes, the time of the machine that runs every part but
+**How long it takes**: about 44 minutes, the time of the machine that runs every part but
 the watch, also on a pull request that skips the watch; the watch's machine takes about 30 to 36.
-(From the parts' times in December 2026, when one machine ran them all in 49 to 56 minutes, before
-the part `repair`.) The setup takes 4 to 5 minutes on each machine, depending on how fast the
+(Measured on 28 December 2026, the first runs with every optional file.) The setup takes 4 to 5 minutes on each machine, depending on how fast the
 runner installs QEMU. The part `watch` takes 25 to 30: the alert 15 to 20 minutes after the stop,
 one more run to see that no second alert follows, the all-clear within five minutes. On the other
 machine the part `repair` takes about 13 (12 minutes 58 on 27 December 2026; 8 of them the release
 that does not repair the stack, 3 the one that does; measured before its first update lost its
 connection on purpose, which adds no install, only seconds), `update-button` about 7 (three updates, two
-of them rolled back, and Install's 60 seconds without the path unit), `restore` 3, `update` and
-`power-cut` 2 each, `update-broken` and `from-release` 1 to 2 each, and the rest about one or
-less. The weekly run and a run with `older` take longer by the part `from-older-release`; how long
-is not measured yet (it does what `from-release` does, and pulls another set of images). Each
-machine's job stops after 90 minutes.
+of them rolled back, and Install's 60 seconds without the path unit), `restore` 5 to 6, `update`
+3 to 4, `update-broken` 2 to 3, `power-cut` 2, and the rest about one or less. The weekly run and a
+run with `older` take 2 to 3 minutes longer by the part `from-older-release`. Each machine's job
+stops after 90 minutes.
 
-These times are from before the home with options (parts `backup` to `restore`). It is expected to
-add 8 to 10 minutes, not measured yet: each `apply`, update and restore of those parts runs one
-container more for every optional file, about 25 seconds in all, some 16 times; Home Assistant is
-restarted once, and each check reads the home once.
+The home with options (parts `backup` to `restore`) is about 5 of these minutes: each `apply`,
+update and restore of those parts runs one container more for every optional file.
 
 **The time of day**: the machine's nightly timers fire at 02:30 (the backup, plus up to 10
 minutes) and 03:30 (the update, plus up to 15) in its local time. A run at those hours met the

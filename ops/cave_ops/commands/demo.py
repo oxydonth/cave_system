@@ -22,19 +22,23 @@ home's stack use the same ports and cannot run at the same time.
    ``sim/demo/laundry.yaml`` (section 17.4) and the floor plan's ``sim/demo/plan.yaml`` against
    the heating, the lamps and the laundry (work package 68), and the bins' ``sim/demo/bins.yaml``
    (section 21) with a calendar it writes into the demo's state itself, its dates counted from
-   today; invented past for the month in numbers and, around the two changes of
+   today, the batteries' ``sim/demo/batteries.yaml`` (section 6.1) and the camera's, the TV's and
+   the household's ``sim/demo/cameras.yaml``, ``tv.yaml`` and ``household.yaml`` (sections 20, 23
+   and 24); invented past for the month in numbers and, around the two changes of
    ``sim/demo/costs.yaml``, invented readings of the allocators (work package 89); it generates
    the heating dashboard, with its costs view, the door's card, the cooling card, the lamps'
-   tiles, the laundry's card and the plan view, and rule B3's automations from them with
+   tiles, the laundry's card and the plan view, and the automations of the lamps, the camera, the
+   TV and the household from them with
    ``tools/render_dashboard.py``, as ``apply`` does for the home;
 4. starts the stack and runs the first-run setup against the simulators, as ``cave bootstrap``
    does: FRITZ!SmartHome at the fake FRITZ!Box (FRITZ!Box Tools needs TR-064, which it does not
    have), the switches that stand in for presence, for the phone's arrival and car
-   connection and for the cooled room's schedule and quiet hours, the Shelly integration for
-   the simulated Shelly of the garage door and the two simulated plugs of the lamps, each
-   through its config flow with the device's address and port, and the Midea integration for
-   the simulated PortaSplit, through its manual config flow with the unit's appliance ID,
-   address, port, token and key.
+   connection, for the cooled room's schedule and quiet hours and for the guest mode, the Shelly
+   integration for the simulated Shelly of the garage door and the two simulated plugs of the
+   lamps, each through its config flow with the device's address and port, the Midea integration
+   for the simulated PortaSplit, through its manual config flow with the unit's appliance ID,
+   address, port, token and key, and the local to-do list, the local calendar and the template
+   helpers that stand in for the camera and the TV.
 
 Run again, it starts the demo afresh with the same state. ``cave demo down`` stops the demo's
 containers and keeps the state.
@@ -118,6 +122,39 @@ MIDEA = {
     "key": hashlib.sha256(f"key:{MIDEA_DEVICE_ID}".encode()).hexdigest(),
 }
 PRESENCE_SWITCH = ("input_boolean.demo_someone_home", "Demo: someone is home")
+# Guest mode's helper (sim/demo/heating.yaml), created off: on, it would count as somebody home.
+GUEST_SWITCH = ("input_boolean.demo_guest_mode", "Demo: guest mode")
+# The household's list and calendar (sim/demo/household.yaml), Home Assistant's own local ones:
+# the entity IDs follow from the names.
+TODO_LIST = "Demo shopping"
+CALENDAR = "Demo home"
+# The camera and the TV (sim/demo/cameras.yaml, tv.yaml): no simulator has either, so they are
+# Home Assistant's template helpers, which decide nothing. Name -> the entity ID it gets.
+CAMERA_MOTION = "Demo camera motion"  # event.demo_camera_motion
+CAMERA_DETECTION = "Demo camera motion detection"  # switch.demo_camera_motion_detection
+DEMO_TV = "Demo TV"  # media_player.demo_tv
+# What the template helpers are made of. The event fires once when Home Assistant starts, while
+# somebody is home, so it tells nobody; the TV is off and its two actions do nothing.
+TEMPLATES: tuple[dict[str, Any], ...] = (
+    {
+        "type": "event",
+        "options": {
+            "name": CAMERA_MOTION,
+            "event_type": "motion",
+            "event_types": "{{ ['motion'] }}",
+        },
+    },
+    {"type": "switch", "options": {"name": CAMERA_DETECTION}},
+    {
+        "type": "media_player",
+        "options": {
+            "name": DEMO_TV,
+            "state": "off",
+            "turn_on": [{"delay": 0}],
+            "turn_off": [{"delay": 0}],
+        },
+    },
+)
 # The garage door's arrival entity and its condition (sim/demo/garage.yaml).
 ARRIVAL_SWITCHES = (
     ("input_boolean.demo_phone_home", "Demo: the phone is home"),
@@ -324,7 +361,9 @@ DEMO_ROOMS = {
     "hall": "Flur",
 }
 DEMO_CONTACTS = ("living_room", "bedroom")  # the others have their thermostat's detection
-DEMO_HUMID = ("living_room", "bedroom", "bathroom")  # the rooms the mould guard watches
+# The rooms whose invented past has humid hours. The mould guard watches the winter garden too,
+# a watched room, which has no past here.
+DEMO_HUMID = ("living_room", "bedroom", "bathroom")
 DEMO_MACHINES = ("washing_machine", "dryer")
 
 
@@ -488,6 +527,13 @@ def bootstrap_settings(env: dict[str, str], timeout: float) -> dict[str, Any]:
         {"entity_id": entity, "name": name}
         for entity, name in (PRESENCE_SWITCH, *ARRIVAL_SWITCHES, *COOLING_SWITCHES)
     ]
+    settings["switches"].append(
+        {"entity_id": GUEST_SWITCH[0], "name": GUEST_SWITCH[1], "off": True}
+    )
+    # Only the demo: a real home adds its lists, camera and TV in the UI.
+    settings["local_todo"] = TODO_LIST
+    settings["local_calendar"] = CALENDAR
+    settings["templates"] = [dict(template) for template in TEMPLATES]
     # Only the demo: a real home adds its Shellies in the UI.
     settings["shelly"] = [dict(SHELLY), *(dict(plug) for plug in PLUGS)]
     settings["midea"] = dict(MIDEA)  # only the demo: a real home adds its unit in the UI

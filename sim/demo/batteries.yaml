@@ -1,0 +1,7 @@
+# The demo home's battery forecast (concept section 6): the cells of two of the simulated Zigbee
+# devices, so that the card has types to name. The simulated batteries are full and have no
+# history, so nothing is ever due.
+version: 1
+types:
+  - {sensor: sensor.wohnzimmer_battery, type: CR2477}
+  - {sensor: sensor.wohnzimmer_fenster_battery, type: CR2032}

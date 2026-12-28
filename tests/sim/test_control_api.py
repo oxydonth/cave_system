@@ -57,7 +57,7 @@ async def test_health_and_state(api: Api) -> None:
     assert await api.get("/api/health") == (200, {"status": "ok"})
     status, state = await api.get("/api/state")
     assert status == 200
-    assert set(state["rooms"]) == {"living_room", "bedroom", "bathroom", "hall"}
+    assert set(state["rooms"]) == {"living_room", "bedroom", "bathroom", "hall", "winter_garden"}
     assert state["devices"]["bad_heizung"]["family"] == "fritz"
     assert state["devices"]["wohnzimmer_heizung_fenster"]["model"] == "TRV-ZBT"
 

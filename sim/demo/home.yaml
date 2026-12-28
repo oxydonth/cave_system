@@ -1,5 +1,6 @@
 # The demo home: four rooms that between them use every simulated model and both device families,
-# a garage door, two lamps on plugs, a washing machine and a dryer on FRITZ! plugs and an outdoor
+# a winter garden with a sensor and nothing else (no thermostat: a watched room), a garage door,
+# two lamps on plugs, a washing machine and a dryer on FRITZ! plugs and an outdoor
 # temperature sensor.
 # The fourth, the hall, has a FRITZ! thermostat and nothing else, as a home without Zigbee has.
 # Used by `python -m cave_sim` (the default CAVE_SIM_HOME), the demo mode, the end-to-end tests and
@@ -76,6 +77,15 @@ rooms:
       - model: "FRITZ!Smart Thermo 302"
         name: Flur Heizung
         ain: "13979 0000002"
+  # No thermostat: sim/demo/heating.yaml names it under watched_rooms (concept section 5.1).
+  - id: winter_garden
+    name: Wintergarten
+    temperature: 14.0
+    humidity: 60
+    devices:
+      - model: SNZB-02P
+        name: Wintergarten
+        ieee: "0x00158d0000000401"
 # The garage door (concept section 13): a Shelly 1 Gen4 on a Hörmann SupraMatic E of series 2, with
 # the Shelly's settings that rule G7 asks for. The device name fixes the entity IDs Home Assistant
 # creates (switch.garage, binary_sensor.garage_input_0; sim/README.md). The MAC address is invented
@@ -113,6 +123,8 @@ plugs:
 # only together with that file.
 outdoor_sensor:
   name: Balkon
+  # sensor.balkon_humidity, which sim/demo/heating.yaml names as outdoor_humidity.
+  humidity: 80
 # The air conditioner (concept section 14): a Midea PortaSplit in the bedroom, off at the start.
 # Its appliance ID and MAC address are invented (02 marks a locally administered MAC address);
 # its token and key are derived from the appliance ID (cave_sim.home, PortaSplitSpec). `./cave

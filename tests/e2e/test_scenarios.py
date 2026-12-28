@@ -36,6 +36,7 @@ import pytest_socket
 from cave_ops.commands.demo import (
     ARRIVAL_SWITCHES,
     COOLING_SWITCHES,
+    GUEST_SWITCH,
     OVERLAY,
     PRESENCE_SWITCH,
     PROJECT,
@@ -45,11 +46,14 @@ from custom_components.cave_cooling.schema import load_file as load_cooling
 from custom_components.cave_cooling.schema import load_heating_rooms
 from custom_components.cave_garage.schema import load_file as load_garage
 from custom_components.cave_heating.schema import load_file
+from tests.e2e import demo_optional
 
 FORM = "application/x-www-form-urlencoded"
 
 COMFORT, ECO, AWAY, BOOST = 21.0, 17.5, 16.0, 25.0
-TIMING = load_file(Path(__file__).parents[2] / "sim" / "demo" / "heating.yaml").timing
+DEMO_HEATING = load_file(Path(__file__).parents[2] / "sim" / "demo" / "heating.yaml")
+TIMING = DEMO_HEATING.timing
+AWAY_DELAY = DEMO_HEATING.away_delay.total_seconds()
 CONFIRM_TIMEOUT = TIMING.confirm_timeout.total_seconds()
 MANUAL_SETTLE = TIMING.manual_settle.total_seconds()
 
@@ -217,6 +221,42 @@ def test_the_demo_starts_with_both_families_under_control(home: Home) -> None:
     )
 
 
+def test_every_optional_block_and_file_of_the_demo_is_loaded(home: Home) -> None:
+    expected = {e: s for shown in demo_optional.SHOWN.values() for e, s in shown.items()}
+    wrong: dict[str, object] = {}
+
+    def all_shown() -> bool:
+        wrong.clear()
+        for entity, states in expected.items():
+            found = home.api.get_state(entity)
+            state = None if found is None else found["state"]
+            if state is None or (state == "unavailable" if states is None else state not in states):
+                wrong[entity] = state
+        return not wrong
+
+    try:
+        home.wait_until(all_shown, "the entities of the demo's optional parts", 90)
+    except AssertionError as error:
+        raise AssertionError(f"{error}: {wrong}") from None
+    # The automations of the new files are there and on.
+    automations = [
+        state
+        for state in home.api.request("GET", "/api/states")
+        if state["entity_id"].startswith("automation.")
+    ]
+    for prefix in demo_optional.AUTOMATION_IDS:
+        found = [a for a in automations if a["attributes"].get("id", "").startswith(prefix)]
+        assert found, f"no automation {prefix}*"
+        assert [a["entity_id"] for a in found if a["state"] != "on"] == []
+    # A file the integration cannot use, or an entity it cannot find, ends in a repair notice.
+    (repairs,) = home.stack.ws(("repairs/list_issues", {}))
+    assert [
+        issue["issue_id"]
+        for issue in repairs["issues"]
+        if issue["domain"] in ("cave_heating", "cave_batteries", "cave_bins")
+    ] == []
+
+
 def test_schedule_moves_rooms_between_comfort_and_eco(home: Home) -> None:
     for room in ("living_room", "bathroom"):  # Sonoff and FRITZ!
         home.set_schedule(room, on=False)
@@ -279,6 +319,38 @@ def test_away_sets_back_every_room_and_coming_home_restores_them(home: Home) -> 
         home.room_at(room, COMFORT, "comfort")
     for room in ROOMS:
         home.devices_at(room, COMFORT, timeout=90)
+
+
+def test_guest_mode_keeps_the_home_occupied_after_everybody_has_left(home: Home) -> None:
+    def occupied() -> str:
+        return str(home.state("binary_sensor.cave_home_occupied")["state"])
+
+    try:
+        home.call("input_boolean", "turn_on", entity_id=GUEST_SWITCH[0])
+        home.call("input_boolean", "turn_off", entity_id=PRESENCE_SWITCH[0])
+        # That nothing happens cannot be waited for: watch for twice the away delay.
+        until = time.monotonic() + 2 * AWAY_DELAY
+        while time.monotonic() < until:
+            assert occupied() == "on"
+            time.sleep(0.5)
+
+        # Without the guest the same absence counts, the away delay from now (G2).
+        home.call("input_boolean", "turn_off", entity_id=GUEST_SWITCH[0])
+        home.wait_until(lambda: occupied() == "off", "the home to count as away", 30)
+    finally:
+        home.call("input_boolean", "turn_on", entity_id=PRESENCE_SWITCH[0])
+        home.call("input_boolean", "turn_off", entity_id=GUEST_SWITCH[0])
+        home.wait_until(lambda: occupied() == "on", "the home to count as occupied", 30)
+        for room in ROOMS:
+            home.room_at(room, COMFORT, "comfort")
+        for room in ROOMS:
+            home.devices_at(room, COMFORT, timeout=90)
+        # The camera's rule watched the empty home; it is off again with somebody there.
+        home.wait_until(
+            lambda: home.state("switch.demo_camera_motion_detection")["state"] == "off",
+            "the camera's detection to be off again",
+            90,
+        )
 
 
 def test_boost_heats_for_its_duration_and_then_ends(home: Home) -> None:

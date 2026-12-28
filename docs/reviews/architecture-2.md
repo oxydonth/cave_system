@@ -45,7 +45,8 @@ What is weak lies around these parts:
 
 1. **An installed release that turned out bad was a dead end** (C1, high, done since): the update refused on an unhealthy
    stack, also the release that repairs it. The rehearsal, which every release waits for, ran a home without any of the
-   optional files (C2, done since). Still open: an update is proved from the newest release only (C3).
+   optional files (C2, done since), and updated from the newest release only (C3; since #367 once a week also from
+   one about 30 days old). Still open: a list of the releases that must not be jumped over.
 2. **What fails quietly was told to nobody** (A2, B1, F2): a feature that kept failing, a check of the notifications, a
    server that no longer follows the releases. All three are told now.
 3. **A new feature is still written into many places by hand** (A5, B3, B6). Each place is easy; together they
@@ -57,9 +58,9 @@ What is weak lies around these parts:
 | | done | open | left | all |
 |---|---|---|---|---|
 | high | 1 | | | 1 |
-| medium | 14 | 10 | 1 | 25 |
+| medium | 15 | 9 | 1 | 25 |
 | low | 16 | 3 | | 19 |
-| **All** | **31** | **13** | **1** | **45** |
+| **All** | **32** | **12** | **1** | **45** |
 
 **What to do first:** C3 (what a release has to prove), then A5 before the next feature with a switch.
 
@@ -84,11 +85,11 @@ What is weak lies around these parts:
 | B6 A new optional file has many places nobody checks together | medium | a fix or a small work package | open |
 | B7 Nine schemas in two families that read YAML differently | low | a fix per file | open |
 | B8 Small findings of the first report that nobody tracked | low | a fix | done in #344 |
-| B9 The demo home leaves out most optional blocks and files | medium | a work package | open |
+| B9 The demo home leaves out most optional blocks and files | medium | a work package | done in #370 |
 | B10 The line between YAML and Python was not written down | low | a paragraph | done in #347 |
 | C1 A server whose installed release is unhealthy could go neither forward nor back | high | a work package | done in #358 |
 | C2 The server rehearsal updates a home that has only the heating | medium | a work package | done in #360 and #369 |
-| C3 An update is proved from the newest release only | medium | a fix and a rule | open |
+| C3 An update is proved from the newest release only | medium | a fix and a rule | open; the weekly update from an older release is done in #367 |
 | C4, F1 The security scan was red on every pull request | medium | a fix | done in #343 |
 | C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #362; the rule comes with this document |
 | C6 Everything runs for everything: about 200 runner minutes a push | medium | a fix | open: the owner's decision |
@@ -96,7 +97,7 @@ What is weak lies around these parts:
 | C8 Nothing said that a new Home Assistant is there | low | a fix | done in #347 |
 | D1 What leaves the home was told in four places that contradicted each other | medium | a fix | done in #342 |
 | D2 "Works with the internet unplugged" was tested for the dashboards only | medium | a fix | done in #356 |
-| D3 Low findings left "to the package that next touches the part" were not done | medium | fixes | open: [four of 34 are left](#the-first-reports-findings) |
+| D3 Low findings left "to the package that next touches the part" were not done | medium | fixes | open: [three of 34 are left](#the-first-reports-findings) |
 | D4 The concept grew by 77 percent in two weeks | medium | a work package | open |
 | D5 `CLAUDE.md` described the pipeline before #335 | low | a fix | done in #337 |
 | D6 The contract check has gaps worth knowing | low | a fix | done in #347 |
@@ -185,7 +186,9 @@ missing there today: batteries, cameras, weather warnings, household, parcels an
 *Cost.* No test runs these with a real Home Assistant, a real frontend and the whole stack before a release does.
 *Recommendation.* Switch the blocks on, add the files that need no service outside, and let one end-to-end scenario read
 their entities. Look at the wall time of the demo parts afterwards.
-*Next:* with C2, which needs the same files.
+*Done* (#370). The demo has every block of `heating.yaml` and every optional file that needs no service outside; parcels and
+weather warnings are left out with their reasons (`LEFT_OUT` in `tests/docs/contracts.py`). One scenario reads their
+entities, and a test without Docker fails when a new block or file is in neither.
 
 ### Operations and pipeline
 
@@ -200,7 +203,8 @@ tried.
 same trap.
 *Recommendation.* A tracked list of releases that must not be jumped over; `installable` goes to the oldest not yet
 passed. Weekly, `from-release` starts from a release about 30 days old as well.
-*Next:* the weekly run first, as a small pull request, then the list.
+*Done.* The weekly run (#367).
+*Next:* the list.
 
 **C6 — Everything runs for everything** (medium, a fix).
 *Evidence.* A push to `main` takes 182 to 203 runner minutes (197 for #357) in about 21 jobs, and the account runs 20 at once.
@@ -230,7 +234,7 @@ waits for the owner or for a service that does not start (#358).
 *Evidence.* At the commit 23 of the 34 low ones were open and two partly done, although their files were changed up to 46
 times. `CLAUDE.md` does not mention the report, so an implementer does not know that his file has a finding.
 *Done.* Most, since then (#343, #344, #347, #352, #357, #359, #363, #364).
-*Next:* the four that are left have their next step in [the table below](#the-first-reports-findings). A later report uses
+*Next:* the three that are left have their next step in [the table below](#the-first-reports-findings). A later report uses
 the states of this one.
 
 **D4 — The concept grew by 77 percent in two weeks** (medium, a work package; F11.1).
@@ -274,7 +278,7 @@ after a set time and says beforehand what it will install. The owner decided aga
 | A6 | `Feature.after` declares the order, and a test holds the list to it |
 | A7 | The test of every combination knows the pre-heat, the holiday, its warm-up and the mould protection |
 | A8 | The outdoor temperature and the "Dry air" hint store their running day through one checkpoint, not at every report |
-| A9 | After a day without a reading one repair notice names the calendar, since about when, and what the heating does meanwhile. Whether an old reading should stop counting is the owner's decision. The reasons are held by a test, and a lost connection is no refusal any more |
+| A9 | After a day without a reading one repair notice names the calendar, since about when, and what the heating does meanwhile. The owner decided on 27 December 2026 that an old reading goes on counting. The reasons are held by a test, and a lost connection is no refusal any more |
 | B1 | Each of the five sensors has its own trigger block; one that stops says "Check not working" |
 | B2 | The loaded files are one frozen record, passed by name. An error while making one file's cards leaves out only those, with a notice in their place and, after an update, one in Home Assistant. A list with an entry per file was not made: loading, card, section and wall differ in shape and order, and it would have moved code without making it shorter |
 | B5 | The docstrings name no copies; the tests of `language.py` and `stored.py` find them by glob |
@@ -339,8 +343,8 @@ ahead counts as none (#350).
 
 ## The first report's findings
 
-The first report is a record of its day and stays as it is; this table says what became of its 47 findings. 40 are done,
-three partly and four open.
+The first report is a record of its day and stays as it is; this table says what became of its 47 findings. 41 are done,
+three partly and three open.
 
 | Finding | Now |
 |---|---|
@@ -362,7 +366,7 @@ three partly and four open.
 | F5.1 "Healthy" does not see a failed set-up | done: #171, #176, #178 |
 | F5.2 Shared paths without a guard | done: #187, #228, #352 |
 | F5.3 Any error of a command counts as a refusal | done: #359, for a lost connection |
-| F5.4 The holiday acts on the calendar as last read | done: #364. Whether an old reading should stop counting is the owner's decision |
+| F5.4 The holiday acts on the calendar as last read | done: #364. The owner decided that an old reading goes on counting |
 | F5.5 The cooling's reader of `heating.yaml` | done: #344 |
 | F5.6 Two notifications are lost | done: #344, #357 |
 | F6.1 The pre-check writes to the live state | done: #181 |
@@ -375,7 +379,7 @@ three partly and four open.
 | F7.3 The version of `costs.yaml` | done: #347 |
 | F8.1 A room called `garage` | done: #344, by telling the sensors apart, not by refusing the id |
 | F8.2 Names typed again | done: WP61, `tests/docs/contracts.py` |
-| F8.3 Features missing in the demo | open, wider: B9 |
+| F8.3 Features missing in the demo | done in #370, as B9 |
 | F9.1 A step passes when every test is skipped | done: an unknown `CAVE_E2E` is refused (#347) |
 | F9.2 The FRITZ! simulator's open points | partly: the recorder is built (WP60, #229). Next: recordings from a real box |
 | F9.3 The rehearsal failed and nothing recorded why | done: a failed image pull, found from the log in [#170](https://github.com/oxydonth/cave_system/issues/170); the pull is tried again since #172 |

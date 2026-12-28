@@ -94,7 +94,8 @@ nothing of it.
 
 `./cave demo` starts the whole system with simulated devices (four rooms with Zigbee and FRITZ!
 thermostats, room sensors and window contacts, one of them a room with a FRITZ! thermostat and
-nothing else; timings in seconds), and says where to open it. It needs only Docker and a checkout of this repository, not
+nothing else, and a winter garden that is only watched; the optional parts that need no service
+outside are on; timings in seconds), and says where to open it. It needs only Docker and a checkout of this repository, not
 a server and not hardware. [docs/demo.md](docs/demo.md) says what to look at and how to open a
 window, turn a dial or take a thermostat offline from the command line.
 

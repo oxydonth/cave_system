@@ -215,8 +215,10 @@ its room.
 
 ### The demo home and its entity IDs
 
-`sim/demo/home.yaml` has four rooms that together use every simulated model and both device
-families. The fourth, the hall, has a FRITZ! thermostat and nothing else, as a home without Zigbee
+`sim/demo/home.yaml` has five rooms that together use every simulated model and both device
+families. The fifth, the winter garden (`winter_garden`), has a SNZB-02P (`Wintergarten`:
+`sensor.wintergarten_temperature`, `sensor.wintergarten_humidity`, `sensor.wintergarten_battery`)
+and no thermostat: `heating.yaml` names it under `watched_rooms`. The fourth, the hall, has a FRITZ! thermostat and nothing else, as a home without Zigbee
 has; its card on the demo's dashboard is the one the browser check shows for such a room. The names
 follow the example of concept section 5.1 and fix the entity IDs below, which
 `sim/demo/heating.yaml` (WP6) and the device tests (WP7) refer to. Change names only together with
@@ -328,7 +330,9 @@ for the PortaSplit and the PortaSplit Cool, recorded by `tests/devices/test_port
 
 The demo home's outdoor sensor is named `Balkon`: its entity is `sensor.balkon_temperature` (device
 `Balkon`, unique ID `cave_sim_outdoor_balkon_temperature`), which `sim/demo/heating.yaml` names as
-`outdoor_temperature`. See "The outdoor temperature sensor" below.
+`outdoor_temperature`. It has a `humidity` of 80 %, so it also publishes
+`sensor.balkon_humidity`, the demo's `outdoor_humidity`. See "The outdoor temperature sensor"
+below.
 
 The demo home's allocator by radio is the hall's, `90000004`, installed on 1 January 2026,
 encrypted with the demo's key `0123456789ABCDEF0123456789ABCDEF`; `sim/demo/costs.yaml` names
@@ -413,6 +417,10 @@ has, since a Zigbee sensor of that name would claim the same entity ID. For `Bal
 | `cave_sim/outdoor/balkon/availability` | published, retained | `online` or `offline` |
 | `cave_sim/outdoor/balkon/temperature` | published | The temperature in °C, rounded to 0.1 (`21.3`); not retained |
 | `homeassistant/status` | subscribed | `online` makes it publish the temperature again 30 s later |
+
+With `humidity` in its description (percent, above 0 to 100) it has a second sensor,
+`sensor.balkon_humidity` (`.../balkon_humidity/config` and `cave_sim/outdoor/balkon/humidity`),
+with the same availability and moments of publishing. The value stays as described.
 
 The temperature is published at start, after every step of the room model (60 s), at once when it
 is set, when the sensor comes back online, and 30 s after Home Assistant's birth message; never

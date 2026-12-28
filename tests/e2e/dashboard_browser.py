@@ -3,7 +3,8 @@
 Opens Home Assistant in headless Chromium, logs in through the login form, opens the heating
 dashboard at ``/cave-heating`` (the start view, the costs view of the demo's cost configuration,
 concept section 15.8, the plan view and "More" of work package 68, then the subviews: maintenance,
-the insights view of section 5.8 and each room's page), waits until it has rendered and fails if
+the insights view of section 5.8, the shopping list and the appointments of section 24 and each
+room's page), waits until it has rendered and fails if
 any card shows an error or a configuration problem. Each view is checked at a desktop width
 (1280) and at a phone width (390 x 844), and each is photographed; the start view's pictures are
 named ``start`` (``phone-start.png``), the others by their path. The start view's banner is
@@ -63,7 +64,7 @@ DASHBOARD = "cave-heating"
 #: The tabs of the demo's dashboard, then its subviews but the rooms' pages. Each room's page, a
 #: subview after them, is found in the dashboard's configuration and checked as well.
 TABS = ("rooms", "costs", "plan", "more")
-VIEWS = (*TABS, "maintenance", "insights")
+VIEWS = (*TABS, "maintenance", "insights", "shopping", "appointments")
 #: The start view keeps the rooms view's path; its pictures are named after what it is.
 SHOT_NAMES = {"rooms": "start"}
 #: The phone's screen, and how many of them the start view may take on the demo.
@@ -107,6 +108,8 @@ CARD_ELEMENTS = {
     "statistic": "hui-statistic-card",
     "custom:cave-plan-card": "cave-plan-card",
     "map": "hui-map-card",
+    "todo-list": "hui-todo-list-card",
+    "calendar": "hui-calendar-card",
 }
 
 #: How long to wait for the page to render. The demo is idle when this runs, so a dashboard

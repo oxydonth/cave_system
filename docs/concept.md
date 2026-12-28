@@ -488,19 +488,19 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
 
 | File | Read by | Judged against | "Healthy" asks | Demo has one | Section |
 |---|---|---|---|---|---|
-| `batteries.yaml` | `cave_batteries` | — | yes | no | 6.1 |
+| `batteries.yaml` | `cave_batteries` | — | yes | yes | 6.1 |
 | `bins.yaml` | `cave_bins` | — | yes | yes | 21.3 |
-| `cameras.yaml` | the dashboard generator | `heating.yaml`, `garage.yaml`, `lamps.yaml`, `laundry.yaml` | no | no | 20.4 |
+| `cameras.yaml` | the dashboard generator | `heating.yaml`, `garage.yaml`, `lamps.yaml`, `laundry.yaml` | no | yes | 20.4 |
 | `cooling.yaml` | `cave_cooling` | `heating.yaml` | yes | yes | 14.5 |
 | `costs.yaml` | `cave_costs` | `heating.yaml`, `cooling.yaml` | yes | yes | 15.9 |
 | `dwd.yaml` | `cave_dwd` | — | yes | no | 22.5 |
 | `garage.yaml` | `cave_garage` | — | yes | yes | 13.5 |
-| `household.yaml` | the dashboard generator | `heating.yaml` | no | no | 24.3 |
+| `household.yaml` | the dashboard generator | `heating.yaml` | no | yes | 24.3 |
 | `lamps.yaml` | the dashboard generator | `heating.yaml`, `garage.yaml`, `laundry.yaml` | no | yes | 18.4 |
 | `laundry.yaml` | `cave_laundry` | — | yes | yes | 17.4 |
 | `parcels.yaml` | `cave_parcels` | — | yes | no | 19.4 |
 | `plan.yaml` | the dashboard generator | `heating.yaml`, `lamps.yaml`, `laundry.yaml`, `tv.yaml`, `cameras.yaml` | no | yes | 6 |
-| `tv.yaml` | the dashboard generator | `heating.yaml`, `lamps.yaml` | no | no | 23.3 |
+| `tv.yaml` | the dashboard generator | `heating.yaml`, `lamps.yaml` | no | yes | 23.3 |
 
 ### 4.6 Updates from Home Assistant
 
@@ -2783,7 +2783,9 @@ No hardware is needed to develop or test, and the same simulators power a demo m
 - A simple **room model**, so temperatures move when a valve opens or a window is opened, and a small **control API** for tests and demos: open a window, change a temperature, turn a dial, take a device offline.
   A home may have a boiler day (`heat_hours` in its `home.yaml`), outside which an open valve brings no heat, as the owner's boiler at night; and for the learning pre-heat (section 5.9, work package 38) the room model has, as options off by default, a valve with integral action, a radiator that warms only after the hot water has come, a FRITZ! thermostat that has a new target 3 minutes after it is sent, and a radiator that gives no heat until a given time on given mornings, run minute by minute with the rooms of one home side by side.
 - A **simulated outdoor temperature sensor**, published through MQTT discovery, whose temperature is set and which is taken offline through the control API: it stands in for Met.no, whose address is fixed in Home Assistant's integration, in the demo and the end-to-end tests (section 5.7).
+  Where its description gives a humidity, it publishes an outdoor humidity sensor too (section 5.14).
 - A **demo home** used by the simulators, the demo configuration and the end-to-end tests, with timings set to seconds.
+  The demo has every optional block of `heating.yaml` and every optional file of section 4.5 that needs no service outside; `cave demo` makes the camera, the TV, the list and the calendar as Home Assistant's template and local helpers.
 
 **First-run setup.** `cave bootstrap` creates Home Assistant's owner account, sets up the MQTT and FRITZ! integrations, creates a schedule helper with a default timetable for every room that names one, sets up Met.no for the outdoor temperature from `CAVE_WEATHER_LOCATION`, rounded (section 5.7), and stores the script token.
 Running it again changes nothing.

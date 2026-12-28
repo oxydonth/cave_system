@@ -40,8 +40,9 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
     headings = [card.get("heading") for section in more["sections"] for card in section["cards"]]
     assert "Garage door" in headings
     # The demo configures the costs, the floor plan and the heating insights (concept sections
-    # 15.8, 6 and 5.8): the tabs are Home, Costs, Plan and More; maintenance, the insights and
-    # each room's page are subviews after them.
+    # 15.8, 6 and 5.8) and the household's lists (section 24): the tabs are Home, Costs, Plan and
+    # More; maintenance, the insights, the shopping list, the appointments and each room's page are
+    # subviews after them.
     pages = [f"room-{room['id']}" for room in rooms]
     assert [view["path"] for view in dashboard["views"]] == [*check.VIEWS, *pages]
     subviews = [view["path"] for view in dashboard["views"] if view.get("subview")]
@@ -70,16 +71,23 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
     url = os.environ.get("CAVE_E2E_URL", "http://127.0.0.1:8123")
     user, password = env["CAVE_HA_OWNER_USER"], env["CAVE_HA_OWNER_PASSWORD"]
     channel = os.environ.get("CAVE_E2E_BROWSER_CHANNEL") or None
-    # Nothing needs attention on a demo that has just started: the banner is not there.
-    report = check.run(
-        url,
-        user,
-        password,
-        out,
-        channel,
-        tuple(f"climate.cave_{room['id']}" for room in rooms),
-        banner=False,
-    )
+    # Something on the shopping list, so that its page is more than a line on white paper.
+    entries = {"entity_id": SHOPPING_LIST, "item": list(SHOPPING)}
+    for item in SHOPPING:
+        api.call_service("todo", "add_item", entries | {"item": item})
+    try:
+        # Nothing needs attention on a demo that has just started: the banner is not there.
+        report = check.run(
+            url,
+            user,
+            password,
+            out,
+            channel,
+            tuple(f"climate.cave_{room['id']}" for room in rooms),
+            banner=False,
+        )
+    finally:
+        api.call_service("todo", "remove_item", entries)
     assert not report.problems, "the heating dashboard has problems:\n" + "\n".join(report.problems)
     names = sorted(path.name for path in report.screenshots)
     expected = [check.SHOT_NAMES.get(view, view) for view in [*check.VIEWS, *pages]]
@@ -119,10 +127,14 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
         "phone-start-problem.png",
     ]
     shots = [*report.screenshots, *with_banner.screenshots]
-    assert all(path.stat().st_size > 10_000 for path in shots)
+    sizes = {path.name: path.stat().st_size for path in shots}
+    assert not {name: size for name, size in sizes.items() if size <= 10_000}, "nearly empty"
     copies = [*report.log_copies, *with_banner.log_copies]
     assert all(path.stat().st_size <= check.LOG_COPY_LIMIT for path in copies)
 
+
+SHOPPING_LIST = "todo.demo_shopping"
+SHOPPING = ("Milk", "Wholemeal bread", "Potatoes", "Washing powder", "Coffee beans", "Tomatoes")
 
 #: What the wall dashboard and the Plan tab have to show of the demo home (work package 70).
 CARD_TEXTS = {

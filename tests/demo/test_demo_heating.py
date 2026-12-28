@@ -66,6 +66,10 @@ async def test_every_entity_it_names_is_produced_by_the_simulators(
     created_by_bootstrap.add(PRESENCE_SWITCH[0])
     named = {entity for room in config.rooms for entity, _ in room.entities()}
     named |= set(config.presence)
+    for watched in config.watched_rooms:
+        named |= {watched.temperature_sensor, watched.humidity_sensor}
+    assert config.outdoor_humidity is not None
+    named.add(config.outdoor_humidity)
     assert config.outdoor_temperature is not None, "the demo shows the summer mode"
     named.add(config.outdoor_temperature)
 

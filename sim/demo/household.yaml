@@ -1,0 +1,7 @@
+# The demo home's shopping list and appointments (concept section 24): Home Assistant's local
+# to-do list and calendar, which `cave demo`'s first-run setup makes empty under the names "Demo
+# shopping" and "Demo home". Nothing is fetched from anywhere. The calendar steers nothing:
+# sim/demo/heating.yaml names no calendar.
+version: 1
+shopping: todo.demo_shopping
+calendars: [calendar.demo_home]
