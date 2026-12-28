@@ -45,7 +45,8 @@ What is weak lies around these parts:
 
 1. **An installed release that turned out bad was a dead end** (C1, high, done since): the update refused on an unhealthy
    stack, also the release that repairs it. The rehearsal, which every release waits for, ran a home without any of the
-   optional files (C2, done since). Still open: an update is proved from the newest release only (C3).
+   optional files (C2, done since), and updated from the newest release only (C3; since #367 once a week also from
+   one about 30 days old). Still open: a list of the releases that must not be jumped over.
 2. **What fails quietly was told to nobody** (A2, B1, F2): a feature that kept failing, a check of the notifications, a
    server that no longer follows the releases. All three are told now.
 3. **A new feature is still written into many places by hand** (A5, B3, B6). Each place is easy; together they
@@ -57,9 +58,9 @@ What is weak lies around these parts:
 | | done | open | left | all |
 |---|---|---|---|---|
 | high | 1 | | | 1 |
-| medium | 14 | 10 | 1 | 25 |
+| medium | 15 | 9 | 1 | 25 |
 | low | 16 | 3 | | 19 |
-| **All** | **31** | **13** | **1** | **45** |
+| **All** | **32** | **12** | **1** | **45** |
 
 **What to do first:** C3 (what a release has to prove), then A5 before the next feature with a switch.
 
@@ -88,7 +89,7 @@ What is weak lies around these parts:
 | B10 The line between YAML and Python was not written down | low | a paragraph | done in #347 |
 | C1 A server whose installed release is unhealthy could go neither forward nor back | high | a work package | done in #358 |
 | C2 The server rehearsal updates a home that has only the heating | medium | a work package | done in #360 and #369 |
-| C3 An update is proved from the newest release only | medium | a fix and a rule | open |
+| C3 An update is proved from the newest release only | medium | a fix and a rule | open; the weekly update from an older release is done in #367 |
 | C4, F1 The security scan was red on every pull request | medium | a fix | done in #343 |
 | C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #362; the rule comes with this document |
 | C6 Everything runs for everything: about 200 runner minutes a push | medium | a fix | open: the owner's decision |
@@ -202,7 +203,8 @@ tried.
 same trap.
 *Recommendation.* A tracked list of releases that must not be jumped over; `installable` goes to the oldest not yet
 passed. Weekly, `from-release` starts from a release about 30 days old as well.
-*Next:* the weekly run first, as a small pull request, then the list.
+*Done.* The weekly run (#367).
+*Next:* the list.
 
 **C6 — Everything runs for everything** (medium, a fix).
 *Evidence.* A push to `main` takes 182 to 203 runner minutes (197 for #357) in about 21 jobs, and the account runs 20 at once.
@@ -276,7 +278,7 @@ after a set time and says beforehand what it will install. The owner decided aga
 | A6 | `Feature.after` declares the order, and a test holds the list to it |
 | A7 | The test of every combination knows the pre-heat, the holiday, its warm-up and the mould protection |
 | A8 | The outdoor temperature and the "Dry air" hint store their running day through one checkpoint, not at every report |
-| A9 | After a day without a reading one repair notice names the calendar, since about when, and what the heating does meanwhile. Whether an old reading should stop counting is the owner's decision. The reasons are held by a test, and a lost connection is no refusal any more |
+| A9 | After a day without a reading one repair notice names the calendar, since about when, and what the heating does meanwhile. The owner decided on 27 December 2026 that an old reading goes on counting. The reasons are held by a test, and a lost connection is no refusal any more |
 | B1 | Each of the five sensors has its own trigger block; one that stops says "Check not working" |
 | B2 | The loaded files are one frozen record, passed by name. An error while making one file's cards leaves out only those, with a notice in their place and, after an update, one in Home Assistant. A list with an entry per file was not made: loading, card, section and wall differ in shape and order, and it would have moved code without making it shorter |
 | B5 | The docstrings name no copies; the tests of `language.py` and `stored.py` find them by glob |
@@ -364,7 +366,7 @@ three partly and three open.
 | F5.1 "Healthy" does not see a failed set-up | done: #171, #176, #178 |
 | F5.2 Shared paths without a guard | done: #187, #228, #352 |
 | F5.3 Any error of a command counts as a refusal | done: #359, for a lost connection |
-| F5.4 The holiday acts on the calendar as last read | done: #364. Whether an old reading should stop counting is the owner's decision |
+| F5.4 The holiday acts on the calendar as last read | done: #364. The owner decided that an old reading goes on counting |
 | F5.5 The cooling's reader of `heating.yaml` | done: #344 |
 | F5.6 Two notifications are lost | done: #344, #357 |
 | F6.1 The pre-check writes to the live state | done: #181 |
