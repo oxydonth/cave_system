@@ -1,0 +1,14 @@
+made all the same: the book of days
+gone: binary_sensor.cave_cellar_airing_damp, button.cave_(den|kitchen|study)_radiator_reset,
+      sensor.cave_(cellar|den|kitchen|study)_mould_risk, sensor.cave_(den|kitchen|study)_preheat,
+      sensor.cave_(den|kitchen|study)_radiator
+1: sensor.cave_watched_rooms
+2.0: sensor.cave_outdoor_temperature
+off: sensor.cave_holiday, switch.cave_airing_reminder, switch.cave_day_off_today, switch.cave_day_off_tomorrow,
+      switch.cave_dry_air, switch.cave_leaving_note, switch.cave_mould_protection, switch.cave_preheat,
+      switch.cave_summer_hints, switch.cave_window_reminder
+unavailable: button.cave_end_holiday, datetime.cave_holiday_end, datetime.cave_holiday_start,
+      number.cave_holiday_temperature, number.cave_holiday_warmup_lead, number.cave_mould_protection_temperature,
+      switch.cave_holiday, switch.cave_holiday_warmup, switch.cave_on_our_way
+unknown: sensor.cave_(den|hall|kitchen|study)_heat_call_time, sensor.cave_(den|study)_window_open_time,
+      sensor.cave_season

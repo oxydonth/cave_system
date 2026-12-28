@@ -5,7 +5,7 @@ wrote cave_heating.hidden at 23:00: entities
 23:01:00 command: climate.den_trv set_temperature temperature=21.0
 
 === Mon 07 Jan ===
-09:00:00 --- 01 one room, and no block ---
+09:00:10 --- 01 one room, and no block ---
 
 === entities ===
 
@@ -97,14 +97,14 @@ cave_heating.hidden: entities
   climate.den_trv: true
 
 cave_heating.state: home
-  away_temperature: 16.0; held: false; held_season: null; mode: auto; nobody_home_since: null; presence: {};
+  away_temperature: 16.0; held: false; held_season: null; nobody_home_since: null; mode: auto; presence: {};
       set_by: hand
 
 cave_heating.state: rooms.den
   comfort_temperature: 21.0; eco_temperature: 17.5; hand: null; mode: heat; window_paused: false
 
 cave_heating.state: summer
-  cold: 0; days: []; last_known: null; missing: 0; season: unknown; since: null; warm: 0; weather_missing: false
+  cold: 0; missing: 0; warm: 0; days: []; last_known: null; since: null; season: unknown; weather_missing: false
 
 cave_heating.state: thermostat_ranges
   climate.den_trv.max: 30.0; climate.den_trv.min: 5.0; climate.den_trv.step: 0.5
@@ -113,40 +113,40 @@ cave_heating.state: thermostat_ranges
 
 (single values)
   loaded: true; started: true; version: 1; stored_state_unreadable: {}; failing: {}; occupied: true x;
-      outdoor_temperature: null; summer_day: null; preheat: null; window_reminder: null; holiday: null;
-      on_our_way: null x; mould: null; airing_reminder: null; summer_hints: null; leaving_note: null; dry_air: null
+      outdoor_temperature: null; summer_day: null; preheat: null; window_reminder: null; holiday: null; mould: null;
+      airing_reminder: null; summer_hints: null; leaving_note: null; dry_air: null; on_our_way: null x
 
 home
-  mode: auto x; away_temperature: 16.0; set_by: hand x; held: false x; held_season: null x; nobody_home_since: null x;
-      presence: {} x
+  = x: mode, set_by, held, held_season, nobody_home_since, presence
+  =: away_temperature
 
 limits
-  home.min: 5.0; home.max: 30.0; home.step: 0.5; mould.min: 5.0; mould.max: 30.0; mould.step: 0.5;
-      thermostats.climate.den_trv.min: 5.0; thermostats.climate.den_trv.max: 30.0;
-      thermostats.climate.den_trv.step: 0.5; home_fit_waits_for: []; mould_fit_waits_for: []
+  home.min: 5.0; mould.min: 5.0; thermostats.climate.den_trv.min: 5.0; home.max: 30.0; mould.max: 30.0;
+      thermostats.climate.den_trv.max: 30.0; home.step: 0.5; mould.step: 0.5; thermostats.climate.den_trv.step: 0.5;
+      home_fit_waits_for: []; mould_fit_waits_for: []
 
 rooms.den
-  decision.target: 21.0 x; decision.preset: comfort x; decision.reason: comfort x; decision.heating: true;
-      state.mode: heat; state.comfort_temperature: 21.0; state.eco_temperature: 17.5; state.hand: null;
-      state.window_paused: false; limits.min: 5.0; limits.max: 30.0; limits.step: 0.5; limits_conflict: false;
-      temperature: 21.5; temperature_from_sensor: false; sensor_correction: null; settling: false; missing: {};
-      pending_settings: {}; problems: []; thermostats.climate.den_trv.status: ok;
-      thermostats.climate.den_trv.slow: false; thermostats.climate.den_trv.want.heat: true;
-      thermostats.climate.den_trv.want.target: 21.0 x; thermostats.climate.den_trv.phase: ok;
-      thermostats.climate.den_trv.attempts: 0; thermostats.climate.den_trv.deadline: null;
-      thermostats.climate.den_trv.send_due: null; thermostats.climate.den_trv.queue: [] x;
-      thermostats.climate.den_trv.last_confirmed: 21.0 x; thermostats.climate.den_trv.exempt_until: null;
-      thermostats.climate.den_trv.hold_until: null; thermostats.climate.den_trv.commands_last_hour: 1;
-      thermostats.climate.den_trv.budget_exhausted: false; thermostats.climate.den_trv.disagreeing: false;
-      thermostats.climate.den_trv.error: null; feeds: {}
+  decision.target: 21.0 x; thermostats.climate.den_trv.want.target: 21.0 x;
+      thermostats.climate.den_trv.last_confirmed: 21.0 x; decision.preset: comfort x; decision.reason: comfort x;
+      decision.heating: true; thermostats.climate.den_trv.want.heat: true; limits.min: 5.0; limits.max: 30.0;
+      limits.step: 0.5; limits_conflict: false; temperature_from_sensor: false; settling: false;
+      thermostats.climate.den_trv.slow: false; thermostats.climate.den_trv.budget_exhausted: false;
+      thermostats.climate.den_trv.disagreeing: false; temperature: 21.5; sensor_correction: null;
+      thermostats.climate.den_trv.deadline: null; thermostats.climate.den_trv.send_due: null;
+      thermostats.climate.den_trv.exempt_until: null; thermostats.climate.den_trv.hold_until: null;
+      thermostats.climate.den_trv.error: null; missing: {}; pending_settings: {}; feeds: {}; problems: [];
+      thermostats.climate.den_trv.status: ok; thermostats.climate.den_trv.phase: ok;
+      thermostats.climate.den_trv.attempts: 0; thermostats.climate.den_trv.queue: [] x;
+      thermostats.climate.den_trv.commands_last_hour: 1
+  =: state.mode, state.comfort_temperature, state.eco_temperature, state.hand, state.window_paused
 
 summer
-  season: unknown; since: null; last_known: null; warm: 0; cold: 0; missing: 0; days: []; weather_missing: false
+  =: season, since, last_known, warm, cold, missing, days, weather_missing
 
 timing
-  debounce: 0:00:02; confirm_timeout: 0:05:00; confirm_timeout_slow: 0:20:00; resend_attempts: "3";
-      retry_interval: 0:30:00; manual_settle: 0:00:45; command_budget_per_hour: "20"; budget_exhausted_hours: "3";
+  debounce: 0:00:02; confirm_timeout: 0:05:00; preheat_check: 0:05:00; confirm_timeout_slow: 0:20:00;
+      resend_attempts: "3"; budget_exhausted_hours: "3"; retry_interval: 0:30:00; window_unavailable_grace: 0:30:00;
+      presence_unavailable_grace: 0:30:00; manual_settle: 0:00:45; command_budget_per_hour: "20";
       feed_threshold: "0.2"; feed_min_interval: 0:10:00; feed_max_interval: 0:25:00; sensor_stale: 3:00:00;
-      window_unavailable_grace: 0:30:00; presence_unavailable_grace: 0:30:00; summer_day: 1 day, 0:00:00;
-      outdoor_stale: 3:00:00; insights_day: 1 day, 0:00:00; preheat_check: 0:05:00;
+      outdoor_stale: 3:00:00; summer_day: 1 day, 0:00:00; insights_day: 1 day, 0:00:00;
       sensor_correction_interval: 0:15:00

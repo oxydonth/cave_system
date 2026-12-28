@@ -35,20 +35,33 @@
       summer_day x2
 04:30:00 command: climate.den_trv set_temperature temperature=21.0
 04:30:00 command: climate.study_trv set_temperature temperature=21.0
-  wrote cave_heating.state at 04:30 31 41 45 46, 05:00 01 15 16 21: dry_air, insights, mould x4, preheat,
-      radiator_check x10, rooms.den x2, summer_day
-05:30:00 --- 02 Monday, the pre-heat runs ---
-05:30:00 reload: with the guess from the room sensors
-  wrote cave_heating.days at 05:50: radiator
-  wrote cave_heating.state at 05:30-59, 06:00-29: dry_air, insights, mould x4, preheat x2, radiator_check x60,
-      rooms.den, summer_day, window_reminder
+  wrote cave_heating.state at 04:30 31 41 45 46, 05:00 01 15 16 21 30: dry_air, insights, mould x5, preheat x2,
+      radiator_check x11, rooms.den x2, summer_day
+05:30:10 --- 02 Monday, the pre-heat runs ---
+05:30:10 reload: with the guess from the room sensors
+  wrote cave_heating.days at 05:50:15: radiator
+  wrote cave_heating.state at 05:30:15, 05:31:15, 05:32:15, 05:33:15, 05:34:15, 05:35:15, 05:36:15, 05:37:15,
+      05:38:15, 05:39:15, 05:40:15, 05:41:15, 05:42:15, 05:43:15, 05:44:15, 05:45, 05:45:15, 05:46:15, 05:47:15,
+      05:48:15, 05:49:15, 05:50:15, 05:51:15, 05:52:15, 05:53:15, 05:54:15, 05:55:15, 05:56:15, 05:57:15, 05:58:15,
+      05:59:15, 06:00, 06:00:15, 06:01:15, 06:02:15, 06:03:15, 06:04:15, 06:05:15, 06:06:15, 06:07:15, 06:08:15,
+      06:09:15, 06:10:15, 06:11:15, 06:12:15, 06:13:15, 06:14:15, 06:15, 06:15:15, 06:16:15, 06:17:15, 06:18:15,
+      06:19:15, 06:20:15, 06:21:15, 06:22:15, 06:23:15, 06:24:15, 06:25:15, 06:26:15, 06:27:15, 06:28:15,
+      06:29:15: dry_air, insights, mould x3, preheat x2, radiator_check x63, rooms.den, summer_day, window_reminder
 06:30:00 command: climate.kitchen_trv set_temperature temperature=21.0
-  wrote cave_heating.state at 06:30-49: insights, mould x2, preheat, radiator_check x20, rooms.den, summer_hints
-06:50:00 command: number.kitchen_trv_external set_value value=17.4
-  wrote cave_heating.state at 06:50-59, 07:00:06, 07:01:06, 07:02:06, 07:03:06, 07:04:06, 07:05:06, 07:06:06,
-      07:07:06, 07:08:06, 07:09:06, 07:10-29: dry_air, mould x3, radiator_check x40, rooms.den, summer_day
-07:30:00 command: number.kitchen_trv_external set_value value=18.8
-  wrote cave_heating.state at 07:30-59: insights, mould x2, preheat, radiator_check x30
+  wrote cave_heating.state at 06:30, 06:30:15, 06:31:15, 06:32:15, 06:33:15, 06:34:15, 06:35:15, 06:36:15, 06:37:15,
+      06:38:15, 06:39:15, 06:40:15, 06:41:15, 06:42:15, 06:43:15, 06:44:15, 06:45, 06:45:15, 06:46:15, 06:47:15,
+      06:48:15, 06:49:15: insights, mould x2, preheat, radiator_check x22, rooms.den, summer_hints
+06:50:10 command: number.kitchen_trv_external set_value value=17.4
+  wrote cave_heating.state at 06:50:15, 06:51:15, 06:52:15, 06:53:15, 06:54:15, 06:55:15, 06:56:15, 06:57:15,
+      06:58:15, 06:59:15, 07:00:06, 07:00:15, 07:01:15, 07:02:15, 07:03:15, 07:04:15, 07:05:15, 07:06:15, 07:07:15,
+      07:08:15, 07:09:15, 07:10:15, 07:11:15, 07:12:15, 07:13:15, 07:14:15, 07:15, 07:15:15, 07:16:15, 07:17:15,
+      07:18:15, 07:19:15, 07:20:15, 07:21:15, 07:22:15, 07:23:15, 07:24:15, 07:25:15, 07:26:15, 07:27:15, 07:28:15,
+      07:29:15, 07:30: dry_air, mould x4, preheat, radiator_check x43, rooms.den, summer_day
+07:30:10 command: number.kitchen_trv_external set_value value=18.8
+  wrote cave_heating.state at 07:30:15, 07:31:15, 07:32:15, 07:33:15, 07:34:15, 07:35:15, 07:36:15, 07:37:15,
+      07:38:15, 07:39:15, 07:40:15, 07:41:15, 07:42:15, 07:43:15, 07:44:15, 07:45, 07:45:15, 07:46:15, 07:47:15,
+      07:48:15, 07:49:15, 07:50:15, 07:51:15, 07:52:15, 07:53:15, 07:54:15, 07:55:15, 07:56:15, 07:57:15, 07:58:15,
+      07:59:15: insights, mould, radiator_check x31
 08:00:00 command: climate.den_trv set_temperature temperature=17.5
 08:00:00 script.cave_notify
          title: Radiator
@@ -85,7 +98,8 @@
 08:05:00 the window of kitchen is opened
   wrote cave_heating.state at 08:05: radiator_check, window_reminder
 08:06:00 command: climate.den_trv set_hvac_mode hvac_mode=off
-  wrote cave_heating.state at 08:06-24: mould, radiator_check x19, rooms.den x2
+  wrote cave_heating.state at 08:06-15, 08:15:15, 08:16:15, 08:17:15, 08:18:15, 08:19:15, 08:20:15, 08:21:15,
+      08:22:15, 08:23:15, 08:24:15: mould, radiator_check x20, rooms.den x2
 08:25:00 script.cave_notify
          title: Window open
          message: Den: a window has been open for 20 minutes, since 08:05, and it is 2 °C outside. Close it once the room is aired.
@@ -100,22 +114,27 @@
          notification_id=cave_heating_window_bath actions tag=cave_heating_window_bath tv=True
   wrote cave_heating.state at 08:25-29: leaving_note, radiator_check x5, window_reminder
 08:30:00 the phone's button "Remind me in 15 min"
-  wrote cave_heating.state at 08:30-44: mould, radiator_check x15, window_reminder
+  wrote cave_heating.state at 08:30, 08:30:15, 08:31:15, 08:32:15, 08:33:15, 08:34:15, 08:35:15, 08:36:15, 08:37:15,
+      08:38:15, 08:39:15, 08:40:15, 08:41:15, 08:42:15, 08:43:15, 08:44:15: mould, radiator_check x16, window_reminder
 08:45:00 script.cave_notify
          title: Window open
          message: Bath: a window has been open for 40 minutes, since 08:05, and it is 2 °C outside. Close it once the room is aired. This is the last reminder until it has been closed.
          button: action=CAVE_HEATING_WINDOW_SNOOZE:bath|1893999900 title=Remind me in 15 min
          notification_id=cave_heating_window_bath actions tag=cave_heating_window_bath tv=True
-  wrote cave_heating.state at 08:45-54: leaving_note, mould, radiator_check x10, window_reminder
+  wrote cave_heating.state at 08:45, 08:45:15, 08:46:15, 08:47:15, 08:48:15, 08:49:15, 08:50-54: leaving_note, mould,
+      radiator_check x11, window_reminder
 08:55:00 script.cave_notify
          title: Window open
          message: Den: a window has been open for 50 minutes, since 08:05, and it is 2 °C outside. Close it once the room is aired. This is the last reminder until it has been closed.
          button: action=CAVE_HEATING_WINDOW_SNOOZE:den|1893999900 title=Remind me in 15 min
          notification_id=cave_heating_window_den actions tag=cave_heating_window_den tv=True
-  wrote cave_heating.state at 08:55-59, 09:00-09: dry_air, insights, leaving_note, mould, preheat, radiator_check x15,
-      summer_day, window_reminder
+  wrote cave_heating.state at 08:55-59, 09:00, 09:00:15, 09:01:15, 09:02:15, 09:03:15, 09:04:15, 09:05:15, 09:06:15,
+      09:07:15, 09:08:15, 09:09:15: dry_air, insights, leaving_note, mould, preheat, radiator_check x16, summer_day,
+      window_reminder
 09:10:00 command: number.kitchen_trv_external set_value value=17.8
-  wrote cave_heating.state at 09:10-29: mould, radiator_check x20, rooms.den
+  wrote cave_heating.state at 09:10-15, 09:15:15, 09:16:15, 09:17:15, 09:18:15, 09:19:15, 09:20:15, 09:21:15,
+      09:22:15, 09:23:15, 09:24:15, 09:25:15, 09:26:15, 09:27:15, 09:28:15, 09:29:15: mould, radiator_check x21,
+      rooms.den
 09:30:00 --- 04 windows left open, reminded of and guessed ---
 09:30:00 the phone's button "Stop reminding"
 09:30:00 binary_sensor.den_window: off
@@ -126,22 +145,25 @@
 09:30:00 script.cave_notify_clear
          notification_id=cave_heating_window_bath tag=cave_heating_window_bath
 09:30:00 the window of kitchen is closed
-  wrote cave_heating.state at 09:30 31: mould, radiator_check x2, window_reminder
+  wrote cave_heating.state at 09:30, 09:30:15, 09:31:15: mould, radiator_check x3, window_reminder
 09:32:00 command: climate.den_trv set_temperature temperature=17.5 hvac_mode=heat
   wrote cave_heating.state at 09:32: radiator_check, rooms.den
 09:33:00 script.cave_notify
          title: Window may be open
          message: Study: the air in the room has become drier, its dew point 2.3 K lower than 1 hour and 26 minutes ago, as when a window is open, and it is 2 °C outside. This is a guess from the room sensor: if a window is open, close it once the room is aired.
          notification_id=cave_heating_window_study tag=cave_heating_window_study tv=True
-  wrote cave_heating.state at 09:33-59, 10:00-09: dry_air, insights, leaving_note, mould x2, preheat,
-      radiator_check x36, summer_day
+  wrote cave_heating.state at 09:33-45, 09:45:15, 09:46:15, 09:47:15, 09:48:15, 09:49:15, 09:50-59, 10:00, 10:00:15,
+      10:01:15, 10:02:15, 10:03:15, 10:04:15, 10:05:15, 10:06:15, 10:07:15, 10:08:15, 10:09:15: dry_air, insights,
+      leaving_note, mould x2, preheat, radiator_check x38, summer_day
 10:10:00 command: number.kitchen_trv_external set_value value=16.8
-  wrote cave_heating.state at 10:10-22: mould, radiator_check x13, rooms.den
-10:23:00 script.cave_notify
+  wrote cave_heating.state at 10:10-15, 10:15:15, 10:16:15, 10:17:15, 10:18:15, 10:19:15, 10:20:15, 10:21:15: mould,
+      radiator_check x13, rooms.den
+10:22:10 script.cave_notify
          title: Window may be open
-         message: Kitchen: the air in the room has become drier, its dew point 1.7 K lower than 1 hour and 11 minutes ago, as when a window is open, and it is 2 °C outside. This is a guess from the room sensor: if a window is open, close it once the room is aired.
+         message: Kitchen: the air in the room has become drier, its dew point 1.7 K lower than 1 hour and 10 minutes ago, as when a window is open, and it is 2 °C outside. This is a guess from the room sensor: if a window is open, close it once the room is aired.
          notification_id=cave_heating_window_kitchen tag=cave_heating_window_kitchen tv=True
-  wrote cave_heating.state at 10:23-29: leaving_note, radiator_check x7
+  wrote cave_heating.state at 10:22:15, 10:23:15, 10:24:15, 10:25:15, 10:26:15, 10:27:15, 10:28:15,
+      10:29:15: leaving_note, radiator_check x8
 10:30:00 press: switch.cave_airing_reminder turn_off
 10:30:00 press: switch.cave_dry_air turn_off
 10:30:00 press: switch.cave_holiday_warmup turn_off
@@ -150,8 +172,8 @@
 10:30:00 press: switch.cave_preheat turn_off
 10:30:00 press: switch.cave_summer_hints turn_off
 10:30:00 press: switch.cave_window_reminder turn_off
-  wrote cave_heating.state at 10:30: airing_reminder, dry_air, holiday, leaving_note, mould, preheat, radiator_check,
-      summer_hints, window_reminder
+  wrote cave_heating.state at 10:30, 10:30:15: airing_reminder, dry_air, holiday, leaving_note, mould, preheat,
+      radiator_check x2, summer_hints, window_reminder
 10:31:00 --- 05 every switch turned the other way ---
 10:31:00 press: switch.cave_airing_reminder turn_on
 10:31:00 press: switch.cave_dry_air turn_on
@@ -184,9 +206,9 @@
 10:31:00 climate.cave_den is called "Our den" from now on
   wrote cave_heating.days at 10:31: radiator
   wrote cave_heating.state at 10:31, 10:31:50, 10:32:50, 10:33:50, 10:34:50, 10:35:50, 10:36:50, 10:37:50, 10:38:50,
-      10:39:50, 10:40:50, 10:41:50, 10:42:50, 10:43:50, 10:44:50, 10:45-59: airing_reminder, dry_air, holiday,
-      leaving_note, mould x2, preheat, radiator_check x30, rooms.den, rooms.hall, rooms.kitchen, summer_hints,
-      window_reminder
+      10:39:50, 10:40:50, 10:41:50, 10:42:50, 10:43:50, 10:44:50, 10:45:15, 10:46-59: airing_reminder, dry_air,
+      holiday, leaving_note, mould x2, preheat, radiator_check x30, rooms.den, rooms.hall, rooms.kitchen,
+      summer_hints, window_reminder
 11:00:00 --- 06 pressed and turned ---
 11:00:00 reload: without the guess
 11:00:00 script.cave_notify_clear
@@ -229,19 +251,18 @@
          message: Window open: Den. On: Iron.
          button: action=URI title=Open dashboard uri=/cave-heating/rooms
          notification_id=cave_heating_leaving actions tag=cave_heating_leaving notify_service=notify.mobile_app_phone_a
-  wrote cave_heating.state at 16:45 50: mould, radiator_check x2
-17:00:00 --- 08 everybody is out, and something was left on ---
-17:00:00 switch.iron: off
-17:00:00 binary_sensor.den_window: off
-17:00:00 script.cave_notify_clear
+  wrote cave_heating.state at 16:45 50, 17:00: dry_air, insights, mould x2, radiator_check x3, summer_day
+17:00:10 --- 08 everybody is out, and something was left on ---
+17:00:10 switch.iron: off
+17:00:10 binary_sensor.den_window: off
+17:00:10 script.cave_notify_clear
          notification_id=cave_heating_leaving tag=cave_heating_leaving notify_service=notify.mobile_app_phone_a
-17:00:00 press: switch.cave_on_our_way turn_on
-17:00:00 command: climate.kitchen_trv set_temperature temperature=21.0
-17:00:00 command: climate.study_trv set_temperature temperature=21.0
-  wrote cave_heating.state at 17:00: dry_air, insights, leaving_note, mould, on_our_way, radiator_check, summer_day,
-      window_reminder
-17:02:00 command: climate.den_trv set_temperature temperature=24.0 hvac_mode=heat
-  wrote cave_heating.state at 17:02 15 20: mould, radiator_check, rooms.den x2
+17:00:10 press: switch.cave_on_our_way turn_on
+17:00:10 command: climate.kitchen_trv set_temperature temperature=21.0
+17:00:10 command: climate.study_trv set_temperature temperature=21.0
+  wrote cave_heating.state at 17:00:15: leaving_note, on_our_way, radiator_check, window_reminder
+17:02:10 command: climate.den_trv set_temperature temperature=24.0 hvac_mode=heat
+  wrote cave_heating.state at 17:02:15, 17:15 20: mould, radiator_check, rooms.den x2
 17:30:00 command: climate.den_trv set_temperature temperature=21.5
 17:30:00 command: number.kitchen_trv_external set_value value=19.8
 17:30:00 --- 09 on our way ---
@@ -273,8 +294,6 @@
          Der Gastmodus ist an, deshalb bleibt alles, wie es ist. Schalte ihn zuerst aus.
 18:15:00 press: switch.cave_on_our_way turn_on
 18:15:00 refused (ServiceValidationError refused_guest_mode)
-         Guest mode is on, so the home stays as it is. Switch it off first.
-         Der Gastmodus ist an, deshalb bleibt alles, wie es ist. Schalte ihn zuerst aus.
 18:15:00 press: switch.cave_mould_protection turn_on
 18:15:00 press: number.cave_mould_protection_temperature set_value 17.0
 18:15:00 device_tracker.phone_a, device_tracker.phone_b: not_home
@@ -443,9 +462,10 @@
 12:00:00 command: climate.den_trv set_temperature temperature=12.5
 12:00:00 command: climate.kitchen_trv set_temperature temperature=17.0
 12:00:00 command: climate.study_trv set_temperature temperature=12.0
-12:00:00 --- 16 the holiday ---
-  wrote cave_heating.state at 12:00 15 30 41 45, 13:00 15 30 41 45, 14:00 15 30 41 45: dry_air x3, insights x3,
-      mould x12, rooms.den x3, summer_day x3
+  wrote cave_heating.state at 12:00: dry_air, insights, mould, summer_day
+12:00:10 --- 16 the holiday ---
+  wrote cave_heating.state at 12:15 30 41 45, 13:00 15 30 41 45, 14:00 15 30 41 45: dry_air x2, insights x2,
+      mould x11, rooms.den x3, summer_day x2
 15:00:00 script.cave_notify
          title: Heating
          message: The warm-up has begun.
@@ -455,71 +475,71 @@
 15:00:00 command: climate.kitchen_trv set_temperature temperature=21.0
 15:00:00 command: climate.study_trv set_temperature temperature=21.0
   wrote cave_heating.state at 15:00 11 15: dry_air, holiday, insights, mould x2, rooms.den x2, summer_day
-15:20:00 command: climate.den_trv set_temperature temperature=21.5
-  wrote cave_heating.state at 15:20 30: mould, rooms.den
-15:40:00 command: number.kitchen_trv_external set_value value=20.9
-  wrote cave_heating.state at 15:45, 16:00 05 15 20 30 45 51: dry_air, insights, mould x5, preheat, rooms.den x2,
-      summer_day
+15:20:10 command: climate.den_trv set_temperature temperature=21.5
+  wrote cave_heating.state at 15:20:15, 15:30: mould, rooms.den
+15:40:10 command: number.kitchen_trv_external set_value value=20.9
+  wrote cave_heating.state at 15:45, 16:00, 16:05:15, 16:15, 16:20:15, 16:30 45 51: dry_air, insights, mould x5,
+      preheat, rooms.den x2, summer_day
 17:00:00 --- 17 the warm-up before the return ---
 17:00:00 device_tracker.phone_a, device_tracker.phone_b: home
-  wrote cave_heating.state at 17:00 05 10 15 30 45, 18:00 05 15 30 45 51, 19:00 05 15 30 45 51, 20:00 05 15 30 45 51,
-      21:00 05 15: dry_air x5, guest_mode, holiday, home.nobody_home_since, home.presence, insights x5,
-      leaving_note x2, mould x18, preheat x3, rooms.den x5, summer_day x5, summer_hints, window_reminder
+  wrote cave_heating.state at 17:00, 17:05:15, 17:10 15 30 45, 18:00, 18:05:15, 18:15 30 45 51, 19:00, 19:05:15,
+      19:15 30 45 51, 20:00, 20:05:15, 20:15 30 45 51, 21:00, 21:05:15, 21:15: dry_air x5, guest_mode, holiday,
+      home.nobody_home_since, home.presence, insights x5, leaving_note x2, mould x18, preheat x3, rooms.den x5,
+      summer_day x5, summer_hints, window_reminder
 21:30:00 --- 18 home again ---
 21:30:00 binary_sensor.den_window: on
   wrote cave_heating.state at 21:30: mould, radiator_check, window_reminder
 21:31:00 command: climate.den_trv set_hvac_mode hvac_mode=off
-  wrote cave_heating.state at 21:31 35: radiator_check x2, rooms.den
-21:40:00 command: number.kitchen_trv_external set_value value=20.9
-  wrote cave_heating.state at 21:40 45: mould, radiator_check x2
+  wrote cave_heating.state at 21:31, 21:35:15: radiator_check x2, rooms.den
+21:40:10 command: number.kitchen_trv_external set_value value=20.9
+  wrote cave_heating.state at 21:40:15, 21:45: mould, radiator_check x2
 21:50:00 script.cave_notify
          title: Window open
          message: Den: a window has been open for 20 minutes, since 21:30, and it is 2 °C outside. Close it once the room is aired.
          button: action=CAVE_HEATING_WINDOW_SNOOZE:den|1894221000 title=Remind me in 15 min
          button: action=CAVE_HEATING_WINDOW_STOP:den|1894221000 title=Stop reminding
          notification_id=cave_heating_window_den actions tag=cave_heating_window_den tv=True
-  wrote cave_heating.state at 21:50 51: leaving_note, preheat, radiator_check x2, window_reminder
+  wrote cave_heating.state at 21:50, 21:50:15, 21:51: leaving_note, preheat, radiator_check x3, window_reminder
 22:00:00 command: climate.kitchen_trv set_temperature temperature=17.0
 22:00:00 command: climate.study_trv set_temperature temperature=17.5
-22:00:00 --- 19 messages stand ---
-22:00:00 reload: every block is taken out
-22:00:00 script.cave_notify_clear
+  wrote cave_heating.state at 22:00: dry_air, insights, mould, radiator_check, summer_day
+22:00:10 --- 19 messages stand ---
+22:00:10 reload: every block is taken out
+22:00:10 script.cave_notify_clear
          notification_id=cave_heating_window_den tag=cave_heating_window_den
-22:00:00 script.cave_notify_clear
+22:00:10 script.cave_notify_clear
          notification_id=cave_heating_dry_air tag=cave_heating_dry_air notify_service=notify.mobile_app_phone_b
-22:00:00 command: climate.kitchen_trv set_temperature temperature=16.5
-  wrote cave_heating.state at 22:00: airing_reminder, days_off, dry_air, guest_devices, guest_mode, holiday, insights,
-      leaving_note, mould, preheat, radiator_check, summer, summer_day, summer_hints, window_reminder
-22:02:00 --- 20 without the blocks ---
-22:02:00 a late press: switch.cave_holiday async_turn_on
-22:02:00 refused (ServiceValidationError holiday_not_configured)
+22:00:10 command: climate.kitchen_trv set_temperature temperature=16.5
+  wrote cave_heating.state at 22:00:15: airing_reminder, days_off, dry_air, guest_devices, guest_mode, holiday,
+      insights, leaving_note, mould, preheat, radiator_check, summer, summer_day, summer_hints, window_reminder
+22:02:10 --- 20 without the blocks ---
+22:02:10 late presses: switch.cave_airing_reminder turn_on turn_off, switch.cave_dry_air turn_on turn_off,
+         switch.cave_leaving_note turn_on turn_off, switch.cave_mould_protection turn_on turn_off,
+         switch.cave_preheat turn_on turn_off, switch.cave_summer_hints turn_on turn_off,
+         switch.cave_window_reminder turn_on turn_off, switch.cave_day_off_today turn_on turn_off,
+         switch.cave_day_off_tomorrow turn_on turn_off, switch.cave_on_our_way turn_on turn_off,
+         number.cave_mould_protection_temperature set_native_value
+         -> nothing happens
+22:02:10 late presses: switch.cave_holiday_warmup turn_on turn_off, switch.cave_holiday turn_on turn_off,
+         datetime.cave_holiday_start set_value, datetime.cave_holiday_end set_value,
+         button.cave_end_holiday press, number.cave_holiday_temperature set_native_value,
+         number.cave_holiday_warmup_lead set_native_value
+         -> refused (ServiceValidationError holiday_not_configured)
          Holiday mode is not configured. Add holiday to cave/heating.yaml and run ./cave apply.
          Der Urlaubsmodus ist nicht eingerichtet. Ergänze holiday in cave/heating.yaml und führe ./cave apply aus.
-22:02:00 a late press: switch.cave_holiday async_turn_off
-22:02:00 refused (ServiceValidationError holiday_not_configured)
-         Holiday mode is not configured. Add holiday to cave/heating.yaml and run ./cave apply.
-         Der Urlaubsmodus ist nicht eingerichtet. Ergänze holiday in cave/heating.yaml und führe ./cave apply aus.
-22:02:00 a late press: datetime.cave_holiday_start async_set_value
-22:02:00 refused (ServiceValidationError holiday_not_configured)
-         Holiday mode is not configured. Add holiday to cave/heating.yaml and run ./cave apply.
-         Der Urlaubsmodus ist nicht eingerichtet. Ergänze holiday in cave/heating.yaml und führe ./cave apply aus.
-22:02:00 a late press: button.cave_end_holiday async_press
-22:02:00 refused (ServiceValidationError holiday_not_configured)
-         Holiday mode is not configured. Add holiday to cave/heating.yaml and run ./cave apply.
-         Der Urlaubsmodus ist nicht eingerichtet. Ergänze holiday in cave/heating.yaml und führe ./cave apply aus.
-22:02:00 reload: every block is back
-22:02:00 script.cave_notify
+22:02:10 reload: every block is back
+22:02:10 script.cave_notify
          title: Window open
          message: Den: a window has been open for 32 minutes, since 21:30, and it is 2 °C outside. Close it once the room is aired.
          button: action=CAVE_HEATING_WINDOW_SNOOZE:den|1894221000 title=Remind me in 15 min
          button: action=CAVE_HEATING_WINDOW_STOP:den|1894221000 title=Stop reminding
          notification_id=cave_heating_window_den actions tag=cave_heating_window_den tv=True
-  wrote cave_heating.state at 22:02: airing_reminder, days_off, dry_air, guest_devices, guest_mode, holiday, insights,
-      leaving_note, mould, preheat, radiator_check, summer_day, summer_hints, window_reminder
-22:04:00 --- 21 with the blocks again ---
-  wrote cave_heating.link_losses at 22:04:00: losses
-  wrote cave_heating.state at 22:04:00: dry_air, insights, preheat, radiator_check, summer_day, window_reminder
-22:04:00 script.cave_notify_clear
+  wrote cave_heating.state at 22:02:15: airing_reminder, days_off, dry_air, guest_devices, guest_mode, holiday,
+      insights, leaving_note, mould, preheat, radiator_check, summer_day, summer_hints, window_reminder
+22:04:10 --- 21 with the blocks again ---
+  wrote cave_heating.link_losses at 22:04:10: losses
+  wrote cave_heating.state at 22:04:10: dry_air, insights, preheat, radiator_check, summer_day, window_reminder
+22:04:10 script.cave_notify_clear
          notification_id=cave_heating_window_den tag=cave_heating_window_den
   wrote cave_heating.state at 08:00: rooms.den
 
@@ -595,5 +615,5 @@
          message: Kitchen: Seit 1 Std. besteht Schimmelgefahr. An der kältesten Stelle der Außenwände beträgt die Luftfeuchte etwa 82 % (im Raum 26,2 °C und 72 %, Taupunkt 20,8 °C, draußen 19 °C). Lüfte kurz mit weit geöffnetem Fenster und heize auf mindestens 16 °C.
          button: action=URI title=Dashboard öffnen uri=/cave-heating/room-kitchen
          notification_id=cave_heating_mould_kitchen actions
-  wrote cave_heating.state at 19:20 30 45: mould x3
-20:00:00 --- 23 a cool evening ---
+  wrote cave_heating.state at 19:20 30 45, 20:00: dry_air, insights, mould x4, summer_day
+20:00:10 --- 23 a cool evening ---

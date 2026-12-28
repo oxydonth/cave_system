@@ -70,7 +70,7 @@ button.cave_study_resume_schedule
 
 climate.cave_den
   unique id: den_climate; translation key: room; name: None; device: Den
-  the person's own name: 06 Our den
+  06 the person's own name: Our den
 
 climate.cave_hall
   unique id: hall_climate; translation key: room; name: None; device: Hall
@@ -318,9 +318,9 @@ switch.cave_day_off_tomorrow
 
 switch.cave_dry_air
   01 there | 20 - | 21 there; unique id: home_dry_air; translation key: dry_air
+  06 the person's own name: Humidifier
   name: 01 Dry air | 22 Hinweis bei trockener Luft
   device: 01 Home | 22 Zuhause
-  the person's own name: 06 Humidifier
 
 switch.cave_holiday
   01 there | 20 - | 21 there; unique id: home_holiday; translation key: holiday
