@@ -369,16 +369,18 @@ async def test_every_feature_has_its_words_in_both_languages(
     await home.start(every_feature())
     controller = home.runtime()
     names = {feature.name for feature in controller._features} | {RANGES}
-    assert names == set(WORDS), "a feature without words is told by its name in the code"
+    own = {feature.name: feature.words for feature in controller._features if feature.words}
+    assert names == set(WORDS) | set(own), "without words it is told by its name in the code"
+    assert not set(WORDS) & set(own), "in one place"
     for name in names:
-        said = [words(f"{name}: its start", language, str) for language in (ENGLISH, GERMAN)]
+        said = [words(f"{name}: its start", language, str, own) for language in (ENGLISH, GERMAN)]
         assert all(said)
         assert not any(name in line for line in said)
-    assert words("room a: the next moment", "de", {"a": "Bad"}.__getitem__) == "Raum Bad"
-    assert "the repair notices" in words("the repair notices", "de", str)
+    assert words("room a: the next moment", "de", {"a": "Bad"}.__getitem__, {}) == "Raum Bad"
+    assert "the repair notices" in words("the repair notices", "de", str, {})
 
 
 def test_the_note_at_leaving_is_not_named() -> None:
     """The notice would else say why it matters (concept section 5.18, J12)."""
-    assert words("an optional message: its evaluation", "de", str) == "Eine optionale Nachricht"
+    assert words("an optional message: its evaluation", "de", str, {}) == "Eine optionale Nachricht"
     assert runtime.LeavingFeature.name == "an optional message"

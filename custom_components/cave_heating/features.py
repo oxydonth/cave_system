@@ -42,14 +42,29 @@ The hooks and where the controller calls them:
 
 A stored part that cannot be read is not the feature's business: ``restore`` is called through
 ``HeatingRuntime._restored``, which applies the rule of concept section 11 (``stored.py``).
+
+What a feature declares (work package 118), so that no other file has to name it:
+
+* ``entities``: the home's entities it brings, each a :class:`DeclaredEntity`. The controller asks
+  the file, not the feature, which of them exist: ``DeclaredEntity.wanted``. A
+  :class:`DeclaredSwitch` needs nothing else: ``is_on`` and ``attributes`` say what it shows and
+  ``turn`` what a press does, which is not guarded, since a refusal has to reach the person.
+* ``shows``: which keys of its part the diagnostics download has with their values. ``reports``
+  gives the entries and ``download`` what is seen of each, for a feature that needs more.
+* ``words``: how the repair notice names it.
+
+The controller makes a feature whose class stands in its list, from the part of the state file
+under ``key``. A message goes out by ``HeatingRuntime.send`` and is taken back by ``clear``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
+
+from homeassistant.const import Platform
 
 from .clock_step import ClockStep
 
@@ -59,6 +74,45 @@ if TYPE_CHECKING:
     from .logic import Decision
     from .runtime import RoomRuntime
     from .schema import HeatingConfig
+
+
+#: What stands in the diagnostics download in place of a value that is left out: ``REDACTED`` of
+#: Home Assistant's diagnostics, on which only the platform ``diagnostics.py`` depends. A test
+#: compares the two.
+LEFT_OUT: Final = "**REDACTED**"
+
+
+def named(entry: Any, keys: Collection[str]) -> Any:
+    """``entry`` with the values of ``keys`` at its own level, every other one left out, so that
+    a new key is not seen until somebody names it. What is no mapping has no keys to name and is
+    left out as a whole; None, a part that is not there, stays."""
+    if entry is None:
+        return None
+    if not isinstance(entry, Mapping):
+        return LEFT_OUT
+    return {key: value if key in keys else LEFT_OUT for key, value in entry.items()}
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DeclaredEntity:
+    """An entity of the home that a feature brings: ``<platform>.cave_<key>``, with the unique ID
+    ``home_<key>``. Platform and key together name it."""
+
+    platform: Platform
+    key: str  # also its translation key
+    #: Whether the applied file asks for it. None: while the feature's block is in the file, which
+    #: only an ``OptionalFeature`` has; every other says it here.
+    wanted: Callable[[HeatingConfig], bool] | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DeclaredSwitch(DeclaredEntity):
+    """A switch, which the feature's ``is_on``, ``attributes`` and ``turn`` show and turn."""
+
+    platform: Platform = Platform.SWITCH
+    unrecorded: frozenset[str] = frozenset()  # the attributes that the recorder leaves out
+    #: Unavailable while the feature does not exist, though the file asks for it. False: off.
+    gone_with_feature: bool = False
 
 
 class FeatureHost(Protocol):
@@ -116,6 +170,14 @@ class Feature[T]:
     home_keys: tuple[str, ...] = ()
     #: The feature's keys of a room's entry of the state file, which ``room_store`` writes.
     room_keys: tuple[str, ...] = ()
+    #: The home's entities it brings.
+    entities: tuple[DeclaredEntity, ...] = ()
+    #: The keys at the top of its part that the diagnostics download has with their values; every
+    #: other one is there without. None: nothing of the feature is in the download. No default: a
+    #: class that says nothing fails a test, and the download has nothing of it.
+    shows: frozenset[str] | None
+    #: The key in ``texts.py`` of the words by which the repair notice names it.
+    words: str | None = None
 
     def __init__(self, host: FeatureHost, stored: Mapping[str, Any] | None = None) -> None:
         """``stored`` is the feature's part as the state file held it at the start."""
@@ -125,6 +187,31 @@ class Feature[T]:
         #: The part as stored, kept until a valid file says whether the feature is wanted. Left
         #: in place while the feature cannot be created, so that the state file keeps it.
         self.kept: Mapping[str, Any] | None = stored if isinstance(stored, Mapping) else None
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """What the declared switch ``key`` shows. For most: the feature exists and is on."""
+        raise NotImplementedError
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """What the switch ``key`` shows beside it, also while the feature does not exist."""
+        return {}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """A person turned the switch ``key``. An error it raises is what the person sees. It
+        refuses before it changes anything, since nothing is evaluated after an error.
+        The controller evaluates after it, unless the feature does not exist; then it is asked
+        all the same, to refuse or to do nothing."""
+        raise NotImplementedError
+
+    def reports(self, stored: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The feature's entries in the controller's state, with every value. ``stored`` is what
+        the state file gets."""
+        return {} if self.key is None else {self.key: stored.get(self.key)}
+
+    def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
+        """The entry ``name`` of ``reports`` as the diagnostics download has it. What is left out
+        of every part of the download is out already."""
+        return named(entry, self.shows or ())
 
     def configure(self, config: HeatingConfig, now: datetime) -> None:
         """Make the feature as the applied file says (the hook of start and reload)."""

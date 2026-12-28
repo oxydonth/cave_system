@@ -1,24 +1,27 @@
-"""The home's switches, each only while ``heating.yaml`` configures it: ``switch.cave_preheat``
-(concept section 5.9, P10), ``switch.cave_window_reminder`` (concept section 5.10), the
-holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11) and
-``switch.cave_mould_protection`` (concept section 5.12, M9), ``switch.cave_airing_reminder``
-(concept section 5.14), ``switch.cave_summer_hints`` (concept section 5.15),
-``switch.cave_dry_air`` (concept section 5.17), ``switch.cave_leaving_note`` (concept section
-5.18), and ``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow`` (concept section
-5.20). And ``switch.cave_on_our_way`` (concept section 5.21), while the home has ``presence``."""
+"""The home's switches, each only while ``heating.yaml`` configures it. A feature that declares
+its switch (``features.py``, work package 118) gets it from the one class ``FeatureSwitch``. The
+others have a class here: ``switch.cave_preheat`` (concept section 5.9, P10),
+``switch.cave_window_reminder`` (concept section 5.10), the holiday's ``switch.cave_holiday`` and
+``switch.cave_holiday_warmup`` (concept section 5.11) and ``switch.cave_mould_protection``
+(concept section 5.12, M9), ``switch.cave_summer_hints`` (concept section 5.15),
+``switch.cave_leaving_note`` (concept section 5.18), and ``switch.cave_day_off_today`` and
+``switch.cave_day_off_tomorrow`` (concept section 5.20). And ``switch.cave_on_our_way`` (concept
+section 5.21), while the home has ``presence``."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import AIRING_REMINDER, DRY_AIR, LEAVING_NOTE, ON_OUR_WAY, SUMMER_HINTS
+from .const import LEAVING_NOTE, ON_OUR_WAY, SUMMER_HINTS
 from .days_off import AHEAD
 from .entity import HomeEntity
+from .features import DeclaredEntity, DeclaredSwitch, Feature
 from .runtime import HOLIDAY, MOULD_PROTECTION, PREHEAT, WINDOW_REMINDER
 
 if TYPE_CHECKING:
@@ -35,6 +38,11 @@ async def async_setup_entry(
     """Add the switches the file asks for, also after a reload."""
     runtime = entry.runtime_data
 
+    def add_declared(feature: Feature[Any] | None, declared: DeclaredEntity) -> None:
+        if feature is None or not isinstance(declared, DeclaredSwitch):
+            raise TypeError("a declared switch is a DeclaredSwitch of a feature")
+        async_add_entities([made(declared)(runtime, feature)])
+
     def add_home(keys: set[str]) -> None:
         entities: list[SwitchEntity] = []
         if PREHEAT in keys:
@@ -43,15 +51,9 @@ async def async_setup_entry(
         if WINDOW_REMINDER in keys:
             runtime.home_extras.add(WINDOW_REMINDER)
             entities.append(WindowReminderSwitch(runtime))
-        if AIRING_REMINDER in keys:
-            runtime.home_extras.add(AIRING_REMINDER)
-            entities.append(AiringReminderSwitch(runtime))
         if SUMMER_HINTS in keys:
             runtime.home_extras.add(SUMMER_HINTS)
             entities.append(SummerHintsSwitch(runtime))
-        if DRY_AIR in keys:
-            runtime.home_extras.add(DRY_AIR)
-            entities.append(DryAirSwitch(runtime))
         if LEAVING_NOTE in keys:
             runtime.home_extras.add(LEAVING_NOTE)
             entities.append(LeavingNoteSwitch(runtime))
@@ -71,6 +73,55 @@ async def async_setup_entry(
 
     add_home(runtime.wanted_home_extras())
     runtime.register_home_adder(add_home)
+    runtime.register_declared_adder(Platform.SWITCH, add_declared)
+
+
+class FeatureSwitch(HomeEntity, SwitchEntity):
+    """A switch that a feature declares (``features.py``). It asks the feature for all it shows
+    and hands it each press. The state is kept in the controller's state file, not restored by
+    Home Assistant."""
+
+    declared: DeclaredSwitch
+
+    def __init__(self, runtime: HeatingRuntime, feature: Feature[Any]) -> None:
+        """Set the entity ID ``switch.cave_<key>``."""
+        super().__init__(runtime, self.declared.platform, self.declared.key)
+        self.feature = feature
+
+    @property
+    def available(self) -> bool:
+        """Always, or as long as the feature exists, as it declares."""
+        return self.feature.instance is not None or not self.declared.gone_with_feature
+
+    @property
+    def is_on(self) -> bool:
+        """What the feature says."""
+        return self.feature.is_on(self.declared.key, dt_util.utcnow())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """What the feature says."""
+        return dict(self.feature.attributes(self.declared.key, dt_util.utcnow()))
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Hand it to the feature, which may refuse."""
+        self.runtime.turn(self.feature, self.declared.key, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Hand it to the feature, which may refuse."""
+        self.runtime.turn(self.feature, self.declared.key, False)
+
+
+def made(switch: DeclaredSwitch) -> type[FeatureSwitch]:
+    """The class of one declared switch. Each has its own, because Home Assistant collects
+    ``_unrecorded_attributes`` when a class is made: set on the object, they would be recorded."""
+
+    class Made(FeatureSwitch):
+        declared = switch
+        _attr_translation_key = switch.key
+        _unrecorded_attributes = switch.unrecorded
+
+    return Made
 
 
 class PreheatSwitch(HomeEntity, SwitchEntity):
@@ -136,46 +187,6 @@ class WindowReminderSwitch(HomeEntity, SwitchEntity):
         self.runtime.set_window_reminder(False)
 
 
-class AiringReminderSwitch(HomeEntity, SwitchEntity):
-    """On: the airing reminder judges each morning and notifies. Off: nothing is sent and no day
-    is counted (A6).
-
-    The state is kept in the controller's state file, not restored by Home Assistant; it is on
-    the first time the switch appears. The attribute ``rooms`` names the rooms that take part
-    and ``last`` what the reminder found last: the day, the result, the rooms named and the dew
-    points (A7).
-    """
-
-    _attr_translation_key = AIRING_REMINDER
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_airing_reminder``."""
-        super().__init__(runtime, "switch", AIRING_REMINDER)
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the reminder notifies."""
-        airing = self.runtime.airing
-        return airing is not None and airing.switch_on
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """``rooms`` and ``last`` (A6, A7)."""
-        airing = self.runtime.airing
-        return {
-            "rooms": list(airing.covered) if airing is not None else [],
-            "last": airing.shown() if airing is not None else None,
-        }
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Let the reminder judge and notify."""
-        self.runtime.set_airing_reminder(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Hold every message back."""
-        self.runtime.set_airing_reminder(False)
-
-
 class SummerHintsSwitch(HomeEntity, SwitchEntity):
     """On: the summer hints and the messages about a damp room are sent (concept section 5.15).
     Off: nothing is sent; the sensors of the marked rooms go on.
@@ -209,46 +220,6 @@ class SummerHintsSwitch(HomeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Send nothing."""
         self.runtime.set_summer_hints(False)
-
-
-class DryAirSwitch(HomeEntity, SwitchEntity):
-    """On: the "Dry air" message is sent (concept section 5.17). Off: nothing is sent and one
-    that stands is removed; the rooms' days are counted all the same.
-
-    The state is kept in the controller's state file, not restored by Home Assistant; it is on
-    the first time the switch appears. The attribute ``rooms`` names the rooms that take part,
-    ``dry`` the ones that are dry now and ``last`` the day and rooms of the last message.
-    """
-
-    _attr_translation_key = DRY_AIR
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_dry_air``."""
-        super().__init__(runtime, "switch", DRY_AIR)
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the message is sent."""
-        dry = self.runtime.dry_air
-        return dry is not None and dry.switch_on
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """``rooms``, ``dry`` and ``last``."""
-        dry = self.runtime.dry_air
-        return {
-            "rooms": list(dry.rooms) if dry is not None else [],
-            "dry": dry.dry() if dry is not None else [],
-            "last": dry.shown() if dry is not None else None,
-        }
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Let the message be sent."""
-        self.runtime.set_dry_air(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Send nothing."""
-        self.runtime.set_dry_air(False)
 
 
 class _HolidaySwitch(HomeEntity, SwitchEntity):

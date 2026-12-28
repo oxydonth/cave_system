@@ -24,7 +24,6 @@ from homeassistant.helpers import entity_registry as er
 from custom_components.cave_heating.builtin_features import LeavingFeature
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
-from custom_components.cave_heating.runtime import _logged
 from tests.cave_heating.fakes import FakeHome, config, room
 
 MIN = timedelta(minutes=1)
@@ -856,14 +855,9 @@ async def test_no_warning_about_a_message_that_fails_names_the_note(
     await hass.async_block_till_done()
     found = _warnings(caplog)
     assert "could not be shown" in found
-    assert "before the queued message" in found
+    assert "before a message" in found
     for word in (ID, "leaving", "open-or-on", "holiday"):
         assert word not in found
-
-
-def test_the_holidays_id_is_not_written_either() -> None:
-    assert "holiday" not in _logged("holiday")
-    assert _logged("airing") == "cave_heating_airing"
 
 
 @pytest.mark.parametrize(

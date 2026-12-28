@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import math
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
 from functools import partial
@@ -28,7 +28,7 @@ import requests
 from aiohttp import ClientConnectionError
 from homeassistant.components.climate import DATA_COMPONENT as CLIMATE_COMPONENT
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STOP
+from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import (
     CALLBACK_TYPE,
     CoreState,
@@ -75,10 +75,8 @@ from .builtin_features import (
 from .clock_step import ClockStep
 from .const import (
     AIRING_DAMP,
-    AIRING_REMINDER,
     APPLIED_FILE_PARTS,
     DOMAIN,
-    DRY_AIR,
     HOME_DEVICE_ID,
     INSIGHTS,
     ISSUE_CALENDAR_UNREAD,
@@ -115,9 +113,8 @@ from .driver import (
     setting_call,
     setting_matches,
 )
-from .dry_air import KEY as DRY_KEY
-from .dry_air import DryAir
 from .failing import (
+    ADDS,
     AFTER_FAILURE,
     AFTER_SUCCESS,
     HEARS,
@@ -125,16 +122,15 @@ from .failing import (
     RANGES,
     SENSORS,
     SET_UP,
+    WANTED,
     Failing,
     told,
 )
-from .features import DialTurn, Feature, OptionalFeature
-from .guest_devices import KEY as QUESTION_KEY
+from .features import DeclaredEntity, DialTurn, Feature, OptionalFeature
 from .guest_mode import KEY as GUEST_KEY
 from .guest_mode import GuestMode
 from .hiding import Hider
 from .holiday import EARLIEST, Holiday, Phase, Refused
-from .holiday import KEY as HOLIDAY_KEY
 from .home_features import OutdoorFeature, PresenceFeature, SummerFeature
 from .insights import (
     HEAT_CALL,
@@ -263,23 +259,33 @@ MOULD_PROTECTION_TEMPERATURE: Final = "mould_protection_temperature"
 WATCHED_ROOMS: Final = "watched_rooms"
 # Concept section 5.2: ``sensor.cave_open_windows``, while a room can tell of its windows.
 OPEN_WINDOWS: Final = "open_windows"
-# The platform of each of the home's entities that exist only while heating.yaml configures them.
+# The home's entities that belong to no feature, declared as a feature declares its own.
+HOME_ENTITIES: Final = (
+    DeclaredEntity(
+        platform=Platform.SENSOR,
+        key=WATCHED_ROOMS,
+        wanted=lambda config: bool(config.watched_rooms),
+    ),
+    DeclaredEntity(
+        platform=Platform.SENSOR,
+        key=OPEN_WINDOWS,
+        wanted=lambda config: bool(window_sources(config)),
+    ),
+)
+# The platform of each of the home's entities that exist only while heating.yaml configures them
+# and that no feature declares yet (work package 118).
 HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
     SEASON: "sensor",
     PREHEAT: "switch",
     WINDOW_REMINDER: "switch",
-    AIRING_REMINDER: "switch",
     SUMMER_HINTS: "switch",
-    DRY_AIR: "switch",
     LEAVING_NOTE: "switch",
     ON_OUR_WAY: "switch",
     DAY_OFF_TODAY: "switch",
     DAY_OFF_TOMORROW: "switch",
     MOULD_PROTECTION: "switch",
     MOULD_PROTECTION_TEMPERATURE: "number",
-    WATCHED_ROOMS: "sensor",
-    OPEN_WINDOWS: "sensor",
 }
 # Work package 48: the state file's record of the range each thermostat reported last.
 THERMOSTAT_RANGES: Final = "thermostat_ranges"
@@ -297,14 +303,6 @@ FORECAST_TIMEOUT: Final = 10.0
 # A part of the state file that is left out: its ``to_dict`` failed and nothing of it was
 # written or read before (``_part``).
 _ABSENT: Final = object()
-
-
-def _logged(key: str) -> str:
-    """A notification as a warning names it. The ids of the note of work package 90, of the
-    holiday and of guest mode say something of who is at home, so they are not
-    written."""
-    hidden = (LEAVING_KEY, HOLIDAY_KEY, GUEST_KEY, QUESTION_KEY)
-    return "of this integration" if key in hidden else f"{DOMAIN}_{key}"
 
 
 def _refused(key: str) -> ServiceValidationError:
@@ -549,6 +547,9 @@ class HeatingRuntime:
         self._saved: dict[str, Any] | None = None
         self._home_adders: list[Callable[[set[str]], None]] = []
         self.home_extras: set[str] = set()
+        # Work package 118: what adds the declared entities of a platform, and the ones added.
+        self._declared_adders: dict[Platform, DeclaredAdder] = {}
+        self.declared_added: set[tuple[Platform, str]] = set()
         # Concept section 5.10, W8: the window notifications sent with their tag since this
         # controller began, whose removal clears the phone app's copy too.
         self._tagged: set[str] = set()
@@ -559,7 +560,9 @@ class HeatingRuntime:
         self._radiator_adders: list[Callable[[set[str]], None]] = []
         self.radiator_rooms: set[str] = set()  # the rooms whose radiator entities were added
         # Work package 57: the features that implement the interface of ``features.py``. A
-        # feature is added by its class and one line here; each hook is called through ``hook``.
+        # feature is added by its class and its line in the list below; each hook is called
+        # through ``hook``. Made here are those that another part asks by name, and those that
+        # take something else than their part of the state file.
         self._presence = PresenceFeature(self, home)
         self._summer = SummerFeature(self, stored.get("summer"), home)
         self._outdoor = OutdoorFeature(self, stored.get("summer_day"))
@@ -574,16 +577,16 @@ class HeatingRuntime:
         self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
         self._days_off = DaysOffFeature(self, stored.get(DAYS_OFF))
         self._mould = MouldFeature(self, stored.get(MOULD))
-        self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
+        self._airing = AiringFeature(self, stored.get(AiringFeature.key))
         self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
-        self._dry_air = DryAirFeature(self, stored.get(DRY_AIR))
         self._book = BookFeature(self, self._insights, book)
         self._radiator = RadiatorFeature(self, self._book, stored.get(RADIATOR_CHECK))
         self._correction = CorrectionFeature(self)
         self._failed_steps: set[Feature[Any]] = set()
         # Their order is the order of every hook. A feature that needs another one's word first
-        # says so (``Feature.after``), and a test holds the list to it.
-        self._features: list[Feature[Any]] = [
+        # says so (``Feature.after``), and a test holds the list to it. A class is made with its
+        # part of the state file.
+        listed: tuple[Feature[Any] | type[Feature[Any]], ...] = (
             self._outdoor,
             self._summer,
             self._guest_mode,
@@ -601,9 +604,15 @@ class HeatingRuntime:
             self._new_devices,
             self._hints,
             self._airing,
-            self._dry_air,
+            DryAirFeature,
             self._book,
             self._correction,
+        )
+        self._features: list[Feature[Any]] = [
+            item
+            if isinstance(item, Feature)
+            else item(self, None if item.key is None else stored.get(item.key))
+            for item in listed
         ]
         self._mould_adders: list[Callable[[set[str]], None]] = []
         self.mould_sensors: set[str] = set()  # the rooms whose mould risk sensor was added
@@ -763,11 +772,6 @@ class HeatingRuntime:
     def summer_hints(self) -> SummerHints | None:
         """The summer hints while the applied file asks for them (concept section 5.15)."""
         return self._hints.instance
-
-    @property
-    def dry_air(self) -> DryAir | None:
-        """The "Dry air" hint while the applied file asks for it (concept section 5.17)."""
-        return self._dry_air.instance
 
     def yesterdays_outdoor_mean(self, now: datetime) -> float | None:
         """Yesterday's mean outdoor temperature, None while it is not known or not valid."""
@@ -1128,6 +1132,8 @@ class HeatingRuntime:
             extras = self.wanted_home_extras() - self.home_extras
             for home_adder in self._home_adders:
                 home_adder(extras)
+        for platform in self._declared_adders:
+            self._add_declared(platform)
         if self._insight_adders:
             figures = self.wanted_insight_entities() - self.insight_entities
             for insight_adder in self._insight_adders:
@@ -1198,22 +1204,9 @@ class HeatingRuntime:
 
     def send_radiator(self, message: Message, recipients: Sequence[str]) -> None:
         """A message of the radiator check, to each of ``recipients`` or as every other goes."""
-        if message.message is None:
-            return
-        actions = [
-            {"action": button.action, "title": button.title}
-            | ({"uri": button.uri} if button.uri is not None else {})
-            for button in message.buttons
-        ]
-        for service in recipients or (None,):
-            self.notify(
-                Notification(message.key, message.title, message.message),
-                actions=actions,
-                tag=True,
-                notify_service=service,
-                # Found over weeks, it can wait; that the home gets cold, or warm again, not.
-                later=message.key != NOHEAT_KEY,
-            )
+        # Found over weeks, it can wait; that the home gets cold, or warm again, not. There is no
+        # day of it in the state file to write first.
+        self.send(message, recipients, stored=False, later=message.key != NOHEAT_KEY)
 
     def wanted_mould_sensors(self) -> set[str]:
         """The rooms whose ``sensor.cave_<room>_mould_risk`` the configuration asks for (M6)."""
@@ -1272,12 +1265,8 @@ class HeatingRuntime:
             wanted.add(PREHEAT)
         if self.config.window_reminder is not None:
             wanted.add(WINDOW_REMINDER)
-        if self.config.airing_reminder is not None:
-            wanted.add(AIRING_REMINDER)
         if self.config.summer_hints is not None:
             wanted.add(SUMMER_HINTS)
-        if self.config.dry_air is not None:
-            wanted.add(DRY_AIR)
         if self.config.leaving_note is not None:
             wanted.add(LEAVING_NOTE)
         if offers_on_our_way(self.config):
@@ -1288,16 +1277,70 @@ class HeatingRuntime:
             wanted.add(HOLIDAY)
         if self.config.mould is not None:
             wanted |= {MOULD_PROTECTION, MOULD_PROTECTION_TEMPERATURE}
-        if self.config.watched_rooms:
-            wanted.add(WATCHED_ROOMS)
-        if window_sources(self.config):
-            wanted.add(OPEN_WINDOWS)
         return wanted
 
     @callback
     def register_home_adder(self, adder: Callable[[set[str]], None]) -> None:
         """The sensor platform adds the home's entities that a reload asks for through this."""
         self._home_adders.append(adder)
+
+    def _declared(self) -> Iterator[tuple[Feature[Any] | None, DeclaredEntity]]:
+        """The home's entities that a feature declares, with it, and those of no feature."""
+        for entity in HOME_ENTITIES:
+            yield None, entity
+        for feature in self._features:
+            for entity in feature.entities:
+                yield feature, entity
+
+    def _in_file(self, feature: Feature[Any]) -> bool | None:
+        """Whether the applied file has the feature's block; None while it cannot be said."""
+
+        def asked() -> bool:
+            if not isinstance(feature, OptionalFeature):
+                raise TypeError("a feature without a block says itself when its entity is wanted")
+            return feature.block(self.config) is not None
+
+        return self.hook(feature, f"{WANTED}it", asked, _none)
+
+    def _wanted(self, feature: Feature[Any] | None, entity: DeclaredEntity) -> bool | None:
+        """Whether the applied file asks for a declared entity, and not the feature: one that
+        could not be set up keeps its entity. None while it cannot be said: then nothing is added
+        and nothing removed, since a removed entity is missing from every page and automation."""
+        if (wanted := entity.wanted) is not None:
+            call = partial(wanted, self.config)
+            return self._guarded(f"{_part(feature)}: {WANTED}{entity.key}", call, _none)
+        return None if feature is None else self._in_file(feature)
+
+    @callback
+    def register_declared_adder(self, platform: Platform, adder: DeclaredAdder) -> None:
+        """A platform adds the home's declared entities through ``adder``: those the file asks
+        for now, and those a reload asks for later."""
+        self._declared_adders[platform] = adder
+        self._add_declared(platform)
+
+    def _add_declared(self, platform: Platform) -> None:
+        """Each is added by itself: one that fails stops neither the others nor the start or the
+        reload, and is tried again on the next reload."""
+        for feature, entity in self._declared():
+            known = (platform, entity.key)
+            if entity.platform is not platform or known in self.declared_added:
+                continue
+            if self._wanted(feature, entity):
+                self.declared_added.add(known)  # first: a sensor is available by it
+                self._guarded(
+                    _adding(feature, entity),
+                    partial(self._declared_adders[platform], feature, entity),
+                    partial(self.declared_added.discard, known),
+                )
+
+    @callback
+    def turn(self, feature: Feature[Any], key: str, on: bool) -> None:
+        """A person turned the switch ``key`` that ``feature`` declares. Not guarded: a refusal
+        has to reach the person. After one nothing is evaluated, nor for a feature that does not
+        exist."""
+        feature.turn(key, on, dt_util.utcnow())
+        if feature.instance is not None:
+            self._evaluate()
 
     @callback
     def update_devices(self) -> None:
@@ -1310,6 +1353,15 @@ class HeatingRuntime:
         them, and those of an earlier release (``RETIRED_ENTITIES``) always.
         """
         entities = er.async_get(self.hass)
+        for feature, entity in self._declared():
+            if self._wanted(feature, entity) is not False:
+                continue
+            unique_id = f"{HOME_DEVICE_ID}_{entity.key}"
+            entity_id = entities.async_get_entity_id(entity.platform, DOMAIN, unique_id)
+            if entity_id is not None:
+                entities.async_remove(entity_id)
+            self.declared_added.discard((entity.platform, entity.key))
+            self._failing.works(_adding(feature, entity))
         for key, domain in HOME_EXTRA_DOMAINS.items():
             if key in self.wanted_home_extras():
                 continue
@@ -2555,28 +2607,14 @@ class HeatingRuntime:
         if not isinstance(action, str) or reminder is None:
             return
         if reminder.press(action, dt_util.utcnow()):
-            _LOGGER.info("Window-open reminder: %s pressed on the phone", action)
+            _LOGGER.info("A button of a notification was pressed on the phone")
             self._evaluate()
-
-    # --- Concept section 5.14: the airing reminder ------------------------------------------------
-
-    def send_airing(self, message: Message, recipients: Sequence[str]) -> None:
-        """The morning's message through ``script.cave_notify``, once for each of ``recipients``
-        with its ``notify_service``, or once as every other notification goes when there are
-        none (A7). Its id is the phone app's tag, so that the next day's replaces it there."""
-        self._send_stored(message, recipients, "airing")
 
     # --- Concept section 5.15: the summer hints ---------------------------------------------------
 
     def send_hint(self, message: Message, recipients: Sequence[str]) -> None:
         """A summer hint or a damp message, sent as the airing reminder's (E14, E15)."""
-        self._send_stored(message, recipients, "summer hints")
-
-    def clear_hint(self, key: str, recipients: Sequence[str]) -> None:
-        """Remove a message sent to ``recipients`` (the summer hints', E15; the radiator
-        check's, 5.16) from the UI and each one's phone, or the helper's when there are none."""
-        for service in recipients or (None,):
-            self._clear(key, notify_service=service)
+        self.send(message, recipients)
 
     @callback
     def set_summer_hints(self, on: bool) -> None:
@@ -2593,11 +2631,11 @@ class HeatingRuntime:
     ) -> None:
         """The note, sent as the airing reminder's: the state file says that the departure was
         judged before anything goes (J15)."""
-        self._send_stored(message, recipients, "queued", still)
+        self.send(message, recipients, still=still)
 
     def clear_leaving(self, recipients: Sequence[str]) -> None:
         """Remove the note from the UI and from each phone it went to (J14)."""
-        self.clear_hint(LEAVING_KEY, recipients)
+        self.clear(LEAVING_KEY, recipients)
 
     @callback
     def set_leaving_note(self, on: bool) -> None:
@@ -2613,45 +2651,49 @@ class HeatingRuntime:
         self, message: Message, recipients: Sequence[str], still: Callable[[], bool]
     ) -> None:
         """Guest mode's message, sent as the leaving note."""
-        self._send_stored(message, recipients, "queued", still)
+        self.send(message, recipients, still=still)
 
-    # --- Concept section 5.17: the "Dry air" hint -------------------------------------------------
+    # --- What a feature tells (work package 118) -------------------------------------------------
 
-    def send_dry_air(
-        self, message: Message, recipients: Sequence[str], still: Callable[[], bool]
-    ) -> None:
-        """The message, sent as the airing reminder's; not if it was removed meanwhile (DA9)."""
-        self._send_stored(message, recipients, "dry air", still, later=True)
-
-    @callback
-    def set_dry_air(self, on: bool) -> None:
-        """``switch.cave_dry_air``: it governs messages only; off removes one that stands."""
-        if self.dry_air is None:
-            return
-        sent_to = self.dry_air.turn(on)
-        if sent_to is not None:
-            self.clear_hint(DRY_KEY, sent_to)
-        self._evaluate()
-
-    def _send_stored(
+    def send(
         self,
         message: Message,
-        recipients: Sequence[str],
-        what: str,
+        recipients: Sequence[str] = (),
+        *,
+        stored: bool = True,
         still: Callable[[], bool] | None = None,
         later: bool = False,
     ) -> None:
-        """Send a message whose day is in the state file, once for each recipient; ``still``,
-        asked after the file is written, says whether it is still to go."""
-        if message.message is None:
+        """A feature's message, once for each of ``recipients`` with its ``notify_service``, or
+        once as every other notification goes when there are none. Its id is the phone app's tag,
+        so that the next one of the same key replaces it there, and ``clear`` takes it back.
+
+        ``stored``: the state file, which says that it went, is written first. ``still``, asked
+        after that, says whether it is still to go. ``later``: it can wait for the daily summary.
+        A message without a text sends nothing."""
+        text = message.message
+        if text is None:
             return
         actions = [
             {"action": button.action, "title": button.title}
             | ({"uri": button.uri} if button.uri is not None else {})
             for button in message.buttons
         ]
-        text = message.message
-        markdown = message.markdown
+
+        def go() -> None:
+            for service in recipients or (None,):
+                self.notify(
+                    Notification(message.key, message.title, text),
+                    actions=actions,
+                    tag=True,
+                    notify_service=service,
+                    later=later,
+                    ui_message=message.markdown,
+                )
+
+        if not stored:
+            go()
+            return
 
         async def send() -> None:
             # The day is written before anything is sent (A8, E14): a stop between the two
@@ -2661,28 +2703,17 @@ class HeatingRuntime:
                 await self._store.async_save(data)
                 self._saved = data
             except Exception:  # the message still goes; a stop now could repeat it
-                _LOGGER.exception("The state file could not be written before the %s message", what)
-            if still is not None and not still():
-                return
-            for service in recipients or (None,):
-                self.notify(
-                    Notification(message.key, message.title, text),
-                    actions=actions,
-                    tag=True,
-                    notify_service=service,
-                    later=later,
-                    ui_message=markdown,
-                )
+                _LOGGER.exception("The state file could not be written before a message")
+            if still is None or still():
+                go()
 
-        self.entry.async_create_task(self.hass, send(), f"{DOMAIN} {what}", eager_start=False)
+        self.entry.async_create_task(self.hass, send(), f"{DOMAIN} message", eager_start=False)
 
-    @callback
-    def set_airing_reminder(self, on: bool) -> None:
-        """``switch.cave_airing_reminder``: off sends nothing and counts no day (A6)."""
-        if self.airing is None:
-            return
-        self.airing.turn(on, dt_util.utcnow())
-        self._evaluate()
+    def clear(self, key: str, recipients: Sequence[str] = ()) -> None:
+        """Take a message sent to ``recipients`` back from the UI and each one's phone, or the
+        helper's when there are none."""
+        for service in recipients or (None,):
+            self._clear(key, notify_service=service)
 
     @callback
     def open_windows(self) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
@@ -2742,6 +2773,9 @@ class HeatingRuntime:
     ) -> None:
         """Through ``script.cave_notify``, or in the UI while that script does not exist (S9).
 
+        The log and the tasks never say which notification it is: some would say who is at home
+        (work package 118). Of an error they have the type alone, whose words can repeat it.
+
         ``copy`` false shows it in the UI only, also through the script, which then sends nothing
         to the phone (section 6). ``actions``, the buttons of the Home Assistant phone app
         (``action`` and ``title``; section 6), go to the script only when there are any; the
@@ -2752,10 +2786,9 @@ class HeatingRuntime:
         ``tv`` asks the script to show the copy on the TV too (section 23.2, F14). ``later`` says
         that the copy can wait for the daily summary (the script's field, section 6).
         ``ui_message`` is what the notification in the UI, which is read as Markdown, says instead
-        of the message: it holds text from outside, escaped, which therefore stays out of the log.
+        of the message: it holds text from outside, escaped.
         """
         notification_id = f"{DOMAIN}_{note.key}"
-        logged = _logged(note.key)
         # In the setting's language, read as the message is made. A plain text (a kept one) goes
         # as it is.
         language = current(self.hass)
@@ -2794,20 +2827,31 @@ class HeatingRuntime:
                 _LOGGER.warning(
                     "script.%s failed (%s); notifying in the UI only",
                     NOTIFY_SCRIPT,
-                    err if in_ui is None else type(err).__name__,
+                    type(err).__name__,
                 )
             try:
                 await self.hass.services.async_call("persistent_notification", "create", shown)
             except Exception as err:  # logged; the heating goes on
-                _LOGGER.warning("The notification %s could not be shown: %s", logged, err)
+                _LOGGER.warning("A notification could not be shown (%s)", type(err).__name__)
 
-        self.entry.async_create_task(
-            self.hass, send(), f"{DOMAIN} notify {note.key}", eager_start=False
-        )
+        self.entry.async_create_task(self.hass, send(), f"{DOMAIN} notify", eager_start=False)
 
     def dismiss(self, key: str) -> None:
         """Remove a notification of this integration from the UI; nothing is pushed."""
-        self._call("persistent_notification", "dismiss", {"notification_id": f"{DOMAIN}_{key}"})
+        self.entry.async_create_task(
+            self.hass, self._dismissed(key, blocking=True), f"{DOMAIN} dismiss", eager_start=False
+        )
+
+    async def _dismissed(self, key: str, *, blocking: bool) -> None:
+        try:
+            await self.hass.services.async_call(
+                "persistent_notification",
+                "dismiss",
+                {"notification_id": f"{DOMAIN}_{key}"},
+                blocking=blocking,
+            )
+        except Exception as err:  # logged; the heating goes on
+            _LOGGER.warning("A notification could not be removed (%s)", type(err).__name__)
 
     def _clear(self, key: str, *, notify_service: str | None = None) -> None:
         """Remove a notification sent with its tag from the UI and from the phone app, through
@@ -2815,7 +2859,6 @@ class HeatingRuntime:
         exist or fails. The script sends the app ``clear_notification``, which shows nothing, and
         any other notify action nothing at all."""
         notification_id = f"{DOMAIN}_{key}"
-        logged = _logged(key)
 
         async def clear() -> None:
             try:
@@ -2830,16 +2873,13 @@ class HeatingRuntime:
                     return
             except Exception as err:  # a notification never stops the heating
                 _LOGGER.warning(
-                    "script.%s failed (%s); removing it from the UI only", CLEAR_SCRIPT, err
+                    "script.%s failed (%s); removing it from the UI only",
+                    CLEAR_SCRIPT,
+                    type(err).__name__,
                 )
-            try:
-                await self.hass.services.async_call(
-                    "persistent_notification", "dismiss", {"notification_id": notification_id}
-                )
-            except Exception as err:  # logged; the heating goes on
-                _LOGGER.warning("The notification %s could not be removed: %s", logged, err)
+            await self._dismissed(key, blocking=False)
 
-        self.entry.async_create_task(self.hass, clear(), f"{DOMAIN} clear {key}", eager_start=False)
+        self.entry.async_create_task(self.hass, clear(), f"{DOMAIN} clear", eager_start=False)
 
     # --- Concept section 5.7: what the outdoor temperature's and the season's entities show ------
 
@@ -3352,7 +3392,7 @@ class HeatingRuntime:
         unwanted = {
             feature.name
             for feature in self._features
-            if isinstance(feature, OptionalFeature) and feature.block(self.config) is None
+            if isinstance(feature, OptionalFeature) and self._in_file(feature) is False
         }
 
         def gone(name: str) -> bool:
@@ -3384,7 +3424,8 @@ class HeatingRuntime:
             room = self.rooms.get(room_id)
             return room.config.name if room is not None else room_id
 
-        parts = told(lasting, current(self.hass), room_name) if lasting else None
+        own = {feature.name: feature.words for feature in self._features if feature.words}
+        parts = told(lasting, current(self.hass), room_name, own) if lasting else None
         if parts == self._failing_told:
             return
         self._failing_told = parts
@@ -3731,12 +3772,42 @@ class HeatingRuntime:
         self.driver_for_service(entity_id).release(dt_util.utcnow())
         self._evaluate()
 
+    def _feature_reports(
+        self, stored: Mapping[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, Callable[[Any], Any]]]:
+        """What the features that say what the download has of them report, and of each entry what
+        shows it. A feature that fails at either has the kind of error there."""
+        entries: dict[str, Any] = {}
+        shown: dict[str, Callable[[Any], Any]] = {}
+
+        def show(feature: Feature[Any], name: str, entry: Any) -> Any:
+            return _downloaded(name, lambda: feature.download(name, entry, self.config))
+
+        for feature in self._features:
+            if getattr(feature, "shows", None) is None:
+                continue
+            try:
+                found = dict(feature.reports(stored))
+            except Exception as err:
+                name = feature.key or feature.name
+                entries[name] = _download_failed(name, err)
+                continue
+            entries |= found
+            shown |= {name: partial(show, feature, name) for name in found}
+        return entries, shown
+
     def diagnostics(self) -> dict[str, Any]:
-        """The controller's state, for the diagnostics download."""
+        """The controller's state, with every value."""
+        return self.download()[0]
+
+    def download(self) -> tuple[dict[str, Any], dict[str, Callable[[Any], Any]]]:
+        """The controller's state for the diagnostics download, and what shows the entries of the
+        features that say themselves what is seen of them (``diagnostics.redacted``)."""
         now = dt_util.utcnow()
         stored = self._serialize()
+        reported, shown = self._feature_reports(stored)
         timing = self.config.timing
-        return {
+        state = {
             "loaded": self.loaded,
             "started": self._started,
             "version": self.config.version,
@@ -3756,10 +3827,11 @@ class HeatingRuntime:
             "holiday": stored.get(HOLIDAY),
             "on_our_way": stored.get(ON_OUR_WAY),
             "mould": stored.get(MOULD),
-            "airing_reminder": stored.get(AIRING_REMINDER),
+            # Its place in the download, as it was: ``reported`` fills it.
+            "airing_reminder": None,
             "summer_hints": stored.get(SUMMER_HINTS),
             "leaving_note": stored.get(LEAVING_NOTE),
-            "dry_air": stored.get(DRY_AIR),
+            **reported,
             # Neither the dates nor the calendar: only whose schedules' weeks are known, and only
             # in a home with the block; None where it is in the file and could not be set up.
             **(
@@ -3788,6 +3860,7 @@ class HeatingRuntime:
                 for room_id, room in self.rooms.items()
             },
         }
+        return state, shown
 
     def _room_diagnostics(
         self, room: RoomRuntime, stored: Mapping[str, Any], now: datetime
@@ -3832,6 +3905,18 @@ class HeatingRuntime:
 
 
 type CaveHeatingConfigEntry = ConfigEntry[HeatingRuntime]
+#: What a platform adds a declared entity with: it and its feature, None for the home's own.
+type DeclaredAdder = Callable[[Feature[Any] | None, DeclaredEntity], None]
+
+
+def _part(feature: Feature[Any] | None) -> str:
+    """How ``failing`` names whose declared entity it is."""
+    return "the home's entities" if feature is None else feature.name
+
+
+def _adding(feature: Feature[Any] | None, entity: DeclaredEntity) -> str:
+    """How ``failing`` names the adding of a declared entity."""
+    return f"{_part(feature)}: {ADDS}{entity.platform}.{entity.key}"
 
 
 def _sensors_of(feature: Feature[Any]) -> tuple[str, ...]:
@@ -3842,14 +3927,19 @@ def _heard_of(feature: Feature[Any]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(feature.hears()))
 
 
-def _downloaded(name: str, part: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+def _downloaded(name: str, part: Callable[[], Any]) -> Any:
     """A part of the download that is made for it. One that fails leaves the others: it is logged
     and has the kind of error in its place, because the download is wanted when something fails."""
     try:
         return part()
     except Exception as err:
-        _LOGGER.exception("The part %s of the diagnostics download failed", name)
-        return {"failed": type(err).__name__}
+        return _download_failed(name, err)
+
+
+def _download_failed(name: str, err: Exception) -> dict[str, Any]:
+    """Of a part of the download that failed: only the kind of error, which is logged."""
+    _LOGGER.error("The part %s of the diagnostics download failed", name, exc_info=err)
+    return {"failed": type(err).__name__}
 
 
 def _unnamed(name: str) -> str:

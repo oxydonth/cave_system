@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
+from homeassistant.const import EntityCategory, Platform, UnitOfTemperature, UnitOfTime
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -23,6 +23,7 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from .entity import HeldEntity, HomeEntity, RoomEntity, View, WatchedEntity
+from .features import DeclaredEntity, Feature
 from .holiday import Phase
 from .logic import Reason
 from .mould import Level
@@ -85,12 +86,11 @@ async def async_setup_entry(
             entities.append(SeasonSensor(runtime))
         if HOLIDAY in keys:
             entities.append(HolidaySensor(runtime))
-        if WATCHED_ROOMS in keys:
-            entities.append(WatchedRoomsSensor(runtime))
-        if OPEN_WINDOWS in keys:
-            entities.append(OpenWindowsSensor(runtime))
         runtime.home_extras |= keys
         async_add_entities(entities)
+
+    def add_declared(_feature: Feature[Any] | None, declared: DeclaredEntity) -> None:
+        async_add_entities([DECLARED_SENSORS[declared.key](runtime)])
 
     def add_insights(figures: set[tuple[str, str]]) -> None:
         entities = [
@@ -141,6 +141,7 @@ async def async_setup_entry(
     runtime.register_radiator_adder(add_radiator)
     runtime.register_room_adder(add)
     runtime.register_home_adder(add_home)
+    runtime.register_declared_adder(Platform.SENSOR, add_declared)
     runtime.register_insight_adder(add_insights)
     runtime.register_preheat_adder(add_preheat)
     runtime.register_mould_adder(add_mould)
@@ -384,7 +385,16 @@ class HolidaySensor(_HomeExtra):
         return self.runtime.holiday_shown()[1]
 
 
-class WatchedRoomsSensor(_HomeExtra):
+class _DeclaredSensor(_HomeExtra):
+    """A home sensor of a declaration (``features.py``)."""
+
+    @property
+    def available(self) -> bool:
+        """Gone from the file: unavailable until the registry entry is removed."""
+        return (Platform.SENSOR, self._key) in self.runtime.declared_added
+
+
+class WatchedRoomsSensor(_DeclaredSensor):
     """``sensor.cave_watched_rooms``: how many rooms without a thermostat the file lists, and in
     the attribute ``rooms`` each one's ``id``, ``name``, ``temperature_sensor`` and
     ``humidity_sensor`` (or none), for the notification package's "High humidity", which reads
@@ -415,7 +425,7 @@ class WatchedRoomsSensor(_HomeExtra):
         }
 
 
-class OpenWindowsSensor(_HomeExtra):
+class OpenWindowsSensor(_DeclaredSensor):
     """``sensor.cave_open_windows``: the number of rooms with an open window, in the attribute
     ``rooms`` each one's ``id``, ``name`` and ``source`` (``contact``, ``guess``, ``detection``),
     and in ``watched`` the rooms whose sources have a value now (concept section 5.2, rule B14).
@@ -435,6 +445,13 @@ class OpenWindowsSensor(_HomeExtra):
         """``rooms`` and ``watched``."""
         opened, watched = self.runtime.open_windows()
         return {"rooms": opened, "watched": watched}
+
+
+#: The class of each declared sensor of the home, by its key.
+DECLARED_SENSORS: Final[dict[str, type[_DeclaredSensor]]] = {
+    WATCHED_ROOMS: WatchedRoomsSensor,
+    OPEN_WINDOWS: OpenWindowsSensor,
+}
 
 
 class InsightSensor(RoomEntity, SensorEntity):
