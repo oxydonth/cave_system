@@ -23,11 +23,12 @@ concept in the same pull request.
 | `make check` | Everything that can run locally: `lint`, `typecheck`, `test`, `test-py311`, `versions`. Run it before every push |
 | `make lint` | Ruff check and format check, yamllint, ShellCheck, actionlint, zizmor (offline, `.github/zizmor.yml`) |
 | `make format` | Apply Ruff fixes and formatting |
-| `make typecheck` | mypy `--strict` on `custom_components`, `sim` and `tools` (the ones that exist); `ops/` and `cave` against Python 3.11 |
+| `make typecheck` | mypy `--strict` on `custom_components`, `sim`, `tools` and `security`; `ops/` and `cave` against Python 3.11 |
 | `make test` | pytest with coverage, in parallel: one process per CPU, or `PYTEST_WORKERS=<n>` (`0`: none). `TEST_PART=<k>/<n>` runs one part of the suite, as the pipeline does |
 | `make test-py311` | `tests/ops` on Python 3.11 without Home Assistant, in parallel the same way (needs network once, for uv to fetch Python 3.11) |
-| `make versions` | The Home Assistant version in `uv.lock`, `compose.yaml` and `ci.yml` agree; the client libraries `paho-mqtt`, `pyfritzhome`, `fritzconnection`, `aiohasupervisor`, `aioshelly`, `PyMetno`, `midea-local`, `bthome-ble`, `aioimaplib` and `dwdwfsapi`, and those of the integrations the Shelly integration needs that are pinned by hand (`bleak`, `dbus-fast`, `pyturbojpeg`, `numpy`; `CLIENT_LIBRARIES` in `ops/cave_ops/versioncheck.py`), match Home Assistant; every image of `compose.yaml` is pinned by tag and digest, no digest twice, wmbusmeters at 3.1.1 or newer |
+| `make versions` | The Home Assistant version in `uv.lock`, `compose.yaml` and `ci.yml` agree; the client libraries `paho-mqtt`, `pyfritzhome`, `fritzconnection`, `aiohasupervisor`, `aioshelly`, `PyMetno`, `midea-local`, `bthome-ble`, `aioimaplib`, `dwdwfsapi`, `ring-doorbell` and `ha-ffmpeg`, and those of the integrations the Shelly integration needs that are pinned by hand (`bleak`, `dbus-fast`, `pyturbojpeg`, `numpy`; `CLIENT_LIBRARIES` in `ops/cave_ops/versioncheck.py`), match Home Assistant; every image of `compose.yaml` is pinned by tag and digest, no digest twice, wmbusmeters at 3.1.1 or newer |
 | `make scan` | The security scan's parts without Docker, over the network: pip-audit over `uv.lock` and the verdict against `security/accepted.yaml`, and the digest pins against the registries (`docs/operations.md`, "The security scan"). Not part of `make check` |
+| `make scan-images` | The scan's part with Docker: Grype over the images of `compose.yaml` and the simulator image. Not part of `make check` |
 
 The pipeline's `lint` job, its three jobs `test 1/3` to `3/3` and `test`, which puts them together, run what `make check` runs, plus the provision-host dry run, hassfest and the
 device matrix; these, the tests that need Docker and the job `e2e` (the stack, the simulator image, the end-to-end tests) run only in the pipeline. The `cave` command (`ops/`, see `ops/README.md`) is standard library only and runs on Python 3.11; run it here with `uv run python cave ...`. Run any tool by hand with `uv run <tool>`.
@@ -49,7 +50,7 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   current `main` with the pipeline (`ci-ok`) green on its latest commit.
 - The server rehearsal (`.github/workflows/server-rehearsal.yml`, `docs/operations.md`, "The server rehearsal") is
   not part of `ci-ok`. It runs on a pull request that changes `ops/`, `cave`, `scripts/`, `compose.yaml`,
-  `homeassistant/`, `mosquitto/`, `tools/`, `custom_components/cave_update/` or the rehearsal, and when it ran, it
+  `compose.bluetooth.yaml`, `homeassistant/`, `mosquitto/`, `tools/`, `custom_components/cave_update/` or the rehearsal, and when it ran, it
   has to be green on the latest commit before the merge, with one exception: after a catch-up with `main` (a
   rebase), the green rehearsal of the commit before it still counts when `git range-diff` shows the pull request's
   own commits unchanged and no commit on `main` since the old base touched anything but documents and tests the
@@ -65,17 +66,20 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
 - The ARM64 run (`.github/workflows/arm64.yml`, `docs/operations.md`, "The ARM64 run") is not part of `ci-ok`
   either. It runs on a pull request that changes `compose.yaml`, `compose.sim.yaml`, `sim/Dockerfile` or its ignore
   file, `uv.lock`, `pyproject.toml`, `scripts/provision-host.sh`, `.github/workflows/e2e.yml`, `.github/actions/`,
-  `tests/e2e/` or the run itself, and when it ran, it has to be green on the latest commit before the merge. Every
-  push to `main` runs it from `ci.yml`, and the release waits for it as for the rehearsal. It also runs weekly
-  (`gh workflow enable arm64.yml` after a quiet spell, as above).
+  `tests/e2e/` or the run itself, and when it ran, it has to be green on the latest commit before the merge. A push to
+  `main` does not run it and the release does not wait for it (the owner's decision of 28 December 2026). It also
+  runs weekly (`gh workflow enable arm64.yml` after a quiet spell, as above); a red weekly run is fixed at once.
 - The security scan (`.github/workflows/security-scan.yml`, `docs/operations.md`, "The security scan") is not
-  part of `ci-ok` or the release either: its scans ask vulnerability databases. It runs weekly, on demand and on a
-  pull request that changes `uv.lock`, `pyproject.toml`, a Compose file, `sim/Dockerfile`, Python code, `cave`,
+  part of `ci-ok` or the release either: its scans ask vulnerability databases. It runs daily, on demand and on a
+  pull request that changes `uv.lock`, `pyproject.toml`, `compose.yaml`, `compose.sim.yaml`, `sim/Dockerfile`, Python code, `cave`,
   `scripts/`, `.github/` or `security/`; when it ran, read it before the merge: what the pull request brings is
   fixed or accepted in `security/accepted.yaml` in it, what `main` has as well does not hold it. Run every new
   scanner locally over the existing code before pushing its step: a public log must not be the first to show a
   finding, and a weakness that works goes to a private report (`SECURITY.md`), never into a log. After a quiet
-  spell check that it still runs (`gh workflow enable security-scan.yml`).
+  spell check that it still runs (`gh workflow enable security-scan.yml`). Its job `home-assistant` scans nothing: it
+  keeps one issue that says when a Home Assistant newer than the pinned one is out.
+- After the merge the run on `main` has to be green. When it is red for a reason outside the change, run its failed
+  jobs again, and fix the reason at once or give it an issue; a second run that turns green does not settle it.
 - Tests assert behaviour; a test that cannot fail does not count.
 - No secrets, no commented-out code, no `TODO` without saying what is missing and why.
 - Nothing about the owner's presence goes into the repository, a commit message, a pull request or an issue: no

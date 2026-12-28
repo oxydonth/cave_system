@@ -1,9 +1,10 @@
 """The other workflows: what the security scan needs to compare a pull request with its base, that
-every download the pipeline depends on is tried again, and that the server rehearsal starts for
-what it uses."""
+every download the pipeline depends on is tried again, and that the server rehearsal and the ARM64
+run start for what they use."""
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import tomllib
@@ -89,6 +90,63 @@ def test_the_rehearsal_starts_for_every_compose_file_it_uses():
     }
     assert "compose.bluetooth.yaml" in used
     assert used <= set(paths)
+
+
+def test_the_arm64_run_starts_for_what_can_differ_by_processor_and_once_a_week():
+    """No push to main runs it and no release waits for it, so its paths have to name everything
+    built for a processor: the images, the simulator's image, the locked packages, the
+    provisioning's packages, and the run itself with the workflow it calls and the actions."""
+    triggers = workflow("arm64.yml")[True]
+    paths = triggers["pull_request"]["paths"]
+    images = {
+        name
+        for path in [
+            GITHUB / "workflows" / "e2e.yml",
+            *sorted((REPO / "tests" / "e2e").glob("*.sh")),
+            *sorted(GITHUB.glob("actions/*/*.yml")),
+        ]
+        for line in commands(path)
+        for name in re.findall(r"\b(compose[\w.]*\.yaml)\b", line)
+    }
+    called = {
+        job["uses"].removeprefix("./")
+        for job in workflow("arm64.yml")["jobs"].values()
+        if "uses" in job
+    }
+
+    assert {"compose.yaml", "compose.sim.yaml"} <= images
+    assert images <= set(paths)
+    assert called == {".github/workflows/e2e.yml"}
+    assert called <= set(paths)
+    assert {
+        "sim/Dockerfile",
+        "sim/Dockerfile.dockerignore",
+        "pyproject.toml",
+        "uv.lock",
+        "scripts/provision-host.sh",
+        "tests/e2e/**",
+        ".github/actions/**",
+        ".github/workflows/arm64.yml",
+    } <= set(paths)
+    # No other filter that could keep it from starting.
+    assert set(triggers["pull_request"]) == {"paths"}
+    # Once a week, on one day.
+    [schedule] = triggers["schedule"]
+    minute, hour, day, month, weekday = schedule["cron"].split()
+    assert (day, month) == ("*", "*")
+    assert all(field.isdigit() for field in (minute, hour, weekday))
+
+
+def test_no_integration_brings_a_package_the_lock_does_not_have():
+    """Home Assistant would install it in its container, built for the processor or not, and no path
+    of the ARM64 run would name it."""
+    manifests = sorted((REPO / "custom_components").glob("*/manifest.json"))
+    assert manifests
+    assert {
+        path.parent.name: found
+        for path in manifests
+        if (found := json.loads(path.read_text(encoding="utf-8")).get("requirements"))
+    } == {}
 
 
 def test_the_python_3_11_run_takes_its_tools_from_the_lock():
