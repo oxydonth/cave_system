@@ -4,7 +4,7 @@
 |---|---|
 | Commit read | `cce5e646`, the `main` of 27 December 2026. Every line number below is one of that commit |
 | Compared with | The [first review](architecture.md), read at `9184ff86` (13 December 2026); 143 commits lie between the two |
-| States | As of #NNN, 28 December 2026 |
+| States | As of #395, 28 December 2026 |
 
 About fifty work packages were merged in the two weeks after the first review. This one asks what they did to the
 architecture, which findings of the first are done, and what should change before more is built. It judges what
@@ -80,7 +80,7 @@ What is weak lies around these parts:
 | B1 One bad value stopped all five "attention" sensors | medium | a fix | done in #344 |
 | B2 Optional files travelled by position through the dashboard generator | medium | a work package | done in #361 |
 | B3, C9 Whole dashboards as golden files repeat every shared card | medium | a fix | done in #379 |
-| B4 Eight hand-written ways to send a message | medium | a work package | done in #344, #357, #381, #382 and #NNN; the garage door keeps its own way while it is paused |
+| B4 Eight hand-written ways to send a message | medium | a work package | done in #344, #357, #381, #382 and #395; the garage door keeps its own way while it is paused |
 | B5 Copied modules carried a list of names in their docstrings | low | a fix | done in #344 |
 | B6 A new optional file has many places nobody checks together | medium | a fix or a small work package | done in #378 |
 | B7 Nine schemas in two families that read YAML differently | low | a fix per file | open: five loaders of integrations and the one of `tools/lamps.py`; the four newer files are done in #374 |
@@ -164,7 +164,7 @@ the fields they know. One new field (`later`) changed five integrations, the pac
 again and then listed; `cave` shows its message in Home Assistant when the script answers with an error (#344, #357).
 *Recommendation.* One small module for the integrations, copied and held identical by a test, as `stored.py` is, with the
 deliberate differences as arguments.
-*Done.* [Work package 119](../work-packages/119-one-way-to-tell.md) (#381, #382, #NNN): `telling.py`, the same file in six
+*Done.* [Work package 119](../work-packages/119-one-way-to-tell.md) (#381, #382, #395): `telling.py`, the same file in six
 integrations. With `cave`, which stays outside Home Assistant and is held to the script's fields by a test, seven of the
 eight senders are done. The garage door is paused and moves when it is taken up again.
 
