@@ -556,6 +556,16 @@ def test_characters_that_do_not_show_vanish_from_the_notes() -> None:
     assert _note("e" + "\u0301" * 5) == "e\u0301\u0301"
 
 
+def test_the_notes_own_sentences_are_cleaned_and_escaped_and_never_cut() -> None:
+    services = ["mos\N{ZERO WIDTH SPACE}quitto", "*" * 200]
+    text = model.release_notes(release(restarts=services))
+    assert text is not None
+    assert text.split("\n")[2] == (
+        rf"Installing should restart only mosquitto\, {'\\*' * 200}\; "
+        r"Home Assistant should keep running\."
+    )
+
+
 def test_a_note_is_cleaned_then_cut_then_escaped() -> None:
     assert _note("y" * 120) == "y" * 120
     # Cut after the escaping, a note would be shorter and could end in half an escape.
