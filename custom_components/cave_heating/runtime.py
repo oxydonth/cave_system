@@ -117,7 +117,17 @@ from .driver import (
 )
 from .dry_air import KEY as DRY_KEY
 from .dry_air import DryAir
-from .failing import AFTER_FAILURE, HEARS, LISTENS, RANGES, SENSORS, SET_UP, Failing, told
+from .failing import (
+    AFTER_FAILURE,
+    AFTER_SUCCESS,
+    HEARS,
+    LISTENS,
+    RANGES,
+    SENSORS,
+    SET_UP,
+    Failing,
+    told,
+)
 from .features import DialTurn, Feature, OptionalFeature
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_mode import KEY as GUEST_KEY
@@ -913,7 +923,7 @@ class HeatingRuntime:
             for feature in self._features:
                 if feature not in self._failed_steps:
                     self._failing.works(f"{feature.name}: {AFTER_FAILURE}")
-                    self.hook(feature, "its evaluation", partial(feature.step_ok, now), _none)
+                    self.hook(feature, AFTER_SUCCESS, partial(feature.step_ok, now), _none)
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -3751,61 +3761,72 @@ class HeatingRuntime:
             "leaving_note": stored.get(LEAVING_NOTE),
             "dry_air": stored.get(DRY_AIR),
             # Neither the dates nor the calendar: only whose schedules' weeks are known, and only
-            # in a home with the block.
+            # in a home with the block; None where it is in the file and could not be set up.
             **(
                 {}
-                if (days_off := self.days_off) is None
-                else {DAYS_OFF: _downloaded(DAYS_OFF, lambda: {"weeks": sorted(days_off.weeks)})}
+                if self.config.days_off is None
+                else {
+                    DAYS_OFF: None
+                    if (days_off := self.days_off) is None
+                    else _downloaded(DAYS_OFF, lambda: {"weeks": sorted(days_off.weeks)})
+                }
             ),
             "limits": {
                 "home": self.home_limits.to_dict(),
                 "mould": self.mould_limits.to_dict(),
-                "thermostats": stored[THERMOSTAT_RANGES],
+                "thermostats": stored.get(THERMOSTAT_RANGES),
                 # The thermostats never seen that a home-wide fit waits for (issue #133).
                 "home_fit_waits_for": list(self.fit_waits_for["home"]),
                 "mould_fit_waits_for": list(self.fit_waits_for["mould"]),
             },
             "timing": {item.name: str(getattr(timing, item.name)) for item in fields(timing)},
             "rooms": {
-                room_id: {
-                    "decision": None
-                    if room.decision is None
-                    else {
-                        "target": room.decision.target,
-                        "preset": room.decision.preset.value,
-                        "reason": room.decision.reason.value,
-                        "heating": room.decision.heating,
-                    },
-                    "state": stored["rooms"][room_id],
-                    "limits": room.limits.to_dict(),
-                    # The thermostats' ranges have nothing in common (work package 48).
-                    "limits_conflict": room.limits_conflict,
-                    "temperature": room.temperature,
-                    "temperature_from_sensor": room.sensor_fresh,
-                    "sensor_correction": None
-                    if room.correction is None
-                    else {
-                        **room.correction.diagnostics(),
-                        "applied": room.correction_applied,
-                        "failed": room.correction_failed,
-                    },
-                    "settling": room.settle is not None,
-                    "missing": dict(room.missing),
-                    "pending_settings": dict(room.pending_settings),
-                    "problems": self.problems(room),
-                    "thermostats": {
-                        driver.entity_id: driver.diagnostics(now) for driver in room.drivers
-                    },
-                    "feeds": {
-                        entity_id: {
-                            "active": feed.active,
-                            "last_value": feed.last_value,
-                            "last_at": feed.last_at.isoformat() if feed.last_at else None,
-                        }
-                        for entity_id, feed in room.feeds.items()
-                    },
-                }
+                room_id: _downloaded(
+                    f"room {room_id}",
+                    partial(self._room_diagnostics, room, stored["rooms"][room_id], now),
+                )
                 for room_id, room in self.rooms.items()
+            },
+        }
+
+    def _room_diagnostics(
+        self, room: RoomRuntime, stored: Mapping[str, Any], now: datetime
+    ) -> dict[str, Any]:
+        """A room in the download; ``stored`` is its part of the state file."""
+        return {
+            "decision": None
+            if room.decision is None
+            else {
+                "target": room.decision.target,
+                "preset": room.decision.preset.value,
+                "reason": room.decision.reason.value,
+                "heating": room.decision.heating,
+            },
+            "state": stored,
+            "limits": room.limits.to_dict(),
+            # The thermostats' ranges have nothing in common (work package 48).
+            "limits_conflict": room.limits_conflict,
+            "temperature": room.temperature,
+            "temperature_from_sensor": room.sensor_fresh,
+            "sensor_correction": None
+            if (correction := room.correction) is None
+            else {
+                "applied": room.correction_applied,
+                "failed": room.correction_failed,
+                **_downloaded("sensor_correction", correction.diagnostics),
+            },
+            "settling": room.settle is not None,
+            "missing": dict(room.missing),
+            "pending_settings": dict(room.pending_settings),
+            "problems": self.problems(room),
+            "thermostats": {driver.entity_id: driver.diagnostics(now) for driver in room.drivers},
+            "feeds": {
+                entity_id: {
+                    "active": feed.active,
+                    "last_value": feed.last_value,
+                    "last_at": feed.last_at.isoformat() if feed.last_at else None,
+                }
+                for entity_id, feed in room.feeds.items()
             },
         }
 

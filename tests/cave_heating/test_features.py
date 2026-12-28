@@ -18,6 +18,7 @@ from typing import Any, Final
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.diagnostics import REDACTED
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, State
 
@@ -94,7 +95,7 @@ class Probe(Feature[object]):
         self._call("step_failed")
 
     def step_ok(self, now: datetime) -> None:
-        self.calls.append("step_ok")
+        self._call("step_ok")
 
     def stopping(self, now: datetime) -> None:
         self._call("stopping")
@@ -265,29 +266,58 @@ async def test_a_feature_that_also_fails_at_what_follows_its_failure_stops_nothi
     assert home.runtime().diagnostics()["failing"] == {}
 
 
+async def test_a_feature_that_fails_at_what_follows_its_evaluation_is_logged_once(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    probe: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Under a name of its own: its evaluation, which works, would clear it each time."""
+    probe["broken"].add("step_ok")
+    await thermostats(home)
+    await home.start(every_feature())
+    for _ in range(3):
+        await home.advance(freezer, MOMENT + timedelta(seconds=1))
+    assert probe["probe"].calls.count("step_ok") > 3
+    name = "the probe: what follows its evaluation"
+    assert home.runtime().diagnostics()["failing"] == {name: "RuntimeError"}
+    assert len([r for r in caplog.records if f"{name} failed" in r.message]) == 1
+    caplog.clear()
+
+
 async def test_a_part_that_cannot_be_downloaded_leaves_the_others(
     hass: HomeAssistant,
     home: FakeHome,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The kind of error stands in its place, also in what the owner gets. The summer mode's
-    part is not there when it failed at its first try."""
+    """The kind of error stands in its place, also in what the owner gets. The summer mode's part
+    and the thermostats' ranges are not there when they failed at their first try."""
 
     def broken(self: object) -> dict[str, Any]:
         raise LookupError("private words")
 
     monkeypatch.setattr(SummerFeature, "store", broken)
+    monkeypatch.setattr(runtime, "ranges_to_dict", broken)
     await thermostats(home)
     entry = await home.start(every_feature())
     before = await async_get_config_entry_diagnostics(hass, entry)
     assert before["preheat"]["rooms"]
 
     monkeypatch.setattr(Preheat, "to_dict", broken)
+    monkeypatch.setattr(home.runtime().rooms["bedroom"], "drivers", [None])
     shown = await async_get_config_entry_diagnostics(hass, entry)
     assert shown["preheat"] == {"failed": "LookupError"}
-    assert shown["summer"] is None
+    assert shown["summer"] is shown["limits"]["thermostats"] is None
     assert shown.keys() == before.keys()
+    assert shown["rooms"]["bedroom"] == {"failed": "AttributeError"}
+    assert shown["rooms"]["living_room"] == before["rooms"]["living_room"]
+
+    monkeypatch.setattr(Correction, "diagnostics", broken)
+    living = (await async_get_config_entry_diagnostics(hass, entry))["rooms"]["living_room"]
+    assert living["sensor_correction"] == {"applied": REDACTED, "failed": "LookupError"}
+    assert living.keys() == before["rooms"]["living_room"].keys()
     assert "The part preheat of the diagnostics download failed" in caplog.text
     caplog.clear()
 

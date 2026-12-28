@@ -1147,8 +1147,8 @@ Sunday of their schedule helper on a public holiday from Monday to Friday and on
 To end it, remove the block; the chosen days are forgotten with it.
 
 **Diagnostics.** The download holds only which helpers' weeks were read, and with the block it leaves
-out of the pre-heat when a comfort period began and which one is heated for: a day off says that
-somebody is at home by day ([Diagnostics](#diagnostics)).
+out of the pre-heat which comfort period is heated for: a day off says that somebody is at home by
+day ([Diagnostics](#diagnostics)).
 
 ## The mould guard
 
@@ -1629,36 +1629,38 @@ The integration's diagnostics download (**Settings**, **Devices & services**, **
 entry's menu, **Download diagnostics**) holds the controller's state: per room whether it heats, the
 thermostats and the state of what is sent to them, the feeds, the limits, the problems and the
 correction, and for the home the settings, the timing, the outdoor temperature and its running day,
-the summer mode, the pre-heat, the window reminder's switch and contacts, the holiday's settings, the mould guard, the
-airing reminder, the summer hints, the "Dry air" hint, the switch of the note at leaving, which
-helpers' weeks the days off read, what fails at the moment (`failing`), which stored parts could not
-be read (`stored_state_unreadable`), and the version. A part that fails while the download is made
-has the kind of error in its place (`failed`), and the others are there. It leaves out what says whether anybody is
-home, so that it can be attached to an issue: the presence entities' readings, since when nobody has
-been home and whether the home counts as occupied, the home's mode with who set it and its hold,
-each room's preset and reason, its target and the targets of its thermostats (wanted, queued and
-last confirmed), what holds its sensor correction, what it adds now and remembers from before a
-setback, since when it may send the full target of a warm-up or pauses, and the target it saw last,
-whether an override waits for someone to come home, whether the window reminder's leaving message
-was sent and which openings it follows, with their moments and texts, when a window was last open
-for the pre-heat, whether a holiday is set, its dates, when its warm-up began and which calendar and
-title it is read from, whether somebody is on the way home and until when, the airing reminder's days (the day it judged last, the day that waits and
-what it found), of the "Dry air" hint its message, to whom and when it went, whether it stands and
-whether the spell was told, of the summer hints what they sent, when and for which rooms, which
-messages stand, what is still to be told, when a unit last cooled, whether the evening hint was the
-one to stop it and what they found last, of each warm-up of the pre-heat whether someone came home,
-the comfort start it served and, for a discarded one, the cause it was discarded for, and of each
-room the time it has spent in settled comfort today. Each shows `**REDACTED**` whatever it holds,
-also when it holds nothing, so that these parts read the same in every home mode; a warm-up's flags
-leave out the causes that only presence and the home mode set, and of the note at leaving only the
+the summer mode, the pre-heat, the window reminder's switch and contacts, the holiday's settings,
+the mould guard, the airing reminder, the summer hints, the "Dry air" hint, the switch of the note
+at leaving, which helpers' weeks the days off read, what fails at the moment (`failing`), which
+stored parts could not be read (`stored_state_unreadable`), and the version. A part that fails while
+the download is made has the kind of error in its place (`failed`), and the others are there. It
+leaves out what says whether anybody is home, so that it can be attached to an issue: the presence
+entities' readings, since when nobody has been home and whether the home counts as occupied, the
+home's mode with who set it and its hold, each room's preset and reason, its target and the targets
+of its thermostats (wanted, queued and last confirmed), what holds its sensor correction, what it
+adds now and remembers from before a setback, since when it may send the full target of a warm-up or
+pauses, and the target it saw last, whether an override waits for someone to come home, whether the
+window reminder's leaving message was sent and which openings it follows, with their moments and
+texts, when a window was last open for the pre-heat, whether a holiday is set, its dates, when its
+warm-up began and which calendar and title it is read from, whether somebody is on the way home and
+until when, the airing reminder's days (the day it judged last, the day that waits and what it
+found), of the "Dry air" hint its message, to whom and when it went, whether it stands and whether
+the spell was told, of the summer hints what they sent, when and for which rooms, which messages
+stand, what is still to be told, when a unit last cooled, whether the evening hint was the one to
+stop it and what they found last, of each warm-up of the pre-heat its moments, whether someone came
+home, the comfort start it served and, for a discarded one, the cause it was discarded for, the days
+and times at which one showed heat, of each room since when it is in comfort and the time it has
+spent in settled comfort today, and since when and until when a boost or an override lasts. Each
+shows `**REDACTED**` whatever it holds, also when it holds nothing, so that these parts read the
+same in every home mode; a warm-up's flags name only the causes that lie with a device, Home
+Assistant or the file, `reached` says only whether it was, and of the note at leaving only the
 switch is there. The download keeps the rooms' comfort and eco temperatures, an override's or a
 boost's temperature, the away and holiday temperatures as settings, and the pre-heat's daily
 shortfalls, which it learns from and which grow by one on each day with settled comfort. With
-`days_off` it also leaves out, of each room of the pre-heat, when its comfort period began, which
-comfort start a running pre-heat serves and which one an override holds. The shortfalls can show on
-how many days the rooms were in comfort, and the room temperatures, the correction's offset and the
-commands counted can hint that a room was set back, and the moments at which warm-ups began that a
-day was a day off, so read the file before you share it.
+`days_off` it also leaves out, of each room of the pre-heat, which comfort start a running pre-heat
+serves and which one an override holds. The shortfalls can show on how many days the rooms were in
+comfort, and the room temperatures, the correction's offset and the commands counted can hint that a
+room was set back, so read the file before you share it.
 
 ## Restarts
 
