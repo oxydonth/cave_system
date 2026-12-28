@@ -42,7 +42,6 @@ ENTRY = "version: 1\ntypes:\n  - sensor: sensor.a_battery\n    type: AA\n"
         ("version: 1\ncolour: red\n", '"colour"'),
         ("version: 1\ntime: '07:59'\n", '"time"'),
         ("version: 1\ntime: '20:01'\n", '"time"'),
-        ("version: 1\ntime: 10:00\n", '"time"'),
         ("version: 1\nahead_weeks: 0\n", '"ahead_weeks"'),
         ("version: 1\nahead_weeks: 9\n", '"ahead_weeks"'),
         ("version: 1\nahead_weeks: true\n", '"ahead_weeks"'),
@@ -65,6 +64,10 @@ def test_what_is_wrong_is_named(text: str, field: str) -> None:
         load_text(text)
 
     assert field in str(raised.value)
+
+
+def test_a_time_needs_no_quotes() -> None:
+    assert load_text("version: 1\ntime: 18:30\n").time == time(18, 30)
 
 
 def test_a_number_as_type_is_asked_in_quotes() -> None:

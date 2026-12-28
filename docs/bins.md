@@ -36,7 +36,7 @@ time: "17:00"                # when the message is sent, from "12:00" to "21:00"
 |---|---|
 | `bins` | Required, 1 to 10 bins: `id` (lower-case letters, digits, `_`), `name` (up to 40 characters), `match` (a text or a list of texts) and `seasonal` (default `false`). |
 | `ignore` | Optional: beginnings of entries that are no collection. |
-| `time` | Optional, default `"17:00"`. |
+| `time` | Optional, default `"17:00"`; the quotes may be left out. |
 
 An entry belongs to the bin whose `match` its title begins with, followed by the end of the title or something that
 is no letter; case does not matter, and the longest `match` wins. `ignore` wins over `match`. `apply` says how many
