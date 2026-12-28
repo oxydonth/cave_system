@@ -30,7 +30,7 @@ SETS = {
     "custom_components/cave_dwd/telling.py": 1,
     "custom_components/cave_heating/builtin_features.py": 3,
     "custom_components/cave_heating/room_features.py": 1,
-    "custom_components/cave_heating/runtime.py": 1,
+    "custom_components/cave_heating/telling.py": 1,
     "custom_components/cave_laundry/runtime.py": 2,
     "custom_components/cave_laundry/telling.py": 1,
     # `cave backup` and an installed `cave update`, and the one place that puts the field on.

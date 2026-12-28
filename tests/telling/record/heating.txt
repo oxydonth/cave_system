@@ -170,7 +170,7 @@ cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cav
 
 ## to each recipient, en, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_radiator", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "title": "Window open"}
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_radiator", "title": "Window open"}
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "title": "Window open"}
@@ -178,7 +178,7 @@ cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": 
 
 ## stored message with a stranger's text, en, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "A new phone (Guest-Phone) is on the Wi-Fi.", "notification_id": "cave_heating_guest", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_guest", "title": "Window open", "ui_message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi."}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Window open"}
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "A new phone (Guest-Phone) is on the Wi-Fi.", "notification_id": "cave_heating_guest", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_guest", "title": "Window open", "ui_message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi."}
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Window open"}
@@ -189,7 +189,7 @@ script.cave_notify {"message": "The server's clock was changed, or the server sl
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_summer_hint", "title": "Window open"}
 cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_heating_summer_hint"}, "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "title": "Window open"}, "later": false, "named": false, "notification_id": "cave_heating_summer_hint"}
 script.cave_notify_clear {"notification_id": "cave_heating_summer_hint", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_summer_hint"}
-log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only
+log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError)
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 script.cave_notify_clear {"notification_id": "cave_heating_summer_hint", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_summer_hint"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
@@ -197,7 +197,7 @@ cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cav
 
 ## to each recipient, de, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_radiator", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "title": "Fenster offen"}
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_radiator", "title": "Fenster offen"}
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "title": "Fenster offen"}
@@ -205,7 +205,7 @@ cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": 
 
 ## stored message with a stranger's text, de, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "A new phone (Guest-Phone) is on the Wi-Fi.", "notification_id": "cave_heating_guest", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_guest", "title": "Fenster offen", "ui_message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi."}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Fenster offen"}
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "A new phone (Guest-Phone) is on the Wi-Fi.", "notification_id": "cave_heating_guest", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_guest", "title": "Fenster offen", "ui_message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi."}
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Fenster offen"}
@@ -216,7 +216,7 @@ script.cave_notify {"message": "Die Uhr des Servers wurde verstellt, oder der Se
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_summer_hint", "title": "Fenster offen"}
 cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_heating_summer_hint"}, "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "title": "Fenster offen"}, "later": false, "named": false, "notification_id": "cave_heating_summer_hint"}
 script.cave_notify_clear {"notification_id": "cave_heating_summer_hint", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_summer_hint"}
-log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only
+log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError)
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 script.cave_notify_clear {"notification_id": "cave_heating_summer_hint", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_summer_hint"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
@@ -224,268 +224,300 @@ cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cav
 
 ## plain, en, script failing
 script.cave_notify {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_clock", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_clock", "title": "Window open"}
 
 ## buttons, en, script failing
 script.cave_notify {"actions": [{"action": "URI", "title": "Open dashboard", "uri": "/cave-heating/rooms"}], "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_holiday", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_holiday", "title": "Window open"}
 
 ## for the summary, en, script failing
 script.cave_notify {"later": true, "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_weekly_summary", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_weekly_summary", "title": "Window open"}
 
 ## window shown again, UI only, en, script failing
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}], "copy": false, "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_window_bath", "tag": "cave_heating_window_bath", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_window_bath", "title": "Window open"}
 
 ## window reminder for the TV, en, script failing
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}], "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_window_bath", "tag": "cave_heating_window_bath", "title": "Window open", "tv": true}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_window_bath", "title": "Window open"}
 
 ## TV asked for a UI only message, en, script failing
 script.cave_notify {"copy": false, "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_window_hall", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_window_hall", "title": "Window open"}
 
 ## mould with a link, en, script failing
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_mould_bath", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_mould_bath", "title": "Window open"}
 
 ## to each recipient, en, script failing
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "tag": "cave_heating_radiator", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "title": "Window open"}
 
 ## to each recipient, en, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_radiator", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "title": "Window open"}
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_radiator", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "title": "Window open"}
 
 ## stored message with a stranger's text, en, script failing
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "A new phone (Guest-Phone) is on the Wi-Fi.", "notification_id": "cave_heating_guest", "tag": "cave_heating_guest", "title": "Window open", "ui_message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi."}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Window open"}
 
 ## stored message with a stranger's text, en, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "A new phone (Guest-Phone) is on the Wi-Fi.", "notification_id": "cave_heating_guest", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_guest", "title": "Window open", "ui_message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi."}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Window open"}
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "A new phone (Guest-Phone) is on the Wi-Fi.", "notification_id": "cave_heating_guest", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_guest", "title": "Window open", "ui_message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi."}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Window open"}
 
 ## taken back from the UI, en, script failing
 script.cave_notify {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_summer_hint", "tag": "cave_heating_summer_hint", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_summer_hint", "title": "Window open"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 
 ## taken back from UI and phones, en, script failing
 script.cave_notify {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_summer_hint", "tag": "cave_heating_summer_hint", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_summer_hint", "title": "Window open"}
 script.cave_notify_clear {"notification_id": "cave_heating_summer_hint", "tag": "cave_heating_summer_hint"}
-log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only
+log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError)
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 
 ## taken back from UI and phones, en, script failing, two recipients
 script.cave_notify {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_summer_hint", "tag": "cave_heating_summer_hint", "title": "Window open"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_summer_hint", "title": "Window open"}
 script.cave_notify_clear {"notification_id": "cave_heating_summer_hint", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_summer_hint"}
-log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only
+log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError)
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 script.cave_notify_clear {"notification_id": "cave_heating_summer_hint", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_summer_hint"}
-log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only
+log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError)
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 
 ## plain, de, script failing
 script.cave_notify {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_clock", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_clock", "title": "Fenster offen"}
 
 ## buttons, de, script failing
 script.cave_notify {"actions": [{"action": "URI", "title": "Dashboard öffnen", "uri": "/cave-heating/rooms"}], "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_holiday", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_holiday", "title": "Fenster offen"}
 
 ## for the summary, de, script failing
 script.cave_notify {"later": true, "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_weekly_summary", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_weekly_summary", "title": "Fenster offen"}
 
 ## window shown again, UI only, de, script failing
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}], "copy": false, "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_window_bath", "tag": "cave_heating_window_bath", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_window_bath", "title": "Fenster offen"}
 
 ## window reminder for the TV, de, script failing
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}], "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_window_bath", "tag": "cave_heating_window_bath", "title": "Fenster offen", "tv": true}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_window_bath", "title": "Fenster offen"}
 
 ## TV asked for a UI only message, de, script failing
 script.cave_notify {"copy": false, "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_window_hall", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_window_hall", "title": "Fenster offen"}
 
 ## mould with a link, de, script failing
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_mould_bath", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_mould_bath", "title": "Fenster offen"}
 
 ## to each recipient, de, script failing
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "tag": "cave_heating_radiator", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "title": "Fenster offen"}
 
 ## to each recipient, de, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_radiator", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "title": "Fenster offen"}
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_radiator", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "title": "Fenster offen"}
 
 ## stored message with a stranger's text, de, script failing
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "A new phone (Guest-Phone) is on the Wi-Fi.", "notification_id": "cave_heating_guest", "tag": "cave_heating_guest", "title": "Fenster offen", "ui_message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi."}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Fenster offen"}
 
 ## stored message with a stranger's text, de, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "A new phone (Guest-Phone) is on the Wi-Fi.", "notification_id": "cave_heating_guest", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_guest", "title": "Fenster offen", "ui_message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi."}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Fenster offen"}
 script.cave_notify {"actions": [{"action": "CAVE_TEST", "title": "A button"}, {"action": "URI", "title": "Open", "uri": "/cave-heating/maintenance"}], "later": true, "message": "A new phone (Guest-Phone) is on the Wi-Fi.", "notification_id": "cave_heating_guest", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_guest", "title": "Fenster offen", "ui_message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi."}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Fenster offen"}
 
 ## taken back from the UI, de, script failing
 script.cave_notify {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_summer_hint", "tag": "cave_heating_summer_hint", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_summer_hint", "title": "Fenster offen"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 
 ## taken back from UI and phones, de, script failing
 script.cave_notify {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_summer_hint", "tag": "cave_heating_summer_hint", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_summer_hint", "title": "Fenster offen"}
 script.cave_notify_clear {"notification_id": "cave_heating_summer_hint", "tag": "cave_heating_summer_hint"}
-log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only
+log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError)
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 
 ## taken back from UI and phones, de, script failing, two recipients
 script.cave_notify {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_summer_hint", "tag": "cave_heating_summer_hint", "title": "Fenster offen"}
-log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError); notifying in the UI only
+log WARNING custom_components.cave_heating: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_summer_hint", "title": "Fenster offen"}
 script.cave_notify_clear {"notification_id": "cave_heating_summer_hint", "notify_service": "notify.mobile_app_one", "tag": "cave_heating_summer_hint"}
-log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only
+log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError)
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 script.cave_notify_clear {"notification_id": "cave_heating_summer_hint", "notify_service": "notify.mobile_app_two", "tag": "cave_heating_summer_hint"}
-log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError); removing it from the UI only
+log WARNING custom_components.cave_heating: script.cave_notify_clear failed (HomeAssistantError)
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 
 ## plain, en, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_clock", "title": "Window open"}
 
 ## buttons, en, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_holiday", "title": "Window open"}
 
 ## for the summary, en, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_weekly_summary", "title": "Window open"}
 
 ## window shown again, UI only, en, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_window_bath", "title": "Window open"}
 
 ## window reminder for the TV, en, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_window_bath", "title": "Window open"}
 
 ## TV asked for a UI only message, en, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_window_hall", "title": "Window open"}
 
 ## mould with a link, en, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_mould_bath", "title": "Window open"}
 
 ## to each recipient, en, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "title": "Window open"}
 
 ## to each recipient, en, script missing, two recipients
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "title": "Window open"}
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_radiator", "title": "Window open"}
 
 ## stored message with a stranger's text, en, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Window open"}
 
 ## stored message with a stranger's text, en, script missing, two recipients
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Window open"}
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Window open"}
 
 ## taken back from the UI, en, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_summer_hint", "title": "Window open"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 
 ## taken back from UI and phones, en, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_summer_hint", "title": "Window open"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 
 ## taken back from UI and phones, en, script missing, two recipients
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "The server's clock was changed, or the server slept. Weekly schedules and timers may now switch at the wrong time. Check that the server's clock is right, then restart Home Assistant.", "notification_id": "cave_heating_summer_hint", "title": "Window open"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 
 ## plain, de, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_clock", "title": "Fenster offen"}
 
 ## buttons, de, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_holiday", "title": "Fenster offen"}
 
 ## for the summary, de, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_weekly_summary", "title": "Fenster offen"}
 
 ## window shown again, UI only, de, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_window_bath", "title": "Fenster offen"}
 
 ## window reminder for the TV, de, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_window_bath", "title": "Fenster offen"}
 
 ## TV asked for a UI only message, de, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_window_hall", "title": "Fenster offen"}
 
 ## mould with a link, de, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_mould_bath", "title": "Fenster offen"}
 
 ## to each recipient, de, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "title": "Fenster offen"}
 
 ## to each recipient, de, script missing, two recipients
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "title": "Fenster offen"}
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_radiator", "title": "Fenster offen"}
 
 ## stored message with a stranger's text, de, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Fenster offen"}
 
 ## stored message with a stranger's text, de, script missing, two recipients
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Fenster offen"}
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "A new phone (Guest\\-Phone) is on the Wi\\-Fi.", "notification_id": "cave_heating_guest", "title": "Fenster offen"}
 
 ## taken back from the UI, de, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_summer_hint", "title": "Fenster offen"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 
 ## taken back from UI and phones, de, script missing
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_summer_hint", "title": "Fenster offen"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 
 ## taken back from UI and phones, de, script missing, two recipients
+log WARNING custom_components.cave_heating: script.cave_notify does not exist: the message is shown in Home Assistant only
 persistent_notification.create {"message": "Die Uhr des Servers wurde verstellt, oder der Server war im Ruhezustand. Wochenpläne und Zeitsteuerungen schalten jetzt vielleicht zur falschen Zeit. Prüfe, ob die Uhr des Servers richtig geht, und starte dann Home Assistant neu.", "notification_id": "cave_heating_summer_hint", "title": "Fenster offen"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}
 persistent_notification.dismiss {"notification_id": "cave_heating_summer_hint"}

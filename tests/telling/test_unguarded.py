@@ -4,16 +4,19 @@ are gone (work package 119, mistakes 1 and 2)."""
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.setup import async_setup_component
 
 from custom_components.cave_cooling import logic as cooling_logic
 from custom_components.cave_cooling.texts import say as cooling_say
 from custom_components.cave_laundry import logic as laundry_logic
 from tests.cave_cooling.fakes import COOLING, Cooling
+from tests.cave_dwd import rig as dwd_rig
 from tests.cave_laundry.test_integration import FILE as LAUNDRY_FILE
 from tests.cave_laundry.test_integration import Home as LaundryHome
 from tests.telling.test_record import runtime_of
@@ -103,3 +106,38 @@ async def test_laundry_without_the_dismissal_raises_nothing(
     else:
         runtime.care_done("washing_machine", "lint")
     assert await raised(hass, tasks) == []
+
+
+async def test_a_weather_warning_without_the_scripts_and_the_ui_raises_nothing(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Each step goes on to its end: what is in force is stored, what is over is noted, and the
+    next warning reaches the script once it is there."""
+    sent: list[str] = []
+
+    async def script(call: ServiceCall) -> None:
+        sent.append(call.data["notification_id"])
+
+    def in_force() -> list[bool]:
+        return [event["gone"] is None for event in hass_storage["cave_dwd"]["data"]["events"]]
+
+    assert await async_setup_component(hass, "persistent_notification", {})
+    with dwd_rig.service() as weather:
+        home = dwd_rig.Home(hass, freezer, weather)
+        await home.start(dwd_rig.at(1, 8), stub=False)
+        for name in ("create", "dismiss"):
+            hass.services.async_remove("persistent_notification", name)
+        await home.poll(dwd_rig.warning(52, 2, dwd_rig.at(1, 9), dwd_rig.at(1, 12)))
+        assert in_force() == [True]
+        await home.poll()
+        await home.poll()
+        assert in_force() == [False]
+        # The one message was not shown; no step ended early.
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert errors == ["The message could not be shown (ServiceNotFound)"]
+        hass.services.async_register("script", "cave_notify", script)
+        await home.poll(dwd_rig.warning(61, 2, dwd_rig.at(1, 9), dwd_rig.at(1, 12)))
+    assert sent == ["cave_dwd_rain"]
