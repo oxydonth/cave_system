@@ -89,7 +89,7 @@ What is weak lies around these parts:
 | B10 The line between YAML and Python was not written down | low | a paragraph | done in #347 |
 | C1 A server whose installed release is unhealthy could go neither forward nor back | high | a work package | done in #358 |
 | C2 The server rehearsal updates a home that has only the heating | medium | a work package | done in #360 and #369 |
-| C3 An update is proved from the newest release only | medium | a fix and a rule | done in #367 and #NNN |
+| C3 An update is proved from the newest release only | medium | a fix and a rule | done in #367 and #371 |
 | C4, F1 The security scan was red on every pull request | medium | a fix | done in #343 |
 | C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #362; the rule comes with this document |
 | C6 Everything runs for everything: about 200 runner minutes a push | medium | a fix | open: the owner's decision |
@@ -203,7 +203,7 @@ tried.
 same trap.
 *Recommendation.* A tracked list of releases that must not be jumped over; `installable` goes to the oldest not yet
 passed. Weekly, `from-release` starts from a release about 30 days old as well.
-*Done.* The weekly run (#367) and the list (#NNN): `ops/update-steps.txt`, which a server reads from the newest release.
+*Done.* The weekly run (#367) and the list (#371): `ops/update-steps.txt`, which a server reads from the newest release.
 The oldest entry it has not passed is installed first, one release an update. The weekly run takes its bound from the same
 file. A server whose installed release does not know the list still jumps.
 
