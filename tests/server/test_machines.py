@@ -195,7 +195,10 @@ def test_every_machine_is_set_up_and_collected_the_same_way():
         assert JOBS[job]["permissions"] == JOBS[first]["permissions"]
         assert JOBS[job]["outputs"] == JOBS[first]["outputs"]
     # Each job keeps its journals under a name of its own.
-    assert JOBS[first]["steps"][-1]["with"]["name"] == "server-rehearsal-logs-${{ github.job }}"
+    assert JOBS[first]["steps"][-1]["with"]["name"] == "${{ env.REHEARSAL_LOGS }}"
+    assert {job: JOBS[job]["env"]["REHEARSAL_LOGS"] for job in verdict.MACHINES} == {
+        job: f"server-rehearsal-logs-{job}" for job in verdict.MACHINES
+    }
     assert len({JOBS[job]["env"]["REHEARSAL_MACHINE"] for job in verdict.MACHINES}) == 3
 
 

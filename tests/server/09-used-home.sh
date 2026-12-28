@@ -6,18 +6,19 @@
 # while one machine ran every part, by the commands that make it on a server, and says so step by
 # step:
 #
-# 1. A newer release installed by the nightly update: release 2, with a broker image of its own.
-#    Releases 5 to 10 are made from it.
+# 1. A home with every optional file, and a newer release installed on it by the nightly update:
+#    release 2, with a broker image of its own. Releases 5 to 10 are made from it.
 # 2. The state moved to another directory by a restore: CAVE_DATA is not the default, the path unit
 #    of the Install button watches a directory that the provisioning took from .env, and the record
-#    of the updates before is empty, since no backup holds it.
+#    of the updates before is empty, since no backup holds it. Then the optional files are taken out
+#    again, as at the end of the part restore: what they leave behind stays.
 # 3. Release 3 published and never tried, and release 4 failed: stopped in its switch, rolled back.
 #
-# The home has no optional file, as after the part restore, which takes them out again. What the
-# updates and restores themselves promise is checked by the parts of that name; here is checked
-# that the state is the one described.
+# What the updates and restores themselves promise, for the optional files as well, is checked by the
+# parts of that name; here is checked that the state is the one described.
 
 . "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/options.sh"
 part used-home
 
 NEW=/var/lib/cave-restored
@@ -32,7 +33,8 @@ stop_the_nightly_update_in_its_switch() {
 check "no alert came before this part: the installation sent none" equals 0 alert_count
 step "copy when.sh" vm_put "${SERVER_TESTS}/when.sh" when.sh
 
-# --- 1. Release 2 installed at night
+# --- 1. Every optional file, and release 2 installed at night
+step "every optional file put in place and applied (cave apply)" put_the_options
 step "publish release 2" publish 2
 step "the nightly update installs release 2" run_the_nightly_update
 check "release 2 is checked out" equals "$(recall tag2)" checkout
@@ -49,7 +51,7 @@ step "sudo ./cave restore the archive --data ${NEW}" \
 step "the provisioning runs again, as the restore says" vm 'sudo /opt/cave/scripts/provision-host.sh'
 step "the watch's timer runs again" vm 'sudo systemctl start cave-watch.timer'
 step "the parts after this one run on ${NEW}" remember data "${NEW}"
-step "the service user applies on the new directory" cave apply
+step "the optional files taken out again, on the new directory (cave apply)" take_out_the_options
 check "Home Assistant runs from it" \
   contains "^${NEW}/homeassistant /config\$" \
   vm "sudo docker inspect --format '{{range .Mounts}}{{println .Source .Destination}}{{end}}' cave-homeassistant-1"
