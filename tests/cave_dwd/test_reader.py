@@ -121,6 +121,12 @@ def test_the_text_is_folded_cut_and_made_plain() -> None:
     assert "www." not in text
 
 
+def test_a_cut_text_ends_in_a_sign_that_says_so() -> None:
+    assert plain_text("y" * 500) == "y" * 500
+    assert plain_text("y" * 501) == "y" * 499 + "\N{HORIZONTAL ELLIPSIS}"
+    assert plain_text("y" * 498, "zz") == "y" * 498 + "\N{HORIZONTAL ELLIPSIS}"
+
+
 def test_no_text_is_an_empty_text() -> None:
     assert plain_text(None, 5, "") == ""
 
