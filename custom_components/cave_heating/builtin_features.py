@@ -44,7 +44,6 @@ from .const import (
     MOULD,
     ON_OUR_WAY,
     RADIATOR_CHECK,
-    SUMMER_HINTS,
     WINDOW_REMINDER,
 )
 from .dry_air import KEY as DRY_KEY
@@ -1498,7 +1497,12 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
     integrations' states and send messages; nothing here switches, heats or cools (E15)."""
 
     name = "the summer hints"
-    key = SUMMER_HINTS
+    key = "summer_hints"
+    entities = (DeclaredSwitch(key=key),)
+    # Neither its days and moments nor what follows from them (E14): a message sent, or a change
+    # still to be told, says whether anybody was home.
+    shows = frozenset({"switch", "damp"})
+    words = "failing_summer_hints"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -1508,6 +1512,20 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
 
     def block(self, config: HeatingConfig) -> SummerHintsConfig | None:
         return config.summer_hints
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The hints and the messages about a damp room are sent; the first time the switch
+        appears it is on."""
+        return self.instance is not None and self.instance.switch_on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``last``: what each hint found last."""
+        return {"last": self.instance.shown() if self.instance is not None else None}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """It governs messages only: the sensors of the marked rooms go on."""
+        if self.instance is not None:
+            self.instance.turn(on)
 
     @staticmethod
     def _marked(config: HeatingConfig) -> set[str]:
@@ -1618,7 +1636,7 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
         for key in outcome.clear:
             host.clear(key, hints.config.recipients)
         for message in outcome.messages:
-            host.send_hint(message, hints.config.recipients)
+            host.send(message, hints.config.recipients)
 
     # --- The readings -----------------------------------------------------------------------
 

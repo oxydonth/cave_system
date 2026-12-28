@@ -93,7 +93,6 @@ from .const import (
 )
 from .const import HOLIDAY as HOLIDAY
 from .const import SENSOR_CORRECTION as SENSOR_CORRECTION
-from .const import SUMMER_HINTS as SUMMER_HINTS
 from .const import WINDOW_REMINDER as WINDOW_REMINDER
 from .correction import Correction, CorrectionState
 from .days_off import AHEAD, DAY_OFF_TODAY, DAY_OFF_TOMORROW, DaysOff
@@ -279,7 +278,6 @@ HOME_EXTRA_DOMAINS: Final = {
     SEASON: "sensor",
     PREHEAT: "switch",
     WINDOW_REMINDER: "switch",
-    SUMMER_HINTS: "switch",
     LEAVING_NOTE: "switch",
     ON_OUR_WAY: "switch",
     DAY_OFF_TODAY: "switch",
@@ -578,7 +576,7 @@ class HeatingRuntime:
         self._days_off = DaysOffFeature(self, stored.get(DAYS_OFF))
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AiringFeature.key))
-        self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
+        self._hints = SummerHintsFeature(self, stored.get(SummerHintsFeature.key))
         self._book = BookFeature(self, self._insights, book)
         self._radiator = RadiatorFeature(self, self._book, stored.get(RADIATOR_CHECK))
         self._correction = CorrectionFeature(self)
@@ -1265,8 +1263,6 @@ class HeatingRuntime:
             wanted.add(PREHEAT)
         if self.config.window_reminder is not None:
             wanted.add(WINDOW_REMINDER)
-        if self.config.summer_hints is not None:
-            wanted.add(SUMMER_HINTS)
         if self.config.leaving_note is not None:
             wanted.add(LEAVING_NOTE)
         if offers_on_our_way(self.config):
@@ -2610,20 +2606,6 @@ class HeatingRuntime:
             _LOGGER.info("A button of a notification was pressed on the phone")
             self._evaluate()
 
-    # --- Concept section 5.15: the summer hints ---------------------------------------------------
-
-    def send_hint(self, message: Message, recipients: Sequence[str]) -> None:
-        """A summer hint or a damp message, sent as the airing reminder's (E14, E15)."""
-        self.send(message, recipients)
-
-    @callback
-    def set_summer_hints(self, on: bool) -> None:
-        """``switch.cave_summer_hints``: it governs messages only."""
-        if self.summer_hints is None:
-            return
-        self.summer_hints.turn(on)
-        self._evaluate()
-
     # --- Work package 90: the note of what is open or on -----------------------------------------
 
     def send_leaving(
@@ -3827,9 +3809,9 @@ class HeatingRuntime:
             "holiday": stored.get(HOLIDAY),
             "on_our_way": stored.get(ON_OUR_WAY),
             "mould": stored.get(MOULD),
-            # Its place in the download, as it was: ``reported`` fills it.
+            # Their places in the download, as they were: ``reported`` fills them.
             "airing_reminder": None,
-            "summer_hints": stored.get(SUMMER_HINTS),
+            "summer_hints": None,
             "leaving_note": stored.get(LEAVING_NOTE),
             **reported,
             # Neither the dates nor the calendar: only whose schedules' weeks are known, and only

@@ -70,7 +70,6 @@ NOT_YET: Final = {
     "the holiday mode",
     "the mould guard",
     "the question about a new phone",
-    "the summer hints",
     "the book of days",
     "the sensor correction",
 }
@@ -839,7 +838,7 @@ GONE: Final = Message(SECRET, say("window_title"), None)
 WAYS: Final[dict[str, Callable[[Any], None]]] = {
     "send": lambda r: r.send(SECRETS, ("notify.a",)),
     "send without the state file": lambda r: r.send(SECRETS, stored=False),
-    "send_hint": lambda r: r.send_hint(PLAIN, ()),
+    "send without a markdown text": lambda r: r.send(PLAIN),
     "send_leaving": lambda r: r.send_leaving(PLAIN, (), lambda: True),
     "send_guest": lambda r: r.send_guest(PLAIN, (), lambda: True),
     "send_radiator": lambda r: r.send_radiator(PLAIN, ()),
@@ -900,7 +899,7 @@ async def test_neither_the_log_nor_a_tasks_name_says_which_message_it_is(
     unsaved = "The state file could not be written before a message"
     for way, send in WAYS.items():
         lines, tasks = await said(send)
-        first = way in ("send", "send_hint", "send_leaving", "send_guest")
+        first = way in ("send", "send without a markdown text", "send_leaving", "send_guest")
         assert lines == shown | ({unsaved} if first else set()), way
         assert tasks == {"cave_heating notify"} | ({"cave_heating message"} if first else set())
     runtime._tagged.discard(SECRET)
