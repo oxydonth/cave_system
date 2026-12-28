@@ -25,12 +25,12 @@ def bins(*more: str, one: str = "{id: a, name: A, match: A}") -> str:
     return "\n".join(["version: 1", "bins:", f"  - {one}", *more]) + "\n"
 
 
-@pytest.mark.parametrize("value", ['"12:00"', '"21:00"'])
+@pytest.mark.parametrize("value", ['"12:00"', '"21:00"', "12:00", "17:00"])
 def test_the_hours_of_the_message_are_from_12_to_21(value: str) -> None:
-    assert f'"{schema.load_text(bins(f"time: {value}")).time:%H:%M}"' == value
+    assert f"{schema.load_text(bins(f'time: {value}')).time:%H:%M}" == value.strip('"')
 
 
-@pytest.mark.parametrize("value", ['"11:59"', '"21:01"', '"24:00"', '"17"', "17:00", "1700"])
+@pytest.mark.parametrize("value", ['"11:59"', '"21:01"', '"24:00"', '"17"', "1700"])
 def test_another_time_is_refused(value: str) -> None:
     with pytest.raises(schema.ConfigError, match='field "time"'):
         schema.load_text(bins(f"time: {value}"))

@@ -54,7 +54,8 @@ the heating costs](docs/costs.md), from the heat cost allocators' readings and t
 bill; a home without a cost configuration has none of it. The same guide says how to ask, after
 a change, whether the radiators counted less. Optional, after step 6: [the garage
 door](docs/garage-door.md), a Hörmann opener driven by a Shelly 1 Gen4, opened from the dashboard
-and on arrival, with its own checklist; a home without a garage door configuration has none of it.
+and on arrival, with its own checklist (deprecated for the moment: it is not developed further); a
+home without a garage door configuration has none of it.
 Optional, after step 6: [cooling](docs/cooling.md) with a Midea PortaSplit, by the room's
 temperature and a schedule, quiet at night and off while nobody is home, with one cloud login to
 add the unit and its own checklist; a home without a cooling configuration has none of it.
