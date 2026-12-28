@@ -44,8 +44,8 @@ Find the start of the message in the left column.
 | `Up to date` (journal only, no notification) | There was no newer release. | Fine. | Nothing. |
 | `v… failed on … and is skipped` (journal only, no notification) | The newest release failed before and is not tried again by itself, and no release between it and the installed one is left that has not failed. | Fine. | Nothing, or `sudo ./cave update --force` to try the newest again. |
 | `Installed v… (was v…) … Note: v… failed before and was skipped; v… is the newest release that has not failed` | The newest release failed before, so the newest one between it and the installed release that has not failed was installed instead. | The release named first runs, healthy. | Nothing. A release newer than the failed one is installed by itself; `sudo ./cave update --force` tries the failed one again. |
-| `Installed v… (was v…) … Note: v… must not be jumped over; a later update installs v… after it` | The server was behind, and a release in between has to be installed by itself first ([When a change needs two releases](#when-a-change-needs-two-releases)). | The release named first runs, healthy. | Nothing: the next nightly update goes on. `sudo ./cave update` does it at once. |
-| `v… failed on … (…). v… must not be jumped over; …` (journal only, no notification; the night it failed sent one) | A release that must not be jumped over failed here, so nothing after it is installed either. | Fine, but the server gets no newer release. | [See to the cause](#when-a-change-needs-two-releases), then `sudo ./cave update --force`, which tries that release again. |
+| `Installed v… (was v…) … Note: v… must not be jumped over: v… is installed only after it` | The server was behind, and a release in between has to be installed by itself first ([When a change needs two releases](#when-a-change-needs-two-releases)). | The release named first runs, healthy. | Nothing: the next nightly update goes on. `sudo ./cave update` does it at once. |
+| `… v… must not be jumped over, so a newer release alone does not end this: …` (as a note at the end of a notification; after `v… failed on … (…).` in the journal only) | A release that must not be jumped over failed here, or you went back from it, so nothing after it is installed either. What the same message says of skipped releases, that they wait for a newer one, does not hold for this one. | Fine, but the server gets no newer release. | [See to the cause](#when-a-change-needs-two-releases), then `sudo ./cave update --force`, which tries that release again. |
 | `Not updating to v… now: \`cave device-check\` holds …` | A device check held a thermostat when the update was about to stop the stack, which would have spoiled the check. Asked right before the switch, after every other check passed. | Unchanged. Not remembered as failed. | Nothing; the next run tries again. Run `cave device-check` by day. A check that was killed leaves its hold until the hold ends by itself (at most four hours). |
 | `Not updating to v… automatically: there is no script token yet` (journal only: without the token the notification cannot reach Home Assistant either) | Nightly updates start only once `./cave bootstrap` has created the script token; see [Without the script token](#without-the-script-token). | Unchanged. | Run `./cave bootstrap`. |
 | `Not updating to v…: cannot read the script token` / `… is not a single line of printable characters` | The script token file is unreadable or damaged. | Unchanged. | Remove `/var/lib/cave/homeassistant/.cave/token` and run `./cave bootstrap` again. |
@@ -56,7 +56,7 @@ Find the start of the message in the left column.
 | `Installed v… over v…, which was not healthy; the heating runs again.` | The installed release was not healthy, and the newer one repaired it. | Fine. The snapshot named is of the state from before. | Nothing, or read the note about what is still not in order. |
 | `Installed v… (was v…); the heating runs. … Note: not in order, but the heating does not need it: …` | The new release runs. A part the heating does not need (an optional file refused, its integration not loaded, the allocators' radio) is not in order, and was not before either. | The heating runs; the part named does not. | See [The running stack is not healthy](#the-running-stack-is-not-healthy) for the part. |
 | `Update to v… failed: …. The release before it, v…, was not healthy either and runs again as it did: …` | The installed release was not healthy, and the newer one did not repair it. | As before the update: still not healthy. The newer release, and those before it, are not tried again while that is so. | See [The installed release does not work](#the-installed-release-does-not-work). |
-| `Went back from v… to v…. …` | You went back with `sudo ./cave update --back --state …`; the message says which state runs. | The older release runs, healthy. The one you left, and any between the two, is skipped until a newer one appears. | Nothing. |
+| `Went back from v… to v…. …` | You went back with `sudo ./cave update --back --state …`; the message says which state runs. | The older release runs, healthy. The one you left, and any between the two, is skipped until a newer one appears; [one that must not be jumped over](#when-a-change-needs-two-releases) keeps back the newer ones too, and the message says so. | Nothing. |
 | `Not going back: …` / `Not going back to v…. The check before the switch said: …` | The way back is not possible, for the reason named. | Unchanged. | See [The installed release does not work](#the-installed-release-does-not-work). |
 | `Going back to v… failed: …. v… runs again, with the state it had.` | The older release did not become healthy, or the way back was cut off. | The release from before the attempt runs, as it did. The way back is not tried again by itself. | See [The installed release does not work](#the-installed-release-does-not-work). |
 | `Not updating to v…: the checkout … has local changes` | Someone edited files in `/opt/cave`. | Unchanged. | See [Local changes](#local-changes). |
@@ -82,7 +82,7 @@ Find the start of the message in the left column.
 | `Not updating to v…: it does not accept the applied costs.yaml` | In a home with costs ([costs.md](costs.md)), the new release's validator of the cost configuration ran and found an error in it. A home without costs has no applied `costs.yaml` and nothing to check. | Unchanged. The release is skipped from now on. | Fix the named radiator, room or bill and field in `/var/lib/cave/homeassistant/cave/costs.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: the costs validator could not run` | As for the heating's validator above: the check did not run at all, which says nothing about `costs.yaml`. | Unchanged. Not remembered as failed. | Nothing; the next night tries again. |
 | `Update to v… stopped before the switch` … `is running again and healthy` | The stack was stopped, but the snapshot could not be taken (or the stack could not be stopped). Nothing was changed. | The previous release runs, healthy. | Read the reason (often a full disk). The next night tries again. |
-| `Update to v… failed: …` … `Rolled back` | The new release was installed but did not become healthy, or could not be started. Everything was put back. | The previous release runs, healthy, with the state from just before the update. The failed release is skipped from now on. | Nothing urgent. A newer release is tried automatically; `sudo ./cave update --force` tries this one again. Report the message. |
+| `Update to v… failed: …` … `Rolled back` | The new release was installed but did not become healthy, or could not be started. Everything was put back. | The previous release runs, healthy, with the state from just before the update. The failed release is skipped from now on. | Nothing urgent. A newer release is tried automatically, unless the message says that this one [must not be jumped over](#when-a-change-needs-two-releases); `sudo ./cave update --force` tries this one again. Report the message. |
 | `… The previous release v… was started and left running, but it is NOT healthy` | The new release failed, and after putting everything back the previous release does not become healthy either. | The previous release runs, unhealthy. | See [The rollback is not healthy](#the-rollback-is-not-healthy). |
 | `… NOTHING IS RUNNING` | Not even the previous release could be started. Home Assistant does not control the heating. | Stack stopped. Thermostats keep their last setpoint and their frost protection. | Act now: see [Nothing is running](#nothing-is-running). |
 | `… running and healthy, but the way back was not clean` | Rolled back, but a step of the way back failed (named in the message). | The previous release runs, healthy, but see the message. | See [The way back was not clean](#the-way-back-was-not-clean). |
@@ -304,7 +304,7 @@ The title is `<server>: <what happened>`:
 | `the pending reboot was made`, `OS updates run again` | `cave watch` | Nothing. |
 | `installed units or scripts differ from the checkout's` | `cave watch`, at once | `sudo -u cave ./cave status` names them in its line `Host files`; `sudo /opt/cave/scripts/provision-host.sh` installs the checkout's. See [The host's files](#the-hosts-files). |
 | `the host's files are the checkout's again` | `cave watch` | Nothing. |
-| `a newer release has waited for 3 days` | `cave watch`, at once | `sudo -u cave ./cave status`: its lines `Last update` and `Last check` say why the last run did not install it; `systemctl status cave-update.timer` whether it runs at all. Remedy that, or `sudo ./cave update`. A release that failed is skipped until a newer one appears ([Withdrawing a bad release](#withdrawing-a-bad-release)). |
+| `a newer release has waited for 3 days` | `cave watch`, at once | `sudo -u cave ./cave status`: its lines `Last update` and `Last check` say why the last run did not install it; `systemctl status cave-update.timer` whether it runs at all. Remedy that, or `sudo ./cave update`. A release that failed is skipped until a newer one appears ([Withdrawing a bad release](#withdrawing-a-bad-release)), except [one that must not be jumped over](#when-a-change-needs-two-releases), which keeps back the newer ones too. |
 | `no look for a new release for 3 days` | `cave watch`, at once | `journalctl -u cave-release-check.service` says why: no internet, GitHub does not answer; or `systemctl status cave-release-check.timer cave-update.timer` shows that they do not run (`sudo /opt/cave/scripts/provision-host.sh` installs them; a timer you disabled stays disabled). |
 | `no newer release waits any more`, `new releases are looked for again` | `cave watch` | Nothing. |
 | `update rolled back` | `cave update` | As for its notification: nothing urgent. |
@@ -584,7 +584,9 @@ images of releases that are no longer needed: see [Old images](#old-images).
 
 A release whose Home Assistant rejected the configuration or whose validator rejected
 `heating.yaml` (exit status 1 from a check that ran), or that failed in step 3, is remembered and
-skipped until a newer release appears or `sudo ./cave update --force` is run. A failed download,
+skipped until a newer release appears or `sudo ./cave update --force` is run. After [one that must
+not be jumped over](#when-a-change-needs-two-releases) a newer release alone does not help: nothing
+after it is installed until it is, or until a newer release names another in its place. A failed download,
 and a check that could not run at all (Docker failed, it timed out, the validator is missing), is
 not remembered: the next night tries again.
 
@@ -814,7 +816,16 @@ it is installed. In special cases:
   it was the release's, a newer release brings the repair, and its list names that release (its tag
   is known only after its merge, so the list follows in one more pull request) in place of the one
   that failed: the servers that wait then go there. The same holds after `sudo ./cave update --back` from such a
-  release.
+  release. The messages and the line `Failed` of `cave status` say so.
+- **The installed release is not healthy, and such a release is not healthy here either.** No command
+  goes past it: `--force` tries the same one again. When a newer release is known to repair the home,
+  go there by hand, with the commands of [A server older than the broker
+  logins](#a-server-older-than-the-broker-logins) and the tag of the release that must not be jumped over in
+  place of `v2026.12.21.4`: it is checked out but never started, its `update` runs as root and
+  installs the newest release over the stack that is not healthy. What that section says when the
+  update does not say `Installed` holds here too. This is enough when what the later releases need is
+  written by `cave` itself, as the logins are; the reason in `ops/update-steps.txt` says what it is.
+  These steps were read from the code and not rehearsed.
 - **It was withdrawn, or its tag is dated ahead**: the oldest release after it takes its place.
 - **A line that does not begin with a release's tag** is ignored, and the others count. A jump that comes of
   it is checked before the switch and rolled back like any update; a server that installed
@@ -1103,7 +1114,8 @@ request's content:
   listed here`, `its release could not be compared with the releases listed here`, `a newer
   release is offered now` (the server has fetched a newer one since the entry showed this one;
   the entry offers it now), `another release has to be installed before it` ([one that must not be
-  jumped over](#when-a-change-needs-two-releases), which the entry offers now): compared with the tags the server has fetched, when the request is
+  jumped over](#when-a-change-needs-two-releases), which the entry offers now, or which failed here), `a release that must not be jumped over failed, and the
+  installed one is not healthy`: compared with the tags the server has fetched, when the request is
   taken, before it waits for the lock.
 
 **Check for updates** is refused while a request waits or the button is not set up, at most once a
@@ -1370,7 +1382,8 @@ repair it.
   used up, and only `--state keep` and a backup are left.
 
   Afterwards the release you left, and any between the two, is skipped: neither the nightly update
-  nor the Install button brings it back; a release newer than it is installed as always. `cave
+  nor the Install button brings it back; a release newer than it is installed as always, unless you
+  left [one that must not be jumped over](#when-a-change-needs-two-releases). `cave
   status` lists it under `Failed`. One step back is possible, not two. `cave status` may say
   afterwards that installed units differ from the checkout's: [The host's files](#the-hosts-files).
 

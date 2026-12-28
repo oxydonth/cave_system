@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 TAG_PATTERN = "v*"
-_TAG = re.compile(r"^v(\d{4})\.(\d{2})\.(\d{2})\.([1-9]\d*)$")
+_TAG = re.compile(r"^v(\d{4})\.(\d{2})\.(\d{2})\.([1-9]\d{0,8})$")
 
 
 @dataclass(frozen=True, order=True)

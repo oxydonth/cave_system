@@ -683,6 +683,21 @@ def reachable(
     return _releases.reachable(newer, installed, _releases.steps(text))
 
 
+def next_step(
+    ctx: Context, git: Callable[..., Any], head: str = "HEAD"
+) -> tuple[_releases.Version, _releases.Version] | None:
+    """For the release checked out at ``head``: the one that no update jumps over, and the newest,
+    when that is a later one. ``None`` when nothing holds an update back, or Git cannot say: this
+    is for what a message tells, never for what is installed."""
+    try:
+        installed = installed_release(ctx, git, head)
+        newer = newer_on_main(ctx, git, installed)
+        within = reachable(ctx, git, newer, installed)
+    except CaveError:
+        return None
+    return (within[0], newer[0]) if len(within) < len(newer) else None
+
+
 _GITHUB = re.compile(
     r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
     r"(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$"

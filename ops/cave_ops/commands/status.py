@@ -172,11 +172,15 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
             "Last check",
             f"{record.last_check.get('time')}: {record.last_check.get('message')}",
         )
+    step = button.next_step(ctx, _server.git) if record.failed else None
     for tag, failure in sorted(record.failed.items()):
         _line(
             ctx,
             "Failed",
-            f"{tag} on {failure.get('time')}; skipped until a newer release or "
+            f"{tag} on {failure.get('time')}; must not be jumped over, so nothing after it is "
+            "installed; `sudo ./cave update --force` tries it again"
+            if step is not None and tag == step[0].tag
+            else f"{tag} on {failure.get('time')}; skipped until a newer release or "
             "`sudo ./cave update --force`",
         )
     _line(

@@ -2874,7 +2874,7 @@ flowchart LR
   It refuses, changing nothing, when no older release is recorded, its images cannot be had, it does not read the state to be kept, or the chosen snapshot is not there whole.
 
   Every outcome is reported as a notification.
-  A release that failed is remembered and not tried again until a newer one appears or `cave update --force` is run.
+  A release that failed is remembered and not tried again until a newer one appears or `cave update --force` is run; after one that must not be jumped over (above) a newer one alone does not end the wait, and the message says so.
   `CAVE_AUTO_UPDATE=0` switches to manual updates.
   An administrator starts the same update from Home Assistant's Install button, through a request that the server checks, and a release check every 15 minutes, or at once when asked for there, offers a new release soon after it is made (section 4.6).
 - **Upgrades:** Dependabot proposes new versions of the Python packages, Actions and the other container images weekly.

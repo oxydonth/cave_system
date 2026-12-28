@@ -3,6 +3,7 @@ second architecture review): the oldest one not passed yet is installed first, a
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import re
@@ -63,6 +64,20 @@ def fetched(server):
     subprocess.run(["git", "fetch", "-q", "--tags", "origin"], cwd=server.root, check=True)
 
 
+def waits(step, newest):
+    """What every message about a failed step says."""
+    return (
+        f"{step} must not be jumped over, so a newer release alone does not end this: {newest} and "
+        f"every other release after {step} wait until {step} is installed (`sudo ./cave update "
+        "--force` tries it again) or a newer release names another one in its place"
+    )
+
+
+def failed_line(run_cave):
+    [line] = [text for text in run_cave("status").out.splitlines() if text.startswith("Failed")]
+    return re.sub(r" +", " ", line)
+
+
 # --------------------------------------------------------------------------- the tracked list
 def test_the_tracked_list_holds_releases_in_order_each_with_its_reason(repo_root):
     text = (repo_root / FILE).read_bytes().decode("ascii")
@@ -108,7 +123,7 @@ def test_the_oldest_step_not_passed_is_installed_first_one_release_a_run(
 
     assert first.code == 0, first.err
     assert server.checked_out() == STEP
-    said = f"{STEP} must not be jumped over; a later update installs {NEWEST} after it"
+    said = f"{STEP} must not be jumped over: {NEWEST} is installed only after it"
     assert said in first.out
     assert f"Installed {STEP} (was {FIRST})" in notifications()[-1]
     assert f"Note: {said}" in notifications()[-1]
@@ -137,7 +152,14 @@ def test_a_failed_step_is_not_repeated_and_nothing_after_it_is_installed(
     publish(server, STEP, NEWEST)
     server.stack.unhealthy.add(STEP)
     assert run_cave("update").code == 2
-    assert f"Note: {STEP} must not be jumped over" in notifications()[-1]
+    told = notifications()[-1]
+    assert told.endswith(f" Note: {waits(STEP, NEWEST)}."), told
+    assert f"{NEWEST} is installed only after it" not in told
+    assert f"Failed: {STEP} on" in failed_line(run_cave)
+    assert failed_line(run_cave).endswith(
+        "; must not be jumped over, so nothing after it is installed; "
+        "`sudo ./cave update --force` tries it again"
+    )
     server.stack.ops.clear()
 
     night = run_cave("update")
@@ -146,8 +168,8 @@ def test_a_failed_step_is_not_repeated_and_nothing_after_it_is_installed(
     assert server.stack.ops == [], "nothing was stopped again"
     assert server.checked_out() == FIRST
     assert f"{STEP} failed on" in night.out
-    assert f"{STEP} must not be jumped over; a later update installs {NEWEST}" in night.out
-    assert f"--force` tries {STEP} again" in night.out
+    assert f"). {waits(STEP, NEWEST)}." in night.out
+    assert "until a newer release appears" not in night.out
     assert offered(server)["latest"] == FIRST
     assert server.record()["last_check"]["message"] in night.out
 
@@ -166,8 +188,10 @@ def test_a_release_before_a_failed_step_is_still_installed(server, run_cave, not
     assert run_cave("update").code == 0
 
     assert server.checked_out() == BETWEEN
-    assert f"{STEP} failed before and was skipped" in notifications()[-1]
-    assert f"{STEP} must not be jumped over" in notifications()[-1]
+    assert notifications()[-1].endswith(
+        f" Note: {STEP} failed before; {BETWEEN} is the newest release before {STEP} that has not "
+        f"failed; {waits(STEP, NEWEST)}."
+    )
 
 
 def test_the_newest_release_can_replace_a_step_that_does_not_work(server, run_cave):
@@ -193,17 +217,91 @@ def test_the_list_of_a_newest_release_that_failed_still_counts(server, run_cave,
     assert server.checked_out() == STEP
 
 
-def test_after_a_way_back_from_a_step_nothing_jumps_over_it(server, run_cave):
+def test_after_a_way_back_from_a_step_nothing_jumps_over_it(server, run_cave, notifications):
     publish(server, STEP, NEWEST)
     assert run_cave("update").code == 0
+    assert "Failed" not in run_cave("status").out
+    before = run_cave("update", "--back")
+    assert f"are then skipped. {waits(STEP, NEWEST)}.\n" in before.out
+    assert "until a newer one appears" not in before.out
+
     assert run_cave("update", "--back", "--state", "keep").code == 0
+
     assert server.checked_out() == FIRST
+    assert notifications()[-1].startswith(f"Went back from {STEP} to {FIRST}.")
+    assert notifications()[-1].endswith(f"; {waits(STEP, NEWEST)}.")
 
     night = run_cave("update")
 
     assert night.code == 0
     assert server.checked_out() == FIRST
-    assert f"{STEP} must not be jumped over" in night.out
+    assert waits(STEP, NEWEST) in night.out
+
+
+def test_a_failure_over_an_unhealthy_release_says_what_a_step_waits_for(
+    server, run_cave, notifications
+):
+    publish(server, BETWEEN, STEP, NEWEST)
+    server.stack.unhealthy.update({FIRST, STEP})
+    server.stack.start(FIRST)
+    assert run_cave("update").code == 2
+    assert notifications()[-1].endswith(f" Note: {waits(STEP, NEWEST)}.")
+    fetched(server)
+
+    request(server, BETWEEN)
+    assert run_cave("update", "--request").code == update.NOT_UPDATED
+
+    assert last_request(server)["message"] == (
+        "Request refused: a release that must not be jumped over failed, and the installed one is "
+        "not healthy. Nothing was done."
+    )
+    assert server.checked_out() == FIRST
+
+
+@pytest.mark.parametrize("beyond", [True, False])
+def test_an_accepted_request_names_the_release_that_failed_not_one_after_it(server, ctx, beyond):
+    """The last look before an install, under the lock, for what changed since the request."""
+    run = update._Update(ctx, argparse.Namespace())
+    run.record.failed[STEP] = {"time": "", "reason": "", "over": _releases.OVER_UNHEALTHY}
+    every = versions(BETWEEN, STEP, NEWEST) if beyond else versions(BETWEEN, STEP)
+
+    said = run.not_the_request(BETWEEN, _releases.parse_tag(FIRST), every, versions(BETWEEN, STEP))
+
+    assert NEWEST not in said
+    if beyond:
+        assert f"but {STEP}, which must not be jumped over, failed, and the installed" in said
+        assert f"--force` on the server tries {STEP} again" in said
+    else:
+        assert f"only a release newer than {STEP} is installed" in said
+
+
+def test_a_release_after_a_failed_step_that_failed_too_is_not_what_is_skipped(
+    server, run_cave, ctx
+):
+    publish(server, STEP, NEWEST)
+    record = state.load(ctx)
+    for tag in (STEP, NEWEST):
+        record.failed[tag] = {"time": "2026-11-19 03:30 UTC", "reason": "not healthy"}
+    state.save(ctx, record)
+
+    night = run_cave("update")
+
+    assert night.out.count(" failed on ") == 1
+    assert f"{NEWEST} failed on" not in night.out
+
+
+def test_an_ordinary_failed_release_is_told_as_ever(server, run_cave, notifications):
+    publish(server, BETWEEN, AFTER, steps=f"{FIRST} Passed.\n")
+    server.stack.unhealthy.add(AFTER)
+
+    assert run_cave("update").code == 2
+
+    assert notifications()[-1].endswith(
+        f"{AFTER} is skipped until a newer release appears or `sudo ./cave update --force` is run."
+    )
+    assert failed_line(run_cave).endswith(
+        "; skipped until a newer release or `sudo ./cave update --force`"
+    )
 
 
 # --------------------------------------------------------------- a step that cannot be installed
@@ -230,7 +328,13 @@ def test_a_step_dated_ahead_holds_nothing_back(server, run_cave):
 
 # ---------------------------------------------------------------------- a list that is not right
 def test_a_line_that_names_no_release_holds_nothing_back_and_the_others_count(server, run_cave):
-    publish(server, STEP, NEWEST, steps=f"release {BETWEEN}\n\nv2026.13.1.1 x\n{STEP} It counts.\n")
+    huge = "v2026.11.15." + "9" * 5000  # more digits than int() takes
+    publish(
+        server,
+        STEP,
+        NEWEST,
+        steps=f"release {BETWEEN}\n\nv2026.13.1.1 x\n{huge} x\n{STEP} It counts.\n",
+    )
 
     assert run_cave("update").code == 0
 
