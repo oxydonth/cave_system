@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
@@ -33,7 +33,9 @@ CLEAR_SCRIPT: Final = "cave_notify_clear"
 class Told(StrEnum):
     """How far a note came."""
 
-    SENT = "sent"  # a call of the script worked
+    # A call of the script worked. In the last phase of a shutdown Home Assistant refuses new
+    # runs without an error, so this can then mean that nothing was shown.
+    SENT = "sent"
     SHOWN = "shown"  # in the UI only
     NEITHER = "neither"
 
@@ -46,6 +48,7 @@ class Note:
     title: str
     message: str
     notification_id: str
+    _: KW_ONLY
     ui_message: str | None = None  # what the UI says instead of the message
     actions: Sequence[Mapping[str, str]] = ()
     copy: bool = True  # False: in the UI only
@@ -57,7 +60,7 @@ class Note:
 async def send(
     hass: HomeAssistant,
     note: Note,
-    recipients: Sequence[str] = (),
+    recipients: tuple[str, ...] = (),
     *,
     limit: float | None = None,
 ) -> Told:
@@ -107,7 +110,7 @@ async def send(
 async def clear(
     hass: HomeAssistant,
     tag: str,
-    recipients: Sequence[str] = (),
+    recipients: tuple[str, ...] = (),
     *,
     notice: bool = True,
     limit: float | None = None,
@@ -143,6 +146,12 @@ async def _script(
             return False
         async with asyncio.timeout(limit):
             await hass.services.async_call("script", script, data, blocking=True)
+    except asyncio.CancelledError:
+        # A run that is stopped cancels its caller's wait; only a cancelled sender stops.
+        if (task := asyncio.current_task()) is None or task.cancelling():
+            raise
+        _LOGGER.warning("script.%s was stopped", script)
+        return False
     except Exception as err:  # a notification never stops what follows it
         _LOGGER.warning("script.%s failed (%s)", script, type(err).__name__)
         return False

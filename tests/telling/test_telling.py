@@ -12,14 +12,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from homeassistant.core import HomeAssistant, ServiceCall
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util.yaml import load_yaml_dict
 
 from custom_components.cave_bins import telling
 from custom_components.cave_bins.telling import Note, Told
 from custom_components.cave_bins.texts import say
-from tests.packages.helpers import PACKAGE
+from tests.packages.helpers import PACKAGE, START, load_package
 from tools import cameras, lamps
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -179,6 +182,103 @@ async def test_a_call_that_hangs_is_given_up_and_the_next_recipient_has_its_turn
         assert await telling.send(hass, NOTE, (ONE, TWO), limit=0.05) is Told.SENT
     assert reached == [ONE, TWO]
     assert lines(caplog) == ["WARNING script.cave_notify failed (TimeoutError)"]
+
+
+async def test_a_cancelled_sender_stays_cancelled(hass: HomeAssistant, scripts: Scripts) -> None:
+    reached = asyncio.Event()
+
+    async def hangs(_call: ServiceCall) -> None:
+        reached.set()
+        await asyncio.Event().wait()
+
+    hass.services.async_register("script", "cave_notify", hangs)
+    sender = asyncio.create_task(telling.send(hass, NOTE, (ONE, TWO)))
+    async with asyncio.timeout(5):
+        await reached.wait()
+        sender.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await sender
+    assert scripts.of("create") == []
+
+
+async def hanging_package(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> list[tuple[str, str]]:
+    """The real package, its script waiting for ever for the first recipient. Answers with the
+    list of the copies it hands on, filled as they come: recipient and title."""
+    freezer.move_to(START)
+    wait = {
+        "if": "{{ notify_service == '" + ONE + "' }}",
+        "then": [{"wait_for_trigger": [{"trigger": "event", "event_type": "never"}]}],
+    }
+
+    def change(package: dict[str, Any]) -> None:
+        package["script"]["cave_notify"]["sequence"].insert(0, wait)
+
+    await load_package(hass, settle=False, change=change)
+    copies: list[tuple[str, str]] = []
+    hass.bus.async_listen(
+        "cave_notify_copy",
+        lambda event: copies.append((event.data["notify_service"], event.data["title"])),
+    )
+    return copies
+
+
+def running(hass: HomeAssistant) -> asyncio.Event:
+    """Set as soon as a run of the script has begun."""
+    begun = asyncio.Event()
+
+    @callback
+    def changed(event: Event[Any]) -> None:
+        if event.data["new_state"] is not None and event.data["new_state"].state == "on":
+            begun.set()
+
+    async_track_state_change_event(hass, ["script.cave_notify"], changed)
+    return begun
+
+
+async def test_a_run_that_is_stopped_does_not_keep_it_from_the_next_recipient(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, caplog: pytest.LogCaptureFixture
+) -> None:
+    copies = await hanging_package(hass, freezer)
+    begun = running(hass)
+    sender = hass.async_create_task(telling.send(hass, NOTE, (ONE, TWO)))
+    async with asyncio.timeout(5):
+        await begun.wait()
+    await hass.services.async_call(
+        "script", "turn_off", {"entity_id": "script.cave_notify"}, blocking=True
+    )
+    async with asyncio.timeout(5):
+        assert await sender is Told.SENT
+    await hass.async_block_till_done()
+    assert copies == [(TWO, "Title")]
+    assert lines(caplog) == ["WARNING script.cave_notify was stopped"]
+
+
+async def test_a_script_removed_while_it_runs_leaves_the_note_in_the_ui(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, caplog: pytest.LogCaptureFixture
+) -> None:
+    copies = await hanging_package(hass, freezer)
+    created: list[dict[str, Any]] = []
+    hass.bus.async_listen(
+        "call_service",
+        lambda event: (
+            created.append(dict(event.data["service_data"]))
+            if event.data["domain"] == "persistent_notification"
+            else None
+        ),
+    )
+    begun = running(hass)
+    sender = hass.async_create_task(telling.send(hass, NOTE, (ONE, TWO)))
+    async with asyncio.timeout(5):
+        await begun.wait()
+    er.async_get(hass).async_remove("script.cave_notify")
+    async with asyncio.timeout(5):
+        assert await sender is Told.SHOWN
+    await hass.async_block_till_done()
+    assert copies == []
+    assert created == [SHOWN]
+    assert lines(caplog) == ["WARNING script.cave_notify was stopped"]
 
 
 # --- clear and dismiss --------------------------------------------------------------------------

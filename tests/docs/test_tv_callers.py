@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 # Every file that names script.cave_notify or uses the module that does.
@@ -55,7 +57,10 @@ SETS = {
     # Not a caller: the generator's `Loaded(tv=...)`, the applied tv.yaml.
     "tools/render_dashboard.py": 1,
 }
-NAMES = re.compile(r"cave_notify\b|NOTIFY_SCRIPT|script\.cave_notify(?!_)|from \.telling import")
+NAMES = re.compile(
+    r"cave_notify\b|NOTIFY_SCRIPT|script\.cave_notify(?!_)"
+    r"|from \.telling import|from \. import (?:\([^)]*|[^(\n]*)\btelling\b"
+)
 SET = re.compile(r"""\btv=(?!False)\w|\["tv"\] = True|"tv": True\}|\btv: true$""", re.MULTILINE)
 
 
@@ -82,3 +87,16 @@ def test_only_the_known_places_ask_for_the_tv() -> None:
     }
 
     assert found == SETS
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "from .telling import Note, send",
+        "from . import telling",
+        "from . import language, telling",
+        "from . import (\n    language,\n    telling,\n)",
+    ],
+)
+def test_each_way_to_import_the_module_is_seen(line: str) -> None:
+    assert NAMES.search(line)
