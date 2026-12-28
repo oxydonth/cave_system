@@ -49,7 +49,15 @@ from .dry_air import KEY as DRY_KEY
 from .dry_air import Conditions as DryConditions
 from .dry_air import DryAir, DryAirConfig, RoomSpec
 from .dry_air import Reading as DryReading
-from .features import DeclaredEntity, DeclaredSwitch, Feature, OptionalFeature, named, named_each
+from .features import (
+    DeclaredEntity,
+    DeclaredSwitch,
+    Feature,
+    OptionalFeature,
+    named,
+    named_each,
+    refused,
+)
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_devices import NewDevices, names_by_hash, new_client
 from .guest_mode import KEY as GUEST_KEY
@@ -1352,6 +1360,11 @@ class OnOurWayFeature(Feature[OnOurWay]):
     # The presence says who is home.
     after = ("the presence",)
     key = ON_OUR_WAY
+    entities = (DeclaredSwitch(key=ON_OUR_WAY, wanted=offers_on_our_way, gone_with_feature=True),)
+    # Nothing by its value: whether somebody is on the way says that nobody is home. ``TO_REDACT``
+    # leaves the entry out as a whole, also while nothing runs.
+    shows = frozenset()
+    words = "failing_on_our_way"
     host: HeatingRuntime
 
     def configure(self, config: HeatingConfig, now: datetime) -> None:
@@ -1366,6 +1379,33 @@ class OnOurWayFeature(Feature[OnOurWay]):
                     self.name, OnOurWay, lambda created: created.restore(stored, now)
                 )
             )
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The rooms are warmed for the arrival now."""
+        return self.instance is not None and self.instance.running(now)
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``until``: when it ends if nobody comes; none while it is off."""
+        run = self.instance.run if self.instance is not None and self.is_on(key, now) else None
+        return {"until": run.until.isoformat() if run is not None else None}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """On warms the rooms for whoever is coming home, off takes it back (Z1, Z7). Refused
+        where it would do nothing (Z2)."""
+        way, host = self.instance, self.host
+        if way is None:
+            return
+        if not on:
+            way.cancel()
+        elif not way.running(now):
+            if host.home_mode is HomeMode.OFF:
+                raise refused("on_our_way_heating_off")
+            if host.guest_on:
+                raise refused("refused_guest_mode")
+            holidays = self.holidays(now)
+            if not holidays and host.home_mode is not HomeMode.AWAY and host.presence_home(now):
+                raise refused("on_our_way_not_set_back")
+            way.press(now, self.last(), holidays)
 
     def store(self) -> Any:
         return self.kept if self.instance is None else self.instance.to_dict()

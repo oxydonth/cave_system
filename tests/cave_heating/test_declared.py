@@ -64,7 +64,6 @@ NOT_YET: Final = {
     "the outdoor temperature",
     "the summer mode",
     "the presence",
-    "the warm-up on request",
     "the days off",
     "the insights",
     "the holiday mode",

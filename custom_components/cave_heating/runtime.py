@@ -70,7 +70,6 @@ from .builtin_features import (
     RadiatorFeature,
     ReminderFeature,
     SummerHintsFeature,
-    offers_on_our_way,
 )
 from .clock_step import ClockStep
 from .const import (
@@ -81,7 +80,6 @@ from .const import (
     INSIGHTS,
     ISSUE_CALENDAR_UNREAD,
     ISSUE_FEATURE_FAILING,
-    ON_OUR_WAY,
     PREHEAT,
     ROOM_DEVICE_PREFIX,
     SLOW_PLATFORMS,
@@ -263,7 +261,6 @@ HOME_ENTITIES: Final = (
 HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
     SEASON: "sensor",
-    ON_OUR_WAY: "switch",
     DAY_OFF_TODAY: "switch",
     DAY_OFF_TOMORROW: "switch",
 }
@@ -547,7 +544,7 @@ class HeatingRuntime:
         self._reminder = ReminderFeature(self, stored.get(ReminderFeature.key))
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
-        self._on_our_way = OnOurWayFeature(self, stored.get(ON_OUR_WAY))
+        self._on_our_way = OnOurWayFeature(self, stored.get(OnOurWayFeature.key))
         self._guest_mode = GuestFeature(self, stored.get(GuestFeature.key))
         self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
         self._days_off = DaysOffFeature(self, stored.get(DAYS_OFF))
@@ -1230,8 +1227,6 @@ class HeatingRuntime:
             wanted.add(OUTDOOR_TEMPERATURE)
         if self.config.summer is not None:
             wanted.add(SEASON)
-        if offers_on_our_way(self.config):
-            wanted.add(ON_OUR_WAY)
         if self.config.days_off is not None:
             wanted |= {DAY_OFF_TODAY, DAY_OFF_TOMORROW}
         if self.config.holiday is not None:
@@ -2385,27 +2380,6 @@ class HeatingRuntime:
         self._holiday_change(change)
 
     # --- Concept section 5.21: on our way -------------------------------------------------------
-
-    @callback
-    def set_on_our_way(self, on: bool) -> None:
-        """``switch.cave_on_our_way``: on warms the rooms for whoever is coming home, off takes
-        it back (Z1, Z7). Refused where it would do nothing (Z2)."""
-        way = self.on_our_way
-        if way is None:
-            return
-        now = dt_util.utcnow()
-        if not on:
-            way.cancel()
-        elif not way.running(now):
-            if self.home_mode is HomeMode.OFF:
-                raise refused("on_our_way_heating_off")
-            if self.guest_on:
-                raise refused("refused_guest_mode")
-            holidays = self._on_our_way.holidays(now)
-            if not holidays and self.home_mode is not HomeMode.AWAY and self.presence_home(now):
-                raise refused("on_our_way_not_set_back")
-            way.press(now, self._on_our_way.last(), holidays)
-        self._evaluate()
 
     def arrived(self, now: datetime, holidays: frozenset[datetime]) -> None:
         """Somebody who was on the way is home (Z5): the home mode ``away`` ends as by "Back
@@ -3717,7 +3691,7 @@ class HeatingRuntime:
             "preheat": None,
             "window_reminder": None,
             "holiday": stored.get(HOLIDAY),
-            "on_our_way": stored.get(ON_OUR_WAY),
+            "on_our_way": None,
             "mould": None,
             "airing_reminder": None,
             "summer_hints": None,

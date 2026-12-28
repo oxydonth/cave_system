@@ -19,7 +19,8 @@ who is at home, and when the home is or was empty:
 * the holiday's moments (concept section 5.11): whether one is set, its dates, those read from
   the calendar, which of these have begun, and when a warm-up for a return began; and which
   calendar is read, with the words it looks for in a title;
-* whether somebody on the way home has the rooms warmed, and until when (concept section 5.21);
+* whether somebody on the way home has the rooms warmed, and until when (concept section 5.21):
+  ``TO_REDACT`` has its key, so that it reads the same whether it runs or not;
 * since when and until when a boost or an override lasts.
 
 In a home with ``days_off`` (concept section 5.20, DO8) the dates themselves, chosen or read, and

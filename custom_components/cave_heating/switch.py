@@ -2,8 +2,7 @@
 its switch (``features.py``, work package 118) gets it from the one class ``FeatureSwitch``. The
 others have a class here: the holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup``
 (concept section 5.11), and ``switch.cave_day_off_today`` and ``switch.cave_day_off_tomorrow``
-(concept section 5.20). And ``switch.cave_on_our_way`` (concept section 5.21), while the home has
-``presence``."""
+(concept section 5.20)."""
 
 from __future__ import annotations
 
@@ -15,7 +14,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import ON_OUR_WAY
 from .days_off import AHEAD
 from .entity import HomeEntity
 from .features import DeclaredEntity, DeclaredSwitch, Feature
@@ -42,9 +40,6 @@ async def async_setup_entry(
 
     def add_home(keys: set[str]) -> None:
         entities: list[SwitchEntity] = []
-        if ON_OUR_WAY in keys:
-            runtime.home_extras.add(ON_OUR_WAY)
-            entities.append(OnOurWaySwitch(runtime))
         if HOLIDAY in keys:
             entities += [HolidaySwitch(runtime), HolidayWarmupSwitch(runtime)]
         for key in AHEAD:
@@ -200,41 +195,3 @@ class DayOffSwitch(HomeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """The day is an ordinary one again, unless it is a public holiday."""
         self.runtime.set_day_off(self._key, False)
-
-
-class OnOurWaySwitch(HomeEntity, SwitchEntity):
-    """On: somebody is coming home, and every room that follows away is warmed to its own comfort
-    temperature (concept section 5.21). It turns itself off when they are there, and after six
-    hours. Off takes it back. Switching it on is refused where it would do nothing (Z2)."""
-
-    _attr_translation_key = ON_OUR_WAY
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_on_our_way``."""
-        super().__init__(runtime, "switch", ON_OUR_WAY)
-
-    @property
-    def available(self) -> bool:
-        """Gone from the file: unavailable until the registry entry is removed."""
-        return self.runtime.on_our_way is not None
-
-    @property
-    def is_on(self) -> bool:
-        """Whether the rooms are warmed for the arrival now."""
-        way = self.runtime.on_our_way
-        return way is not None and way.running(dt_util.utcnow())
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """``until``: when it ends if nobody comes; none while it is off."""
-        way = self.runtime.on_our_way
-        run = way.run if way is not None and self.is_on else None
-        return {"until": run.until.isoformat() if run is not None else None}
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Warm the rooms."""
-        self.runtime.set_on_our_way(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Take it back."""
-        self.runtime.set_on_our_way(False)

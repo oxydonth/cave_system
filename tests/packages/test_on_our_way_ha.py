@@ -79,7 +79,8 @@ async def test_only_the_arrival_lights_the_lamp_and_starts_the_music(
         DETECTION: "on",
     }
 
-    hass.config_entries.async_entries("cave_heating")[0].runtime_data.set_on_our_way(True)
+    runtime = hass.config_entries.async_entries("cave_heating")[0].runtime_data
+    runtime.turn(runtime._on_our_way, "on_our_way", True)
     await settle()
     room = hass.states.get(ROOM)
     assert room is not None
