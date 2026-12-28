@@ -65,7 +65,6 @@ NOT_YET: Final = {
     "the presence",
     "the warm-up on request",
     "the days off",
-    "the pre-heat",
     "the insights",
     "the holiday mode",
     "the mould guard",
@@ -572,6 +571,7 @@ async def test_a_declaration_that_lacks_something_is_seen(
         entities = (
             DeclaredSwitch(key="home_probe"),
             DeclaredEntity(platform=Platform.SWITCH, key="preheat", wanted=lambda config: True),
+            DeclaredEntity(platform=Platform.SENSOR, key="open_windows", wanted=bool),
             DeclaredEntity(platform=Platform.SENSOR, key="probe", wanted=lambda config: True),
             DeclaredEntity(platform=Platform.NUMBER, key="probe", wanted=lambda config: True),
         )
@@ -589,7 +589,7 @@ async def test_a_declaration_that_lacks_something_is_seen(
         "the probe: nothing says when home_probe is wanted",
         "the probe: home_ of home_probe is left out of its unique ID",
         "the probe: preheat is no DeclaredSwitch",
-        "the probe: switch.preheat is there twice",
+        "the probe: sensor.open_windows is there twice",
         "the probe: probe has no class in DECLARED_SENSORS",
         "the probe: nothing adds probe to number",
     ]

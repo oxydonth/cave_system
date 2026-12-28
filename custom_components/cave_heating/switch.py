@@ -1,6 +1,6 @@
 """The home's switches, each only while ``heating.yaml`` configures it. A feature that declares
 its switch (``features.py``, work package 118) gets it from the one class ``FeatureSwitch``. The
-others have a class here: ``switch.cave_preheat`` (concept section 5.9, P10), the holiday's
+others have a class here: the holiday's
 ``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11),
 ``switch.cave_mould_protection`` (concept section 5.12, M9), and ``switch.cave_day_off_today`` and
 ``switch.cave_day_off_tomorrow`` (concept section 5.20). And ``switch.cave_on_our_way`` (concept
@@ -20,7 +20,7 @@ from .const import ON_OUR_WAY
 from .days_off import AHEAD
 from .entity import HomeEntity
 from .features import DeclaredEntity, DeclaredSwitch, Feature
-from .runtime import HOLIDAY, MOULD_PROTECTION, PREHEAT
+from .runtime import HOLIDAY, MOULD_PROTECTION
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime
@@ -43,9 +43,6 @@ async def async_setup_entry(
 
     def add_home(keys: set[str]) -> None:
         entities: list[SwitchEntity] = []
-        if PREHEAT in keys:
-            runtime.home_extras.add(PREHEAT)
-            entities.append(PreheatSwitch(runtime))
         if ON_OUR_WAY in keys:
             runtime.home_extras.add(ON_OUR_WAY)
             entities.append(OnOurWaySwitch(runtime))
@@ -111,34 +108,6 @@ def made(switch: DeclaredSwitch) -> type[FeatureSwitch]:
         _unrecorded_attributes = switch.unrecorded
 
     return Made
-
-
-class PreheatSwitch(HomeEntity, SwitchEntity):
-    """On: pre-heat may start early. Off: it learns and shows, and starts nothing early.
-
-    The state is kept in the controller's state file, not restored by Home Assistant; it is off
-    the first time the switch appears (the owner's decision 4).
-    """
-
-    _attr_translation_key = PREHEAT
-
-    def __init__(self, runtime: HeatingRuntime) -> None:
-        """Set the entity ID ``switch.cave_preheat``."""
-        super().__init__(runtime, "switch", PREHEAT)
-
-    @property
-    def is_on(self) -> bool:
-        """Whether pre-heat may start early."""
-        preheat = self.runtime.preheat
-        return preheat is not None and preheat.switch_on
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Let pre-heat start early."""
-        self.runtime.set_preheat_switch(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """End every pre-heat that runs and start none early; the rooms go on learning."""
-        self.runtime.set_preheat_switch(False)
 
 
 class _HolidaySwitch(HomeEntity, SwitchEntity):

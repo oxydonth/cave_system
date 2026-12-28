@@ -83,6 +83,7 @@ from .const import (
     ISSUE_FEATURE_FAILING,
     MOULD,
     ON_OUR_WAY,
+    PREHEAT,
     ROOM_DEVICE_PREFIX,
     SLOW_PLATFORMS,
     STORAGE_KEY,
@@ -223,8 +224,6 @@ _LAST_SEEN_UNIQUE_ID: Final = re.compile(r"(0x[0-9a-f]{16})_last_seen_(.+)")
 # key -> the configuration that makes it exist. The key is the entity's unique ID after home_.
 OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
 SEASON: Final = "season"
-# Concept section 5.9: ``switch.cave_preheat``, which exists while ``preheat`` is configured.
-PREHEAT: Final = "preheat"
 # Concept section 5.11: the holiday's entities, which exist while ``holiday`` is configured, each
 # as its domain and its key (the entity's unique ID after home_).
 HOLIDAY_ENTITIES: Final = (
@@ -269,7 +268,6 @@ HOME_ENTITIES: Final = (
 HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
     SEASON: "sensor",
-    PREHEAT: "switch",
     ON_OUR_WAY: "switch",
     DAY_OFF_TODAY: "switch",
     DAY_OFF_TOMORROW: "switch",
@@ -550,7 +548,7 @@ class HeatingRuntime:
         self._presence = PresenceFeature(self, home)
         self._summer = SummerFeature(self, stored.get("summer"), home)
         self._outdoor = OutdoorFeature(self, stored.get("summer_day"))
-        self._preheat = PreheatFeature(self, stored.get(PREHEAT))
+        self._preheat = PreheatFeature(self, stored.get(PreheatFeature.key))
         self._insights = InsightsFeature(self, stored.get(INSIGHTS))
         self._leaving = LeavingFeature(self, stored.get(LeavingFeature.key))
         self._reminder = ReminderFeature(self, stored.get(ReminderFeature.key))
@@ -1239,8 +1237,6 @@ class HeatingRuntime:
             wanted.add(OUTDOOR_TEMPERATURE)
         if self.config.summer is not None:
             wanted.add(SEASON)
-        if self.config.preheat is not None:
-            wanted.add(PREHEAT)
         if offers_on_our_way(self.config):
             wanted.add(ON_OUR_WAY)
         if self.config.days_off is not None:
@@ -2257,14 +2253,6 @@ class HeatingRuntime:
 
         # Without it the sensor shows unknown; the heating and the other entities go on.
         return self.hook(self._preheat, f"its sensor of room {room_id}", shown, _none)
-
-    @callback
-    def set_preheat_switch(self, on: bool) -> None:
-        """``switch.cave_preheat``: off ends every pre-heat that runs (P10)."""
-        if self.preheat is None:
-            return
-        self.preheat.set_switch(on)
-        self._evaluate()
 
     # --- Concept section 5.11: holiday mode -----------------------------------------------------
 
@@ -3741,11 +3729,9 @@ class HeatingRuntime:
             "outdoor_temperature": self.outdoor,
             "summer": stored.get("summer"),
             "summer_day": stored.get("summer_day"),
-            "preheat": None
-            if (preheat := self.preheat) is None
-            else _downloaded(PREHEAT, lambda: preheat.to_dict()),
             # The places of the parts whose feature says what is seen of them, as they were:
             # ``reported`` fills them.
+            "preheat": None,
             "window_reminder": None,
             "holiday": stored.get(HOLIDAY),
             "on_our_way": stored.get(ON_OUR_WAY),

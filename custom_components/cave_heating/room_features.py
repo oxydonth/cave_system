@@ -9,18 +9,19 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 
 from .clock_step import ClockStep
-from .const import SENSOR_CORRECTION
+from .const import PREHEAT, SENSOR_CORRECTION
 from .correction import CLOSED_ABOVE, Correction, Hold
 from .driver import Status
-from .features import DialTurn, Feature
+from .features import LEFT_OUT, DeclaredSwitch, DialTurn, Feature, named, named_each
 from .logic import UNAVAILABLE_STATES, Decision, HomeMode, Override, Preset, Reason, RoomMode
-from .preheat import Basis, Observation, Preheat, RoomSetup, Situation
+from .preheat import Basis, Observation, Preheat, Result, RoomSetup, Situation
 from .values import moment
 
 if TYPE_CHECKING:
@@ -50,6 +51,86 @@ _LOWER: Final = frozenset({Reason.ECO, Reason.AWAY, Reason.HOLIDAY, Reason.MOULD
 _SETBACK: Final = frozenset({Reason.AWAY, Reason.HOLIDAY})
 
 
+# What the download has of each room of the pre-heat. Not today's seconds of settled comfort per
+# shortfall (P4), which count only while the room's reason is ``comfort``, so only while someone is
+# home, or in a room with ``follows_away: false`` while it follows its schedule; nor when a window
+# was last open (windows are opened by people), since when the room is in comfort, and when the
+# warm-ups that count began.
+_ROOM_SHOWN: Final = frozenset(
+    {
+        *("identity", "warmups", "samples", "history", "running", "shortfalls", "day"),
+        *("own", "other", "late_list", "late", "since_late", "run", "held_for", "doubt"),
+        *("ready_told", "doubt_told", "told_end", "usual"),
+    }
+)
+# Of a room's no-heat times, its own and the other one: the times of day, which are the boiler's.
+# Not the days on which they were seen or tried.
+_NO_HEAT_SHOWN: Final = frozenset({"start", "end", "long_end"})
+# Of a pre-heat that runs. Not when it began.
+_RUN_SHOWN: Final = frozenset({"comfort_start", "probe", "on_time", "probed"})
+# With ``days_off`` in the file (concept section 5.20, DO8) neither which comfort start a running
+# pre-heat serves nor which one an override holds: beside the household's usual hours they tell a
+# day off, on which somebody is at home by day.
+_DAY_OFF_TOLD: Final = frozenset({"held_for", "comfort_start"})
+# Of each warm-up recorded (P4). Not whether it began because someone came home, nor the comfort
+# start it served, which it has none of then; nor its moments, and the outdoor sums, whose seconds
+# are its length. Of ``reached`` only whether it was.
+_WARMUP_SHOWN: Final = frozenset(
+    {
+        *("t0", "comfort", "basis", "preheat", "probe", "on_time", "after_no_heat", "steps"),
+        *("unknown", "flags", "reached", "result", "tracking", "full"),
+    }
+)
+# The causes of P5 that a warm-up's ``flags`` show: those of the devices, of Home Assistant and of
+# the file. The list reads as if the others had never been set.
+_FLAGS_SHOWN: Final = frozenset(
+    {Result.THERMOSTAT, Result.TEMPERATURE, Result.STOPPED, Result.HEAT_HOURS}
+)
+# The results a warm-up's ``result`` shows: those of a warm-up that counts (a sample, an outlier
+# of the model, or not reached). Any other, the cause a warm-up was discarded for, is left out,
+# so that it never tells which cause it was; ``None``, a warm-up that still runs, stays.
+_RESULTS_SHOWN: Final = frozenset({Result.SAMPLE, Result.OUTLIER, Result.NOT_REACHED})
+
+
+def _warmup_shown(data: Any) -> Any:
+    """A recorded warm-up as the download has it."""
+    shown = named(data, _WARMUP_SHOWN)
+    if not isinstance(shown, dict):
+        return shown
+    if isinstance(shown.get("flags"), list):
+        shown["flags"] = [flag for flag in shown["flags"] if flag in _FLAGS_SHOWN]
+    if "reached" in shown:
+        shown["reached"] = shown["reached"] is not None
+    if shown.get("result") is not None and shown["result"] not in _RESULTS_SHOWN:
+        shown["result"] = LEFT_OUT
+    return shown
+
+
+def _room_shown(data: Any, hidden: frozenset[str]) -> Any:
+    """A room of the pre-heat as the download has it, also without ``hidden``."""
+    shown = named(data, _ROOM_SHOWN - hidden)
+    if not isinstance(shown, dict):
+        return shown
+    for key, keys in (
+        ("own", _NO_HEAT_SHOWN),
+        ("other", _NO_HEAT_SHOWN),
+        ("run", _RUN_SHOWN - hidden),
+    ):
+        if key in shown:
+            shown[key] = named(shown[key], keys)
+    for key in ("warmups", "samples"):
+        if key in shown:
+            warmups = shown[key]
+            shown[key] = (
+                [_warmup_shown(warmup) for warmup in warmups]
+                if isinstance(warmups, list)
+                else named(warmups, ())
+            )
+    if "running" in shown:
+        shown["running"] = _warmup_shown(shown["running"])
+    return shown
+
+
 def _basis(room: RoomRuntime) -> Basis | None:
     """The basis of the temperature the room shows (P4)."""
     if room.temperature is None:
@@ -75,7 +156,11 @@ class PreheatFeature(Feature[Preheat]):
     """
 
     name = "the pre-heat"
-    key = "preheat"
+    key = PREHEAT
+    entities = (DeclaredSwitch(key=PREHEAT, wanted=lambda config: config.preheat is not None),)
+    # Not on which day and when a warm-up showed heat (P6), nor the days of the home's probes.
+    shows = frozenset({"switch", "rooms"})
+    words = "failing_preheat"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -84,6 +169,28 @@ class PreheatFeature(Feature[Preheat]):
         self.checkpoint: datetime | None = None
         self.mark: tuple[Any, ...] | None = None
         self.day: date | None = None
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """Pre-heat may start early; the first time the switch appears it is off (the owner's
+        decision 4)."""
+        return self.instance is not None and self.instance.switch_on
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """Off ends every pre-heat that runs and starts none early; the rooms go on learning
+        (P10)."""
+        if self.instance is not None:
+            self.instance.set_switch(on)
+
+    def reports(self, stored: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Its figures as they are now: the state file has those of the last checkpoint."""
+        return {PREHEAT: None if self.instance is None else self.instance.to_dict()}
+
+    def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
+        shown = super().download(name, entry, config)
+        if isinstance(shown, dict) and "rooms" in shown:
+            hidden = _DAY_OFF_TOLD if config.days_off is not None else frozenset()
+            shown["rooms"] = named_each(shown["rooms"], partial(_room_shown, hidden=hidden))
+        return shown
 
     def configure(self, config: HeatingConfig, now: datetime) -> None:
         """Without ``preheat`` nothing of it exists and what was stored is forgotten (P10). A

@@ -95,6 +95,14 @@ def named(entry: Any, keys: Collection[str]) -> Any:
     return {key: value if key in keys else LEFT_OUT for key, value in entry.items()}
 
 
+def named_each(entries: Any, show: Callable[[Any], Any]) -> Any:
+    """A part that has an entry for each room, by its id: each as ``show`` gives it. What is no
+    such part is left out as a whole; None stays."""
+    if not isinstance(entries, Mapping):
+        return named(entries, ())
+    return {name: show(entry) for name, entry in entries.items()}
+
+
 def without(data: Any, keys: Iterable[str]) -> Any:
     """``data`` with the value of every key of ``keys`` at its own level left out; a value that
     is not a mapping, ``None`` for a part not configured, stays as it is."""

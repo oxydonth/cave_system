@@ -47,7 +47,7 @@ from .dry_air import KEY as DRY_KEY
 from .dry_air import Conditions as DryConditions
 from .dry_air import DryAir, DryAirConfig, RoomSpec
 from .dry_air import Reading as DryReading
-from .features import DeclaredSwitch, Feature, OptionalFeature, named
+from .features import DeclaredSwitch, Feature, OptionalFeature, named, named_each
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_devices import NewDevices, names_by_hash, new_client
 from .guest_mode import KEY as GUEST_KEY
@@ -2328,12 +2328,7 @@ class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
     def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
         shown = super().download(name, entry, config)
         if isinstance(shown, dict) and "rooms" in shown:
-            rooms = shown["rooms"]
-            shown["rooms"] = (
-                {room_id: named(room, _DRY_ROOM_SHOWN) for room_id, room in rooms.items()}
-                if isinstance(rooms, Mapping)
-                else named(rooms, ())
-            )
+            shown["rooms"] = named_each(shown["rooms"], partial(named, keys=_DRY_ROOM_SHOWN))
         return shown
 
     @staticmethod

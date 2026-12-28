@@ -22,6 +22,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
+from .const import PREHEAT
 from .entity import HeldEntity, HomeEntity, RoomEntity, View, WatchedEntity
 from .features import DeclaredEntity, Feature
 from .holiday import Phase
@@ -35,7 +36,6 @@ from .runtime import (
     MOULD_RISK,
     OPEN_WINDOWS,
     OUTDOOR_TEMPERATURE,
-    PREHEAT,
     SEASON,
     WATCHED_ROOMS,
 )
