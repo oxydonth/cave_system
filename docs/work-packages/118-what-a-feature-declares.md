@@ -1,6 +1,6 @@
 # WP118 — What a feature declares
 
-**State:** planned on 28 December 2026. Five pull requests, each of them complete in itself. The table of concept section 5.3 comes with this plan.
+**State:** built on 28 December 2026. Five pull requests, each of them complete in itself. The table of concept section 5.3 came with this plan.
 
 **Depends on:** 57, 61, 113; pull request 4 of 119 comes after all of this package
 
