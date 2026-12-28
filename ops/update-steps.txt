@@ -1,0 +1,6 @@
+# The releases that an update must not jump over, oldest first: a tag at the start of the line, a
+# space, and why. docs/operations.md, "When a change needs two releases", says when to add one.
+#
+# A server reads this file from the newest release, with the code of the release it has installed.
+# So neither the file's path nor its form can change, and an entry stays: some server may be older.
+v2026.12.21.4 The first release with one broker login per client (work package 62, step 1): later ones require three passwords in .env that an older release does not write there.

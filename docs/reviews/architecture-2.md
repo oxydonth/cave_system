@@ -45,8 +45,8 @@ What is weak lies around these parts:
 
 1. **An installed release that turned out bad was a dead end** (C1, high, done since): the update refused on an unhealthy
    stack, also the release that repairs it. The rehearsal, which every release waits for, ran a home without any of the
-   optional files (C2, done since), and updated from the newest release only (C3; since #367 once a week also from
-   one about 30 days old). Still open: a list of the releases that must not be jumped over.
+   optional files (C2, done since), and updated from the newest release only (C3, done since: once a week also from
+   one about 30 days old, and a list of the releases that must not be jumped over).
 2. **What fails quietly was told to nobody** (A2, B1, F2): a feature that kept failing, a check of the notifications, a
    server that no longer follows the releases. All three are told now.
 3. **A new feature is still written into many places by hand** (A5, B3, B6). Each place is easy; together they
@@ -58,11 +58,11 @@ What is weak lies around these parts:
 | | done | open | left | all |
 |---|---|---|---|---|
 | high | 1 | | | 1 |
-| medium | 15 | 9 | 1 | 25 |
+| medium | 16 | 8 | 1 | 25 |
 | low | 16 | 3 | | 19 |
-| **All** | **32** | **12** | **1** | **45** |
+| **All** | **33** | **11** | **1** | **45** |
 
-**What to do first:** C3 (what a release has to prove), then A5 before the next feature with a switch.
+**What to do first:** A5, before the next feature with a switch.
 
 ## All findings
 
@@ -89,7 +89,7 @@ What is weak lies around these parts:
 | B10 The line between YAML and Python was not written down | low | a paragraph | done in #347 |
 | C1 A server whose installed release is unhealthy could go neither forward nor back | high | a work package | done in #358 |
 | C2 The server rehearsal updates a home that has only the heating | medium | a work package | done in #360 and #369 |
-| C3 An update is proved from the newest release only | medium | a fix and a rule | open; the weekly update from an older release is done in #367 |
+| C3 An update is proved from the newest release only | medium | a fix and a rule | done in #367 and #371 |
 | C4, F1 The security scan was red on every pull request | medium | a fix | done in #343 |
 | C5 One push to `main` in seven was red for a reason outside its change | medium | a fix and a rule | done in #343, #347 and #362; the rule comes with this document |
 | C6 Everything runs for everything: about 200 runner minutes a push | medium | a fix | open: the owner's decision |
@@ -203,8 +203,9 @@ tried.
 same trap.
 *Recommendation.* A tracked list of releases that must not be jumped over; `installable` goes to the oldest not yet
 passed. Weekly, `from-release` starts from a release about 30 days old as well.
-*Done.* The weekly run (#367).
-*Next:* the list.
+*Done.* The weekly run (#367) and the list (#371): `ops/update-steps.txt`, which a server reads from the newest release.
+The oldest entry it has not passed is installed first, one release an update. The weekly run takes its bound from the same
+file. A server whose installed release does not know the list still jumps.
 
 **C6 — Everything runs for everything** (medium, a fix).
 *Evidence.* A push to `main` takes 182 to 203 runner minutes (197 for #357) in about 21 jobs, and the account runs 20 at once.

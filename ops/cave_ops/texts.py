@@ -412,6 +412,27 @@ _add(
     "neueste Version ohne Fehlschlag (`sudo ./cave update --force` versucht die neueste)",
 )
 _add(
+    "update.step",
+    "{step} must not be jumped over: {newest} is installed only after it",
+    "{step} darf nicht übersprungen werden: {newest} wird erst danach installiert",
+)
+_add(
+    "update.step_failed",
+    "{step} must not be jumped over, so it stays skipped when a newer release appears: {newest} "
+    "and every other release after it wait until {step} is installed (`sudo ./cave update "
+    "--force` tries it again) or a newer release names another one in its place",
+    "{step} darf nicht übersprungen werden und bleibt deshalb auch dann ausgelassen, wenn eine "
+    "neuere Version erscheint: {newest} und jede andere Version danach warten, bis {step} "
+    "installiert ist (`sudo ./cave update --force` versucht es erneut) oder eine neuere Version "
+    "eine andere an deren Stelle setzt",
+)
+_add(
+    "update.step_skipped",
+    "{versions} failed before; {chosen} is the newest release before {step} that has not failed",
+    "{versions}: schon einmal fehlgeschlagen; {chosen} ist die neueste Version vor {step} ohne "
+    "Fehlschlag",
+)
+_add(
     "request.installed",
     "Not updated: Home Assistant asked for {target}, but it is installed already. Nothing was "
     "changed.",
@@ -441,6 +462,15 @@ _add(
     "Nicht aktualisiert: Home Assistant wollte {target}, inzwischen gibt es aber die neuere "
     "Version {chosen}. Nichts wurde geändert. Home Assistant bietet jetzt {chosen} an: Öffne den "
     "Eintrag noch einmal, lies die Versionshinweise und tippe auf Installieren.",
+)
+_add(
+    "request.step",
+    "Not updated: Home Assistant asked for {target}, but {step} must not be jumped over and has "
+    "to be installed first. Nothing was changed; open the entry again to see what Home Assistant "
+    "offers now.",
+    "Nicht aktualisiert: Home Assistant wollte {target}, {step} darf aber nicht übersprungen "
+    "werden und muss zuerst installiert werden. Nichts wurde geändert. Öffne den Eintrag noch "
+    "einmal, um zu sehen, was Home Assistant jetzt anbietet.",
 )
 _add(
     "request.waits",

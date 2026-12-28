@@ -153,7 +153,7 @@ def test_the_bound_is_taken_while_it_is_younger_than_that(tmp_path, repository, 
     assert note(tmp_path).startswith(
         "- : to update from v3; the bound decided: no release from v3 on was published 30 days ago"
     )
-    assert "oldest-release.sh" in note(tmp_path)
+    assert "ops/update-steps.txt" in note(tmp_path)
     assert "the bound decided" in (tmp_path / "said").read_text()
 
 
@@ -174,7 +174,7 @@ def test_the_bound_itself_when_old_enough_is_an_ordinary_choice(tmp_path, reposi
 @pytest.mark.parametrize(
     ("releases", "bound", "said"),
     [
-        ([release("v1", 90)], "v2", "v2 (oldest-release.sh), is not published"),
+        ([release("v1", 90)], "v2", "v2 (ops/update-steps.txt), is not published"),
         ([release("v1", 90), release("v2", 80, draft=True)], "v2", "is not published"),
         ([release("v1", 90), release("aside", 80)], "aside", "is not an ancestor"),
         ([release("v1", 90), release("gone", 80)], "gone", "is not an ancestor"),
@@ -220,13 +220,34 @@ def test_without_any_such_release_the_choice_fails(tmp_path, repository):
     assert tag is None
 
 
-def test_the_part_on_an_older_release_asks_for_30_days_and_the_tracked_bound():
-    part = (SERVER / "16-from-older-release.sh").read_text(encoding="utf-8")
-    bound = (SERVER / "oldest-release.sh").read_text(encoding="utf-8")
+def bound_of(published: Path) -> str:
+    said = subprocess.run(
+        ["bash", "-c", f"set -euo pipefail; . '{published}'; echo \"${{OLDEST_DIRECT_RELEASE}}\""],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return said.stdout.strip()
 
+
+def test_the_part_on_an_older_release_asks_for_30_days_and_the_tracked_bound(tmp_path):
+    """The bound is the newest release that must not be jumped over, from the servers' own list."""
+    part = (SERVER / "16-from-older-release.sh").read_text(encoding="utf-8")
     assert '\nupdate_from_the_published_release 30 "${OLDEST_DIRECT_RELEASE}"\n' in part
-    assert re.search(r"^OLDEST_DIRECT_RELEASE=v\d{4}\.\d\d\.\d\d\.\d+$", bound, re.M)
-    assert "Move it up only in a pull request that says why" in bound
+
+    listed = SERVER.parents[1] / "ops" / "update-steps.txt"
+    assert re.fullmatch(r"v\d{4}\.\d\d\.\d\d\.\d+", bound_of(SERVER / "published.sh"))
+    last = listed.read_text(encoding="utf-8").splitlines()[-1]
+    assert last.startswith(f"{bound_of(SERVER / 'published.sh')} ")
+
+    copy = tmp_path / "tests" / "server" / "published.sh"
+    copy.parent.mkdir(parents=True)
+    shutil.copy(SERVER / "published.sh", copy)
+    (tmp_path / "ops").mkdir()
+    (tmp_path / "ops" / "update-steps.txt").write_text(
+        "# v2026.12.31.1 a comment\nv2026.12.21.4 One.\nv2026.12.30.2 Another, after v1.\n"
+    )
+    assert bound_of(copy) == "v2026.12.30.2"
 
 
 @pytest.mark.parametrize("installed", [True, False])

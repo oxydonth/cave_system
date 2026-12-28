@@ -3,7 +3,8 @@
 Concept section 9, in this order, holding the lock of section 4.5:
 
 1. Fetch the tags and find a release newer than the installed one, skipping one that failed
-   before unless ``--force``.
+   before unless ``--force``, and never past one that must not be jumped over
+   (``_releases.STEPS_FILE``), which is installed first, alone.
 2. **Before anything is touched:** Docker must say what runs, and the stack must not be stopped on
    purpose; the checkout must have no local changes; there must be room for the snapshot. The new
    release is exported into ``CAVE_DATA/.cave/ops/tmp/release``, its images are pulled, and the
@@ -906,13 +907,21 @@ def judge_release(ctx: Context, request: button.Request) -> None:
             raise button.Refused("its release failed before and is skipped", **known)
         newer = button.newer_on_main(ctx, _server.git, installed)
         listed = [version.tag for version in newer]
+        reachable = button.reachable(ctx, _server.git, newer, installed)
     except CaveError:
         raise button.Refused(
             "its release could not be compared with the releases listed here", **known
         ) from None
     if release not in listed:
         raise button.Refused("its release is not a release on main that is listed here", **known)
-    chosen = _releases.installable(newer, failed)
+    if release not in [version.tag for version in reachable]:
+        raise button.Refused("another release has to be installed before it", **known)
+    chosen = _releases.installable(reachable, failed)
+    if chosen is None and reachable[0] != newer[0]:
+        raise button.Refused(
+            "a release that must not be jumped over failed, and the installed one is not healthy",
+            **known,
+        )
     if chosen is None:
         raise button.Refused(
             "a newer release failed while the installed one was not healthy, so only one newer "
@@ -984,6 +993,8 @@ class _Update:
         self.args = args
         self.record = state.load(ctx)
         self.notes: list[Text] = []
+        self.step: Text | None = None
+        """What to say of the release that is installed first because none jumps over it."""
         self.cleanup: Callable[[], None] | None = None
         # What Home Assistant is told (concept section 4.6): the kind of this run, the request
         # that started it and the release it asked for, the stage and what is offered.
@@ -1157,13 +1168,14 @@ class _Update:
             merged = self.git_lines("tag", "--list", _releases.TAG_PATTERN, "--merged", "HEAD")
             installed = _releases.newest(merged, _releases.day(ctx.wall()))
             newer = self.newer_on_main(installed)
+            reachable = button.reachable(ctx, _server.git, newer, installed)
         except CaveError as error:
             return self.not_updated(
                 None, "fetch-failed", msg("update.list_failed", cause=worded(error))
             )
         if self.target is not None:
             self.judged = True
-            other = self.not_the_request(self.target, installed, newer)
+            other = self.not_the_request(self.target, installed, newer, reachable)
             if other is not None:
                 return self.not_updated(self.target, "not-the-request", other)
         if not newer:
@@ -1173,10 +1185,14 @@ class _Update:
             )
         # The newest release that has not failed before: one that failed is skipped, but a release
         # between it and the installed one is still installed. --force takes the newest.
-        chosen = _releases.installable(newer, record.failed, force=args.force)
+        # None is past one that must not be jumped over; what comes after that one is left to the
+        # next run, which is the first with its code.
+        chosen = _releases.installable(reachable, record.failed, force=args.force)
+        step, newest = reachable[0], newer[0]
+        held = step != newest
         skipped = [
             version
-            for version in newer
+            for version in reachable
             if version.tag in record.failed and (chosen is None or version > chosen)
         ]
         said = "; ".join(
@@ -1185,12 +1201,19 @@ class _Update:
             for version in skipped
         )
         if chosen is None:
-            return self.no_op(
-                f"{said} and {'is' if len(skipped) == 1 else 'are'} skipped until a newer release "
-                "appears or `sudo ./cave update --force` is run.",
-                make_dashboard=True,
+            until = (
+                f" and {'is' if len(skipped) == 1 else 'are'} skipped until a newer release "
+                "appears or `sudo ./cave update --force` is run."
+                if not held
+                else f". {msg('update.step_failed', step=step, newest=newest)}."
             )
-        if skipped:
+            return self.no_op(f"{said}{until}", make_dashboard=True)
+        if skipped and held:
+            versions = ", ".join(str(version) for version in skipped)
+            note = msg("update.step_skipped", versions=versions, chosen=chosen, step=step)
+            ctx.say(f"{said}: skipped. {note}.")
+            self.notes.append(note)
+        elif skipped:
             ctx.say(f"{said}: skipped. {chosen} is the newest release that has not failed.")
             self.notes.append(
                 msg(
@@ -1199,6 +1222,9 @@ class _Update:
                     chosen=chosen,
                 )
             )
+        elif held:
+            self.step = msg("update.step", step=step, newest=newest)
+            ctx.say(f"{self.step}.")
         return self.install(chosen.tag)
 
     def newer_on_main(self, installed: _releases.Version | None) -> list[_releases.Version]:
@@ -1216,13 +1242,17 @@ class _Update:
         )
 
     def not_the_request(
-        self, target: str, installed: _releases.Version | None, newer: list[_releases.Version]
+        self,
+        target: str,
+        installed: _releases.Version | None,
+        newer: list[_releases.Version],
+        reachable: list[_releases.Version],
     ) -> Text | None:
         """Why the release a request names is not the one this run would install, or ``None``
         when it is (concept section 4.6, step 5). The request's release is only compared with
         the releases listed here; it is never passed to a command."""
         failed = self.record.failed
-        chosen = _releases.installable(newer, failed)
+        chosen = _releases.installable(reachable, failed)
         if chosen is not None and chosen.tag == target:
             return None
         listed = [version.tag for version in newer]
@@ -1234,8 +1264,10 @@ class _Update:
             )
         if target not in listed:
             return msg("request.not_listed", target=target, installed=installed or msg("checkout"))
+        if target not in [version.tag for version in reachable]:
+            return msg("request.step", target=target, step=reachable[0])
         if chosen is None:
-            return msg("request.waits", target=target, failed=newer[0])
+            return msg("request.waits", target=target, failed=reachable[0])
         return msg("request.newer", target=target, chosen=chosen)
 
     # ---------------------------------------------------------------- before anything is touched
@@ -1340,7 +1372,11 @@ class _Update:
             return self.no_way_back(msg("back.not_older", release=tag))
         snapshot = state.snapshot_before(ctx, (commit, from_commit), f"{tag}-to-{from_label}")
         self.can_put_back = snapshot is not None
-        self.describe_way_back(tag, from_label, snapshot)
+        # Of a step that was never tried, there is nothing to say: the next update installs it.
+        step = button.next_step(ctx, _server.git, commit)
+        if step is not None and step[0].tag not in {*known, *self.record.failed}:
+            step = None
+        self.describe_way_back(tag, from_label, snapshot, step)
         if choice is None:
             ctx.say("Nothing was changed. Choose one of the two, or stay on this release.")
             return OK
@@ -1365,13 +1401,24 @@ class _Update:
         self.leaves = known or [from_label]
         return self.switch(tag, commit, from_commit, from_label)
 
-    def describe_way_back(self, tag: str, from_label: str, snapshot: str | None) -> None:
+    def describe_way_back(
+        self,
+        tag: str,
+        from_label: str,
+        snapshot: str | None,
+        step: tuple[_releases.Version, _releases.Version] | None,
+    ) -> None:
         """What going back does and what each choice about the state means, before anything."""
         ctx = self.ctx
+        until = (
+            " until a newer one appears."
+            if step is None
+            else f". {msg('update.step_failed', step=step[0], newest=step[1])}."
+        )
         ctx.say(
             f"{from_label} is installed; the update came from {tag}. Going back stops the whole "
             f"stack for a few minutes and starts it with {tag}. {from_label} and the releases "
-            "between them are then skipped until a newer one appears."
+            f"between them are then skipped{until}"
         )
         ctx.say(
             "  sudo ./cave update --back --state keep\n"
@@ -2696,6 +2743,15 @@ class _Update:
             raise CaveError("internal error: no update in flight")
         return self.record.switch
 
+    def step_note(self) -> Text | None:
+        """What a release that no update jumps over changes about the next one. Of one that failed
+        or was left, whichever run finds it: what the message says of a failed release, that a
+        newer one ends the wait, is not so for it."""
+        step = button.next_step(self.ctx, _server.git) if self.record.failed else None
+        if step is not None and step[0].tag in self.record.failed:
+            return msg("update.step_failed", step=step[0], newest=step[1])
+        return self.step
+
     def conclude(
         self, tag: str | None, outcome: str, status: int, message: Text, keep_switch: bool = False
     ) -> int:
@@ -2704,8 +2760,10 @@ class _Update:
             keep_switch = True  # nothing was switched since: it is still to be finished
         if not keep_switch:
             record.switch = None
-        if self.notes:
-            message = join([message, msg("update.note", notes=join(self.notes, "; "))])
+        step = self.step_note()
+        notes = self.notes if step is None else [*self.notes, step]
+        if notes:
+            message = join([message, msg("update.note", notes=join(notes, "; "))])
         try:
             state.prune_snapshots(self.ctx)  # after every outcome, the newest two are kept
         except OSError as error:

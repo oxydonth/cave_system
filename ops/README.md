@@ -156,7 +156,8 @@ second place: every deletion of an archive is there, `rotate` and `make_room`, b
 `ctx.host` whether unattended-upgrades is switched on, its last finished run and a pending reboot,
 on Debian or Raspberry Pi OS run by systemd only; `describe` is the line of `status` and `watch`,
 `stuck` the watch's alerts after three days) and
-`commands/_releases.py` (release tags; also run by the pipeline's release job) and
+`commands/_releases.py` (release tags, which release an update installs, and those it must not jump
+over, `ops/update-steps.txt`; also run by the pipeline's release job) and
 `commands/_images.py` (removing the images of releases no longer needed, at the end of an update
 run) and `commands/_update_button.py` (the Install button in Home Assistant, concept section 4.6:
 its two directories and how root puts them right without following a link, the release file and
