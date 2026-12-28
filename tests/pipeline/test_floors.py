@@ -31,6 +31,12 @@ one(True)
 """
 
 
+@pytest.fixture(autouse=True)
+def _own_data_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pipeline names the file of the part that runs these tests; it is not theirs."""
+    monkeypatch.delenv("COVERAGE_FILE", raising=False)
+
+
 @pytest.fixture(scope="module")
 def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("floors")
