@@ -46,11 +46,11 @@ check "a lock holder whose process started before its name was written is named"
   contains '^Running now: +`cave update` \(pid [0-9]+, since [0-9-]+ [0-9:]+\)$' hold_the_lock now
 check "the service user can apply once the holder has ended" exits 0 cave apply
 
-# Every alert of the rehearsal so far, in order: those of update, restore and backup, from the parts
-# update-broken, restore, power-cut and update-button: a reworded or an added alert of those
-# commands fails this check. The part watch, on a machine of its own, checks its own two; the next
-# part here, repair, that nothing came in between (the count remembered below).
-check "every alert of the rehearsal so far, in order" \
+# Every alert of this machine so far, in order: those of update, restore and backup, from the parts
+# update-broken, restore and power-cut: a reworded or an added alert of those commands fails this
+# check. The part repair has the same check at the end of its machine, the part watch checks its own
+# two, and the next part here, offsite, that nothing came in between (the count remembered below).
+check "every alert of this machine so far, in order" \
   equals "$(printf '%s\n' \
     "cave-server: update rolled back (token: true)" \
     "cave-server: restore stopped half-way (token: true)" \
@@ -59,14 +59,12 @@ check "every alert of the rehearsal so far, in order" \
     "cave-server: healthy again (token: true)" \
     "cave-server: restored stack not healthy (token: true)" \
     "cave-server: healthy again (token: true)" \
-    "cave-server: update rolled back (token: true)" \
-    "cave-server: update rolled back (token: true)" \
     "cave-server: update rolled back (token: true)")" \
   alert_titles_after 0
 remember alerts-after-down-up "$(alert_count)"
 # After the installs, the rollbacks and the restores: images named by their tag beside those pinned
-# by digest, and the whole journal of the parts so far. The part watch looks at both on its own
-# machine, which has only what the installation left.
+# by digest, and the whole journal of the parts so far. The parts repair and watch look at both on
+# their own machines.
 check "docker image ls --digests prints one line per repository and tag, digest last (6.8)" \
   image_listing_as_documented
 check "the alert URL's token is in no journal" equals 0 token_in_the_journal

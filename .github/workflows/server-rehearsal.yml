@@ -9,13 +9,21 @@ name: Server rehearsal
 # receiver, the encrypted copy of the backups outside the home, and an update from the newest
 # release published on GitHub to the commit under test.
 #
-# Two such machines, each on a runner of its own, side by side:
+# Three such machines, each on a runner of its own, side by side (work package 117). Each begins
+# with the same setup, provisioning and install:
 #
-# - main: every part but the watch, in the order written. They stay together, because each stands
-#   on what the ones before left: a restore of the state an update made, a reboot after it, the
-#   list of every alert so far, the archives of the backups;
-# - watch: the same setup (provisioning and install), then the part "watch", which waits about 26
-#   minutes in real time and needs nothing else of the others.
+# - updates: the backup, the updates, the restores, the reboots and the power cuts, in the order
+#   written. They stay together, because each stands on what the ones before left: a restore of the
+#   state an update made, a reboot after it, the list of every alert so far, the archives of the
+#   backups. Then the parts that take such a home as they find it: down-up, offsite, from-release;
+# - button: the update in Home Assistant, and the release that stops working later, which goes
+#   back over the releases that the button tried. The part "used-home" before them makes the
+#   home they start from: updated, moved by a restore, with a failed release behind it;
+# - watch: the part "watch", which waits about 26 minutes in real time and needs nothing else of
+#   the others.
+#
+# The steps that every machine has are written once, in the job `updates`, and named (`&name`); the
+# other jobs repeat them by that name (`*name`), and each still shows every step.
 #
 # One step per part (tests/server/NN-*.sh). A failed check is recorded and the part goes on; a
 # failed step stops its part and the parts after it on that machine. The last steps write the
@@ -51,8 +59,8 @@ on:
         description: >-
           The last part to run, for developing the rehearsal part by part (runner, machine,
           provision, install, backup, update, update-broken, restore, reboot, unplugged, power-cut,
-          update-button, down-up, watch, repair, offsite, from-release, from-older-release), or
-          "all"
+          used-home, update-button, down-up, watch, repair, offsite, from-release,
+          from-older-release), or "all"
         default: all
       older:
         description: >-
@@ -148,46 +156,53 @@ jobs:
           [ -z "${skip}" ] || echo "The part watch is skipped: ${skip}."
           echo "skip=${skip}" >> "${GITHUB_OUTPUT}"
 
-  main:
-    name: every part but the watch
+  updates:
+    name: updates and restores
     runs-on: ubuntu-24.04
-    # About 44 minutes, longer with the part from-older-release (docs/operations.md). The limit is
-    # the same for both machines: REHEARSAL_LONGEST in tests/server/lib.sh, which keeps the nightly
-    # timers away from the run.
+    # About 26 minutes, two or three more with the part from-older-release (docs/operations.md). The
+    # limit is the same for every machine: REHEARSAL_LONGEST in tests/server/lib.sh, which keeps the
+    # nightly timers away from the run.
     timeout-minutes: 90
-    permissions:
+    permissions: &permissions
       contents: read
       # Pulls from ghcr.io, logged in with the job's token (part install).
       packages: read
-    outputs:
+    outputs: &outputs
       # The outcome of each part, for tests/server/verdict.py.
       parts: ${{ steps.summary.outputs.parts }}
     env:
       REHEARSAL_DIR: /mnt/rehearsal
       REHEARSAL_PARTS: ${{ inputs.parts || 'all' }}
-      REHEARSAL_MACHINE: every part but the watch
+      REHEARSAL_MACHINE: updates and restores
+      REHEARSAL_LOGS: server-rehearsal-logs-updates
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The whole history: tests/server/releases.sh bundles the commit under test with it.
           fetch-depth: 0
 
-      - name: Room for the machine on the runner's large disk
+      - &room
+        name: Room for the machine on the runner's large disk
         run: sudo install -d -o "$(id -u)" -g "$(id -g)" "${REHEARSAL_DIR}"
 
-      - name: "Part runner: KVM, CPUs, memory, disk"
+      - &runner
+        name: "Part runner: KVM, CPUs, memory, disk"
         run: tests/server/00-runner.sh
 
-      - name: "Part machine: Debian 13 from its cloud image"
+      - &machine
+        name: "Part machine: Debian 13 from its cloud image"
         if: ${{ !cancelled() }}
         run: tests/server/01-machine.sh
 
-      - name: "Part provision: provision-host.sh, the clone, the timers"
+      - &provision
+        name: "Part provision: provision-host.sh, the clone, the timers"
         if: ${{ !cancelled() }}
         run: tests/server/02-provision.sh
 
-      - name: "Part install: init, check, up, bootstrap, apply"
+      - &install
+        name: "Part install: init, check, up, bootstrap, apply"
         if: ${{ !cancelled() }}
         env:
           # The machine's Docker logs in to ghcr.io with the job's token (tests/server/03-install.sh),
@@ -226,17 +241,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: tests/server/09-power-cut.sh
 
-      - name: "Part update-button: Install and the check in Home Assistant, forged requests, rollbacks"
-        if: ${{ !cancelled() }}
-        run: tests/server/10-update-button.sh
-
       - name: "Part down-up: stopped on purpose, started again; the lock's holder"
         if: ${{ !cancelled() }}
         run: tests/server/11-down-up.sh
-
-      - name: "Part repair: an installed release stops working: back, and repaired by a newer one"
-        if: ${{ !cancelled() }}
-        run: tests/server/13-repair.sh
 
       - name: "Part offsite: the encrypted copy outside the home, its test, and a restore from it"
         if: ${{ !cancelled() }}
@@ -259,22 +266,61 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tests/server/16-from-older-release.sh
 
-      - name: Summary
+      - &summary
+        name: Summary
         id: summary
         if: ${{ always() }}
         run: tests/server/summary.sh
 
-      - name: The machine's journals and console
+      - &journals
+        name: The machine's journals and console
         if: ${{ always() }}
         run: tests/server/collect.sh
 
-      - name: Keep the journals
+      - &artifact
+        name: Keep the journals
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: server-rehearsal-logs
+          name: ${{ env.REHEARSAL_LOGS }}
           path: /mnt/rehearsal/logs
           retention-days: 14
+
+  button:
+    name: the Install button and the repair
+    runs-on: ubuntu-24.04
+    # About 25 minutes.
+    timeout-minutes: 90
+    permissions: *permissions
+    outputs: *outputs
+    env:
+      REHEARSAL_DIR: /mnt/rehearsal
+      REHEARSAL_PARTS: ${{ inputs.parts || 'all' }}
+      REHEARSAL_MACHINE: the Install button and the repair
+      REHEARSAL_LOGS: server-rehearsal-logs-button
+    steps:
+      - *checkout
+      - *room
+      - *runner
+      - *machine
+      - *provision
+      - *install
+
+      - name: "Part used-home: a home with a past: options, an update, a restore elsewhere, a failed release"
+        if: ${{ !cancelled() }}
+        run: tests/server/09-used-home.sh
+
+      - name: "Part update-button: Install and the check in Home Assistant, forged requests, rollbacks"
+        if: ${{ !cancelled() }}
+        run: tests/server/10-update-button.sh
+
+      - name: "Part repair: an installed release stops working: back, and repaired by a newer one"
+        if: ${{ !cancelled() }}
+        run: tests/server/13-repair.sh
+
+      - *summary
+      - *journals
+      - *artifact
 
   watch:
     name: the watch
@@ -284,76 +330,35 @@ jobs:
     runs-on: ubuntu-24.04
     # About 30 to 36 minutes, 25 to 30 of them the part watch.
     timeout-minutes: 90
-    permissions:
-      contents: read
-      # Pulls from ghcr.io, logged in with the job's token (part install).
-      packages: read
-    outputs:
-      # The outcome of each part, for tests/server/verdict.py.
-      parts: ${{ steps.summary.outputs.parts }}
+    permissions: *permissions
+    outputs: *outputs
     env:
       REHEARSAL_DIR: /mnt/rehearsal
       REHEARSAL_PARTS: ${{ inputs.parts || 'all' }}
       REHEARSAL_MACHINE: the watch
+      REHEARSAL_LOGS: server-rehearsal-logs-watch
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # The whole history: tests/server/releases.sh bundles the commit under test with it.
-          fetch-depth: 0
-
-      - name: Room for the machine on the runner's large disk
-        run: sudo install -d -o "$(id -u)" -g "$(id -g)" "${REHEARSAL_DIR}"
-
-      - name: "Part runner: KVM, CPUs, memory, disk"
-        run: tests/server/00-runner.sh
-
-      - name: "Part machine: Debian 13 from its cloud image"
-        if: ${{ !cancelled() }}
-        run: tests/server/01-machine.sh
-
-      - name: "Part provision: provision-host.sh, the clone, the timers"
-        if: ${{ !cancelled() }}
-        run: tests/server/02-provision.sh
-
-      - name: "Part install: init, check, up, bootstrap, apply"
-        if: ${{ !cancelled() }}
-        env:
-          # The machine's Docker logs in to ghcr.io with the job's token (tests/server/03-install.sh),
-          # except for a pull request from a fork, whose pulls stay anonymous.
-          GHCR_TOKEN: >-
-            ${{ (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-            && github.token || '' }}
-        run: tests/server/03-install.sh
+      - *checkout
+      - *room
+      - *runner
+      - *machine
+      - *provision
+      - *install
 
       - name: "Part watch: an incident in real time, the alert, the all-clear"
         if: ${{ !cancelled() }}
         run: tests/server/12-watch.sh
 
-      - name: Summary
-        id: summary
-        if: ${{ always() }}
-        run: tests/server/summary.sh
-
-      - name: The machine's journals and console
-        if: ${{ always() }}
-        run: tests/server/collect.sh
-
-      - name: Keep the journals
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: server-rehearsal-logs-watch
-          path: /mnt/rehearsal/logs
-          retention-days: 14
+      - *summary
+      - *journals
+      - *artifact
 
   verdict:
     name: server rehearsal
     # The one check of this workflow, by its name (CLAUDE.md, docs/operations.md). Called from
     # ci.yml, a job that fails here fails the calling job, and the release waits for that one.
     if: always()
-    needs: [scope, main, watch]
+    needs: [scope, updates, button, watch]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:

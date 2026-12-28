@@ -13,8 +13,8 @@
 # release with its tag; the commit under test is then published on top of it, tagged by the
 # release job's planner, as the next release would be.
 #
-# It runs on the machine the other parts leave: the home's stack is stopped and its timers
-# with it, and the published release is installed beside it, in /opt/cave-published with the
+# It runs on the machine that the updates and restores leave: the home's stack is stopped and its
+# timers with it, and the published release is installed beside it, in /opt/cave-published with the
 # state in /var/lib/cave-published (install.md, steps 5 to 8: init, the pull, up, bootstrap),
 # where the timers' units, which name /opt/cave, never reach it. The home of the other parts
 # stays as it is, stopped.

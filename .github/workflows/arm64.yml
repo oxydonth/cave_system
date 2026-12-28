@@ -12,7 +12,7 @@ name: ARM64
 # - e2e: the jobs of e2e.yml, which the ordinary pipeline runs on x86-64, with the same steps on
 #   this runner: in one job the stack check, the simulator check, the broker's access control
 #   list, the cards alone in a browser and first-run setup, one after the other; beside it the
-#   scenarios on the demo in three parts side by side, the last one with the dashboard in a
+#   scenarios on the demo in parts side by side, the last one with the dashboard in a
 #   browser first; each container and image that runs, and every image pulled or built, asserted
 #   to be built for ARM64.
 # - summary: one check for the whole run, with what it does not cover and why, and how long the

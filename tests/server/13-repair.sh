@@ -28,30 +28,12 @@ part repair
 DATA=$(state_dir)
 FAULT=${DATA}/homeassistant/rehearsal-fault
 
-publish() {
-  local tag
-  tag=$(vm "sudo bash forge.sh publish r$1") || return 1
-  echo "release $1 is ${tag}"
-  remember "tag$1" "${tag}"
-}
-
-checkout() {
-  vm 'sudo -u cave git -C /opt/cave describe --tags --exact-match'
-}
-
 # The fault shows: its file is written and Home Assistant restarted; done when `cave status` says
 # that the heating did not start.
 the_fault_shows() {
   vm "sudo touch ${FAULT}" || return 1
   cave restart --no-wait homeassistant || return 1
   wait_until 240 5 contains 'config entry of cave_heating is setup_error' cave status
-}
-
-run_the_nightly_update() {
-  vm 'sudo systemctl start cave-update.service'
-  local status=$?
-  wait_until 600 2 vm '[ "$(systemctl show -p ActiveState --value cave-update.service)" != deactivating ]'
-  return "${status}"
 }
 
 journal_since() {
@@ -67,8 +49,8 @@ newest_snapshot() {
 }
 
 alerts_before=$(alert_count)
-check "no alert came between the part down-up and this part" \
-  equals "$(recall alerts-after-down-up)" echo "${alerts_before}"
+check "no alert came between the part update-button and this part" \
+  equals "$(recall alerts-after-update-button)" echo "${alerts_before}"
 before=$(checkout)
 
 # --- 0. The connection drops during the update to release 8
@@ -139,10 +121,11 @@ step "its fault shows at a restart of Home Assistant" the_fault_shows
 step "publish release 9b" publish 9b
 step "the allocators' receiver in the stack, not plugged in" \
   vm "sudo -u cave sed -i 's|^COMPOSE_PROFILES=.*|COMPOSE_PROFILES=radio|; s|^CAVE_WMBUS_RECEIVER=.*|CAVE_WMBUS_RECEIVER=im871a|; s|^CAVE_WMBUS_DEVICE=.*|CAVE_WMBUS_DEVICE=/dev/serial/by-id/not-there|' /opt/cave/.env"
-# The heating of release 9 does not become healthy: five minutes are enough for Home Assistant's
-# container to pass its own health check, without which it does not run again as it did.
+# The heating of release 9 does not become healthy, so the way back waits its whole --timeout. Two
+# minutes are enough for Home Assistant's container to pass its own health check (it takes 10 to 14
+# seconds here), without which it does not run again as it did; what comes after that shows nothing.
 check "sudo ./cave update, by hand, exits 2" exits 2 vm \
-  'cd /opt/cave && sudo ./cave update --timeout 300 > ~/not-repaired.log 2>&1; status=$?; cat ~/not-repaired.log; exit $status'
+  'cd /opt/cave && sudo ./cave update --timeout 120 > ~/not-repaired.log 2>&1; status=$?; cat ~/not-repaired.log; exit $status'
 check "it says that release 9 runs again as it did" \
   contains "The release before it, $(recall tag9), was not healthy either and runs again as it did" \
   vm 'cat ~/not-repaired.log'
@@ -194,5 +177,16 @@ step "the file is removed" vm "sudo rm ${FAULT}"
 check "the service user can apply" exits 0 cave apply
 check "the only alert is that of the repair that failed" \
   equals "cave-server: an update did not repair the stack (token: true)" alert_titles_after "${alerts_before}"
-# The next part, offsite, checks that nothing came in between.
-remember alerts-after-repair "$(alert_count)"
+# The last part of its machine: every alert of it, in order, from the parts used-home, update-button
+# and this one, as the part down-up has it for the machine of the updates and restores; and what
+# the installs and rollbacks of these parts left of images and in the whole journal.
+check "every alert of this machine, in order" \
+  equals "$(printf '%s\n' \
+    "cave-server: update rolled back (token: true)" \
+    "cave-server: update rolled back (token: true)" \
+    "cave-server: update rolled back (token: true)" \
+    "cave-server: an update did not repair the stack (token: true)")" \
+  alert_titles_after 0
+check "docker image ls --digests prints one line per repository and tag, digest last (6.8)" \
+  image_listing_as_documented
+check "the alert URL's token is in no journal" equals 0 token_in_the_journal

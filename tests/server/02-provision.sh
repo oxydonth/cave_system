@@ -26,13 +26,6 @@ make_the_releases() {
     vm 'sudo bash forge.sh setup releases.bundle'
 }
 
-publish_release_1() {
-  local tag
-  tag=$(vm 'sudo bash forge.sh publish r1') || return 1
-  echo "release 1 is ${tag}"
-  remember tag1 "${tag}"
-}
-
 # The timers that systemd lists with a time for their next run; the listing goes to the log.
 timers_with_a_next_run() {
   vm "systemctl list-timers --all 'cave-*' >&2
@@ -177,7 +170,7 @@ check "/var/backups/cave is the service user's, mode 750" \
   equals "cave:cave 750" owner_mode /var/backups/cave
 
 step "the stand-in for GitHub, with the releases made from the commit under test" make_the_releases
-step "publish release 1, the commit under test" publish_release_1
+step "publish release 1, the commit under test" publish 1
 # docs/install.md, step 4, for a public repository: no key, the clone goes over the network.
 step "clone into the empty /opt/cave as the service user" \
   vm 'sudo -u cave -H git clone git://127.0.0.1/cave_system.git /opt/cave'

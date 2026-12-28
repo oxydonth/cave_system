@@ -22,25 +22,8 @@ part update
 
 STATUS=/var/lib/cave/.cave/update/status
 
-# publish NAME: publish release NAME of releases.sh, and remember its tag as tag-NAME.
-publish() {
-  local tag
-  tag=$(vm "sudo bash forge.sh publish $1") || return 1
-  echo "release $1 is ${tag}"
-  remember "tag-$1" "${tag}"
-}
-
 machine_time() {
   vm 'date +%s'
-}
-
-# The unit is a oneshot with ExecStopPost: `systemctl start` returns once cave update has ended,
-# and the recovery after it may still be running. Wait for the unit to be inactive again.
-run_the_nightly_update() {
-  vm 'sudo systemctl start cave-update.service'
-  local status=$?
-  wait_until 600 2 vm '[ "$(systemctl show -p ActiveState --value cave-update.service)" != deactivating ]'
-  return "${status}"
 }
 
 update_journal() {
@@ -121,7 +104,7 @@ alerts_before=$(alert_count)
 step "the release check's timer paused" pause_the_release_check
 
 # --- 1. A release that changes nothing a service runs
-step "publish release 1n: a document only" publish r1n
+step "publish release 1n: a document only" publish 1n
 step "the release check, as the service user" cave update --check
 check "the release file says that installing it restarts nothing" equals "[]" restarts_offered
 step "note Home Assistant's container" remember ha-before-1n "$(container homeassistant)"
@@ -130,7 +113,7 @@ started_1n=$(machine_time)
 step "start cave-update.service, as its timer does" run_the_nightly_update
 check "the unit ran and exited 0" equals "success 0" unit_outcome cave-update.service
 check "the journal says: Installed release 1n, nothing restarted, no snapshot needed" \
-  contains "^Installed $(recall tag-r1n) \(was $(recall tag1)\); the stack is healthy\. Nothing was restarted: the release changes nothing a service runs, so Home Assistant kept running, and no snapshot was needed\.\$" \
+  contains "^Installed $(recall tag1n) \(was $(recall tag1)\); the stack is healthy\. Nothing was restarted: the release changes nothing a service runs, so Home Assistant kept running, and no snapshot was needed\.\$" \
   update_journal
 check "Home Assistant kept running in the same container" \
   equals "$(recall ha-before-1n)" container homeassistant
@@ -138,11 +121,11 @@ check "the broker kept running in the same container" \
   equals "$(recall broker-before-1n)" container mosquitto
 check "no snapshot was taken" equals "" snapshots
 check "the record says it restarted nothing" equals "[]" restarted_recorded
-check "cave status names release 1n" contains "^Release: +$(recall tag-r1n)\$" cave status
+check "cave status names release 1n" contains "^Release: +$(recall tag1n)\$" cave status
 step "how long Home Assistant was away" away_for "${started_1n}"
 
 # --- 2. A release that changes only what Home Assistant runs
-step "publish release 1h: a comment in Home Assistant's configuration" publish r1h
+step "publish release 1h: a comment in Home Assistant's configuration" publish 1h
 step "the release check, as the service user" cave update --check
 check "the release file says that installing it restarts Home Assistant alone" \
   equals '["homeassistant"]' restarts_offered
@@ -152,21 +135,20 @@ started_1h=$(machine_time)
 step "start cave-update.service, as its timer does" run_the_nightly_update
 check "the unit ran and exited 0" equals "success 0" unit_outcome cave-update.service
 check "the journal says: Installed release 1h, only Home Assistant restarted" \
-  contains "^Installed $(recall tag-r1h) \(was $(recall tag-r1n)\); the stack is healthy\. Only homeassistant restarted, the other services kept running" \
+  contains "^Installed $(recall tag1h) \(was $(recall tag1n)\); the stack is healthy\. Only homeassistant restarted, the other services kept running" \
   update_journal
 check "Home Assistant runs in a new container" \
   lacks "$(recall ha-before-1h)" container homeassistant
 check "the broker kept running in the same container" \
   equals "$(recall broker-before-1h)" container mosquitto
 check "the snapshot holds Home Assistant's state alone" \
-  equals '["homeassistant"]' snapshot_entries "0001-$(recall tag-r1n)-to-$(recall tag-r1h)"
+  equals '["homeassistant"]' snapshot_entries "0001-$(recall tag1n)-to-$(recall tag1h)"
 check "the record says it restarted Home Assistant alone" \
   equals '["homeassistant"]' restarted_recorded
 step "how long Home Assistant was away" away_for "${started_1h}"
 
 # --- 3. A release that changes what every service runs
-step "publish release 2: main moves on, the release job tags it" publish r2
-remember tag2 "$(recall tag-r2)"
+step "publish release 2: main moves on, the release job tags it" publish 2
 check "cave status, before the update, does not know release 2 yet (it does not fetch)" \
   lacks "$(recall tag2)" cave status
 check "the dashboard is the one release 1 made (apply, part install)" \
@@ -179,7 +161,7 @@ started_2=$(machine_time)
 step "start cave-update.service, as its timer does" run_the_nightly_update
 check "the unit ran and exited 0" equals "success 0" unit_outcome cave-update.service
 check "the journal says: Installed release 2 (was release 1h)" \
-  contains "^Installed $(recall tag2) \(was $(recall tag-r1h)\); the stack is healthy\. The snapshot of the state from before the update is kept as " \
+  contains "^Installed $(recall tag2) \(was $(recall tag1h)\); the stack is healthy\. The snapshot of the state from before the update is kept as " \
   update_journal
 check "the dashboard is release 2's: the update made it with release 2's generator" \
   contains '^# Rehearsal release 2\.$' dashboard_head
@@ -194,16 +176,16 @@ check "the recovery after the run (ExecStopPost) found nothing to recover" \
 check "the fetch as the service user, started by root, left no message about /root (6.1)" \
   lacks '/root' update_journal
 check "cave status: release 2 installed, healthy, the update's result" \
-  contains "^Last update: .*Installed $(recall tag2) \(was $(recall tag-r1h)\)" cave status
+  contains "^Last update: .*Installed $(recall tag2) \(was $(recall tag1h)\)" cave status
 check "cave status exits 0 and names release 2" contains "^Release: +$(recall tag2)\$" cave status
 check "the broker runs release 2's image" equals "$(broker_tag_of "$(recall tag2)")" broker_image
 check "release 1's broker image is kept as the previous release's" \
-  equals "$(printf '%s\n' "$(broker_tag_of "$(recall tag-r1h)")" "$(broker_tag_of "$(recall tag2)")" | sort | xargs)" \
+  equals "$(printf '%s\n' "$(broker_tag_of "$(recall tag1h)")" "$(broker_tag_of "$(recall tag2)")" | sort | xargs)" \
   broker_images
 check "the update record names release 1h as the previous release" \
-  equals "$(recall tag-r1h)" previous_release
+  equals "$(recall tag1h)" previous_release
 check "the snapshots of both restarts are kept; the one of release 2 holds every entry" \
-  equals "0001-$(recall tag-r1n)-to-$(recall tag-r1h) 0002-$(recall tag-r1h)-to-$(recall tag2)" \
+  equals "0001-$(recall tag1n)-to-$(recall tag1h) 0002-$(recall tag1h)-to-$(recall tag2)" \
   snapshots
 check "the record says it restarted both services" \
   equals '["homeassistant","mosquitto"]' restarted_recorded

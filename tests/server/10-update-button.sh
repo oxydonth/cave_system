@@ -3,8 +3,9 @@
 # Part "update-button": the update in Home Assistant (docs/operations.md, "The Install button in
 # Home Assistant"; concept section 4.6). Home Assistant is asked as an owner's browser asks it,
 # over its API with the script token, an administrator's (tests/server/ha.py, run in its
-# container). At the start release 2 runs and releases 3 and 4 have failed; CAVE_AUTO_UPDATE is 0
-# throughout, so that only the button installs.
+# container). At the start release 2 runs on a restored state directory, release 4 has failed and
+# release 3 was never tried (part used-home); CAVE_AUTO_UPDATE is 0 throughout, so that only the
+# button installs.
 #
 # 1. The button not set up, as after the first update to this release: the units missing, the two
 #    directories made by Docker as root's. Home Assistant says so and writes nothing; the nightly
@@ -45,13 +46,6 @@ MARKER=forged-content-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 # --------------------------------------------------------------------------------- the machine
 machine_time() {
   vm 'date +%s'
-}
-
-publish() {
-  local tag
-  tag=$(vm "sudo bash forge.sh publish r$1") || return 1
-  echo "release $1 is ${tag}"
-  remember "tag$1" "${tag}"
 }
 
 # set_auto_update VALUE: CAVE_AUTO_UPDATE in .env, as the service user, who owns it.
@@ -132,10 +126,6 @@ request_journal() {
 runs_after_a_while() {
   sleep 15
   runs_since "$@"
-}
-
-checkout() {
-  vm 'sudo -u cave git -C /opt/cave describe --tags --exact-match'
 }
 
 # What the release file says installing the offered release restarts, as compact JSON.
@@ -425,8 +415,9 @@ check "with notes that name it and the installed release 2" \
 check "and its commits, each after the release that brought it" \
   contains "^- $(recall tag5): Rehearsal release 5: release 2 and a file of its own, for the Install button\$" \
   ha notes
-check "the failed releases 3 and 4 in between included" \
+check "release 3 in between, which was never installed, included" \
   contains "^- $(recall tag3): Rehearsal release 3: " ha notes
+check "and release 4, which failed" contains "^- $(recall tag4): Rehearsal release 4: " ha notes
 check "the release file says that installing release 5 restarts nothing (work package 47)" \
   equals "[]" restarts_offered
 check "the dialog's summary says so beforehand" \
@@ -656,3 +647,5 @@ check "and its summary says so" \
 step "CAVE_AUTO_UPDATE in .env as it was" set_auto_update "$(recall auto-update)"
 check "cave status exits 0" exits 0 cave status
 check "the service user can apply" exits 0 cave apply
+# The next part, repair, checks that nothing came in between.
+remember alerts-after-update-button "$(alert_count)"

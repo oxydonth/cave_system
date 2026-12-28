@@ -6,15 +6,11 @@
 #
 # First, every optional file is put beside heating.yaml and applied (options.sh): the backup holds
 # them, and the updates and restores of the parts after this one have to leave them in effect. Here
-# and not in the part "install", which the watch's machine runs too.
+# and not in the part "install", which every machine runs.
 
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/options.sh"
 part backup
-
-newest_archive() {
-  vm 'sudo ls /var/backups/cave' | grep -E '^cave-backup-[0-9]{8}T[0-9]{6}Z\.tar\.gz$' | tail -n 1
-}
 
 remember_the_archive() {
   local name

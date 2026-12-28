@@ -75,10 +75,12 @@ part() {
   fi
 }
 
-# The parts, in the order of their scripts. The workflow runs them on two machines side by side:
-# the part "watch" on one of its own, every other part on the other. The setup parts make the
-# machine and install the system on it, so they run on both. verdict.py reads both lists.
-PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot unplugged power-cut update-button down-up watch repair offsite from-release from-older-release"
+# The parts, in the order of their scripts. The workflow runs them on several machines side by side
+# (server-rehearsal.yml says which on which), each machine its own in this order. The setup parts
+# make the machine and install the system on it, so they run on every one. verdict.py reads both
+# lists. What a part needs of an earlier one, its own machine has to make: test_machines.py holds
+# what is remembered (below) to that.
+PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot unplugged power-cut used-home update-button down-up watch repair offsite from-release from-older-release"
 # shellcheck disable=SC2034 # read by verdict.py
 SETUP_PARTS="runner machine provision install"
 # The parts that run only when asked for: REHEARSAL_OLDER is "true" in the weekly run and in a run
@@ -264,7 +266,7 @@ exits() {
 
 # ------------------------------------------------------------------------------ the machine
 # The longest a machine of the rehearsal can run, in seconds: the timeout-minutes of its job in
-# server-rehearsal.yml, the same for both (test_lib.py holds them together).
+# server-rehearsal.yml, the same for each (test_lib.py holds them together).
 # shellcheck disable=SC2034 # used by the parts
 REHEARSAL_LONGEST=$((90 * 60))
 
@@ -424,6 +426,36 @@ print(applied, sum(e[\"platform\"] == \"cave_laundry\" for e in entities))
 # head_commit: the commit checked out in /opt/cave.
 head_commit() {
   vm 'sudo -u cave git -C /opt/cave rev-parse HEAD'
+}
+
+# checkout: the release checked out in /opt/cave, by its tag; fails on a commit without one.
+checkout() {
+  vm 'sudo -u cave git -C /opt/cave describe --tags --exact-match'
+}
+
+# publish NUMBER: publish release NUMBER of releases.sh (1, 1n, 2, ...) and remember its tag as
+# tagNUMBER.
+publish() {
+  local tag
+  tag=$(vm "sudo bash forge.sh publish r$1") || return 1
+  echo "release $1 is ${tag}"
+  remember "tag$1" "${tag}"
+}
+
+# run_the_nightly_update: start cave-update.service as its timer does. The unit is a oneshot with
+# ExecStopPost: `systemctl start` returns once cave update has ended, and the recovery after it may
+# still be running. Wait for the unit to be inactive again.
+run_the_nightly_update() {
+  vm 'sudo systemctl start cave-update.service'
+  local status=$?
+  # shellcheck disable=SC2016 # the command expands in the machine
+  wait_until 600 2 vm '[ "$(systemctl show -p ActiveState --value cave-update.service)" != deactivating ]'
+  return "${status}"
+}
+
+# newest_archive: the name of the newest backup.
+newest_archive() {
+  vm 'sudo ls /var/backups/cave' | grep -E '^cave-backup-[0-9]{8}T[0-9]{6}Z\.tar\.gz$' | tail -n 1
 }
 
 # broker_tag_of RELEASE: the broker image that the release's compose.yaml names, as

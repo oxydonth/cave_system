@@ -22,8 +22,8 @@
 #       the same way, at the same point, only sooner
 #   r4  r2's Compose file again, plus a file that only this release has and a comment line of its
 #       own in homeassistant/configuration.yaml: a healthy release that restarts Home Assistant
-#       alone, for the switch that the power cut interrupts, whose way back has to remove that
-#       file
+#       alone, for the switch that the power cut interrupts, and the one that used-home stops,
+#       whose way back has to remove that file
 #   r5  r2's Compose file and configuration.yaml, and a file of its own instead of r4's: the
 #       healthy release that the Install button in Home Assistant installs (part update-button),
 #       which changes nothing a service runs, so Home Assistant keeps running
