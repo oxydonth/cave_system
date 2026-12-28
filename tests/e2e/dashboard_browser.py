@@ -108,6 +108,8 @@ CARD_ELEMENTS = {
     "statistic": "hui-statistic-card",
     "custom:cave-plan-card": "cave-plan-card",
     "map": "hui-map-card",
+    "todo-list": "hui-todo-list-card",
+    "calendar": "hui-calendar-card",
 }
 
 #: How long to wait for the page to render. The demo is idle when this runs, so a dashboard
