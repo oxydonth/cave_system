@@ -1032,6 +1032,9 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
 
     name = "the question about a new phone"
     key = "guest_devices"
+    # Which phones were here, and the secret of their hashes.
+    shows = None
+    words = "failing_new_phone"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -1130,7 +1133,7 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
             """Removed before it went: then it does not go."""
             return self.instance is devices and devices.until == until
 
-        host.send_guest(outcome.message, devices.sent_to, still)
+        host.send(outcome.message, devices.sent_to, still=still)
 
 
 def offers_on_our_way(config: HeatingConfig) -> bool:

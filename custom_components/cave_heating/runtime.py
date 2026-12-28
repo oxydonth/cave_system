@@ -2595,14 +2595,6 @@ class HeatingRuntime:
             _LOGGER.info("A button of a notification was pressed on the phone")
             self._evaluate()
 
-    # --- Concept section 5.19: guest mode ---------------------------------------------------------
-
-    def send_guest(
-        self, message: Message, recipients: Sequence[str], still: Callable[[], bool]
-    ) -> None:
-        """Guest mode's message, sent as the leaving note."""
-        self.send(message, recipients, still=still)
-
     # --- What a feature tells (work package 118) -------------------------------------------------
 
     def send(
