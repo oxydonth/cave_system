@@ -349,6 +349,34 @@ BRANCH = "{% if season == 'frozen' %}It is frozen.{% endif %}\n{{ ns.lines"
                 ("_OUTLOOK_TEMPLATE", "cave_stranger(i.name)", "name", OUTSIDE, "a battery"),
             )
         ),
+        *(
+            pytest.param(
+                _added_to(
+                    "SEASON_TEMPLATE", "{{ ns.lines", "{{ cave_name(" + given + ") }}\n{{ ns.lines"
+                ),
+                OUTSIDE,
+                id=name,
+            )
+            for given, name in (
+                ("device_name('x')", "the function for a device's name"),
+                ("area_name('x')", "the function for an area's name"),
+                ("states.sensor.x.name", "a state object's name"),
+                ("states.sensor.x.attributes.friendly_name", "a state object's friendly name"),
+                ("states.sensor | map(attribute='name') | join", "names mapped out"),
+                ("device_name('x') | trim", "a device's name, trimmed"),
+                ("states.sensor.x.name | truncate(9)", "a state object's name, shortened"),
+                ("state_attr(s, mode)", "an attribute whose key is a variable"),
+            )
+        ),
+        pytest.param(
+            _added_to(
+                "BATTERY_TEMPLATE",
+                "cave_stranger(cave_word(row[2], @STATES@))",
+                "cave_word(row[2], @STATES@)",
+            ),
+            "a state from outside in cave_word alone",
+            id="a battery's state",
+        ),
         pytest.param(
             _added_to(
                 "SEASON_TEMPLATE",
