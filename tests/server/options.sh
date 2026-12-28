@@ -69,7 +69,8 @@ the_options_hold() {
 # A second meter reading, after what a way back will use was taken: a way back to that has to take
 # it away, and an undo of it has to bring it back. What is stored then is kept as options-later.json.
 record_a_later_reading() {
-  local now=${FACTS}/options-later.json
-  ha later && ha options > "${now}" &&
-    python3 "${OPTIONS_SCRIPT}" changed "${FACTS}/options-before.json" "${now}"
+  # Compared with a snapshot of its own: without part backup's this step would stop all later parts.
+  local before=${REHEARSAL_DIR}/options-now.json now=${FACTS}/options-later.json
+  ha options > "${before}" && ha later && ha options > "${now}" &&
+    python3 "${OPTIONS_SCRIPT}" changed "${before}" "${now}"
 }

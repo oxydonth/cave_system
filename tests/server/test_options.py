@@ -239,3 +239,28 @@ def test_a_later_reading_has_to_be_in_the_store(tmp_path: Path, readings: int, s
     before, now = written("before.json", 1), written("now.json", readings)
 
     assert options.main(["changed", str(before), str(now)]) == status
+
+
+@pytest.mark.parametrize(("recorded", "status"), [("yes", 0), ("no", 1)])
+def test_a_later_reading_needs_nothing_of_the_part_backup(
+    tmp_path: Path, recorded: str, status: int
+) -> None:
+    """There is no options-before.json here, as after a failed check in that part."""
+    for count in (0, 1):
+        readings = [{"radiator": "office_window", "value": "1"}] * count
+        (tmp_path / f"home-{count}.json").write_text(
+            json.dumps({"stores": {"cave_costs.readings": {"ledger": {"readings": readings}}}})
+        )
+
+    done = shell(
+        tmp_path,
+        f"""REHEARSAL_DIR={tmp_path}/run; mkdir "$REHEARSAL_DIR"; home=home-0.json
+        ha() {{
+          if [ "$1" = options ]; then cat "$home"
+          elif [ {recorded} = yes ]; then home=home-1.json; fi
+        }}
+        record_a_later_reading""",
+    )
+
+    assert done.returncode == status, done.stderr
+    assert "Traceback" not in done.stderr
