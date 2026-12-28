@@ -281,12 +281,15 @@ def test_the_update_writes_a_fresh_diff_whatever_was_there(
 
 
 def test_the_parts_are_named_by_what_stays() -> None:
-    dashboard = DASHBOARD + """\
+    dashboard = (
+        DASHBOARD
+        + """\
     - type: markdown
       entity_id:
       - sensor.c
       content: "{{ words.get('x') }}"
 """
+    )
     assert [key for key, _, _ in golden_files.parts(dashboard)] == [
         ": top",
         "one: view one",
