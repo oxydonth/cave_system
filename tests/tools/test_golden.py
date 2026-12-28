@@ -198,8 +198,13 @@ def test_a_diff_gives_back_the_dashboard_it_was_made_of(changed: str) -> None:
     assert golden_files.apply(DASHBOARD, golden_files.diff("x", DASHBOARD, DASHBOARD)) == DASHBOARD
 
 
-def test_a_diff_whose_base_lost_what_it_stands_on_says_so() -> None:
+@pytest.mark.parametrize(
+    ("lost", "instead"),
+    [("heading: A", "heading: B"), ("sensor.a", "sensor.c")],
+    ids=["what it follows", "what it leaves out"],
+)
+def test_a_diff_whose_base_lost_what_it_stands_on_says_so(lost: str, instead: str) -> None:
     changes = golden_files.diff("one_room", DASHBOARD, DASHBOARD.replace("sensor.a", "sensor.b"))
 
     with pytest.raises(golden_files.OutOfDate):
-        golden_files.apply(DASHBOARD.replace("heading: A", "heading: B"), changes)
+        golden_files.apply(DASHBOARD.replace(lost, instead), changes)
