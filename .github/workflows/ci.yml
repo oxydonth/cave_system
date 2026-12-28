@@ -6,14 +6,14 @@ name: CI
 #
 #   lint   static checks (zizmor among them), the version check, the document check, the
 #          provision-host dry run, and which kind of change this is (below)
-#   test 1/3, 2/3, 3/3
-#          the test suite on Python 3.14 in three parts side by side, for wall time; the last one
-#          also on Python 3.11 (tests/ops), and hassfest
+#   test 1/N to N/N (the job `test-part`, whose matrix says how many)
+#          the test suite on Python 3.14 in parts side by side, for wall time; the last one also
+#          on Python 3.11 (tests/ops), and hassfest
 #   test   the parts put together: that every test of the suite ran, in exactly one of them; the
 #          device matrix; the coverage of the whole suite
-#   e2e    e2e.yml, everything with containers, in four jobs side by side: the stack check
+#   e2e    e2e.yml, everything with containers, in jobs side by side: the stack check
 #          (.github/actions/stack), the simulator check (.github/actions/sim), the cards alone in
-#          a browser and first-run setup in one; the scenarios on the demo in three parts, one of
+#          a browser and first-run setup in one; the scenarios on the demo in parts, the last of
 #          them with the dashboard in a browser
 #
 # and, for a push to main only, the run the release waits for besides `ci-ok`, and the release
@@ -176,15 +176,15 @@ jobs:
     runs-on: ubuntu-24.04
     # In one job the suite took 13 to 25 minutes on 26 December 2026, the Python 3.11 tests 1.5 to
     # 2; how long they take differs by almost a factor of two from one runner to the next. A part
-    # should take 6 to 11 minutes, so the limit leaves a slow runner twice its time.
+    # takes 8 to 16 minutes, so the limit leaves the slowest runner more than half as much again.
     timeout-minutes: 25
     strategy:
       # Each part runs to its end, so that one run shows every failing test.
       fail-fast: false
       matrix:
         # The parts of the suite: `make test TEST_PART=<part>/<number of parts>` below, balanced by
-        # the measured time of each test file (tests/pipeline/shard.py). A fourth part is a fourth
-        # entry here. What the job runs besides the suite (`extras`) goes with the last part, which
+        # the measured time of each test file (tests/pipeline/shard.py). One part more is one entry
+        # more here. What the job runs besides the suite (`extras`) goes with the last part, which
         # shard.py gives that much less of the suite (LAST_PART_HEAD_START).
         # tests/pipeline/test_ci.py holds this list and shard.py together.
         include:
