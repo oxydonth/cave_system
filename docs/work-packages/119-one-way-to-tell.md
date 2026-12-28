@@ -1,6 +1,6 @@
 # WP119 — One way to send a message, one rule for a text
 
-**State:** planned on 28 December 2026. Six pull requests, each of them complete in itself.
+**State:** built on 28 December 2026. Six pull requests, each of them complete in itself.
 
 **Depends on:** 73, 82, 100, 103; 118 before pull request 4
 
