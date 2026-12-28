@@ -541,6 +541,19 @@ def test_no_sign_of_the_notes_is_read_as_markdown_or_html() -> None:
     ]
 
 
+def _note(subject: str) -> str:
+    """The one note with this ``subject``, as it is written in the dialog's Markdown."""
+    text = model.release_notes(release(notes=[subject]))
+    assert text is not None
+    return text.split("\n")[-1].removeprefix("- ")
+
+
+def test_characters_that_do_not_show_vanish_from_the_notes() -> None:
+    assert _note("dash\N{SOFT HYPHEN}bo\N{ZERO WIDTH SPACE}ard") == "dashboard"
+    assert _note("a\n- b\t \N{RIGHT-TO-LEFT OVERRIDE} c") == r"a \- b c"
+    assert _note("e" + "\u0301" * 5) == "e\u0301\u0301"
+
+
 def test_the_notes_name_the_release_they_belong_to_from_the_same_reading() -> None:
     """Home Assistant's dialog keeps the notes it fetched when it opened: their first line says
     which offer they are, so that notes that are no longer the offer's say so themselves."""

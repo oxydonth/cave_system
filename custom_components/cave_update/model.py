@@ -30,7 +30,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
-from .shown import markdown_stranger
+from .shown import cleaned, markdown_stranger
 
 FORMAT: Final = 1
 TAG: Final = re.compile(r"v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]*")
@@ -598,7 +598,7 @@ def release_notes(release: Release | None) -> str | None:
 
 
 def _plain(text: str) -> str:
-    return markdown_stranger("".join(char if char.isprintable() else " " for char in text))
+    return markdown_stranger(cleaned(text))
 
 
 # ------------------------------------------------------------------------------ the summary
