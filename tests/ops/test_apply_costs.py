@@ -28,7 +28,7 @@ def home(ctx, run_cave, fake_ha):
     fake_ha.services["cave_heating"] = ["reload"]
     fake_ha.services["cave_costs"] = ["reload"]
     ctx.paths.heating.write_text(HEATING)
-    ctx.paths.costs.write_text(COSTS)
+    ctx.paths.edited("costs").write_text(COSTS)
     return ctx.paths
 
 
@@ -77,7 +77,7 @@ def test_valid_costs_are_applied_with_the_heating_and_cave_costs_is_reloaded(
         "/config/cave/.automations",
     )
     assert home.heating_applied.read_text() == HEATING
-    assert home.costs_applied.read_text() == COSTS
+    assert home.applied("costs").read_text() == COSTS
     assert fake_ha.service_calls == [("cave_heating", "reload", {}), ("cave_costs", "reload", {})]
     assert "Applied costs:   updated" in result.out
 
@@ -93,10 +93,10 @@ def test_the_costs_are_validated_against_the_cooling_being_applied(
     """Issue #90: a costed room must be a room of the cooling.yaml applied with the costs."""
     write_token()
     fake_ha.services["cave_cooling"] = ["reload"]
-    home.costs.write_text(COSTS)
-    home.cooling.write_text(COOLING)
-    home.cooling_applied.parent.mkdir(parents=True, exist_ok=True)
-    home.cooling_applied.write_text("version: 1\nrooms: []\n")  # the old one is not judged
+    home.edited("costs").write_text(COSTS)
+    home.edited("cooling").write_text(COOLING)
+    home.applied("cooling").parent.mkdir(parents=True, exist_ok=True)
+    home.applied("cooling").write_text("version: 1\nrooms: []\n")  # the old one is not judged
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 0, 0], seen)
 
@@ -115,7 +115,7 @@ def test_a_costed_room_the_cooling_does_not_cool_changes_nothing(
     home, run_cave, fake_runner, fake_ha, write_token
 ):
     write_token()
-    home.cooling.write_text(COOLING)
+    home.edited("cooling").write_text(COOLING)
 
     def refused(call):
         """The validator's answer, which names the staged cooling file."""
@@ -130,12 +130,12 @@ def test_a_costed_room_the_cooling_does_not_cool_changes_nothing(
     result = run_cave("apply")
 
     assert result.code == 1
-    assert f"{home.costs} is not valid:" in result.err
+    assert f"{home.edited('costs')} is not valid:" in result.err
     assert '"bedroom" is not a cooled room of cooling.yaml.' in result.err
     assert ".validating-" not in result.err
     assert "Nothing was changed" in result.err
-    assert not home.costs_applied.exists()
-    assert not home.cooling_applied.exists()
+    assert not home.applied("costs").exists()
+    assert not home.applied("cooling").exists()
     assert fake_ha.service_calls == []
 
 
@@ -161,11 +161,11 @@ def test_invalid_costs_change_nothing_not_even_the_valid_heating(
     result = run_cave("apply")
 
     assert result.code == 1
-    assert f"{home.costs} is not valid:" in result.err
+    assert f"{home.edited('costs')} is not valid:" in result.err
     assert 'Radiator "desk", field "room": nope.' in result.err
     assert "Nothing was changed: the applied copies, the dashboard and Home Assistant" in result.err
     assert home.heating_applied.read_text() == "version: 1\n"
-    assert not home.costs_applied.exists()
+    assert not home.applied("costs").exists()
     assert len(seen) == 2  # no generator
     assert fake_ha.service_calls == []
 
@@ -174,15 +174,15 @@ def test_removing_costs_yaml_removes_the_applied_copy_and_reloads_cave_costs(
     home, run_cave, fake_runner, fake_ha, write_token
 ):
     write_token()
-    home.costs_applied.write_text(COSTS)
-    home.costs.unlink()
+    home.applied("costs").write_text(COSTS)
+    home.edited("costs").unlink()
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0], seen)
 
     result = run_cave("apply")
 
     assert result.code == 0, result.err
-    assert not home.costs_applied.exists()
+    assert not home.applied("costs").exists()
     assert "--costs" not in seen[-1]
     assert fake_ha.service_calls == [("cave_heating", "reload", {}), ("cave_costs", "reload", {})]
     assert "Applied costs:   removed: there is no cave/costs.yaml any more" in result.out
@@ -192,14 +192,14 @@ def test_a_home_without_costs_runs_no_costs_validator_and_reloads_only_the_heati
     home, run_cave, fake_runner, fake_ha, write_token
 ):
     write_token()
-    home.costs.unlink()
+    home.edited("costs").unlink()
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0], seen)
 
     assert run_cave("apply").code == 0
     assert not any("custom_components.cave_costs.validate" in args for args in seen)
     assert fake_ha.service_calls == [("cave_heating", "reload", {})]
-    assert not home.costs_applied.exists()
+    assert not home.applied("costs").exists()
 
 
 def test_with_costs_applied_home_assistant_must_have_set_up_cave_costs(
@@ -213,8 +213,8 @@ def test_with_costs_applied_home_assistant_must_have_set_up_cave_costs(
     )
     write_token()
     assert check_health(ctx).healthy  # no costs configured: cave_costs is not asked for
-    ctx.paths.costs_applied.parent.mkdir(parents=True, exist_ok=True)
-    ctx.paths.costs_applied.write_text(COSTS)
+    ctx.paths.applied("costs").parent.mkdir(parents=True, exist_ok=True)
+    ctx.paths.applied("costs").write_text(COSTS)
     assert check_health(ctx).problems == (
         "Home Assistant has not set up cave_costs: it has no config entry of it",
     )

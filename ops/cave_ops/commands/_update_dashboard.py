@@ -173,7 +173,7 @@ cannot be read: never a recorded value, so they are owed, and the regeneration s
 def unreadable_note(ctx: Context) -> str:
     """What ``refresh`` and ``apply`` say when ``automations_now`` is ``UNREADABLE``."""
     return (
-        f"The generated automations are not known to be loaded: {ctx.paths.lamps_applied} or an "
+        f"The generated automations are not known to be loaded: {ctx.paths.applied('lamps')} or an "
         f"entry of {ctx.paths.automations} cannot be read without following a link, or is not a "
         "regular file (a directory there is read by Home Assistant's include too). Only the "
         f"generator writes there; remove what else is there and run `{APPLY}`."

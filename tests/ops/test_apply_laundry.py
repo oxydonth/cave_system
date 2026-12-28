@@ -35,7 +35,7 @@ def home(ctx, run_cave, fake_ha):
     fake_ha.services["cave_heating"] = ["reload"]
     fake_ha.services["cave_laundry"] = ["reload"]
     ctx.paths.heating.write_text(HEATING)
-    ctx.paths.laundry.write_text(LAUNDRY)
+    ctx.paths.edited("laundry").write_text(LAUNDRY)
     return ctx.paths
 
 
@@ -80,7 +80,7 @@ def test_a_valid_laundry_is_applied_with_the_heating_and_cave_laundry_is_reloade
         "--automations",
         "/config/cave/.automations",
     )
-    assert home.laundry_applied.read_text() == LAUNDRY
+    assert home.applied("laundry").read_text() == LAUNDRY
     assert fake_ha.service_calls == [
         ("cave_heating", "reload", {}),
         ("cave_laundry", "reload", {}),
@@ -100,10 +100,10 @@ def test_an_invalid_laundry_changes_nothing_not_even_the_valid_heating(
     result = run_cave("apply")
 
     assert result.code == 1
-    assert f"{home.laundry} is not valid:" in result.err
+    assert f"{home.edited('laundry')} is not valid:" in result.err
     assert "Nothing was changed" in result.err
     assert home.heating_applied.read_bytes() == applied_before
-    assert not home.laundry_applied.exists()
+    assert not home.applied("laundry").exists()
     assert not any("/cave/tools/render_dashboard.py" in args for args in seen)
     assert fake_ha.service_calls == []
 
@@ -112,15 +112,15 @@ def test_laundry_taken_out_removes_its_applied_copy_and_reloads_cave_laundry(
     home, run_cave, fake_runner, fake_ha, write_token
 ):
     write_token()
-    home.laundry_applied.write_text(LAUNDRY)
-    home.laundry.unlink()
+    home.applied("laundry").write_text(LAUNDRY)
+    home.edited("laundry").unlink()
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0], seen)
 
     result = run_cave("apply")
 
     assert result.code == 0, result.err
-    assert not home.laundry_applied.exists()
+    assert not home.applied("laundry").exists()
     assert "--laundry" not in seen[1]
     assert fake_ha.service_calls == [
         ("cave_heating", "reload", {}),
@@ -133,7 +133,7 @@ def test_a_home_without_laundry_applies_exactly_as_before(
     home, run_cave, fake_runner, fake_ha, write_token
 ):
     write_token()
-    home.laundry.unlink()
+    home.edited("laundry").unlink()
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0], seen)
 
@@ -144,7 +144,7 @@ def test_a_home_without_laundry_applies_exactly_as_before(
     assert not any("custom_components.cave_laundry.validate" in args for args in seen)
     assert not any("--laundry" in args for args in seen)
     assert "Applied laundry" not in result.out
-    assert not home.laundry_applied.exists()
+    assert not home.applied("laundry").exists()
     assert generator_arguments(home) == [
         "/cave/tools/render_dashboard.py",
         "/config/cave/.applied/heating.yaml",
@@ -159,7 +159,7 @@ def test_heating_garage_and_laundry_are_all_validated_before_any_is_stored(
 ):
     write_token()
     fake_ha.services["cave_garage"] = ["reload"]
-    home.garage.write_text(GARAGE)
+    home.edited("garage").write_text(GARAGE)
     heating_before = home.heating_applied.read_bytes()
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 1], seen)  # heating and garage valid; laundry refused
@@ -170,8 +170,8 @@ def test_heating_garage_and_laundry_are_all_validated_before_any_is_stored(
     assert "custom_components.cave_garage.validate" in seen[1]
     assert "custom_components.cave_laundry.validate" in seen[2]
     assert home.heating_applied.read_bytes() == heating_before
-    assert not home.garage_applied.exists()
-    assert not home.laundry_applied.exists()
+    assert not home.applied("garage").exists()
+    assert not home.applied("laundry").exists()
     assert fake_ha.service_calls == []
 
 
@@ -187,8 +187,8 @@ def test_with_laundry_applied_home_assistant_must_have_set_up_cave_laundry(
     )
     write_token()
     assert check_health(ctx).healthy  # no laundry: cave_laundry is not asked for
-    ctx.paths.laundry_applied.parent.mkdir(parents=True, exist_ok=True)
-    ctx.paths.laundry_applied.write_text(LAUNDRY)
+    ctx.paths.applied("laundry").parent.mkdir(parents=True, exist_ok=True)
+    ctx.paths.applied("laundry").write_text(LAUNDRY)
     assert check_health(ctx).problems == (
         "Home Assistant has not set up cave_laundry: it has no config entry of it",
     )

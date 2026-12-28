@@ -28,7 +28,7 @@ def home(ctx, run_cave, fake_ha):
     fake_ha.services["cave_heating"] = ["reload"]
     fake_ha.services["cave_garage"] = ["reload"]
     ctx.paths.heating.write_text(HEATING)
-    ctx.paths.garage.write_text(GARAGE)
+    ctx.paths.edited("garage").write_text(GARAGE)
     return ctx.paths
 
 
@@ -75,7 +75,7 @@ def test_a_valid_garage_door_is_applied_with_the_heating_and_cave_garage_is_relo
         "/config/cave/.automations",
     )
     assert home.heating_applied.read_text() == HEATING
-    assert home.garage_applied.read_text() == GARAGE
+    assert home.applied("garage").read_text() == GARAGE
     assert fake_ha.service_calls == [("cave_heating", "reload", {}), ("cave_garage", "reload", {})]
     assert "Applied garage:  updated" in result.out
     assert "cave_garage reloaded" in result.out
@@ -92,10 +92,10 @@ def test_an_invalid_garage_door_changes_nothing_not_even_the_valid_heating(
     result = run_cave("apply")
 
     assert result.code == 1
-    assert f"{home.garage} is not valid:" in result.err
+    assert f"{home.edited('garage')} is not valid:" in result.err
     assert "Nothing was changed" in result.err
     assert home.heating_applied.read_bytes() == applied_before
-    assert not home.garage_applied.exists()
+    assert not home.applied("garage").exists()
     assert not any("/cave/tools/render_dashboard.py" in args for args in seen)
     assert fake_ha.service_calls == []
 
@@ -108,22 +108,22 @@ def test_an_invalid_heating_stops_before_the_garage_door_is_looked_at(
 
     assert run_cave("apply").code == 1
     assert len(seen) == 1
-    assert not home.garage_applied.exists()
+    assert not home.applied("garage").exists()
 
 
 def test_a_garage_door_taken_out_removes_its_applied_copy_and_reloads_cave_garage(
     home, run_cave, fake_runner, fake_ha, write_token
 ):
     write_token()
-    home.garage_applied.write_text(GARAGE)
-    home.garage.unlink()
+    home.applied("garage").write_text(GARAGE)
+    home.edited("garage").unlink()
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0], seen)
 
     result = run_cave("apply")
 
     assert result.code == 0, result.err
-    assert not home.garage_applied.exists()
+    assert not home.applied("garage").exists()
     assert "--garage" not in seen[1]
     assert fake_ha.service_calls == [("cave_heating", "reload", {}), ("cave_garage", "reload", {})]
     assert "removed: there is no cave/garage.yaml any more" in result.out
@@ -133,7 +133,7 @@ def test_a_home_without_a_garage_door_does_not_touch_cave_garage(
     home, run_cave, fake_runner, fake_ha, write_token
 ):
     write_token()
-    home.garage.unlink()
+    home.edited("garage").unlink()
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0], seen)
 
@@ -156,8 +156,8 @@ def test_with_a_garage_door_applied_home_assistant_must_have_set_up_cave_garage(
     )
     write_token()
     assert check_health(ctx).healthy  # no garage door: cave_garage is not asked for
-    ctx.paths.garage_applied.parent.mkdir(parents=True, exist_ok=True)
-    ctx.paths.garage_applied.write_text(GARAGE)
+    ctx.paths.applied("garage").parent.mkdir(parents=True, exist_ok=True)
+    ctx.paths.applied("garage").write_text(GARAGE)
     assert check_health(ctx).problems == (
         "Home Assistant has not set up cave_garage: it has no config entry of it",
     )
@@ -199,7 +199,7 @@ def test_heating_costs_and_garage_are_all_validated_before_any_is_stored(
 ):
     write_token()
     fake_ha.services["cave_costs"] = ["reload"]
-    home.costs.write_text(COSTS)
+    home.edited("costs").write_text(COSTS)
     heating_before = home.heating_applied.read_bytes()
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 1], seen)  # heating, costs valid; garage refused
@@ -212,8 +212,8 @@ def test_heating_costs_and_garage_are_all_validated_before_any_is_stored(
     assert "custom_components.cave_garage.validate" in seen[2]
     # Nothing was stored: not the valid heating, not the valid costs.
     assert home.heating_applied.read_bytes() == heating_before
-    assert not home.costs_applied.exists()
-    assert not home.garage_applied.exists()
+    assert not home.applied("costs").exists()
+    assert not home.applied("garage").exists()
     assert fake_ha.service_calls == []
 
 
@@ -222,7 +222,7 @@ def test_heating_costs_and_garage_applied_together(
 ):
     write_token()
     fake_ha.services["cave_costs"] = ["reload"]
-    home.costs.write_text(COSTS)
+    home.edited("costs").write_text(COSTS)
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 0, 0], seen)
 
@@ -238,8 +238,8 @@ def test_heating_costs_and_garage_applied_together(
         "--automations",
         "/config/cave/.automations",
     )
-    assert home.costs_applied.read_text() == COSTS
-    assert home.garage_applied.read_text() == GARAGE
+    assert home.applied("costs").read_text() == COSTS
+    assert home.applied("garage").read_text() == GARAGE
     assert fake_ha.service_calls == [
         ("cave_heating", "reload", {}),
         ("cave_costs", "reload", {}),

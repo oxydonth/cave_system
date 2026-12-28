@@ -74,7 +74,7 @@ def apply_the_options(data: Path, monkeypatch: pytest.MonkeyPatch) -> Context:
         )
         return Result(tuple(command), done.returncode, done.stdout, done.stderr)
 
-    for name in ("heating", "dashboard", *(row.key for row in integrations.ROWS)):
+    for name in ("heating", "dashboard", *(row.module for row in integrations.ROWS)):
         monkeypatch.setattr(f"cave_ops.{name}.run_in_homeassistant", here, raising=False)
     monkeypatch.setattr(apply, "require_initialised", lambda _ctx: None)
     ctx = Context(paths=Paths(root=ROOT, data=data), env={}, out=io.StringIO(), err=io.StringIO())

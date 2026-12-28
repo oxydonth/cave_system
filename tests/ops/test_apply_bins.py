@@ -104,7 +104,7 @@ def home(ctx, run_cave, fake_runner, fake_ha, write_token, monkeypatch, containe
         fake_ha.services[domain] = ["reload"]
     monkeypatch.setenv("TZ", "Europe/Berlin")
     ctx.paths.heating.write_text(HEATING)
-    ctx.paths.bins.write_text(c.CONFIG)
+    ctx.paths.edited("bins").write_text(c.CONFIG)
     fake_runner.on(CONTAINER, out=container)
     container.paths = ctx.paths
     return ctx.paths
@@ -157,7 +157,7 @@ def test_a_calendar_is_taken_and_nothing_of_the_address_is_kept(
     assert "  garden: no date (seasonal)" in result.out
     assert dates(home)["paper"][0] == (TODAY + dt.timedelta(days=1)).isoformat()
     assert set(dates(home)) == {"paper", "organic", "residual"}
-    assert home.bins_applied.read_text() == c.CONFIG
+    assert home.applied("bins").read_text() == c.CONFIG
     assert "/config/cave/.applied/bins.yaml" in container.generator
     assert ("cave_bins", "reload", {}) in fake_ha.service_calls
     assert "Applied bins:    updated" in result.out
@@ -245,17 +245,17 @@ def test_a_broken_bins_yaml_changes_nothing_and_quotes_nothing(
     home, run_cave, fake_runner, journal, caplog
 ):
     put(home.bins_calendar, good())
-    home.bins.write_text(f"version: 1\nbins: [{c.STREET}\n")
+    home.edited("bins").write_text(f"version: 1\nbins: [{c.STREET}\n")
     fake_runner.on(
         CONTAINER,
         sequence=[(0, "", ""), (1, "", "the file is not valid YAML (line 3, column 1)\n")],
     )
     result = run_cave("apply")
     assert result.code == 1
-    assert not home.bins_applied.exists()
+    assert not home.applied("bins").exists()
     assert not home.bins_dates.exists()
     places = everything_written(home, fake_runner, journal, result.out, result.err, caplog.text)
-    del places[str(home.bins)]  # the person's own file
+    del places[str(home.edited("bins"))]  # the person's own file
     assert holding_the_address(places) == []
 
 
@@ -269,21 +269,23 @@ def test_without_a_calendar_a_changed_file_says_that_it_is_needed(home, run_cave
     kept = home.bins_dates.read_bytes()
     home.bins_calendar.unlink()
     assert said not in run_cave("apply").out
-    home.bins.write_text(c.CONFIG.replace("name: paper", "name: Paper"))
+    home.edited("bins").write_text(c.CONFIG.replace("name: paper", "name: Paper"))
     assert said in run_cave("apply").out
     assert home.bins_dates.read_bytes() == kept
 
 
 def test_a_corrected_match_gives_the_bin_its_dates_with_the_same_calendar(home, run_cave):
     put(home.bins_calendar, good())
-    home.bins.write_text(c.CONFIG.replace("match: Paper", "match: Papier\n    seasonal: true"))
+    home.edited("bins").write_text(
+        c.CONFIG.replace("match: Paper", "match: Papier\n    seasonal: true")
+    )
     result = run_cave("apply")
     assert "paper: no date" in result.out
     assert "paper" not in dates(home)
     # Its entries are told by their dates, never their words.
     assert f"  {TODAY + dt.timedelta(days=1)}\n" in result.out
     assert "Paper" not in result.out
-    home.bins.write_text(c.CONFIG)
+    home.edited("bins").write_text(c.CONFIG)
     assert "Applied bins:    updated" in run_cave("apply").out
     assert "paper" in dates(home)
 
@@ -310,10 +312,10 @@ def test_a_corrected_file_drops_the_date_it_took_wrongly(home, run_cave, correct
         ),
     )
     first = c.CONFIG.replace("match: Residual waste\n", "match: Residual\n")
-    home.bins.write_text(first)
+    home.edited("bins").write_text(first)
     assert run_cave("apply").code == 0
     assert dates(home)["residual"] == [day(2).isoformat(), day(9).isoformat()]
-    home.bins.write_text(first.replace(wrong, right))
+    home.edited("bins").write_text(first.replace(wrong, right))
     assert run_cave("apply").code == 0
     assert dates(home)["residual"] == [day(9).isoformat()]
 
@@ -357,15 +359,15 @@ def test_an_entry_far_ahead_is_reported_and_not_taken(home, run_cave):
 def test_without_the_file_both_applied_files_are_removed(home, run_cave, fake_ha):
     put(home.bins_calendar, good())
     assert run_cave("apply").code == 0
-    home.bins.unlink()
+    home.edited("bins").unlink()
     result = run_cave("apply")
     assert "Applied bins:    removed" in result.out
-    assert not home.bins_applied.exists()
+    assert not home.applied("bins").exists()
     assert not home.bins_dates.exists()
 
 
 def test_a_home_without_bins_reads_no_calendar(home, run_cave, fake_runner):
-    home.bins.unlink()
+    home.edited("bins").unlink()
     put(home.bins_calendar, good(), 0o644)
     assert run_cave("apply").code == 0
     assert not [call for call in fake_runner.calls if MODULE in call.args]
@@ -414,8 +416,8 @@ def test_healthy_asks_for_cave_bins_only_with_its_applied_copy(
     )
     write_token()
     assert check_health(ctx).healthy
-    ctx.paths.bins_applied.parent.mkdir(parents=True, exist_ok=True)
-    ctx.paths.bins_applied.write_text(c.CONFIG)
+    ctx.paths.applied("bins").parent.mkdir(parents=True, exist_ok=True)
+    ctx.paths.applied("bins").write_text(c.CONFIG)
     assert check_health(ctx).problems == (
         "Home Assistant has not set up cave_bins: it has no config entry of it",
     )
@@ -438,7 +440,7 @@ def mark(paths) -> str | None:
 
 
 def modes(paths) -> list[int]:
-    return [stat.S_IMODE(p.stat().st_mode) for p in (paths.bins, paths.bins_applied)]
+    return [stat.S_IMODE(p.stat().st_mode) for p in (paths.edited("bins"), paths.applied("bins"))]
 
 
 def holding_the_form(places: dict[str, str]) -> list[str]:
@@ -452,8 +454,8 @@ def holding_the_form(places: dict[str, str]) -> list[str]:
 def places_but_the_yaml(paths, fake_runner, journal, *outputs: str) -> dict[str, str]:
     places = everything_written(paths, fake_runner, journal, *outputs)
     # The file and its applied copy are where the address is kept.
-    del places[str(paths.bins)]
-    places.pop(str(paths.bins_applied), None)
+    del places[str(paths.edited("bins"))]
+    places.pop(str(paths.applied("bins")), None)
     return places
 
 
@@ -461,8 +463,8 @@ def test_the_address_is_only_in_files_of_mode_0600(
     home, run_cave, fake_runner, journal, caplog, container
 ):
     caplog.set_level("DEBUG")
-    home.bins.write_text(WITH_FORM)
-    home.bins.chmod(0o644)
+    home.edited("bins").write_text(WITH_FORM)
+    home.edited("bins").chmod(0o644)
     put(home.bins_calendar, good())
 
     result = run_cave("apply")
@@ -476,13 +478,13 @@ def test_the_address_is_only_in_files_of_mode_0600(
     for name in places:
         assert holding_the_form(places | {name: f"x {c.STREET} x"}) == [name]
     # A copy that others may read, as an earlier release wrote it, is tightened.
-    home.bins_applied.chmod(0o644)
+    home.applied("bins").chmod(0o644)
     assert run_cave("apply").code == 0
     assert modes(home) == [0o600, 0o600]
 
 
 def test_the_mark_is_new_when_what_the_city_is_asked_changes(home, run_cave, fake_ha):
-    home.bins.write_text(WITH_FORM)
+    home.edited("bins").write_text(WITH_FORM)
     assert run_cave("apply").code == 0
     first = mark(home)
     assert first is not None
@@ -490,7 +492,7 @@ def test_the_mark_is_new_when_what_the_city_is_asked_changes(home, run_cave, fak
     marks = [first]
 
     def apply(text: str) -> str | None:
-        home.bins.write_text(text)
+        home.edited("bins").write_text(text)
         result = run_cave("apply")
         assert result.code == 0, result.err
         return mark(home)
@@ -518,13 +520,13 @@ def test_the_mark_is_new_when_what_the_city_is_asked_changes(home, run_cave, fak
     assert again is not None
     assert again not in marks
     # Taken out altogether and put back: a new mark too.
-    home.bins.unlink()
+    home.edited("bins").unlink()
     assert run_cave("apply").code == 0
     assert apply(WITH_FORM) not in [*marks, again]
 
 
 def test_a_calendar_by_hand_keeps_the_mark_and_no_calendar_is_asked_for(home, run_cave):
-    home.bins.write_text(WITH_FORM)
+    home.edited("bins").write_text(WITH_FORM)
     result = run_cave("apply")
     assert "the server fetches the dates from the city's form" in result.out
     assert "needs the calendar again" not in result.out
@@ -557,16 +559,19 @@ def test_a_broken_form_is_refused_and_quotes_nothing(
     home, run_cave, fake_runner, journal, caplog, tmp_path, broken
 ):
     caplog.set_level("DEBUG")
-    home.bins.write_text(c.CONFIG + broken)
+    home.edited("bins").write_text(c.CONFIG + broken)
     # What the real validator says about it, answered to apply's run of it.
     judged = subprocess.run(
-        [sys.executable, "-m", MODULE, str(home.bins)], cwd=ROOT, capture_output=True, text=True
+        [sys.executable, "-m", MODULE, str(home.edited("bins"))],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
     )
     assert judged.returncode == 1
     fake_runner.on(CONTAINER, sequence=[(0, "", ""), (1, "", judged.stderr)])
     result = run_cave("apply")
     assert result.code == 1
-    assert not home.bins_applied.exists()
+    assert not home.applied("bins").exists()
     assert "not valid" in result.err
     places = places_but_the_yaml(home, fake_runner, journal, result.out, result.err, caplog.text)
     assert holding_the_form(places) == []
@@ -576,7 +581,7 @@ def test_a_bad_calendar_in_a_home_with_form_lets_nothing_out(
     home, run_cave, fake_runner, journal, caplog
 ):
     caplog.set_level("DEBUG")
-    home.bins.write_text(WITH_FORM)
+    home.edited("bins").write_text(WITH_FORM)
     put(home.bins_calendar, BAD["a web page"])
     result = run_cave("apply")
     assert result.code == 0
@@ -618,7 +623,7 @@ def later_calendar() -> tuple[bytes, bytes]:
 def test_with_form_the_passing_of_days_does_not_change_the_dates_file(
     home, run_cave, fake_runner, container
 ):
-    home.bins.write_text(WITH_FORM)
+    home.edited("bins").write_text(WITH_FORM)
     first, later = later_calendar()
     for calendar in (first, later):
         put(home.bins_calendar, calendar)
@@ -642,7 +647,7 @@ def test_switching_form_on_and_off_keeps_the_dates_before_the_calendar(home, run
     merged = dates(home)
     assert merged["paper"][0] == (TODAY + dt.timedelta(days=1)).isoformat()
     # On: the file says the same from the calendar's first date on, so it stays, on any day.
-    home.bins.write_text(WITH_FORM)
+    home.edited("bins").write_text(WITH_FORM)
     assert run_cave("apply").code == 0
     container.today = TODAY + dt.timedelta(days=10)
     assert run_cave("apply").code == 0
@@ -653,7 +658,7 @@ def test_switching_form_on_and_off_keeps_the_dates_before_the_calendar(home, run
     own = dates(home)
     assert own["paper"][0] == (TODAY + dt.timedelta(days=36)).isoformat()
     # Off: the file is the truth again and keeps what it holds.
-    home.bins.write_text(c.CONFIG)
+    home.edited("bins").write_text(c.CONFIG)
     assert run_cave("apply").code == 0
     assert mark(home) is None
     assert dates(home) == own
