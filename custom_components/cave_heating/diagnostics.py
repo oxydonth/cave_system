@@ -23,9 +23,7 @@ who is at home, and when the home is or was empty:
   each room of the pre-heat when a window was last open: windows are opened by people. Whether each
   contact says open now stays;
 * whether somebody on the way home has the rooms warmed, and until when (concept section 5.21);
-* the airing reminder's days (concept section 5.14): the day it judged last, the day that waits
-  and what it found, which says whether anybody was home on a morning, and the moment of its
-  message; and the summer hints' dates, moments and ``last`` (concept section 5.15, E14);
+* the summer hints' dates, moments and ``last`` (concept section 5.15, E14);
 * of each warm-up the pre-heat recorded, its moments, whether it began because someone came home,
   the comfort start it served, which it has none of then, and why a discarded one was discarded
   (concept section 5.9, P5), but for the causes that lie with a device, Home Assistant or the file;
@@ -113,8 +111,6 @@ HOLIDAY_REDACT = frozenset(
 )
 # The window reminder's openings, with their moments and texts (concept section 5.10).
 REMINDER_REDACT = frozenset({"openings", "detected"})
-# The airing reminder's days: a day that waited says nobody was home (concept section 5.14, A8).
-AIRING_REDACT = frozenset({"judged", "waiting", "last", "sent_at"})
 # The summer hints' days and moments, and what follows from them (concept section 5.15, E14): a
 # message sent, or a change still to be told, says whether anybody was home.
 HINTS_REDACT = frozenset(
@@ -259,8 +255,6 @@ def redacted(
         result["holiday"] = _redact(result["holiday"], HOLIDAY_REDACT)
     if isinstance(result.get("window_reminder"), Mapping):
         result["window_reminder"] = _only(result["window_reminder"], REMINDER_REDACT)
-    if isinstance(result.get("airing_reminder"), Mapping):
-        result["airing_reminder"] = _only(result["airing_reminder"], AIRING_REDACT)
     if isinstance(result.get("summer_hints"), Mapping):
         result["summer_hints"] = _only(result["summer_hints"], HINTS_REDACT)
     if isinstance(result.get("leaving_note"), Mapping):

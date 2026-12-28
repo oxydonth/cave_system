@@ -272,6 +272,10 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
     # judging the day (section 5.15, E7).
     after = ("the mould guard", "the summer hints")
     key = AIRING_REMINDER
+    entities = (DeclaredSwitch(key=AIRING_REMINDER),)
+    # Not its days: a day that waited says that nobody was home (A8).
+    shows = frozenset({"switch"})
+    words = "failing_airing"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -281,6 +285,23 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
 
     def block(self, config: HeatingConfig) -> AiringConfig | None:
         return config.airing_reminder
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """It judges and notifies; the first time the switch appears it is on."""
+        return self.instance is not None and self.instance.switch_on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``rooms``: those that take part (A6); ``last``: what it found last, with the day, the
+        result, the rooms named and the dew points (A7)."""
+        reminder = self.instance
+        if reminder is None:
+            return {"rooms": [], "last": None}
+        return {"rooms": list(reminder.covered), "last": reminder.shown()}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """Off sends nothing and counts no day (A6)."""
+        if self.instance is not None:
+            self.instance.turn(on, now)
 
     @staticmethod
     def _covered(config: HeatingConfig) -> tuple[str, ...]:
@@ -358,7 +379,7 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
             read=lambda: self._read(now),
         )
         if message is not None:
-            host.send_airing(message, reminder.config.recipients)
+            host.send(message, reminder.config.recipients)
 
     def _read(self, now: datetime) -> Inputs:
         """The readings of this moment (A2, A4): the outdoor dew point from the outdoor

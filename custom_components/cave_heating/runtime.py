@@ -75,7 +75,6 @@ from .builtin_features import (
 from .clock_step import ClockStep
 from .const import (
     AIRING_DAMP,
-    AIRING_REMINDER,
     APPLIED_FILE_PARTS,
     DOMAIN,
     HOME_DEVICE_ID,
@@ -281,7 +280,6 @@ HOME_EXTRA_DOMAINS: Final = {
     SEASON: "sensor",
     PREHEAT: "switch",
     WINDOW_REMINDER: "switch",
-    AIRING_REMINDER: "switch",
     SUMMER_HINTS: "switch",
     LEAVING_NOTE: "switch",
     ON_OUR_WAY: "switch",
@@ -588,7 +586,7 @@ class HeatingRuntime:
         self._new_devices = NewDeviceFeature(self, stored.get(NewDeviceFeature.key))
         self._days_off = DaysOffFeature(self, stored.get(DAYS_OFF))
         self._mould = MouldFeature(self, stored.get(MOULD))
-        self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
+        self._airing = AiringFeature(self, stored.get(AiringFeature.key))
         self._hints = SummerHintsFeature(self, stored.get(SUMMER_HINTS))
         self._book = BookFeature(self, self._insights, book)
         self._radiator = RadiatorFeature(self, self._book, stored.get(RADIATOR_CHECK))
@@ -1276,8 +1274,6 @@ class HeatingRuntime:
             wanted.add(PREHEAT)
         if self.config.window_reminder is not None:
             wanted.add(WINDOW_REMINDER)
-        if self.config.airing_reminder is not None:
-            wanted.add(AIRING_REMINDER)
         if self.config.summer_hints is not None:
             wanted.add(SUMMER_HINTS)
         if self.config.leaving_note is not None:
@@ -2619,14 +2615,6 @@ class HeatingRuntime:
             _LOGGER.info("Window-open reminder: %s pressed on the phone", action)
             self._evaluate()
 
-    # --- Concept section 5.14: the airing reminder ------------------------------------------------
-
-    def send_airing(self, message: Message, recipients: Sequence[str]) -> None:
-        """The morning's message through ``script.cave_notify``, once for each of ``recipients``
-        with its ``notify_service``, or once as every other notification goes when there are
-        none (A7). Its id is the phone app's tag, so that the next day's replaces it there."""
-        self.send(message, recipients)
-
     # --- Concept section 5.15: the summer hints ---------------------------------------------------
 
     def send_hint(self, message: Message, recipients: Sequence[str]) -> None:
@@ -2731,14 +2719,6 @@ class HeatingRuntime:
         helper's when there are none."""
         for service in recipients or (None,):
             self._clear(key, notify_service=service)
-
-    @callback
-    def set_airing_reminder(self, on: bool) -> None:
-        """``switch.cave_airing_reminder``: off sends nothing and counts no day (A6)."""
-        if self.airing is None:
-            return
-        self.airing.turn(on, dt_util.utcnow())
-        self._evaluate()
 
     @callback
     def open_windows(self) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
@@ -3843,7 +3823,8 @@ class HeatingRuntime:
             "holiday": stored.get(HOLIDAY),
             "on_our_way": stored.get(ON_OUR_WAY),
             "mould": stored.get(MOULD),
-            "airing_reminder": stored.get(AIRING_REMINDER),
+            # Its place in the download, as it was: ``reported`` fills it.
+            "airing_reminder": None,
             "summer_hints": stored.get(SUMMER_HINTS),
             "leaving_note": stored.get(LEAVING_NOTE),
             **reported,

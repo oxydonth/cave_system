@@ -22,7 +22,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
-from custom_components.cave_heating.diagnostics import redacted
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 
 MIN = timedelta(minutes=1)
@@ -823,7 +823,8 @@ async def test_the_diagnostics_leave_out_the_days(
 ) -> None:
     await started(home, at_home=False)
     await to(home, freezer, 8, 30)
-    shown = redacted(home.runtime().diagnostics())["airing_reminder"]
+    entry = home.hass.config_entries.async_entries(DOMAIN)[0]
+    shown = (await async_get_config_entry_diagnostics(home.hass, entry))["airing_reminder"]
     assert shown == {
         "switch": True,
         "judged": "**REDACTED**",
