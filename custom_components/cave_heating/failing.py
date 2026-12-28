@@ -25,8 +25,8 @@ FAILING_TOLD: Final = timedelta(minutes=10)
 # Hooks whose failure lasts until they are asked again: what is not set up stays away, a feature
 # that could not say which sensors it reads and whose states it is told hears of none of them, and
 # of an entity's state that could not be taken (its name follows) nothing newer is known. Whether
-# the file asks for an entity (its key follows) or for the feature ("it") is asked on a reload,
-# and an entity that could not be added (its platform and key follow) is tried again on one.
+# the file asks for an entity (its platform and key follow) or for the feature ("it") is asked on a
+# reload, and an entity that could not be added (named the same way) is tried again on one.
 SET_UP: Final = "its configuration"
 SENSORS: Final = "its sensors"
 LISTENS: Final = "what it listens to"
@@ -45,21 +45,13 @@ AFTER_SUCCESS: Final = "what follows its evaluation"
 WORDS: Final[dict[str, str]] = {
     "the outdoor temperature": "failing_outdoor",
     "the summer mode": "failing_summer",
-    "guest mode": "failing_guests",
     "the presence": "failing_presence",
     "the warm-up on request": "failing_on_our_way",
     "the days off": "failing_days_off",
-    "the radiator check": "failing_radiator_check",
     "the pre-heat": "failing_preheat",
     "the insights": "failing_insights",
-    # Not which one: the note goes out when everybody leaves (concept section 5.18, J12).
-    "an optional message": "failing_optional",
-    "the window-open reminder": "failing_window_reminder",
-    "the window guess": "failing_window_guess",
     "the holiday mode": "failing_holiday",
     "the mould guard": "failing_mould",
-    "the question about a new phone": "failing_new_phone",
-    "the summer hints": "failing_summer_hints",
     "the book of days": "failing_book",
     "the sensor correction": "failing_correction",
     RANGES: "failing_ranges",

@@ -382,5 +382,8 @@ async def test_every_feature_has_its_words_in_both_languages(
 
 def test_the_note_at_leaving_is_not_named() -> None:
     """The notice would else say why it matters (concept section 5.18, J12)."""
-    assert words("an optional message: its evaluation", "de", str, {}) == "Eine optionale Nachricht"
     assert runtime.LeavingFeature.name == "an optional message"
+    own = {runtime.LeavingFeature.name: str(runtime.LeavingFeature.words)}
+    assert (
+        words("an optional message: its evaluation", "de", str, own) == "Eine optionale Nachricht"
+    )

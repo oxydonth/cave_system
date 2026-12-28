@@ -614,7 +614,7 @@ async def test_the_diagnostics_leave_out_what_says_who_was_home(
 ) -> None:
     simulated = await started(home, freezer)
     await cool_evening(simulated)
-    shown = redacted(home.runtime().diagnostics())["summer_hints"]
+    shown = redacted(*home.runtime().download())["summer_hints"]
     assert {key for key, value in shown.items() if value != "**REDACTED**"} == {"switch", "damp"}
 
 
