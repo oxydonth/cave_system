@@ -22,8 +22,10 @@ import yaml
 from cave_ops import integrations
 from cave_ops.integrations import Integration
 from cave_ops.texts import TEXTS
-from tests.docs import contracts
-from tests.ops import test_validators
+from tests.cave_heating import test_language
+from tests.docs import contracts, test_messages
+from tests.ops import test_optional_file, test_validators
+from tests.pipeline import floors
 from tests.server import options
 from tests.tools import dashboard_inputs
 from tools import features, render_dashboard
@@ -62,6 +64,12 @@ def _in_effect_in_the_rehearsal(row: Integration) -> bool:
     return row.key in known
 
 
+def _says_nothing(row: Integration) -> bool:
+    """Whether the row's integration is there and has no table of messages."""
+    folder = ROOT / f"custom_components/{row.component}"
+    return folder.is_dir() and not (folder / "texts.py").is_file()
+
+
 EVERY_FILE = (
     Place(
         "ops/cave_ops/texts.py: `what.<key> validator`",
@@ -87,6 +95,10 @@ EVERY_FILE = (
         lambda row: (
             row.key in test_validators.HOMES and (not row.needs or row.key in test_validators.ALONE)
         ),
+    ),
+    Place(
+        "tests/ops/test_optional_file.py: COMMANDS",
+        lambda row: row.key in test_optional_file.COMMANDS,
     ),
     Place("tests/tools/dashboard_inputs.py: FILES", lambda row: row.key in dashboard_inputs.FILES),
     Place(
@@ -152,6 +164,27 @@ INTEGRATION = (
     Place(
         "tests/docs/contracts.py: INTEGRATIONS",
         lambda row: contracts.INTEGRATIONS.get(str(row.component)) == row.name,
+    ),
+    Place(
+        "tests/docs/test_messages.py: SECTIONS, for an integration with a texts.py",
+        lambda row: (
+            _says_nothing(row)
+            or f"custom_components/{row.component}" in dict(test_messages.SECTIONS)
+        ),
+    ),
+    Place(
+        "tests/cave_heating/test_language.py: INTEGRATIONS, for an integration with a texts.py",
+        lambda row: _says_nothing(row) or row.component in test_language.INTEGRATIONS,
+    ),
+    Place(
+        "tests/cave_heating/test_language.py: TABLES, for an integration with a texts.py",
+        lambda row: (
+            _says_nothing(row) or str(row.component).removeprefix("cave_") in test_language.TABLES
+        ),
+    ),
+    Place(
+        "tests/pipeline/floors.py: FLOORS",
+        lambda row: f"custom_components/{row.component}" in floors.FLOORS,
     ),
 )
 NO_INTEGRATION = (
