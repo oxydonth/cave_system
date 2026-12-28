@@ -38,7 +38,6 @@ from .clock_watch import stepped
 from .const import (
     AIRING_REMINDER,
     DOMAIN,
-    DRY_AIR,
     HOLIDAY,
     ISSUE_BOOK_WAITS,
     LEAVING_NOTE,
@@ -52,7 +51,7 @@ from .dry_air import KEY as DRY_KEY
 from .dry_air import Conditions as DryConditions
 from .dry_air import DryAir, DryAirConfig, RoomSpec
 from .dry_air import Reading as DryReading
-from .features import Feature, OptionalFeature
+from .features import DeclaredSwitch, Feature, OptionalFeature, named
 from .guest_devices import KEY as QUESTION_KEY
 from .guest_devices import NewDevices, names_by_hash, new_client
 from .guest_mode import KEY as GUEST_KEY
@@ -273,6 +272,10 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
     # judging the day (section 5.15, E7).
     after = ("the mould guard", "the summer hints")
     key = AIRING_REMINDER
+    entities = (DeclaredSwitch(key=AIRING_REMINDER),)
+    # Not its days: a day that waited says that nobody was home (A8).
+    shows = frozenset({"switch"})
+    words = "failing_airing"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -282,6 +285,23 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
 
     def block(self, config: HeatingConfig) -> AiringConfig | None:
         return config.airing_reminder
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """It judges and notifies; the first time the switch appears it is on."""
+        return self.instance is not None and self.instance.switch_on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``rooms``: those that take part (A6); ``last``: what it found last, with the day, the
+        result, the rooms named and the dew points (A7)."""
+        reminder = self.instance
+        if reminder is None:
+            return {"rooms": [], "last": None}
+        return {"rooms": list(reminder.covered), "last": reminder.shown()}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """Off sends nothing and counts no day (A6)."""
+        if self.instance is not None:
+            self.instance.turn(on, now)
 
     @staticmethod
     def _covered(config: HeatingConfig) -> tuple[str, ...]:
@@ -359,7 +379,7 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
             read=lambda: self._read(now),
         )
         if message is not None:
-            host.send_airing(message, reminder.config.recipients)
+            host.send(message, reminder.config.recipients)
 
     def _read(self, now: datetime) -> Inputs:
         """The readings of this moment (A2, A4): the outdoor dew point from the outdoor
@@ -884,7 +904,7 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
             return
         self._hand_over(instance)
         if (sent_to := instance.withdraw()) is not None:
-            self.host.clear_hint(GUEST_KEY, sent_to)
+            self.host.clear(GUEST_KEY, sent_to)
 
     def _hand_over(self, guest: GuestMode) -> None:
         """The block is gone: the home takes over since when the residents have been gone, or a
@@ -896,7 +916,7 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
     def started(self, now: datetime) -> None:
         orphan, self._orphan = self._orphan, None
         if orphan is not None:
-            self.host.clear_hint(GUEST_KEY, orphan)
+            self.host.clear(GUEST_KEY, orphan)
 
     def hears(self) -> Iterable[str]:
         return () if self.instance is None else (self.instance.config.entity,)
@@ -945,7 +965,7 @@ class GuestFeature(OptionalFeature[GuestMode, GuestConfig]):
             ),
         )
         if outcome.clear is not None:
-            host.clear_hint(GUEST_KEY, outcome.clear)
+            host.clear(GUEST_KEY, outcome.clear)
         if outcome.message is None:
             return
         standing = guest.standing
@@ -1006,7 +1026,7 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
     def drop(self, instance: NewDevices | None, now: datetime) -> None:
         self.stopping(now)
         if instance is not None and (sent_to := instance.withdraw()) is not None:
-            self.host.clear_hint(QUESTION_KEY, sent_to)
+            self.host.clear(QUESTION_KEY, sent_to)
 
     def stopping(self, now: datetime) -> None:
         if self._unsub is not None:
@@ -1016,7 +1036,7 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
     def started(self, now: datetime) -> None:
         orphan, self._orphan = self._orphan, None
         if orphan is not None:
-            self.host.clear_hint(QUESTION_KEY, orphan)
+            self.host.clear(QUESTION_KEY, orphan)
 
     @callback
     def _on_registry(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
@@ -1053,7 +1073,7 @@ class NewDeviceFeature(OptionalFeature[NewDevices, GuestConfig]):
             now, host.guest_on, partial(names_by_hash, host.hass, devices.digest)
         )
         if outcome.clear is not None:
-            host.clear_hint(QUESTION_KEY, outcome.clear)
+            host.clear(QUESTION_KEY, outcome.clear)
         if outcome.message is None:
             return
         until = devices.until
@@ -1524,7 +1544,7 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
         self._stop_listening()
         if instance is not None:
             for key in instance.close():
-                self.host.clear_hint(key, instance.config.recipients)
+                self.host.clear(key, instance.config.recipients)
 
     def stopping(self, now: datetime) -> None:
         self._stop_listening()
@@ -1596,7 +1616,7 @@ class SummerHintsFeature(OptionalFeature[SummerHints, SummerHintsConfig]):
         if outcome.warm_outside and host.airing is not None:
             host.airing.warm_outside(now)
         for key in outcome.clear:
-            host.clear_hint(key, hints.config.recipients)
+            host.clear(key, hints.config.recipients)
         for message in outcome.messages:
             host.send_hint(message, hints.config.recipients)
 
@@ -2085,7 +2105,7 @@ class RadiatorFeature(OptionalFeature[RadiatorCheck, RadiatorConfig]):
         """A message of the check, or its removal from the phones named now (5.16). The
         removal does not ask what was sent: a message can stand longer than a restart."""
         if message.message is None:
-            self.host.clear_hint(message.key, recipients)
+            self.host.clear(message.key, recipients)
         else:
             self.host.send_radiator(message, recipients)
 
@@ -2184,6 +2204,10 @@ def _mapping(value: object) -> Mapping[str, Any]:
     return value
 
 
+#: What the download has of each room of the "Dry air" hint.
+_DRY_ROOM_SHOWN: Final = frozenset({"sensor", "day", "days", "dry"})
+
+
 class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
     """The "Dry air" hint (concept section 5.17, DA1 to DA10), kept across a reload. It only
     tells."""
@@ -2191,7 +2215,12 @@ class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
     name = "the dry-air hint"
     # It reads what both said in this evaluation (section 5.17, DA5, DA8).
     after = ("the mould guard", "the airing reminder")
-    key = DRY_AIR
+    key = DRY_KEY
+    entities = (DeclaredSwitch(key=DRY_KEY),)
+    # Not when a message went, to whom, and whether it stands: that says whether anybody was home
+    # (DA9).
+    shows = frozenset({"switch", "rooms"})
+    words = "failing_dry_air"
     host: HeatingRuntime
 
     def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
@@ -2203,6 +2232,35 @@ class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
 
     def block(self, config: HeatingConfig) -> DryAirConfig | None:
         return config.dry_air
+
+    def is_on(self, key: str, now: datetime) -> bool:
+        """The message is sent; the first time the switch appears it is on."""
+        return self.instance is not None and self.instance.switch_on
+
+    def attributes(self, key: str, now: datetime) -> Mapping[str, Any]:
+        """``rooms``: those that take part; ``dry``: those that are dry now; ``last``: the day and
+        the rooms of the last message."""
+        dry = self.instance
+        if dry is None:
+            return {"rooms": [], "dry": [], "last": None}
+        return {"rooms": list(dry.rooms), "dry": dry.dry(), "last": dry.shown()}
+
+    def turn(self, key: str, on: bool, now: datetime) -> None:
+        """It governs messages only: the rooms' days are counted all the same. Off removes a
+        message that stands."""
+        if self.instance is not None and (sent_to := self.instance.turn(on)) is not None:
+            self.host.clear(DRY_KEY, sent_to)
+
+    def download(self, name: str, entry: Any, config: HeatingConfig) -> Any:
+        shown = super().download(name, entry, config)
+        if isinstance(shown, dict) and "rooms" in shown:
+            rooms = shown["rooms"]
+            shown["rooms"] = (
+                {room_id: named(room, _DRY_ROOM_SHOWN) for room_id, room in rooms.items()}
+                if isinstance(rooms, Mapping)
+                else named(rooms, ())
+            )
+        return shown
 
     @staticmethod
     def _rooms(config: HeatingConfig) -> dict[str, RoomSpec]:
@@ -2239,12 +2297,12 @@ class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
     def drop(self, instance: DryAir | None, now: datetime) -> None:
         """The block is gone: a message that stands is removed."""
         if instance is not None and (sent_to := instance.withdraw()) is not None:
-            self.host.clear_hint(DRY_KEY, sent_to)
+            self.host.clear(DRY_KEY, sent_to)
 
     def started(self, now: datetime) -> None:
         orphan, self._orphan = self._orphan, None
         if orphan is not None:
-            self.host.clear_hint(DRY_KEY, orphan)
+            self.host.clear(DRY_KEY, orphan)
 
     def stopping(self, now: datetime) -> None:
         if self.instance is not None:
@@ -2294,13 +2352,14 @@ class DryAirFeature(OptionalFeature[DryAir, DryAirConfig]):
             return
         outcome = dry.step(now, self._readings(dry, now), self._conditions(dry, now, away))
         if outcome.clear is not None:
-            host.clear_hint(DRY_KEY, outcome.clear)
+            host.clear(DRY_KEY, outcome.clear)
         if outcome.message is not None:
             # Removed before it went (DA9): then it does not go.
-            host.send_dry_air(
+            host.send(
                 outcome.message,
                 dry.config.recipients,
-                lambda: self.instance is dry and dry.stands,
+                still=lambda: self.instance is dry and dry.stands,
+                later=True,
             )
 
     def _readings(self, dry: DryAir, now: datetime) -> dict[str, DryReading]:

@@ -30,7 +30,9 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import logging
 import os
+import re
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import timedelta
@@ -40,6 +42,7 @@ from unittest.mock import Mock
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -321,9 +324,43 @@ def compared(files: Mapping[str, list[str]]) -> None:
         pytest.fail("\n".join([said, *differences]), pytrace=False)
 
 
-async def test_the_days(played: PlayedHome) -> None:
+#: The tasks a config entry starts, by their names. None says which message it is about.
+TASKS: Final = re.compile(
+    r"cave_heating (message|notify|clear|dismiss|forecast|holiday calendar"
+    r"|calendar of the public holidays|(command|reads the week of) [a-z_]+\.[a-z_0-9]+"
+    r"|[a-z_]+\.(set_value|turn_on|turn_off|select_option|press))"
+)
+
+
+async def test_the_days(
+    played: PlayedHome, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The record; and in all of it neither the log nor a task's name has the id of one of the
+    messages or of a button of one."""
+    names: set[str] = set()
+    create = ConfigEntry.async_create_task
+
+    def named(self: Any, hass: Any, target: Any, name: str | None = None, **more: Any) -> Any:
+        if self.domain == DOMAIN and not str(name).startswith("EntityPlatform "):  # HA's own
+            names.add(str(name))
+        return create(self, hass, target, name, **more)
+
+    monkeypatch.setattr(ConfigEntry, "async_create_task", named)
+    caplog.set_level(logging.DEBUG, "custom_components.cave_heating")
     await the_days(played)
     record = played.record
+    days = "\n".join(record.days)
+    ids = set(re.findall(r"notification_id=(\S+)|action=(CAVE_HEATING_\w+)", days))
+    ids = {found for pair in ids for found in pair if found}
+    assert len(ids) > 15, "the messages of the days"
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name.startswith("custom_components.cave_heating")
+    ]
+    assert "A button of a notification was pressed on the phone" in lines
+    assert not [line for line in lines if any(found in line for found in ids)]
+    assert {name for name in names if not TASKS.fullmatch(name)} == set()
     compared(
         {
             "days": record.days,

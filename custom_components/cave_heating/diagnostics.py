@@ -23,11 +23,7 @@ who is at home, and when the home is or was empty:
   each room of the pre-heat when a window was last open: windows are opened by people. Whether each
   contact says open now stays;
 * whether somebody on the way home has the rooms warmed, and until when (concept section 5.21);
-* the airing reminder's days (concept section 5.14): the day it judged last, the day that waits
-  and what it found, which says whether anybody was home on a morning, and the moment of its
-  message; and the summer hints' dates, moments and ``last`` (concept section 5.15, E14);
-* of the "Dry air" hint its message, to whom and when it went, whether it stands and whether the
-  spell was told (concept section 5.17, DA9);
+* the summer hints' dates, moments and ``last`` (concept section 5.15, E14);
 * of each warm-up the pre-heat recorded, its moments, whether it began because someone came home,
   the comfort start it served, which it has none of then, and why a discarded one was discarded
   (concept section 5.9, P5), but for the causes that lie with a device, Home Assistant or the file;
@@ -42,6 +38,9 @@ who is at home, and when the home is or was empty:
   chosen or read, and the calendar's name, which may tell the region, never reach this module;
   ``days_off`` holds only which schedules' weeks were read.
 
+A feature that says itself what is seen of it is not named here (``Feature.shows`` and
+``download``, work package 118): what it does not name is left out.
+
 The insights' figures and the book of days (work package 84, Y7) are not part of the download at
 all: the openings of windows tell when somebody was home.
 
@@ -54,7 +53,7 @@ versions.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.diagnostics import REDACTED
@@ -113,8 +112,6 @@ HOLIDAY_REDACT = frozenset(
 )
 # The window reminder's openings, with their moments and texts (concept section 5.10).
 REMINDER_REDACT = frozenset({"openings", "detected"})
-# The airing reminder's days: a day that waited says nobody was home (concept section 5.14, A8).
-AIRING_REDACT = frozenset({"judged", "waiting", "last", "sent_at"})
 # The summer hints' days and moments, and what follows from them (concept section 5.15, E14): a
 # message sent, or a change still to be told, says whether anybody was home.
 HINTS_REDACT = frozenset(
@@ -134,9 +131,6 @@ HINTS_REDACT = frozenset(
         "last",
     }
 )
-# The "Dry air" hint's message and spell (concept section 5.17, DA9): when one went, and whether
-# it still stands, says whether anybody was home.
-DRY_AIR_REDACT = frozenset({"last", "stands", "told", "sent_at", "sent_to"})
 # Left out of each warm-up the pre-heat recorded (concept section 5.9, P4): what it was for, its
 # moments, and the outdoor sums, whose seconds are its length. Of ``reached`` only whether it was.
 WARMUP_REDACT = frozenset(
@@ -259,21 +253,24 @@ def _thermostat(data: Any) -> Any:
     return shown
 
 
-def redacted(data: Mapping[str, Any]) -> dict[str, Any]:
-    """The controller's state (``HeatingRuntime.diagnostics``) as the download shows it."""
+def redacted(
+    data: Mapping[str, Any], own: Mapping[str, Callable[[Any], Any]] | None = None
+) -> dict[str, Any]:
+    """The controller's state (``HeatingRuntime.diagnostics``) as the download shows it.
+    ``TO_REDACT`` goes over all of it first. ``own`` are the entries of the features that say
+    themselves what is seen of them, each with the function that does; the lists above are for
+    the others."""
     result: dict[str, Any] = _redact(data, TO_REDACT)
+    for name, shown in (own or {}).items():
+        result[name] = shown(result[name])
     if "home" in result:
         result["home"] = _only(result["home"], HOME_REDACT)
     if isinstance(result.get("holiday"), Mapping):
         result["holiday"] = _redact(result["holiday"], HOLIDAY_REDACT)
     if isinstance(result.get("window_reminder"), Mapping):
         result["window_reminder"] = _only(result["window_reminder"], REMINDER_REDACT)
-    if isinstance(result.get("airing_reminder"), Mapping):
-        result["airing_reminder"] = _only(result["airing_reminder"], AIRING_REDACT)
     if isinstance(result.get("summer_hints"), Mapping):
         result["summer_hints"] = _only(result["summer_hints"], HINTS_REDACT)
-    if isinstance(result.get("dry_air"), Mapping):
-        result["dry_air"] = _only(result["dry_air"], DRY_AIR_REDACT)
     if isinstance(result.get("leaving_note"), Mapping):
         # Only the switch: everything else of it says when the home was left (J12).
         result["leaving_note"] = {"switch": result["leaving_note"].get("switch")}
@@ -305,4 +302,4 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: CaveHeatingConfigEntry
 ) -> dict[str, Any]:
     """Return the controller's state, without who is at home."""
-    return redacted(entry.runtime_data.diagnostics())
+    return redacted(*entry.runtime_data.download())

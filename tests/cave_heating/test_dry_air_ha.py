@@ -18,9 +18,10 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.cave_heating.builtin_features import DryAirFeature
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
-from custom_components.cave_heating.diagnostics import redacted
-from custom_components.cave_heating.dry_air import DryAir
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
+from custom_components.cave_heating.dry_air import KEY, DryAir
 from tests.cave_heating.fakes import FakeHome, config, room
 
 MIN = timedelta(minutes=1)
@@ -39,6 +40,12 @@ TEXT = (
     "outside, air only briefly, with the window wide open: long airing makes the rooms drier. A "
     "degree cooler, or laundry drying in the room, raises the humidity a little."
 )
+
+
+def feature(runtime: Any) -> DryAirFeature:
+    """The hint's feature, which nothing but the list has."""
+    [found] = [item for item in runtime._features if isinstance(item, DryAirFeature)]
+    return found
 
 
 @pytest.fixture(autouse=True)
@@ -321,7 +328,7 @@ async def test_a_message_removed_between_storing_and_sending_does_not_go(
         await save(data)
         if data.get("dry_air", {}).get("stands") and not done:
             done.append(True)
-            runtime.set_dry_air(False)
+            runtime.turn(feature(runtime), KEY, False)
 
     monkeypatch.setattr(runtime._store, "async_save", removed_meanwhile)
     await house.to(3, 9)
@@ -667,18 +674,85 @@ async def test_a_readings_turning_stale_is_a_moment_to_evaluate(house: House) ->
     house.report()
     await house.home.settle()
     runtime = house.home.runtime()
-    moments = list(runtime._dry_air.next_moments(house.home.now()))
+    moments = list(feature(runtime).next_moments(house.home.now()))
     assert house.home.now() + 3 * HOUR in moments
 
 
-async def test_diagnostics_say_nothing_of_the_message(house: House) -> None:
+async def test_diagnostics_say_nothing_of_the_message(
+    house: House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nor of a key that is new, of the hint or of a room."""
     await told(house)
+    kept = DryAir.to_dict
+
+    def with_new_keys(self: DryAir) -> dict[str, Any]:
+        found = kept(self)
+        found["rooms"]["room_a"]["new"] = found["new"] = "somebody is home"
+        return found
+
+    monkeypatch.setattr(DryAir, "to_dict", with_new_keys)
+    entry = house.home.hass.config_entries.async_entries(DOMAIN)[0]
     stored = house.home.runtime().diagnostics()
     assert stored["dry_air"]["told"] is True
-    shown = redacted(stored)["dry_air"]
-    for key in ("last", "stands", "told", "sent_at", "sent_to"):
+    shown = (await async_get_config_entry_diagnostics(house.home.hass, entry))["dry_air"]
+    for key in ("last", "stands", "told", "sent_at", "sent_to", "new"):
         assert shown[key] == "**REDACTED**", key
+    assert shown["switch"] is True
     assert shown["rooms"]["room_a"]["dry"] is True
+    assert shown["rooms"]["room_a"].keys() == stored["dry_air"]["rooms"]["room_a"].keys()
+    assert shown["rooms"]["room_a"]["new"] == "**REDACTED**"
+    assert "new" not in shown["rooms"]["room_b"]
+
+
+@pytest.mark.parametrize("damaged", ["30 %", ["room_a"], {"room_a": "30 %"}])
+async def test_a_stored_part_of_another_form_is_left_out(
+    hass: HomeAssistant,
+    house: House,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    damaged: Any,
+) -> None:
+    """What the state file holds while the hint cannot be made is nobody's named key."""
+
+    def broken(*_args: Any) -> None:
+        raise RuntimeError("invented")
+
+    monkeypatch.setattr(DryAirFeature, "create", broken)
+    hass_storage[STORAGE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {"home": {}, "rooms": {}, "dry_air": {"switch": False, "rooms": damaged}},
+    }
+    await started(house)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    shown = (await async_get_config_entry_diagnostics(hass, entry))["dry_air"]
+    left_out = {"room_a": "**REDACTED**"} if isinstance(damaged, dict) else "**REDACTED**"
+    assert shown == {"switch": False, "rooms": left_out}
+
+
+async def test_a_block_that_cannot_be_read_on_a_reload_keeps_the_switch(
+    hass: HomeAssistant, house: House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reload goes on for the rest, and the next good one has it right."""
+
+    def broken(*_args: Any) -> None:
+        raise RuntimeError("invented")
+
+    await started(house)
+    with monkeypatch.context() as patch:
+        patch.setattr(DryAirFeature, "block", broken)
+        await house.home.reload(heating(outdoor_humidity=OUTDOOR_H))
+        assert er.async_get(hass).async_get_entity_id("switch", DOMAIN, "home_dry_air") == SWITCH
+        assert house.home.state(SWITCH).state == "on"
+        assert house.home.runtime().config.outdoor_humidity == OUTDOOR_H, "the rest is in effect"
+        failing = house.home.runtime().diagnostics()["failing"]
+        assert set(failing) == {
+            "the dry-air hint: its configuration",
+            "the dry-air hint: whether the file asks for it",
+        }
+    await house.home.reload(heating())
+    assert house.home.runtime().diagnostics()["failing"] == {}
 
 
 async def test_an_error_is_shown_and_tried_again_after_five_minutes(
@@ -700,7 +774,7 @@ async def test_an_error_is_shown_and_tried_again_after_five_minutes(
     assert any("dry-air" in name for name in house.home.runtime().diagnostics()["failing"])
     first = calls[0]
     calls[1:] = []
-    moments = house.home.runtime()._dry_air.next_moments(house.home.now())
+    moments = feature(house.home.runtime()).next_moments(house.home.now())
     assert min(moment for moment in moments if moment is not None) == first + 5 * MIN
     await house.home.advance(freezer, 5 * MIN)
     assert first + 5 * MIN in calls
@@ -750,7 +824,8 @@ async def test_in_a_winter_no_room_is_named_by_this_and_told_to_air(
         await home.advance(house.freezer, HOUR)
 
         runtime = home.runtime()
-        dry = runtime.dry_air
+        dry = feature(runtime).instance
+        assert dry is not None
         airing = runtime.airing.last
         today = home.now().astimezone(ZONE).date()
         aired = (

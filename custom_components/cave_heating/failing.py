@@ -11,7 +11,7 @@ nobody asks again: what counts is how long its tries have failed, from the first
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Final
 
@@ -24,19 +24,24 @@ FAILING_TOLD: Final = timedelta(minutes=10)
 
 # Hooks whose failure lasts until they are asked again: what is not set up stays away, a feature
 # that could not say which sensors it reads and whose states it is told hears of none of them, and
-# of an entity's state that could not be taken (its name follows) nothing newer is known.
+# of an entity's state that could not be taken (its name follows) nothing newer is known. Whether
+# the file asks for an entity (its key follows) or for the feature ("it") is asked on a reload,
+# and an entity that could not be added (its platform and key follow) is tried again on one.
 SET_UP: Final = "its configuration"
 SENSORS: Final = "its sensors"
 LISTENS: Final = "what it listens to"
 HEARS: Final = "what it hears of "
-LASTS: Final = tuple(f": {hook}" for hook in (SET_UP, SENSORS, LISTENS, HEARS))
+WANTED: Final = "whether the file asks for "
+ADDS: Final = "adding "
+LASTS: Final = tuple(f": {hook}" for hook in (SET_UP, SENSORS, LISTENS, HEARS, WANTED, ADDS))
 RANGES: Final = "what the thermostats accept"
 # What a feature does when a hook of its evaluation has failed (``Feature.step_failed``).
 AFTER_FAILURE: Final = "what follows its failure"
 # And once its evaluation has worked (``Feature.step_ok``).
 AFTER_SUCCESS: Final = "what follows its evaluation"
 
-# A feature by its name in the code (``Feature.name``), and the words the owner knows it by.
+# A feature by its name in the code (``Feature.name``), and the words the owner knows it by, for
+# those that do not say them in their class yet (``Feature.words``, work package 118).
 WORDS: Final[dict[str, str]] = {
     "the outdoor temperature": "failing_outdoor",
     "the summer mode": "failing_summer",
@@ -55,8 +60,6 @@ WORDS: Final[dict[str, str]] = {
     "the mould guard": "failing_mould",
     "the question about a new phone": "failing_new_phone",
     "the summer hints": "failing_summer_hints",
-    "the airing reminder": "failing_airing",
-    "the dry-air hint": "failing_dry_air",
     "the book of days": "failing_book",
     "the sensor correction": "failing_correction",
     RANGES: "failing_ranges",
@@ -110,9 +113,11 @@ class Failing:
         return [first + FAILING_TOLD for first, _last in self._tries.values()]
 
 
-def words(name: str, language: str, room_name: Callable[[str], str]) -> str:
-    """What the owner is told of ``name``: a feature by its own words, without the hook."""
-    if key := WORDS.get(name.partition(": ")[0]):
+def words(name: str, language: str, room_name: Callable[[str], str], own: Mapping[str, str]) -> str:
+    """What the owner is told of ``name``: a feature by its own words, without the hook. ``own``:
+    the features' ``words`` by their names."""
+    part = name.partition(": ")[0]
+    if key := own.get(part) or WORDS.get(part):
         return text(key, language)
     if name.startswith("what ") and name.endswith(" shows"):
         return text("failing_display", language, entity=name[len("what ") : -len(" shows")])
@@ -122,8 +127,10 @@ def words(name: str, language: str, room_name: Callable[[str], str]) -> str:
     return text("failing_other", language, name=name)
 
 
-def told(names: list[str], language: str, room_name: Callable[[str], str]) -> str:
+def told(
+    names: list[str], language: str, room_name: Callable[[str], str], own: Mapping[str, str]
+) -> str:
     """The notice's list, one line for each part."""
     return "\n".join(
-        f"- {line}" for line in sorted({words(name, language, room_name) for name in names})
+        f"- {line}" for line in sorted({words(name, language, room_name, own) for name in names})
     )
