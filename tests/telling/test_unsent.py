@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE, EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import CoreState, HomeAssistant, ServiceCall
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall, callback
 from homeassistant.setup import async_setup_component
 
 from tests.cave_dwd.rig import Home, at, service, warning
@@ -40,7 +40,7 @@ def unsure(hass_storage: dict[str, Any]) -> list[bool]:
 def phone_copies(hass: HomeAssistant) -> list[str]:
     copies: list[str] = []
     hass.bus.async_listen(
-        "cave_notify_copy", lambda event: copies.append(event.data["notification_id"])
+        "cave_notify_copy", callback(lambda event: copies.append(event.data["notification_id"]))
     )
     return copies
 

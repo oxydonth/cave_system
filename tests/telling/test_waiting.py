@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import persistent_notification
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import async_fire_time_changed
 
@@ -95,8 +95,11 @@ async def test_an_overload_gets_past_a_message_that_hangs(
     copies: list[tuple[str, str | None]] = []
     hass.bus.async_listen(
         "cave_notify_copy",
-        lambda event: copies.append(
-            (event.data["notification_id"], event.data.get("notify_service"))
+        # In the loop: a plain function is run in a thread, which ``spin`` does not wait for.
+        callback(
+            lambda event: copies.append(
+                (event.data["notification_id"], event.data.get("notify_service"))
+            )
         ),
     )
     await nearly_done(home)
