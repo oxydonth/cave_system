@@ -40,8 +40,8 @@ SERVICE_MONTH: Final = "month"
 # Where notifications go (concept sections 4.5 and 6), and the button on the phone (L4): the
 # action sent back by the Home Assistant phone app is ``CAVE_LAUNDRY_EMPTIED:<id>|<ended>``,
 # ``<ended>`` being the moment the run ended, in whole seconds since the Unix epoch.
-NOTIFY_SCRIPT: Final = "cave_notify"
-CLEAR_SCRIPT: Final = "cave_notify_clear"
+# Seconds a call of a script is given: messages and removals wait for each other (17.4).
+CALL_WAIT: Final = 20.0
 NOTIFICATION_TITLE: Final = say("title")
 EMPTIED_ACTION: Final = "CAVE_LAUNDRY_EMPTIED"
 # "Done" of a care (L13): ``CAVE_LAUNDRY_CARE:<machine>|<id>|<since>``.

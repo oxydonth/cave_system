@@ -62,7 +62,6 @@ from .const import (
     HEATING_APPLIED_PARTS,
     HOME_MODE_ENTITY,
     NOTIFICATION_TITLE,
-    NOTIFY_SCRIPT,
     OCCUPIED_ENTITY,
     PHONE_ACTION_EVENT,
     STORAGE_KEY,
@@ -72,7 +71,7 @@ from .const import (
     heating_reason_entity,
 )
 from .hours import Looks
-from .language import SETTING, current, written
+from .language import SETTING
 from .logic import (
     PLAUSIBLE_MAXIMUM,
     PLAUSIBLE_MINIMUM,
@@ -90,6 +89,7 @@ from .logic import (
 )
 from .schema import ConfigError, CoolingConfig, RoomConfig, load_file, load_heating_rooms
 from .stored import async_load, read_part
+from .telling import Note, dismiss, send
 from .texts import say
 
 _LOGGER = logging.getLogger(__package__)
@@ -491,9 +491,7 @@ class CoolingRuntime:
     async def _care_dismiss(self, notification_id: str) -> None:
         # After any message that is still going out.
         async with self._care_phones:
-            await self.hass.services.async_call(
-                "persistent_notification", "dismiss", {"notification_id": notification_id}
-            )
+            await dismiss(self.hass, notification_id)
 
     @callback
     def _on_action(self, event: Event[Any]) -> None:
@@ -772,11 +770,7 @@ class CoolingRuntime:
                 )
             elif isinstance(action, Dismiss):
                 self.hass.async_create_task(
-                    self.hass.services.async_call(
-                        "persistent_notification",
-                        "dismiss",
-                        {"notification_id": f"{DOMAIN}_{room_id}_{action.key}"},
-                    ),
+                    dismiss(self.hass, f"{DOMAIN}_{room_id}_{action.key}"),
                     f"{DOMAIN} {room_id} dismiss",
                 )
 
@@ -797,37 +791,14 @@ class CoolingRuntime:
             self._evaluate(room_id)
 
     async def _notify(self, room_id: str, notify: Notify) -> None:
-        notification_id = f"{DOMAIN}_{room_id}_{notify.key}"
-        language = current(self.hass)
-        data = {
-            "title": written(NOTIFICATION_TITLE, language),
-            "message": written(notify.message, language),
-            "notification_id": notification_id,
-        }
-        script_data: dict[str, Any] = dict(data)
-        if notify.buttons:
-            script_data["actions"] = [
-                {"action": action, "title": written(title, language)}
-                for action, title in notify.buttons
-            ]
-        if notify.later:
-            script_data["later"] = True
-        try:
-            if self.hass.services.has_service("script", NOTIFY_SCRIPT):
-                await self.hass.services.async_call(
-                    "script",
-                    NOTIFY_SCRIPT,
-                    script_data,
-                    blocking=True,
-                )
-                return
-        except Exception as err:  # a notification never stops what follows it
-            _LOGGER.warning("script.%s failed (%s); notifying in the UI only", NOTIFY_SCRIPT, err)
-        await self.hass.services.async_call(
-            "persistent_notification",
-            "create",
-            dict(data),
+        note = Note(
+            NOTIFICATION_TITLE,
+            notify.message,
+            f"{DOMAIN}_{room_id}_{notify.key}",
+            actions=[{"action": action, "title": title} for action, title in notify.buttons],
+            later=notify.later,
         )
+        await send(self.hass, note)
 
     def _data(self) -> dict[str, Any]:
         return {

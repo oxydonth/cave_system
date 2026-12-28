@@ -781,6 +781,10 @@ input_text:
     max: 6
 
 # ---- The one way to notify -----------------------------------------------------------------
+# Neither script has a step that waits: the phones are served by an automation that no sender
+# waits for. Both are `mode: queued` and shared, so a waiting step here would hold every sender
+# back, and the senders that limit a call would give theirs up (which is what their time limits
+# are for). tests/telling/test_package_steps.py holds that no step waits.
 script:
   cave_notify:
     alias: "Cave: notify"

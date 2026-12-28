@@ -1,0 +1,51 @@
+## batteries soon with cells, en, script there
+script.cave_notify {"later": true, "message": "To change soon: Hall motion is low now (2 x CR2032); Shed door in about 1 week (2 x CR2032); Window in about 3 weeks; Remote soon. To buy: 4 x CR2032.", "notification_id": "cave_batteries_soon", "tag": "cave_batteries_soon", "title": "Batteries soon"}
+persistent_notification.create {"message": "To change soon: Hall motion is low now (2 x CR2032); Shed door in about 1 week (2 x CR2032); Window in about 3 weeks; Remote soon. To buy: 4 x CR2032.", "notification_id": "cave_batteries_soon", "title": "Batteries soon"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_batteries_soon"}, "message": "To change soon: Hall motion is low now (2 x CR2032); Shed door in about 1 week (2 x CR2032); Window in about 3 weeks; Remote soon. To buy: 4 x CR2032.", "title": "Batteries soon"}, "later": true, "named": false, "notification_id": "cave_batteries_soon"}
+
+## batteries soon, en, script there
+script.cave_notify {"later": true, "message": "To change soon: Window in about 3 weeks; Remote soon.", "notification_id": "cave_batteries_soon", "tag": "cave_batteries_soon", "title": "Batteries soon"}
+persistent_notification.create {"message": "To change soon: Window in about 3 weeks; Remote soon.", "notification_id": "cave_batteries_soon", "title": "Batteries soon"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_batteries_soon"}, "message": "To change soon: Window in about 3 weeks; Remote soon.", "title": "Batteries soon"}, "later": true, "named": false, "notification_id": "cave_batteries_soon"}
+
+## batteries soon with cells, de, script there
+script.cave_notify {"later": true, "message": "Bald zu wechseln: Hall motion ist jetzt schwach (2 x CR2032); Shed door in etwa 1 Woche (2 x CR2032); Window in etwa 3 Wochen; Remote bald. Zu kaufen: 4 x CR2032.", "notification_id": "cave_batteries_soon", "tag": "cave_batteries_soon", "title": "Bald neue Batterien"}
+persistent_notification.create {"message": "Bald zu wechseln: Hall motion ist jetzt schwach (2 x CR2032); Shed door in etwa 1 Woche (2 x CR2032); Window in etwa 3 Wochen; Remote bald. Zu kaufen: 4 x CR2032.", "notification_id": "cave_batteries_soon", "title": "Bald neue Batterien"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_batteries_soon"}, "message": "Bald zu wechseln: Hall motion ist jetzt schwach (2 x CR2032); Shed door in etwa 1 Woche (2 x CR2032); Window in etwa 3 Wochen; Remote bald. Zu kaufen: 4 x CR2032.", "title": "Bald neue Batterien"}, "later": true, "named": false, "notification_id": "cave_batteries_soon"}
+
+## batteries soon, de, script there
+script.cave_notify {"later": true, "message": "Bald zu wechseln: Window in etwa 3 Wochen; Remote bald.", "notification_id": "cave_batteries_soon", "tag": "cave_batteries_soon", "title": "Bald neue Batterien"}
+persistent_notification.create {"message": "Bald zu wechseln: Window in etwa 3 Wochen; Remote bald.", "notification_id": "cave_batteries_soon", "title": "Bald neue Batterien"}
+cave_push.send {"action": "notify.mobile_app_phone", "data": {"data": {"tag": "cave_batteries_soon"}, "message": "Bald zu wechseln: Window in etwa 3 Wochen; Remote bald.", "title": "Bald neue Batterien"}, "later": true, "named": false, "notification_id": "cave_batteries_soon"}
+
+## batteries soon with cells, en, script failing
+script.cave_notify {"later": true, "message": "To change soon: Hall motion is low now (2 x CR2032); Shed door in about 1 week (2 x CR2032); Window in about 3 weeks; Remote soon. To buy: 4 x CR2032.", "notification_id": "cave_batteries_soon", "tag": "cave_batteries_soon", "title": "Batteries soon"}
+log WARNING custom_components.cave_batteries: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "To change soon: Hall motion is low now (2 x CR2032); Shed door in about 1 week (2 x CR2032); Window in about 3 weeks; Remote soon. To buy: 4 x CR2032.", "notification_id": "cave_batteries_soon", "title": "Batteries soon"}
+
+## batteries soon, en, script failing
+script.cave_notify {"later": true, "message": "To change soon: Window in about 3 weeks; Remote soon.", "notification_id": "cave_batteries_soon", "tag": "cave_batteries_soon", "title": "Batteries soon"}
+log WARNING custom_components.cave_batteries: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "To change soon: Window in about 3 weeks; Remote soon.", "notification_id": "cave_batteries_soon", "title": "Batteries soon"}
+
+## batteries soon with cells, de, script failing
+script.cave_notify {"later": true, "message": "Bald zu wechseln: Hall motion ist jetzt schwach (2 x CR2032); Shed door in etwa 1 Woche (2 x CR2032); Window in etwa 3 Wochen; Remote bald. Zu kaufen: 4 x CR2032.", "notification_id": "cave_batteries_soon", "tag": "cave_batteries_soon", "title": "Bald neue Batterien"}
+log WARNING custom_components.cave_batteries: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Bald zu wechseln: Hall motion ist jetzt schwach (2 x CR2032); Shed door in etwa 1 Woche (2 x CR2032); Window in etwa 3 Wochen; Remote bald. Zu kaufen: 4 x CR2032.", "notification_id": "cave_batteries_soon", "title": "Bald neue Batterien"}
+
+## batteries soon, de, script failing
+script.cave_notify {"later": true, "message": "Bald zu wechseln: Window in etwa 3 Wochen; Remote bald.", "notification_id": "cave_batteries_soon", "tag": "cave_batteries_soon", "title": "Bald neue Batterien"}
+log WARNING custom_components.cave_batteries: script.cave_notify failed (HomeAssistantError)
+persistent_notification.create {"message": "Bald zu wechseln: Window in etwa 3 Wochen; Remote bald.", "notification_id": "cave_batteries_soon", "title": "Bald neue Batterien"}
+
+## batteries soon with cells, en, script missing
+persistent_notification.create {"message": "To change soon: Hall motion is low now (2 x CR2032); Shed door in about 1 week (2 x CR2032); Window in about 3 weeks; Remote soon. To buy: 4 x CR2032.", "notification_id": "cave_batteries_soon", "title": "Batteries soon"}
+
+## batteries soon, en, script missing
+persistent_notification.create {"message": "To change soon: Window in about 3 weeks; Remote soon.", "notification_id": "cave_batteries_soon", "title": "Batteries soon"}
+
+## batteries soon with cells, de, script missing
+persistent_notification.create {"message": "Bald zu wechseln: Hall motion ist jetzt schwach (2 x CR2032); Shed door in etwa 1 Woche (2 x CR2032); Window in etwa 3 Wochen; Remote bald. Zu kaufen: 4 x CR2032.", "notification_id": "cave_batteries_soon", "title": "Bald neue Batterien"}
+
+## batteries soon, de, script missing
+persistent_notification.create {"message": "Bald zu wechseln: Window in etwa 3 Wochen; Remote bald.", "notification_id": "cave_batteries_soon", "title": "Bald neue Batterien"}

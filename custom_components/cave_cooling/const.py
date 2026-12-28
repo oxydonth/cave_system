@@ -93,7 +93,6 @@ ATTR_UNIT: Final = "unit"
 ATTR_RADIATORS: Final = "radiators"
 
 # Where notifications go (concept sections 4.5 and 6).
-NOTIFY_SCRIPT: Final = "cave_notify"
 # "Done" of a care (L13): ``CAVE_COOLING_CARE:<room>|<id>|<since>``.
 CARE_ACTION: Final = "CAVE_COOLING_CARE"
 PHONE_ACTION_EVENT: Final = "mobile_app_notification_action"
