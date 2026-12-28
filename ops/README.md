@@ -136,7 +136,9 @@ home's state.
 
 `update`, `status`, `backup`, `restore` and `watch` share helpers that only they use, in
 `commands/_server.py` (which user may run them, Git as the owner of the checkout,
-`check_out_exactly` after an interrupted checkout, which returns what it left and what it removed,
+`check_out` and, after an interrupted checkout, `check_out_exactly`, which returns what it left and
+what it removed; both leave the mark by which the script `cave` finds a checkout that was cut off and
+makes it whole before it imports anything, so change the release only through them,
 copying files with their owners, `state_entries` (never the commands' own records), and
 `extract`, which checks an archive as a whole and never writes outside its target; use it for
 every archive that root unpacks), `commands/_update_state.py` (the update record

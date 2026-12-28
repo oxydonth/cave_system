@@ -2028,8 +2028,10 @@ class _Update:
                     return msg("reason.put_back_failed", cause=worded(error))
 
         ctx.say(f"Checking out {tag} ...")
-        self.remove_stale_git_locks()
-        checked_out = _server.git(ctx, "checkout", "--detach", switch.to_commit)
+        try:
+            checked_out = _server.check_out(ctx, switch.to_commit, switch.from_commit)
+        except OSError as error:
+            return msg("reason.checkout_failed", release=tag, cause=worded(error))
         if not checked_out.ok:
             return msg("reason.checkout_failed", release=tag, cause=_tail(checked_out))
         if restarts is None or restarts:
@@ -2589,9 +2591,6 @@ class _Update:
         if error is None:
             return []
         return [msg("way_back.checkout_failed", previous=switch.from_label, cause=error)]
-
-    def remove_stale_git_locks(self) -> None:
-        _server.remove_stale_git_locks(self.ctx)
 
     def start(self, way_back: bool = False) -> tuple[bool, Health]:
         """Start the checkout (one retry) and wait until healthy. On a switch's ``way_back`` what
