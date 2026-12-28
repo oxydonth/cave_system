@@ -211,7 +211,9 @@ notification from Home Assistant's UI. With
 the same kind replaces it, and the same moments call `script.cave_notify_clear` with that
 tag once per recipient, after Home Assistant has started (the overload's is never removed).
 Without `recipients` no tag is sent and the copy on the phone stays; its button then does
-nothing. The
+nothing. Messages and removals wait for each other: each call of a script is given 20 seconds,
+then the next one has its turn, so a script that hangs holds no overload message back for
+longer per call. The
 notification package's "Heating problem" leaves this integration's problem sensors out. A plug
 that stays unavailable is reported as "Device unavailable" by the package, as every device that
 matters.

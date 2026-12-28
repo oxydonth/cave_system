@@ -45,6 +45,7 @@ from homeassistant.util import dt as dt_util
 from . import care, month
 from .const import (
     APPLIED_FILE_PARTS,
+    CALL_WAIT,
     CARE_ACTION,
     CARE_KEY,
     CARE_VERSION,
@@ -408,24 +409,21 @@ class LaundryRuntime:
         self._recount()
         self._save_care()
         key = f"{machine_id}_care_{entry_id}"
-        self.hass.async_create_task(self._care_dismiss(key), f"{DOMAIN} dismiss")
+        self.hass.async_create_task(self._dismiss(key), f"{DOMAIN} dismiss")
         if self.config.recipients:
             self._unsubs.append(async_at_started(self.hass, partial(self._clear, key)))
         self._reschedule()
         self._changed()
 
-    async def _care_dismiss(self, key: str) -> None:
-        # After any message that is still going out.
-        async with self._phones:
-            await self._dismiss(key)
-
     async def _dismiss(self, key: str) -> None:
-        try:
-            await self.hass.services.async_call(
-                "persistent_notification", "dismiss", {"notification_id": f"{DOMAIN}_{key}"}
-            )
-        except Exception as err:  # said in the log only
-            _LOGGER.warning("A notification could not be removed (%s)", type(err).__name__)
+        # After any message that is still going out, which would otherwise stay.
+        async with self._phones:
+            try:
+                await self.hass.services.async_call(
+                    "persistent_notification", "dismiss", {"notification_id": f"{DOMAIN}_{key}"}
+                )
+            except Exception as err:  # said in the log only
+                _LOGGER.warning("A notification could not be removed (%s)", type(err).__name__)
 
     @callback
     def _on_started(self, hass: HomeAssistant) -> None:
@@ -560,12 +558,13 @@ class LaundryRuntime:
                 try:
                     if not self.hass.services.has_service("script", CLEAR_SCRIPT):
                         break
-                    await self.hass.services.async_call(
-                        "script",
-                        CLEAR_SCRIPT,
-                        {"tag": f"{DOMAIN}_{key}", "notify_service": service},
-                        blocking=True,
-                    )
+                    async with asyncio.timeout(CALL_WAIT):
+                        await self.hass.services.async_call(
+                            "script",
+                            CLEAR_SCRIPT,
+                            {"tag": f"{DOMAIN}_{key}", "notify_service": service},
+                            blocking=True,
+                        )
                 except Exception as err:  # a notification never stops the rules
                     _LOGGER.warning("script.%s failed (%s)", CLEAR_SCRIPT, type(err).__name__)
 
@@ -604,7 +603,10 @@ class LaundryRuntime:
             try:
                 if not self.hass.services.has_service("script", NOTIFY_SCRIPT):
                     break
-                await self.hass.services.async_call("script", NOTIFY_SCRIPT, sent, blocking=True)
+                async with asyncio.timeout(CALL_WAIT):
+                    await self.hass.services.async_call(
+                        "script", NOTIFY_SCRIPT, sent, blocking=True
+                    )
                 shown = True
             except Exception as err:  # a notification never stops the rules
                 _LOGGER.warning("script.%s failed (%s)", NOTIFY_SCRIPT, type(err).__name__)

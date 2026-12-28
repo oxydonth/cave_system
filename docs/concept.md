@@ -4209,6 +4209,7 @@ The machine's state is written before the list.
 A part that cannot be read is set aside as every stored state is (section 11).
 
 **The notifications** go through `script.cave_notify`, once or once per `recipients`, in the setting's language (4.5; the English words follow), with the title "Laundry" and the id `cave_laundry_<id>` (the overload `cave_laundry_<id>_overload`).
+The messages and their removal wait for each other, in the order the rules asked for them: each call of a script is given 20 seconds, then the next message has its turn, and a message that no call brought is shown in the UI.
 The button "Done" of a care (L12, L13) is the phone action `CAVE_LAUNDRY_CARE:<machine>|<id>|<since>`.
 With `recipients`, each copy has the notification's id as its `tag` (section 6), so the next one of that id replaces it, and when a done or stopped machine becomes idle ("Emptied", switched off, the 12 hours) or starts its next run, `script.cave_notify_clear` is called with the tag once per recipient (`notify_service`), after Home Assistant has started and after any message still going out; a recipient that fails does not keep it from the others.
 The overload's message is not removed.

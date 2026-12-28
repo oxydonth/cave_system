@@ -42,6 +42,8 @@ SERVICE_MONTH: Final = "month"
 # ``<ended>`` being the moment the run ended, in whole seconds since the Unix epoch.
 NOTIFY_SCRIPT: Final = "cave_notify"
 CLEAR_SCRIPT: Final = "cave_notify_clear"
+# Seconds a call of a script is given: messages and removals wait for each other (17.4).
+CALL_WAIT: Final = 20.0
 NOTIFICATION_TITLE: Final = say("title")
 EMPTIED_ACTION: Final = "CAVE_LAUNDRY_EMPTIED"
 # "Done" of a care (L13): ``CAVE_LAUNDRY_CARE:<machine>|<id>|<since>``.
