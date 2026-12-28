@@ -1,6 +1,7 @@
-"""The laundry's messages and removals wait for each other. A call of a script that hangs holds
-the next one back for 20 seconds a recipient and no longer, and a removal never overtakes its
-message (work package 119, mistake 3).
+"""The laundry's messages and removals wait for each other, and so do those about care in the
+laundry and the cooling. A call of a script that hangs holds the laundry's next one back for 20
+seconds a recipient and no longer, and a removal never overtakes its message (work package 119,
+mistake 3).
 
 The clock is frozen: asyncio's time limits pass only when a test lets time pass."""
 
@@ -12,11 +13,14 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, ServiceCall
 from pytest_homeassistant.common import async_fire_time_changed
 
+from tests.cave_cooling.fakes import COOLING, Cooling
 from tests.cave_laundry.test_integration import BUTTON, DRYER_POWER, FILE, SENSOR, Home
 from tests.packages.helpers import load_package
+from tests.telling.test_record import runtime_of
 
 ONE, TWO = "notify.mobile_app_one", "notify.mobile_app_two"
 DONE = "cave_laundry_washing_machine"
@@ -162,6 +166,42 @@ async def test_a_removal_from_the_ui_comes_after_its_message(
     release.set()
     await hass.async_block_till_done()
     assert home.notifications() == {}
+
+
+@pytest.mark.parametrize("domain", ["cave_laundry", "cave_cooling"])
+async def test_a_done_care_removes_its_message_after_it_arrived(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, domain: str, stuck: asyncio.Event
+) -> None:
+    async def send(call: ServiceCall) -> None:
+        await stuck.wait()
+        data = {name: call.data[name] for name in ("title", "message", "notification_id")}
+        await hass.services.async_call("persistent_notification", "create", data, blocking=True)
+
+    if domain == "cave_laundry":
+        washer, dryer = FILE["machines"]
+        care = [{"id": "lint", "task": "Clean the lint screen.", "every_runs": 30}]
+        await Home(hass, freezer).start({**FILE, "machines": [{**washer, "care": care}, dryer]})
+        owner, entry, count = "washing_machine", "lint", 30
+    else:
+        rig = Cooling(hass, freezer)
+        await rig.async_setup()
+        care = [{"id": "filter", "task": "Clean the filter.", "every_hours": 10}]
+        await rig.async_start({**COOLING, "rooms": [{**COOLING["rooms"][0], "care": care}]})
+        owner, entry, count = "bedroom", "filter", 10
+    hass.services.async_register("script", "cave_notify", send)
+    runtime = runtime_of(hass, domain)
+    state = runtime._care.states[owner, entry]
+    state.told = count
+    hass.async_create_task(runtime._care_tell((owner, entry), state.since, count))
+    await spin()
+
+    runtime.care_done(owner, entry)
+    await spin()
+    stuck.set()
+    await hass.async_block_till_done()
+
+    notices = persistent_notification._async_get_or_create_notifications(hass)
+    assert f"{domain}_{owner}_care_{entry}" not in notices
 
 
 async def test_a_message_that_waits_is_sent_once_after_an_unload(
