@@ -567,7 +567,7 @@ class LaundryRuntime:
                         blocking=True,
                     )
                 except Exception as err:  # a notification never stops the rules
-                    _LOGGER.warning("script.%s failed (%s)", CLEAR_SCRIPT, err)
+                    _LOGGER.warning("script.%s failed (%s)", CLEAR_SCRIPT, type(err).__name__)
 
     async def _notify(self, notify: Notify) -> None:
         async with self._phones:
@@ -607,13 +607,13 @@ class LaundryRuntime:
                 await self.hass.services.async_call("script", NOTIFY_SCRIPT, sent, blocking=True)
                 shown = True
             except Exception as err:  # a notification never stops the rules
-                _LOGGER.warning("script.%s failed (%s)", NOTIFY_SCRIPT, err)
+                _LOGGER.warning("script.%s failed (%s)", NOTIFY_SCRIPT, type(err).__name__)
         if shown:
             return
         try:
             await self.hass.services.async_call("persistent_notification", "create", data)
         except Exception as err:  # logged; the rules go on
-            _LOGGER.warning("The notification %s could not be shown: %s", notification_id, err)
+            _LOGGER.error("The message could not be shown (%s)", type(err).__name__)
 
     def _data(self) -> dict[str, Any]:
         return {

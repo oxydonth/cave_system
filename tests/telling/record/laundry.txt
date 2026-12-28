@@ -218,313 +218,313 @@ cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cav
 
 ## done, en, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Laundry", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Laundry"}
 persistent_notification.create {"message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "tag": "cave_laundry_washing_machine"}, "message": "Waschmaschine is done: 30 min, energy not known.", "title": "Laundry"}, "later": false, "named": true, "notification_id": "cave_laundry_washing_machine"}
 
 ## reminder, en, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Reminder: Waschmaschine is done: 30 min, energy not known. Press “Emptied” once it is emptied.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Reminder: Waschmaschine is done: 30 min, energy not known. Press “Emptied” once it is emptied.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Laundry"}
 persistent_notification.create {"message": "Reminder: Waschmaschine is done: 30 min, energy not known. Press “Emptied” once it is emptied.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "tag": "cave_laundry_washing_machine"}, "message": "Reminder: Waschmaschine is done: 30 min, energy not known. Press “Emptied” once it is emptied.", "title": "Laundry"}, "later": false, "named": true, "notification_id": "cave_laundry_washing_machine"}
 
 ## stopped, en, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Emptied"}], "message": "Waschmaschine may have stopped before its program ended: its plug could not be reached from 00:20 to 00:22, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Laundry", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Emptied"}], "message": "Waschmaschine may have stopped before its program ended: its plug could not be reached from 00:20 to 00:22, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Laundry"}
 persistent_notification.create {"message": "Waschmaschine may have stopped before its program ended: its plug could not be reached from 00:20 to 00:22, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Emptied"}], "tag": "cave_laundry_washing_machine"}, "message": "Waschmaschine may have stopped before its program ended: its plug could not be reached from 00:20 to 00:22, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.", "title": "Laundry"}, "later": false, "named": true, "notification_id": "cave_laundry_washing_machine"}
 
 ## overload, en, script failing for the first recipient, two recipients
 script.cave_notify {"message": "The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.", "notification_id": "cave_laundry_washing_machine_overload", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_overload", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.", "notification_id": "cave_laundry_washing_machine_overload", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_overload", "title": "Laundry"}
 persistent_notification.create {"message": "The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Laundry"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_laundry_washing_machine_overload"}, "message": "The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.", "title": "Laundry"}, "later": false, "named": true, "notification_id": "cave_laundry_washing_machine_overload"}
 
 ## done and taken back, en, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Laundry", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Laundry"}
 persistent_notification.create {"message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "tag": "cave_laundry_washing_machine"}, "message": "Waschmaschine is done: 30 min, energy not known.", "title": "Laundry"}, "later": false, "named": true, "notification_id": "cave_laundry_washing_machine"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine"}
 script.cave_notify_clear {"notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_laundry_washing_machine"}, "message": "clear_notification"}, "named": true}
 
 ## care, en, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "later": true, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "later": true, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 persistent_notification.create {"message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "tag": "cave_laundry_washing_machine_care_lint"}, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "title": "Laundry"}, "later": true, "named": true, "notification_id": "cave_laundry_washing_machine_care_lint"}
 
 ## care and done, en, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "later": true, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "later": true, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 persistent_notification.create {"message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "tag": "cave_laundry_washing_machine_care_lint"}, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "title": "Laundry"}, "later": true, "named": true, "notification_id": "cave_laundry_washing_machine_care_lint"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine_care_lint"}
 script.cave_notify_clear {"notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_laundry_washing_machine_care_lint"}, "message": "clear_notification"}, "named": true}
 
 ## done, de, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Wäsche", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Wäsche"}
 persistent_notification.create {"message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "tag": "cave_laundry_washing_machine"}, "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "title": "Wäsche"}, "later": false, "named": true, "notification_id": "cave_laundry_washing_machine"}
 
 ## reminder, de, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Erinnerung: Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt. Tippe nach dem Ausräumen auf „Ausgeräumt“.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Erinnerung: Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt. Tippe nach dem Ausräumen auf „Ausgeräumt“.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Wäsche"}
 persistent_notification.create {"message": "Erinnerung: Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt. Tippe nach dem Ausräumen auf „Ausgeräumt“.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "tag": "cave_laundry_washing_machine"}, "message": "Erinnerung: Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt. Tippe nach dem Ausräumen auf „Ausgeräumt“.", "title": "Wäsche"}, "later": false, "named": true, "notification_id": "cave_laundry_washing_machine"}
 
 ## stopped, de, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Ausgeräumt"}], "message": "Waschmaschine wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von 00:20 bis 00:22 Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit 40 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Wäsche", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Ausgeräumt"}], "message": "Waschmaschine wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von 00:20 bis 00:22 Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit 40 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Wäsche"}
 persistent_notification.create {"message": "Waschmaschine wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von 00:20 bis 00:22 Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit 40 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Ausgeräumt"}], "tag": "cave_laundry_washing_machine"}, "message": "Waschmaschine wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von 00:20 bis 00:22 Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit 40 Min., Verbrauch unbekannt.", "title": "Wäsche"}, "later": false, "named": true, "notification_id": "cave_laundry_washing_machine"}
 
 ## overload, de, script failing for the first recipient, two recipients
 script.cave_notify {"message": "Über die Steckdose von Waschmaschine läuft seit mehr als zwei Messungen mehr als die erlaubten 2300 W (2450 W). Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab.", "notification_id": "cave_laundry_washing_machine_overload", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_overload", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Über die Steckdose von Waschmaschine läuft seit mehr als zwei Messungen mehr als die erlaubten 2300 W (2450 W). Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab.", "notification_id": "cave_laundry_washing_machine_overload", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_overload", "title": "Wäsche"}
 persistent_notification.create {"message": "Über die Steckdose von Waschmaschine läuft seit mehr als zwei Messungen mehr als die erlaubten 2300 W (2450 W). Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Wäsche"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_laundry_washing_machine_overload"}, "message": "Über die Steckdose von Waschmaschine läuft seit mehr als zwei Messungen mehr als die erlaubten 2300 W (2450 W). Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab.", "title": "Wäsche"}, "later": false, "named": true, "notification_id": "cave_laundry_washing_machine_overload"}
 
 ## done and taken back, de, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Wäsche", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Wäsche"}
 persistent_notification.create {"message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "tag": "cave_laundry_washing_machine"}, "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "title": "Wäsche"}, "later": false, "named": true, "notification_id": "cave_laundry_washing_machine"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine"}
 script.cave_notify_clear {"notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_laundry_washing_machine"}, "message": "clear_notification"}, "named": true}
 
 ## care, de, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "later": true, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "later": true, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 persistent_notification.create {"message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "tag": "cave_laundry_washing_machine_care_lint"}, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "title": "Wäsche"}, "later": true, "named": true, "notification_id": "cave_laundry_washing_machine_care_lint"}
 
 ## care and done, de, script failing for the first recipient, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "later": true, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "later": true, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 persistent_notification.create {"message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "tag": "cave_laundry_washing_machine_care_lint"}, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "title": "Wäsche"}, "later": true, "named": true, "notification_id": "cave_laundry_washing_machine_care_lint"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine_care_lint"}
 script.cave_notify_clear {"notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint"}
 cave_push.send {"action": "notify.mobile_app_two", "data": {"data": {"tag": "cave_laundry_washing_machine_care_lint"}, "message": "clear_notification"}, "named": true}
 
 ## done, en, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## done, en, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Laundry", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## reminder, en, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Reminder: Waschmaschine is done: 30 min, energy not known. Press “Emptied” once it is emptied.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Reminder: Waschmaschine is done: 30 min, energy not known. Press “Emptied” once it is emptied.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## reminder, en, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Reminder: Waschmaschine is done: 30 min, energy not known. Press “Emptied” once it is emptied.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Reminder: Waschmaschine is done: 30 min, energy not known. Press “Emptied” once it is emptied.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Reminder: Waschmaschine is done: 30 min, energy not known. Press “Emptied” once it is emptied.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## stopped, en, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Emptied"}], "message": "Waschmaschine may have stopped before its program ended: its plug could not be reached from 00:20 to 00:22, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine may have stopped before its program ended: its plug could not be reached from 00:20 to 00:22, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## stopped, en, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Emptied"}], "message": "Waschmaschine may have stopped before its program ended: its plug could not be reached from 00:20 to 00:22, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Laundry", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Emptied"}], "message": "Waschmaschine may have stopped before its program ended: its plug could not be reached from 00:20 to 00:22, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine may have stopped before its program ended: its plug could not be reached from 00:20 to 00:22, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 
 ## overload, en, script failing
 script.cave_notify {"message": "The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Laundry"}
 
 ## overload, en, script failing, two recipients
 script.cave_notify {"message": "The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.", "notification_id": "cave_laundry_washing_machine_overload", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_overload", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.", "notification_id": "cave_laundry_washing_machine_overload", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_overload", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "The plug of Waschmaschine carries more than its limit of 2300 W (2450 W) for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Laundry"}
 
 ## done and taken back, en, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine"}
 
 ## done and taken back, en, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Laundry", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Emptied"}], "message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine"}
 script.cave_notify_clear {"notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 
 ## care, en, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "later": true, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 
 ## care, en, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "later": true, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "later": true, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 
 ## care and done, en, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "later": true, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine_care_lint"}
 
 ## care and done, en, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "later": true, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Done"}], "later": true, "message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine has run 30 times since this count began. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Laundry"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine_care_lint"}
 script.cave_notify_clear {"notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 
 ## done, de, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## done, de, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Wäsche", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## reminder, de, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Erinnerung: Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt. Tippe nach dem Ausräumen auf „Ausgeräumt“.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Erinnerung: Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt. Tippe nach dem Ausräumen auf „Ausgeräumt“.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## reminder, de, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Erinnerung: Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt. Tippe nach dem Ausräumen auf „Ausgeräumt“.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Erinnerung: Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt. Tippe nach dem Ausräumen auf „Ausgeräumt“.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Erinnerung: Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt. Tippe nach dem Ausräumen auf „Ausgeräumt“.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## stopped, de, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Ausgeräumt"}], "message": "Waschmaschine wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von 00:20 bis 00:22 Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit 40 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von 00:20 bis 00:22 Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit 40 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## stopped, de, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Ausgeräumt"}], "message": "Waschmaschine wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von 00:20 bis 00:22 Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit 40 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Wäsche", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228600", "title": "Ausgeräumt"}], "message": "Waschmaschine wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von 00:20 bis 00:22 Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit 40 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von 00:20 bis 00:22 Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit 40 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 
 ## overload, de, script failing
 script.cave_notify {"message": "Über die Steckdose von Waschmaschine läuft seit mehr als zwei Messungen mehr als die erlaubten 2300 W (2450 W). Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Über die Steckdose von Waschmaschine läuft seit mehr als zwei Messungen mehr als die erlaubten 2300 W (2450 W). Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Wäsche"}
 
 ## overload, de, script failing, two recipients
 script.cave_notify {"message": "Über die Steckdose von Waschmaschine läuft seit mehr als zwei Messungen mehr als die erlaubten 2300 W (2450 W). Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab.", "notification_id": "cave_laundry_washing_machine_overload", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_overload", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"message": "Über die Steckdose von Waschmaschine läuft seit mehr als zwei Messungen mehr als die erlaubten 2300 W (2450 W). Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab.", "notification_id": "cave_laundry_washing_machine_overload", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_overload", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Über die Steckdose von Waschmaschine läuft seit mehr als zwei Messungen mehr als die erlaubten 2300 W (2450 W). Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab.", "notification_id": "cave_laundry_washing_machine_overload", "title": "Wäsche"}
 
 ## done and taken back, de, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine"}
 
 ## done and taken back, de, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine", "title": "Wäsche", "tv": true}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_EMPTIED:washing_machine|1767228000", "title": "Ausgeräumt"}], "message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine ist fertig: 30 Min., Verbrauch unbekannt.", "notification_id": "cave_laundry_washing_machine", "title": "Wäsche"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine"}
 script.cave_notify_clear {"notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 
 ## care, de, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "later": true, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 
 ## care, de, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "later": true, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "later": true, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 
 ## care and done, de, script failing
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "later": true, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine_care_lint"}
 
 ## care and done, de, script failing, two recipients
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "later": true, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 script.cave_notify {"actions": [{"action": "CAVE_LAUNDRY_CARE:washing_machine|lint|1909130430", "title": "Erledigt"}], "later": true, "message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
-log WARNING custom_components.cave_laundry: script.cave_notify failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify failed (HomeAssistantError)
 persistent_notification.create {"message": "Waschmaschine ist seit Beginn der Zählung 30-mal gelaufen. Clean the lint screen.", "notification_id": "cave_laundry_washing_machine_care_lint", "title": "Wäsche"}
 persistent_notification.dismiss {"notification_id": "cave_laundry_washing_machine_care_lint"}
 script.cave_notify_clear {"notify_service": "notify.mobile_app_one", "tag": "cave_laundry_washing_machine_care_lint"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 script.cave_notify_clear {"notify_service": "notify.mobile_app_two", "tag": "cave_laundry_washing_machine_care_lint"}
-log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (words of the error)
+log WARNING custom_components.cave_laundry: script.cave_notify_clear failed (HomeAssistantError)
 
 ## done, en, script missing
 persistent_notification.create {"message": "Waschmaschine is done: 30 min, energy not known.", "notification_id": "cave_laundry_washing_machine", "title": "Laundry"}
