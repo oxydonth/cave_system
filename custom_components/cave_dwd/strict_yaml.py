@@ -7,8 +7,9 @@ It reads YAML 1.1 as PyYAML's safe loader does, with these differences:
 
 - A value with a colon is never taken for a number: ``10:00`` stays the text ``10:00``, where
   YAML 1.1 reads it as the base-60 number 600. So a time needs no quotes.
-- A field written twice in one mapping is an error, instead of the last one winning.
-- A merge key (``<<``) is an error.
+- A field written twice in one mapping is an error, instead of the last one winning. This holds for
+  names, not for numbers or ``on`` as a field, which no file has.
+- A merge key (``<<``) and a mapping that contains itself are errors.
 """
 
 from __future__ import annotations
@@ -45,7 +46,6 @@ def _mapping(loader: _Loader, node: yaml.MappingNode) -> dict[Any, Any]:
                 problem="a field is written twice", problem_mark=key_node.start_mark
             )
         seen.add(key if isinstance(key, str) else id(key_node))
-    loader.flatten_mapping(node)
     return loader.construct_mapping(node)
 
 
@@ -53,6 +53,9 @@ _Loader.add_constructor("tag:yaml.org,2002:map", _mapping)
 
 
 def load(text: str) -> Any:
-    """The data of the YAML in ``text``. Raises what PyYAML raises: ``yaml.YAMLError``, and for
-    some broken values ``RecursionError`` or ``ValueError``."""
-    return yaml.load(text, Loader=_Loader)  # noqa: S506  (a SafeLoader subclass)
+    """The data of the YAML in ``text``. Raises ``yaml.YAMLError``, and as PyYAML does for some
+    broken values ``RecursionError`` or ``ValueError``."""
+    try:
+        return yaml.load(text, Loader=_Loader)  # noqa: S506  (a SafeLoader subclass)
+    except AttributeError, IndexError, KeyError:  # PyYAML's, for a tag that does not fit
+        raise yaml.YAMLError("a value cannot be read") from None

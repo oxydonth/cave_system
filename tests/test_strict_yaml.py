@@ -73,8 +73,16 @@ def test_every_other_value_is_read_as_pyyaml_reads_it(value: str) -> None:
         "b:\n  - {a: 1, a: 2}\n",
         "b: &x {a: 1}\nc:\n  <<: *x\n",
         "b: &x {c: *x}\n",
+        "a: !!python/object/apply:os.getcwd []\n",
+        "a: !secret x\n",
+        "a: !!bool word\n",
+        "a: !!timestamp word\n",
+        "a: !!int ''\n",
     ],
-    ids=["twice", "twice deeper", "merge key", "a mapping in itself"],
+    ids=[
+        *("twice", "twice deeper", "merge key", "a mapping in itself"),
+        *("a Python object", "an unknown tag", "not a bool", "not a time", "not a number"),
+    ],
 )
 def test_what_is_refused(text: str) -> None:
     with pytest.raises(yaml.YAMLError):
