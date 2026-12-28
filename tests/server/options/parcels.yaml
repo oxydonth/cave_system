@@ -1,0 +1,5 @@
+# The mailbox is no IMAP sensor, so nothing is ever asked of a mail server: the integration says
+# that the mailbox is unreachable and stores since when.
+version: 1
+mailbox: sensor.parcel_mailbox
+forget_after: 3

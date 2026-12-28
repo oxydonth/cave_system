@@ -23,6 +23,7 @@
 # end of the update must read that line and remove it, since no release here names it.
 
 . "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/options.sh"
 part update-broken
 
 DIGEST_ONLY=eclipse-mosquitto@sha256:d12c8f80dfc65b768bb9acecc7ef182b976f71fb681640b66358e5e0cf94e9e9
@@ -98,10 +99,14 @@ check "docker image ls --digests lists it with the tag <none> and its digest (6.
   contains "^eclipse-mosquitto"$'\t'"<none>"$'\t'"${DIGEST_ONLY#*@}\$" \
   vm "sudo docker image ls --digests --format '{{.Repository}}\t{{.Tag}}\t{{.Digest}}'"
 # The update runs in the step and its exit status is checked below: it is meant to fail. Beside
-# it, as root, the marker is written and flushed to the disk once the snapshot is complete.
+# it, as root, the marker is written and flushed to the disk once the snapshot is complete, and the
+# date in the bins' store is changed: Home Assistant is stopped then and does not start on release 3,
+# so only a way back that puts the state back has the date from before.
 step "sudo ./cave update, by hand (release 3 does not become healthy); a marker in the state once the switch has begun" \
   vm "rm -f ~/marker-3.log
-      (sudo bash when.sh switching /var/lib/cave && sudo touch ${MARKER} && sync &&
+      (sudo bash when.sh switching /var/lib/cave && sudo touch ${MARKER} &&
+        sudo sed -i s/2020-01-01/2020-02-02/ ${STORAGE}/cave_bins &&
+        sudo grep -q 2020-02-02 ${STORAGE}/cave_bins && sync &&
         echo 'marker written' > ~/marker-3.log) > /dev/null 2>&1 &
       cd /opt/cave && sudo ./cave update > ~/update-3.log 2>&1; echo \"exit status \$?\" >> ~/update-3.log
       cat ~/update-3.log"
@@ -129,6 +134,8 @@ check "cave status: release 2, healthy, release 3 failed" \
   cave status
 check "cave status names release 2" contains "^Release: +$(recall tag2)\$" cave status
 check "cave status exits 0" exits 0 cave status
+check "after the rollback, every optional file is applied and loaded, and every store is what it was" \
+  the_options_hold
 check "the checkout is clean and has no file of root's" \
   equals "" vm 'sudo -u cave git -C /opt/cave status --porcelain; sudo find /opt/cave -user root'
 check "one alert arrived: update rolled back, with the URL's token" \

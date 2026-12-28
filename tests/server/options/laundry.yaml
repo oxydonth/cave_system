@@ -1,0 +1,13 @@
+# With "care", so that there is a button whose press is stored.
+version: 1
+machines:
+  - id: washing_machine
+    name: Washing machine
+    power: sensor.washing_machine_power
+    energy: sensor.washing_machine_energy
+    switch: switch.washing_machine
+    max_power: 2300
+    care:
+      - id: drum
+        task: Clean the drum
+        every_runs: 100
