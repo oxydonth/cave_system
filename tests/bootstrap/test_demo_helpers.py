@@ -93,7 +93,8 @@ async def test_the_demos_helpers_are_set_up_once_and_the_guest_switch_stays_off(
     states = {state.entity_id: state.state for state in home.hass.states.async_all()}
     assert states[GUEST_SWITCH[0]] == "off"
     assert states["media_player.demo_tv"] == "off"
-    assert "switch.demo_camera_motion_detection" in states
+    # Off from the start, not unknown until the camera's rule switches it.
+    assert states["switch.demo_camera_motion_detection"] == "off"
     # The event has fired once: it has a time of day as its state, not "unknown".
     assert states["event.demo_camera_motion"] not in ("unknown", "unavailable")
     assert [e.title for e in home.hass.config_entries.async_entries("local_todo")] == [

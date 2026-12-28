@@ -49,7 +49,7 @@ SHOWN: Final[dict[str, dict[str, Expected]]] = {
     "household.yaml": {"todo.demo_shopping": ("0",), "calendar.demo_home": ("off",)},
     "cameras.yaml": {
         "event.demo_camera_motion": None,
-        # Off because somebody is home: the camera's own rule has switched it.
+        # Off from its making, and the camera's own rule keeps it so while somebody is home.
         "switch.demo_camera_motion_detection": ("off",),
     },
     "tv.yaml": {"media_player.demo_tv": ("off",)},

@@ -154,7 +154,7 @@ sets up Home Assistant's Shelly integration for each plug, at `127.0.0.1:8483` a
 `127.0.0.1:8484`, as you would add a real plug ([lamps.md](lamps.md)). The demo's
 `sim/demo/lamps.yaml` names both: the living room's lamp has its tile on the start view, under
 "Lamps", and on the room's page, the other on the start view only, because the demo home has no
-winter garden among its rooms. A tap on a tile switches the lamp, and its power sensor
+winter garden among its heated rooms. A tap on a tile switches the lamp, and its power sensor
 (`sensor.wohnzimmer_lampe_power`) shows its watts. Rule B3 runs as at home, with the demo's
 timings: switch both lamps on and press **Leaving now**, or turn the presence switch
 `input_boolean.demo_someone_home` off and wait the demo's away delay of five seconds, and both
@@ -345,7 +345,8 @@ Shelly, and an impulse sent through Home Assistant moves the simulated door whil
 follows, and the lamps: with both on, "Leaving now" switches both off at the plugs, and "Back
 home" switches neither on. One scenario reads the entities of the optional parts above
 (`tests/e2e/demo_optional.py` lists them), finds the automations of the camera, the TV and the household on and no
-repair notice from the heating, the batteries or the bins. Each scenario acts through Home Assistant's
+repair notice from the heating, the batteries or the bins, and another turns guest mode on: the home then stays
+occupied after everybody has left. Each scenario acts through Home Assistant's
 API or the control API, waits for the outcome with a time limit, never for a fixed time, and checks
 what the simulated device received. To run them yourself against a running demo:
 
@@ -381,7 +382,8 @@ Before the scenarios, the `e2e` job opens the demo's heating dashboard in a real
 (`tests/e2e/test_dashboard_browser.py`, with the code in `tests/e2e/dashboard_browser.py`): it logs
 in through the login form as the demo's owner, opens the start view `/cave-heating/rooms`,
 `/cave-heating/costs`, `/cave-heating/plan`, `/cave-heating/more`, `/cave-heating/maintenance`,
-`/cave-heating/insights` and each room's page, at a desktop width (1280 pixels) and at a phone
+`/cave-heating/insights`, `/cave-heating/shopping`, `/cave-heating/appointments` and each room's page,
+at a desktop width (1280 pixels) and at a phone
 width (390 × 844), and fails if any card shows an error. At the phone width it also measures the
 start view: nothing wider than the screen, the banner (while shown) and the first room's line on
 the first screen, no costs, no higher than three screens, and every card at least 44 pixels high.
@@ -416,7 +418,8 @@ It prints each screenshot it took and every problem it found, and exits non-zero
 
 **The screenshots** are the artifact `dashboard-screenshots` of the run (kept for three days; on
 ARM64 `dashboard-screenshots-arm64`): `desktop-` and `phone-` each with `start` (the start
-view), `costs`, `plan`, `more`, `maintenance`, `insights` and `room-<id>` for each room's page,
+view), `costs`, `plan`, `more`, `maintenance`, `insights`, `shopping`, `appointments` and
+`room-<id>` for each room's page,
 and `desktop-start-problem.png` and `phone-start-problem.png` with the banner. `phone-start.png`,
 `phone-more.png` and `phone-plan.png` show the dashboard as a phone does. The
 artifact storage of the account may be full; then the upload step fails without failing the job,

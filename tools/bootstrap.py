@@ -1790,7 +1790,8 @@ class Bootstrap:
 
     async def ensure_helpers(self, token: str) -> None:
         """The demo's list, calendar and template helpers, each through its config flow, once: an
-        entry with its title is left as it is."""
+        entry with its title is left as it is. A new template switch is switched off, so that it
+        starts as off rather than unknown."""
         settings = self.settings
         wanted: list[tuple[str, str, dict[str, dict[str, Any]], dict[str, str]]] = []
         if settings.local_todo is not None:
@@ -1810,6 +1811,24 @@ class Bootstrap:
             await self.run_flow(token, domain, forms, menus)
             self.out.changed(f"set up {domain} {title!r}")
             await self.wait_loaded(token, domain)
+            if menus.get("user") == "switch":
+                await self.switch_off(token, f"switch.{title.lower().replace(' ', '_')}")
+
+    async def switch_off(self, token: str, entity_id: str) -> None:
+        """A switch without a state template is unknown until it is first switched."""
+
+        async def there() -> bool:
+            state = await self.api.request("GET", f"/api/states/{entity_id}", token=token)
+            return state.status == 200
+
+        await wait_for(there, f"the new {entity_id}", 30.0, interval=0.5)
+        await self.api.expect(
+            "POST",
+            "/api/services/switch/turn_off",
+            f"switching off {entity_id}",
+            token=token,
+            payload={"entity_id": entity_id},
+        )
 
     async def rename_schedule(self, ws: WebSocket, item: Mapping[str, Any], name: str) -> None:
         days = {day: item.get(day, []) for day in DAYS}

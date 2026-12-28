@@ -36,6 +36,7 @@ import pytest_socket
 from cave_ops.commands.demo import (
     ARRIVAL_SWITCHES,
     COOLING_SWITCHES,
+    GUEST_SWITCH,
     OVERLAY,
     PRESENCE_SWITCH,
     PROJECT,
@@ -50,7 +51,9 @@ from tests.e2e import demo_optional
 FORM = "application/x-www-form-urlencoded"
 
 COMFORT, ECO, AWAY, BOOST = 21.0, 17.5, 16.0, 25.0
-TIMING = load_file(Path(__file__).parents[2] / "sim" / "demo" / "heating.yaml").timing
+DEMO_HEATING = load_file(Path(__file__).parents[2] / "sim" / "demo" / "heating.yaml")
+TIMING = DEMO_HEATING.timing
+AWAY_DELAY = DEMO_HEATING.away_delay.total_seconds()
 CONFIRM_TIMEOUT = TIMING.confirm_timeout.total_seconds()
 MANUAL_SETTLE = TIMING.manual_settle.total_seconds()
 
@@ -316,6 +319,38 @@ def test_away_sets_back_every_room_and_coming_home_restores_them(home: Home) -> 
         home.room_at(room, COMFORT, "comfort")
     for room in ROOMS:
         home.devices_at(room, COMFORT, timeout=90)
+
+
+def test_guest_mode_keeps_the_home_occupied_after_everybody_has_left(home: Home) -> None:
+    def occupied() -> str:
+        return str(home.state("binary_sensor.cave_home_occupied")["state"])
+
+    try:
+        home.call("input_boolean", "turn_on", entity_id=GUEST_SWITCH[0])
+        home.call("input_boolean", "turn_off", entity_id=PRESENCE_SWITCH[0])
+        # That nothing happens cannot be waited for: watch for twice the away delay.
+        until = time.monotonic() + 2 * AWAY_DELAY
+        while time.monotonic() < until:
+            assert occupied() == "on"
+            time.sleep(0.5)
+
+        # Without the guest the same absence counts, the away delay from now (G2).
+        home.call("input_boolean", "turn_off", entity_id=GUEST_SWITCH[0])
+        home.wait_until(lambda: occupied() == "off", "the home to count as away", 30)
+    finally:
+        home.call("input_boolean", "turn_on", entity_id=PRESENCE_SWITCH[0])
+        home.call("input_boolean", "turn_off", entity_id=GUEST_SWITCH[0])
+        home.wait_until(lambda: occupied() == "on", "the home to count as occupied", 30)
+        for room in ROOMS:
+            home.room_at(room, COMFORT, "comfort")
+        for room in ROOMS:
+            home.devices_at(room, COMFORT, timeout=90)
+        # The camera's rule watched the empty home; it is off again with somebody there.
+        home.wait_until(
+            lambda: home.state("switch.demo_camera_motion_detection")["state"] == "off",
+            "the camera's detection to be off again",
+            90,
+        )
 
 
 def test_boost_heats_for_its_duration_and_then_ends(home: Home) -> None:

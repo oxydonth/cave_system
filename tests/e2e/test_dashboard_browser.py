@@ -40,8 +40,9 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
     headings = [card.get("heading") for section in more["sections"] for card in section["cards"]]
     assert "Garage door" in headings
     # The demo configures the costs, the floor plan and the heating insights (concept sections
-    # 15.8, 6 and 5.8): the tabs are Home, Costs, Plan and More; maintenance, the insights and
-    # each room's page are subviews after them.
+    # 15.8, 6 and 5.8) and the household's lists (section 24): the tabs are Home, Costs, Plan and
+    # More; maintenance, the insights, the shopping list, the appointments and each room's page are
+    # subviews after them.
     pages = [f"room-{room['id']}" for room in rooms]
     assert [view["path"] for view in dashboard["views"]] == [*check.VIEWS, *pages]
     subviews = [view["path"] for view in dashboard["views"] if view.get("subview")]

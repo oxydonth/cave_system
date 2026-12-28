@@ -32,11 +32,13 @@ VARIABLE = "CAVE_E2E_SHARD"
 # unbalances the parts; tests/e2e/test_shard.py fails for a name that is no scenario.
 SECONDS: Final[dict[str, float]] = {
     "test_the_demo_starts_with_both_families_under_control": 2,
-    # Estimated, not measured yet: it reads states, and the slowest of them is the watched room's.
+    # Estimated, not measured yet: it only reads states that the demo has soon after its start.
     "test_every_optional_block_and_file_of_the_demo_is_loaded": 5,
     "test_schedule_moves_rooms_between_comfort_and_eco": 5,
     "test_an_open_window_pauses_the_room_and_closing_it_resumes": 9,
     "test_away_sets_back_every_room_and_coming_home_restores_them": 8,
+    # Estimated: twice the away delay, then away and back.
+    "test_guest_mode_keeps_the_home_occupied_after_everybody_has_left": 30,
     "test_boost_heats_for_its_duration_and_then_ends": 16,
     "test_the_room_sensor_feeds_the_thermostats": 3,
     "test_a_slow_fritz_thermostat_is_waited_for_not_resent_to": 43,

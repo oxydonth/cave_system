@@ -361,7 +361,9 @@ DEMO_ROOMS = {
     "hall": "Flur",
 }
 DEMO_CONTACTS = ("living_room", "bedroom")  # the others have their thermostat's detection
-DEMO_HUMID = ("living_room", "bedroom", "bathroom")  # the rooms the mould guard watches
+# The rooms whose invented past has humid hours. The mould guard watches the winter garden too,
+# a watched room, which has no past here.
+DEMO_HUMID = ("living_room", "bedroom", "bathroom")
 DEMO_MACHINES = ("washing_machine", "dryer")
 
 

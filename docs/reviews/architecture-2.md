@@ -96,7 +96,7 @@ What is weak lies around these parts:
 | C8 Nothing said that a new Home Assistant is there | low | a fix | done in #347 |
 | D1 What leaves the home was told in four places that contradicted each other | medium | a fix | done in #342 |
 | D2 "Works with the internet unplugged" was tested for the dashboards only | medium | a fix | done in #356 |
-| D3 Low findings left "to the package that next touches the part" were not done | medium | fixes | open: [four of 34 are left](#the-first-reports-findings) |
+| D3 Low findings left "to the package that next touches the part" were not done | medium | fixes | open: [three of 34 are left](#the-first-reports-findings) |
 | D4 The concept grew by 77 percent in two weeks | medium | a work package | open |
 | D5 `CLAUDE.md` described the pipeline before #335 | low | a fix | done in #337 |
 | D6 The contract check has gaps worth knowing | low | a fix | done in #347 |
@@ -187,7 +187,7 @@ missing there today: batteries, cameras, weather warnings, household, parcels an
 their entities. Look at the wall time of the demo parts afterwards.
 *Done* (#370). The demo has every block of `heating.yaml` and every optional file that needs no service outside; parcels and
 weather warnings are left out with their reasons (`LEFT_OUT` in `tests/docs/contracts.py`). One scenario reads their
-entities, and a test without Docker fails when a new block or file is in neither. C2 can apply the same files.
+entities, and a test without Docker fails when a new block or file is in neither.
 
 ### Operations and pipeline
 
@@ -243,7 +243,7 @@ waits for the owner or for a service that does not start (#358).
 *Evidence.* At the commit 23 of the 34 low ones were open and two partly done, although their files were changed up to 46
 times. `CLAUDE.md` does not mention the report, so an implementer does not know that his file has a finding.
 *Done.* Most, since then (#343, #344, #347, #352, #357, #359, #363, #364).
-*Next:* the four that are left have their next step in [the table below](#the-first-reports-findings). A later report uses
+*Next:* the three that are left have their next step in [the table below](#the-first-reports-findings). A later report uses
 the states of this one.
 
 **D4 — The concept grew by 77 percent in two weeks** (medium, a work package; F11.1).
@@ -351,8 +351,8 @@ ahead counts as none (#350).
 
 ## The first report's findings
 
-The first report is a record of its day and stays as it is; this table says what became of its 47 findings. 40 are done,
-three partly and four open.
+The first report is a record of its day and stays as it is; this table says what became of its 47 findings. 41 are done,
+three partly and three open.
 
 | Finding | Now |
 |---|---|
