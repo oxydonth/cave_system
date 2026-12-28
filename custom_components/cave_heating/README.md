@@ -1565,7 +1565,9 @@ Read first what the feature meets: the table "What each feature touches" in
    `schema.py` its key in `_TOP_KEYS`, what checks it, with the blocks it needs, and its field of
    `HeatingConfig`.
 2. **The class.** It implements `Feature` of `features.py`, or `OptionalFeature` when it exists
-   while its block does and keeps its figures across a reload. It stands in `builtin_features.py`,
+   while its block does and keeps its figures across a reload. An `OptionalFeature` says how it is
+   made and kept: `block`, `create`, `restore_into` and `reconfigure`, and where it needs them
+   `keeps`, `drop` and `settled`. It stands in `builtin_features.py`,
    `home_features.py`, `room_features.py` or a module of its own, with its rules in a module without
    Home Assistant beside it. It sets its `name`, as the log and the diagnostics name it, and what it
    keeps in the state file: `key` for a part of its own, `home_keys` for keys of `home`, `room_keys`
@@ -1596,7 +1598,8 @@ Read first what the feature meets: the table "What each feature touches" in
      it changes anything. An attribute that would fill the recorder stands in `unrecorded`. For a
      sensor, a number, a date or a button it is a `DeclaredEntity`, whose class goes into the list
      of its platform (`DECLARED_SENSORS`, `DECLARED_NUMBERS`, `DECLARED_DATES`,
-     `DECLARED_BUTTONS`). The entity exists while the file has the feature's block; a feature that
+     `DECLARED_BUTTONS`); such a class names the attributes to keep out of the recorder in
+     `_unrecorded_attributes`. The entity exists while the file has the feature's block; a feature that
      is no `OptionalFeature` says in `wanted` when that is;
    - `shows`: the keys of its part whose values the diagnostics download has. Every other key is
      there with `**REDACTED**`, so ask of each whether it tells when somebody is home. `None` leaves
