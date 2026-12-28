@@ -37,7 +37,7 @@ def home(ctx, run_cave, fake_ha, fake_runner, monkeypatch):
     fake_runner.on(["git", "rev-parse", "--verify", "HEAD"], out=HEAD + "\n")
     paths = ctx.paths
     paths.heating.write_text(HEATING)
-    paths.tv.write_text(TV)
+    paths.edited("tv").write_text(TV)
 
     def generate(call: Any) -> None:
         """Write a dashboard, and the TV's automations when the command names their file."""
@@ -47,7 +47,7 @@ def home(ctx, run_cave, fake_ha, fake_runner, monkeypatch):
         target = paths.automations / "tv.yaml"
         if "--tv" in call.args:
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(f"# from {paths.tv_applied.read_text()!r}\n")
+            target.write_text(f"# from {paths.applied('tv').read_text()!r}\n")
         elif target.exists():
             target.unlink()
 
@@ -96,7 +96,7 @@ def test_a_valid_tv_is_stored_and_its_automations_generated(
     assert "--heating" in validator
     [generator] = calls(fake_runner, GENERATOR)
     assert generator[generator.index("--tv") + 1] == "/config/cave/.applied/tv.yaml"
-    assert home.tv_applied.read_text() == TV
+    assert home.applied("tv").read_text() == TV
     assert (home.automations / "tv.yaml").is_file()
     assert ("automation", "reload", {}) in fake_ha.service_calls
     assert "Applied tv:      updated" in result.out
@@ -115,7 +115,7 @@ def test_a_tv_the_heating_names_changes_nothing(home, run_cave, fake_runner, fak
     assert "heating.yaml" in result.err
     assert "Nothing was changed" in result.err
     assert home.heating_applied.read_bytes() == applied_before
-    assert not home.tv_applied.exists()
+    assert not home.applied("tv").exists()
     assert calls(fake_runner, GENERATOR) == []
 
 
@@ -124,13 +124,13 @@ def test_taking_the_file_out_removes_the_copy_and_the_automations(
 ):
     write_token()
     assert run_cave("apply").code == 0
-    home.tv.unlink()
+    home.edited("tv").unlink()
     fake_runner.calls.clear()
 
     result = run_cave("apply")
 
     assert result.code == 0, result.out + result.err
-    assert not home.tv_applied.exists()
+    assert not home.applied("tv").exists()
     assert not (home.automations / "tv.yaml").exists()
     [generator] = calls(fake_runner, GENERATOR)
     assert "--tv" not in generator
@@ -176,27 +176,27 @@ def test_a_film_lamp_is_judged_against_the_lamps_applied_with_it(
     home, ctx, run_cave, fake_runner, fake_ha, write_token
 ):
     write_token()
-    home.tv.write_text(TV + FILM)
+    home.edited("tv").write_text(TV + FILM)
 
     refused_without = run_cave("apply")
 
     assert refused_without.code == 1
     assert "lamps.yaml" in refused_without.err
-    assert not home.tv_applied.exists()
+    assert not home.applied("tv").exists()
 
-    home.lamps.write_text(LAMPS)
+    home.edited("lamps").write_text(LAMPS)
     result = run_cave("apply")
 
     assert result.code == 0, result.out + result.err
-    assert home.tv_applied.read_text() == TV + FILM
+    assert home.applied("tv").read_text() == TV + FILM
     # The update's check of a new release judges the applied copies the same way.
     assert integrations.TV.validation_result(ctx)[0].ok
-    home.lamps_applied.write_text(LAMPS.replace("reading,", "other,"))
+    home.applied("lamps").write_text(LAMPS.replace("reading,", "other,"))
     checked, messages = integrations.TV.validation_result(ctx)
     assert not checked.ok
     assert any('ield "film_lamp.lamp"' in line and "/config" not in line for line in messages)
 
-    home.lamps.write_text(LAMPS.replace("reading,", "other,"))
+    home.edited("lamps").write_text(LAMPS.replace("reading,", "other,"))
     result = run_cave("apply")
 
     assert result.code == 1

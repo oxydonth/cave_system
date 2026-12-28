@@ -51,17 +51,17 @@ def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     """The applied ``garage.yaml``, for ``update``'s check of a new release."""
     paths = ctx.paths
     try:
-        content = nofollow.read_bytes(paths.garage_applied, paths.data)
+        content = nofollow.read_bytes(paths.applied("garage"), paths.data)
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, content, str(paths.garage_applied))
+    return validate(ctx, content, str(paths.applied("garage")))
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
     """Store ``content`` as the applied copy, atomically, or remove the copy for ``None`` (the
     garage door was taken out). Returns whether anything changed. Validate first: ``apply``
     does."""
-    target = ctx.paths.garage_applied
+    target = ctx.paths.applied("garage")
     if content is None:
         return nofollow.remove(target, ctx.paths.data)
     if nofollow.holds(target, ctx.paths.data, content):

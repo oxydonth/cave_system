@@ -38,7 +38,7 @@ def validate(ctx: Context, content: bytes, label: str) -> tuple[Result, tuple[st
     so that the file a person saves meanwhile is not the one judged. Returns the validator's
     result and its messages, with the staged name replaced by ``label``.
     """
-    tighten(ctx, ctx.paths.dwd, HOLDS)
+    tighten(ctx, ctx.paths.edited("dwd"), HOLDS)
     try:
         staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
     except NotRegularFile as error:
@@ -57,17 +57,17 @@ def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     """The applied ``dwd.yaml``, for ``update``'s and ``restore``'s check of a release."""
     paths = ctx.paths
     try:
-        content = nofollow.read_bytes(paths.dwd_applied, paths.data)
+        content = nofollow.read_bytes(paths.applied("dwd"), paths.data)
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, content, str(paths.dwd_applied))
+    return validate(ctx, content, str(paths.applied("dwd")))
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
     """Store ``content`` as the applied copy, atomically, or remove the copy for ``None`` (the
     weather warnings were taken out). Returns whether anything changed. Validate first: ``apply``
     does."""
-    target = ctx.paths.dwd_applied
+    target = ctx.paths.applied("dwd")
     if content is None:
         return nofollow.remove(target, ctx.paths.data)
     unchanged = nofollow.holds(target, ctx.paths.data, content)

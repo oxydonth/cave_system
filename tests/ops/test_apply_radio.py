@@ -49,7 +49,7 @@ class Integration:
             return valid + (RADIO_LINE + "\n" if self.radio else "")
         if "custom_components.cave_costs.meters" in call.args:
             # It reads the applied copy, so that has to be stored by then.
-            self.exported_after.append(self.home.costs_applied.is_file())
+            self.exported_after.append(self.home.applied("costs").is_file())
             driver = "qcaloric" if self.radio else None
             return json.dumps({"radio": driver, "meters": self.meters if self.radio else []})
         if "/cave/tools/render_dashboard.py" in call.args:
@@ -64,7 +64,7 @@ def home(ctx, run_cave, fake_ha, write_token):
     fake_ha.services["cave_costs"] = ["reload"]
     write_token()
     ctx.paths.heating.write_text(HEATING)
-    ctx.paths.costs.write_text(COSTS)
+    ctx.paths.edited("costs").write_text(COSTS)
     return ctx.paths
 
 
@@ -131,7 +131,7 @@ def test_the_applied_copy_with_its_keys_is_readable_by_its_owner_only(
     integration.radio = True
     run_cave("apply")
 
-    assert mode(home.costs_applied) == 0o600
+    assert mode(home.applied("costs")) == 0o600
 
 
 def test_an_exchange_replaces_the_radiators_file_and_restarts_the_running_service(

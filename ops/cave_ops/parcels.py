@@ -51,17 +51,17 @@ def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     """The applied ``parcels.yaml``, for ``update``'s and ``restore``'s check of a release."""
     paths = ctx.paths
     try:
-        content = nofollow.read_bytes(paths.parcels_applied, paths.data)
+        content = nofollow.read_bytes(paths.applied("parcels"), paths.data)
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, content, str(paths.parcels_applied))
+    return validate(ctx, content, str(paths.applied("parcels")))
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
     """Store ``content`` as the applied copy, atomically, or remove the copy for ``None`` (the
     parcels were taken out). Returns whether anything changed. Validate first: ``apply``
     does."""
-    target = ctx.paths.parcels_applied
+    target = ctx.paths.applied("parcels")
     if content is None:
         return nofollow.remove(target, ctx.paths.data)
     if nofollow.holds(target, ctx.paths.data, content):

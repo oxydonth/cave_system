@@ -36,7 +36,7 @@ def home(ctx, run_cave, fake_ha, fake_runner, monkeypatch):
     fake_runner.on(["git", "rev-parse", "--verify", "HEAD"], out=HEAD + "\n")
     paths = ctx.paths
     paths.heating.write_text(HEATING)
-    paths.household.write_text(HOUSEHOLD)
+    paths.edited("household").write_text(HOUSEHOLD)
 
     def generate(call: Any) -> None:
         if GENERATOR in call.args:
@@ -83,39 +83,39 @@ def test_a_valid_file_is_stored_and_given_to_the_generator(
     result = run_cave("apply")
 
     assert result.code == 0, result.out + result.err
-    assert home.household_applied.read_text() == HOUSEHOLD
+    assert home.applied("household").read_text() == HOUSEHOLD
     (call,) = generator_calls(fake_runner)
     assert call[call.index("--household") + 1] == "/config/cave/.applied/household.yaml"
 
 
 def test_an_invalid_file_changes_nothing(home, run_cave, write_token):
     write_token()
-    home.household.write_text("version: 1\nshopping: sensor.list\n")
+    home.edited("household").write_text("version: 1\nshopping: sensor.list\n")
 
     result = run_cave("apply")
 
     assert result.code == 1
     assert 'field "shopping"' in (result.out + result.err).lower()
-    assert not home.household_applied.exists()
+    assert not home.applied("household").exists()
     assert home.dashboard.read_text() != "# generated\n"  # the generator never ran
 
 
 def test_a_file_taken_out_takes_its_copy_with_it(home, run_cave, fake_runner, write_token):
     write_token()
     assert run_cave("apply").code == 0
-    home.household.unlink()
+    home.edited("household").unlink()
 
     result = run_cave("apply")
 
     assert result.code == 0, result.out + result.err
-    assert not home.household_applied.exists()
+    assert not home.applied("household").exists()
     assert "--household" not in generator_calls(fake_runner)[-1]
 
 
 def test_a_calendar_that_steers_the_home_changes_nothing(home, run_cave, write_token):
     write_token()
     home.heating.write_text(HEATING + "holiday:\n  calendar: calendar.home\n  title: Away\n")
-    home.household.write_text("version: 1\ncalendars: [calendar.home]\n")
+    home.edited("household").write_text("version: 1\ncalendars: [calendar.home]\n")
 
     result = run_cave("apply")
 
@@ -123,13 +123,13 @@ def test_a_calendar_that_steers_the_home_changes_nothing(home, run_cave, write_t
     assert result.code == 1
     assert "calendar.home is holiday.calendar in heating.yaml" in said
     assert "the calendars' automation" in said
-    assert not home.household_applied.exists()
+    assert not home.applied("household").exists()
 
 
 def test_the_check_of_the_applied_copy_reads_the_applied_heating(home, run_cave, ctx, write_token):
     write_token()
     assert run_cave("apply").code == 0
-    home.household_applied.write_text("version: 1\ncalendars: [calendar.home]\n")
+    home.applied("household").write_text("version: 1\ncalendars: [calendar.home]\n")
     home.heating_applied.write_text(HEATING + "holiday:\n  calendar: calendar.home\n  title: A\n")
 
     result, messages = integrations.HOUSEHOLD.validation_result(ctx)

@@ -76,22 +76,22 @@ def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     ``cooling.yaml`` (or no cooling without one), for ``update``'s check of a new release."""
     paths = ctx.paths
     try:
-        costs = nofollow.read_bytes(paths.costs_applied, paths.data)
+        costs = nofollow.read_bytes(paths.applied("costs"), paths.data)
         heating = nofollow.read_bytes(paths.heating_applied, paths.data)
         cooling = (
-            nofollow.read_bytes(paths.cooling_applied, paths.data)
-            if paths.cooling_applied.is_file()
+            nofollow.read_bytes(paths.applied("cooling"), paths.data)
+            if paths.applied("cooling").is_file()
             else None
         )
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, costs, heating, str(paths.costs_applied), cooling)
+    return validate(ctx, costs, heating, str(paths.applied("costs")), cooling)
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
     """Store ``content`` as the applied copy, atomically, or remove the copy for ``None`` (the
     costs were removed). Returns whether anything changed. Validate first: ``apply`` does."""
-    target = ctx.paths.costs_applied
+    target = ctx.paths.applied("costs")
     if content is None:
         return nofollow.remove(target, ctx.paths.data)
     if nofollow.holds(target, ctx.paths.data, content):

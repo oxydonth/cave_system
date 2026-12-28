@@ -19,7 +19,7 @@ def home(ctx, run_cave, fake_ha):
     fake_ha.services["cave_heating"] = ["reload"]
     fake_ha.services["cave_batteries"] = ["reload"]
     ctx.paths.heating.write_text(HEATING)
-    ctx.paths.batteries.write_text(BATTERIES)
+    ctx.paths.edited("batteries").write_text(BATTERIES)
     return ctx.paths
 
 
@@ -46,7 +46,7 @@ def test_a_valid_file_is_applied_drawn_and_reloaded(
     assert result.code == 0, result.err
     assert "custom_components.cave_batteries.validate" in seen[1]
     assert seen[2][seen[2].index("/config/cave/.applied/batteries.yaml") - 1] == "--batteries"
-    assert home.batteries_applied.read_text() == BATTERIES
+    assert home.applied("batteries").read_text() == BATTERIES
     assert ("cave_batteries", "reload", {}) in fake_ha.service_calls
     assert "Applied batteries:updated" in result.out
     fake_runner.on(["git"], out="v1\n")
@@ -61,15 +61,15 @@ def test_an_invalid_file_changes_nothing(home, run_cave, fake_runner, write_toke
     result = run_cave("apply")
 
     assert result.code != 0
-    assert not home.batteries_applied.exists()
+    assert not home.applied("batteries").exists()
 
 
 def test_a_removed_file_takes_the_copy_with_it(home, run_cave, fake_runner, write_token):
     write_token()
-    home.batteries_applied.parent.mkdir(parents=True, exist_ok=True)
-    home.batteries_applied.write_text(BATTERIES)
-    home.batteries.unlink()
+    home.applied("batteries").parent.mkdir(parents=True, exist_ok=True)
+    home.applied("batteries").write_text(BATTERIES)
+    home.edited("batteries").unlink()
     one_offs(fake_runner, home, [0, 0], [])
 
     assert run_cave("apply").code == 0
-    assert not home.batteries_applied.exists()
+    assert not home.applied("batteries").exists()

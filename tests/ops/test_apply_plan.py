@@ -43,7 +43,7 @@ def home(ctx, run_cave, fake_ha, fake_runner):
     fake_ha.services["automation"] = ["reload"]
     fake_runner.on(["git", "rev-parse", "--verify", "HEAD"], out=HEAD + "\n")
     ctx.paths.heating.write_text(HEATING)
-    ctx.paths.plan.write_text(PLAN)
+    ctx.paths.edited("plan").write_text(PLAN)
     return ctx.paths
 
 
@@ -87,9 +87,9 @@ def test_a_valid_plan_is_validated_against_the_new_heating_and_its_copy_stored(
     assert seen[seen.index(validator) + 1] == (PLAN, HEATING)
     generator = next(args for args in seen if GENERATOR in args)
     assert generator[-4:-2] == ("--plan", "/config/cave/.applied/plan.yaml")
-    assert home.plan_applied.read_text() == PLAN
+    assert home.applied("plan").read_text() == PLAN
     assert "Applied plan:    updated" in result.out
-    assert f"{home.plan} is valid." in result.out
+    assert f"{home.edited('plan')} is valid." in result.out
     assert not list((home.ha_config / "cave").glob(".validating-*"))
 
 
@@ -97,7 +97,7 @@ def test_in_a_home_with_lamps_the_plan_is_validated_against_them(
     home, run_cave, fake_runner, fake_ha, write_token
 ):
     write_token()
-    home.lamps.write_text(LAMPS)
+    home.edited("lamps").write_text(LAMPS)
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 0, 0], seen)
 
@@ -124,12 +124,12 @@ def test_an_invalid_plan_changes_nothing_not_even_the_valid_heating(
     result = run_cave("apply")
 
     assert result.code == 1
-    assert f"{home.plan} is not valid:" in result.err
+    assert f"{home.edited('plan')} is not valid:" in result.err
     assert message in result.err
     assert "Nothing was changed" in result.err
     assert home.heating_applied.read_bytes() == applied_before
     assert home.dashboard.read_bytes() == dashboard_before
-    assert not home.plan_applied.exists()
+    assert not home.applied("plan").exists()
     assert not any(GENERATOR in call.args for call in fake_runner.calls)
     assert fake_ha.service_calls == []
 
@@ -141,14 +141,14 @@ def test_a_plan_taken_out_removes_its_copy_and_the_generator_gets_none(
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 0, 0, 0], seen)
     assert run_cave("apply").code == 0
-    assert home.plan_applied.is_file()
-    home.plan.unlink()
+    assert home.applied("plan").is_file()
+    home.edited("plan").unlink()
     seen.clear()
 
     result = run_cave("apply")
 
     assert result.code == 0, result.err
-    assert not home.plan_applied.exists()
+    assert not home.applied("plan").exists()
     assert not any(VALIDATOR in args for args in seen)
     assert "--plan" not in next(args for args in seen if GENERATOR in args)
     assert "removed: there is no cave/plan.yaml any more" in result.out
@@ -156,7 +156,7 @@ def test_a_plan_taken_out_removes_its_copy_and_the_generator_gets_none(
 
 def test_a_home_without_a_plan_applies_as_before(home, run_cave, fake_runner, fake_ha, write_token):
     write_token()
-    home.plan.unlink()
+    home.edited("plan").unlink()
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0], seen)
 
@@ -166,7 +166,7 @@ def test_a_home_without_a_plan_applies_as_before(home, run_cave, fake_runner, fa
     assert not any(VALIDATOR in args for args in seen)
     assert "--plan" not in seen[1]
     assert "Applied plan" not in result.out
-    assert not home.plan_applied.exists()
+    assert not home.applied("plan").exists()
     assert fake_ha.service_calls == [("cave_heating", "reload", {})]
 
 
@@ -175,7 +175,7 @@ def test_in_a_home_with_laundry_the_plan_is_validated_against_it(
 ):
     write_token()
     fake_ha.services["cave_laundry"] = ["reload"]
-    home.laundry.write_text(LAUNDRY)
+    home.edited("laundry").write_text(LAUNDRY)
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 0, 0], seen)
 
@@ -252,7 +252,7 @@ def test_the_plans_validator_gets_the_tv_yaml_it_is_applied_with(
 ):
     write_token()
     tv_yaml = "version: 1\nname: TV\ntv: media_player.tv\n"
-    home.tv.write_text(tv_yaml)
+    home.edited("tv").write_text(tv_yaml)
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 0, 0], seen)
 
@@ -277,7 +277,7 @@ def test_the_plans_validator_gets_the_cameras_yaml_it_is_applied_with(
     from cave_ops import plan
 
     write_token()
-    home.cameras.write_text(CAMERAS)
+    home.edited("cameras").write_text(CAMERAS)
     seen: list[tuple[str, ...]] = []
     one_offs(fake_runner, home, [0, 0, 0, 0], seen)
 
@@ -288,7 +288,7 @@ def test_the_plans_validator_gets_the_cameras_yaml_it_is_applied_with(
     assert validator[-3] == "--cameras"
     assert seen[seen.index(validator) + 1] == (PLAN, HEATING, CAMERAS)
 
-    home.cameras.write_text("edited since\n")
+    home.edited("cameras").write_text("edited since\n")
     seen.clear()
     one_offs(fake_runner, home, [0], seen)
     checked, _ = plan.validation_result(ctx)
@@ -332,17 +332,17 @@ def test_a_camera_taken_out_while_the_plan_still_places_it_changes_nothing(
 ):
     """As for a machine or the TV."""
     write_token()
-    home.cameras.write_text(CAMERAS)
-    home.plan.write_text(PLAN + "    cameras: [{id: hall, at: [20, 20]}]\n")
+    home.edited("cameras").write_text(CAMERAS)
+    home.edited("plan").write_text(PLAN + "    cameras: [{id: hall, at: [20, 20]}]\n")
     result = run_cave("apply")
     assert result.code == 0, result.err
-    applied = [home.plan_applied.read_bytes(), home.cameras_applied.read_bytes()]
+    applied = [home.applied("plan").read_bytes(), home.applied("cameras").read_bytes()]
 
     if change == "the file":
-        home.cameras.unlink()
+        home.edited("cameras").unlink()
         said = 'field "cameras": the home has no cameras.yaml, so there is nothing to place'
     else:
-        home.cameras.write_text(CAMERAS.replace("id: hall", "id: door"))
+        home.edited("cameras").write_text(CAMERAS.replace("id: hall", "id: door"))
         said = '"hall" is not a camera of cameras.yaml; its cameras are: "door"'
     calls = len(fake_runner.calls)
     refused = run_cave("apply")
@@ -350,9 +350,9 @@ def test_a_camera_taken_out_while_the_plan_still_places_it_changes_nothing(
     assert refused.code == 1
     assert said in refused.err
     assert "Nothing was changed" in refused.err
-    assert [home.plan_applied.read_bytes(), home.cameras_applied.read_bytes()] == applied
+    assert [home.applied("plan").read_bytes(), home.applied("cameras").read_bytes()] == applied
     assert not any(GENERATOR in call.args for call in fake_runner.calls[calls:])
 
-    home.plan.write_text(PLAN)
+    home.edited("plan").write_text(PLAN)
     assert run_cave("apply").code == 0
-    assert home.cameras_applied.exists() == (change != "the file")
+    assert home.applied("cameras").exists() == (change != "the file")

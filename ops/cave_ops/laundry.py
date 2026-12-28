@@ -51,17 +51,17 @@ def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     """The applied ``laundry.yaml``, for ``update``'s and ``restore``'s check of a release."""
     paths = ctx.paths
     try:
-        content = nofollow.read_bytes(paths.laundry_applied, paths.data)
+        content = nofollow.read_bytes(paths.applied("laundry"), paths.data)
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, content, str(paths.laundry_applied))
+    return validate(ctx, content, str(paths.applied("laundry")))
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
     """Store ``content`` as the applied copy, atomically, or remove the copy for ``None`` (the
     laundry was taken out). Returns whether anything changed. Validate first: ``apply``
     does."""
-    target = ctx.paths.laundry_applied
+    target = ctx.paths.applied("laundry")
     if content is None:
         return nofollow.remove(target, ctx.paths.data)
     if nofollow.holds(target, ctx.paths.data, content):

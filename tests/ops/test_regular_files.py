@@ -155,20 +155,20 @@ def test_a_linked_applied_heating_yaml_is_rejected_and_never_staged(
 @pytest.mark.parametrize(
     ("module", "applied"),
     [
-        (costs, "costs_applied"),
-        (garage, "garage_applied"),
-        (cooling, "cooling_applied"),
-        (costs, "heating_applied"),
-        (cooling, "heating_applied"),
+        (costs, "costs"),
+        (garage, "garage"),
+        (cooling, "cooling"),
+        (costs, "heating"),
+        (cooling, "heating"),
     ],
 )
 def test_a_linked_applied_copy_is_rejected_by_each_validation(
     ctx, home, outside, fake_runner, module, applied
 ):
     seen = staged_contents(fake_runner, home)
-    for name in ("costs_applied", "garage_applied", "cooling_applied"):
-        getattr(home, name).write_text(VALID)
-    link(getattr(home, applied), outside / "file")
+    for name in ("costs", "garage", "cooling"):
+        home.applied(name).write_text(VALID)
+    link(home.applied(applied), outside / "file")
 
     result, messages = module.validation_result(ctx)
 
@@ -380,16 +380,16 @@ def test_a_file_saved_anew_during_the_backup_is_archived_as_it_is_then(home, tmp
 @pytest.mark.parametrize(
     ("module", "applied", "linked"),
     [
-        (costs, "costs_applied", ".applied"),
-        (garage, "garage_applied", ".applied"),
-        (cooling, "cooling_applied", ".applied"),
-        (costs, "costs_applied", "cave"),
+        (costs, "costs", ".applied"),
+        (garage, "garage", ".applied"),
+        (cooling, "cooling", ".applied"),
+        (costs, "costs", "cave"),
     ],
 )
 def test_removing_an_applied_copy_removes_nothing_through_a_linked_directory(
     ctx, home, outside, module, applied, linked
 ):
-    name = getattr(home, applied).name
+    name = home.applied(applied).name
     if linked == "cave":
         (outside / ".applied").mkdir()
         kept = outside / ".applied" / name
@@ -405,10 +405,10 @@ def test_removing_an_applied_copy_removes_nothing_through_a_linked_directory(
 
 
 def test_removing_an_applied_copy_removes_a_regular_one(ctx, home):
-    home.garage_applied.write_text(VALID)
+    home.applied("garage").write_text(VALID)
 
     assert garage.store_applied(ctx, None) is True
-    assert not home.garage_applied.exists()
+    assert not home.applied("garage").exists()
     assert garage.store_applied(ctx, None) is False
 
 

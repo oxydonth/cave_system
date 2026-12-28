@@ -114,7 +114,7 @@ def tighten(ctx: Context, path: Path, holds: str) -> None:
 def validate(ctx: Context, content: bytes, label: str) -> tuple[Result, tuple[str, ...]]:
     """Validate exactly these bytes of ``bins.yaml`` (``parcels.validate``'s way). The calendar
     is not looked at."""
-    tighten(ctx, ctx.paths.bins, "may hold the home's address")
+    tighten(ctx, ctx.paths.edited("bins"), "may hold the home's address")
     try:
         staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
     except NotRegularFile as error:
@@ -133,10 +133,10 @@ def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     """The applied ``bins.yaml``, for ``update``'s and ``restore``'s check of a release."""
     paths = ctx.paths
     try:
-        content = nofollow.read_bytes(paths.bins_applied, paths.data)
+        content = nofollow.read_bytes(paths.applied("bins"), paths.data)
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, content, str(paths.bins_applied))
+    return validate(ctx, content, str(paths.applied("bins")))
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
@@ -146,19 +146,19 @@ def store_applied(ctx: Context, content: bytes | None) -> bool:
     paths = ctx.paths
     if content is None:
         dates = nofollow.remove(paths.bins_dates, paths.data)
-        return nofollow.remove(paths.bins_applied, paths.data) or dates
-    changed = not nofollow.holds(paths.bins_applied, paths.data, content)
+        return nofollow.remove(paths.applied("bins"), paths.data) or dates
+    changed = not nofollow.holds(paths.applied("bins"), paths.data, content)
     marked = False
     if changed:
         # Before the copy is replaced: after a stop in between, the next run sees the difference
         # again.
         marked = _set_mark(ctx, content)
-    if changed or left_to_root(ctx, paths.bins_applied):
+    if changed or left_to_root(ctx, paths.applied("bins")):
         nofollow.replace(
-            paths.bins_applied, paths.data, content, 0o600, ".bins-", directory_owner=True
+            paths.applied("bins"), paths.data, content, 0o600, ".bins-", directory_owner=True
         )
     else:
-        tighten(ctx, paths.bins_applied, "may hold the home's address")
+        tighten(ctx, paths.applied("bins"), "may hold the home's address")
     return _take_calendar(ctx, changed) or marked or changed
 
 

@@ -89,21 +89,21 @@ def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     release and ``restore``'s check of what it put in place."""
     paths = ctx.paths
     try:
-        lamps = nofollow.read_bytes(paths.lamps_applied, paths.data)
+        lamps = nofollow.read_bytes(paths.applied("lamps"), paths.data)
         heating = nofollow.read_bytes(paths.heating_applied, paths.data)
         garage, laundry = (
             nofollow.read_bytes(path, paths.data) if path.is_file() else None
-            for path in (paths.garage_applied, paths.laundry_applied)
+            for path in (paths.applied("garage"), paths.applied("laundry"))
         )
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, lamps, heating, str(paths.lamps_applied), garage, laundry)
+    return validate(ctx, lamps, heating, str(paths.applied("lamps")), garage, laundry)
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
     """Store ``content`` as the applied copy, atomically, or remove the copy for ``None`` (the
     lamps were taken out). Returns whether anything changed. Validate first: ``apply`` does."""
-    target = ctx.paths.lamps_applied
+    target = ctx.paths.applied("lamps")
     if content is None:
         return nofollow.remove(target, ctx.paths.data)
     if nofollow.holds(target, ctx.paths.data, content):
@@ -156,7 +156,7 @@ def automations_digest(paths: Paths) -> str | None:
     64. Raises ``OSError`` when one of them cannot be read."""
     files = generated_files(paths)
     try:
-        applied: bytes | None = nofollow.read_bytes(paths.lamps_applied, paths.data)
+        applied: bytes | None = nofollow.read_bytes(paths.applied("lamps"), paths.data)
     except FileNotFoundError:
         applied = None
     if applied is None and not files:

@@ -57,17 +57,17 @@ def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     ``restore``'s check of a release."""
     paths = ctx.paths
     try:
-        content = nofollow.read_bytes(paths.household_applied, paths.data)
+        content = nofollow.read_bytes(paths.applied("household"), paths.data)
         heating = nofollow.read_bytes(paths.heating_applied, paths.data)
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, content, heating, str(paths.household_applied))
+    return validate(ctx, content, heating, str(paths.applied("household")))
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
     """Store ``content`` as the applied copy, atomically, or remove the copy for ``None`` (the
     file was taken out). Returns whether anything changed. Validate first: ``apply`` does."""
-    target = ctx.paths.household_applied
+    target = ctx.paths.applied("household")
     if content is None:
         return nofollow.remove(target, ctx.paths.data)
     if nofollow.holds(target, ctx.paths.data, content):

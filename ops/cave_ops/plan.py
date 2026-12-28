@@ -94,26 +94,26 @@ def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     of a new release and ``restore``'s check of what it put in place."""
     paths = ctx.paths
     try:
-        plan = nofollow.read_bytes(paths.plan_applied, paths.data)
+        plan = nofollow.read_bytes(paths.applied("plan"), paths.data)
         heating = nofollow.read_bytes(paths.heating_applied, paths.data)
         others = [
             nofollow.read_bytes(path, paths.data) if path.is_file() else None
             for path in (
-                paths.lamps_applied,
-                paths.laundry_applied,
-                paths.tv_applied,
-                paths.cameras_applied,
+                paths.applied("lamps"),
+                paths.applied("laundry"),
+                paths.applied("tv"),
+                paths.applied("cameras"),
             )
         ]
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, plan, heating, str(paths.plan_applied), *others, applied=True)
+    return validate(ctx, plan, heating, str(paths.applied("plan")), *others, applied=True)
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
     """Store ``content`` as the applied copy, atomically, or remove the copy for ``None`` (the
     plan was taken out). Returns whether anything changed. Validate first: ``apply`` does."""
-    target = ctx.paths.plan_applied
+    target = ctx.paths.applied("plan")
     if content is None:
         return nofollow.remove(target, ctx.paths.data)
     if nofollow.holds(target, ctx.paths.data, content):
@@ -129,7 +129,7 @@ def note(ctx: Context) -> str | None:
     """What ``cave status`` adds to the plan's line: an applied copy of the old format, which
     ``cave update`` let through and the dashboard does not draw."""
     try:
-        applied = nofollow.read_bytes(ctx.paths.plan_applied, ctx.paths.data)
+        applied = nofollow.read_bytes(ctx.paths.applied("plan"), ctx.paths.data)
     except OSError:
         return None
     if VERSION_ONE.search(applied) is None:
