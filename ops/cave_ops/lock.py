@@ -104,7 +104,9 @@ def holder_text(holder: str | None) -> Text:
     """The holder as a message names it: in English as the lock file says it, else in the words
     of its kind."""
     key = f"lock.holder.{_HOLDER_KEYS.get(holder_words(holder), 'other')}"
-    return Text(lambda language: str(holder) if language == ENGLISH else render(key, language, {}))
+    return Text(
+        lambda language, _: str(holder) if language == ENGLISH else render(key, language, {})
+    )
 
 
 def _euid() -> int:

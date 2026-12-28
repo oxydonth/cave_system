@@ -623,7 +623,7 @@ def every_message_is_whole(monkeypatch):
     broken: list[str] = []
     render = texts.render
 
-    def checked(key, language, values):
+    def checked(key, language, values, *quote):
         template = texts.TEXTS.get(key, {}).get(language)
         if template is None:
             broken.append(f"no {language} text for {key}")
@@ -631,7 +631,7 @@ def every_message_is_whole(monkeypatch):
             missing = {name for _, name, _, _ in Formatter().parse(template) if name} - set(values)
             if missing:
                 broken.append(f"{key} lacks {sorted(missing)}")
-        return render(key, language, values)
+        return render(key, language, values, *quote)
 
     monkeypatch.setattr(texts, "render", checked)
     monkeypatch.setattr(lock, "render", checked)

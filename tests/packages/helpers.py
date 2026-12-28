@@ -87,8 +87,17 @@ def failed_copy(reason: str) -> list[str]:
     ]
 
 
+def read_as(message: str) -> str:
+    """What a person reads of a message without other Markdown: a backslash in front of a
+    punctuation mark is not shown."""
+    return re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", message)
+
+
 class Shown:
     """The persistent notifications that are currently shown in the Home Assistant UI.
+
+    ``current`` and ``messages`` say what a person reads (``read_as``); ``written`` has each
+    message as it was given to Home Assistant, by notification id.
 
     ``_update`` is marked as a callback, so Home Assistant calls it in the event loop, at once,
     when a notification is created or dismissed. Without the mark the dispatcher hands it to a
@@ -98,6 +107,7 @@ class Shown:
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.current: dict[str, pn.Notification] = {}
+        self.written: dict[str, str] = {}
         self.removed: list[str] = []  # every id that was dismissed, in order
         pn.async_register_callback(hass, self._update)
 
@@ -108,7 +118,12 @@ class Shown:
                 self.removed.append(notification_id)
                 self.current.pop(notification_id, None)
         else:
-            self.current.update(notifications)
+            for notification_id, notification in notifications.items():
+                self.written[notification_id] = notification["message"]
+                self.current[notification_id] = {
+                    **notification,
+                    "message": read_as(notification["message"]),
+                }
 
     @property
     def titles(self) -> list[str]:

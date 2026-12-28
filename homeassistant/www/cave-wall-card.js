@@ -52,6 +52,7 @@ const HOURS = 24, IDLE_MS = 120000, A0 = 135, SWEEP = 270, R = 174;
 const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/, PATH = /^(\/cave-heating(\/[a-z0-9_-]+)*|\/cave-neon\/(neon|plan))$/, COLOR = /^#[0-9a-f]{6}$/;
 const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const cut = v => { const fold = s => s.replace(/[\p{Z}\t-\r\x1c-\x1f\x85]+/gu, " ").trim(), a = [...fold(fold(String(v)).replace(/\p{C}/gu, "").replace(/(\p{M}{2})\p{M}+/gu, "$1"))]; return a.length > 60 ? a.slice(0, 59).join("").trimEnd() + "…" : a.join(""); };   // as shown.py
 const pt = (deg, r = R) => { const a = deg * Math.PI / 180; return [200 + r * Math.cos(a), 200 + r * Math.sin(a)]; };
 const arc = (from, to) => { const [x1, y1] = pt(from), [x2, y2] = pt(to); return `M${x1} ${y1}A${R} ${R} 0 ${to - from > 180 ? 1 : 0} 1 ${x2} ${y2}`; };
 // The lamps stand in rows of their own above the other buttons: rows of three, the last ones of two
@@ -273,9 +274,8 @@ class CaveWallCard extends HTMLElement {
     const text = n === null ? this._t("shopLost") : n ? `${n} ${this._t("shopBuy")}` : this._t("shopNone");
     return [goChip("shop", this._c.shopping.path, "mdi:cart", text)];
   }
-  // The next appointment of today (concept 24.3, X11, X12, X14): its time, or with the title as
-  // text, folded and cut; else no chip. The entity holds only the current or next one, so it is
-  // never "nothing today".
+  // The next appointment of today (concept 24.3, X11, X12, X14): its time, or with the title,
+  // cleaned and cut; else no chip. The entity holds only the current or next one: never "nothing today".
   _appointments() {
     const a = this._c.appointments; if (!a) return [];
     const today = day(0), at = `${today} ${new Date().toTimeString().slice(0, 5)}`; let next, allDay;
@@ -287,8 +287,7 @@ class CaveWallCard extends HTMLElement {
     }
     const x = next || allDay; if (!x) return [];
     const when = next ? this._t("apptAt").replace("%s", String(x.start_time).slice(11, 16)) : this._t("apptAllDay");
-    const title = [...(a.show === "title" ? String(x.message || "").replace(/\s+/g, " ").trim() : "")];
-    const said = title.length > 60 ? `${title.slice(0, 59).join("")}…` : title.join("");
+    const said = a.show === "title" && cut(x.message || "");
     return [goChip("appt", a.path, "mdi:calendar", said ? `${when} · ${said}` : when)];
   }
   // One chip while a collection is today or tomorrow, or no date is left (concept section 21.3): the bins' names.

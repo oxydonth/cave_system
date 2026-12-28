@@ -21,6 +21,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.template import Template
 from homeassistant.setup import async_setup_component
 
+from custom_components.cave_update.shown import cleaned, markdown_stranger
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 from tools.render_dashboard import render_file
 
@@ -286,8 +287,10 @@ async def test_the_maintenance_view_shows_a_real_rooms_problem(
 
     lines = shown_lines()
     assert lines[0] == "**Wohnzimmer**: needs attention"
+    # A problem's sentence is escaped as a whole: Markdown shows it as it was.
+    assert "- climate\\.trv is unavailable" in lines
     for message in attributes["messages"]:
-        assert f"- {message}" in lines
+        assert f"- {markdown_stranger(cleaned(message))}" in lines
     for thermostat, status in attributes["thermostats"].items():
         assert f"- {thermostat}: {status}" in lines
     assert attributes["thermostats"] == {"climate.trv": "unavailable"}
@@ -320,7 +323,11 @@ async def test_the_rooms_views_banner_shows_a_real_rooms_problem(
     # The thermostat by its name, where it has one.
     trv_state = hass.states.get("climate.trv")
     name = (trv_state.attributes.get("friendly_name") if trv_state else None) or "climate.trv"
-    assert lines[1] == "- **Wohnzimmer**: " + "; ".join(messages).replace("climate.trv", name)
+    problems = [message.replace("climate.trv", name) for message in messages]
+    # Escaped as a whole: Markdown shows the sentences as they were.
+    assert lines[1] == "- **Wohnzimmer**: " + "; ".join(
+        markdown_stranger(cleaned(problem)) for problem in problems
+    )
     assert messages
     assert lines[-2:] == ["Tap here for the maintenance view.", "</ha-alert>"]
 

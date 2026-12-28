@@ -14,9 +14,15 @@ changes:
         {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
           | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
           "\\\\\\1") }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
-          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
-          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_stranger(value) -%}
+        {%- set mark = '[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]' -%}
+        {%- set seen = namespace(text='') -%}
+        {%- for c in (value | string).split() | join(' ') if c.isprintable() -%}
+        {%- set seen.text = seen.text ~ c -%}
+        {%- endfor -%}
+        {%- set text = (seen.text
+          | regex_replace('(' ~ mark ~ '{2})' ~ mark ~ '+', '\\1')).split() | join(' ') -%}
+        {{ text | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1') }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_living_room_problem", "Living room"],
           ["binary_sensor.cave_bedroom_problem", "Bedroom"],
@@ -31,7 +37,7 @@ changes:
         {% for id in m.text | regex_findall('[a-z_]+\\.[a-z0-9_]+') | unique | sort(reverse=true) -%}
         {% set m.text = m.text | replace(id, state_attr(id, 'friendly_name') or id) -%}
         {% endfor -%}
-        {% set said.texts = said.texts + [cave_sentence(m.text)] -%}
+        {% set said.texts = said.texts + [cave_stranger(m.text)] -%}
         {% endfor -%}
         {% set ns.lines = ns.lines + [
            '**' ~ cave_name(name) ~ '**: ' ~ (said.texts | join('; ')
@@ -45,8 +51,8 @@ changes:
         {% for sensor in ["sensor.cave_attention_battery", "sensor.cave_attention_unavailable"] -%}
         {% set entries = state_attr(sensor, 'entries') -%}
         {% if entries is mapping -%}
-        {% for entry in entries.values() | sort -%}
-        {% set ns.lines = ns.lines + [cave_sentence(entry)] -%}
+        {% for entry in entries.values() | map('string') | sort -%}
+        {% set ns.lines = ns.lines + [cave_stranger(entry)] -%}
         {% endfor -%}
         {% endif -%}
         {% endfor -%}
@@ -323,9 +329,15 @@ changes:
         {%- macro cave_name(value) -%}{{ (value | string).split() | join(' ')
           | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
           "\\\\\\1") }}{%- endmacro -%}
-        {%- macro cave_sentence(value) -%}{{ (value | string).split() | join(' ')
-          | regex_replace("([\\\\\\*_\\[\\]<>\\&`\\~\\#\\|])",
-          "\\\\\\1") }}{%- endmacro -%}
+        {%- macro cave_stranger(value) -%}
+        {%- set mark = '[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]' -%}
+        {%- set seen = namespace(text='') -%}
+        {%- for c in (value | string).split() | join(' ') if c.isprintable() -%}
+        {%- set seen.text = seen.text ~ c -%}
+        {%- endfor -%}
+        {%- set text = (seen.text
+          | regex_replace('(' ~ mark ~ '{2})' ~ mark ~ '+', '\\1')).split() | join(' ') -%}
+        {{ text | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1') }}{%- endmacro -%}
         {% set rooms = [
           ["binary_sensor.cave_living_room_problem", "Living room"],
           ["binary_sensor.cave_bedroom_problem", "Bedroom"],
@@ -345,7 +357,7 @@ changes:
         {% if s == 'on' -%}
         **{{ cave_name(name) }}**: needs attention
         {% for message in state_attr(entity, 'messages') or [] -%}
-        - {{ cave_sentence(message) }}
+        - {{ cave_stranger(message) }}
         {% endfor -%}
         {% for thermostat, status in (state_attr(entity, 'thermostats') or {}).items() -%}
         - {{ cave_name(thermostat) }}: {{ cave_word(status, words) }}

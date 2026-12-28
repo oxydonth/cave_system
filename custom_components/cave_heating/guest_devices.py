@@ -26,6 +26,7 @@ import hmac
 import itertools
 import re
 import secrets
+import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
@@ -238,10 +239,11 @@ def shown_name(name: str) -> str | None:
     so it is ``cleaned`` and fit ``for_phone`` (``shown.py``), at most ``NAME_LENGTH``
     characters."""
     text = for_phone(cleaned(name))
-    lower = text.casefold()
-    if not text or _PLACEHOLDER.fullmatch(lower) or _CODE.fullmatch(lower):
+    # NFKC: an address in full-width characters is one as well, as in a parcel's text.
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    if not text or _PLACEHOLDER.fullmatch(folded) or _CODE.fullmatch(folded):
         return None
-    if _ADDRESS.search(lower):
+    if _ADDRESS.search(folded) or "://" in folded or "www." in folded:
         return None
     return cut(text, NAME_LENGTH)
 

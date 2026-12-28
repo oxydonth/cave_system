@@ -53,6 +53,7 @@ from .forecast import (
 )
 from .language import Joined, Said
 from .schema import BatteriesConfig, BatteryType, ConfigError, load_file
+from .shown import cleaned, for_phone, markdown_own, markdown_stranger
 from .stored import async_load, read_part
 from .telling import Note, send
 from .texts import say
@@ -479,31 +480,48 @@ class BatteriesRuntime:
         track = self.tracks.get(entity_id, Track())
         return track.named and not pending(track)
 
-    def _item(self, battery: Battery) -> Said:
+    def _item(self, battery: Battery, name: str) -> Said:
         if battery.kind == LOW:
-            return say("item_low", name=battery.name)
+            return say("item_low", name=name)
         if battery.weeks is None or battery.weeks > self.config.ahead_weeks:
-            return say("item_soon", name=battery.name)
+            return say("item_soon", name=name)
         if battery.weeks == 1:
-            return say("item_week", name=battery.name)
-        return say("item_weeks", name=battery.name, weeks=battery.weeks)
+            return say("item_week", name=name)
+        return say("item_weeks", name=name, weeks=battery.weeks)
 
-    async def _notify(self, batteries: list[Battery]) -> None:
-        """One message for all that are due, in the setting's language."""
+    def _message(
+        self, batteries: list[Battery], name: Callable[[str], str], kind: Callable[[str], str]
+    ) -> Said:
+        """The message, with each device's name as ``name`` makes it and each type as ``kind``."""
         items: list[object] = []
         for battery in batteries:
-            item = self._item(battery)
+            item = self._item(battery, name(cleaned(battery.name)))
             if battery.of is not None:
-                item = say("item_typed", item=item, count=battery.of.count, type=battery.of.type)
+                of = kind(battery.of.type)
+                item = say("item_typed", item=item, count=battery.of.count, type=of)
             items.append(item)
-        pieces = [say("piece", count=count, type=kind) for kind, count in to_buy(batteries)]
-        said = say(
+        pieces = [say("piece", count=count, type=kind(of)) for of, count in to_buy(batteries)]
+        return say(
             "message",
             soon=say("soon", items=Joined(items, between="; ")),
             buy=say("buy", list=Joined(pieces)) if pieces else "",
         )
+
+    async def _notify(self, batteries: list[Battery]) -> None:
+        """One message for all that are due, in the setting's language. A device's name is
+        whatever somebody called it, so it is shown as plain text (concept section 6)."""
+        said = self._message(batteries, for_phone, str)
+        in_ui = self._message(batteries, markdown_stranger, markdown_own)
         tag = f"{DOMAIN}_soon"
-        await send(self.hass, Note(say("title"), said, tag, tag=tag, later=True))
+        note = Note(
+            say("title"),
+            said,
+            tag,
+            ui_message=in_ui if in_ui != said else None,
+            tag=tag,
+            later=True,
+        )
+        await send(self.hass, note)
 
 
 def to_buy(batteries: list[Battery]) -> list[tuple[str, int]]:

@@ -223,6 +223,11 @@ async def ask(token: str, message: dict[str, Any]) -> dict[str, Any]:
                 return answer
 
 
+def as_read(text: str) -> str:
+    """As Markdown shows it: a sign with a backslash before it, which the reader never sees."""
+    return re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", text)
+
+
 def say(text: object) -> None:
     sys.stdout.write(f"{text}\n")
 
@@ -254,9 +259,7 @@ async def main(command: str, token: str) -> int:
     result = answer.get("result")
     if command == "notes":
         # Since Home Assistant 2026.12 an object: the entity's notes, and messages shown above them.
-        # As Markdown shows them: every sign has a backslash before it, which the reader never sees.
-        notes = (result or {}).get("release_notes") or ""
-        say(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", notes))
+        say(as_read((result or {}).get("release_notes") or ""))
     elif command == "issues":
         for issue in (result or {}).get("issues", []):
             if issue.get("domain") == "cave_update":
@@ -264,7 +267,7 @@ async def main(command: str, token: str) -> int:
                 say(f"{issue.get('issue_id')} {json.dumps(placeholders, sort_keys=True)}")
     elif command == "notifications":
         for notification in result or []:
-            say(json.dumps(notification.get("message", "")))
+            say(json.dumps(as_read(notification.get("message", ""))))
     else:
         say("done")
     return 0

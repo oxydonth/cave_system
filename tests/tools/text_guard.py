@@ -4,7 +4,7 @@ from the table of ``tools/dashboard_texts.py``, and a state printed on a card wi
 It is static. The dashboards are made in a language made up for the tests, in which every literal
 piece of every text is marked. Each string of the files and each template is then read: whatever is
 raw text of a template or a string in an output position has to be marked, and whatever else is
-printed has to go through one of the generator's five helpers. What may stand beside the texts is
+printed has to go through one of the generator's helpers. What may stand beside the texts is
 listed here: what the owner's files say, entity IDs, unit symbols, HTML tags and a few names.
 """
 
@@ -18,24 +18,23 @@ import yaml
 from jinja2 import Environment, nodes
 
 from tools import dashboard_texts, features
-from tools.render_dashboard import _PUNCTUATION, markdown_text
+from tools.render_dashboard import _PUNCTUATION, GARAGE_PROBLEM, markdown_text
 
 LANGUAGE = "xx"
 # The signs the mark holds in its middle, where each place has to escape them.
 HARD = "'\"\\{%ü"
 _MARKED = re.compile(r"⟦[^⟦⟧]*⟧")
 # The helpers that print what they are given; ``PRINTED`` those that print it without a word.
-PRINTED = ("cave_name", "cave_sentence", "cave_escaped")
+PRINTED = ("cave_name", "cave_sentence", "cave_stranger", "cave_escaped")
 HELPERS = ("cave_word", "cave_number", "cave_date", *PRINTED)
 DATE_STYLES = ("clock", "long", "day_month", "weekday", "duration", "as_is")
 
 # What the sentence helper may print: an attribute that a test knows to be written from a table
 # of sentences, in the setting's language. A path is the attribute and, after dots, the keys
 # inside it. The costs' are held by ``tests/cave_costs/test_sentences.py``, the garage door's by
-# ``tests/cave_garage/test_language_ha.py``; the problem sensors' ``messages`` (every
-# integration's) and the attention sensors' ``entries`` (the notification package's table) by
-# the tests of work package 73. The costs' paths are accepted only from an entity of
-# ``cave_costs``; for the other three the name alone is checked.
+# ``tests/cave_garage/test_language_ha.py``. The costs' paths are accepted only from an entity of
+# ``cave_costs``, ``messages`` only from the garage door's problem sensor; for ``last_refusal`` the
+# name alone is checked.
 COSTS_SENTENCES = frozenset(
     {
         "bills.allocators.note",
@@ -50,12 +49,35 @@ COSTS_SENTENCES = frozenset(
         "parts.source",
     }
 )
-SENTENCES = COSTS_SENTENCES | {"entries", "last_refusal", "messages"}
+GARAGE_MESSAGES = "the garage door's messages"
+SENTENCES = COSTS_SENTENCES | {GARAGE_MESSAGES, "last_refusal"}
+# The attributes that are or can hold a text from outside the owner's files (concept section 6): a
+# device's name, and the sentences with one or with an error, the other problem sensors'
+# ``messages`` and the attention sensors' ``entries`` (tables, held by the tests of work package
+# 73). They go through ``cave_stranger`` and through no other helper, and it takes no other
+# attribute. A path that begins with ``?`` is read from a state object (``_outside``).
+OF_DEVICE = "a device's name"
+ANY_KEY = "an attribute whose key is a variable"
+OUTSIDE = frozenset(
+    {
+        ANY_KEY,
+        OF_DEVICE,
+        "batteries.name",
+        "entries",
+        "friendly_name",
+        "messages",
+        "source",
+        "unit_of_measurement",
+        "without_type",
+    }
+)
+# The functions of Home Assistant that give such a name.
+NAMING = ("area_name", "device_attr", "device_name")
 # The attributes a costs' path begins with, and how the entities that hold them are named.
 COSTS_ATTRIBUTES = frozenset(path.split(".")[0] for path in COSTS_SENTENCES)
 COSTS_ENTITIES = "sensor.cave_costs_"
 # The filters that hand on the sentences given to them and add none but their arguments'.
-SENTENCE_FILTERS = ("string", "upper", "sort", "join", "replace", "default", "d")
+SENTENCE_FILTERS = ("string", "upper", "sort", "selectattr", "join", "replace", "default", "d")
 
 # Names that are written the same in every language: the parcel carriers.
 CARRIERS = ("DHL", "Hermes", "DPD", "UPS", "Amazon")
@@ -259,6 +281,13 @@ class _Template:
         self.where = where
         self.tree = tree
         self.macros = {macro.name for macro in tree.find_all(nodes.Macro)}
+        # The calls whose result ``cave_stranger`` is given.
+        self.cleaned = {
+            id(argument)
+            for call in tree.find_all(nodes.Call)
+            if _name(call.node) == "cave_stranger"
+            for argument in call.args
+        }
         self.assigned: dict[str, list[nodes.Node | None]] = {}
         self._assignments()
 
@@ -306,6 +335,25 @@ class _Template:
                 found = self._attributes(argument, set())
                 if not found or not found <= SENTENCES:
                     self._fail(f"a sentence of no table: {_name(argument)} from {sorted(found)}")
+        if call.node.name == "cave_stranger":
+            if call.kwargs or call.dyn_args or call.dyn_kwargs:
+                self._fail("cave_stranger takes its text by position")
+            for argument in arguments:
+                found = self._attributes(argument, set())
+                known = {path for path in found if _outside(path) or path.startswith("?")}
+                if found != known:
+                    self._fail(f"no text from outside: {_name(argument)} from {sorted(found)}")
+        if call.node.name == "cave_name":
+            given = [*arguments, *(keyword.value for keyword in call.kwargs)]
+            if any(map(_outside, set().union(*(self._attributes(a, set()) for a in given)))):
+                self._fail(f"a text from outside in cave_name: {_name(call)}")
+        if call.node.name == "cave_word" and id(call) not in self.cleaned:
+            # A state without a word is printed as it is; a binary sensor's always has one.
+            words = {key.value for key in call.find_all(nodes.Const)}
+            if not words >= {"on", "off"} and any(
+                map(_outside, self._attributes(arguments[0], set()))
+            ):
+                self._fail(f"a state from outside in cave_word alone: {_name(call)}")
         for argument in arguments:
             for text in _fixed(argument):
                 self.guard._check(f"{self.where} argument of {call.node.name}", text)
@@ -367,23 +415,36 @@ class _Template:
                 return {f"{path}.{node.attr}" for path in self._attributes(node.node, seen)}
             return {"?"}
         if isinstance(node, nodes.Call):
-            if _name(node.node) == "state_attr" and isinstance(node.args[1], nodes.Const):
+            if _name(node.node) == "state_attr" and not isinstance(node.args[1], nodes.Const):
+                return {ANY_KEY}
+            if _name(node.node) == "state_attr":
                 attribute = str(node.args[1].value)
                 if attribute in COSTS_ATTRIBUTES and not self._of_costs(node.args[0], set()):
                     return {f"another entity's {attribute}"}
+                if attribute == "messages" and node.args[0] == nodes.Const(GARAGE_PROBLEM):
+                    return {GARAGE_MESSAGES}
                 return {attribute}
-            if _name(node.node) == "cave_sentence":  # a line kept in a list, checked where made
+            if _name(node.node) in NAMING:
+                return {OF_DEVICE}
+            # A line kept in a list, checked where it is made.
+            if _name(node.node) in ("cave_sentence", "cave_stranger"):
                 return set().union(*(self._attributes(a, seen) for a in node.args))
             if isinstance(node.node, nodes.Getattr) and node.node.attr == "values":
                 return self._attributes(node.node.node, seen)
             return {"?"}
         parts: list[nodes.Node]
         if isinstance(node, nodes.Filter):
-            if node.node is None or node.name not in SENTENCE_FILTERS:
+            if node.node is not None and _as_strings(node):
+                return self._attributes(node.node, seen)
+            if node.node is None:
                 return {"?"}
-            added = _added_by(node)
+            given = self._attributes(node.node, seen)
+            added = _added_by(node) if node.name in SENTENCE_FILTERS else None
             if added is None:
-                return {"?"}
+                # It hands on what it is given, or another key of it, and may add to it.
+                key = next((k.value for k in node.kwargs if k.key == "attribute"), None)
+                picked = f".{key.value}" if isinstance(key, nodes.Const) else ""
+                return {"?", *given, *(path + picked for path in given)}
             parts = [node.node, *added]
         elif isinstance(node, nodes.Getitem):
             # A slice or a position; a name would pick another key.
@@ -481,6 +542,14 @@ class _Template:
         return False
 
 
+def _outside(path: str) -> bool:
+    """Whether ``path`` can be a text from outside: an attribute of ``OUTSIDE``, also of a state
+    object, or a state object's name."""
+    if path.startswith("?"):
+        return path.endswith(".name") or path.rpartition(".attributes.")[2] in OUTSIDE
+    return path in OUTSIDE
+
+
 def _fixed(node: nodes.Node) -> Iterator[str]:
     """The fixed strings that ``node`` can give as its value: not those of a condition."""
     if isinstance(node, nodes.Const):
@@ -508,6 +577,11 @@ def _reads_state(node: nodes.Node) -> bool:
         or (isinstance(item, nodes.Getattr) and item.attr == "state")
         for item in found
     )
+
+
+def _as_strings(node: nodes.Filter) -> bool:
+    """``map('string')``, which hands on what it is given; another ``map`` could pick a key."""
+    return node.name == "map" and node.args == [nodes.Const("string")] and not node.kwargs
 
 
 def _added_by(node: nodes.Filter) -> list[nodes.Node] | None:

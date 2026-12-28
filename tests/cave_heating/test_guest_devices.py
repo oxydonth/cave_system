@@ -275,6 +275,12 @@ def test_something_else_in_either_name_wins() -> None:
         "2001:0db8:0:0:0:0:0:1",
         "Pixel ::1",
         "Pixel fe80::",
+        "Pixel www.x.invalid",
+        "Pixel HTTPS://x.invalid",
+        # In full-width characters, which read as the same.
+        "host 192\N{FULLWIDTH FULL STOP}0\N{FULLWIDTH FULL STOP}2\N{FULLWIDTH FULL STOP}7",
+        "Pixel \N{FULLWIDTH LATIN SMALL LETTER W}ww\N{FULLWIDTH FULL STOP}x.invalid",
+        "Pixel ftp\N{FULLWIDTH COLON}\N{FULLWIDTH SOLIDUS}/x.invalid",
         "\u202e\x00",
     ],
 )
@@ -294,6 +300,10 @@ def test_a_name_that_tells_nothing_or_holds_an_address_is_not_shown(name: str) -
         "Model 1234.5678",
         "Quirin's Phone v1.2.3",
         "Tom & Pixel",
+        "Zoë's Händy (2)",
+        "WWW Pixel",
+        "Pixel: 9a/b",
+        "Pixel \N{FULLWIDTH DIGIT NINE}a",
     ],
 )
 def test_an_ordinary_name_is_shown_as_it_is(name: str) -> None:
