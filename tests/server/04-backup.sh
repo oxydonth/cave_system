@@ -30,6 +30,9 @@ the_process_from_inside() {
 
 check "the alert receiver has received nothing so far" equals 0 alert_count
 step "every optional file put in place and applied (cave apply)" put_the_options
+# The battery's reading is stored 60 s late by Home Assistant, or when the restart below stops it,
+# within the stop's grace period. If "batteries.yaml: the store has no mark" ever appears, look here
+# first.
 step "write a value into each store (tests/server/ha.py)" ha seed
 step "restart Home Assistant, which reads the written store files" cave restart homeassistant
 check "every optional file is applied and loaded, and every store has its value" \

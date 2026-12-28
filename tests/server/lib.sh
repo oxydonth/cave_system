@@ -389,10 +389,11 @@ dashboard_record() {
 }
 
 # lamps_state [DATA]: "<directory> <record>" of the lamps' generated automations in the state
-# directory DATA, or the one in use (concept section 18.4): whether the directory cave/.automations exists ("absent", or
-# the *.yaml files in it), and what the heating dashboard's record says Home Assistant was told
-# to load ("null" for nothing, as a home without lamps.yaml has, or "unset" for a record written
-# before the key). A home without lamps.yaml, as the rehearsal's is, has "absent null".
+# directory DATA, or the one in use (concept section 18.4): whether the directory
+# cave/.automations exists ("absent", or the *.yaml files in it), and what the heating dashboard's
+# record says Home Assistant was told to load ("null" for nothing, as a home without lamps.yaml
+# has, or "unset" for a record written before the key). A home without lamps.yaml has
+# "absent null".
 lamps_state() {
   local data directory record
   data=${1:-$(state_dir)}
@@ -404,9 +405,9 @@ lamps_state() {
 }
 
 # laundry_state [DATA]: "<applied copy> <entities>" of the laundry (concept section 17.4) in the
-# state directory DATA, or the one in use: whether cave/.applied/laundry.yaml exists ("absent" or "present"), and how many
-# entities of cave_laundry are in Home Assistant's entity registry (0 while the registry has not
-# been written yet). A home without laundry.yaml has "absent 0".
+# state directory DATA, or the one in use: whether cave/.applied/laundry.yaml exists ("absent" or
+# "present"), and how many entities of cave_laundry are in Home Assistant's entity registry (0 while
+# the registry has not been written yet). A home without laundry.yaml has "absent 0".
 laundry_state() {
   local data
   data=${1:-$(state_dir)}

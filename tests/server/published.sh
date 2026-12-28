@@ -2,7 +2,8 @@
 # shellcheck disable=SC1091,SC2016 # lib.sh is found at run time; commands for the machine are in single quotes, to expand there
 # The parts "from-release" and "from-older-release" (docs/operations.md, "The server rehearsal"):
 # an update from a release published on GitHub to the commit under test, for a release chosen by
-# its age, of a home without any optional file. 15-from-release.sh and 16-from-older-release.sh source lib.sh, cards.sh and this file.
+# its age, of a home without any optional file. 15-from-release.sh and 16-from-older-release.sh
+# source lib.sh, cards.sh and this file.
 # Sourcing it runs nothing but the reading of the oldest release (oldest-release.sh), so that
 # test_published.py runs the choice of the release here.
 

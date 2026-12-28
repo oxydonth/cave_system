@@ -8,6 +8,7 @@ none (test_options.py).
 
     python3 options.py files                     the files of options/, one name per line
     python3 options.py judge SNAPSHOT STATUS [--before SNAPSHOT] [--restored]
+    python3 options.py changed BEFORE SNAPSHOT  exit 0 when the meter readings differ
 
 ``judge`` reads what ``ha.py options`` printed and what ``cave status`` printed, prints every
 problem and exits 1 when there is one. With ``--before``, every mark is what it was then.
@@ -35,9 +36,10 @@ OPTIONS = HERE / "options"
 Snapshot = dict[str, Any]
 
 
-def _reading(stores: Snapshot) -> object:
+def _readings(stores: Snapshot) -> object:
+    """Every reading of the radiator, so that one that came or went is seen."""
     found = stores["cave_costs.readings"]["ledger"]["readings"]
-    return next(item for item in found if item["radiator"] == "office_window")
+    return [item for item in found if item["radiator"] == "office_window"]
 
 
 def _care(key: str, owner: str, entry: str) -> Callable[[Snapshot], object]:
@@ -47,7 +49,7 @@ def _care(key: str, owner: str, entry: str) -> Callable[[Snapshot], object]:
 # What tells that an integration's store is what it was: the value that ha.py's ``seed`` wrote, or
 # for the parcels, cooling and laundry a moment the integration itself stored.
 MARKS: dict[str, Callable[[Snapshot], object]] = {
-    "costs": _reading,
+    "costs": _readings,
     "garage": lambda stores: stores["cave_garage.arrival_opening"]["on"],
     "cooling": _care("cave_cooling.care", "office", "filter"),
     "laundry": _care("cave_laundry.care", "washing_machine", "drum"),
@@ -146,6 +148,9 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="options.py")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("files")
+    changed = commands.add_parser("changed")
+    changed.add_argument("before", type=Path)
+    changed.add_argument("snapshot", type=Path)
     judged = commands.add_parser("judge")
     judged.add_argument("snapshot", type=Path)
     judged.add_argument("status", type=Path)
@@ -156,6 +161,9 @@ def main(argv: list[str]) -> int:
         for row in integrations.ROWS:
             sys.stdout.write(f"{row.name}\n")
         return 0
+    if args.command == "changed":
+        before, now = (json.loads(path.read_text()) for path in (args.before, args.snapshot))
+        return 0 if mark("costs", now) not in (mark("costs", before), *NOTHING) else 1
     before = None if args.before is None else json.loads(args.before.read_text())
     problems = judge(
         json.loads(args.snapshot.read_text()),

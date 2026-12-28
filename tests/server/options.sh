@@ -1,8 +1,9 @@
 # shellcheck shell=bash disable=SC2016 # commands for the machine are in single quotes, to expand there
 # The home with options (docs/operations.md, "The server rehearsal"), sourced after lib.sh: every
 # optional file of the table in ops/cave_ops/integrations.py, from tests/server/options/, put in
-# place by the part "backup", checked after each update and restore up to the part "restore", and
-# taken out again at its end. options.py judges what ha.py reads in one call, and cave status.
+# place by the part "backup"; checked once after the three updates, after the rollback, after two of
+# the restores and one of the three undos; taken out again at the end of the part "restore".
+# options.py judges what ha.py reads in one call, and cave status.
 
 OPTIONS_SCRIPT="${SERVER_TESTS}/options.py"
 
@@ -48,7 +49,27 @@ the_options_are_there() {
     cp "${REHEARSAL_DIR}/options-now.json" "${FACTS}/options-before.json"
 }
 
+# options_hold_against BASELINE [--restored]: there, and every store what it was in the snapshot
+# of this name in the facts.
+options_hold_against() {
+  local baseline=${FACTS}/$1
+  shift
+  if [ ! -f "${baseline}" ]; then
+    echo "no baseline: the check in part backup failed"
+    return 1
+  fi
+  wait_until 120 5 options_judged --before "${baseline}" "$@"
+}
+
 # the_options_hold [--restored]: there as before, and every store what it was.
 the_options_hold() {
-  wait_until 120 5 options_judged --before "${FACTS}/options-before.json" "$@"
+  options_hold_against options-before.json "$@"
+}
+
+# A second meter reading, after what a way back will use was taken: a way back to that has to take
+# it away, and an undo of it has to bring it back. What is stored then is kept as options-later.json.
+record_a_later_reading() {
+  local now=${FACTS}/options-later.json
+  ha later && ha options > "${now}" &&
+    python3 "${OPTIONS_SCRIPT}" changed "${FACTS}/options-before.json" "${now}"
 }

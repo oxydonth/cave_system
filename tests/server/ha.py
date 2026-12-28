@@ -14,6 +14,7 @@ script token, an administrator's (the bootstrap made it):
     notifications  the messages of the persistent notifications, one JSON string per line
     seed           the values the home with options has to keep (SERVICES, STATES, STORES)
     options        what there is of the home with options, one JSON object (options.py judges it)
+    later          a later meter reading (LATER), for a restore to take away
 
 The exit status is 0 when Home Assistant did what was asked, 1 when it refused.
 """
@@ -68,6 +69,13 @@ SERVICES: list[tuple[str, str, dict[str, Any]]] = [
     ("cave_costs", "record_reading", {"radiator": "office_window", "value": 1234}),
     ("switch", "turn_on", {"entity_id": "switch.cave_garage_arrival_opening"}),
 ]
+# Recorded after a backup and before the way back, so that a restore which left the live stores as
+# they were would show.
+LATER: tuple[str, str, dict[str, Any]] = (
+    "cave_costs",
+    "record_reading",
+    {"radiator": "office_window", "value": 1235},
+)
 # A battery that no device reports: the forecast keeps its reading.
 STATES: dict[str, tuple[str, dict[str, str]]] = {
     "sensor.hallway_motion_battery": ("73", {"device_class": "battery", "unit_of_measurement": "%"})
@@ -172,12 +180,16 @@ async def options(token: str) -> dict[str, Any]:
     }
 
 
+async def call(token: str, domain: str, service: str, data: dict[str, Any]) -> None:
+    await result_of(
+        token,
+        {"type": "call_service", "domain": domain, "service": service, "service_data": data},
+    )
+
+
 async def seed(token: str) -> None:
     for domain, service, data in SERVICES:
-        await result_of(
-            token,
-            {"type": "call_service", "domain": domain, "service": service, "service_data": data},
-        )
+        await call(token, domain, service, data)
     for entity_id, (state, attributes) in STATES.items():
         await post_state(token, entity_id, {"state": state, "attributes": attributes})
     write_stores(CONFIG)
@@ -224,6 +236,10 @@ async def main(command: str, token: str) -> int:
             return 0 if response.status == 200 else 1
     if command == "options":
         say(json.dumps(await options(token), sort_keys=True))
+        return 0
+    if command == "later":
+        await call(token, *LATER)
+        say("done")
         return 0
     if command == "seed":
         await seed(token)

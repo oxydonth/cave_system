@@ -93,6 +93,7 @@ step "copy the helper that reports how far a restore got" vm_put "${SERVER_TESTS
 
 # --- 1. onto the same state directory
 step "sudo ./cave backup, by hand" backup_by_hand
+step "record a later meter reading, which the restore has to take away" record_a_later_reading
 step "change the state and .env after the backup" \
   change_after_the_backup "${AFTER_THE_BACKUP}" "# written after the backup"
 step "the owners and modes before (hardware-acceptance 6.2)" owners /var/lib/cave owners-before
@@ -133,6 +134,7 @@ check "a restore that worked sends no alert" equals "${alerts_before}" alert_cou
 
 # --- 2. a restore that stops half-way, and --undo
 step "write a file into the state before the next restore" vm "sudo touch ${BEFORE_THE_RESTORE}"
+step "record a later meter reading again, which the undo has to bring back" record_a_later_reading
 entries_before=$(config_entries)
 step "the owners and modes before the half-way restore" owners /var/lib/cave owners-before-half-way
 step "make the state's zigbee2mqtt entry immutable, so that it cannot be moved" \
@@ -169,8 +171,8 @@ check "the undo says the state from before is back and the stack is healthy" \
   log undo.log
 check "the file written before the restore is there again" vm "sudo test -e ${BEFORE_THE_RESTORE}"
 check "cave status exits 0 again" exits 0 cave status
-check "after the undo, every optional file is applied and loaded, and every store is what it was" \
-  the_options_hold --restored
+check "after the undo, every optional file is applied and loaded, and the later reading is back" \
+  options_hold_against options-later.json --restored
 check "no restore marker is left" vm 'sudo test ! -e /var/lib/cave/.cave/ops/restore.json'
 step "the owners and modes after the undo" owners /var/lib/cave owners-after-undo
 check "every file has the owner and mode it had before the half-way restore" \
@@ -288,3 +290,5 @@ step "the rest of the rehearsal runs on ${NEW}" remember data "${NEW}"
 # Each update and restore validates every optional file in a container of its own; the parts after
 # this one show other things, so they run without them, on the home the part "install" made.
 step "the optional files taken out again (cave apply)" take_out_the_options
+check "no applied copy but the heating's is left" \
+  equals "heating.yaml" vm "sudo ls ${NEW}/homeassistant/cave/.applied | xargs"

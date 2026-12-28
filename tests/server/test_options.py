@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import json
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -126,12 +127,11 @@ def test_a_store_that_lost_or_changed_its_value_is_a_problem(
 ) -> None:
     before, status = home()
     changed = copy.deepcopy(before)
-    for value in changed["stores"].values():
-        for key in value:
-            value[key] = copy.deepcopy(value[key])
     values = changed["stores"]
     {
-        "costs": lambda: values["cave_costs.readings"]["ledger"]["readings"][0].update(value="1"),
+        "costs": lambda: values["cave_costs.readings"]["ledger"]["readings"].append(
+            {"radiator": "office_window", "value": "1235"}
+        ),
         "garage": lambda: values["cave_garage.arrival_opening"].update(on=False),
         "cooling": lambda: values["cave_cooling.care"]["care"]["office"]["filter"].update(since=9),
         "laundry": lambda: values["cave_laundry.care"]["care"]["washing_machine"]["drum"].update(
@@ -195,3 +195,47 @@ def test_taking_the_options_out_removes_every_file_and_puts_the_one_room_back(
     removed = next(line for line in said.splitlines() if " rm -f -- " in line).split(" -- ")[1]
     assert removed.split() == [f"/state/homeassistant/cave/{name}" for name in NAMES]
     assert "golden/one_room/heating.yaml /state/homeassistant/cave/heating.yaml" in said
+
+
+def shell(tmp_path: Path, body: str) -> subprocess.CompletedProcess[str]:
+    """``body`` with options.sh sourced, the machine stood in for."""
+    script = f"""
+      set -u
+      SERVER_TESTS={HERE} FACTS={tmp_path}
+      wait_until() {{ echo waited "$@"; }}
+      . {HERE / "options.sh"}
+      {body}
+    """
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, cwd=tmp_path)
+
+
+def test_without_a_baseline_the_check_says_so_at_once(tmp_path: Path) -> None:
+    done = shell(tmp_path, "the_options_hold --restored")
+
+    assert done.returncode == 1
+    assert done.stdout == "no baseline: the check in part backup failed\n"
+
+
+def test_with_a_baseline_the_check_judges_against_it(tmp_path: Path) -> None:
+    (tmp_path / "options-before.json").write_text("{}")
+
+    done = shell(tmp_path, "the_options_hold --restored")
+
+    assert done.stdout == (
+        f"waited 120 5 options_judged --before {tmp_path}/options-before.json --restored\n"
+    )
+
+
+@pytest.mark.parametrize(("readings", "status"), [(1, 1), (2, 0), (0, 1)])
+def test_a_later_reading_has_to_be_in_the_store(tmp_path: Path, readings: int, status: int) -> None:
+    def written(name: str, count: int) -> Path:
+        ledger = {
+            "readings": [{"radiator": "office_window", "value": str(n)} for n in range(count)]
+        }
+        path = tmp_path / name
+        path.write_text(json.dumps({"stores": {"cave_costs.readings": {"ledger": ledger}}}))
+        return path
+
+    before, now = written("before.json", 1), written("now.json", readings)
+
+    assert options.main(["changed", str(before), str(now)]) == status

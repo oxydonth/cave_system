@@ -83,6 +83,16 @@ def apply_the_options(data: Path, monkeypatch: pytest.MonkeyPatch) -> Context:
     return ctx
 
 
+def take_out_and_apply(ctx: Context) -> None:
+    for name in (row.name for row in integrations.ROWS):
+        (ctx.paths.data / "homeassistant" / "cave" / name).unlink()
+    shutil.copy(
+        ROOT / "tests" / "tools" / "golden" / "one_room" / "heating.yaml",
+        ctx.paths.data / "homeassistant" / "cave" / "heating.yaml",
+    )
+    assert apply.run(ctx, argparse.Namespace()) == 0
+
+
 def status_lines(ctx: Context) -> str:
     """The lines of ``cave status`` about the optional files, as it makes them."""
     lines = []
@@ -187,4 +197,17 @@ async def test_the_home_with_options_applies_loads_and_keeps_its_stores(
     await restart()
     after = await snapshot()
     assert judged(after, before=before) == []
+
+    # A way back that left the live stores as they are would keep the reading recorded after
+    # the backup: the judge reports it.
+    await ha.main("later", "token")
+    untouched = await snapshot()
+    problems = judged(untouched, before=before, restored=False)
+    assert [problem.split(":")[0] for problem in problems] == ["costs.yaml"]
     await hass.services.async_call("automation", "turn_off", {"entity_id": "all"}, blocking=True)
+
+    # Taken out as options.sh does it: ``cave apply`` leaves no applied copy but the heating's.
+    await hass.async_add_executor_job(take_out_and_apply, ctx)
+    assert sorted(path.name for path in (config / "cave" / ".applied").iterdir()) == [
+        "heating.yaml"
+    ]
